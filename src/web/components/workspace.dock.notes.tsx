@@ -4,6 +4,7 @@ import { GLOBAL_PROJECT, NOTES_PAGE_MAX, type NoteMeta } from "../../notes/notes
 import { authorName } from "../../notes/notes.author.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
+import { NoteKindIcon } from "@/components/notes.filter.tsx";
 import { ShowMore, SHOW_MORE_WIDGET, useShowMore } from "@/components/show.more.tsx";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -13,7 +14,7 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { parseHash } from "@/lib/hash.route.ts";
 import { createNote, listNotes } from "@/lib/notes.client.ts";
 import { openNotesPanel } from "@/lib/notes.float.ts";
-import { ago, previewOf, sortNotes, timesTitle, titleOf } from "@/lib/notes.view.ts";
+import { ago, kindOf, previewOf, recordingWords, sortNotes, timesTitle, titleOf } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { BADGE_POLL_MS, changedSince, readSeen, SEEN_KEY } from "@/lib/workspace.floats.ts";
@@ -47,7 +48,7 @@ function useNotesWidget(version: number): NotesRead {
   return read;
 }
 
-/** The rows: title (2 lines, full on hover), a 1-line preview, then who wrote it (when known) and when; a row opens the note in the Notes panel. */
+/** The rows: kind icon and title (2 lines, full on hover), a 1-line preview, then a recording's length, who wrote it (when known) and when; a row opens the note in the Notes panel. */
 export function NotesView({ items, now, nameOf = () => undefined, onOpen = openNotesPanel, onNew }: { items: readonly NoteMeta[]; now: number; nameOf?: ManagerNameOf; onOpen?: (id: string) => void; onNew?: () => void }) {
   const { visible, left, more } = useShowMore(sortNotes(items), { initial: NOTES_SHOWN });
   if (!items.length) {
@@ -61,12 +62,14 @@ export function NotesView({ items, now, nameOf = () => undefined, onOpen = openN
           return (
             <li key={n.id} className="min-w-0">
               <button type="button" onClick={() => onOpen(n.id)} className={cn("flex min-h-8 w-full min-w-0 flex-col items-start gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
-                <span className="flex w-full min-w-0 items-start gap-1">
+                <span className="flex w-full min-w-0 items-start gap-1.5">
+                  <NoteKindIcon kind={kindOf(n)} className="size-4 rounded-sm [&_svg]:size-3" />
                   {n.pinned && <Pin role="img" aria-label="Pinned" className="mt-0.5 size-3 shrink-0 fill-current text-muted-foreground" />}
                   <span className="line-clamp-2 min-w-0 font-medium break-words" title={titleOf(n)}>{titleOf(n)}</span>
                 </span>
                 {preview && <span className="w-full min-w-0 truncate text-[11px] text-muted-foreground">{preview}</span>}
                 <span className="flex w-full min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+                  {n.recording && <><span className="shrink-0 tabular-nums">{recordingWords(n.recording)}</span><span aria-hidden>·</span></>}
                   {n.createdBy && <><span className="min-w-0 truncate">{authorName(n.createdBy, nameOf)}</span><span aria-hidden>·</span></>}
                   <time dateTime={n.updated} title={timesTitle(n)} className="shrink-0 whitespace-nowrap">{ago(n.updated, now)}</time>
                 </span>

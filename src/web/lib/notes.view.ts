@@ -1,7 +1,10 @@
 // What the Notes page shows, as plain functions: the list order, the dates, the tag counts, the templates and the action items of a body.
 import { defaultTitle } from "../../notes/notes.templates.ts";
-import { GLOBAL_PROJECT, type NoteMeta, type NoteTemplate } from "../../notes/notes.types.ts";
+import type { RecBrief } from "../../notes/notes.rec.types.ts";
+import { GLOBAL_PROJECT, NOTE_AUTHOR_KINDS, NOTE_KINDS, type NoteAuthorKind, type NoteFacets, type NoteKind, type NoteMeta, type NoteTemplate } from "../../notes/notes.types.ts";
 import { parseChecklist, type ChecklistItem } from "../../tasks/tasks.docs.parse.ts";
+import { fmtRecTime } from "./rec.cut.ts";
+import type { WorkspaceRoot } from "./workspace.client.ts";
 
 export interface TemplateChoice { id: NoteTemplate; label: string; hint: string }
 /** The ways to start a note, in menu order. */
@@ -92,17 +95,135 @@ export function previewOf(n: Pick<NoteMeta, "title" | "excerpt">): string {
 /** The tooltip of a row's time: when it changed and when it was written, in full. */
 export const timesTitle = (n: Pick<NoteMeta, "created" | "updated">): string => `Updated ${stamp(n.updated)}\nCreated ${stamp(n.created)}`;
 
-export type NoteGroup = "Pinned" | "Today" | "This week" | "Earlier";
-const GROUPS: readonly NoteGroup[] = ["Pinned", "Today", "This week", "Earlier"];
+/** What a note is; a host from before kinds only says which notes have a recording. */
+export const kindOf = (n: Pick<NoteMeta, "kind" | "recording">): NoteKind => n.kind ?? (n.recording ? "recording" : "text");
+/** The name of a kind as a filter and as a group. */
+export const KIND_LABEL: Readonly<Record<NoteKind, string>> = { recording: "Recordings", voice: "Voice", text: "Text" };
 
-/** The list in sections: Pinned, then by last change (Today since local midnight, This week the 6 days before, Earlier); empty sections are left out. */
-export function groupNotes<T extends Pick<NoteMeta, "pinned" | "updated">>(items: readonly T[], now: number): { group: NoteGroup; items: T[] }[] {
-  const midnight = new Date(now).setHours(0, 0, 0, 0);
-  const of = (n: T): NoteGroup => {
-    if (n.pinned) return "Pinned";
-    const t = Date.parse(n.updated);
-    return t >= midnight ? "Today" : t >= midnight - 6 * DAY ? "This week" : "Earlier";
+// ---- Projects: a note carries the project's key, the page knows folders (paths, or `~/…` in privacy mode).
+
+/** A folder or a key as the key without the home folder, so `/Users/me/Projects/x`, `~/Projects/x` and `-Users-me-Projects-x` are the same project. */
+export const projectSlug = (idOrKey: string): string => idOrKey.replace(/^~\//, "").replace(/[^a-zA-Z0-9]/g, "-").replace(/^-(Users|home)-[^-]+-/, "");
+/** Names a note's project after its folder; a folder the page doesn't know is named by its key, without the home folder. */
+export function projectNamer(roots: readonly Pick<WorkspaceRoot, "id" | "name">[]): (project: string) => string {
+  const names = new Map(roots.map((r) => [projectSlug(r.id), r.name]));
+  return (project) => (project === GLOBAL_PROJECT ? "Global" : names.get(projectSlug(project)) ?? projectSlug(project));
+}
+
+export interface ProjectOption { id: string; name: string; count?: number }
+/** The projects to pick from: the open folders and every project with matching notes, most notes first. `count` is missing when the host sends no facets. */
+export function projectOptions(roots: readonly Pick<WorkspaceRoot, "id" | "name" | "path_display">[], facets: NoteFacets | undefined, scope: Scope): ProjectOption[] {
+  const nameOf = projectNamer(roots);
+  const options = new Map<string, ProjectOption>();
+  const twice = (name: string) => roots.filter((r) => r.name === name).length > 1;
+  for (const r of roots) options.set(projectSlug(r.id), { id: r.id, name: twice(r.name) ? r.path_display : r.name, count: facets ? 0 : undefined });
+  for (const f of facets?.projects ?? []) {
+    if (f.project === GLOBAL_PROJECT) continue;
+    const slug = projectSlug(f.project);
+    options.set(slug, { ...(options.get(slug) ?? { id: f.project, name: nameOf(f.project) }), count: f.count });
+  }
+  if (scope.kind === "project" && !options.has(projectSlug(scope.id))) options.set(projectSlug(scope.id), { id: scope.id, name: nameOf(scope.id), count: facets ? 0 : undefined });
+  return [...options.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name));
+}
+
+// ---- Filters
+
+/** Everything that narrows the list. */
+export interface NoteFilter { scope: Scope; kind: NoteKind | null; tag: string | null; by: NoteAuthorKind | null; author: string | null; q: string }
+export const NO_FILTER: NoteFilter = { scope: { kind: "all" }, kind: null, tag: null, by: null, author: null, q: "" };
+
+/** The filters of a link (`?kind=voice&tag=work&q=…`); an unknown kind or `by` is ignored. */
+export function filterOf(params: URLSearchParams): NoteFilter {
+  const kind = params.get("kind"), by = params.get("by");
+  return {
+    scope: scopeOf(params), kind: NOTE_KINDS.find((k) => k === kind) ?? null, tag: params.get("tag") || null,
+    by: NOTE_AUTHOR_KINDS.find((k) => k === by) ?? null, author: params.get("author") || null, q: params.get("q") ?? "",
   };
-  const sorted = sortNotes(items);
-  return GROUPS.map((group) => ({ group, items: sorted.filter((n) => of(n) === group) })).filter((g) => g.items.length > 0);
+}
+/** The link params of the filters; one that is off is undefined, so it leaves the URL. */
+export const filterParams = (f: NoteFilter): Record<string, string | undefined> => ({
+  root: f.scope.kind === "project" ? f.scope.id : undefined, scope: f.scope.kind === "global" ? "global" : undefined,
+  kind: f.kind ?? undefined, tag: f.tag ?? undefined, by: f.by ?? undefined, author: f.author ?? undefined, q: f.q || undefined,
+});
+/** True when something hides notes. */
+export const isFiltered = (f: NoteFilter): boolean => Object.values(filterParams(f)).some(Boolean);
+
+// ---- Groups
+
+export const GROUP_BYS = ["date", "kind", "tag", "project"] as const;
+export type GroupBy = (typeof GROUP_BYS)[number];
+/** `key`: stable over days and languages, so a closed group stays closed. */
+export interface NoteGroup<T> { key: string; title: string; items: T[] }
+type Grouped = Pick<NoteMeta, "pinned" | "updated" | "tags" | "project" | "kind" | "recording">;
+
+const daysBefore = (now: number, days: number): number => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days).getTime(); };
+const two = (n: number) => String(n).padStart(2, "0");
+
+function dateGroup(n: Pick<NoteMeta, "pinned" | "updated">, now: number): { key: string; title: string } {
+  if (n.pinned) return { key: "pinned", title: "Pinned" };
+  const t = Date.parse(n.updated);
+  if (Number.isNaN(t)) return { key: "undated", title: "No date" };
+  if (t >= daysBefore(now, 0)) return { key: "today", title: "Today" };
+  if (t >= daysBefore(now, 1)) return { key: "yesterday", title: "Yesterday" };
+  if (t >= daysBefore(now, 6)) return { key: "week", title: "This week" };
+  const d = new Date(t);
+  return { key: `${d.getFullYear()}-${two(d.getMonth() + 1)}`, title: d.toLocaleDateString("en-US", { month: "long", year: "numeric" }) };
+}
+
+/**
+ * The whole list in groups. By date (last change): Pinned, Today, Yesterday, This week (the 6 days before today), then months. By kind, tag
+ * (a note's first one; untagged last) or project (biggest first, Global last): pinned notes lead their group. Empty groups are left out.
+ */
+export function groupNotes<T extends Grouped>(items: readonly T[], now: number, by: GroupBy = "date", nameOf: (project: string) => string = projectNamer([])): NoteGroup<T>[] {
+  const of = (n: T): { key: string; title: string } => {
+    if (by === "kind") { const k = kindOf(n); return { key: k, title: KIND_LABEL[k] }; }
+    if (by === "tag") return n.tags[0] ? { key: `#${n.tags[0]}`, title: `#${n.tags[0]}` } : { key: "", title: "No tag" };
+    if (by === "project") return { key: n.project, title: nameOf(n.project) };
+    return dateGroup(n, now);
+  };
+  const groups = new Map<string, NoteGroup<T>>();
+  for (const n of sortNotes(items)) {
+    const { key, title } = of(n);
+    const g = groups.get(key);
+    if (g) g.items.push(n); else groups.set(key, { key, title, items: [n] });
+  }
+  const all = [...groups.values()];
+  if (by === "date") return all; // already newest first, pinned on top
+  if (by === "kind") return NOTE_KINDS.flatMap((k) => groups.get(k) ?? []);
+  const last = (g: NoteGroup<T>) => Number(g.key === "" || g.key === GLOBAL_PROJECT);
+  return all.sort((a, b) => last(a) - last(b) || b.items.length - a.items.length || a.title.localeCompare(b.title));
+}
+
+/** What to draw when `shown` rows are revealed: every group keeps its full `items` (for its count), `rows` are the ones to render, none in a closed group. `left`: rows still hidden behind Show more. */
+export function cutGroups<T>(groups: readonly NoteGroup<T>[], closed: (key: string) => boolean, shown: number): { groups: (NoteGroup<T> & { open: boolean; rows: T[] })[]; left: number } {
+  let room = shown, left = 0;
+  const out: (NoteGroup<T> & { open: boolean; rows: T[] })[] = [];
+  for (const g of groups) {
+    const open = !closed(g.key);
+    if (open) {
+      const rows = g.items.slice(0, room);
+      room -= rows.length;
+      left += g.items.length - rows.length;
+      if (rows.length) out.push({ ...g, open, rows });
+    } else if (left === 0) out.push({ ...g, open, rows: [] });
+  }
+  return { groups: out, left };
+}
+
+/** The time at the end of a row, by the calendar like the groups: "5 min ago" today, "Yesterday" (the clock time where the header already says it), "Mon", then a date. */
+export function rowTime(iso: string, now: number, underYesterday = false): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  if (t >= daysBefore(now, 0)) return ago(iso, now);
+  if (t >= daysBefore(now, 1)) return underYesterday ? new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "Yesterday";
+  if (t >= daysBefore(now, 6)) return new Date(t).toLocaleDateString("en-US", { weekday: "short" });
+  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+}
+
+/** What a row says of its recording: the length, or what is happening to it now. */
+export function recordingWords(r: RecBrief): string {
+  const words: Partial<Record<RecBrief["state"], string>> = {
+    recording: "Recording now", paused: "Recording paused", writing: "Writing the text…", summarising: "Writing the summary…", held: "Text not written yet", waiting: "Waiting to write the text",
+  };
+  return words[r.state] ?? fmtRecTime(r.seconds * 1000);
 }

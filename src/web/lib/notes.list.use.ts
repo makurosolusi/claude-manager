@@ -1,34 +1,91 @@
-// The list of notes for a scope, search text and tag; read again after a change (`version`) and after a short pause in typing.
-import { useEffect, useState } from "react";
-import type { NoteAuthorKind, NoteMeta } from "../../notes/notes.types.ts";
+// The list of notes for a set of filters, read again after a change (`version`), and what this browser remembers of its groups.
+import { useCallback, useEffect, useState } from "react";
+import { NOTES_PAGE_MAX, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
 import { listNotes } from "./notes.client.ts";
-import { projectOf, type Scope } from "./notes.view.ts";
-import { whyFailed } from "./workspace.files.ts";
+import { GROUP_BYS, kindOf, projectOf, type GroupBy, type NoteFilter } from "./notes.view.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
+import { useRecorder } from "./rec.browser.ts";
+import { listRoots, type WorkspaceRoot } from "./workspace.client.ts";
+import { FilesError, whyFailed } from "./workspace.files.ts";
 
 /** Pause after the last key before the search is sent. */
 export const SEARCH_DELAY_MS = 250;
-/** Notes asked for at once (the API's own page cap is 200). */
-export const LIST_LIMIT = 100;
+/** How often the list is read while a recording becomes text, or while the host does not answer. */
+const BUSY_POLL_MS = 10_000;
+const BUSY: ReadonlySet<string> = new Set(["recording", "paused", "writing", "summarising"]);
 
-/** `authors`: the writers of the scope's notes, for the author picker. */
-export interface NotesListState { items: NoteMeta[]; total: number; loading: boolean; error: string | null; authors: string[] }
-/** The author filters of the list: a writer kind and one writer (an actor such as `manager:abc`). */
-export interface AuthorFilter { by: NoteAuthorKind | null; author: string | null }
+/** `authors`: the writers of the scope's notes; `facets`: the counts for the filters (missing on an older host). */
+export interface NotesListState { items: NoteMeta[]; total: number; loading: boolean; error: string | null; authors: string[]; facets?: NoteFacets }
 
-/** Notes (or the trash, with `trashed`) of `scope`; `version` changes whenever the page changed something the list shows. */
-export function useNotesList(scope: Scope, query: string, tag: string | null, trashed: boolean, version: number, who: AuthorFilter = { by: null, author: null }): NotesListState {
+/** The message for a failed read: a host that is off keeps the last list on screen. */
+export function listError(e: unknown, hasList: boolean): string {
+  if (!(e instanceof FilesError) || (e.status !== 0 && e.status !== 503)) return whyFailed(e);
+  return hasList ? "Can't reach the host. Showing the last list." : "Can't reach the host. Trying again…";
+}
+
+/** Notes (or the trash, with `trashed`) that pass `filter`; `version` changes whenever the page changed something the list shows. */
+export function useNotesList(filter: NoteFilter, trashed: boolean, version: number): NotesListState {
   const [state, setState] = useState<NotesListState>({ items: [], total: 0, loading: true, error: null, authors: [] });
-  const project = projectOf(scope);
-  const { by, author } = who;
+  const [tick, setTick] = useState(0);
+  const { phase } = useRecorder();
+  const project = projectOf(filter.scope);
+  const { kind, tag, by, author } = filter;
+  const q = filter.q.trim();
   useEffect(() => {
     let alive = true;
-    const t = setTimeout(() => {
-      listNotes({ project, q: query.trim() || undefined, tag: tag ?? undefined, by: by ?? undefined, author: author ?? undefined, trashed, limit: LIST_LIMIT }).then(
-        (p) => alive && setState({ items: p.items, total: p.total, loading: false, error: null, authors: p.authors ?? [] }),
-        (e: unknown) => alive && setState((s) => ({ ...s, loading: false, error: whyFailed(e) })),
-      );
-    }, query ? SEARCH_DELAY_MS : 0);
-    return () => { alive = false; clearTimeout(t); };
-  }, [project, query, tag, by, author, trashed, version]);
+    listNotes({ project, q: q || undefined, tag: tag ?? undefined, by: by ?? undefined, author: author ?? undefined, kind: kind ?? undefined, trashed, limit: NOTES_PAGE_MAX }).then(
+      (p) => {
+        if (!alive) return;
+        // A host from before kinds ignores `kind` and sends no facets: then it is filtered here.
+        const ownKind = !!kind && !p.facets && !trashed;
+        const items = ownKind ? p.items.filter((n) => kindOf(n) === kind) : p.items;
+        setState({ items, total: ownKind ? items.length : p.total, loading: false, error: null, authors: p.authors ?? [], facets: p.facets });
+      },
+      (e: unknown) => alive && setState((s) => ({ ...s, loading: false, error: listError(e, s.items.length > 0) })),
+    );
+    return () => { alive = false; };
+  }, [project, q, tag, by, author, kind, trashed, version, tick, phase]);
+  const again = !!state.error || state.items.some((n) => n.recording && BUSY.has(n.recording.state));
+  useEffect(() => (again ? startVisiblePoll(() => setTick((t) => t + 1), BUSY_POLL_MS) : undefined), [again]);
   return state;
+}
+
+/** The project folders the page knows, for the names of projects; none when they can't be read. */
+export function useNoteRoots(): WorkspaceRoot[] {
+  const [roots, setRoots] = useState<WorkspaceRoot[]>([]);
+  useEffect(() => { listRoots().then(setRoots, (e: unknown) => console.debug(`project names for notes unavailable: ${whyFailed(e)}`)); }, []);
+  return roots;
+}
+
+const GROUPS_KEY = "cm.notes.groups";
+/** What the browser remembers: how the list is grouped, and the closed groups as `<by>:<key>`. */
+export interface GroupPref { by: GroupBy; closed: string[] }
+/** Closed groups remembered at most; the oldest are forgotten (old months, deleted tags). */
+const CLOSED_MAX = 100;
+type Store = Pick<Storage, "getItem" | "setItem">;
+const browserStore = (): Store | null => { try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; } }; // storage blocked: nothing is remembered
+
+export function readGroups(store: Store | null = browserStore()): GroupPref {
+  try {
+    const v = JSON.parse(store?.getItem(GROUPS_KEY) ?? "{}") as { by?: unknown; closed?: unknown };
+    return { by: GROUP_BYS.find((b) => b === v.by) ?? "date", closed: Array.isArray(v.closed) ? v.closed.filter((k): k is string => typeof k === "string") : [] };
+  } catch (e) {
+    console.debug(`saved note groups unreadable: ${whyFailed(e)}`);
+    return { by: "date", closed: [] };
+  }
+}
+export function writeGroups(pref: GroupPref, store: Store | null = browserStore()): void {
+  try { store?.setItem(GROUPS_KEY, JSON.stringify(pref)); } catch (e) { console.debug(`note groups not saved: ${whyFailed(e)}`); }
+}
+/** `pref` with one group of the current grouping opened or closed. */
+export function toggleGroup(pref: GroupPref, key: string): GroupPref {
+  const id = `${pref.by}:${key}`;
+  return { ...pref, closed: pref.closed.includes(id) ? pref.closed.filter((k) => k !== id) : [...pref.closed, id].slice(-CLOSED_MAX) };
+}
+
+export interface NoteGrouping { by: GroupBy; setBy: (by: GroupBy) => void; isClosed: (key: string) => boolean; toggle: (key: string) => void }
+export function useNoteGrouping(): NoteGrouping {
+  const [pref, setPref] = useState(readGroups);
+  const save = useCallback((next: GroupPref) => { setPref(next); writeGroups(next); }, []);
+  return { by: pref.by, setBy: (by) => save({ ...pref, by }), isClosed: (key) => pref.closed.includes(`${pref.by}:${key}`), toggle: (key) => save(toggleGroup(pref, key)) };
 }

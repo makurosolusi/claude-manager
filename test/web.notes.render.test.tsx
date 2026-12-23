@@ -11,14 +11,14 @@ import { NoteNoticeBar } from "../src/web/components/notes.notice.tsx";
 import { SlashMenu } from "../src/web/components/notes.slash.menu.tsx";
 import { NotesTrash } from "../src/web/components/notes.trash.tsx";
 import { filterSlash } from "../src/web/lib/notes.slash.ts";
-import { actionItems } from "../src/web/lib/notes.view.ts";
+import { actionItems, NO_FILTER } from "../src/web/lib/notes.view.ts";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
 const meta = (o: Partial<NoteMeta>): NoteMeta => ({ id: "id000001", project: "_global", path: "x.md", title: "T", tags: [], pinned: false, template: "none", created: "2026-12-10T08:00:00Z", updated: "2026-12-18T11:00:00Z", ...o });
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const noop = () => undefined;
 
-const listProps = { total: 3, loading: false, error: null, selectedId: null, query: "", tag: null, now: NOW, onQuery: noop, onTag: noop, onOpen: noop, empty: "No notes here yet." };
+const listProps = { total: 3, loading: false, error: null, selectedId: null, filter: NO_FILTER, onFilter: noop, now: NOW, onOpen: noop };
 
 describe("notes list", () => {
   const items = [meta({ id: "id000001", title: "Plain note", tags: ["work"] }), meta({ id: "id000002", title: "Pinned note", pinned: true, tags: ["work", "idea"] }), meta({ id: "id000003", title: "Newer note", updated: "2026-12-18T11:50:00Z" })];
@@ -33,17 +33,52 @@ describe("notes list", () => {
     expect(out).toContain("Created");
   });
   test("an empty list says so, and a long one says how many are shown", () => {
-    expect(html(createElement(NotesList, { ...listProps, items: [], total: 0 }))).toContain("No notes here yet.");
+    expect(html(createElement(NotesList, { ...listProps, items: [], total: 0 }))).toContain("No notes yet");
     expect(html(createElement(NotesList, { ...listProps, items: items.slice(0, 1), total: 120 }))).toContain("Showing 1 of 120");
   });
   test("marks the open note and the chosen tag", () => {
-    const out = html(createElement(NotesList, { ...listProps, items, selectedId: "id000002", tag: "work" }));
+    const out = html(createElement(NotesList, { ...listProps, items, selectedId: "id000002", filter: { ...NO_FILTER, tag: "work" } }));
     expect(out).toContain('aria-current="true"');
-    expect(out).toContain('aria-pressed="true"');
+    expect(out).toContain('aria-label="Remove filter: #work"');
+  });
+  test("each group header has its count and opens and closes; the count is of the whole group, not of the rows drawn", () => {
+    const many = Array.from({ length: 30 }, (_, i) => meta({ id: `many${String(i).padStart(4, "0")}`, updated: "2026-12-18T10:00:00Z" }));
+    const out = html(createElement(NotesList, { ...listProps, items: many, total: 30 }));
+    expect(out).toMatch(/<h3[^>]*sticky[^>]*><button type="button" aria-expanded="true" aria-controls="[^"]+"/);
+    expect(out).toContain("30<span class=\"sr-only\"> notes</span>");
+    expect(out.match(/<li /g)).toHaveLength(20);
+    expect(out).toContain("Show more (10 left)");
+  });
+  test("when the host has more notes than it sent, only the last date group says so with a +", () => {
+    const out = html(createElement(NotesList, { ...listProps, total: 250, items: [meta({ id: "id000001", updated: "2026-12-18T10:00:00Z" }), meta({ id: "id000002", updated: "2026-10-01T10:00:00Z" })] }));
+    expect(out.match(/1\+<span/g)).toHaveLength(1);
+    expect(out.indexOf("October 2026")).toBeLessThan(out.search(/1\+<span/));
+  });
+  test("a closed group stays closed: its header and count show, its rows are not rendered", () => {
+    const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => (k === "cm.notes.groups" ? '{"by":"kind","closed":["kind:text"]}' : null), setItem: noop } });
+    try {
+      const out = html(createElement(NotesList, { ...listProps, total: 2, items: [meta({ id: "id000001", title: "Hidden one", kind: "text" }), meta({ id: "id000002", title: "Spoken one", kind: "voice" })] }));
+      expect(out).toContain('aria-expanded="false" aria-controls');
+      expect(out).toContain('aria-label="Text"');
+      expect(out).not.toContain("Hidden one");
+      expect(out).toContain("Spoken one");
+    } finally { if (real) Object.defineProperty(globalThis, "localStorage", real); else delete (globalThis as { localStorage?: unknown }).localStorage; }
+  });
+  test("a failed read keeps the rows under the message", () => {
+    const out = html(createElement(NotesList, { ...listProps, items, error: "Can't reach the host. Showing the last list." }));
+    expect(out).toContain('role="alert"');
+    expect(out).toContain("Plain note");
+  });
+  test("the project shows in All projects only, and Global notes carry no label", () => {
+    const n = [meta({ project: "-Users-me-Projects-shop" })];
+    expect(html(createElement(NotesList, { ...listProps, items: n }))).toContain(">Projects-shop<");
+    expect(html(createElement(NotesList, { ...listProps, items: n, filter: { ...NO_FILTER, scope: { kind: "project", id: "-Users-me-Projects-shop" } } }))).not.toContain("lucide-folder");
+    expect(html(createElement(NotesList, { ...listProps, items }))).not.toContain("lucide-folder");
   });
   test("a row in the list shows that it is a recording and how long", () => {
     const n = meta({ id: "note000001", title: "Talk", created: "2026-12-22T07:00:00Z", updated: "2026-12-22T07:00:00Z", recording: { seconds: 3725, state: "ready" } });
-    const out = html(createElement(NotesList, { ...listProps, items: [n], total: 1, now: Date.UTC(2026, 11, 22, 7, 0), empty: "" }));
+    const out = html(createElement(NotesList, { ...listProps, items: [n], total: 1, now: Date.UTC(2026, 11, 22, 7, 0) }));
     expect(out).toContain('aria-label="Recording"');
     expect(out).toContain("1:02:05");
   });
