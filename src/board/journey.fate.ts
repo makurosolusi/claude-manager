@@ -7,11 +7,11 @@ import { requestReader, type JourneyChat } from "./journey.host.ts";
 import { FATES_MAX, type FateState, type MessageFate, type MessageRef } from "./journey.types.ts";
 
 /** What became of the owner's newest messages that are a request, oldest first. A question, a "yes" or a message without a record is not in it. */
-export function buildFates(db: Database, managerId: string, chat: JourneyChat): MessageFate[] {
+export function buildFates(db: Database, managerId: string, chat: JourneyChat, now = Date.now()): MessageFate[] {
   const rows = db.query<MessageRef & { state: InboxState; taskId: number | null }, [string, number]>(`SELECT msg_uuid AS uuid, at, state, task_id AS taskId FROM task_inbox
     WHERE manager_id = ? AND channel <> 'backfill' AND state IN ('open','filed','merged') ORDER BY id DESC LIMIT ?`).all(managerId, FATES_MAX);
   if (!rows.length) return [];
-  const read = requestReader(db, managerId, chat);
+  const read = requestReader(db, managerId, chat, now);
   const known = new Map<number, FateState>();
   const out: MessageFate[] = [];
   for (const { uuid, at, state, taskId } of rows) {

@@ -2,7 +2,7 @@ import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
-import { applyEvent, emptyChat, type ChatState, type WireEvent } from "@/lib/managers.model.ts";
+import { applyEvent, emptyChat, endTurn, type ChatState, type WireEvent } from "@/lib/managers.model.ts";
 import { isSyntheticTurnEnd } from "@/lib/managers.turn.ts";
 import { reduceShells, type ShellRun } from "@/lib/workspace.background.ts";
 
@@ -48,7 +48,13 @@ export const withWorkerViews = (v: ChatView, src: object): ChatView => {
 /** Replaces the worker list (an action result or a live refetch). */
 export const setWorkerViews = (v: ChatView, list: WorkerView[]): ChatView => ({ ...v, workerViews: list });
 
-const AGENT_TOOLS = ["Agent", "Task"];
+/** A status frame says who works now: without a child nothing does, so a turn that was open is over (a host restart, a crash, a stop). */
+export function withStatus(v: ChatView, m: Pick<ManagerRecord, "pid">): ChatView {
+  const chat = m.pid === null ? endTurn(v.chat) : v.chat;
+  return chat === v.chat ? v : { ...v, chat };
+}
+
+const AGENT_TOOLS =["Agent", "Task"];
 /**
  * True for an event after which the host's worker list may have changed: a task event (a terminal chat's ledger sends one per
  * worker start and stop), a turn end, an Agent/Task call starting (a foreground worker has no task event) or returning.
@@ -146,5 +152,5 @@ export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit"> & { hostR
   return cut ? [{ key: "host-restart", text: "Host restarted while this manager was working" }] : [];
 }
 
-/** The crash note the host sends as a user turn reads as a system row, not as the owner's words. */
-export const isHostNote = (text: string): boolean => text.startsWith("[claude-manager]");
+/** The crash note the host sends as a user turn reads as a system row, not as the owner's words; his own words never do, whatever they look like. */
+export const isHostNote = (m: { text: string; own?: true }): boolean => !m.own && m.text.startsWith("[claude-manager]");

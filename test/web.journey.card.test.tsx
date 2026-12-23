@@ -59,7 +59,7 @@ describe("JourneyCard", () => {
   });
   test("a step the watchdog stopped says so in plain words", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey({ steps: [{ title: "Build", state: "stuck", why: "stopped by the watchdog" }, { title: "Ship", state: "next" }] })]} hidePaths={false} defaultOpen />);
-    expect(html).toContain("claude-manager stopped the helper, which hung or was cut off");
+    expect(html).toContain("The app stopped the helper, which hung or was cut off");
     expect(html).not.toMatch(/>[^<]*watchdog/);
   });
   test("collapsed by default: one slim line with the title, the state word and the count; the body is hidden", () => {

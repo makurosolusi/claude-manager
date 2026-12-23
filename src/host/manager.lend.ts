@@ -6,7 +6,7 @@ import type { CutBy, ManagerRecord } from "./host.types.ts";
 import type { LiveChild as Live } from "./manager.types.ts";
 import { RegistryMessage } from "./manager.message.ts";
 import { BYPASS_RISK } from "./manager.spawn.ts";
-import { timeUp, type ModeAnchor, type ModeBackWhy } from "./task.mode.ts";
+import { lent, timeUp, type ModeAnchor, type ModeBackWhy } from "./task.mode.ts";
 
 // Lending "Don't ask" to a chat for one task (task.mode.ts has the rules). The note is on disk before Claude Code is told, and it counts
 // only once Claude Code took the mode; going back happens the other way round. A chat that can't be told to go back is stopped.
@@ -28,6 +28,7 @@ export abstract class RegistryLend extends RegistryMessage {
       if (r.mode !== "chat" || r.unattended) throw new CliError(`"Don't ask" for one task works only in a chat`, 1, "conflict");
       if (r.modeTask) throw new CliError(`This chat is already in "Don't ask" for a task`, 1, "conflict");
       const live = this.live.get(id);
+      if (live?.message) throw new CliError("It is answering a message from another device. Try again in a moment", 1, "conflict");
       const back = (live?.child.mode || r.permissionMode || this.d.permissionMode?.(r) || this.d.settingsMode?.(r) || "default") as PermissionMode;
       if (back === LOOSE || r.permissionMode === LOOSE) throw new CliError("This chat already works without asking", 1, "conflict");
       const now = this.now().getTime();
@@ -121,10 +122,22 @@ export abstract class RegistryLend extends RegistryMessage {
     if (had) await this.finishLoan(id);
   }
 
+  protected override async strictForMessage(rec: ManagerRecord, live: Live): Promise<boolean> {
+    return !rec.modeTask || (await live.child.setPermissionMode(rec.modeTask.back)).applied;
+  }
+
+  /** The check and the write are one step, so a loan that ends meanwhile always has the last word. */
+  protected override async looseAfterMessage(rec: ManagerRecord, live: Live): Promise<void> {
+    if (!lent(rec, this.now().getTime()) || this.live.get(rec.id) !== live) return;
+    if ((await live.child.setPermissionMode(LOOSE)).applied || !this.endLoan(rec.id, "unclear")) return;
+    void this.finishLoan(rec.id).catch((err: unknown) => this.log(`manager ${rec.id}: ending its task mode failed, tried again soon: ${msg(err)}`));
+  }
+
   /** A child that starts without the lent mode (Claude Code's settings turn it off) ends the loan. */
   protected override onMessageEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
+    const message = live.message !== undefined; // it runs in the chat's own mode, and says so
     super.onMessageEvent(rec, live, e);
-    if (e.type !== "meta" || !e.permissionMode || e.permissionMode === LOOSE || !rec.modeTask?.on || !this.endLoan(rec.id, "refused")) return;
+    if (message || e.type !== "meta" || !e.permissionMode || e.permissionMode === LOOSE || !rec.modeTask?.on || !this.endLoan(rec.id, "refused")) return;
     void this.finishLoan(rec.id).catch((err: unknown) => this.log(`manager ${rec.id}: ending its task mode failed, tried again soon: ${msg(err)}`));
   }
 

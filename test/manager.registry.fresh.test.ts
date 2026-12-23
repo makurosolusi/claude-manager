@@ -74,7 +74,7 @@ describe("startFresh after a resume found no conversation", () => {
     await s.reg.send(rec.id, "owner words", "u-4", "owner");
     await s.until(() => (one(s.reg, rec.id).exit?.reason === "missing-transcript" ? true : undefined), "missing-transcript exit");
     expect(s.cmds[0]).toContain("--resume");
-    expect(infos[0]?.first).toEqual({ text: "owner words", app: false, uuid: "u-4" });
+    expect(infos[0]?.first).toEqual({ text: "owner words", app: false, uuid: "u-4", tail: { chars: 11 } });
 
     s.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
     expect(await s.reg.startFresh(rec.id, infos[0]!.first)).toBe(true);

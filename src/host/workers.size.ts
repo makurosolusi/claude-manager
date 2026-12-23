@@ -9,6 +9,8 @@ export const OVER_SIZE_FACTOR = 2;
 /** Outside-brief paths kept per worker, and how many the warning names before "(+N)". */
 export const OUTSIDE_KEEP = 20;
 const OUTSIDE_NAMED = 2;
+/** Files kept per worker with the time it last changed them. */
+const EDITS_KEEP = 50;
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 export interface Sized { size: SizeLabel; minutes: number; own: string[] }
@@ -67,10 +69,13 @@ export function noteEdit(sized: Sized | null, outside: string[], path: string): 
   return [...outside, path].slice(-OUTSIDE_KEEP);
 }
 
-/** Records a worker's Edit/Write call that falls outside its brief on `rec`. */
-export function trackEdit(rec: { sized?: Sized | null; outside?: string[] }, tool: string, input: unknown): void {
+/** Records a worker's Edit/Write call on `rec`: when it changed the file (the newest EDITS_KEEP), and whether that falls outside its brief. */
+export function trackEdit(rec: { sized?: Sized | null; outside?: string[]; edits?: Record<string, number> }, tool: string, input: unknown, now: number): void {
   const path = editedPath(tool, input);
-  if (path) rec.outside = noteEdit(rec.sized ?? null, rec.outside ?? [], path);
+  if (!path) return;
+  rec.outside = noteEdit(rec.sized ?? null, rec.outside ?? [], path);
+  const { [path]: _again, ...others } = rec.edits ?? {};
+  rec.edits = Object.fromEntries([...Object.entries(others), [path, now]].slice(-EDITS_KEEP));
 }
 
 /** "45 min", "2 h", "2 h 5 min". */

@@ -33,29 +33,28 @@ const FAILED: ReadonlySet<JobRun["status"]> = new Set(["failed", "timeout"]);
 /** One thing with a time ahead: a reminder or a job's next run. */
 export interface NextThing { at: string; text: string; href: string }
 
-/** What is due, what failed or runs, and the nearest thing ahead. */
-export interface Coming { due: Reminder[]; failed: { job: JobView; run: JobRun }[]; running: { job: JobView; run: JobRun }[]; next: NextThing | null }
+/** What is due, what runs, and the nearest thing ahead. A failed job is not here: "Needs you" has it, until he dismisses it there. */
+export interface Coming { due: Reminder[]; running: { job: JobView; run: JobRun }[]; next: NextThing | null }
 
-/** Sorts reminders and jobs into what needs a look now and the one thing that comes next. A failed or running job is never also "next". */
+/** Sorts reminders and jobs into what needs a look now and the one thing that comes next. A running job is never also "next". */
 export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[], lastRun: JobsData["lastRun"], now: number): Coming {
   const { due, upcoming } = remindersInOrder(reminders, now);
   const withRun = jobs.flatMap((job) => { const run = lastRun(job.id); return run ? [{ job, run }] : []; });
-  const failed = withRun.filter(({ run }) => FAILED.has(run.status));
   const running = withRun.filter(({ run }) => run.status === "running");
   const ahead: NextThing[] = [
     ...upcoming.filter((r) => r.due !== NEXT_SESSION).map((r) => ({ at: r.due, text: r.text, href: REMINDERS_HREF })),
-    ...jobs.filter((j) => j.status === "active" && j.nextDueAt && Date.parse(j.nextDueAt) > now && ![...failed, ...running].some((x) => x.job.id === j.id))
+    ...jobs.filter((j) => j.status === "active" && j.nextDueAt && Date.parse(j.nextDueAt) > now && !running.some((x) => x.job.id === j.id))
       .map((j) => ({ at: j.nextDueAt!, text: j.brief, href: hashHref(`/jobs/${j.id}`) })),
   ];
-  return { due, failed, running, next: ahead.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] ?? null };
+  return { due, running, next: ahead.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] ?? null };
 }
 
 /** "18:00, news summary"; another day keeps its name: "Tomorrow 09:00, news summary". */
 export const nextWords = (n: NextThing, now: number): string => `${dueChip({ due: n.at, status: "open" }, now).label.replace(/^Today /, "")}, ${n.text}`;
 
-/** The closed card: "2 due · 1 failed · 1 running", else what comes next. */
+/** The closed card: "2 due · 1 running", else what comes next. */
 export function comingMeta(c: Coming, now: number): string {
-  const parts = [c.due.length ? `${c.due.length} due` : "", c.failed.length ? `${c.failed.length} failed` : "", c.running.length ? `${c.running.length} running` : ""].filter(Boolean);
+  const parts = [c.due.length ? `${c.due.length} due` : "", c.running.length ? `${c.running.length} running` : ""].filter(Boolean);
   return parts.join(" · ") || (c.next ? nextWords(c.next, now) : "Nothing planned");
 }
 
@@ -123,11 +122,11 @@ interface ViewProps {
   onDone: (r: Reminder) => void; onSnooze: (r: Reminder, at: string, label: string) => void; onMoveAll: (rs: readonly Reminder[]) => void; onRun?: (j: JobView) => void;
 }
 
-/** Due reminders (more than three as one line), then failed and running jobs (5 rows at a time), then the one thing that comes next. */
+/** Due reminders (more than three as one line), then running jobs (5 rows at a time), then the one thing that comes next. */
 export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }: ViewProps) {
   const [open, setOpen] = useState(false);
   const many = c.due.length > OVERDUE_ROWS_MAX;
-  const rows = [...(many && !open ? [] : c.due.map((due) => ({ due }))), ...c.failed, ...c.running];
+  const rows = [...(many && !open ? [] : c.due.map((due) => ({ due }))), ...c.running];
   const { visible, left, more } = useShowMore(rows, { initial: SHOW_MORE_WIDGET });
   return (
     <>
@@ -175,7 +174,7 @@ function useComing(on: boolean) {
   return {
     c, now, reload, reminders, jobs, acts,
     facts: {
-      content: c.due.length + c.failed.length + c.running.length > 0, line: c.next ? nextWords(c.next, now) : undefined,
+      content: c.due.length + c.running.length > 0, line: c.next ? nextWords(c.next, now) : undefined,
       loading: on && (list.loading || jobs.loading), fail: error ? failOf(error) : null, okAt: times.length === 2 ? Math.min(...times) : null,
     },
     busy: acts.busy || starting,
@@ -198,7 +197,7 @@ const Problems = ({ s }: { s: ComingState }) => (
 );
 
 /**
- * The Coming up card: what is due, failed or running; with none of those only the next thing, as one line; and "Remind me…". `next`: the same
+ * The Coming up card: what is due or running; with none of those only the next thing, as one line; and "Remind me…". `next`: the same
  * thing for the column's calm line. `remind`: the quiet "+ Remind me" for a column without this card; it never makes the card appear.
  */
 export function useComingCard(on: boolean): CardView & { next: NextThing | null; now: number; remind: ReactNode } {

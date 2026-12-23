@@ -6,9 +6,11 @@ import { markForgotten } from "./host.forgotten.ts";
 import { within } from "./chat.lines.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
 import { checkCwd, checkCwdShape, checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
+import { MARK_RE } from "../control/message.mark.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
+import type { TurnTail } from "../managers/turn.parts.ts";
 import { dropOrder } from "../policy/policy.orders.ts";
-import { forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
+import { APP_MARK, forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
 import { bracketedPaste, sanitizePaste, TerminalChildren } from "./manager.terminal.ts";
 import type { LiveChild as Live, TermLive, UnansweredTurn } from "./manager.types.ts";
 import { assignCallName } from "./manager.animals.ts";
@@ -38,6 +40,16 @@ function turnOf(rec: ManagerRecord, note: string | null, text: string | null, fr
   if (!body) return null;
   const app = (!!text && from !== "owner") || (!!note && note !== rec.ownerNote);
   return { body: app ? markApp(body) : body, app };
+}
+
+/**
+ * Which end of the turn is the message, so the page can draw a note ahead of it apart (turn.parts.ts); it never changes what is
+ * delivered or whose turn it is. Undefined for a turn that is the app's alone. `his`: the owner's own channel sent it, and not through the
+ * command line, whose messages open with a mark of their own.
+ */
+function tailOf(text: string | null, from: TurnFrom, ownerTry: boolean): TurnTail | undefined {
+  if (!text || (from !== "owner" && !text.startsWith(APP_MARK))) return undefined;
+  return { chars: text.length, ...(from === "owner" && ownerTry && MARK_RE.exec(text)?.[1] !== "cli" ? { his: true } : {}) };
 }
 
 /**
@@ -72,6 +84,8 @@ export abstract class RegistryDelivery extends TerminalChildren {
     const withNote = !!rec.note && rec.note !== text;
     const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
     if (!turn) return;
+    // Without a note of the app the whole turn is the message, also when it carries earlier words of his.
+    const tail = tailOf(turn.app ? text : text && turn.body, from, ownerTry);
     if (images?.length) this.needsVision.add(rec.id); // before the spawn, so its pick can avoid no-vision entries
     let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
     // The child was already running on a connection that can't read images while another can: restart on that one.
@@ -82,7 +96,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     delete rec.ownerNote;
     delete rec.noteImages;
     await this.d.beforeTurn?.(rec, uuid);
-    this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined); // persists through the status change
+    this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); // persists through the status change
     if (from === "owner" && text) this.titleFromPrompt(rec, text);
   }
 
@@ -218,7 +232,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.cancelResume(id);
       const live = await this.ensureLive(rec);
       const uuid = crypto.randomUUID();
-      if (first) this.sendLive(rec, live, first.text, uuid, first.app, first.uuid ? this.resent(rec, [first.uuid], uuid, { earlier: first.earlierImages ?? 0 }) : undefined);
+      if (first) this.sendLive(rec, live, first.text, uuid, first.app, first.uuid ? this.resent(rec, [first.uuid], uuid, { earlier: first.earlierImages ?? 0 }) : undefined, first.tail);
       return true;
     });
   }
@@ -272,7 +286,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
           this.keepOwnerWords(rec.id, prompt, "owner", ownerTry);
           const uuid = crypto.randomUUID();
           await this.d.beforeTurn?.(rec, uuid);
-          this.sendLive(rec, live, prompt, uuid, false);
+          this.sendLive(rec, live, prompt, uuid, false, undefined, tailOf(prompt, "owner", ownerTry));
           this.titleFromPrompt(rec, prompt);
         }
       });

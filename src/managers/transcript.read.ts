@@ -34,6 +34,8 @@ export interface UiMessage {
   steps?: TranscriptStep[];
   /** Images the owner attached (refs only, never base64); absent when none. */
   images?: AttachmentRef[];
+  /** `text` is the owner's own, whatever it looks like (`turnMessages`); set for the page only. */
+  own?: true;
 }
 
 /** One non-Agent tool call as a reloaded chat lists it. */

@@ -1,0 +1,1 @@
+**Your words stay in your own bubble.** When a note of the app goes to the manager together with your message, the chat shows the two apart, also after a reload, and what the app tells a new manager about itself is no longer in your first bubble.

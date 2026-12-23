@@ -1,0 +1,1 @@
+**Two helpers on one file, or one that takes long.** Working now says when two helpers change the same file, and tells their manager. It also says when a helper takes much longer than its role usually does. [Open Workspace](#/workspace)

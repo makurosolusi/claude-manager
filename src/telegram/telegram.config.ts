@@ -20,6 +20,7 @@ export const TELEGRAM_DEFAULTS: TelegramSettings = {
   screenshotDirs: [],
   screenshotDefaults: true,
   reminders: true,
+  morning: true,
 };
 
 /** Most screenshot folders kept; more are dropped on read. */
@@ -51,6 +52,7 @@ export function telegramSettings(c: Config): TelegramSettings {
     screenshotDirs: Array.isArray(raw.screenshotDirs) ? raw.screenshotDirs.map((d) => expandHome(d)).filter((d): d is string => !!d && isAbsolute(d)).slice(0, SCREENSHOT_DIRS_MAX) : D.screenshotDirs,
     screenshotDefaults: typeof raw.screenshotDefaults === "boolean" ? raw.screenshotDefaults : D.screenshotDefaults,
     reminders: typeof raw.reminders === "boolean" ? raw.reminders : D.reminders,
+    morning: typeof raw.morning === "boolean" ? raw.morning : D.morning,
   };
 }
 
@@ -80,4 +82,5 @@ export const TELEGRAM_SETTINGS: readonly Setting[] = [
   { key: "telegram.screenshotDirs", type: "list", default: TELEGRAM_DEFAULTS.screenshotDirs, summary: `Extra folders a screenshot may be sent from (absolute, up to ${SCREENSHOT_DIRS_MAX})`, applies: "now", ownerOnly: OWNER, check: async (d) => void checkScreenshotDir(d), get: (c) => telegramSettings(c).screenshotDirs },
   { key: "telegram.screenshotDefaults", type: "bool", default: TELEGRAM_DEFAULTS.screenshotDefaults, summary: "Allow screenshots from ~/.claude-manager/screenshots, the browser's shots and your project folders (off = only your own folders)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).screenshotDefaults },
   { key: "telegram.reminders", type: "bool", default: TELEGRAM_DEFAULTS.reminders, summary: "Send each reminder with a time to Telegram when it comes due (off = only reminders made in a Telegram chat)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).reminders },
+  { key: "telegram.morning", type: "bool", default: TELEGRAM_DEFAULTS.morning, summary: "One Telegram message in the morning: what finished overnight, what waits for you, the cost and today's plan (only on days with something to say)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).morning },
 ];

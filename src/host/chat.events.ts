@@ -7,6 +7,7 @@
 import { callUsageOf, contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
+import type { TurnParts } from "../managers/turn.parts.ts";
 import type { CutBy } from "./manager.record.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
 import type { EventImage } from "../attachments/attachments.blocks.ts";
@@ -49,8 +50,8 @@ export type UiEvent =
   | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; model?: string }
   /** `images`: a tool's screenshots and other images; their base64 `data` is host-only (see `publicEvent`). */
   | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string; images?: EventImage[] }
-  /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). */
-  | { type: "user"; uuid: string; text: string; images?: EventImage[] }
+  /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). `parts`: who wrote which part of `text`, for drawing it only. */
+  | { type: "user"; uuid: string; text: string; images?: EventImage[]; parts?: TurnParts }
   | { type: "notice"; text: string }
   /**
    * A subagent line (it carries `parent_tool_use_id`). `toolUses` keep their inputs for the host worker registry only:
@@ -111,6 +112,8 @@ export interface MapState {
   garbled?: number;
   /** Image refs of turns written and not echoed yet, by uuid (no base64), for a child whose echo leaves the images out. */
   sent?: Record<string, EventImage[]>;
+  /** The parts of turns written and not echoed yet, by uuid (turn.parts.store.ts). */
+  parts?: Record<string, TurnParts>;
 }
 
 export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });

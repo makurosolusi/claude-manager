@@ -76,7 +76,7 @@ describe("the Work widget is the team's queue", () => {
   });
   test("a stop by the watchdog is said in plain words", () => {
     const out = work(board([step("T-3", "blocked", { why: "stopped by the watchdog" })]), "stuck");
-    expect(text(out)).toContain("Stuck: claude-manager stopped the helper, which hung or was cut off");
+    expect(text(out)).toContain("Stuck: The app stopped the helper, which hung or was cut off");
     expect(out).not.toContain("watchdog");
   });
   test("a 200-character title wraps to 2 lines with the full title on hover, and every text row may shrink", () => {
@@ -176,8 +176,8 @@ describe("no ids for the owner", () => {
 });
 
 describe("widget order and titles", () => {
-  test("what waits on the owner first, then the queue, what runs, what comes next, people, and the rest", () => {
-    expect([...DOCK_CARD_IDS]).toEqual(["needs", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
+  test("what waits on the owner first, what happened while he was away, then the queue, what runs, what comes next, people, and the rest", () => {
+    expect([...DOCK_CARD_IDS]).toEqual(["needs", "since", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
     expect(DOCK_CARD_TITLES.files).toBe("Images");
   });

@@ -49,6 +49,8 @@ import { useSilentCheck } from "@/lib/workspace.silent.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useChatLocate, type LocateTarget } from "@/lib/chat.locate.ts";
 import { useChatPlace } from "@/lib/chat.place.ts";
+import { CHAT_KEYS_ATTR, useChatKeys } from "@/lib/chat.keys.ts";
+import { ComposerFold, useComposerFold } from "@/components/workspace.composer.fold.tsx";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
@@ -118,6 +120,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const hosted = files.length ? null : s.view.workerViews;
   useSilentCheck(id, hosted, s.setWorkers);
   const { scroll, standing, answer, newAt } = useAnswerScroll(id, s.view.chat, act.earlier.items);
+  useChatKeys(scroll);
   const draft = useDraftText();
   const phone = usePhone();
   // The request card is drawn (not hidden for this chat), so on a phone it can carry the team line.
@@ -167,6 +170,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const locator = useChatLocate(act.loadEarlier, shown && !act.earlier.loading);
 
   const waiting = s.approvals.filter((a) => a.status === "pending").length + requests.filter((r) => r.status === "pending").length;
+  const fold = useComposerFold(phone && waiting > 0, `${fill?.n ?? 0}:${insert?.n ?? 0}`);
   const before = useRef(waiting);
   // An answered card takes the focus with it: put it back where the owner types.
   useEffect(() => { if (before.current > 0 && waiting === 0) focusComposer(); before.current = waiting; }, [waiting]);
@@ -250,14 +254,14 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   );
   return (
     <div ref={dock.layoutRef} className="flex min-h-0 flex-1">
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div {...{ [CHAT_KEYS_ATTR]: "" }} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <LiveAnnouncer name={speakerName(speaker)} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <ActiveHeaderActions dock={dock} live={live} title={central ? null : taskText(headTitle(m, board.board?.journeys) ?? "", hidePaths) || null} />
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
       {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
-      {!empty && !startup && board.board?.journeys?.length ? <div ref={scroll.aboveRef} className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} hidePaths={hidePaths} onAnswer={focusComposer} folded={!scroll.atBottom} onShown={setCardShown}
+      {!empty && !startup && board.board?.journeys?.length ? <div ref={scroll.aboveRef} className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} hidePaths={hidePaths} onAnswer={fold.write} folded={!scroll.atBottom} onShown={setCardShown}
         team={joined ? { word: slimLabel(workingNow(s.view.workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div> : null}
       <PathContext.Provider value={{ root: root?.id, onOpenFile }}>
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -275,7 +279,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </div>
       </PathContext.Provider>
       <div className="pb-[env(safe-area-inset-bottom)]">
-        <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
+        <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6 max-sm:pb-2`}>
           <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
           {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
           <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
@@ -287,7 +291,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <SubtitleBar box={scroll.ref} managerId={id} />
           <SimilarRequest draft={draft} />
           <UsualRequest draft={draft} project={root?.id} />
-          <WorkspaceComposer
+          <ComposerFold fold={fold}><WorkspaceComposer
             onDraft={draft.type}
             managerId={id}
             draftKey={chatDraftKey(id)}
@@ -309,7 +313,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
               role={central ? { fixed: CENTRAL_NAME, reason: CENTRAL_AGENT_HINT } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
               model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}
               mode={{ changed: mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: changeMode, task: { on: !!m.modeTask, back: m.modeTask?.back, onPick: () => changeMode("bypassPermissions", true) } }} />}
-          />
+          /></ComposerFold>
         </div>
       </div>
     </div>

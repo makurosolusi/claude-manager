@@ -23,7 +23,7 @@ describe("Jobs header button", () => {
     const on = header(2);
     expect(on).toContain("motion-safe:animate-ping");
     expect(on).toContain("motion-reduce:hidden");
-    expect(on).toContain("Jobs: 2 running");
+    expect(on).toContain("Schedule: 2 running");
     expect(header(0)).not.toContain("animate-ping");
   });
 });

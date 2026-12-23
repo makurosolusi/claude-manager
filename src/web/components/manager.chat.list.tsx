@@ -36,7 +36,8 @@ const FooterRow = ({ f }: { f: Footer }) => (
 
 /** One saved transcript message (older pages, and sessions outside the host). */
 export function TranscriptItem({ m }: { m: UiMessage }) {
-  if (m.role === "user" && parsePeer(m.text)) return <PeerLines text={m.text} />;
+  if (m.role === "user" && isHostNote(m)) return <SystemMessage text={m.text} role="user" at={m.ts} />;
+  if (m.role === "user" && !m.own && parsePeer(m.text)) return <PeerLines text={m.text} />;
   if (m.role === "user") return <UserBubble><SentText text={m.text || "(prompt text not stored)"}>{(t) => <MessageText text={t} />}</SentText></UserBubble>;
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -91,9 +92,9 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
       {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
       {chat.messages.filter((m) => !folded.has(m.id) && !isForManager(m)).map((m) => (
         <li key={m.id} id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
-          {m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
+          {m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
             <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
-          ) : m.role === "user" && parsePeer(m.text) ? (
+          ) : m.role === "user" && !m.own && parsePeer(m.text) ? (
             <PeerLines text={m.text} workers={view.workerViews} />
           ) : m.role === "user" ? (
             <PictureContext.Provider value={pictures.at.get(m.id)!}><UserBubble><SentText text={m.text}>{(t) => <MessageText text={t} />}</SentText></UserBubble></PictureContext.Provider>

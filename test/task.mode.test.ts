@@ -161,6 +161,24 @@ describe("going back by itself", () => {
     expect(s.now().modeBack).toMatchObject({ why: "other-task" });
   });
 
+  test("his next messages about the same request leave it on: not filed yet, a question, a short yes", async () => {
+    const s = setup({ own: "default" });
+    await s.reg.send(s.id, "go", crypto.randomUUID());
+    await s.lend();
+    const t = s.asks("build the export page");
+    const say = (text: string) => capture(s.db, { managerId: s.id, project: s.cwd, cwd: s.cwd, uuid: crypto.randomUUID(), text, channel: "web" }, s.clock.now);
+    say("use the blue button there");
+    await s.tick();
+    fileRows({ db: s.db, now: () => s.clock.now }, { ids: [say("how long will it take").id!], action: "question", by: "m" });
+    expect(say("ok lanjut").captured).toBe(false);
+    await s.reg.send(s.id, "use the blue button there", crypto.randomUUID());
+    await s.tick();
+    expect([s.now().modeTask?.on, s.childMode()]).toEqual([true, "bypassPermissions"]);
+    s.move(t, "review");
+    await s.tick();
+    expect(s.now().modeBack?.why).toBe("check");
+  });
+
   test("given in the middle of a request, it is for that one; given between two, for the next", async () => {
     const s = setup({ own: "default" });
     const t = s.asks("build the export page");

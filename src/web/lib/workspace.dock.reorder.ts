@@ -6,10 +6,10 @@ import { DOCK_CARD_IDS, DOCK_CARD_TITLES, type DockCardId, type DockItemId } fro
 
 const DRAG_TYPE = "application/x-cm-dock-card";
 
-/** What a screen reader hears after a move: "Images moved, 2 of 4". */
+/** What a screen reader hears after a move: "Images moved to position 2 of 4". */
 export const movedText = (id: DockCardId, order: readonly DockCardId[], among: readonly DockCardId[]): string => {
   const row = order.filter((x) => among.includes(x));
-  return `${DOCK_CARD_TITLES[id]} moved, ${row.indexOf(id) + 1} of ${row.length}`;
+  return `${DOCK_CARD_TITLES[id]} moved to position ${row.indexOf(id) + 1} of ${row.length}`;
 };
 
 /**

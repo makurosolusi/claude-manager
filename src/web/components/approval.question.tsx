@@ -4,10 +4,10 @@ import { Input } from "@/components/ui/input.tsx";
 import { BTN } from "@/components/approval.parts.tsx";
 import type { AskQuestion } from "@/lib/approval.summary.ts";
 
-interface Props { questions: AskQuestion[]; busy: boolean; onSubmit: (answers: Record<string, string>) => void }
+interface Props { questions: AskQuestion[]; busy: boolean; onSubmit: (answers: Record<string, string>) => void; /** A question that already stands above the form: here only a screen reader hears it. */ titled?: string }
 
 /** AskUserQuestion body: options as buttons plus an "Other" field. One single-choice question answers on tap; several or multi-choice need Send. */
-export function QuestionForm({ questions, busy, onSubmit }: Props) {
+export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
   const [picks, setPicks] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const instant = questions.length === 1 && !questions[0]!.multiSelect;
@@ -27,7 +27,7 @@ export function QuestionForm({ questions, busy, onSubmit }: Props) {
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (complete && !busy) submit(); }}>
       {questions.map((q) => (
         <fieldset key={q.question} className="flex min-w-0 flex-col gap-2">
-          <legend className="text-sm font-medium text-foreground">{q.header && <span className="mr-2 rounded-sm border px-1.5 text-xs font-normal text-muted-foreground">{q.header}</span>}{q.question}</legend>
+          <legend className={q.question === titled ? "sr-only" : "text-sm font-medium text-foreground"}>{q.header && <span className="mr-2 rounded-sm border px-1.5 text-xs font-normal text-muted-foreground">{q.header}</span>}{q.question}</legend>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {q.options.map((o) => (
               <Button key={o.label} type="button" variant={(picks[q.question] ?? []).includes(o.label) && !other[q.question] ? "default" : "outline"} disabled={busy} title={o.description}

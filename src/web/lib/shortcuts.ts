@@ -4,7 +4,7 @@ import { isNotesShortcut } from "./notes.float.ts";
 import { isWorkingShortcut } from "./presence.menu.ts";
 import { isScreenshotKey } from "./screenshot.keys.ts";
 import { shellShortcut } from "./shell.routes.ts";
-import { isAltShift } from "./workspace.floats.ts";
+import { FLOAT_LABEL, isAltShift } from "./workspace.floats.ts";
 import { isOpenFolderKey } from "./workspace.folders.ts";
 import { tabForAltKey } from "./workspace.panel.ts";
 import { sidebarKey } from "./workspace.sidebar.keys.ts";
@@ -25,6 +25,21 @@ const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable=
 export function isHelpKey(e: Pick<Press, "key" | "metaKey" | "ctrlKey" | "altKey"> & { isComposing?: boolean; defaultPrevented?: boolean }, target: { closest?: (s: string) => unknown } | null, covered: boolean): boolean {
   return e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented && !covered && !target?.closest?.(TYPING);
 }
+
+type Plain = Mods & Pick<Press, "key"> & { isComposing?: boolean; repeat?: boolean; defaultPrevented?: boolean };
+const bare = (e: Plain): boolean => !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented;
+/** ⌥⇧A: the focus goes to the newest approval on the page. */
+export const isAnswerFocusKey = (e: Mods & Pick<Press, "key" | "code">): boolean => isAltShift(e, "A");
+/** Y and N on an approval that has the focus. A held key is one press. */
+export function answerKeyOf(e: Plain): "allow" | "deny" | null {
+  if (!bare(e) || e.repeat) return null;
+  const key = e.key.toLowerCase();
+  return key === "y" ? "allow" : key === "n" ? "deny" : null;
+}
+const MESSAGE_KEYS: Record<string, "next" | "previous" | "newest"> = { j: "next", k: "previous", g: "newest" };
+/** J, K and G in the open chat, not while typing. */
+export const messageKeyOf = (e: Plain, target: { closest?: (s: string) => unknown } | null): "next" | "previous" | "newest" | null =>
+  bare(e) && !target?.closest?.(TYPING) ? MESSAGE_KEYS[e.key.toLowerCase()] ?? null : null;
 
 export interface Shortcut {
   what: string;
@@ -55,7 +70,7 @@ export const TOP_SHORTCUTS: readonly Shortcut[] = [
   { what: "Files and tools", press: cmd("b"), heard: isFilesKey },
   { what: "Notes", press: altShift("n"), heard: isNotesShortcut },
   { what: "Reminders", press: altShift("r"), heard: (e) => isAltShift(e, "R") },
-  { what: "Schedule", press: altShift("j"), heard: (e) => isAltShift(e, "J") },
+  { what: FLOAT_LABEL.jobs, press: altShift("j"), heard: (e) => isAltShift(e, "J") },
   { what: "Messages", press: altShift("c"), heard: (e) => isAltShift(e, "C") },
   { what: "This list", press: plain("?", { shiftKey: true }), heard: (e) => isHelpKey(e, null, false) },
 ];
@@ -72,6 +87,10 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   { what: "Compact or wide chats", press: alt("l"), heard: sidebar("rail") },
   { what: "Collapse the projects", press: cmd("\\", { shiftKey: true }), heard: sidebar("collapse") },
   { what: "Collapse the menu on the left", press: cmd("\\"), heard: (e) => shellShortcut(e, null) === "sidebar" },
+  { what: "Go to the newest approval", press: altShift("a"), heard: isAnswerFocusKey },
+  { what: "Allow or refuse, on that approval", press: plain("y"), heard: (e) => answerKeyOf(e) === "allow", keyText: "Y / N" },
+  { what: "Next or previous message", press: plain("j"), heard: (e) => messageKeyOf(e, null) === "next", keyText: "J / K" },
+  { what: "Newest message", press: plain("g"), heard: (e) => messageKeyOf(e, null) === "newest" },
 ];
 
 /** The keys of a press as the owner reads them: ["⌘", "⇧", "O"] on a Mac, ["Ctrl", "Shift", "O"] elsewhere. */
