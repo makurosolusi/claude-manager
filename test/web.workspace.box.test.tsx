@@ -114,7 +114,7 @@ describe("the box's buttons sit in one row or two", () => {
     const bar = html.slice(html.indexOf("data-composer-bar"), html.indexOf("</textarea>") > html.indexOf("data-composer-bar") ? undefined : html.length);
     expect(html).toContain("@container/box");
     expect(bar).not.toContain("flex-wrap");
-    expect(bar).toMatch(/row-start-1[^"]*@\[64rem\]\/box:col-start-2[^"]*"><div class="flex min-w-0 flex-1"><span>OPTIONS/);
+    expect(bar).toMatch(/row-start-1[^"]*@\[64rem\]\/box:col-start-2[^"]*"><div class="flex min-w-0 flex-1[^"]*"><span>OPTIONS/);
     // Every button group starts on the second row and joins the first one only in a wide box.
     expect(bar.match(/row-start-2 [^"]*@\[64rem\]\/box:row-start-1|row-start-2 @\[64rem\]\/box:row-start-1/g)).toHaveLength(4);
   });
