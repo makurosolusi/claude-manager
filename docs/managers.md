@@ -282,7 +282,7 @@ A manager searches what you and it said earlier in its own chat, also before a c
 
 Claude Code compacts a long session by itself; nobody has to do anything. Right after, every manager (and any session with running workers) gets a carry-over, before anything else. It is built from the app's own data, never from Claude's summary: all open requests, messages of the owner that are not filed yet, open questions, running workers with their folders, his last 8 messages word for word, decisions with reasons, files, and check and install commands. Texts the app wrote (`[claude-manager] …`, watch lines, hook feedback, notifications, `/compact`) never count as his.
 
-The carry-over takes at most 6,500 characters, less when the feature map, the identity and the foundation need the room; the brain notes give way to it. Long messages are cut inline, and requests that don't fit are listed by number. The whole text, secrets masked, is in `~/.claude-manager/brain/<project>/_carry.md`; its first line names the chat, because the next chat of the project that is compacted replaces it. The goal, notes and pending verifications follow after it as far as there is room. `mcp__cm__status` reports the current context percentage.
+The carry-over takes at most 6,500 characters, less when the feature map, the identity and the foundation need the room; the brain notes give way to it. Long messages are cut inline, and requests that don't fit are listed by number. The whole text, secrets masked, is in `~/.claude-manager/brain/<project>/_carry/<session id>.md`: one file per chat, the newest 20 per project are kept. The goal, notes and pending verifications follow after it as far as there is room. `mcp__cm__status` reports the current context percentage.
 
 ## Self-work meter
 

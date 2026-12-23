@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { addTo, mutateGlobal } from "../src/brain/brain.global.store.ts";
 import { readBrain, writeBrain } from "../src/brain/brain.store.ts";
@@ -9,7 +9,7 @@ import { handleLifecycle, SESSION_CONTEXT_MAX_CHARS } from "../src/commands/hook
 import { featureMapBlock } from "../src/features/features.map.ts";
 import { HOST_SESSION_ENV } from "../src/host/host.owned.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
-import { buildCarry, CARRY_MAX, carryPath, renderCarry, unionOrders, type Carry } from "../src/policy/carry.ts";
+import { buildCarry, CARRY_FILES_MAX, CARRY_MAX, carryPath, renderCarry, unionOrders, type Carry } from "../src/policy/carry.ts";
 import { writeBeat } from "../src/policy/heartbeat.ts";
 import { managerIdentity } from "../src/policy/policy.identity.ts";
 import { ownerMessages, ORDER_WINDOWS } from "../src/policy/state.checkpoint.ts";
@@ -21,6 +21,7 @@ import { openSnapshotPath, readOpenSnapshot, writeOpenSnapshot } from "../src/ta
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 // test-only: made-up transcripts and requests in a temp HOME.
 const ctx = useTempHome();
@@ -48,7 +49,7 @@ const withDb = (fn: (db: Database) => void) => {
 };
 const send = (db: Database, text: string, min: number, managerId = SID) => capture(db, { managerId, project: "p", cwd: cwd(), uuid: `u-${min}`, text, channel: "web" }, T0 + min * MIN).id!;
 const start = () => JSON.parse(handleLifecycle("session-start", input(), env, {})).hookSpecificOutput.additionalContext as string;
-const full = () => readFileSync(carryPath(projectKeyOf(cwd())), "utf8");
+const full = () => readFileSync(carryPath(projectKeyOf(cwd()), SID), "utf8");
 const carry = () => buildCarry({ session: SID, managerId: SID, transcript: transcript(), now: T0 + 1000 * MIN });
 
 /** A project brain with more notes than any start can show. */
@@ -171,11 +172,11 @@ describe("what fits", () => {
   test("a full one keeps its size, every request id, all 8 messages and the last line", () => {
     write(emptySummary);
     for (const max of [CARRY_MAX, 4000]) {
-      const text = renderCarry(big(60), max, "/b/_carry.md");
+      const text = renderCarry(big(60), max, "/b/_carry/s.md", "chat_recall");
       expect(text.length).toBeLessThanOrEqual(max);
       for (let i = 0; i < 60; i++) expect(text).toContain(`T-${100 + i}`);
       for (let i = 0; i < 8; i++) expect(text).toContain(`order ${i} `);
-      expect(text).toContain("/b/_carry.md");
+      expect(text).toContain("/b/_carry/s.md");
       expect(text.trimEnd().split("\n").at(-1)).toContain("chat_recall");
     }
   });
@@ -198,7 +199,7 @@ describe("what fits", () => {
     for (const id of ids) expect(text).toContain(id);
     for (let i = 32; i < 40; i++) expect(text).toContain(`"order number ${i} `);
     expect(text).toContain("chat_recall");
-    expect(text).toContain(carryPath(key));
+    expect(text).toContain(carryPath(key, SID));
     expect(text.endsWith([featureMapBlock(), managerIdentity(null, env), FOUNDATION].join("\n\n"))).toBe(true);
     expect(full()).toContain(`order number 39 ${"w".repeat(1500)}`);
   });
@@ -217,6 +218,60 @@ test("with a brain full of pinned notes all 6 running helpers are listed", async
   expect(text).toContain("## Owner's rules"); // the pinned notes are there, behind
   for (let i = 1; i <= 6; i++) expect(text).toContain(`- helper${i} (coder), idle 0 min, folder /w/tree-${i}`);
   expect(text.indexOf("helper6")).toBeLessThan(text.indexOf("# Project brain"));
+});
+
+describe("the whole text on disk", () => {
+  const key = () => projectKeyOf(cwd());
+  const startAs = (id: string, more: Record<string, string> = {}) => handleLifecycle("session-start", { ...input(), session_id: id, agent_type: "manager" }, more, {});
+
+  test("each chat has its own file, readable by the owner only", () => {
+    write(said("words of the first chat", 1));
+    startAs(SID);
+    write(said("words of the second chat", 1));
+    startAs(OTHER);
+    expect(readFileSync(carryPath(key(), SID), "utf8")).toContain("words of the first chat");
+    expect(readFileSync(carryPath(key(), SID), "utf8")).not.toContain("second chat");
+    expect(readFileSync(carryPath(key(), OTHER), "utf8")).not.toContain("first chat");
+    expectMode(carryPath(key(), SID), 0o600);
+    expectMode(dirname(carryPath(key(), SID)), 0o700);
+  });
+
+  test("an id that is no plain id never becomes a path; the text is still handed over", () => {
+    for (const bad of ["../escape", "a/b", "..", "", "x.md"]) expect(() => carryPath(key(), bad)).toThrow("invalid chat id");
+    write(said("keep this order", 1));
+    const text = JSON.parse(startAs("../escape", env)).hookSpecificOutput.additionalContext as string;
+    expect(text).toContain('"keep this order"');
+    expect(text).not.toContain("The whole text is in");
+    expect(existsSync(join(ctx.app, "brain", key(), "escape.md"))).toBe(false);
+  });
+
+  test("a new file removes the oldest beyond the limit and nothing else", () => {
+    const dir = dirname(carryPath(key(), SID));
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < CARRY_FILES_MAX + 3; i++) {
+      writeFileSync(join(dir, `old-${i}.md`), "x");
+      utimesSync(join(dir, `old-${i}.md`), 1000 + i, 1000 + i);
+    }
+    writeFileSync(join(dir, "note.txt"), "not ours");
+    write(said("a new one", 1));
+    startAs(SID);
+    const left = readdirSync(dir).filter((f) => f.endsWith(".md"));
+    expect(left).toHaveLength(CARRY_FILES_MAX);
+    expect(left).toContain(`${SID}.md`);
+    for (const i of [0, 1, 2, 3]) expect(left).not.toContain(`old-${i}.md`);
+    expect(existsSync(join(dir, "note.txt"))).toBe(true);
+  });
+
+  test("a plain terminal session is pointed at its transcript, not at a tool it doesn't have", () => {
+    write(said("paint it", 1));
+    const text = JSON.parse(startAs(SID)).hookSpecificOutput.additionalContext as string;
+    const carried = text.slice(0, text.indexOf("\n\nYou are "));
+    expect(carried).not.toContain("chat_recall");
+    expect(carried.split("\n").at(-1)).toContain(transcript());
+    expect(readFileSync(carryPath(key(), SID), "utf8")).not.toContain("chat_recall");
+    expect(start()).toContain("chat_recall"); // a hosted chat has it
+    expect(renderCarry(carry(), CARRY_MAX, null, null)).not.toContain("Before you say");
+  });
 });
 
 describe("a broken part never costs the rest", () => {
@@ -252,7 +307,7 @@ describe("a broken part never costs the rest", () => {
     writeFileSync(join(ctx.app, "brain", projectKeyOf(cwd())), "a file where the folder should be");
     const text = start();
     expect(text).toContain("the inbox alone has this");
-    expect(text).not.toContain("_carry.md");
+    expect(text).not.toContain("_carry");
     expect(text).toContain(FOUNDATION);
   });
 
@@ -261,6 +316,6 @@ describe("a broken part never costs the rest", () => {
     expect(start()).not.toContain("# Carried over");
     write(said("paint it", 1));
     expect(handleLifecycle("session-start", { ...input(), source: "startup" }, env, {})).not.toContain("# Carried over");
-    expect(existsSync(carryPath(projectKeyOf(cwd())))).toBe(false);
+    expect(existsSync(carryPath(projectKeyOf(cwd()), SID))).toBe(false);
   });
 });

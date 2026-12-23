@@ -1,7 +1,7 @@
-import { renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
-import { brainDir, BRAIN_FILE_MODE, ensureBrainDir } from "../brain/brain.paths.ts";
+import { brainDir, BRAIN_DIR_MODE, BRAIN_FILE_MODE, ensureBrainDir } from "../brain/brain.paths.ts";
 import { sanitizeText } from "../brain/brain.text.ts";
 import { withoutBriefing } from "../control/message.mark.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -9,7 +9,7 @@ import { ORDERS_PER_KEY, readOpenSnapshot, type OpenQuestion, type OpenSnapshot,
 import { INBOX_TEXT_MAX, type TaskStatus } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
 import { normalizeCommand } from "../verify/verify.testout.ts";
-import { beatKey, readBeats, workerHealth } from "./heartbeat.ts";
+import { beatKey, readBeats, validBeatId, workerHealth } from "./heartbeat.ts";
 import { ownWords } from "./own.words.ts";
 import type { HookInput } from "./policy.types.ts";
 import { runningWorkers } from "./resume.capsule.ts";
@@ -17,10 +17,13 @@ import { commandSummary, redactSecrets } from "./secret.redact.ts";
 import { decisionsOf, ownerMessages, transcriptTail, type LoggedDecision, type OwnerMessage } from "./state.checkpoint.ts";
 
 // The carry-over: what a chat must still know right after it was condensed, from the app's own data and never from a summary
-// (docs/plans/full-chat.md, design point 2). Inline within CARRY_MAX; whole in `_carry.md`. No sqlite: it runs in a hook.
+// (docs/plans/full-chat.md, design point 2). Inline within CARRY_MAX; whole in `_carry/<session id>.md`. No sqlite: it runs in a hook.
 
 /** Most characters of the carry-over in the session context. */
 export const CARRY_MAX = 6500;
+/** Whole carry-overs kept per project; the oldest go when a new one is written. */
+export const CARRY_FILES_MAX = 20;
+const EXT = ".md";
 const FILES_MAX = 20;
 const COMMANDS_MAX = 6;
 const COMMAND_CHARS = 200;
@@ -55,7 +58,11 @@ export interface Carry {
 }
 export interface CarrySource { session: string; managerId: string; transcript: string | null; now: number }
 
-export const carryPath = (projectKey: string): string => join(brainDir(projectKey), "_carry.md");
+/** The whole carry-over of one chat; each chat has its own file, so none reads another's words. Throws unless `session` is a plain id. */
+export function carryPath(projectKey: string, session: string): string {
+  if (!validBeatId(session)) throw new Error(`invalid chat id "${String(session).slice(0, 100)}"`);
+  return join(brainDir(projectKey), "_carry", `${session}${EXT}`);
+}
 
 /** `read()`, or `none` with one stderr line: a broken part never costs the rest. */
 function part<T>(what: string, none: T, read: () => T): T {
@@ -123,7 +130,6 @@ export function buildCarry(s: CarrySource): Carry {
 const isEmpty = (c: Carry) => [c.requests, c.unfiled, c.questions, c.helpers, c.orders, c.decisions, c.files, c.commands, c.tasks].every((l) => !l.length);
 
 const HEAD = "# Carried over (claude-manager: from the app's own data, because this chat was just condensed)\nThis is what is still open. The owner's words are quoted as he wrote them.";
-const CLOSING = "Before you say you don't know something, or ask him again, look for it with chat_recall.";
 const ref = (r: { id: number }) => `T-${r.id}`;
 const clip = (s: string, max: number) => (s.length <= max ? s : max > 1 ? `${s.slice(0, max - 1)}…` : "");
 /** `2026-12-20 15:04` in local time (the Swedish form is the ISO one). */
@@ -170,10 +176,10 @@ function sectionsOf(c: Carry): Section[] {
   ];
 }
 
-/** The carry-over as text, at most `max` characters; `path` names the whole text (null: it could not be written). "" when there is nothing to carry. */
-export function renderCarry(c: Carry, max: number, path: string | null): string {
+/** The carry-over as text, at most `max` characters; `path` names the whole text (null: it could not be written), `lookIn` where the chat's past is found (null: nowhere). "" when there is nothing to carry. */
+export function renderCarry(c: Carry, max: number, path: string | null, lookIn: string | null): string {
   if (isEmpty(c)) return "";
-  const end = `\n\n${path ? `The whole text is in ${path} (chat ${c.session}; if its first lines name another chat, that one was condensed later).\n` : ""}${CLOSING}`;
+  const end = [path && `The whole text is in ${path}.`, lookIn && `Before you say you don't know something, or ask him again, look for it in ${lookIn}.`].filter(Boolean).map((l, i) => (i ? "\n" : "\n\n") + l).join("");
   const sections = sectionsOf(c).flatMap((s) => {
     const whole = s.body(Infinity);
     const head = `\n\n## ${s.title}\n`;
@@ -191,22 +197,31 @@ export function renderCarry(c: Carry, max: number, path: string | null): string 
   return HEAD + text.join("") + end;
 }
 
-/** Writes the whole carry-over (atomic, 0600) into the project's brain folder and returns its path. */
-function writeWhole(projectKey: string, c: Carry): string {
-  const path = join(ensureBrainDir(projectKey), "_carry.md");
+/** Removes a project's oldest carry-over files beyond CARRY_FILES_MAX. */
+function removeOldest(dir: string): void {
+  const files = readdirSync(dir).filter((f) => f.endsWith(EXT)).map((f) => ({ path: join(dir, f), at: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at);
+  for (const f of files.slice(CARRY_FILES_MAX)) rmSync(f.path, { force: true });
+}
+
+/** Writes the whole carry-over (atomic, 0600) into its chat's own file and returns the path. */
+function writeWhole(projectKey: string, c: Carry, lookIn: string | null): string {
+  const path = carryPath(projectKey, c.session);
   assertTestWriteSafe(path);
   const tmp = `${path}.${process.pid}.tmp`;
+  ensureBrainDir(projectKey);
+  mkdirSync(dirname(path), { recursive: true, mode: BRAIN_DIR_MODE });
   try {
-    writeFileSync(tmp, `Chat ${c.session}, condensed ${c.at}.\n\n${renderCarry(c, Number.MAX_SAFE_INTEGER, null)}\n`, { mode: BRAIN_FILE_MODE });
+    writeFileSync(tmp, `Chat ${c.session}, condensed ${c.at}.\n\n${renderCarry(c, Number.MAX_SAFE_INTEGER, null, lookIn)}\n`, { mode: BRAIN_FILE_MODE });
     renameSync(tmp, path);
   } catch (err) {
     rmSync(tmp, { force: true });
     throw new Error(`write carry-over ${path}: ${(err as Error).message}`, { cause: err });
   }
+  part("removing old files", undefined, () => removeOldest(dirname(path)));
   return path;
 }
 
-/** The carry-over for the session context after a condensing, at most `max` characters; the whole text goes to `_carry.md`. */
+/** The carry-over for the session context after a condensing, at most `max` characters; the whole text goes to the chat's own file (`carryPath`). */
 export function carryText(input: HookInput & { transcript_path?: unknown }, env: Record<string, string | undefined>, max: number, now = Date.now()): string {
   const session = typeof input.session_id === "string" ? input.session_id : "";
   const managerId = beatKey(input, env);
@@ -215,5 +230,6 @@ export function carryText(input: HookInput & { transcript_path?: unknown }, env:
   const transcript = typeof input.transcript_path === "string" && input.transcript_path ? input.transcript_path : null;
   const c = buildCarry({ session, managerId, transcript, now });
   if (isEmpty(c)) return "";
-  return renderCarry(c, Math.min(max, CARRY_MAX), cwd ? part("the whole text", null, () => writeWhole(projectKeyOf(cwd), c)) : null);
+  const lookIn = env.CLAUDE_MANAGER_HOST_SESSION ? "this chat's past with chat_recall" : transcript && `this session's transcript, ${transcript}`; // a plain terminal session has no chat_recall
+  return renderCarry(c, Math.min(max, CARRY_MAX), cwd ? part("the whole text", null, () => writeWhole(projectKeyOf(cwd), c, lookIn)) : null, lookIn);
 }

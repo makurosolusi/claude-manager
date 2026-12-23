@@ -107,7 +107,7 @@ describe("session context cap", () => {
     expect(text.length).toBeLessThanOrEqual(SESSION_CONTEXT_MAX_CHARS);
     expect(text).toContain("Machines you can reach");
     expect(text).toContain("Reminders:");
-    const identity = text.slice(text.lastIndexOf(IDENTITY));
+    const identity = text.slice(text.lastIndexOf(IDENTITY), text.lastIndexOf("\n\n## Foundation"));
     expect(identity).toContain("workers status --json");
     expect(identity.length).toBeLessThanOrEqual(MANAGER_IDENTITY_MAX);
   });
