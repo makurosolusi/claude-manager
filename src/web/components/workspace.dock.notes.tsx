@@ -1,12 +1,12 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { NotebookPen, Pin, Plus } from "lucide-react";
 import { GLOBAL_PROJECT, NOTES_PAGE_MAX, type NoteMeta } from "../../notes/notes.types.ts";
-import { authorName } from "../../notes/notes.author.ts";
+import { actorOf, authorKind, authorName } from "../../notes/notes.author.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { NoteKindIcon } from "@/components/notes.filter.tsx";
 import { ShowMore, SHOW_MORE_WIDGET, useShowMore } from "@/components/show.more.tsx";
-import { DockCard } from "@/components/workspace.dock.cards.tsx";
+import { StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -16,6 +16,7 @@ import { createNote, listNotes } from "@/lib/notes.client.ts";
 import { openNotesPanel } from "@/lib/notes.float.ts";
 import { ago, kindOf, previewOf, recordingWords, sortNotes, timesTitle, titleOf } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
+import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { BADGE_POLL_MS, changedSince, readSeen, SEEN_KEY } from "@/lib/workspace.floats.ts";
 
@@ -28,25 +29,28 @@ export function notesMeta(total: number, fresh: number): string {
   return [total ? `${total} ${total === 1 ? "note" : "notes"}` : "", fresh ? `${fresh} new` : ""].filter(Boolean).join(" · ");
 }
 
-interface NotesRead { items: NoteMeta[]; total: number; error: string | null; loaded: boolean }
+/** A manager's note counts as news for this long. */
+export const NOTE_NEWS_MS = 24 * 3_600_000;
 
-/**
- * The notes, read with the page's token (`listNotes`) every BADGE_POLL_MS while the tab is visible (the shared clock pauses on a
- * hidden tab) and after `version` changes; a failed read keeps the last list and says why.
- */
-function useNotesWidget(version: number): NotesRead {
-  const tick = useNow(BADGE_POLL_MS) + version;
-  const [read, setRead] = useState<NotesRead>({ items: [], total: 0, error: null, loaded: false });
-  useEffect(() => {
-    let alive = true;
-    listNotes({ limit: NOTES_PAGE_MAX }).then(
-      (p) => { if (alive) setRead({ items: p.items, total: p.total, error: null, loaded: true }); },
-      (e: unknown) => { if (alive) setRead((r) => ({ ...r, error: couldnt("load the notes", whyFailed(e)) })); },
-    );
-    return () => { alive = false; };
-  }, [tick]);
-  return read;
+/** The notes a manager wrote here lately, newest first: in this chat's project (`root`, its folder), or by this chat's own manager. */
+export function managerNotes(items: readonly NoteMeta[], { chat, root, now }: { chat?: string; root?: string; now: number }): NoteMeta[] {
+  const project = root?.replace(/[^a-zA-Z0-9]/g, "-"); // how the server names a project (projectKeyOf)
+  return items.filter((n) => authorKind(n.createdBy) === "managers" && now - Date.parse(n.created) < NOTE_NEWS_MS && (n.project === project || (!!chat && actorOf(n.createdBy!) === `manager:${chat}`)))
+    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
 }
+
+/** "robin wrote a note 10m ago", "3 new notes, the last by robin 10m ago". */
+export function noteNews(news: readonly NoteMeta[], nameOf: ManagerNameOf, now: number): string {
+  const last = news[0];
+  if (!last) return "";
+  const who = authorName(last.createdBy, nameOf);
+  const when = ago(last.created, now).toLowerCase(); // "Just now" stands inside a sentence here
+  return news.length === 1 ? `${who} wrote a note ${when}` : `${news.length} new notes, the last by ${who} ${when}`;
+}
+
+/** The notes, read with the page's token (`listNotes`) every BADGE_POLL_MS while the tab is visible; a failed read keeps the last list. */
+const useNotesRead = (on: boolean) => useDockRead(() => listNotes({ limit: NOTES_PAGE_MAX }), { on, ms: BADGE_POLL_MS });
+type NotesRead = ReturnType<typeof useNotesRead>;
 
 /** The rows: kind icon and title (2 lines, full on hover), a 1-line preview, then a recording's length, who wrote it (when known) and when; a row opens the note in the Notes panel. */
 export function NotesView({ items, now, nameOf = () => undefined, onOpen = openNotesPanel, onNew }: { items: readonly NoteMeta[]; now: number; nameOf?: ManagerNameOf; onOpen?: (id: string) => void; onNew?: () => void }) {
@@ -83,9 +87,9 @@ export function NotesView({ items, now, nameOf = () => undefined, onOpen = openN
   );
 }
 
-function NotesBody({ read, onCreated, onOpen = openNotesPanel }: { read: NotesRead; onCreated: () => void; onOpen?: (id: string) => void }) {
+/** Every note, with New note. */
+function NotesBody({ read, nameOf, onOpen = openNotesPanel }: { read: NotesRead; nameOf: ManagerNameOf; onOpen?: (id: string) => void }) {
   const now = useNow();
-  const nameOf = useManagerNames();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const create = async () => {
@@ -93,36 +97,60 @@ function NotesBody({ read, onCreated, onOpen = openNotesPanel }: { read: NotesRe
     try {
       const root = parseHash(location.hash).params.get("root") ?? GLOBAL_PROJECT;
       onOpen((await createNote({ project: root })).note.id);
-      onCreated();
+      void read.reload();
     } catch (e) { setProblem(couldnt("start a note", whyFailed(e))); } finally { setCreating(false); }
   };
-  const empty = read.loaded && read.items.length === 0;
+  const { data } = read;
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {!empty && <Button size="sm" variant="ghost" onClick={() => void create()} disabled={creating} className="self-start text-muted-foreground max-sm:h-11"><Plus aria-hidden />{creating ? "Starting…" : "New note"}</Button>}
+      {data?.items.length !== 0 && <Button size="sm" variant="ghost" onClick={() => void create()} disabled={creating} className="self-start text-muted-foreground max-sm:h-11"><Plus aria-hidden />{creating ? "Starting…" : "New note"}</Button>}
       {problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{problem}</p>}
-      {read.error && <p role="alert" className="text-xs break-words text-tone-danger-fg">{read.error}</p>}
-      {!read.loaded && !read.error && <Skeleton label="Loading notes" className="h-10" />}
-      {read.loaded && <NotesView items={read.items} now={now} nameOf={nameOf} onOpen={onOpen} onNew={() => void create()} />}
+      <StaleNote what="the notes" facts={read} onRetry={() => void read.reload()} />
+      {!data && !read.fail && <Skeleton label="Loading notes" className="h-10" />}
+      {data && <NotesView items={data.items} now={now} nameOf={nameOf} onOpen={onOpen} onNew={() => void create()} />}
     </div>
   );
 }
 
-function useNotesState() {
-  const [version, setVersion] = useState(0);
-  const read = useNotesWidget(version);
-  return { read, onCreated: () => setVersion((v) => v + 1) };
+/**
+ * The Notes card: only what a manager wrote here lately. An owner who turned it on (`kept`) has every note, as one line while no
+ * manager wrote anything new.
+ */
+export function useNotesCard(on: boolean, kept: boolean, { chat, root }: { chat?: string; root?: string }): CardView {
+  const read = useNotesRead(on);
+  const now = useNow();
+  const nameOf = useManagerNames();
+  const news = managerNotes(read.data?.items ?? [], { chat, root, now });
+  const fresh = kept && read.data ? changedSince(read.data.items, readSeen(SEEN_KEY.notes, now)) : 0;
+  return {
+    facts: { content: news.length > 0, loading: on && !read.data && !read.fail, fail: read.fail, okAt: read.okAt },
+    meta: noteNews(news, nameOf, now) || (kept ? notesMeta(read.data?.total ?? 0, fresh) : ""),
+    body: kept ? <NotesBody read={read} nameOf={nameOf} />
+      : <><StaleNote what="the notes" facts={read} onRetry={() => void read.reload()} /><NewsRows news={news} now={now} nameOf={nameOf} /></>,
+  };
 }
 
-/** The Notes widget: "What did I or my managers write down?" Its header counts the notes and the ones changed since Notes was last opened. */
-export function NotesCard(props: Omit<ComponentProps<typeof DockCard>, "meta" | "children">) {
-  const { read, onCreated } = useNotesState();
-  const fresh = read.loaded ? changedSince(read.items, readSeen(SEEN_KEY.notes, Date.now())) : 0;
-  return <DockCard {...props} meta={notesMeta(read.total, fresh)}><NotesBody read={read} onCreated={onCreated} /></DockCard>;
+/** A manager's new notes, two lines each: the title, then who wrote it and when. A row opens the note in the Notes panel. */
+function NewsRows({ news, now, nameOf }: { news: readonly NoteMeta[]; now: number; nameOf: ManagerNameOf }) {
+  const { visible, left, more } = useShowMore(news, { initial: NOTES_SHOWN });
+  return (
+    <>
+      <ul aria-label="New notes" className="-m-2 flex min-w-0 flex-col">
+        {visible.map((n) => (
+          <li key={n.id} className="min-w-0">
+            <button type="button" title={titleOf(n)} onClick={() => openNotesPanel(n.id)} className={cn("flex w-full min-w-0 flex-col rounded-md px-2 py-1 text-left hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
+              <span className="w-full truncate text-sm">{titleOf(n)}</span>
+              <span className="w-full truncate text-xs text-muted-foreground">{noteNews([n], nameOf, now)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <ShowMore left={left} onMore={more} />
+    </>
+  );
 }
 
-/** The expanded layer: the same widget, with its own reading; `onOpen` first closes the layer, so the Notes panel is not under a modal. */
+/** The expanded layer: every note, with its own reading; `onOpen` first closes the layer, so the Notes panel is not under a modal. */
 export function NotesPanel({ onOpen }: { onOpen?: (id: string) => void }) {
-  const { read, onCreated } = useNotesState();
-  return <NotesBody read={read} onCreated={onCreated} onOpen={onOpen} />;
+  return <NotesBody read={useNotesRead(true)} nameOf={useManagerNames()} onOpen={onOpen} />;
 }

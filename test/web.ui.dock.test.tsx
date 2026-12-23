@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActiveStrips } from "../src/web/components/workspace.active.strips.tsx";
-import { SessionBody } from "../src/web/components/workspace.dock.cards.tsx";
+import { SessionBody } from "../src/web/components/workspace.dock.session.tsx";
 import { authStatus } from "../src/web/components/workspace.rail.tsx";
 import { pausedResumable } from "../src/web/lib/workspace.model.ts";
 

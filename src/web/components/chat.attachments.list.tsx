@@ -118,10 +118,11 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
     : !a.items.length ? <EmptyState size="compact" icon={ImageIcon} title="No images in this chat yet" line="Pictures you send, and ones a tool returns, show here." />
     : (
       <>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Size and Select need room: only in the large view, in the drawer (it has no large view), and once a picture is ticked. */}
+        {(layer || inDrawer || sel.on) && <div className="flex flex-wrap items-center justify-between gap-2">
           {prefs.view === "grid" ? <SizeToggle size={prefs.size} onChange={prefs.setSize} /> : <span />}
           {canWrite && <div className="min-w-0 flex-1"><SelectBar on={sel.on} count={sel.picked.size} busy={flow.busy} onStart={sel.start} onAll={() => sel.all(a.items)} onDelete={() => ask(pickedItems(a.items, sel.picked))} onCancel={sel.stop} /></div>}
-        </div>
+        </div>}
         {prefs.view === "grid"
           ? <ul aria-label="Images in this chat" style={{ gridTemplateColumns: `repeat(${gridColumns(width, prefs.size)}, minmax(0, 1fr))` }} className="grid gap-2">{visible.map((it) => <GridCell key={itemKey(it)} {...rowProps(it)} />)}</ul>
           : <ul aria-label="Images in this chat" className="flex flex-col gap-2">{visible.map((it) => <FileRow key={itemKey(it)} {...rowProps(it)} />)}</ul>}

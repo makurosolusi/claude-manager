@@ -4,9 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { emptyView } from "../src/web/components/manager.session.model.tsx";
 import { LearningView } from "../src/web/components/workspace.dock.learning.tsx";
-import { jobsMeta } from "../src/web/components/workspace.dock.jobs.tsx";
 import { nextUpMeta } from "../src/web/components/workspace.dock.next.tsx";
-import { TeamCard } from "../src/web/components/workspace.dock.team.tsx";
+import { asOf } from "../src/web/lib/workspace.dock.read.ts";
 import { TeamView } from "../src/web/components/workspace.team.tsx";
 import { onFreeEscape } from "../src/web/lib/escape.ts";
 import { viewStatus, viewStatusLabel } from "../src/web/lib/use.browser.canvas.ts";
@@ -30,8 +29,8 @@ describe("X2 + X30: job runs", () => {
     expect(lastRunOf([{ id: "j1", lastRun: run } as JobView, { id: "j2" } as JobView])("j1")).toBe(run);
   });
   test("a failed read is said, never shown as healthy or as nothing to do", () => {
-    expect(jobsMeta([], () => undefined, "14:20")).toBe("as of 14:20");
-    expect(jobsMeta([], () => undefined, "")).toBe("not checked");
+    expect(asOf(new Date(2026, 11, 19, 14, 20).getTime())).toBe("as of 14:20");
+    expect(asOf(null)).toBe("not checked");
     expect(nextUpMeta(0, true)).toBe("Jobs not checked");
     expect(nextUpMeta(2, true)).toBe("2 need you");
   });
@@ -123,8 +122,7 @@ describe("X19: one name for a helper", () => {
   const bots = botsOf({ roster: ["coder"] }, [], [], {});
   const team = { id: "default", name: "Default", implicit: true, manager: "manager", purpose: "", roster: ["coder"] } as never;
   const props = { team, bots, managerId: "m1", workers: [], readOnly: true };
-  test("the Team card says the nickname, the list the nickname and the role", () => {
-    expect(renderToStaticMarkup(createElement(TeamCard, props))).toContain("Cody is free.");
+  test("the team list says the nickname and the role, as Working now does", () => {
     expect(renderToStaticMarkup(createElement(TeamView, props))).toContain("Cody (coder)");
   });
 });

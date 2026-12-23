@@ -106,13 +106,13 @@ describe("remembered collapsed cards", () => {
     expect(readCollapsed()).toEqual(["work"]);
     g.localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
     expect(readCollapsed()).toEqual([]);
-    expect(() => writeCollapsed(["team"])).not.toThrow();
+    expect(() => writeCollapsed(["now"])).not.toThrow();
   });
   test("saved cards are read back in card order", () => {
     g.localStorage = fake;
-    writeCollapsed(["session", "team"]);
-    expect(store.get(DOCK_CARDS_KEY)).toBe("session,team");
-    expect(readCollapsed()).toEqual(["team", "session"]);
+    writeCollapsed(["people", "now"]);
+    expect(store.get(DOCK_CARDS_KEY)).toBe("people,now");
+    expect(readCollapsed()).toEqual(["now", "people"]);
   });
 });
 

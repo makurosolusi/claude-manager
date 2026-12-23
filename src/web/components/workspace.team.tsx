@@ -4,7 +4,6 @@ import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
-import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -92,13 +91,10 @@ export interface TeamProps {
   onJump?: (toolUseId: string) => void;
   /** Replaces the default 420 px popover width (the dock gives it the card's width). */
   className?: string;
-  /** Bots listed before "Show more" (the dock card passes its widget cap); unset lists them all. */
-  botCap?: number;
 }
 
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
-export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, botCap, className = "w-[min(420px,calc(100vw-1rem))]" }: TeamProps) {
-  const list = useShowMore(workingFirst(bots), { initial: botCap ?? Infinity });
+export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, className = "w-[min(420px,calc(100vw-1rem))]" }: TeamProps) {
   const Icon = iconOf(team);
   const busy = bots.filter((b) => b.state === "working").length;
   return (
@@ -112,8 +108,7 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
         </div>
       </header>
       {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">This team has no bots yet. Add some on the Divisions page.</p>
-        : <ul aria-label="Bots" className="flex flex-col divide-y">{list.visible.map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
-      <ShowMore left={list.left} onMore={list.more} className="px-3" />
+        : <ul aria-label="Bots" className="flex flex-col divide-y">{workingFirst(bots).map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
       {workers && workers.length > 0 && (
         <details className="border-t">
           <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>Workers in this chat ({workers.length})</summary>

@@ -92,25 +92,25 @@ describe("activity panel card order", () => {
 
   test("default order without a saved one", () => withStorage(() => { expect(readOrder()).toEqual([...DOCK_CARD_IDS]); }));
   test("persists a moved order, then reset restores the default and drops the key", () => withStorage(() => {
-    const next = moveCard([...DOCK_CARD_IDS], "team", { before: "work" });
+    const next = moveCard([...DOCK_CARD_IDS], "now", { before: "work" });
     writeOrder(next);
-    expect(store.get(DOCK_ORDER_KEY)).toBe("team,work,reminders,nextup,running,browser,session,files,notes,jobs,learning,threads,telegram,contacts");
+    expect(store.get(DOCK_ORDER_KEY)).toBe("now,work,nextup,coming,people,browser,files,notes,telegram,learning");
     expect(readOrder()).toEqual(next);
     writeOrder([...DOCK_CARD_IDS]); // Reset order
     expect(store.has(DOCK_ORDER_KEY)).toBe(false);
     expect(readOrder()).toEqual([...DOCK_CARD_IDS]);
   }));
   test("unknown ids are dropped and a card the saved order lacks appends at the end", () => {
-    expect(orderCards(["work", "ghost", "team", "work"])).toEqual(["work", "team", "reminders", "nextup", "running", "browser", "session", "files", "notes", "jobs", "learning", "threads", "telegram", "contacts"]);
-    expect(orderCards(["session", "running"], ["team", "running", "session", "work", "files"])).toEqual(["session", "running", "team", "work", "files"]);
-    expect(orderCards(["files", "team"], ["team", "files", "extra"] as never)).toEqual(["files", "team", "extra"] as never);
+    expect(orderCards(["files", "ghost", "now", "files"])).toEqual(["files", "now", "work", "nextup", "coming", "people", "browser", "notes", "telegram", "learning"]);
+    expect(orderCards(["notes", "now"], ["files", "now", "notes", "work"])).toEqual(["notes", "now", "files", "work"]);
+    expect(orderCards(["files", "now"], ["now", "files", "extra"] as never)).toEqual(["files", "now", "extra"] as never);
   });
   test("moveCard steps and drops before/after, clamped at the ends", () => {
     const o = [...DOCK_CARD_IDS];
-    expect(moveCard(o, "reminders", -1)[0]).toBe("reminders");
+    expect(moveCard(o, "nextup", -1)[0]).toBe("nextup");
     expect(moveCard(o, "work", -1)).toEqual(o);
-    expect(moveCard(o, "contacts", 1)).toEqual(o);
-    expect(moveCard(o, "team", { after: "files" })).toEqual(["work", "reminders", "nextup", "running", "browser", "session", "files", "team", "notes", "jobs", "learning", "threads", "telegram", "contacts"]);
-    expect(isDefaultOrder(moveCard(o, "team", 1))).toBe(false);
+    expect(moveCard(o, "learning", 1)).toEqual(o);
+    expect(moveCard(o, "now", { after: "files" })).toEqual(["work", "nextup", "coming", "people", "browser", "files", "now", "notes", "telegram", "learning"]);
+    expect(isDefaultOrder(moveCard(o, "now", 1))).toBe(false);
   });
 });

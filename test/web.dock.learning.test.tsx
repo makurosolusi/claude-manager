@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LearningStats } from "../src/learn/learn.types.ts";
 import { LearningView, learningLines, learningMeta, NOT_REPORTED } from "../src/web/components/workspace.dock.learning.tsx";
-import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
+import { DOCK_CARD_TITLES, DOCK_OPT_IN } from "../src/web/lib/workspace.layout.ts";
 
 // test-only fixture: one fortnight's numbers
 const stats = (over: Partial<{ [K in keyof LearningStats]: Partial<LearningStats[K]> }> = {}): LearningStats => ({
@@ -16,9 +16,13 @@ const stats = (over: Partial<{ [K in keyof LearningStats]: Partial<LearningStats
 const text = (s: LearningStats) => renderToStaticMarkup(createElement(LearningView, { stats: s })).replace(/<[^>]*>/g, " ").replaceAll("&#x27;", "'").replace(/\s+/g, " ");
 
 describe("the Learning widget", () => {
-  test("joins the registry after Scheduled jobs, titled Learning", () => {
-    expect(DOCK_CARD_IDS.indexOf("learning")).toBe(DOCK_CARD_IDS.indexOf("jobs") + 1);
+  test("is off until the owner turns it on, and keeps its title", () => {
+    expect(DOCK_OPT_IN).toContain("learning");
     expect(DOCK_CARD_TITLES.learning).toBe("Learning");
+  });
+  test("lives on the Memory page, without a link to the page it is on", async () => {
+    expect(await Bun.file("src/web/pages/memory.page.tsx").text()).toContain("<LearningPanel onPage />");
+    expect(renderToStaticMarkup(createElement(LearningView, { stats: stats(), onPage: true }))).not.toContain('href="#/memory"');
   });
 
   test("reads in plain words, with the earlier fortnight to compare", () => {

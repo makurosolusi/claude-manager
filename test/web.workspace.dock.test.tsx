@@ -27,12 +27,13 @@ const real = g.localStorage;
 afterEach(() => { store.clear(); g.localStorage = real; });
 
 describe("the dock", () => {
+  /** Work and Working now have something to say. */
+  const busy: Partial<DockData> = { board: board([{ id: "T-1", text: "Pay", state: "review" }]), run: { speaker, live: true, mood: "planning", label: "Planning…", bots: [], shells: [], shellInfos: [] } };
   test("docked it is the 280 px aside#chat-dock with every card open", () => {
-    const out = dock(true);
+    const out = dock(true, busy);
     expect(out).toContain('<aside id="chat-dock"');
     expect(out).toContain("width:280px");
-    for (const id of ["running", "session", "work"]) expect(out).toMatch(new RegExp(`<details id="dock-${id}" open=""`));
-    expect(out).not.toContain('id="dock-team"');
+    for (const id of ["now", "work"]) expect(out).toMatch(new RegExp(`<details id="dock-${id}" open=""`));
   });
   test("in the drawer it is a plain div with the same id, never an aside", () => {
     const out = dock(false);
@@ -41,11 +42,10 @@ describe("the dock", () => {
   });
   test("collapsed cards are read back from storage", () => {
     g.localStorage = fake;
-    store.set(DOCK_CARDS_KEY, "session,work");
-    const out = dock(true);
-    expect(out).toMatch(/<details id="dock-running" open=""/);
-    expect(out).not.toMatch(/<details id="dock-session" open/);
-    expect(out).not.toMatch(/<details id="dock-work" open/);
+    store.set(DOCK_CARDS_KEY, "work");
+    const out = dock(true, busy);
+    expect(out).toMatch(/<details id="dock-now" open=""/);
+    expect(out).toMatch(/<details id="dock-work" class/);
   });
 });
 

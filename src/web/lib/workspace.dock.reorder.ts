@@ -1,28 +1,51 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { scrollParent, useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
-import { defaultHidden, moveCard, readHidden, readOrder, setShown, writeHidden, writeOrder, isDefaultOrder } from "@/lib/workspace.dock.order.ts";
-import { DOCK_CARD_IDS, type DockCardId } from "@/lib/workspace.layout.ts";
+import { defaultHidden, isDefaultOrder, moveCard, readHidden, readKept, readOrder, setShown, writeHidden, writeKept, writeOrder } from "@/lib/workspace.dock.order.ts";
+import { DOCK_CARD_IDS, DOCK_CARD_TITLES, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 
 const DRAG_TYPE = "application/x-cm-dock-card";
 
-/** The Overview's widgets: their order (movable by drag or ↑/↓) and the hidden ones, both persisted and resettable together. */
+/** What a screen reader hears after a move: "Images moved, 2 of 4". */
+export const movedText = (id: DockCardId, order: readonly DockCardId[], among: readonly DockCardId[]): string => {
+  const row = order.filter((x) => among.includes(x));
+  return `${DOCK_CARD_TITLES[id]} moved, ${row.indexOf(id) + 1} of ${row.length}`;
+};
+
+/**
+ * The Overview's widgets: their order (movable by drag or ↑/↓), the hidden ones and the ones the owner turned on or moved himself
+ * (`kept`: they stay as a line when empty), all persisted and reset together. `said`: the last move, for screen readers.
+ */
 export function useDockOrder() {
   const [order, setOrder] = useState<DockCardId[]>(readOrder);
-  const [hidden, setHidden] = useState<DockCardId[]>(readHidden);
+  const [hidden, setHidden] = useState<DockItemId[]>(readHidden);
+  const [kept, setKept] = useState<DockCardId[]>(readKept);
+  const [said, setSaid] = useState("");
   const [dragging, setDragging] = useState<DockCardId | null>(null);
   const [over, setOver] = useState<DockCardId | null>(null);
   const scroller = useRef<HTMLElement | null>(null);
   useDragAutoScroll(scroller, dragging !== null);
   const commit = (next: DockCardId[]) => { setOrder(next); writeOrder(next); };
+  const keep = (id: DockCardId, on: boolean) => { const next = DOCK_CARD_IDS.filter((x) => (x === id ? on : kept.includes(x))); setKept(next); writeKept(next); };
   const end = () => { setDragging(null); setOver(null); };
+  /** The owner moved `id`: the order is saved, said aloud among the cards he sees, and the card stays from now on. */
+  const place = (id: DockCardId, next: DockCardId[], among: readonly DockCardId[]) => {
+    if (!hidden.includes(id)) keep(id, true); // first: an older install's kept cards are read from its old order
+    commit(next);
+    setSaid(movedText(id, next, among));
+  };
   /** Moves `id` one step among `among` (the widgets on screen, or every widget Customize lists); the ends stay put. */
   const step = (id: DockCardId, delta: -1 | 1, among: readonly DockCardId[]) => {
     const next = among[among.indexOf(id) + delta];
-    if (next) commit(delta < 0 ? moveCard(order, id, { before: next }) : moveCard(order, next, { before: id }));
+    if (next) place(id, delta < 0 ? moveCard(order, id, { before: next }) : moveCard(order, next, { before: id }), among);
   };
   /** Shows (`on`) or hides the widget `id`. */
-  const show = (id: DockCardId, on: boolean) => { const next = setShown(hidden, id, on); setHidden(next); writeHidden(next); };
+  const show = (id: DockItemId, on: boolean) => {
+    const next = setShown(hidden, id, on);
+    if (id !== "session") keep(id, on);
+    setHidden(next);
+    writeHidden(next);
+  };
 
   /** Props for the card `id`; `shown` is the cards on screen in order (a hidden card never counts as a neighbour). */
   const reorderFor = (id: DockCardId, shown: readonly DockCardId[]): CardReorder => ({
@@ -34,11 +57,11 @@ export function useDockOrder() {
     onDrop: (e: DragEvent) => {
       if (!dragging) return;
       e.preventDefault();
-      if (dragging !== id) commit(moveCard(order, dragging, order.indexOf(dragging) < order.indexOf(id) ? { after: id } : { before: id })); // lands where the card it was dropped on was
+      if (dragging !== id) place(dragging, moveCard(order, dragging, order.indexOf(dragging) < order.indexOf(id) ? { after: id } : { before: id }), shown); // lands where the card it was dropped on was
       end();
     },
   });
-  /** Reset to default: the default order and every widget shown. */
-  const reset = () => { commit([...DOCK_CARD_IDS]); const h = defaultHidden(); setHidden(h); writeHidden(h); end(); };
-  return { order, hidden, reorderFor, step, show, reset, changed: !isDefaultOrder(order) || hidden.join() !== defaultHidden().join() };
+  /** Reset to default: the default order, the default widgets, and none kept. */
+  const reset = () => { commit([...DOCK_CARD_IDS]); setKept([]); writeKept([]); const h = defaultHidden(); setHidden(h); writeHidden(h); end(); };
+  return { order, hidden, kept, said, reorderFor, step, show, reset, changed: !isDefaultOrder(order) || kept.length > 0 || hidden.join() !== defaultHidden().join() };
 }

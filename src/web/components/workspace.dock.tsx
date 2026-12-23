@@ -1,28 +1,30 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Board } from "../../board/board.types.ts";
-import { DockCard, RunningBody, SessionBody, dockCardDomId, runMeta, sessionMeta, type RunData, type SessionData } from "@/components/workspace.dock.cards.tsx";
-import { WorkBody, workMeta } from "@/components/workspace.dock.work.tsx";
-import { ThreadsBody } from "@/components/workspace.dock.threads.tsx";
-import { BrowserCard } from "@/components/workspace.dock.browser.tsx";
-import { ContactsBody } from "@/components/workspace.dock.contacts.tsx";
-import { TeamCard, teamMeta } from "@/components/workspace.dock.team.tsx";
-import { RemindersCard } from "@/components/workspace.dock.reminders.tsx";
-import { JobsCard } from "@/components/workspace.dock.jobs.tsx";
-import { NotesCard } from "@/components/workspace.dock.notes.tsx";
-import { LearningCard } from "@/components/workspace.dock.learning.tsx";
-import { TelegramCard } from "@/components/workspace.dock.telegram.tsx";
-import { NextUpCard } from "@/components/workspace.dock.next.tsx";
-import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
+import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
+import { SessionLine } from "@/components/workspace.dock.session.tsx";
+import { WorkBody, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
+import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";
+import { NextLine, useComingCard, type NextThing } from "@/components/workspace.dock.coming.tsx";
+import { useImagesCard, type ImagesData } from "@/components/workspace.dock.images.tsx";
+import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
+import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
+import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
+import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
+import { useNextUpCard } from "@/components/workspace.dock.next.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
 import { ExpandedOverlay } from "@/components/dock.expand.tsx";
 import { ExpandedBody } from "@/components/dock.expanded.body.tsx";
 import { ViewToggle } from "@/components/files.toolbar.tsx";
 import type { TeamProps } from "@/components/workspace.team.tsx";
-import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { useFilesPrefs } from "@/lib/files.view.ts";
 import { OverviewHeader } from "@/components/workspace.dock.customize.tsx";
-import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId } from "@/lib/workspace.layout.ts";
+import { clockAt } from "@/lib/workspace.dock.read.ts";
+import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
+import { placeOf, serverGone } from "@/lib/workspace.dock.rule.ts";
+import { useSettled } from "@/lib/workspace.dock.settle.ts";
+import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import type { SessionData } from "@/lib/workspace.session.numbers.ts";
 
 /** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
 export interface DockData {
@@ -31,71 +33,120 @@ export interface DockData {
   session: SessionData;
   board: Board | null;
   onOpenBoard: () => void;
-  /** The chat whose images the Files card lists; `refresh` changes when a message or tool result came in; `onLocate` shows an image in the chat. */
-  files?: { managerId: string; refresh: unknown; onLocate?: (t: LocateTarget) => void };
+  files?: ImagesData;
+  /** The project folder of this chat: whose notes count as written "here". */ root?: string;
 }
 
-/** Scrolls the Running card into view, opens it and puts the focus on its title row. */
-export function focusRunningCard(): void {
-  const card = document.getElementById(dockCardDomId("running"));
-  if (!(card instanceof HTMLDetailsElement)) return;
+/** Moves the focus to what runs: the Working now card, opened; with nothing running to the column's first control, at its top. */
+export function focusWorkingCard(): void {
+  const card = document.getElementById(dockCardDomId("now"));
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" as const : "smooth" as const;
+  if (!(card instanceof HTMLDetailsElement)) { document.getElementById(DOCK_ID)?.querySelector<HTMLElement>("summary, button")?.focus({ preventScroll: true }); return; }
   card.open = true;
-  card.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  card.scrollIntoView({ block: "nearest", behavior });
   card.querySelector("summary")?.focus({ preventScroll: true });
 }
 
-/** An explicit request to focus the Running card, and the callback once it is done. */
+/** An explicit request to focus the Working now card, and the callback once it is done. */
 interface DockFocus { focus?: boolean; onFocused?: () => void }
 
+/** Every widget as the column sees it; one that is `off` (hidden by the owner) reads nothing. */
+function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readonly DockCardId[], docked: boolean) {
+  const { team, run, board, onOpenBoard, files } = data;
+  const prefs = useFilesPrefs();
+  const work = board && workSummary(board);
+  const coming = useComingCard(!off("coming"));
+  const cards: Record<DockCardId, CardView> = {
+    // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
+    work: { facts: { content: !!work && (run.live ? work.total > work.doing.length : work.total > 0) }, meta: workMeta(board), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
+    nextup: useNextUpCard(!off("nextup"), board),
+    now: nowCard(run, team),
+    coming,
+    people: usePeopleCard(!off("people")),
+    browser: useBrowserCard(!off("browser"), run.managerId),
+    files: useImagesCard(!off("files"), files, prefs, !docked),
+    notes: useNotesCard(!off("notes"), kept.includes("notes"), { chat: run.managerId, root: data.root }),
+    telegram: useTelegramCard(!off("telegram"), kept.includes("telegram")),
+    learning: useLearningCard(!off("learning")),
+  };
+  return { cards, prefs, next: coming.next, now: coming.now };
+}
+
+/** Nothing to look at: one calm line for the whole column, with what comes next. */
+export function QuietLine({ next, now }: { next: NextThing | null; now: number }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 px-1">
+      <p role="status" className="text-sm text-muted-foreground">All quiet here.</p>
+      {next && <NextLine next={next} now={now} />}
+    </div>
+  );
+}
+
+/** The one message when nobody answers: how old everything below is. The page tries again by itself. */
+export const ServerGone = ({ since }: { since: number | null }) => (
+  <p role="status" className="rounded-lg border border-tone-warning-border px-3 py-2 text-xs text-tone-warning-fg">
+    claude-manager does not answer. {since ? `This is as of ${clockAt(since)}.` : "Nothing could be read yet."} Trying again…
+  </p>
+);
+
 /**
- * The Overview's title row with Customize widgets, then the widgets (cards) the owner did not hide, collapsible one by one (the choice is remembered); each can expand into a large layer (docked only: the drawer is modal already).
- * `focus` (an explicit request) moves the focus to the Running card once.
+ * The Overview: its title row with this chat's numbers and Customize widgets, then the cards that have something to say. A card the
+ * owner turned on or placed stays as one line; new cards join when he looks away. Cards collapse one by one (remembered) and expand into
+ * a large layer (docked only: the drawer is modal already). `focus` (an explicit request) moves the focus to Working now once.
  */
-function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean }) {
-  const { team, run, session, board, onOpenBoard, files } = data;
+function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean; box: RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  /** Closed lines the owner opened, for this visit. */
+  const [peeked, setPeeked] = useState<readonly DockCardId[]>([]);
   const [expanded, setExpanded] = useState<DockCardId | null>(null);
-  const filesPrefs = useFilesPrefs();
   // One frame later: in the drawer the dialog opens after its children mount, and a closed dialog cannot take focus.
   useEffect(() => {
     if (!focus) return;
-    const f = requestAnimationFrame(() => { focusRunningCard(); onFocused?.(); });
+    const f = requestAnimationFrame(() => { focusWorkingCard(); onFocused?.(); });
     return () => cancelAnimationFrame(f);
   }, [focus, onFocused]);
-  const toggle = (id: DockCardId, open: boolean) => setCollapsed((c) => {
-    const next = open ? c.filter((x) => x !== id) : [...c, id];
-    writeCollapsed(next);
-    return next;
-  });
-  const { order, hidden, reorderFor, step, show, reset, changed } = useDockOrder();
-  const available = order.filter((id) => (id === "team" ? !!team : id === "files" ? !!files : true));
-  const shown = available.filter((id) => !hidden.includes(id));
-  const card = (id: DockCardId) => ({ id, collapsed: collapsed.includes(id), onToggle: toggle, onExpand: docked ? () => setExpanded(id) : undefined, reorder: reorderFor(id, shown) });
-  const viewToggle = <ViewToggle view={filesPrefs.view} onChange={filesPrefs.setView} />;
-  const cards: Record<DockCardId, ReactNode> = {
-    team: team && <DockCard {...card("team")} title={TITLES.team} meta={teamMeta(team.bots)} flush><TeamCard {...team} /></DockCard>,
-    running: <DockCard {...card("running")} title={TITLES.running} meta={runMeta(run)}><RunningBody run={run} /></DockCard>,
-    browser: <BrowserCard {...card("browser")} />,
-    session: <DockCard {...card("session")} title={TITLES.session} meta={sessionMeta(session)}><SessionBody session={session} /></DockCard>,
-    work: <DockCard {...card("work")} title={TITLES.work} meta={workMeta(board)}><WorkBody board={board} onOpenBoard={onOpenBoard} /></DockCard>,
-    files: files && <DockCard {...card("files")} title={TITLES.files} actions={viewToggle}><ChatAttachments managerId={files.managerId} refresh={files.refresh} onLocate={files.onLocate} prefs={filesPrefs} inDrawer={!docked} /></DockCard>,
-    threads: <DockCard {...card("threads")} title={TITLES.threads}><ThreadsBody /></DockCard>,
-    contacts: <DockCard {...card("contacts")} title={TITLES.contacts}><ContactsBody /></DockCard>,
-    nextup: <NextUpCard {...card("nextup")} onExpand={undefined} title={TITLES.nextup} board={board} />,
-    reminders: <RemindersCard {...card("reminders")} title={TITLES.reminders} />,
-    jobs: <JobsCard {...card("jobs")} title={TITLES.jobs} />,
-    notes: <NotesCard {...card("notes")} title={TITLES.notes} />,
-    learning: <LearningCard {...card("learning")} title={TITLES.learning} />,
-    telegram: <TelegramCard {...card("telegram")} title={TITLES.telegram} />,
+  const { order, hidden, kept, said, reorderFor, step, show, reset, changed } = useDockOrder();
+  const available = order.filter((id) => id !== "files" || !!data.files);
+  const visible = available.filter((id) => !hidden.includes(id));
+  const { cards, prefs, next, now } = useCards(data, (id) => !visible.includes(id), kept, docked);
+  const place = (id: DockCardId) => placeOf(cards[id].facts, kept.includes(id));
+  const facts = visible.map((id) => cards[id].facts);
+  const loading = facts.some((f) => f.loading);
+  const gone = serverGone(facts);
+  // Quiet: no card has anything, also none he hid that knows without asking (somebody works, a task waits).
+  const quiet = !loading && !gone && visible.length > 0 && !available.some((id) => place(id) === "card" && (visible.includes(id) || id === "now" || id === "work"));
+  // "Next: 18:00" stands in the calm line, not in a card of its own.
+  const wanted = visible.filter((id) => place(id) !== "none" && !(quiet && id === "coming" && !kept.includes(id)));
+  const { shown: settled, waiting, join } = useSettled(box, wanted, kept, !loading);
+  const shown = visible.filter((id) => settled.includes(id));
+  const toggle = (id: DockCardId, open: boolean) => {
+    if (place(id) !== "card") return setPeeked((p) => (open ? [...p, id] : p.filter((x) => x !== id)));
+    setCollapsed((c) => {
+      const list = open ? c.filter((x) => x !== id) : [...c, id];
+      writeCollapsed(list);
+      return list;
+    });
   };
+  const closed = (id: DockCardId) => (place(id) === "card" ? collapsed.includes(id) : !peeked.includes(id));
   return (
     <>
-      <OverviewHeader widgets={available} hidden={hidden} onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
-      {shown.map((id) => <Fragment key={id}>{cards[id]}</Fragment>)}
-      {shown.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}
+      <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} kept={kept} titled={docked}
+        line={!hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />}
+        news={waiting.length} onNews={join}
+        onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
+      <p role="status" className="sr-only">{said}</p>
+      {gone && <ServerGone since={gone.since} />}
+      {quiet && <QuietLine next={kept.includes("coming") ? null : next} now={now} />}
+      {loading && !shown.length && <p role="status" className="px-1 text-xs text-muted-foreground">Loading…</p>}
+      {shown.map((id) => (
+        <DockCard key={id} id={id} title={TITLES[id]} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
+          onExpand={docked && id !== "nextup" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
+      ))}
+      {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
+      {visible.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}
       {expanded && (
-        <ExpandedOverlay id={expanded} title={TITLES[expanded]} onClose={() => setExpanded(null)} actions={expanded === "files" ? viewToggle : undefined}>
-          <ExpandedBody id={expanded} data={{ team, run, session, board, onOpenBoard, files }} files={filesPrefs} />
+        <ExpandedOverlay id={expanded} title={TITLES[expanded]} onClose={() => setExpanded(null)} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : undefined}>
+          <ExpandedBody id={expanded} data={data} files={prefs} />
         </ExpandedOverlay>
       )}
     </>
@@ -105,15 +156,16 @@ function DockCards({ docked, focus, onFocused, ...data }: DockData & DockFocus &
 /**
  * The chat's dock: a vertical list of cards for what crowded the top bar and the bottom strip. `docked` makes it the `aside` in the
  * gutter beside the chat (280 px, or the width the owner dragged its left edge to); otherwise it is the plain body of the drawer.
- * Both carry the id the status line and the Activity button control.
+ * Both carry the id the status line and the Overview button control.
  */
 export function ChatDock({ docked, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean }) {
   const size = useDockWidth();
-  const cards = <DockCards {...data} docked={docked} focus={focus} onFocused={onFocused} />;
-  if (!docked) return <div id={DOCK_ID} className="flex flex-col gap-3 p-4">{cards}</div>;
+  const box = useRef<HTMLElement>(null);
+  const cards = <DockCards {...data} docked={docked} box={box} focus={focus} onFocused={onFocused} />;
+  if (!docked) return <div ref={box as RefObject<HTMLDivElement>} id={DOCK_ID} className="flex flex-col gap-3 p-4">{cards}</div>;
   return (
     <div style={{ width: size.width, maxWidth: `calc(100% - ${CHAT_MIN_PX}px)` }} className="relative flex min-h-0 flex-none">
-      <aside id={DOCK_ID} aria-label="Overview" className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
+      <aside ref={box} id={DOCK_ID} aria-label="Overview" className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
       <DockResizeHandle width={size.width} onChange={size.set} onReset={size.reset} />
     </div>
   );

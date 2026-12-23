@@ -6,6 +6,7 @@ import { BackToList, MemoryDetail } from "@/components/memory.detail.tsx";
 import { MemoryListControls, MemoryProjectList, SEARCH_ID } from "@/components/memory.list.tsx";
 import { MemorySearchHits } from "@/components/memory.search.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
+import { LearningPanel } from "@/components/workspace.dock.learning.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -113,6 +114,13 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
           )}
         </section>
       </div>
+      {!selected && (
+        <section aria-labelledby="memory-learning" className="flex max-w-prose flex-col gap-2">
+          <h2 id="memory-learning" className="text-base font-semibold">Learning</h2>
+          <p className="text-sm text-muted-foreground">Is your manager getting better? The last 14 days against the 14 before.</p>
+          <LearningPanel onPage />
+        </section>
+      )}
     </div>
   );
 }

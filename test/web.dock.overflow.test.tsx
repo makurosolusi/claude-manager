@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ThreadRows, type ManagerThread } from "../src/web/components/workspace.dock.threads.tsx";
+import { TalkRows } from "../src/web/components/workspace.dock.people.tsx";
+import type { Conversation } from "../src/web/lib/inbox.conversations.ts";
 import { ContactRows } from "../src/web/components/workspace.dock.contacts.tsx";
 import { OwnedRow } from "../src/web/components/workspace.dock.browser.tsx";
 import type { BrowserSession } from "../src/web/lib/browser.view.ts";
@@ -20,15 +21,12 @@ const tagOf = (html: string, text: string): string => {
 const classes = (tag: string): string[] => (tag.match(/class="([^"]*)"/)?.[1] ?? "").split(/\s+/);
 
 describe("long text stays inside the dock cards", () => {
-  test("a thread row bounds a 200-character title and pair", () => {
-    const t: ManagerThread = { id: "t1", title: LONG, unread: 0, paused: false, scope: "device", pair: LONG } as ManagerThread;
-    const html = renderToStaticMarkup(createElement(ThreadRows, { threads: [t], openId: null, onOpen: () => {} }));
-    const titles = [...html.matchAll(new RegExp(`<span class="([^"]*)">${LONG.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</span>`, "g"))].map((m) => m[1]!.split(/\s+/));
-    expect(titles).toHaveLength(2);
-    for (const c of titles) expect(c).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
-    expect(titles.some((c) => c.includes("w-full") || c.includes("basis-full"))).toBe(true);
-    const button = html.match(/<button[^>]*class="([^"]*)"/)![1]!.split(/\s+/);
-    expect(button).toEqual(expect.arrayContaining(["min-w-0", "max-w-full", "overflow-hidden"]));
+  test("a talk's row bounds a 200-character name and last message", () => {
+    const talk = { id: "t:1", kind: "thread", title: LONG, detail: "", lastAt: null, unread: 1, waiting: 0, paused: false, muted: false, group: "friend", people: [], ask: null, desk: null,
+      last: { text: LONG, who: { name: "Budi", animal: null, device: "Budi", project: null }, mine: false, auto: false } } as Conversation;
+    const html = renderToStaticMarkup(createElement(TalkRows, { talks: [talk] }));
+    expect(classes(tagOf(html, LONG))).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
+    expect(classes(tagOf(html, `Budi: ${LONG}`))).toEqual(expect.arrayContaining(["w-full", "min-w-0", "truncate"]));
   });
 
   test("a contact row truncates a long name and project", () => {
@@ -36,7 +34,7 @@ describe("long text stays inside the dock cards", () => {
       deviceId: "d1", tag: "A1B2", name: LONG, trust: "contact", blocked: false, lastSeen: 1, online: true, state: "active", via: null,
       perms: { directory: true, call: false, projects: null }, projects: [{ project: LONG, managers: [] }],
     } as PeerContact;
-    const html = renderToStaticMarkup(createElement(ContactRows, { contacts: [c], busy: false, openId: "d1", onOpen: () => {}, onAct: () => {} }));
+    const html = renderToStaticMarkup(createElement(ContactRows, { contacts: [c], now: 2, busy: false, onAct: () => {} }));
     expect(classes(tagOf(html, LONG))).toEqual(expect.arrayContaining(["min-w-28", "truncate"]));
     expect(html).toMatch(/<li class="[^"]*min-w-0/);
   });

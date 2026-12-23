@@ -10,7 +10,7 @@ import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { MentionText } from "../src/web/components/workspace.mention.chips.tsx";
 import { PlanCard } from "../src/web/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "../src/web/components/workspace.reply.tsx";
-import { SessionBody } from "../src/web/components/workspace.dock.cards.tsx";
+import { SessionBody } from "../src/web/components/workspace.dock.session.tsx";
 import { applyEvent, emptyChat, type ToolCall } from "../src/web/lib/managers.model.ts";
 import { heroOf } from "../src/web/lib/workspace.hero.ts";
 import { mentionSegments } from "../src/web/lib/workspace.mention.ts";

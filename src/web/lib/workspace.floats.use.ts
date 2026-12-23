@@ -10,10 +10,8 @@ import { listNotes } from "./notes.client.ts";
 import { useNow } from "./now.ts";
 import { usePeopleChat } from "./people.use.ts";
 import { REMINDERS_PATH, type ReminderList } from "./reminders.client.ts";
+import { clockAt } from "./workspace.dock.read.ts";
 import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
-
-/** "14:20", the time a kept result was read. */
-const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** Asks panel `name` to toggle (the phone menu). */
 export const toggleFloat = (name: FloatName): void => void window.dispatchEvent(new CustomEvent<FloatDetail>(FLOAT_TOGGLE_EVENT, { detail: { name } }));
@@ -80,13 +78,13 @@ export const lastRunOf = (jobs: readonly JobView[]) => (id: string): JobRun | un
 
 /**
  * The jobs of the panel and the newest run of each, read again when `tick` changes. A failed read keeps the last ones and
- * sets `staleAt`: the time of day they were read ("" when nothing was ever read, undefined while reads work).
+ * sets `staleAt`: the time of day they were read ("" when nothing was ever read, undefined while reads work). `on` false reads nothing.
  */
-export function useJobsWithRuns(tick: number) {
-  const list = useApi<JobListResponse>(JOBS_PATH, {}, tick);
+export function useJobsWithRuns(tick: number, on = true) {
+  const list = useApi<JobListResponse>(on ? JOBS_PATH : null, {}, tick);
   const jobs = jobsInOrder(list.data?.items ?? []);
-  const staleAt = !list.error ? undefined : list.okAt ? clockTime(list.okAt) : "";
-  return { jobs, lastRun: lastRunOf(jobs), loading: list.loading, error: list.error, staleAt };
+  const staleAt = !list.error ? undefined : list.okAt ? clockAt(list.okAt) : "";
+  return { jobs, lastRun: lastRunOf(jobs), loading: list.loading, error: list.error, okAt: list.okAt, staleAt };
 }
 export type JobsData = ReturnType<typeof useJobsWithRuns>;
 

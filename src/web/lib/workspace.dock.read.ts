@@ -1,0 +1,43 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { whyOf } from "@/lib/managers.client.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { FilesError } from "@/lib/workspace.files.ts";
+
+/** Why a card's read failed. `offline`: nobody answered, which the column says once for every card. */
+export interface ReadFail { offline: boolean; message: string }
+
+/** Every client marks an unanswered call differently: status 0, or getJson's "network error". */
+const unanswered = (e: unknown): boolean => (e as { status?: unknown } | null)?.status === 0 || (e instanceof Error && /network error|Failed to fetch/i.test(e.message));
+
+export const failOf = (e: unknown): ReadFail => ({ offline: unanswered(e), message: e instanceof FilesError ? e.serverMessage : whyOf(e) });
+
+export interface DockRead<T> { data: T | null; fail: ReadFail | null; okAt: number | null; reload: () => Promise<void> }
+
+/**
+ * Reads now, every `ms` while the tab is visible (0: only when `key` changes) and on `reload`; `on` false reads nothing. A failed read
+ * keeps the last data and when it was read.
+ */
+export function useDockRead<T>(read: () => Promise<T>, { on, ms, key = "" }: { on: boolean; ms: number; key?: string }): DockRead<T> {
+  const [state, setState] = useState<Omit<DockRead<T>, "reload">>({ data: null, fail: null, okAt: null });
+  const now = useRef(read);
+  now.current = read;
+  const reload = useCallback(async () => {
+    try {
+      const data = await now.current();
+      setState({ data, fail: null, okAt: Date.now() });
+    } catch (e) {
+      setState((s) => ({ ...s, fail: failOf(e) }));
+    }
+  }, []);
+  useEffect(() => {
+    if (!on) return;
+    void reload();
+    return ms > 0 ? startVisiblePoll(reload, ms) : undefined;
+  }, [on, ms, key, reload]);
+  return { ...state, reload };
+}
+
+/** "14:02", the time of day a kept number was read. */
+export const clockAt = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+/** "as of 14:02", or "not checked" when nothing was ever read. */
+export const asOf = (okAt: number | null | undefined): string => (okAt ? `as of ${clockAt(okAt)}` : "not checked");

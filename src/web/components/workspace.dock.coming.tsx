@@ -1,0 +1,219 @@
+import { useCallback, useState } from "react";
+import { AlarmClock, Check, RotateCcw } from "lucide-react";
+import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
+import { countdown, runningFor } from "@/components/jobs.float.list.tsx";
+import { LiveDot } from "@/components/live.dot.tsx";
+import { ReminderRow } from "@/components/reminders.float.list.tsx";
+import { SnoozeMenu } from "@/components/reminder.snooze.menu.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { Toast } from "@/components/toaster.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { useWriteStatus } from "@/lib/agent.write.ts";
+import { useApi } from "@/lib/api.client.ts";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { couldnt } from "@/lib/error.copy.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { jobAction, kindLabel, runNowDone, runSummary, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { useNow } from "@/lib/now.ts";
+import { useReminderActions } from "@/lib/reminders.actions.ts";
+import { REMINDERS_PATH, type Reminder, type ReminderList } from "@/lib/reminders.client.ts";
+import { dueChip } from "@/lib/reminders.view.ts";
+import { failOf } from "@/lib/workspace.dock.read.ts";
+import { BADGE_POLL_MS, remindersInOrder } from "@/lib/workspace.floats.ts";
+import { useJobsWithRuns, type JobsData } from "@/lib/workspace.floats.use.ts";
+
+const REMINDERS_HREF = hashHref("/reminders");
+const FAILED: ReadonlySet<JobRun["status"]> = new Set(["failed", "timeout"]);
+
+/** One thing with a time ahead: a reminder or a job's next run. */
+export interface NextThing { at: string; text: string; href: string }
+
+/** What is due, what failed or runs, and the nearest thing ahead. */
+export interface Coming { due: Reminder[]; failed: { job: JobView; run: JobRun }[]; running: { job: JobView; run: JobRun }[]; next: NextThing | null }
+
+/** Sorts reminders and jobs into what needs a look now and the one thing that comes next. A failed or running job is never also "next". */
+export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[], lastRun: JobsData["lastRun"], now: number): Coming {
+  const { due, upcoming } = remindersInOrder(reminders, now);
+  const withRun = jobs.flatMap((job) => { const run = lastRun(job.id); return run ? [{ job, run }] : []; });
+  const failed = withRun.filter(({ run }) => FAILED.has(run.status));
+  const running = withRun.filter(({ run }) => run.status === "running");
+  const ahead: NextThing[] = [
+    ...upcoming.filter((r) => r.due !== NEXT_SESSION).map((r) => ({ at: r.due, text: r.text, href: REMINDERS_HREF })),
+    ...jobs.filter((j) => j.status === "active" && j.nextDueAt && Date.parse(j.nextDueAt) > now && ![...failed, ...running].some((x) => x.job.id === j.id))
+      .map((j) => ({ at: j.nextDueAt!, text: j.brief, href: hashHref(`/jobs/${j.id}`) })),
+  ];
+  return { due, failed, running, next: ahead.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] ?? null };
+}
+
+/** "18:00, news summary"; another day keeps its name: "Tomorrow 09:00, news summary". */
+export const nextWords = (n: NextThing, now: number): string => `${dueChip({ due: n.at, status: "open" }, now).label.replace(/^Today /, "")}, ${n.text}`;
+
+/** The closed card: "2 due · 1 failed · 1 running", else what comes next. */
+export function comingMeta(c: Coming, now: number): string {
+  const parts = [c.due.length ? `${c.due.length} due` : "", c.failed.length ? `${c.failed.length} failed` : "", c.running.length ? `${c.running.length} running` : ""].filter(Boolean);
+  return parts.join(" · ") || (c.next ? nextWords(c.next, now) : "Nothing planned");
+}
+
+const ROW = "flex min-w-0 flex-col gap-0.5 py-1.5";
+const LINE = "flex min-w-0 items-center gap-1.5 text-xs";
+const TITLE = cn("min-w-0 truncate rounded-sm text-sm hover:underline max-sm:inline-flex max-sm:min-h-touch max-sm:items-center", FOCUS);
+
+/** A due reminder in two lines: what (the full text on hover, a click opens Reminders), then how late, Done and Snooze. */
+export function DueRow({ r, now, busy, onDone, onSnooze }: { r: Reminder; now: number; busy: boolean; onDone: (r: Reminder) => void; onSnooze: (r: Reminder, at: string, label: string) => void }) {
+  const chip = dueChip(r, now);
+  return (
+    <li data-reminder={r.id} className={ROW}>
+      <a href={REMINDERS_HREF} title={r.text} className={TITLE}><span className="truncate">{r.text}</span></a>
+      <div className={LINE}>
+        <span title={chip.exact} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[chip.tone].text)}>{chip.label}</span>
+        <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Mark done: ${r.text}`} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />Done</Button>
+        <SnoozeMenu onPick={(at, label) => onSnooze(r, at, label)}
+          trigger={(t) => <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Snooze: ${r.text}`} disabled={busy} {...t}><AlarmClock aria-hidden />Snooze</Button>} />
+      </div>
+    </li>
+  );
+}
+
+/** Why the last run failed, in the run's own words. */
+export const failReason = (job: JobView, run: JobRun): string => `${run.status === "timeout" ? "Took too long" : "Failed"}${run.summary ? `: ${runSummary(job, run)}` : ""}`;
+
+/** A failed job in two lines: what, then why and Run again. A running one says for how long. */
+export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobRun; now: number; busy: boolean; /** Absent: a page that may not write. */ onRun?: (j: JobView) => void }) {
+  const live = run.status === "running";
+  const why = live ? runningFor(run, now) : failReason(job, run);
+  return (
+    <li className={ROW}>
+      <a href={hashHref(`/jobs/${job.id}`)} title={job.brief} className={TITLE}><span className="truncate">{job.brief}</span></a>
+      <div className={LINE}>
+        {live && <LiveDot label="Live:" />}
+        <span title={why} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[live ? "info" : "danger"].text)}>{why}</span>
+        {!live && onRun && <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Run again: ${job.brief}`} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />Run again</Button>}
+      </div>
+    </li>
+  );
+}
+
+/** "Next: 18:00, news summary", one line. */
+export const NextLine = ({ next, now }: { next: NextThing; now: number }) => (
+  <a href={next.href} title={next.text} className={cn("flex min-h-7 min-w-0 items-center rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}><span className="truncate tabular-nums">Next: {nextWords(next, now)}</span></a>
+);
+
+interface ViewProps {
+  c: Coming; now: number; busy: boolean;
+  onDone: (r: Reminder) => void; onSnooze: (r: Reminder, at: string, label: string) => void; onRun?: (j: JobView) => void;
+}
+
+/** Due reminders, then failed and running jobs (5 rows at a time), then the one thing that comes next. */
+export function ComingView({ c, now, busy, onDone, onSnooze, onRun }: ViewProps) {
+  const rows = [...c.due.map((due) => ({ due })), ...c.failed, ...c.running];
+  const { visible, left, more } = useShowMore(rows, { initial: SHOW_MORE_WIDGET });
+  return (
+    <>
+      {rows.length > 0 && (
+        <ul aria-label="Coming up" className="-my-1.5 flex min-w-0 flex-col divide-y">
+          {visible.map((v) => ("due" in v
+            ? <DueRow key={v.due.id} r={v.due} now={now} busy={busy} onDone={onDone} onSnooze={onSnooze} />
+            : <JobRow key={v.job.id} job={v.job} run={v.run} now={now} busy={busy} onRun={onRun} />))}
+        </ul>
+      )}
+      <ShowMore left={left} onMore={more} />
+      {c.next ? <NextLine next={c.next} now={now} /> : rows.length === 0 && <NothingNow>No reminders and no scheduled jobs.</NothingNow>}
+    </>
+  );
+}
+
+/** Reminders and jobs, read every BADGE_POLL_MS while the tab is visible (the shared clock pauses on a hidden tab) and after each write. */
+function useComing(on: boolean) {
+  const [version, setVersion] = useState(0);
+  const tick = useNow(BADGE_POLL_MS) + version;
+  const now = useNow();
+  const reload = () => setVersion((v) => v + 1);
+  const list = useApi<ReminderList>(on ? REMINDERS_PATH : null, { status: "open" }, tick);
+  const jobs = useJobsWithRuns(tick, on);
+  const reminders = list.data?.items ?? [];
+  const canWrite = useWriteStatus().status === "write";
+  const acts = useReminderActions(reload);
+  const [ran, setRan] = useState<{ text: string; bad: boolean } | null>(null);
+  const [starting, setStarting] = useState(false);
+  const closeRan = useCallback(() => setRan(null), []);
+  const run = async (j: JobView) => {
+    setStarting(true);
+    try { setRan({ text: runNowDone(await jobAction("run", j.id)), bad: false }); } catch (e) { setRan({ text: couldnt("start the job", e instanceof Error ? e.message : String(e)), bad: true }); }
+    setStarting(false);
+    reload();
+  };
+  const c = comingOf(reminders, jobs.jobs, jobs.lastRun, now);
+  const error = list.error ?? jobs.error;
+  const times = [list.okAt, jobs.okAt].filter((t): t is number => t !== undefined);
+  return {
+    c, now, reload, reminders, jobs, acts,
+    facts: {
+      content: c.due.length + c.failed.length + c.running.length > 0, line: c.next ? nextWords(c.next, now) : undefined,
+      loading: on && (list.loading || jobs.loading), fail: error ? failOf(error) : null, okAt: times.length === 2 ? Math.min(...times) : null,
+    },
+    busy: acts.busy || starting,
+    onDone: (r: Reminder) => void acts.complete([r]), onSnooze: (r: Reminder, at: string, label: string) => void acts.snooze([r], at, label),
+    onRun: canWrite ? (j: JobView) => void run(j) : undefined,
+    toast: acts.toast ? <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>
+      : ran ? <Toast tone={ran.bad ? "danger" : "success"} onClose={closeRan}>{ran.text}</Toast> : null,
+  };
+}
+type ComingState = ReturnType<typeof useComing>;
+
+const Problems = ({ s }: { s: ComingState }) => (
+  <>
+    <StaleNote what="reminders and jobs" facts={s.facts} onRetry={s.reload} />
+    {s.acts.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.acts.problem}</p>}
+  </>
+);
+
+/** The Coming up card: what is due, failed or running; with none of those only the next thing, as one line. `next`: the same thing for the column's calm line. */
+export function useComingCard(on: boolean): CardView & { next: NextThing | null; now: number } {
+  const s = useComing(on);
+  return {
+    facts: s.facts, meta: comingMeta(s.c, s.now), toast: s.toast, next: s.c.next, now: s.now,
+    body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onRun={s.onRun} /></>,
+  };
+}
+
+const PART = "text-sm font-semibold";
+
+/** The expanded layer: every open reminder and every job, with their pages one click away. */
+export function ComingPanel() {
+  const s = useComing(true);
+  const { due, upcoming } = remindersInOrder(s.reminders, s.now);
+  const reminders = useShowMore([...due, ...upcoming], { initial: SHOW_MORE_PANEL });
+  const jobs = useShowMore(s.jobs.jobs, { initial: SHOW_MORE_PANEL });
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <Problems s={s} />
+      <section aria-label="Reminders" className="flex min-w-0 flex-col gap-1">
+        <h3 className={PART}>Reminders</h3>
+        {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? "Loading…" : "No open reminders. Ask your manager to remind you, or add one."}</NothingNow>}
+        <ul className="flex min-w-0 flex-col">{reminders.visible.map((r) => <ReminderRow key={r.id} r={r} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} />)}</ul>
+        <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: "Open Reminders" }} />
+      </section>
+      <section aria-label="Scheduled jobs" className="flex min-w-0 flex-col gap-1">
+        <h3 className={PART}>Scheduled jobs</h3>
+        {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? "Loading…" : "No jobs yet. A job runs an agent on a schedule, on its own."}</NothingNow>}
+        <ul className="flex min-w-0 flex-col divide-y">
+          {jobs.visible.map((j) => {
+            const run = s.jobs.lastRun(j.id);
+            if (run && (run.status === "running" || FAILED.has(run.status))) return <JobRow key={j.id} job={j} run={run} now={s.now} busy={s.busy} onRun={s.onRun} />;
+            return (
+              <li key={j.id} className={ROW}>
+                <a href={hashHref(`/jobs/${j.id}`)} title={j.brief} className={TITLE}><span className="truncate">{j.brief}</span></a>
+                <span className="text-xs text-muted-foreground tabular-nums">{kindLabel(j)} · {j.status === "active" ? countdown(j.nextDueAt, s.now) : statusOf(j).text}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <ShowMore left={jobs.left} onMore={jobs.more} seeAll={{ href: hashHref("/jobs"), label: "Open Jobs" }} />
+      </section>
+      {s.toast}
+    </div>
+  );
+}

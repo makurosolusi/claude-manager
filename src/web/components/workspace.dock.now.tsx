@@ -1,0 +1,126 @@
+import type { ShellInfo } from "../../host/shells.types.ts";
+import { divisionHref } from "@/components/division.card.tsx";
+import { LiveDot } from "@/components/live.dot.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { ShellChip } from "@/components/shell.chip.tsx";
+import { EndedShellRow } from "@/components/shell.ended.tsx";
+import { SpeakerFace } from "@/components/workspace.speaker.tsx";
+import { WorkerChip } from "@/components/workspace.activity.tsx";
+import { NothingNow, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { Face, type TeamProps } from "@/components/workspace.team.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { plainTaskTitle } from "@/lib/worker.title.ts";
+import type { ShellRun } from "@/lib/workspace.background.ts";
+import { botLabel, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
+import { taskText } from "@/lib/workspace.team.ts";
+import type { ActiveBot, Mood } from "@/lib/workspace.turn.ts";
+
+/** What the Working now card shows. */
+export interface RunData {
+  speaker: Speaker; live: boolean; mood: Mood; label: string; bots: ActiveBot[];
+  /** A question or an approval of this chat waits for the owner. */ waiting?: boolean;
+  shells: readonly ShellRun[]; shellInfos: readonly ShellInfo[];
+  /** Commands the host found finished without an end event, and what Dismiss needs. */
+  ended?: readonly ShellInfo[]; managerId?: string; readOnly?: boolean;
+  onOpenShell?: (taskId: string) => void; onOpenWorker?: (taskId: string) => void;
+}
+
+/** A helper that stopped and goes on only when the owner says so. */
+interface WaitingBot { taskId: string; name: string; label: string; task: string }
+
+/** The paused workers of the team: each waits for the owner, as the strip above the chat says too. */
+export const waitingBots = (team: Pick<TeamProps, "workers" | "hidePaths"> | undefined): WaitingBot[] =>
+  (team?.workers ?? []).filter((w) => w.status === "paused").map((w) => ({ taskId: w.taskId, name: w.type, label: botLabel(w.type), task: plainTaskTitle(taskText(w.description, team?.hidePaths)) }));
+
+/** The manager's own row: it waits for the owner, or it works by itself (a team or a command at work has rows of its own). */
+const managerRow = (r: RunData) => !!r.waiting || (r.live && r.mood !== "waiting");
+const step = (label: string) => label.replace(/…$/, "").replace(/^./, (c) => c.toLowerCase());
+
+/** Who and what the card counts, and whether anything runs or waits at all. */
+export function nowFacts(r: RunData, waits: readonly WaitingBot[]) {
+  const working = r.bots.length + r.shells.length + (r.live && managerRow(r) && !r.waiting ? 1 : 0);
+  const waiting = waits.length + (r.waiting ? 1 : 0);
+  return { working, waiting, content: working + waiting > 0 };
+}
+
+/** The closed card in one line: "1 waits for you · 2 working". */
+export const nowMeta = (n: { working: number; waiting: number }): string =>
+  [n.waiting ? `${n.waiting} ${n.waiting === 1 ? "waits" : "wait"} for you` : "", n.working ? `${n.working} working` : ""].filter(Boolean).join(" · ") || "Nobody is working";
+
+const WAITS = "waits for you";
+
+function WaitingRow({ bot: b, onOpen }: { bot: WaitingBot; onOpen?: (taskId: string) => void }) {
+  const body = (
+    <>
+      <Face role={b.name} size={22} />
+      <span className="flex min-w-0 flex-1 flex-col text-left">
+        <span className="truncate font-medium">{b.label}</span>
+        <span className="line-clamp-2 text-xs break-words"><span className={TONE_CLASSES.warning.text}>{WAITS}</span>{b.task && <span className="text-muted-foreground"> · {b.task}</span>}</span>
+      </span>
+    </>
+  );
+  const box = "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md border border-tone-warning-border bg-background py-1 pr-2 pl-1.5 text-sm max-sm:min-h-11";
+  return onOpen ? <button type="button" onClick={() => onOpen(b.taskId)} className={cn(box, "hover:bg-accent", FOCUS)}>{body}</button> : <div className={box}>{body}</div>;
+}
+
+type NowRow = { waits: WaitingBot } | { bot: ActiveBot } | { shell: ShellRun } | { ended: ShellInfo };
+
+/** Who works on what and for how long: first what waits for the owner, then the helpers, then background commands (5 rows at a time); each opens its live view. */
+export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: TeamProps; panel?: boolean }) {
+  const waits = waitingBots(team);
+  const rows: NowRow[] = [
+    ...waits.map((w) => ({ waits: w })), ...r.bots.map((bot) => ({ bot })), ...r.shells.map((shell) => ({ shell })),
+    ...(r.managerId ? (r.ended ?? []).map((ended) => ({ ended })) : []),
+  ];
+  const { visible, left, more } = useShowMore(rows, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
+  return (
+    <>
+      {/* px-1: the face's mood ring is drawn outside its box and must not spill past the card's edge. */}
+      {managerRow(r) && (
+        <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
+          <SpeakerFace speaker={r.speaker} size={22} mood={r.waiting ? undefined : r.mood} />
+          <span className="min-w-0 flex-1 break-words">{speakerName(r.speaker)} {r.waiting ? <span className={TONE_CLASSES.warning.text}>{WAITS}</span> : `is ${step(r.label)}`}</span>
+          <LiveDot tone={r.waiting ? "warning" : "info"} label={r.waiting ? "Waits for you" : "Working"} />
+        </p>
+      )}
+      {visible.length > 0 && (
+        <ul aria-label="Working now" className="flex flex-col gap-2">
+          {visible.map((v) => ("waits" in v ? <li key={v.waits.taskId} className="min-w-0"><WaitingRow bot={v.waits} onOpen={r.onOpenWorker} /></li>
+            : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} onOpenWorker={r.onOpenWorker} layout="row" /></li>
+            : "shell" in v ? <li key={v.shell.taskId}><ShellChip shell={v.shell} info={r.shellInfos.find((i) => i.taskId === v.shell.taskId)} onOpen={r.onOpenShell} layout="row" /></li>
+            : <li key={v.ended.taskId}><EndedShellRow info={v.ended} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>))}
+        </ul>
+      )}
+      {rows.length === 0 && !managerRow(r) && <NothingNow>Nobody is working right now.</NothingNow>}
+      <ShowMore left={left} onMore={more} seeAll={team && !panel ? { href: divisionHref(team.team.id), label: "Whole team" } : undefined} />
+    </>
+  );
+}
+
+/** Faces shown in the head, overlapping so they fit the 280 px column; the rest is "+2". */
+const FACES_MAX = 3;
+
+/** The faces of who works or waits, in the card's head. */
+function Faces({ names }: { names: readonly string[] }) {
+  if (!names.length) return null;
+  return (
+    <span aria-hidden className="flex shrink-0 items-center -space-x-1.5">
+      {names.slice(0, FACES_MAX).map((n, i) => <Face key={`${n}${i}`} role={n} size={18} />)}
+      {names.length > FACES_MAX && <span className="pl-2 text-xs text-muted-foreground">+{names.length - FACES_MAX}</span>}
+    </span>
+  );
+}
+
+/** The Working now card: gone when nothing runs and nobody waits. */
+export function nowCard(run: RunData, team: TeamProps | undefined): CardView {
+  const waits = waitingBots(team);
+  const facts = nowFacts(run, waits);
+  return {
+    facts: { content: facts.content },
+    meta: nowMeta(facts),
+    head: <Faces names={[...waits, ...run.bots].map((b) => b.name)} />,
+    body: <NowBody run={run} team={team} />,
+  };
+}

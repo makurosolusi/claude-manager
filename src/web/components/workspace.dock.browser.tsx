@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import { Ellipsis, Globe, Square } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, Ellipsis, Globe, Square } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -11,17 +11,21 @@ import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { cardPlace, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
-import { DockCard } from "@/components/workspace.dock.cards.tsx";
+import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
+import { ReadError } from "@/components/read.error.tsx";
+import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
-import { elapsedText, liveTitle } from "@/lib/browser.card.ts";
-import { browserName, sessionsOf, startedByText, type BrowserSession } from "@/lib/browser.view.ts";
+import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
+import { browserName, needsYouReason, sessionsOf, startedByText, type BrowserSession } from "@/lib/browser.view.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useBrowserFeed, useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
+import { failOf, type ReadFail } from "@/lib/workspace.dock.read.ts";
 import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 /** The list is read again this often while the tab is visible. */
@@ -32,10 +36,24 @@ const TARGET = "max-sm:min-h-11";
 const NOT_OURS = "Not started here, so it is never closed automatically.";
 
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
-export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[]; /** Most browsers at once on the server (its memory sets it); absent from an older server. */ cap?: number }
+export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[] }
 
-/** The header summary: "" when none are open, "2 open", and "2 open (max 5)" at or over the server's cap. */
-export const browserMeta = (count: number, cap?: number): string => (count <= 0 ? "" : typeof cap === "number" && count >= cap ? `${count} open (max ${cap})` : `${count} open`);
+/** `here`: the browsers of this chat, and any that waits for the owner (those first). `others`: everything else open on this computer. */
+export function splitBrowsers(list: BrowserList | null, chat: string | undefined): { here: BrowserSession[]; others: BrowserList } {
+  const sessions = list?.sessions ?? [];
+  const waits = sessions.filter((s) => needsYouReason(s) !== null);
+  const mine = sessions.filter((s) => !waits.includes(s) && !!chat && liveDriverId(s) === chat);
+  return { here: [...waits, ...mine], others: { sessions: sessions.filter((s) => !waits.includes(s) && !mine.includes(s)), seen: list?.seen ?? [] } };
+}
+
+/** "1 other browser on this computer", "" for none. */
+export const othersText = (n: number): string => (n === 0 ? "" : `${n} other ${n === 1 ? "browser" : "browsers"} on this computer`);
+
+/** The closed card: "1 waits for you · 2 open", else what else is open. */
+export function browserMeta(here: readonly BrowserSession[], others: number): string {
+  const waits = here.filter((s) => needsYouReason(s) !== null).length;
+  return [waits ? `${waits} ${waits === 1 ? "waits" : "wait"} for you` : "", here.length > waits ? `${here.length - waits} open` : ""].filter(Boolean).join(" · ") || othersText(others) || "None open";
+}
 
 export { seenStarterText };
 
@@ -129,9 +147,9 @@ export function ownedHead(s: Pick<BrowserSession, "title" | "url">): string {
   return title && place ? `${title} · ${place}` : liveTitle(s);
 }
 
-/** Meta line of an owned row: "manager · QC batch 7 · 10:04 open" (who started it, the task, how long it is open). */
-export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attached" | "createdAt">, now: number): string {
-  const who = startedByText(s).replace(/^Started by /, "");
+/** Meta line of an owned row: "robin · QC batch 7 · 10:04 open" (who started it, `call` when its name is known, the task, how long it is open). */
+export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attached" | "createdAt">, now: number, call?: string): string {
+  const who = startedByText(s, call).replace(/^Started by /, "");
   return [who, s.startedBy === "owner" ? "" : s.owner.task?.trim(), `${elapsedText(now - s.createdAt)} open`].filter(Boolean).join(" · ");
 }
 
@@ -140,8 +158,9 @@ export function ownedMeta(s: Pick<BrowserSession, "startedBy" | "owner" | "attac
  * the last step, then one row of actions: Watch, Take over and a Stop icon; when the text column is under 13rem,
  * Take over and Stop move into a "More actions" menu instead of wrapping.
  */
-export function OwnedRow({ session: s, feed, connected, now, onStopped }: { session: BrowserSession; feed: BrowserFeed | null; connected: boolean; now: number; onStopped: () => void }) {
-  const name = browserName(s);
+export function OwnedRow({ session: s, feed, connected, now, call, onStopped }: { session: BrowserSession; feed: BrowserFeed | null; connected: boolean; now: number; /** The call name of the manager that drives it. */ call?: string; onStopped: () => void }) {
+  const name = `${browserName(s, call)} (${ownedHead(s)})`; // two browsers of one manager must not read the same beside Stop
+  const needs = needsYouReason(s);
   const [asking, setAsking] = useState(false);
   const takeOver = () => { feed?.control(s.id, true); location.hash = watchHref(s.id); };
   return (
@@ -150,10 +169,11 @@ export function OwnedRow({ session: s, feed, connected, now, onStopped }: { sess
         <Thumb feed={feed} session={s} connected={connected} />
         <div className="@container/act flex min-w-0 flex-1 flex-col gap-1 text-xs">
           <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            <LiveDot label="Open" />
+            <LiveDot tone={needs ? "warning" : "info"} label={needs ? "Waits for you" : "Open"} />
             <Truncate className="min-w-0 flex-1">{ownedHead(s)}</Truncate>
           </p>
-          <Truncate className="min-w-0 text-muted-foreground tabular-nums">{ownedMeta(s, now)}</Truncate>
+          {needs && <p className="line-clamp-2 break-words text-tone-warning-fg" title={needs}>Waits for you: {needs}</p>}
+          <Truncate className="min-w-0 text-muted-foreground tabular-nums">{ownedMeta(s, now, call)}</Truncate>
           {s.lastAction && <Truncate className="min-w-0 text-fg-subtle">{`Last: ${lastStepText(s, now)}`}</Truncate>}
           {asking ? <StopConfirm id={s.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
@@ -186,9 +206,9 @@ export const seenMeta = (b: Pick<SeenView, "starter" | "firstSeen">, now: number
  * on hover); then Take over (disabled) and a Stop icon in one row. Stop may be refused.
  */
 export function SeenRow({ seen: b, now, onStopped, feed = null, connected = false }: { seen: SeenView; now: number; onStopped: () => void; feed?: BrowserFeed | null; connected?: boolean }) {
-  const name = `detected browser (${seenStarterText(b)})`;
   const ref = useRef<HTMLLIElement>(null);
   const page = useSeenWatch(feed, b, ref);
+  const name = `detected browser (${[page.title ? ownedHead({ title: page.title, url: page.url }) : "", seenStarterText(b)].filter(Boolean).join(", ")})`;
   const watchable = seenCanWatch(b);
   const ratio = usePageRatio(feed, b.id, watchable);
   const [asking, setAsking] = useState(false);
@@ -215,80 +235,109 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
 
 /**
  * The browser list: read now, then pushed over the dashboard socket (`bevent`: sessions, detected browsers, the scan's failure).
- * While the socket is down it is read every few seconds instead, only while the tab is visible. `error` is the last read failure, `reload` tries again.
+ * While the socket is down it is read every few seconds instead, only while the tab is visible. `fail` is the last read failure, `reload` tries again; `on` false reads nothing.
  */
-export function useBrowserList(dataVersion = 0) {
+export function useBrowserList(on = true) {
   const [list, setList] = useState<BrowserList | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [fail, setFail] = useState<ReadFail | null>(null);
+  const [okAt, setOkAt] = useState<number | null>(null);
   const [seenError, setSeenError] = useState<string | null>(null);
-  const { feed, connected } = useBrowserFeed();
+  const { feed, connected } = useBrowserFeed(undefined, on);
   const live = useRef(false);
   live.current = connected;
+  const good = useCallback(() => { setFail(null); setOkAt(Date.now()); }, []);
   const load = useCallback(async () => {
     try {
       const body = await call<Partial<BrowserList>>("GET", SESSIONS);
-      setList({ sessions: sessionsOf(body), seen: Array.isArray(body.seen) ? body.seen : [], cap: typeof body.cap === "number" ? body.cap : undefined });
-      setError(null);
+      setList({ sessions: sessionsOf(body), seen: Array.isArray(body.seen) ? body.seen : [] });
+      good();
     } catch (e) {
-      setError(couldnt("load browsers", whyOf(e)));
+      setFail(failOf(e));
     }
-  }, []);
-  useEffect(() => { void load(); }, [load, dataVersion]);
-  useEffect(() => startVisiblePoll(() => (live.current ? undefined : load()), BROWSER_POLL_MS), [load]);
+  }, [good]);
+  useEffect(() => {
+    if (!on) return;
+    void load();
+    return startVisiblePoll(() => (live.current ? undefined : load()), BROWSER_POLL_MS);
+  }, [load, on]);
   useEffect(() => {
     if (!feed) return;
     const stops = [
-      feed.on("sessions", (sessions) => { setList((l) => ({ seen: [], ...l, sessions })); setError(null); }),
-      feed.on("seen", (p) => { setList((l) => ({ sessions: [], ...l, seen: p.seen, ...(p.cap !== null && { cap: p.cap }) })); setSeenError(p.error); }),
+      feed.on("sessions", (sessions) => { setList((l) => ({ seen: [], ...l, sessions })); good(); }),
+      feed.on("seen", (p) => { setList((l) => ({ sessions: [], ...l, seen: p.seen })); setSeenError(p.error); }),
     ];
     return () => stops.forEach((s) => s());
-  }, [feed]);
-  return { list, error, seenError, reload: load, feed, connected };
+  }, [feed, good]);
+  return { list, fail, okAt, seenError, reload: load, feed, connected };
 }
 export type BrowserListState = ReturnType<typeof useBrowserList>;
 
-type BrowserRow = { owned: BrowserSession } | { seen: SeenView };
-
-/** What the Browser card shows: the browsers we started, then the ones we detected, 5 at a time with "See all" (`panel`: 20, no "See all"). */
-export function BrowserBody({ state: { list, error, seenError, reload, feed, connected }, panel = false }: { state: BrowserListState; panel?: boolean }) {
+/** Browsers as rows: the ones we started, then the ones we detected, a few at a time. */
+function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, initial }: { label: string; list: BrowserList; state: BrowserListState; nameOf: ManagerNameOf; initial: number }) {
   const now = useNow(SECOND_TICK_MS);
-  const rows: BrowserRow[] = [...(list?.sessions ?? []).map((owned) => ({ owned })), ...(list?.seen ?? []).map((seen) => ({ seen }))];
-  const { visible, left, more } = useShowMore(rows, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   const again = () => void reload();
+  const { visible, left, more } = useShowMore([...list.sessions.map((owned) => ({ owned })), ...list.seen.map((seen) => ({ seen }))], { initial });
+  const call = (s: BrowserSession) => { const id = liveDriverId(s); return id ? nameOf(id) : undefined; };
   return (
-    <div className="flex flex-col gap-2">
-      {seenError && <p className="text-xs text-muted-foreground">Detected browsers may be out of date. {seenError}</p>}
-      {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
-          {error}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={again}>Try again</Button>
-        </div>
-      )}
-      {!list && !error && <Skeleton label="Loading browsers" rows={3} className="p-0" />}
-      {list && rows.length === 0 && (
-        <EmptyState size="compact" icon={Globe} title="No browsers open" line="When an agent opens one, it shows here."
-          action={panel ? undefined : { label: "Open Browser page", href: "#/browser" }} />
-      )}
-      {rows.length > 0 && (
-        <>
-          <ul aria-label="Browsers" className="flex flex-col divide-y rounded-md border">
-            {visible.map((r) => ("owned" in r
-              ? <OwnedRow key={r.owned.id} session={r.owned} feed={feed} connected={connected} now={now} onStopped={again} />
-              : <SeenRow key={r.seen.id} seen={r.seen} feed={feed} connected={connected} now={now} onStopped={again} />))}
-          </ul>
-          <ShowMore left={left} onMore={more} seeAll={panel ? undefined : { href: "#/browser" }} />
-        </>
-      )}
-    </div>
+    <>
+      <ul aria-label={label} className="flex flex-col divide-y rounded-md border">
+        {visible.map((r) => ("owned" in r
+          ? <OwnedRow key={r.owned.id} session={r.owned} feed={feed} connected={connected} now={now} call={call(r.owned)} onStopped={again} />
+          : <SeenRow key={r.seen.id} seen={r.seen} feed={feed} connected={connected} now={now} onStopped={again} />))}
+      </ul>
+      <ShowMore left={left} onMore={more} />
+    </>
   );
 }
 
-/** The dock card: its header carries "N of 5" (detected browsers). */
-export function BrowserCard(props: Omit<ComponentProps<typeof DockCard>, "title" | "meta" | "children">) {
-  const state = useBrowserList();
-  return <DockCard {...props} title="Browser" meta={browserMeta((state.list?.sessions.length ?? 0) + (state.list?.seen.length ?? 0), state.list?.cap)}><BrowserBody state={state} /></DockCard>;
+const SeenProblem = ({ text }: { text: string | null }) => (text ? <p className="text-xs text-muted-foreground">Detected browsers may be out of date. {text}</p> : null);
+
+/** The Browser card: this chat's browsers and any that waits for the owner; the rest of the computer's as one closed line. */
+export function BrowserBody({ state, chat, nameOf = () => undefined }: { state: BrowserListState; chat?: string; nameOf?: ManagerNameOf }) {
+  const [open, setOpen] = useState(false);
+  const { here, others } = splitBrowsers(state.list, chat);
+  const rest = others.sessions.length + others.seen.length;
+  return (
+    <>
+      <StaleNote what="the browsers" facts={state} onRetry={() => void state.reload()} />
+      {here.length > 0 && <BrowserRows label="Browsers" list={{ sessions: here, seen: [] }} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} />}
+      {here.length === 0 && <NothingNow>This chat has no browser open.</NothingNow>}
+      {rest > 0 && (
+        <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group/others">
+          <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
+            <ChevronRight aria-hidden className="size-3 shrink-0 group-open/others:rotate-90 motion-safe:transition-transform" />{othersText(rest)}
+          </summary>
+          {/* Only while open: a closed row would still ask for its live picture. */}
+          {open && <div className="flex flex-col gap-2 pt-1"><SeenProblem text={state.seenError} /><BrowserRows label="Other browsers" list={others} state={state} nameOf={nameOf} initial={SHOW_MORE_WIDGET} /></div>}
+        </details>
+      )}
+    </>
+  );
 }
 
-/** The expanded layer: the same list, with its own reading. */
-export function BrowserPanel() {
-  return <BrowserBody state={useBrowserList()} panel />;
+/** The Browser card: shows while this chat has a browser, or one anywhere waits for the owner. */
+export function useBrowserCard(on: boolean, chat: string | undefined): CardView {
+  const state = useBrowserList(on);
+  const nameOf = useManagerNames();
+  const { here, others } = splitBrowsers(state.list, chat);
+  return {
+    facts: { content: here.length > 0, loading: on && !state.list && !state.fail, fail: state.fail, okAt: state.okAt },
+    meta: browserMeta(here, others.sessions.length + others.seen.length),
+    body: <BrowserBody state={state} chat={chat} nameOf={nameOf} />,
+  };
 }
+
+/** The expanded layer: every browser on this computer, with its own reading. */
+export function BrowserPanelView({ state, nameOf = () => undefined }: { state: BrowserListState; nameOf?: ManagerNameOf }) {
+  const { list } = state;
+  return (
+    <div className="flex flex-col gap-2">
+      <SeenProblem text={state.seenError} />
+      {state.fail && <ReadError what="load browsers" detail={state.fail.message} onRetry={() => void state.reload()} />}
+      {!list && !state.fail && <Skeleton label="Loading browsers" rows={3} className="p-0" />}
+      {list && list.sessions.length + list.seen.length === 0 && <EmptyState size="compact" icon={Globe} title="No browsers open" line="When an agent opens one, it shows here." />}
+      {list && list.sessions.length + list.seen.length > 0 && <BrowserRows label="Browsers" list={list} state={state} nameOf={nameOf} initial={SHOW_MORE_PANEL} />}
+    </div>
+  );
+}
+export const BrowserPanel = () => <BrowserPanelView state={useBrowserList()} nameOf={useManagerNames()} />;

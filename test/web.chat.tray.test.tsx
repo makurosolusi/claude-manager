@@ -210,7 +210,7 @@ describe("collapsing the columns reuses the merged state (part 2)", () => {
     writeDockPref(false);
     expect(m.get(DOCK_KEY)).toBe("closed");
     expect(readDockPref()).toBe(false);
-    writeCollapsed(["session", "work"]);
-    expect(readCollapsed()).toEqual(["work", "session"]); // read back in the dock's default order (DOCK_CARD_IDS), whatever order was saved
+    writeCollapsed(["people", "work"]);
+    expect(readCollapsed()).toEqual(["work", "people"]); // read back in the dock's default order (DOCK_CARD_IDS), whatever order was saved
   });
 });

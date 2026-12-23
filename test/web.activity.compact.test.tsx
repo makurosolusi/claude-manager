@@ -15,11 +15,11 @@ const base = { speaker, live: true, mood: "waiting" as const, label: "Waiting on
 const strip = (compact: "slim" | "alert", workers: WorkerView[]) => renderToStaticMarkup(createElement(TeamStrip, { ...base, workers, compact }));
 
 describe("runningWidgetShown", () => {
-  test("only a docked open dock with the Running widget visible and expanded", () => {
+  test("only a docked open dock with Working now visible and expanded", () => {
     expect(runningWidgetShown(true, [], [])).toBe(true);
     expect(runningWidgetShown(false, [], [])).toBe(false);
-    expect(runningWidgetShown(true, ["running"], [])).toBe(false);
-    expect(runningWidgetShown(true, [], ["running"])).toBe(false);
+    expect(runningWidgetShown(true, ["now"], [])).toBe(false);
+    expect(runningWidgetShown(true, [], ["now"])).toBe(false);
     expect(runningWidgetShown(true, ["notes"], ["work"])).toBe(true);
   });
 });

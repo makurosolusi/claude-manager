@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useState, type ComponentProps } from "react";
 import { Send } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
-import { DockCard } from "@/components/workspace.dock.cards.tsx";
+import { StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { ShowMore } from "@/components/show.more.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
-import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { useNow } from "@/lib/now.ts";
 import { inboxPartHref } from "@/lib/shell.routes.ts";
-import { chatRows, fetchPage, widgetMeta } from "@/lib/telegram.history.client.ts";
-import { whyFailed } from "@/lib/workspace.files.ts";
+import { chatRows, fetchPage, widgetMeta, type ChatMsg } from "@/lib/telegram.history.client.ts";
+import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { TELEGRAM_SETTINGS_HREF, TelegramView } from "@/pages/telegram.page.tsx";
 import type { TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
 
@@ -17,6 +16,11 @@ import type { TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
 export const TELEGRAM_WIDGET_POLL_MS = 30_000;
 /** Messages the widget shows. */
 export const TELEGRAM_WIDGET_SHOWN = 3;
+/** Newest messages looked at for one that could not be sent. */
+const RECENT = 30;
+/** A message that could not be sent is news for this long. */
+const UNSENT_MS = 24 * 3_600_000;
+const readRecent = () => fetchPage({ limit: RECENT });
 const NO_MORE = () => {};
 
 /** The last messages as small bubbles, then See all (the Inbox's Telegram conversation), like the other widgets; Set up when not linked. */
@@ -38,21 +42,37 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
   );
 }
 
-/** The newest TELEGRAM_WIDGET_SHOWN messages, read every TELEGRAM_WIDGET_POLL_MS while the tab is visible. */
-function useTelegramWidget() {
-  const [page, setPage] = useState<TgHistoryPage | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try { setPage(await fetchPage({ limit: TELEGRAM_WIDGET_SHOWN })); setError(null); } catch (err) { setError(whyFailed(err)); }
-  }, []);
-  useEffect(() => { void load(); return startVisiblePoll(load, TELEGRAM_WIDGET_POLL_MS); }, [load]);
-  return { page, error, reload: () => void load() };
+/** The messages of the last day that could not be sent, newest first. */
+export const unsent = (page: TgHistoryPage | null, now: number): ChatMsg[] =>
+  (page ? chatRows(page) : []).filter((m) => m.status === "dropped" && now - Date.parse(m.at) < UNSENT_MS).reverse();
+
+/** "1 message could not be sent". */
+export const unsentText = (n: number): string => `${n} ${n === 1 ? "message" : "messages"} could not be sent`;
+
+/** The messages that could not be sent, and the conversation one click away. */
+export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <p className="text-xs text-tone-danger-fg">{unsentText(rows.length)}</p>
+      <ul aria-label="Telegram messages that could not be sent" className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
+        {rows.slice(0, TELEGRAM_WIDGET_SHOWN).map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
+      </ul>
+      <ShowMore left={0} onMore={NO_MORE} seeAll={{ href: inboxPartHref("/telegram"), label: "Open Telegram" }} />
+    </div>
+  );
 }
 
-/** The Telegram widget: "What did the bot and I say last?" Its header shows the newest message's time and start. */
-export function TelegramCard(props: Omit<ComponentProps<typeof DockCard>, "meta" | "children">) {
-  const { page, error, reload } = useTelegramWidget();
-  return <DockCard {...props} meta={widgetMeta(page)}><TelegramWidgetView page={page} error={error} onRetry={reload} /></DockCard>;
+/** The Telegram card: only when a message could not be sent. An owner who turned it on (`kept`) has the last messages. */
+export function useTelegramCard(on: boolean, kept: boolean): CardView {
+  const { data: page, fail, okAt, reload } = useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS });
+  const failed = unsent(page, useNow());
+  const facts = { loading: on && !page && !fail, fail, okAt };
+  if (!kept) return { facts: { ...facts, content: failed.length > 0 }, meta: failed.length ? unsentText(failed.length) : "", body: failed.length ? <UnsentView rows={failed} /> : <StaleNote what="Telegram" facts={facts} onRetry={() => void reload()} /> };
+  return {
+    facts: { ...facts, content: !!page?.linked && chatRows(page).length > 0 },
+    meta: failed.length ? unsentText(failed.length) : widgetMeta(page) || "No messages",
+    body: <TelegramWidgetView page={page} error={fail && !fail.offline ? fail.message : null} onRetry={() => void reload()} />,
+  };
 }
 
 /** The expanded layer: the full conversation, composer included. */

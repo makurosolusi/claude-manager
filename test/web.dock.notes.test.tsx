@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NoteMeta } from "../src/notes/notes.types.ts";
-import { NOTES_SHOWN, NotesView, notesMeta } from "../src/web/components/workspace.dock.notes.tsx";
-import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
+import { managerNotes, noteNews, NOTES_SHOWN, NotesView, notesMeta } from "../src/web/components/workspace.dock.notes.tsx";
 
 // test-only fixtures
 const NOW = Date.parse("2026-12-19T10:00:00.000Z");
@@ -16,9 +15,17 @@ const view = (items: NoteMeta[]) => renderToStaticMarkup(createElement(NotesView
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 describe("the Notes widget", () => {
-  test("joins the registry after Images, titled Notes", () => {
-    expect(DOCK_CARD_IDS.indexOf("notes")).toBe(DOCK_CARD_IDS.indexOf("files") + 1);
-    expect(DOCK_CARD_TITLES.notes).toBe("Notes");
+  test("is news only when a manager wrote here in the last day: this project, or this chat's own manager", () => {
+    const by = (id: string, over: Partial<NoteMeta>) => note(id, { created: "2026-12-19T09:50:00.000Z", createdBy: "manager:other", project: "-Users-me-shop", ...over });
+    const news = managerNotes([
+      by("mine", {}), by("own", { project: "_global", createdBy: "manager:c1", created: "2026-12-19T09:55:00.000Z" }), by("elsewhere", { project: "-Users-me-blog" }),
+      by("old", { created: "2026-12-17T09:50:00.000Z" }), by("owner", { createdBy: "owner" }), by("worker", { createdBy: "worker:coder@c1" }),
+    ], { chat: "c1", root: "/Users/me/shop", now: NOW });
+    expect(news.map((n) => n.id)).toEqual(["own", "mine"]);
+    const nameOf = () => "robin";
+    expect(noteNews(news.slice(1), nameOf, NOW)).toBe("robin wrote a note 10 min ago");
+    expect(noteNews(news, nameOf, NOW)).toBe("2 new notes, the last by robin 5 min ago");
+    expect(noteNews([], nameOf, NOW)).toBe("");
   });
   test("the header counts the notes and the new ones, and leaves a zero part out", () => {
     expect(notesMeta(12, 2)).toBe("12 notes · 2 new");
