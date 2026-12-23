@@ -7,14 +7,31 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { openMenu, ROW } from "@/components/workspace.recents.tsx";
 import { ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import { whyOf } from "@/lib/managers.client.ts";
-import { cleanupPreview, FOR_GOOD_NOTE } from "@/lib/workspace.chats.clean.ts";
+import { words } from "../../lang/lang.ts";
+import { cleanupPreview, forGoodNote } from "@/lib/workspace.chats.clean.ts";
 import { restoreChats, useArchived } from "@/lib/workspace.recents.ts";
 import type { HistoryItem } from "@/lib/workspace.client.ts";
 
+const SAY = words(
+  {
+    restore: "Restore", restoreOne: (title: string) => `Restore ${title}`, restoreFailed: (why: string) => `Could not restore the chat: ${why}`, countFailed: (why: string) => `Could not count the archived chats: ${why}`,
+    region: "Archived chats", heading: "Archived", about: "Out of your chat list, saved on this computer. Restore brings one back.", loading: "Loading archived chats", empty: "Nothing is archived in this project.",
+    noMatch: (q: string) => `No archived chat matches “${q}”.`, more: "Show more", deleteAll: "Delete all archived for good…", loadFailed: (error: string) => `Could not load archived chats: ${error}`,
+    askTitle: (n: number) => `Delete ${plural(n, "archived chat")} for good?`, del: "Delete for good", cancel: "Cancel", every: (project: string) => `Every archived chat of ${project}. `,
+  },
+  {
+    restore: "Pulihkan", restoreOne: (title) => `Pulihkan ${title}`, restoreFailed: (why) => `Chat tidak bisa dipulihkan: ${why}`, countFailed: (why) => `Chat di arsip tidak bisa dihitung: ${why}`,
+    region: "Chat yang diarsipkan", heading: "Arsip", about: "Tidak ada di daftar chat, tersimpan di komputer ini. Pulihkan untuk mengembalikannya.", loading: "Memuat arsip", empty: "Belum ada arsip di proyek ini.",
+    noMatch: (q) => `Tidak ada arsip yang cocok dengan “${q}”.`, more: "Tampilkan lagi", deleteAll: "Hapus semua arsip selamanya…", loadFailed: (error) => `Arsip tidak bisa dimuat: ${error}`,
+    askTitle: (n) => `Hapus ${fmtInt(n)} chat di arsip selamanya?`, del: "Hapus selamanya", cancel: "Tidak jadi", every: (project) => `Semua chat di arsip proyek ${project}. `,
+  },
+);
+
 /** One archived chat: Restore beside the title, and the chat's menu. `onRestore` and `onDelete` are absent in a read-only dashboard. */
 export function ArchivedRow({ title, lastTs, onRestore, onDelete }: { title: string; lastTs: string | null; onRestore?: () => void; onDelete?: () => void }) {
+  const t = SAY();
   return (
     <li className="group/row relative" onContextMenu={openMenu}>
       <div className={cn(ROW, "h-11", onRestore && ROW_ROOM)}>
@@ -23,9 +40,9 @@ export function ArchivedRow({ title, lastTs, onRestore, onDelete }: { title: str
           {lastTs && <span className="text-xs text-muted-foreground"><RelativeTime iso={lastTs} /></span>}
         </span>
         {onRestore && (
-          <button type="button" onClick={onRestore} aria-label={`Restore ${title}`}
+          <button type="button" onClick={onRestore} aria-label={t.restoreOne(title)}
             className={`inline-flex h-6 flex-none items-center gap-1 rounded px-1.5 text-xs text-foreground hover:bg-background max-sm:h-11 max-sm:px-3 ${FOCUS}`}>
-            <ArchiveRestore aria-hidden className="size-3.5" />Restore
+            <ArchiveRestore aria-hidden className="size-3.5" />{t.restore}
           </button>
         )}
       </div>
@@ -42,35 +59,36 @@ interface Props {
 
 /** The rail's Archived view: each chat with Restore and Delete for good, and Delete for good for all of them at once. */
 export function ArchivedList({ root, projectName, names, query, editable, onRestored, onDelete, onDeleteAll }: Props) {
+  const t = SAY();
   const { items, error, more, loadMore, reload } = useArchived(root, true);
   const [failure, setFailure] = useState<string | null>(null);
   /** How many go with "Delete all archived for good…", while it asks. */
   const [all, setAll] = useState<number | null>(null);
   const restore = (h: HistoryItem) => {
     setFailure(null);
-    restoreChats([h.sessionId]).then(() => { reload(); onRestored(); }, (e: unknown) => setFailure(`Could not restore the chat: ${whyOf(e)}`));
+    restoreChats([h.sessionId]).then(() => { reload(); onRestored(); }, (e: unknown) => setFailure(SAY().restoreFailed(whyOf(e))));
   };
   const askAll = () => {
     setFailure(null);
-    if (root) cleanupPreview(root).then((p) => setAll(p.archived), (e: unknown) => setFailure(`Could not count the archived chats: ${whyOf(e)}`));
+    if (root) cleanupPreview(root).then((p) => setAll(p.archived), (e: unknown) => setFailure(SAY().countFailed(whyOf(e))));
   };
   const needle = query.trim().toLowerCase();
   const shown = (items ?? []).map((h) => ({ ...h, title: names[h.sessionId] ?? h.title })).filter((h) => h.title.toLowerCase().includes(needle));
   return (
-    <section aria-label="Archived chats" className="pt-3">
-      <h3 className="px-2 pb-1 text-xs font-medium text-fg-subtle">Archived</h3>
-      <p className="px-2 pb-2 text-xs text-muted-foreground">Out of your chat list, saved on this computer. Restore brings one back.</p>
-      {items === null && !error && <div role="status" aria-label="Loading archived chats" className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />}
-      {items?.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">Nothing is archived in this project.</p>}
-      {items && items.length > 0 && shown.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">No archived chat matches “{query.trim()}”.</p>}
+    <section aria-label={t.region} className="pt-3">
+      <h3 className="px-2 pb-1 text-xs font-medium text-fg-subtle">{t.heading}</h3>
+      <p className="px-2 pb-2 text-xs text-muted-foreground">{t.about}</p>
+      {items === null && !error && <div role="status" aria-label={t.loading} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />}
+      {items?.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">{t.empty}</p>}
+      {items && items.length > 0 && shown.length === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">{t.noMatch(query.trim())}</p>}
       <ul className="flex flex-col gap-px">
         {shown.map((h) => <ArchivedRow key={h.sessionId} title={h.title} lastTs={h.lastTs} {...(editable && { onRestore: () => restore(h), onDelete: () => onDelete(h.sessionId, h.title) })} />)}
       </ul>
-      {more && <button type="button" onClick={loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
-      {editable && !needle && shown.length > 0 && <button type="button" aria-haspopup="dialog" onClick={askAll} className={cn(ROW, "mt-2 text-tone-danger-fg")}><Trash2 aria-hidden className="size-4 flex-none" />Delete all archived for good…</button>}
-      {(error || failure) && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure ?? `Could not load archived chats: ${error}`}</p>}
-      <ConfirmDialog open={all !== null} destructive title={`Delete ${plural(all ?? 0, "archived chat")} for good?`} confirmLabel="Delete for good" onCancel={() => setAll(null)}
-        body={`${projectName ? `Every archived chat of ${projectName}. ` : ""}${FOR_GOOD_NOTE}`}
+      {more && <button type="button" onClick={loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>{t.more}</button>}
+      {editable && !needle && shown.length > 0 && <button type="button" aria-haspopup="dialog" onClick={askAll} className={cn(ROW, "mt-2 text-tone-danger-fg")}><Trash2 aria-hidden className="size-4 flex-none" />{t.deleteAll}</button>}
+      {(error || failure) && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure ?? t.loadFailed(String(error))}</p>}
+      <ConfirmDialog open={all !== null} destructive title={t.askTitle(all ?? 0)} confirmLabel={t.del} cancelLabel={t.cancel} onCancel={() => setAll(null)}
+        body={`${projectName ? t.every(projectName) : ""}${forGoodNote()}`}
         onConfirm={() => { setAll(null); onDeleteAll(); }} />
     </section>
   );

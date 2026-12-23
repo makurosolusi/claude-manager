@@ -7,13 +7,25 @@ import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
 import { markOfAll, spoken, StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { DragHandle, DropLine, SWATCH, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    ungrouped: "Ungrouped", item: (name: string, count: number, mark: string) => `${name}, ${count} project${count === 1 ? "" : "s"}${mark}`,
+    name: "Group name", more: (name: string) => `More for group ${name}`, dragHere: "Drag a project here, or use a project's menu › Move to group.", none: "No projects in this group.",
+  },
+  {
+    ungrouped: "Tanpa grup", item: (name, count, mark) => `${name}, ${fmtInt(count)} proyek${mark}`,
+    name: "Nama grup", more: (name) => `Menu grup ${name}`, dragHere: "Seret proyek ke sini, atau pakai menu proyek › Pindahkan ke grup.", none: "Belum ada proyek di grup ini.",
+  },
+);
 
 // A group header of the sidebar tree: colour dot, bold name, count, aggregate markers; click or ←/→ folds it, double-click
 // or F2 renames it inline, and it is both a drag handle (reorder groups) and a drop target (move a project into it).
 
 /** Key of a group in folded lists and tree ids; Ungrouped is "". */
 export const groupKey = (g: GroupNode) => g.group?.id ?? "";
-export const UNGROUPED = "Ungrouped";
 
 export interface GroupDrag {
   draggable: boolean;
@@ -49,14 +61,15 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
 }) {
   const key = groupKey(g);
   const id = `group:${key}`;
-  const name = g.group?.name ?? UNGROUPED;
+  const t = SAY();
+  const name = g.group?.name ?? t.ungrouped;
   const st = drag?.stateOf(key) ?? { edge: null, into: false };
   if (single) return <>{children}</>;
   const hint = `${id}-hint`;
   const mark = markOfAll(g.markers);
   const menu = !!g.group && editable;
   return (
-    <li role="treeitem" aria-level={1} aria-expanded={open} aria-label={`${name}, ${g.count} project${g.count === 1 ? "" : "s"}${spoken(mark)}`}
+    <li role="treeitem" aria-level={1} aria-expanded={open} aria-label={t.item(name, g.count, spoken(mark))}
       aria-describedby={open && g.count === 0 ? hint : undefined} data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={(e) => { if (e.target === e.currentTarget) h.onFocusItem(id); }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
@@ -74,18 +87,18 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         {drag?.draggable && g.group && !renaming && <DragHandle />}
         <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
         {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}
-        {renaming && g.group ? <GroupNameField name={name} label="Group name" onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
+        {renaming && g.group ? <GroupNameField name={name} label={t.name} onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
         <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
         <span className="flex-1" />
         {mark && <StateMark mark={mark} alone />}
         {g.markers.unread && <UnreadDot />}
         {menu && !renaming && (
-          <button type="button" tabIndex={-1} aria-label={`More for group ${name}`} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>
+          <button type="button" tabIndex={-1} aria-label={t.more(name)} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>
         )}
       </div>
       {open && g.count > 0 && <ul role="group" className="flex flex-col gap-px pl-2">{children}</ul>}
       {/* An empty group has no children to list: the hint describes the group item instead of posing as one. */}
-      {open && g.count === 0 && <p id={hint} className="px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? "Drag a project here, or use a project's menu › Move to group." : "No projects in this group."}</p>}
+      {open && g.count === 0 && <p id={hint} className="px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? t.dragHere : t.none}</p>}
     </li>
   );
 }

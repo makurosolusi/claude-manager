@@ -6,6 +6,9 @@ import { cn } from "@/lib/cn.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { ownerOf, stateOfRow } from "@/lib/workspace.sidebar.model.ts";
 import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ latest: "Latest chats" }, { latest: "Chat terbaru" });
 
 /** Chats on top of the phone's drawer. */
 export const LATEST_MAX = 5;
@@ -24,8 +27,8 @@ export const latestChats = (managers: readonly ManagerRow[], roots: readonly Wor
 export function LatestChats({ chats, titleOf, hrefOf, onNavigate }: { chats: readonly LatestChat[]; titleOf: (m: ManagerRow) => string; hrefOf: (root: string, chat: string) => string; onNavigate: () => void }) {
   if (!chats.length) return null;
   return (
-    <section aria-label="Latest chats" className="flex-none border-b px-1.5 pb-2">
-      <h2 className="flex h-14 items-center px-2 text-sm font-semibold">Latest chats</h2>
+    <section aria-label={SAY().latest} className="flex-none border-b px-1.5 pb-2">
+      <h2 className="flex h-14 items-center px-2 text-sm font-semibold">{SAY().latest}</h2>
       <ul className="flex flex-col">
         {chats.map(({ m, root }) => {
           const state = stateOfRow(m);

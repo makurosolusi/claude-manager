@@ -1,3 +1,5 @@
+import { currentLang, words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 import { forget } from "./managers.client.ts";
 import { apiJson, FilesError } from "./workspace.files.ts";
 import { ChatActionError, nameOf, stopThen, type ChatPick } from "./workspace.recents.ts";
@@ -6,8 +8,30 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 // Client of /api/workspace/chats/*: Delete for good, "Archive older chats…", and why a chat cannot be deleted.
 
 const BASE = "/api/workspace/chats";
+const SAY = words(
+  {
+    forGood: "You can undo this for a few seconds. After that a deleted chat cannot come back.",
+    preview: (names: string, rest: number) => `${names}${rest > 0 ? ` and ${rest} more` : ""}`,
+    needsYou: "It is waiting for you. Answer or stop it first.",
+    deleted: (n: number) => `Deleted ${n} chat${n === 1 ? "" : "s"}.`, noneDeleted: "Nothing was deleted.", nothing: "Nothing to delete.",
+    kept: (names: string, rest: number) => ` Kept: ${names}${rest > 0 ? ` and ${rest} more` : ""}.`, moreLeft: " More are left; run it again.",
+    notStopped: (verb: "archive" | "delete") => `a chat could not be stopped, so nothing was ${verb}d.`, noAnswer: "the dashboard did not answer.", notFinished: "the dashboard did not finish it.",
+    stopped: (names: string) => ` Already stopped: ${names}.`, checkRunning: "Check that it is running, then try again.", tryAgain: "Try again; if it keeps failing, Logs has the details.",
+    summary: (open: number, past: number) => `${[open && `${open} open chat${open === 1 ? "" : "s"} (stopped first)`, past && `${past} earlier chat${past === 1 ? "" : "s"}`].filter(Boolean).join(" and ")}.`,
+  },
+  {
+    forGood: "Anda bisa membatalkannya selama beberapa detik. Setelah itu chat yang dihapus tidak bisa kembali.",
+    preview: (names, rest) => `${names}${rest > 0 ? ` dan ${fmtInt(rest)} lainnya` : ""}`,
+    needsYou: "Chat ini menunggu Anda. Jawab atau hentikan dulu.",
+    deleted: (n) => `${fmtInt(n)} chat dihapus.`, noneDeleted: "Tidak ada yang dihapus.", nothing: "Tidak ada yang bisa dihapus.",
+    kept: (names, rest) => ` Tetap ada: ${names}${rest > 0 ? ` dan ${fmtInt(rest)} lainnya` : ""}.`, moreLeft: " Masih ada sisanya; jalankan lagi.",
+    notStopped: (verb) => `ada chat yang tidak bisa dihentikan, jadi tidak ada yang ${verb === "delete" ? "dihapus" : "diarsipkan"}.`, noAnswer: "dasbor tidak menjawab.", notFinished: "dasbor tidak menyelesaikannya.",
+    stopped: (names) => ` Sudah dihentikan: ${names}.`, checkRunning: "Pastikan dasbor berjalan, lalu coba lagi.", tryAgain: "Coba lagi; kalau tetap gagal, rinciannya ada di Logs.",
+    summary: (open, past) => `${[open && `${fmtInt(open)} chat terbuka (dihentikan dulu)`, past && `${fmtInt(past)} chat lama`].filter(Boolean).join(" dan ")}.`,
+  },
+);
 /** What every question before a delete says. The server keeps the files a while (workspace.chats.trash.ts), but no page brings them back, so none is promised. */
-export const FOR_GOOD_NOTE = "You can undo this for a few seconds. After that a deleted chat cannot come back.";
+export const forGoodNote = (): string => SAY().forGood;
 /** The idle windows "Archive older chats…" offers (the server previews the same two). */
 export const CLEANUP_DAYS = [7, 30] as const;
 
@@ -24,13 +48,14 @@ export interface CleanupPreview { stale: Record<string, number>; sample: Record<
 export function previewText(p: CleanupPreview, days: number, names: Readonly<Record<string, string>> = {}): string {
   const shown = p.sample[String(days)] ?? [];
   const rest = (p.stale[String(days)] ?? 0) - shown.length;
-  return `${shown.map((s) => `“${names[s.id] ?? s.title}”`).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+  return SAY().preview(shown.map((s) => `“${names[s.id] ?? s.title}”`).join(", "), rest);
 }
 
 /** Why a chat cannot be deleted right now, or null. A working chat (or one with running workers) and one waiting for the owner are refused. */
 export function deleteBlock(c: { status: ManagerRow["status"] }): string | null {
-  if (c.status === "working" || c.status === "starting") return "It is working, or its workers are still running. Stop it first.";
-  if (c.status === "needs_you") return "It is waiting for you. Answer or stop it first.";
+  // Not in a word table: its English says "workers", which the tables refuse (workspace.words.ts), and the English stays as it is.
+  if (c.status === "working" || c.status === "starting") return currentLang() === "id" ? "Chat ini masih bekerja, atau pembantunya masih berjalan. Hentikan dulu." : "It is working, or its workers are still running. Stop it first.";
+  if (c.status === "needs_you") return SAY().needsYou;
   return null;
 }
 
@@ -71,11 +96,11 @@ const SKIP_NAMES = 3;
 /** "Deleted 3 chats." plus each chat skipped and why; `titleOf` names a session id (else its short id). Nothing deleted says so plainly. */
 export function deletedText(a: TrashAnswer, titleOf: (id: string) => string | undefined = () => undefined): string {
   const n = a.trashed.length;
-  const head = n ? `Deleted ${n} chat${n === 1 ? "" : "s"}.` : a.skipped.length ? "Nothing was deleted." : "Nothing to delete.";
+  const t = SAY();
+  const head = n ? t.deleted(n) : a.skipped.length ? t.noneDeleted : t.nothing;
   const named = a.skipped.slice(0, SKIP_NAMES).map((s) => `${nameOf({ id: s.id, title: titleOf(s.id) })} (${s.reason})`);
-  const rest = a.skipped.length - named.length;
-  const skip = named.length ? ` Kept: ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.` : "";
-  return `${head}${skip}${a.more ? " More are left; run it again." : ""}`;
+  const skip = named.length ? t.kept(named.join(", "), a.skipped.length - named.length) : "";
+  return `${head}${skip}${a.more ? t.moreLeft : ""}`;
 }
 
 /**
@@ -85,17 +110,16 @@ export function deletedText(a: TrashAnswer, titleOf: (id: string) => string | un
 export function actionFailure(verb: "archive" | "delete", e: unknown): string {
   console.warn(`workspace: ${verb} failed: ${e instanceof Error ? e.message : String(e)}`);
   const stage = e instanceof ChatActionError ? e.stage : "act";
-  const stopped = e instanceof ChatActionError && e.stopped.length ? ` Already stopped: ${e.stopped.join(", ")}.` : "";
+  const t = SAY();
+  const stopped = e instanceof ChatActionError && e.stopped.length ? t.stopped(e.stopped.join(", ")) : "";
   const root = e instanceof ChatActionError ? e.cause : e;
   const offline = root instanceof FilesError && root.status === 0;
-  const what = stage === "stop" ? `a chat could not be stopped, so nothing was ${verb}d.` : offline ? "the dashboard did not answer." : "the dashboard did not finish it.";
-  return `${what}${stopped} ${offline ? "Check that it is running, then try again." : "Try again; if it keeps failing, Logs has the details."}`;
+  const what = stage === "stop" ? t.notStopped(verb) : offline ? t.noAnswer : t.notFinished;
+  return `${what}${stopped} ${offline ? t.checkRunning : t.tryAgain}`;
 }
 
 /** The confirm line of a delete: the exact count and kinds (open chats stop first, earlier ones just go). */
 export function deleteSummary(picks: readonly Pick<ChatPick, "live">[]): string {
   const open = picks.filter((p) => p.live).length;
-  const past = picks.length - open;
-  const parts = [open && `${open} open chat${open === 1 ? "" : "s"} (stopped first)`, past && `${past} earlier chat${past === 1 ? "" : "s"}`].filter(Boolean);
-  return `${parts.join(" and ")}.`;
+  return SAY().summary(open, picks.length - open);
 }

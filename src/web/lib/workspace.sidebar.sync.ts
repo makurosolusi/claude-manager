@@ -1,9 +1,15 @@
+import { words } from "../../lang/lang.ts";
 import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 import { apiJson, FilesError, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, removedChanged, type Edit } from "./workspace.sidebar.ops.ts";
 
 // The sidebar document's copy in the browser and its save queue, without React so it can be tested with a mocked fetch.
 // `useSidebarDoc` (workspace.sidebar.use.ts) is a thin wrapper that puts `onDoc` into state.
+
+const SAY = words(
+  { noReload: (why: string) => `Could not reload your project groups: ${why}`, noSave: (why: string) => `Could not save the sidebar change: ${why}` },
+  { noReload: (why) => `Grup proyek tidak bisa dimuat ulang: ${why}`, noSave: (why) => `Perubahan sidebar tidak bisa disimpan: ${why}` },
+);
 
 export const SIDEBAR_URL = "/api/workspace/sidebar";
 const STALE = 412;
@@ -64,7 +70,7 @@ export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
   return {
     load: () => read(true).then(() => undefined),
     reload: () => {
-      const run = chain.then(() => read(false)).then(() => undefined, (e: unknown) => hooks.onError(`Could not reload your project groups: ${whyFailed(e)}`));
+      const run = chain.then(() => read(false)).then(() => undefined, (e: unknown) => hooks.onError(SAY().noReload(whyFailed(e))));
       chain = run;
       return run;
     },
@@ -72,7 +78,7 @@ export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
     apply: (edit) => {
       show(edit(current));
       chain = chain.then(() => save(edit, true)).catch((e: unknown) => {
-        hooks.onError(`Could not save the sidebar change: ${whyFailed(e)}`);
+        hooks.onError(SAY().noSave(whyFailed(e)));
         if (server) show(server.doc); // show what is really stored
       });
     },

@@ -11,7 +11,14 @@ import { shownStrings } from "./shown.strings.ts";
 const SRC = join(import.meta.dir, "..", "src");
 
 /** Files (under src/web) that are translated: every word they show stands in a `words()` table. Add a file when it is done; never take one off. */
-const DONE: readonly string[] = ["components/workspace.recents.parts.tsx"];
+const DONE: readonly string[] = ["components/workspace.recents.parts.tsx",
+  "components/workspace.archived.tsx", "components/workspace.board.column.tsx", "components/workspace.board.picker.tsx", "components/workspace.board.tsx", "components/workspace.central.row.tsx", "components/workspace.chat.menu.tsx",
+  "components/workspace.chats.divider.tsx", "components/workspace.chats.found.tsx", "components/workspace.chats.list.tsx", "components/workspace.cleanup.tsx",
+  "components/workspace.projects.dialogs.tsx", "components/workspace.projects.group.tsx", "components/workspace.projects.mark.tsx", "components/workspace.projects.menus.tsx",
+  "components/workspace.projects.notice.tsx", "components/workspace.projects.tagdrop.tsx", "components/workspace.projects.temp.tsx", "components/workspace.projects.tidy.tsx", "components/workspace.projects.tree.tsx",
+  "components/workspace.rail.auth.tsx", "components/workspace.rail.latest.tsx", "components/workspace.rail.resize.tsx", "components/workspace.recents.tsx",
+  "lib/workspace.board.ts", "lib/workspace.chats.panel.ts", "lib/workspace.chats.use.ts", "lib/workspace.rail.width.ts",
+  "lib/workspace.sidebar.forget.ts", "lib/workspace.sidebar.last.ts", "lib/workspace.sidebar.ops.ts", "lib/workspace.sidebar.order.ts", "lib/workspace.sidebar.others.ts", "lib/workspace.sidebar.pane.ts", "lib/workspace.sidebar.words.ts"];
 /** Shown the same in both languages: names of products and keys. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
   "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);

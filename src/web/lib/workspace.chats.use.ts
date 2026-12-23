@@ -1,11 +1,27 @@
 import { useCallback, useRef, useState } from "react";
-import { plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt, plural } from "./format.ts";
 import { whyOf } from "./managers.client.ts";
 import { actionFailure, archiveStale, deleteArchived, deleteChats, deletedText, undoDelete, type TrashAnswer } from "./workspace.chats.clean.ts";
 import { keepNames, removeChats, restoreChats, type ChatPick } from "./workspace.recents.ts";
 
 // What the Workspace does to chats beyond opening them, from the chat list and from the header's menu: Archive, Delete for good,
 // "Archive older chats…", and the Undo toast each leaves.
+
+const SAY = words(
+  {
+    archived: (n: number, busy: number) => `Archived ${plural(n, "chat")}.${busy ? ` Claude stops working in ${n === 1 ? "it" : busy === n ? "them" : `${busy} of them`}.` : ""}`,
+    what: { archive: "archive the chats", del: "delete the chats", delArchived: "delete the archived chats" },
+    nothing: "Nothing to delete.", noUndo: (why: string) => `Could not undo: ${why}`,
+    idle: (n: number, days: number) => `Archived ${plural(n, "chat")} idle more than ${days} days.`,
+  },
+  {
+    archived: (n, busy) => `${fmtInt(n)} chat diarsipkan.${busy ? ` Claude berhenti bekerja di ${n === 1 ? "chat itu" : busy === n ? "semuanya" : `${fmtInt(busy)} di antaranya`}.` : ""}`,
+    what: { archive: "mengarsipkan chat", del: "menghapus chat", delArchived: "menghapus chat di arsip" },
+    nothing: "Tidak ada yang bisa dihapus.", noUndo: (why) => `Tidak bisa dibatalkan: ${why}`,
+    idle: (n, days) => `${fmtInt(n)} chat yang diam lebih dari ${days} hari diarsipkan.`,
+  },
+);
 
 /** Runs an action and reads the chats again (the rail's `act`). */
 export type Act = (what: string, run: () => Promise<unknown>, then?: () => void) => void;
@@ -26,8 +42,7 @@ export function claimPicks(all: readonly ChatPick[], inFlight: Set<string>): Cha
 
 /** "Archived 2 chats.", and that Claude stops in the ones it was busy in. */
 export function archivedText(picks: readonly ChatPick[]): string {
-  const busy = picks.filter((p) => p.busy).length;
-  return `Archived ${plural(picks.length, "chat")}.${busy ? ` Claude stops working in ${picks.length === 1 ? "it" : busy === picks.length ? "them" : `${busy} of them`}.` : ""}`;
+  return SAY().archived(picks.length, picks.filter((p) => p.busy).length);
 }
 
 export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: string | undefined; onChanged?: () => void; /** Leaves the open chat when it was removed. */ leave: () => void; /** After any change (clear the selection). */ after?: () => void; fail: (text: string) => void }) {
@@ -46,7 +61,7 @@ export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: 
 
   /** Chats with a delete in flight: a second click skips them instead of asking the server twice. */
   const deleting = useRef(new Set<string>());
-  const archive = (picks: ChatPick[]) => act("archive the chats", worded("archive", () => removeChats(picks)), () => {
+  const archive = (picks: ChatPick[]) => act(SAY().what.archive, worded("archive", () => removeChats(picks)), () => {
     keepNames(picks);
     const back = left(picks);
     const ids = sessionsOf(picks);
@@ -54,10 +69,10 @@ export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: 
   });
   const del = (all: ChatPick[]) => {
     const picks = claimPicks(all, deleting.current);
-    if (!picks.length) { if (!all.length) setToast({ text: "Nothing to delete." }); return; } // no request for an empty set or a repeat click
+    if (!picks.length) { if (!all.length) setToast({ text: SAY().nothing }); return; } // no request for an empty set or a repeat click
     let answer: TrashAnswer | undefined;
     const titles = new Map(picks.map((p) => [p.sessionId, p.title]));
-    act("delete the chats", worded("delete", async () => {
+    act(SAY().what.del, worded("delete", async () => {
       try { answer = await deleteChats(picks); } finally { for (const p of picks) deleting.current.delete(p.sessionId); }
     }), () => {
       left(picks.filter((p) => answer?.trashed.includes(p.sessionId)));
@@ -69,13 +84,13 @@ export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: 
     const t = toast;
     const away = location.hash;
     setToast(null);
-    t?.undo?.().then(() => { o.onChanged?.(); bump(); if (t.back && location.hash === away && !new URLSearchParams(away.split("?")[1]).get("chat")) location.hash = t.back; }, (e: unknown) => o.fail(`Could not undo: ${whyOf(e)}`));
+    t?.undo?.().then(() => { o.onChanged?.(); bump(); if (t.back && location.hash === away && !new URLSearchParams(away.split("?")[1]).get("chat")) location.hash = t.back; }, (e: unknown) => o.fail(SAY().noUndo(whyOf(e))));
   };
   const archiveOlder = (days: number) => (o.root ? archiveStale(o.root, days) : Promise.reject(new Error("no project is open"))).then((r) => {
-    setToast({ text: `Archived ${plural(r.archived, "chat")} idle more than ${days} days.`, undo: r.ids.length ? () => restoreChats(r.ids) : undefined });
+    setToast({ text: SAY().idle(r.archived, days),undo: r.ids.length ? () => restoreChats(r.ids) : undefined });
     o.onChanged?.(); bump();
   });
-  const deleteAllArchived = () => act("delete the archived chats", worded("delete", () => (o.root ? deleteArchived(o.root) : Promise.reject(new Error("no project is open"))).then((a) => {
+  const deleteAllArchived = () => act(SAY().what.delArchived, worded("delete", () => (o.root ? deleteArchived(o.root) : Promise.reject(new Error("no project is open"))).then((a) => {
     setToast({ text: deletedText(a), undo: a.trashed.length ? () => undoDelete(a.batch) : undefined });
     bump();
   })));

@@ -1,3 +1,4 @@
+import { currentLang, words } from "../../lang/lang.ts";
 import { chatState, factsOfRow, type WorkView } from "../../board/work.state.ts";
 import { MANAGER_AGENT } from "../../managers/manager.kind.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
@@ -6,6 +7,7 @@ import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc, SidebarGroup } from "../../server/workspace.sidebar.types.ts";
 import { isCentralRow } from "./central.ts";
 import { callNameOf } from "./manager.callname.ts";
+import { fmtDuration } from "./format.ts";
 import { deleteBlock } from "./workspace.chats.clean.ts";
 import { isTeamAgent } from "./workspace.hero.ts";
 import { isUnread } from "./workspace.sidebar.ops.ts";
@@ -98,8 +100,12 @@ export const TERMINAL_PREFIX = "term:";
 export const terminalChatId = (sessionId: string): string => `${TERMINAL_PREFIX}${sessionId}`;
 /** The session id of a terminal chat id, else null. */
 export const terminalSessionOf = (chatId: string | undefined): string | null => (chatId?.startsWith(TERMINAL_PREFIX) ? chatId.slice(TERMINAL_PREFIX.length) : null);
-/** Shown when a terminal session has no title or summary yet. */
-export const TERMINAL_UNTITLED = "Terminal session";
+const SAY = words(
+  { untitled: "Terminal session", now: "now", weeks: (n: number) => `${n}w` },
+  { untitled: "Sesi terminal", now: "baru saja", weeks: (n) => `${n} mgg` },
+);
+/** Shown when a terminal session has no title or summary yet (the chat page's copy; the rows here follow the language in use). */
+export const TERMINAL_UNTITLED = SAY("en").untitled;
 
 /** A terminal session as a chat row: its process says what it does (a permission prompt, a turn, workers), else it is idle with its time. */
 export function terminalLine(o: OutsideSession): ChatLine {
@@ -108,7 +114,7 @@ export function terminalLine(o: OutsideSession): ChatLine {
     status: "waiting", exit: null, turnOpen: o.status === "busy", workers: o.workers, shells: 0, budgetPaused: false, ownerStopped: false, asks: 0, lastEventAt: at,
     approvals: o.status === "waiting" ? [{ kind: "tool", at: at ?? 0 }] : [],
   });
-  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? TERMINAL_UNTITLED, state, at: o.lastTs, created: null, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
+  return { id: terminalChatId(o.sessionId), sessionId: o.sessionId, title: o.title ?? SAY().untitled, state, at: o.lastTs, created: null, unread: false, pinned: false, terminal: true, bots: o.bots ?? [], ...(o.kind === "manager" ? { agent: isTeamAgent(o.mainAgent) ? o.mainAgent! : MANAGER_AGENT } : {}) };
 }
 
 /** Newest first: what works now counts as now (its events must not shuffle the rows), then the last activity, then a key that never changes. */
@@ -198,7 +204,11 @@ export function chatsUnder(m: SidebarModel, project: string | undefined, sort: S
 /** Why a project cannot be removed from the Workspace right now (a chat or worker is running in it or its worktrees), else null. */
 export function removeProjectBlock(n: ProjectNode): string | null {
   const busy = statesOf(n).filter((s) => s.state === "working").length;
-  return busy ? `${busy === 1 ? "A chat is" : `${busy} chats are`} running here (a chat or its workers). Stop ${busy === 1 ? "it" : "them"} first.` : null;
+  if (!busy) return null;
+  // Not in a word table: its English says "workers", which the tables refuse (workspace.words.ts), and the English stays as it is.
+  return currentLang() === "id"
+    ? `${busy} chat masih berjalan di sini (chat atau pembantunya). Hentikan dulu.`
+    : `${busy === 1 ? "A chat is" : `${busy} chats are`} running here (a chat or its workers). Stop ${busy === 1 ? "it" : "them"} first.`;
 }
 
 function keep(n: ProjectNode, i: ModelInput): boolean {
@@ -281,11 +291,9 @@ function attentionOf(nodes: readonly ProjectNode[]): AttentionItem[] {
 export function shortAgo(at: string | null, now: number): string {
   if (!at) return "";
   const s = Math.max(0, (now - Date.parse(at)) / 1000);
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
-  if (s < 604_800) return `${Math.floor(s / 86_400)}d`;
-  return `${Math.floor(s / 604_800)}w`;
+  if (s < 60) return SAY().now;
+  if (s < 604_800) return fmtDuration(s * 1000);
+  return SAY().weeks(Math.floor(s / 604_800));
 }
 
 /** Initials for the collapsed strip: "claude-smart-model" → "CS", "acme" → "AC". */

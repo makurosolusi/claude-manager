@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 import type { ProjectsResponse } from "../../server/dashboard.types.ts";
@@ -13,6 +14,10 @@ import { startOfDay } from "./workspace.hero.ts";
 // Data hooks of the projects sidebar: the shared document (GET/PUT with an etag), the per-project facts that refresh on
 // focus (git chips, today's cost, last activity) and the UI choices kept in this browser.
 
+const SAY = words(
+  { noLoad: (why: string) => `Could not load your project groups: ${why}` },
+  { noLoad: (why) => `Grup proyek tidak bisa dimuat: ${why}` },
+);
 const GIT_URL = "/api/workspace/git";
 /** How far back "active 3d ago" looks for projects with no live chat. */
 export const ACTIVE_LOOKBACK_DAYS = 30;
@@ -41,7 +46,7 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
     return own;
   });
   useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
-  useEffect(() => { sync.load().then(() => setLoaded(true), (e: unknown) => { setLoaded(true); setError(`Could not load your project groups: ${whyFailed(e)}`); }); }, [sync]);
+  useEffect(() => { sync.load().then(() => setLoaded(true), (e: unknown) => { setLoaded(true); setError(SAY().noLoad(whyFailed(e))); }); }, [sync]);
   return { doc, loaded, error, apply: sync.apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError: useCallback(() => setError(null), []) };
 }
 

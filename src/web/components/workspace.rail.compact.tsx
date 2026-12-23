@@ -7,6 +7,12 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ChatsRailContext } from "@/lib/workspace.chats.rail.ts";
 import { initials } from "@/lib/workspace.sidebar.model.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { compact: "Compact chats", show: "Show chats", chats: "Chats", chatsIn: (name: string) => `Chats in ${name}`, newChat: "New chat", archived: "Archived" },
+  { compact: "Ringkaskan chat", show: "Tampilkan chat", chats: "Chat", chatsIn: (name) => `Chat di ${name}`, newChat: "Chat baru", archived: "Arsip" },
+);
 
 /** Each entry is a 36 px square (44 px on phones), so nothing in the 52 px column can overlap or cut. */
 export const COMPACT_ENTRY = "inline-flex size-9 flex-none items-center justify-center rounded-md hover:bg-accent focus-ring max-sm:size-11";
@@ -27,7 +33,7 @@ interface Props {
 /** In the wide chats column beside the collapsed strip: the button that makes the column compact. Absent while the projects pane is open. */
 export function CompactToggle() {
   const { collapsed, toggle } = useContext(ChatsRailContext);
-  return collapsed ? <IconButton label="Compact chats" kbd="⌥L" aria-expanded onClick={toggle} className="size-8 max-sm:size-11"><PanelLeftClose aria-hidden className="size-4" /></IconButton> : null;
+  return collapsed ? <IconButton label={SAY().compact} kbd="⌥L" aria-expanded onClick={toggle} className="size-8 max-sm:size-11"><PanelLeftClose aria-hidden className="size-4" /></IconButton> : null;
 }
 
 /**
@@ -36,20 +42,21 @@ export function CompactToggle() {
  */
 export function CompactChats({ project, newChatHref, archived, onArchived, onNavigate, auth, onSignIn }: Props) {
   const { toggle } = useContext(ChatsRailContext);
+  const t = SAY();
   return (
-    <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col items-center gap-1 py-2 text-foreground">
-      <IconButton label="Show chats" kbd="⌥L" side="right" aria-expanded={false} onClick={toggle}><PanelLeftOpen aria-hidden className="size-4" /></IconButton>
-      <Tooltip side="right" content={project ? <span className="flex flex-col"><span>Chats in {project.name}</span>{project.path && <span className="text-muted-foreground">{project.path}</span>}</span> : "Chats"}>
-        <a href={newChatHref} onClick={onNavigate} aria-label={project ? `Chats in ${project.name}` : "Chats"} className={`${COMPACT_ENTRY} bg-muted text-[11px] font-semibold text-muted-foreground`}>
+    <nav aria-label={t.chats} className="flex h-full min-h-0 w-full flex-col items-center gap-1 py-2 text-foreground">
+      <IconButton label={t.show} kbd="⌥L" side="right" aria-expanded={false} onClick={toggle}><PanelLeftOpen aria-hidden className="size-4" /></IconButton>
+      <Tooltip side="right" content={project ? <span className="flex flex-col"><span>{t.chatsIn(project.name)}</span>{project.path && <span className="text-muted-foreground">{project.path}</span>}</span> : t.chats}>
+        <a href={newChatHref} onClick={onNavigate} aria-label={project ? t.chatsIn(project.name) : t.chats} className={`${COMPACT_ENTRY} bg-muted text-[11px] font-semibold text-muted-foreground`}>
           {project ? initials(project.name) : <MessagesSquare aria-hidden className="size-4" />}
         </a>
       </Tooltip>
-      <Tooltip side="right" content={<span className="flex items-center gap-2">New chat<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
-        <a href={newChatHref} onClick={onNavigate} aria-label="New chat" aria-keyshortcuts="Meta+Shift+O" className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground`}><SquarePen aria-hidden className="size-4" /></a>
+      <Tooltip side="right" content={<span className="flex items-center gap-2">{t.newChat}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
+        <a href={newChatHref} onClick={onNavigate} aria-label={t.newChat} aria-keyshortcuts="Meta+Shift+O" className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground`}><SquarePen aria-hidden className="size-4" /></a>
       </Tooltip>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-end gap-1">
-        <Tooltip side="right" content="Archived">
-          <button type="button" aria-label="Archived" aria-pressed={archived} onClick={() => { onArchived(); toggle(); }} className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg`}><Archive aria-hidden className="size-4" /></button>
+        <Tooltip side="right" content={t.archived}>
+          <button type="button" aria-label={t.archived} aria-pressed={archived} onClick={() => { onArchived(); toggle(); }} className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg`}><Archive aria-hidden className="size-4" /></button>
         </Tooltip>
         <TasksToggle onNavigate={onNavigate} compact />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} compact />}

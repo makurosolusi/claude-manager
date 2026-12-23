@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import { projectState, type WorkReason, type WorkView } from "../../board/work.state.ts";
 import { modelShort } from "./workspace.model.ts";
 import type { ChatLine } from "./workspace.sidebar.model.ts";
@@ -9,35 +10,47 @@ export type Mark = "working" | "waiting" | "failed";
 const MARKS: readonly Mark[] = ["waiting", "failed", "working"];
 export const markOf = (v: WorkView): Mark | null => MARKS.find((m) => m === v.state) ?? null;
 
-const PAUSED: Partial<Record<WorkReason, string>> = {
-  budget: "Paused: spending limit", connection: "Paused: no connection", resuming: "Paused: starts again soon",
-};
-export const WAITING = "Waiting on you";
-export const FAILED = "Stopped by an error";
+/** The words of the states, in the language in use; the sidebar's header and marks use the same ones. */
+export const STATE_SAY = words(
+  {
+    working: "Working", waiting: "Waiting on you", failed: "Stopped by an error", asking: "Working, has a question", stopped: "Stopped by you",
+    paused: { budget: "Paused: spending limit", connection: "Paused: no connection", resuming: "Paused: starts again soon" },
+    atIt: (names: string) => `${names} working`, busy: (n: number) => `${n} working`, waitingN: (n: number) => `${n} waiting on you`, failedN: (n: number) => `${n} stopped by an error`,
+  },
+  {
+    working: "Bekerja", waiting: "Menunggu Anda", failed: "Berhenti karena error", asking: "Bekerja, ada pertanyaan", stopped: "Anda hentikan",
+    paused: { budget: "Dijeda: batas biaya", connection: "Dijeda: tanpa koneksi", resuming: "Dijeda: segera lanjut" },
+    atIt: (names) => `${names} bekerja`, busy: (n) => `${n} bekerja`, waitingN: (n) => `${n} menunggu Anda`, failedN: (n) => `${n} berhenti karena error`,
+  },
+);
+
+const pausedWords = (reason: WorkReason): string | undefined => (STATE_SAY().paused as Partial<Record<WorkReason, string>>)[reason];
 
 /** The words of one chat, "" when there is nothing to say. */
 export function chatWords(v: WorkView): string {
-  if (v.state === "waiting") return WAITING;
-  if (v.state === "failed") return FAILED;
-  if (v.state === "working") return v.asks > 0 ? "Working, has a question" : "Working";
-  return v.state === "paused" ? v.reason === "stopped" ? "Stopped by you" : PAUSED[v.reason] ?? "" : "";
+  const t = STATE_SAY();
+  if (v.state === "waiting") return t.waiting;
+  if (v.state === "failed") return t.failed;
+  if (v.state === "working") return v.asks > 0 ? t.asking : t.working;
+  return v.state === "paused" ? v.reason === "stopped" ? t.stopped : pausedWords(v.reason) ?? "" : "";
 }
 
 /** What hovering a chat tells, a line each: its title, its robot and who runs it, the model, which workers are at it, and the Work board's summary. */
 export function chatHint(c: ChatLine, o: { /** "Run by Max · Default" */ by?: string; workers: readonly string[]; board?: string }): string {
   const robot = [c.call ?? c.animal, o.by].filter(Boolean).join(" · ");
-  return [c.title, robot, c.model && modelShort(c.model), o.workers.length > 0 && `${o.workers.join(", ")} working`, o.board].filter(Boolean).join("\n");
+  return [c.title, robot, c.model && modelShort(c.model), o.workers.length > 0 && STATE_SAY().atIt(o.workers.join(", ")), o.board].filter(Boolean).join("\n");
 }
 
 /** The words of a project out of its chats: the most urgent state (with its number from two on), and how many work beside it. */
 export function projectWords(chats: readonly WorkView[]): string {
+  const t = STATE_SAY();
   const count = (state: WorkView["state"]) => chats.filter((c) => c.state === state).length;
-  const working = count("working") ? `${count("working")} working` : "";
+  const working = count("working") ? t.busy(count("working")) : "";
   const top = projectState(chats).state;
   if (top === "waiting" || top === "failed") {
     const n = count(top);
-    const words = top === "waiting" ? (n > 1 ? `${n} waiting on you` : WAITING) : n > 1 ? `${n} stopped by an error` : FAILED;
-    return working ? `${words}, ${working}` : words;
+    const said = top === "waiting" ? (n > 1 ? t.waitingN(n) : t.waiting) : n > 1 ? t.failedN(n) : t.failed;
+    return working ? `${said}, ${working}` : said;
   }
-  return working || (chats.map((c) => (c.state === "paused" ? PAUSED[c.reason] : undefined)).find(Boolean) ?? "");
+  return working || (chats.map((c) => (c.state === "paused" ? pausedWords(c.reason) : undefined)).find(Boolean) ?? "");
 }

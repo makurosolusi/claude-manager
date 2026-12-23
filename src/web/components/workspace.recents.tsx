@@ -8,6 +8,12 @@ import { isSelectClick, RenameField, ROW_ROOM, SelectMark, type Select } from "@
 import { cn } from "@/lib/cn.ts";
 import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
 import type { ChatLine } from "@/lib/workspace.sidebar.model.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { pinned: "Pinned", inTerminal: "In terminal", opening: "Opening" },
+  { pinned: "Disematkan", inTerminal: "Di terminal", opening: "Membuka" },
+);
 
 /** One plain row of the column: 32 px (44 px on phones), hover and current states. */
 export const ROW = `flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`;
@@ -22,7 +28,7 @@ export const openMenu = (e: MouseEvent<HTMLLIElement>) => { const b = e.currentT
 /** The two lines of a chat row. */
 const Lines = ({ title, strong, unread, pinned, children }: { title: string; strong?: boolean; unread?: boolean; pinned?: boolean; children: ReactNode }) => (
   <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-    <span className="flex min-w-0 items-center gap-1.5">{pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none fill-current text-muted-foreground" />}<span className={cn("min-w-0 truncate", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</span>
+    <span className="flex min-w-0 items-center gap-1.5">{pinned && <Pin role="img" aria-label={SAY().pinned} className="size-3 flex-none fill-current text-muted-foreground" />}<span className={cn("min-w-0 truncate", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</span>
     {children}
   </span>
 );
@@ -40,7 +46,7 @@ interface LiveProps extends RowActions {
 export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, onRename, onArchive, onDelete, select }: LiveProps) {
   const [editing, setEditing] = useState(false);
   if (editing) return <RenameField title={c.title} onDone={(name) => { setEditing(false); if (name) onRename?.(name); }} />;
-  const words = chatWords(c.state);
+  const said = chatWords(c.state);
   const picks = !c.terminal;
   return (
     <li className="group/row relative" {...{ [CHAT_ROW_ATTR]: c.id }} onContextMenu={openMenu} {...drag}>
@@ -48,9 +54,9 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
       <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} className={cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg")}
         onClick={(e) => { if (picks && (select.mode || isSelectClick(e))) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
         {select.mode && picks && <SelectMark on={select.on} />}
-        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta mark={markOf(c.state)} words={words} facts={[c.terminal && "In terminal", c.call ?? c.animal]} at={c.at} /></Lines>
+        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal, c.call ?? c.animal]} at={c.at} /></Lines>
       </a>
-      <ChatPeek session={c.sessionId} words={words} hint={hint} />
+      <ChatPeek session={c.sessionId} words={said} hint={hint} />
       {picks && <ChatMenuButton title={c.title} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}
     </li>
   );
@@ -68,7 +74,7 @@ export function PastRow({ id, title, by, lastTs, busy, disabled, onOpen, onRenam
         onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
         {select.mode && <SelectMark on={select.on} />}
         <Lines title={title}><RowMeta mark={null} words="" facts={[]} at={lastTs} /></Lines>
-        {busy && <LoaderCircle aria-label="Opening" className="size-3.5 flex-none motion-safe:animate-spin" />}
+        {busy && <LoaderCircle aria-label={SAY().opening} className="size-3.5 flex-none motion-safe:animate-spin" />}
       </button>
       <ChatPeek session={id} words="" hint={by ? `${title}\n${by}` : title} />
       {onArchive && <ChatMenuButton title={title} chat={{ onRename: onRename && (() => setEditing(true)), onSelect: () => select.pick(false), onArchive, onDelete }} />}
