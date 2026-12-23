@@ -8,7 +8,13 @@ import { usePrivacy } from "@/lib/privacy.ts";
 import { howItWent, similarRequest, type PastRequest } from "@/lib/request.similar.ts";
 import { fetchTask, fetchTasks } from "@/lib/tasks.client.ts";
 import { taskText } from "@/lib/workspace.team.ts";
-import { taskRef } from "../../tasks/tasks.types.ts";
+import { taskRef, type TaskDetail } from "../../tasks/tasks.types.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { like: "Looks like:", open: "Open", dismiss: "Dismiss" },
+  { like: "Mirip dengan:", open: "Buka", dismiss: "Tutup" },
+);
 
 /** Looked for once he pauses, not at every key. */
 const PAUSE_MS = 600;
@@ -44,14 +50,15 @@ export const useDraftText = (): Draft => useMemo(() => new Draft(), []);
  */
 export function PastWork({ draft, project }: { draft: Draft; project: string | undefined }) {
   const [hit, setHit] = useState<PastRequest | null>(null);
-  const [went, setWent] = useState<{ id: number; words: string | null } | null>(null);
+  // The record, not its words: they are read at drawing, so they follow the language.
+  const [went, setWent] = useState<{ id: number; detail: TaskDetail } | null>(null);
   const usual = useUsual(draft, project);
   const hidePaths = usePrivacy();
   const finished = hit?.status === "done" ? hit.id : null;
   useEffect(() => {
     if (finished === null) return;
     let live = true;
-    fetchTask(finished).then((d) => { if (live) setWent({ id: finished, words: howItWent(d) }); }, (e: unknown) => console.warn(`how request ${finished} went was not read`, e));
+    fetchTask(finished).then((d) => { if (live) setWent({ id: finished, detail: d }); }, (e: unknown) => console.warn(`how request ${finished} went was not read`, e));
     return () => { live = false; };
   }, [finished]);
   useEffect(() => {
@@ -73,15 +80,16 @@ export function PastWork({ draft, project }: { draft: Draft; project: string | u
   if (!hit) return usual && <UsualLine line={usual} />;
   const { params } = parseHash(location.hash);
   const href = hashHref("/workspace", { root: params.get("root") ?? undefined, chat: params.get("chat") ?? undefined, tasks: "1", scope: "all", task: taskRef(hit.id) });
-  return <SimilarLine request={hit} went={went?.id === hit.id && went.words ? taskText(went.words, hidePaths) : null} href={href} onDismiss={() => { dismissed.add(String(hit.id)); setHit(null); }} />;
+  const story = went?.id === hit.id ? howItWent(went.detail) : null;
+  return <SimilarLine request={hit} went={story ? taskText(story, hidePaths) : null}href={href} onDismiss={() => { dismissed.add(String(hit.id)); setHit(null); }} />;
 }
 
 export const SimilarLine = ({ request, went, href, onDismiss }: { request: Pick<PastRequest, "title">; went?: string | null; href: string; onDismiss: () => void }) => (
   // On a phone how it went stands on a line of its own, under the title.
   <p role="status" className="flex min-w-0 items-center gap-1 px-2 text-xs text-muted-foreground max-sm:flex-wrap">
-    <span className="flex-none">Looks like:</span><span className="min-w-0 truncate max-sm:flex-1" title={request.title}>{request.title}</span>
+    <span className="flex-none">{SAY().like}</span><span className="min-w-0 truncate max-sm:flex-1" title={request.title}>{request.title}</span>
     {went && <><span aria-hidden className="max-sm:hidden">·</span><span className="max-w-[60%] flex-none truncate max-sm:order-last max-sm:max-w-full max-sm:basis-full" title={went}>{went}</span></>}<span aria-hidden>·</span>
-    <a href={href} className={`inline-flex flex-none items-center rounded font-medium text-foreground underline-offset-2 hover:underline max-sm:min-h-11 max-sm:px-2 ${FOCUS}`}>Open</a>
-    <button type="button" aria-label="Dismiss" onClick={onDismiss} className={`inline-flex size-6 flex-none items-center justify-center rounded hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-3.5" /></button>
+    <a href={href} className={`inline-flex flex-none items-center rounded font-medium text-foreground underline-offset-2 hover:underline max-sm:min-h-11 max-sm:px-2 ${FOCUS}`}>{SAY().open}</a>
+    <button type="button" aria-label={SAY().dismiss}onClick={onDismiss} className={`inline-flex size-6 flex-none items-center justify-center rounded hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-3.5" /></button>
   </p>
 );
