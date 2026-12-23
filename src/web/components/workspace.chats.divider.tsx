@@ -1,5 +1,11 @@
 import type { KeyboardEvent, PointerEvent, RefObject } from "react";
 import { clampTreeHeight, PANE_MIN_PX, paneKeyHeight, type ChatsPanel } from "@/lib/workspace.chats.panel.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { label: "Resize projects and chats", hint: "Drag to resize, double-click to reset" },
+  { label: "Ubah tinggi proyek dan chat", hint: "Seret untuk mengubah ukuran, klik dua kali untuk setel ulang" },
+);
 
 /** The draggable line between the projects tree (`tree`) and the chats panel: pointer, ↑/↓ in 16 px steps, double-click resets. */
 export function ChatsDivider({ tree, panel }: { tree: RefObject<HTMLElement | null>; panel: ChatsPanel }) {
@@ -29,8 +35,8 @@ export function ChatsDivider({ tree, panel }: { tree: RefObject<HTMLElement | nu
   };
   return (
     <div
-      role="separator" aria-orientation="horizontal" aria-label="Resize projects and chats" aria-valuemin={PANE_MIN_PX} aria-valuenow={panel.height ?? undefined} tabIndex={0}
-      title="Drag to resize, double-click to reset" onPointerDown={onPointerDown} onKeyDown={onKeyDown} onFocus={() => { if (panel.height === null) panel.setHeight(clampTreeHeight(now(), total()), false); }}
+      role="separator" aria-orientation="horizontal" aria-label={SAY().label} aria-valuemin={PANE_MIN_PX} aria-valuenow={panel.height ?? undefined} tabIndex={0}
+      title={SAY().hint} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onFocus={() => { if (panel.height === null) panel.setHeight(clampTreeHeight(now(), total()), false); }}
       onDoubleClick={() => panel.setHeight(null, true)}
       className="relative z-10 -mt-1 -mb-1 h-2 flex-none cursor-row-resize touch-none outline-hidden after:absolute after:inset-x-0 after:top-[3px] after:h-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none"
     />

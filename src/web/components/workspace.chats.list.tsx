@@ -10,6 +10,18 @@ import { hashHref } from "@/lib/hash.route.ts";
 import type { RecentGroup } from "@/lib/workspace.model.ts";
 import type { ChatLine } from "@/lib/workspace.sidebar.model.ts";
 import type { PastChat } from "@/lib/workspace.use.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    open: "Open", group: { Today: "Today", Yesterday: "Yesterday", "Previous 7 days": "Previous 7 days", Older: "Older" },
+    archiveAll: "Archive all", archiveAllOf: (group: string) => `Archive all: ${group}`,
+  },
+  {
+    open: "Terbuka", group: { Today: "Hari ini", Yesterday: "Kemarin", "Previous 7 days": "7 hari terakhir", Older: "Lebih lama" },
+    archiveAll: "Arsipkan semua", archiveAllOf: (group) => `Arsipkan semua: ${group}`,
+  },
+);
 
 // The one chat list of the project in view: "Open" (pinned first, then his order or newest first; drag, Alt+↑/↓), then the
 // earlier chats by date. ↑/↓/Home/End walk the rows, Shift+F10 opens a row's menu.
@@ -44,6 +56,7 @@ const Section = ({ title, action, children }: { title: string; action?: ReactNod
 );
 
 export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId, byOf, selectOf, onOpenPast, onRename, onArchive, onDelete, onArchiveAll }: Props) {
+  const t = SAY();
   const box = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
@@ -95,7 +108,7 @@ export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId
   return (
     <div ref={box} onKeyDown={onKey}>
       {open.length > 0 && (
-        <Section title="Open">
+        <Section title={t.open}>
           {open.map((i) => (
             <LiveRow key={i.c.id} c={i.c} hint={view.hintOf(i.c)} href={hrefOf(i.c.id)} current={i.c.id === chatId} onNavigate={onNavigate} {...actions(i)}
               drag={dragOf(i.c.id)} edge={<DropLine edge={over?.id === i.c.id && drag !== i.c.id ? over.edge : null} />}
@@ -105,9 +118,9 @@ export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId
         </Section>
       )}
       {past.map((g) => (
-        <Section key={g.group} title={g.group} action={view.editable &&
-          <button type="button" aria-label={`Archive all: ${g.group}`} onClick={() => onArchiveAll(g.items)}
-            className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11 max-sm:px-3 ${FOCUS}`}>Archive all</button>}>
+        <Section key={g.group} title={t.group[g.group]} action={view.editable &&
+          <button type="button" aria-label={t.archiveAllOf(t.group[g.group])} onClick={() => onArchiveAll(g.items)}
+            className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11 max-sm:px-3 ${FOCUS}`}>{t.archiveAll}</button>}>
           {g.items.map((i) => <PastRow key={i.o.sessionId} id={i.o.sessionId} title={i.title} by={byOf(i.o)} lastTs={i.o.lastTs} busy={busyId === i.o.sessionId} disabled={busyId !== null} onOpen={() => onOpenPast(i.o)} {...actions(i)} />)}
         </Section>
       ))}

@@ -8,6 +8,29 @@ import {
 import { isLinkedWorktree, removeBlock, type WorktreeState } from "@/lib/workspace.worktree.ts";
 import { neighboursOf } from "@/lib/workspace.sidebar.others.ts";
 import { nodeById, removeProjectBlock, type GroupNode, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    actions: (name: string) => `${name} actions`, newChat: "New chat", pin: "Pin to top", unpin: "Unpin", move: "Move to group…", up: "Move up", down: "Move down", rename: "Rename…", resetName: "Reset name",
+    unhide: (n: number) => `Show ${n} hidden worktree${n === 1 ? "" : "s"}`, hide: "Hide from sidebar", hid: (name: string) => `Hid “${name}” from the sidebar.`, removeWorktree: "Remove worktree…",
+    copy: "Copy path", copied: "Copied the path.", copyFailed: (why: string) => `Could not copy the path: ${why}`, forget: "Remove from Workspace",
+    moveToGroup: (name: string) => `Move ${name} to a group`, ungrouped: "Ungrouped", newGroup: "New group…", groupActions: (name: string) => `Group ${name} actions`,
+    renameGroup: "Rename", color: "Change colour…", background: "Background…", deleteGroup: "Delete group", colorOf: (name: string) => `Colour of ${name}`, backgroundOf: (name: string) => `Background of ${name}`, none: "None",
+    colors: { gray: "Gray", red: "Red", orange: "Orange", amber: "Amber", green: "Green", teal: "Teal", blue: "Blue", violet: "Violet", pink: "Pink" },
+    tints: { "Soft red": "Soft red", "Soft orange": "Soft orange", "Soft amber": "Soft amber", "Soft yellow": "Soft yellow", "Soft green": "Soft green", "Soft teal": "Soft teal", "Soft sky": "Soft sky", "Soft blue": "Soft blue", "Soft violet": "Soft violet", "Soft pink": "Soft pink" },
+  },
+  {
+    actions: (name) => `Menu ${name}`, newChat: "Chat baru", pin: "Sematkan di atas", unpin: "Lepas sematan", move: "Pindahkan ke grup…", up: "Naikkan", down: "Turunkan", rename: "Ganti nama…", resetName: "Setel ulang nama",
+    unhide: (n) => `Tampilkan ${fmtInt(n)} worktree tersembunyi`, hide: "Sembunyikan dari sidebar", hid: (name) => `“${name}” disembunyikan dari sidebar.`, removeWorktree: "Hapus worktree…",
+    copy: "Salin path", copied: "Path disalin.", copyFailed: (why) => `Path tidak bisa disalin: ${why}`, forget: "Keluarkan dari Workspace",
+    moveToGroup: (name) => `Pindahkan ${name} ke grup`, ungrouped: "Tanpa grup", newGroup: "Grup baru…", groupActions: (name) => `Menu grup ${name}`,
+    renameGroup: "Ganti nama", color: "Ganti warna…", background: "Latar…", deleteGroup: "Hapus grup", colorOf: (name) => `Warna ${name}`, backgroundOf: (name) => `Latar ${name}`, none: "Tanpa latar",
+    colors: { gray: "Abu-abu", red: "Merah", orange: "Oranye", amber: "Kuning tua", green: "Hijau", teal: "Toska", blue: "Biru", violet: "Ungu", pink: "Merah muda" },
+    tints: { "Soft red": "Merah lembut", "Soft orange": "Oranye lembut", "Soft amber": "Kuning tua lembut", "Soft yellow": "Kuning lembut", "Soft green": "Hijau lembut", "Soft teal": "Toska lembut", "Soft sky": "Biru langit lembut", "Soft blue": "Biru lembut", "Soft violet": "Ungu lembut", "Soft pink": "Merah muda lembut" },
+  },
+);
 
 // Row menus of the projects tree: project (New chat, Pin, Move to group…, Move up/down; a worktree adds Hide and Remove…) and
 // group (Rename, Change colour…, Move up/down, Delete). "Move to group…" and "Change colour…" open a second menu in place.
@@ -35,6 +58,7 @@ const sub = (fn: () => void) => () => setTimeout(fn, 0); // the first menu close
 
 export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReorder, worktree, onRemoveWorktree, onHidden, onRenameProject, onRemoveProject, onCopied, onNewChat, onNewGroup, onRename, onDelete, onClosed }: Props) {
   if (!menu) return null;
+  const t = SAY();
   const shown = model.flat.map((p) => p.root.id);
   let label = "";
   let items: MenuItem[] = [];
@@ -42,56 +66,56 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     const id = menu.node.root.id;
     const n = nodeById(model, id) ?? menu.node; // the row in this render's model: `menu.node` is from the render the menu was opened in
     const move = (d: -1 | 1) => { apply(moveProjectBy(id, d, neighboursOf(model, id), shown)); onReorder(); };
-    label = `${n.root.name} actions`;
+    label = t.actions(n.root.name);
     items = [
-      { id: "new", label: "New chat", icon: <SquarePen />, onSelect: () => onNewChat(id) },
+      { id: "new", label: t.newChat, icon: <SquarePen />, onSelect: () => onNewChat(id) },
       ...(editable ? [
-        { id: "pin", label: n.pinned ? "Unpin" : "Pin to top", icon: n.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePin(id)) },
-        { id: "move", label: "Move to group…", icon: <FolderInput />, onSelect: sub(() => setMenu({ kind: "move", at: menu.at, node: n })) },
-        { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => move(-1) },
-        { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => move(1) },
-        ...(onRenameProject ? [{ id: "rename", label: "Rename…", icon: <TextCursorInput />, onSelect: () => onRenameProject(n) }] : []),
-        ...(doc.alias[id] ? [{ id: "reset", label: "Reset name", icon: <Undo2 />, onSelect: () => apply(setAlias(id, null)) }] : []),
-        ...(n.hiddenWorktrees.length ? [{ id: "unhide", label: `Show ${n.hiddenWorktrees.length} hidden worktree${n.hiddenWorktrees.length === 1 ? "" : "s"}`, icon: <Eye />, onSelect: () => apply(showRows(n.hiddenWorktrees)) }] : []),
+        { id: "pin", label: n.pinned ? t.unpin : t.pin, icon: n.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePin(id)) },
+        { id: "move", label: t.move, icon: <FolderInput />, onSelect: sub(() => setMenu({ kind: "move", at: menu.at, node: n })) },
+        { id: "up", label: t.up, icon: <ArrowUp />, hint: "⌥↑", onSelect: () => move(-1) },
+        { id: "down", label: t.down, icon: <ArrowDown />, hint: "⌥↓", onSelect: () => move(1) },
+        ...(onRenameProject ? [{ id: "rename", label: t.rename, icon: <TextCursorInput />, onSelect: () => onRenameProject(n) }] : []),
+        ...(doc.alias[id] ? [{ id: "reset", label: t.resetName, icon: <Undo2 />, onSelect: () => apply(setAlias(id, null)) }] : []),
+        ...(n.hiddenWorktrees.length ? [{ id: "unhide", label: t.unhide(n.hiddenWorktrees.length), icon: <Eye />, onSelect: () => apply(showRows(n.hiddenWorktrees)) }] : []),
         ...(isLinkedWorktree(n) ? [
-          { id: "hide", label: "Hide from sidebar", icon: <EyeOff />, onSelect: () => { apply(hideRows([id])); onHidden(`Hid “${n.git?.branch ?? n.root.name}” from the sidebar.`, showRows([id])); } },
-          { id: "remove", label: "Remove worktree…", icon: <Trash2 />, danger: true, disabled: removeBlock(worktree, id), onSelect: () => onRemoveWorktree(n) },
+          { id: "hide", label: t.hide, icon: <EyeOff />, onSelect: () => { apply(hideRows([id])); onHidden(t.hid(n.git?.branch ?? n.root.name), showRows([id])); } },
+          { id: "remove", label: t.removeWorktree, icon: <Trash2 />, danger: true, disabled: removeBlock(worktree, id), onSelect: () => onRemoveWorktree(n) },
         ] : []),
       ] : []),
-      { id: "copy", label: "Copy path", icon: <Copy />, onSelect: () => { navigator.clipboard.writeText(n.root.path_display).then(() => onCopied?.("Copied the path."), (e: unknown) => onCopied?.(`Could not copy the path: ${(e as Error).message}`)); } },
-      ...(editable && onRemoveProject ? [{ id: "forget", label: "Remove from Workspace", icon: <FolderX />, separated: true, disabled: removeProjectBlock(n) ?? undefined, onSelect: () => onRemoveProject(n) }] : []),
+      { id: "copy", label: t.copy, icon: <Copy />, onSelect: () => { navigator.clipboard.writeText(n.root.path_display).then(() => onCopied?.(SAY().copied), (e: unknown) => onCopied?.(SAY().copyFailed((e as Error).message))); } },
+      ...(editable && onRemoveProject ? [{ id: "forget", label: t.forget, icon: <FolderX />, separated: true, disabled: removeProjectBlock(n) ?? undefined, onSelect: () => onRemoveProject(n) }] : []),
     ];
   } else if (menu.kind === "move") {
     const id = menu.node.root.id;
     const cur = doc.member[id] ?? null;
-    label = `Move ${menu.node.root.name} to a group`;
+    label = t.moveToGroup(menu.node.root.name);
     items = [
       ...doc.groups.map((g) => ({ id: g.id, label: g.name, icon: cur === g.id ? <Check /> : <span aria-hidden className={cn("size-2.5 rounded-full", SWATCH[g.color])} />, onSelect: () => apply(setGroup(id, g.id)) })),
-      { id: "none", label: "Ungrouped", icon: cur === null ? <Check /> : <Circle />, onSelect: () => apply(setGroup(id, null)) },
-      { id: "new", label: "New group…", icon: <Plus />, onSelect: () => onNewGroup([id]) },
+      { id: "none", label: t.ungrouped, icon: cur === null ? <Check /> : <Circle />, onSelect: () => apply(setGroup(id, null)) },
+      { id: "new", label: t.newGroup, icon: <Plus />, onSelect: () => onNewGroup([id]) },
     ];
   } else if (menu.kind === "group" && menu.g.group) {
     const g = menu.g.group;
     const shownGroups = model.groups.flatMap((x) => (x.group ? [x.group.id] : []));
-    label = `Group ${g.name} actions`;
+    label = t.groupActions(g.name);
     items = [
-      { id: "rename", label: "Rename", icon: <Pencil />, hint: "F2", onSelect: () => onRename(g.id) },
-      { id: "color", label: "Change colour…", icon: <Palette />, onSelect: sub(() => setMenu({ kind: "color", at: menu.at, g })) },
-      { id: "bg", label: "Background…", icon: <PaintBucket />, onSelect: sub(() => setMenu({ kind: "bg", at: menu.at, g })) },
-      { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => apply(moveGroupBy(g.id, -1, shownGroups)) },
-      { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => apply(moveGroupBy(g.id, 1, shownGroups)) },
-      { id: "delete", label: "Delete group", icon: <Trash2 />, separated: true, onSelect: () => onDelete(g) },
+      { id: "rename", label: t.renameGroup, icon: <Pencil />, hint: "F2", onSelect: () => onRename(g.id) },
+      { id: "color", label: t.color, icon: <Palette />, onSelect: sub(() => setMenu({ kind: "color", at: menu.at, g })) },
+      { id: "bg", label: t.background, icon: <PaintBucket />, onSelect: sub(() => setMenu({ kind: "bg", at: menu.at, g })) },
+      { id: "up", label: t.up, icon: <ArrowUp />, hint: "⌥↑", onSelect: () => apply(moveGroupBy(g.id, -1, shownGroups)) },
+      { id: "down", label: t.down, icon: <ArrowDown />, hint: "⌥↓", onSelect: () => apply(moveGroupBy(g.id, 1, shownGroups)) },
+      { id: "delete", label: t.deleteGroup, icon: <Trash2 />, separated: true, onSelect: () => onDelete(g) },
     ];
   } else if (menu.kind === "color") {
     const g = menu.g;
-    label = `Colour of ${g.name}`;
-    items = GROUP_COLORS.map((c) => ({ id: c, label: c[0]!.toUpperCase() + c.slice(1), icon: g.color === c ? <Check /> : <span aria-hidden className={cn("size-3 rounded-full", SWATCH[c])} />, onSelect: () => apply(recolorGroup(g.id, c)) }));
+    label = t.colorOf(g.name);
+    items = GROUP_COLORS.map((c) => ({ id: c, label: t.colors[c],icon: g.color === c ? <Check /> : <span aria-hidden className={cn("size-3 rounded-full", SWATCH[c])} />, onSelect: () => apply(recolorGroup(g.id, c)) }));
   } else if (menu.kind === "bg") {
     const g = menu.g;
-    label = `Background of ${g.name}`;
+    label = t.backgroundOf(g.name);
     items = [
-      { id: "none", label: "None", icon: !g.bg ? <Check /> : <Circle />, onSelect: () => apply(setGroupBg(g.id, null)) },
-      ...GROUP_BG_PALETTE.map((c) => ({ id: c.hex, label: c.name, icon: g.bg === c.hex ? <Check /> : <span aria-hidden style={{ background: c.hex }} className="size-3 rounded-full border" />, onSelect: () => apply(setGroupBg(g.id, c.hex)) })),
+      { id: "none", label: t.none,icon: !g.bg ? <Check /> : <Circle />, onSelect: () => apply(setGroupBg(g.id, null)) },
+      ...GROUP_BG_PALETTE.map((c) => ({ id: c.hex, label: t.tints[c.name],icon: g.bg === c.hex ? <Check /> : <span aria-hidden style={{ background: c.hex }} className="size-3 rounded-full border" />, onSelect: () => apply(setGroupBg(g.id, c.hex)) })),
     ];
   }
   if (!items.length) return null;

@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clampRailWidth, RAIL_DEFAULT_PX, RAIL_MIN_PX, RAIL_MAX_PX, railKeyWidth, readRailWidth, saveRailWidth } from "@/lib/workspace.rail.width.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { pane: "Projects and chats", resize: "Resize chats pane", hint: "Drag to resize, double-click to reset" },
+  { pane: "Proyek dan chat", resize: "Ubah lebar panel chat", hint: "Seret untuk mengubah ukuran, klik dua kali untuk setel ulang" },
+);
 
 /** Marks the collapsed icon strip inside the pane: the handle hides while it is there (`has-` on the aside). */
 export const RAIL_COLLAPSED_ATTR = "data-rail-collapsed";
@@ -43,12 +49,12 @@ export function ResizableRail({ className, children }: { className?: string; chi
   };
   return (
     // The compact chats rail (52 px) beside the 52 px projects strip is 104 px; the width eases over 150 ms once the saved state is read, and not at all for reduced motion.
-    <aside ref={box} aria-label="Projects and chats" style={{ "--rail-w": `${width}px` } as CSSProperties}
+    <aside ref={box} aria-label={SAY().pane} style={{ "--rail-w": `${width}px` } as CSSProperties}
       className={`group/rail relative w-(--rail-w) flex-none border-r bg-card/40 has-[[data-rail-compact]]:w-26 has-[[data-rail-ready]]:motion-safe:transition-[width] has-[[data-rail-ready]]:motion-safe:duration-150 ${dragging ? "motion-safe:transition-none!" : ""} ${className ?? ""}`}>
       {children}
       <div
-        role="separator" aria-orientation="vertical" aria-label="Resize chats pane" aria-valuemin={RAIL_MIN_PX} aria-valuemax={RAIL_MAX_PX} aria-valuenow={width} tabIndex={0}
-        title="Drag to resize, double-click to reset" onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => set(RAIL_DEFAULT_PX, true)}
+        role="separator" aria-orientation="vertical" aria-label={SAY().resize} aria-valuemin={RAIL_MIN_PX} aria-valuemax={RAIL_MAX_PX} aria-valuenow={width} tabIndex={0}
+        title={SAY().hint} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => set(RAIL_DEFAULT_PX, true)}
         className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring group-has-[[data-rail-collapsed]]/rail:hidden motion-reduce:after:transition-none"
       />
     </aside>

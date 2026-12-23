@@ -1,3 +1,5 @@
+import { words } from "../../lang/lang.ts";
+import { fmtDuration } from "@/lib/format.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { shortAgo, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import type { Edit, SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
@@ -11,7 +13,7 @@ export interface BoardColumn {
 }
 export interface Board { pinned: ProjectNode[]; columns: BoardColumn[]; /** Projects that match the search, over all columns. */ shown: number }
 
-const UNTAGGED = "Untagged";
+const SAY = words({ untagged: "Untagged" }, { untagged: "Tanpa tag" });
 
 /** What a card shows besides the name: the latest chat, led by its manager's call name (as in the sidebar) when one runs it. */
 export function sessionLine(p: ProjectNode): string {
@@ -32,7 +34,7 @@ export function buildBoard(tags: readonly SidebarGroup[], projects: readonly Pro
   const ids = new Set(tags.map((t) => t.id));
   const columns: BoardColumn[] = [
     ...tags.map((t) => ({ id: t.id, name: t.name, tag: t, projects: hits.filter((p) => p.group === t.id) })),
-    { id: null, name: UNTAGGED, tag: null, projects: hits.filter((p) => p.group === null || !ids.has(p.group)) },
+    { id: null, name: SAY().untagged, tag: null, projects: hits.filter((p) => p.group === null || !ids.has(p.group)) },
   ];
   return { pinned: hits.filter((p) => p.pinned), columns, shown: hits.length };
 }
@@ -42,7 +44,7 @@ const DAY_MS = 86_400_000;
 export function ageOf(p: ProjectNode, now: number): string {
   if (!p.at) return "";
   const days = Math.floor((now - Date.parse(p.at)) / DAY_MS);
-  return days >= 1 ? `${days}d` : shortAgo(p.at, now);
+  return days >= 1 ? fmtDuration(days * DAY_MS) : shortAgo(p.at, now);
 }
 
 /** Pins a project without changing its tag; a project that is already pinned stays pinned (a drop never unpins). */

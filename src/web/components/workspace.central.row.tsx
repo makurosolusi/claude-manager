@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Compass } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { centralHref, centralOf, ensureCentral } from "@/lib/central.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -8,14 +9,25 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 // The Central row (T-854), pinned above the project tree: the owner's partner across all projects. A click finds or starts Central
 // on this host (POST /api/central), then opens its chat like any project chat. It is always offered; Central runs where it is opened.
 
-export const CENTRAL_TITLE = "Central";
-export const CENTRAL_SUBTITLE = "Your partner across all projects";
+const SAY = words(
+  {
+    title: "Central", subtitle: "Your partner across all projects", open: "Open Central", openStarts: "Open Central (starts it)", starting: "Starting…",
+    notStarted: "Central has not started yet; open it from a dashboard that can make changes.", openFailed: (why: string) => `Could not open Central: ${why}`,
+  },
+  {
+    title: "Central", subtitle: "Rekan Anda di semua proyek", open: "Buka Central", openStarts: "Buka Central (sekalian memulainya)", starting: "Memulai…",
+    notStarted: "Central belum berjalan; buka dari dasbor yang bisa membuat perubahan.", openFailed: (why) => `Central tidak bisa dibuka: ${why}`,
+  },
+);
+/** The English of the row, the same as SAY's: a name and its line. */
+export const CENTRAL_TITLE = SAY("en").title;
+export const CENTRAL_SUBTITLE = SAY("en").subtitle;
 
 /** What the row shows: selected while Central's chat is open; `hint` names the action for screen readers. */
 export function centralRowView(managers: readonly ManagerRecord[], chatId: string | undefined) {
   const central = centralOf(managers);
   const selected = !!central && central.id === chatId;
-  return { central, selected, hint: central ? "Open Central" : "Open Central (starts it)" };
+  return { central, selected, hint: central ? SAY().open : SAY().openStarts };
 }
 
 interface Props {
@@ -32,10 +44,10 @@ export function CentralRow({ managers, chatId, onNavigate, editable }: Props) {
   const open = () => {
     if (busy) return;
     if (view.central) return go(view.central.id);
-    if (!editable) return setError("Central has not started yet; open it from a dashboard that can make changes.");
+    if (!editable) return setError(SAY().notStarted);
     setBusy(true);
     setError(null);
-    ensureCentral().then((m) => go(m.id), (e: unknown) => setError(`Could not open Central: ${whyFailed(e)}`)).finally(() => setBusy(false));
+    ensureCentral().then((m) => go(m.id), (e: unknown) => setError(SAY().openFailed(whyFailed(e)))).finally(() => setBusy(false));
   };
   return (
     <div className="px-1.5 pt-1.5" data-central-row="">
@@ -45,8 +57,8 @@ export function CentralRow({ managers, chatId, onNavigate, editable }: Props) {
           <Compass className="size-4" />
         </span>
         <span className="flex min-w-0 flex-col">
-          <span className="truncate text-sm font-medium">{CENTRAL_TITLE}</span>
-          <span className="truncate text-xs text-muted-foreground">{busy ? "Starting…" : CENTRAL_SUBTITLE}</span>
+          <span className="truncate text-sm font-medium">{SAY().title}</span>
+          <span className="truncate text-xs text-muted-foreground">{busy ? SAY().starting : SAY().subtitle}</span>
         </span>
       </button>
       {error && <p role="alert" className="px-2 pt-1 text-xs text-tone-danger-fg">{error}</p>}

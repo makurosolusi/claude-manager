@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import { unarchiveSessions } from "./sessions.archive.ts";
 import { call } from "./managers.client.ts";
 import type { HistoryItem } from "./workspace.client.ts";
@@ -16,13 +17,17 @@ export const NAMES_KEY = "cm-workspace-past-names";
  */
 export interface ChatPick { id: string; live: boolean; sessionId: string; title?: string; /** It works or waits for the owner: archiving ends that. */ busy?: boolean; /** The name the owner gave an open chat: the host drops it when the chat closes. */ name?: string }
 
-export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : `chat ${p.id.slice(0, 8)}`);
+const SAY = words(
+  { unnamed: (id: string) => `chat ${id}`, stopFailed: (why: string) => `stopping a chat failed: ${why}`, changeFailed: (why: string) => `the change failed: ${why}` },
+  { unnamed: (id) => `chat ${id}`, stopFailed: (why) => `gagal menghentikan chat: ${why}`, changeFailed: (why) => `perubahan gagal: ${why}` },
+);
+export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : SAY().unnamed(p.id.slice(0, 8)));
 const whyText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A failed stop-then-act: `stage` says which step failed, `stopped` names the chats already stopped by then. The page words it, never the raw API text. */
 export class ChatActionError extends Error {
   constructor(readonly stage: "stop" | "act", readonly stopped: readonly string[], cause: unknown) {
-    super(`${stage === "stop" ? "stopping a chat" : "the change"} failed: ${whyText(cause)}`, { cause });
+    super(SAY("en")[stage === "stop" ? "stopFailed" : "changeFailed"](whyText(cause)), { cause }); // for logs: English
   }
 }
 

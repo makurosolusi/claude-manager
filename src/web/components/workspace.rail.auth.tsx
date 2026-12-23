@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import { ROW } from "@/components/workspace.recents.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
@@ -5,19 +6,29 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 
+const SAY = words(
+  {
+    connection: "Claude connected · via custom endpoint", tip: "Claude Code talks to an API endpoint you set instead of your Claude sign-in. Change it in Settings › Claude Code.",
+    unknown: "Unknown · Check now", checking: "Checking sign-in…", signingIn: "Signing in…", signedIn: "Signed in to Claude", signedOut: "Not signed in · Sign in", missing: "Claude Code is not installed", settings: "Claude connection settings",
+  },
+  {
+    connection: "Claude tersambung · endpoint sendiri", tip: "Claude Code memakai endpoint API yang Anda atur, bukan akun Claude Anda. Ubah di Pengaturan › Claude Code.",
+    unknown: "Tidak diketahui · Cek", checking: "Memeriksa login…", signingIn: "Sedang masuk…", signedIn: "Sudah masuk ke Claude", signedOut: "Belum masuk · Masuk", missing: "Claude Code belum terpasang", settings: "Pengaturan koneksi Claude",
+  },
+);
 /** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
-export const CONNECTION_TEXT = "Claude connected · via custom endpoint";
-const CONNECTION_TIP = "Claude Code talks to an API endpoint you set instead of your Claude sign-in. Change it in Settings › Claude Code.";
+export const CONNECTION_TEXT = SAY("en").connection;
 export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean; tip?: string; checking?: true } {
   const v = auth.view;
   // Unknown opens the sign-in sheet, which reads the status again on open ("Check now").
-  if (!v) return auth.err ? { text: "Unknown · Check now", dot: "bg-tone-warning", sheet: true } : { text: "Checking sign-in…", dot: "bg-muted", sheet: false, checking: true };
-  if (v.login.state === "waiting") return { text: "Signing in…", dot: "bg-primary motion-safe:animate-pulse", sheet: true };
-  if (v.state === "signed-in") return { text: "Signed in to Claude", dot: "bg-tone-success", sheet: false };
-  if (v.state === "connection") return { text: CONNECTION_TEXT, dot: "bg-tone-success", sheet: false, tip: CONNECTION_TIP };
-  if (v.state === "signed-out") return { text: "Not signed in · Sign in", dot: "bg-tone-warning", sheet: true };
-  if (v.state === "missing") return { text: "Claude Code is not installed", dot: "bg-tone-danger", sheet: true };
-  return { text: "Unknown · Check now", dot: "bg-tone-warning", sheet: true };
+  const t = SAY();
+  if (!v) return auth.err ? { text: t.unknown, dot: "bg-tone-warning", sheet: true } : { text: t.checking, dot: "bg-muted", sheet: false, checking: true };
+  if (v.login.state === "waiting") return { text: t.signingIn, dot: "bg-primary motion-safe:animate-pulse", sheet: true };
+  if (v.state === "signed-in") return { text: t.signedIn, dot: "bg-tone-success", sheet: false };
+  if (v.state === "connection") return { text: t.connection, dot: "bg-tone-success", sheet: false, tip: t.tip };
+  if (v.state === "signed-out") return { text: t.signedOut, dot: "bg-tone-warning", sheet: true };
+  if (v.state === "missing") return { text: t.missing, dot: "bg-tone-danger", sheet: true };
+  return { text: t.unknown, dot: "bg-tone-warning", sheet: true };
 }
 
 /** Whether Claude can answer: a click signs in when it cannot, else opens the Claude connection settings. `compact`: only the dot, the text in a tooltip and the accessible name. */
@@ -40,5 +51,5 @@ export function AuthStatus({ auth, onSignIn, compact }: { auth: Pick<Auth, "view
     ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
     : s.tip
       ? <Tooltip side="top" content={s.tip} className="w-full"><a href={settingsHref("claude-code")} aria-label={`${s.text}. ${s.tip}`} className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a></Tooltip>
-      : <a href={settingsHref("claude-code")} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
+      : <a href={settingsHref("claude-code")} title={SAY().settings} className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
 }

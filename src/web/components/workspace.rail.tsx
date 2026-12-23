@@ -20,13 +20,14 @@ import { takeEscape } from "@/lib/escape.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
 import { rename, whyOf } from "@/lib/managers.client.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
 import { CHATS_PANEL_ID, useChatsPanel, type ChatsPanel } from "@/lib/workspace.chats.panel.ts";
 import { useTeams } from "@/components/managers.persona.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
-import { deleteSummary, FOR_GOOD_NOTE } from "@/lib/workspace.chats.clean.ts";
+import { deleteSummary, forGoodNote } from "@/lib/workspace.chats.clean.ts";
 import { useChatCleanup } from "@/lib/workspace.chats.use.ts";
 import { usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -37,6 +38,25 @@ import { TasksToggle } from "@/components/tasks.toggle.tsx";
 import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
 import { CompactChats, CompactToggle } from "@/components/workspace.rail.compact.tsx";
 import type { ManagerRow } from "../../server/managers.types.ts";
+
+const SAY = words(
+  {
+    reopenFailed: "Could not reopen that chat. It may be open somewhere else.", couldNot: (what: string, why: string) => `Could not ${what}: ${why}`, earlier: "Earlier chat", rename: "rename the chat",
+    chats: "Chats", fold: "Fold chats", show: "Show chats", chatsIn: "Chats in ", newIn: (name: string | undefined) => `New chat${name ? ` in ${name}` : ""}`, newChat: "New chat", search: "Search chats",
+    loading: "Loading chats", empty: "Your chats will show up here.", more: "Show more",
+    blocked: (n: number) => `${plural(n, "selected chat")} can't be deleted while ${n === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${n === 1 ? "it" : "them"}.`,
+    back: "Back to chats", archived: "Archived", older: "Archive older chats…", menu: "Menu",
+    askTitle: (n: number) => `Delete ${plural(n, "chat")} for good?`, del: "Delete for good", cancel: "Cancel",
+  },
+  {
+    reopenFailed: "Chat itu tidak bisa dibuka lagi. Mungkin sedang terbuka di tempat lain.", couldNot: (what, why) => `Tidak bisa ${what}: ${why}`, earlier: "Chat lama", rename: "mengganti nama chat",
+    chats: "Chat", fold: "Lipat chat", show: "Tampilkan chat", chatsIn: "Chat di ", newIn: (name) => `Chat baru${name ? ` di ${name}` : ""}`, newChat: "Chat baru", search: "Cari chat",
+    loading: "Memuat chat", empty: "Chat Anda akan muncul di sini.", more: "Tampilkan lagi",
+    blocked: (n) => `${fmtInt(n)} chat terpilih tidak bisa dihapus selama masih bekerja atau menunggu Anda. Lepas pilihannya.`,
+    back: "Kembali ke chat", archived: "Arsip", older: "Arsipkan chat lama…", menu: "Menu",
+    askTitle: (n) => `Hapus ${fmtInt(n)} chat selamanya?`, del: "Hapus selamanya", cancel: "Tidak jadi",
+  },
+);
 
 /** Hash of the Workspace for a project and (optionally) a chat. */
 export const workspaceHref = (root: string | undefined, chat?: string, extra: Record<string, string> = {}): string => hashHref("/workspace", { root, chat, ...extra });
@@ -101,6 +121,7 @@ export function WorkspaceRail(p: Props) {
 
 /** The chats of the project in view: New chat, a search, the list (open ones, then earlier ones by date, each with the chat menu; multi-select), then Archived, Archive older chats…, Tasks and the Claude sign-in status. */
 function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn, view, panel, archived, setArchived }: Props & { view: ChatsView; panel: ChatsPanel; archived: boolean; setArchived: (on: boolean) => void }) {
+  const t = SAY();
   const teams = useTeams();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -119,14 +140,14 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
     const kept = names[o.sessionId];
     if (r.ok && kept) await rename(r.id, kept).catch((e: unknown) => console.warn(`workspace: reopened chat ${r.id} without its name: ${whyOf(e)}`));
     if (r.ok) { location.hash = workspaceHref(root?.id, r.id); setQ(""); onNavigate(); }
-    else setFailure("Could not reopen that chat. It may be open somewhere else.");
+    else setFailure(SAY().reopenFailed);
   };
   const act = (what: string, run: () => Promise<unknown>, then?: () => void) => {
     setFailure(null);
-    void settle(run, { onChanged, then, onFail: (e) => setFailure(`Could not ${what}: ${whyOf(e)}`) });
+    void settle(run, { onChanged, then, onFail: (e) => setFailure(SAY().couldNot(what, whyOf(e))) });
   };
   const live = view.lines.map((c): LiveItem => ({ kind: "live", c, title: c.title, at: c.at }));
-  const past = recents.past.map((o): PastItem => ({ kind: "past", o, title: names[o.sessionId] ?? o.title ?? "Earlier chat", at: o.lastTs }));
+  const past = recents.past.map((o): PastItem => ({ kind: "past", o, title: names[o.sessionId] ?? o.title ?? t.earlier, at: o.lastTs }));
   const items: Item[] = [...live, ...past];
   const needle = q.trim().toLowerCase();
   const said = useChatSearch(archived || !root ? "" : q, { root: root?.id, limit: SAID_ROWS });
@@ -151,24 +172,24 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
   const archive = (list: Item[]) => clean.archive(list.map((i) => ({ ...pickOf(i), name: i.kind === "live" ? recents.live.find((m) => m.id === i.c.id)?.name : undefined })));
   const blocked = chosen.filter((i) => blockOf(i) !== undefined);
   return (
-    <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
+    <nav aria-label={t.chats} className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-10 flex-none items-center gap-1 px-2 pt-1 max-sm:h-12">
-        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{panel.open ? "Fold chats" : "Show chats"}<kbd className="font-sans text-muted-foreground">⌥H</kbd></span>}>
-          <button type="button" aria-label={panel.open ? "Fold chats" : "Show chats"} aria-expanded={panel.open} aria-controls={CHATS_PANEL_ID} aria-keyshortcuts="Alt+H" onClick={panel.toggle}
+        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{panel.open ? t.fold : t.show}<kbd className="font-sans text-muted-foreground">⌥H</kbd></span>}>
+          <button type="button" aria-label={panel.open ? t.fold : t.show} aria-expanded={panel.open} aria-controls={CHATS_PANEL_ID} aria-keyshortcuts="Alt+H" onClick={panel.toggle}
             className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
             {panel.open ? <ChevronDown aria-hidden className="size-4" /> : <ChevronRight aria-hidden className="size-4" />}
           </button>
         </Tooltip>
-        <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <><span className="sr-only">Chats in </span><span className="text-sm font-semibold text-foreground">{root.name}</span></> : "Chats"}</h2>
-        <Tooltip side="bottom" content={<span className="flex items-center gap-2">New chat{root ? ` in ${root.name}` : ""}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
-          <a data-new-chat="" href={workspaceHref(root?.id)} onClick={onNavigate} aria-keyshortcuts="Meta+Shift+O" className={`inline-flex h-8 flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium hover:bg-accent max-sm:h-11 ${FOCUS}`}><SquarePen aria-hidden className="size-3.5" />New chat</a>
+        <h2 className="min-w-0 flex-1 truncate px-1 text-xs font-medium text-fg-subtle" title={root?.path_display}>{root ? <><span className="sr-only">{t.chatsIn}</span><span className="text-sm font-semibold text-foreground">{root.name}</span></> : t.chats}</h2>
+        <Tooltip side="bottom" content={<span className="flex items-center gap-2">{t.newIn(root?.name)}<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
+          <a data-new-chat="" href={workspaceHref(root?.id)} onClick={onNavigate} aria-keyshortcuts="Meta+Shift+O" className={`inline-flex h-8 flex-none items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium hover:bg-accent max-sm:h-11 ${FOCUS}`}><SquarePen aria-hidden className="size-3.5" />{t.newChat}</a>
         </Tooltip>
         <CompactToggle />
       </div>
       {panel.open && <div className="px-2 pt-1">
         <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
           <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
-          <input type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => { eager.current = false; setQ(e.target.value); }} onKeyDown={(e) => {
+          <input type="search" aria-label={t.search} placeholder={t.search} value={q} onChange={(e) => { eager.current = false; setQ(e.target.value); }} onKeyDown={(e) => {
             if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); }
             else if (e.key === "Enter" && needle && !e.nativeEvent.isComposing) { e.preventDefault(); if (!openFirst()) eager.current = said.busy; }
           }} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
@@ -176,30 +197,30 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
       </div>}
       {panel.open && <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onKeyDown={(e) => { if (picked.size && takeEscape(e)) clearPicks(); }}>
         {archived && <ArchivedList key={clean.version} root={root?.id} projectName={root?.name} names={names} query={q} editable={view.editable} onRestored={() => onChanged?.()} onDelete={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} onDeleteAll={clean.deleteAllArchived} />}
-        {!archived && !recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
-        {!archived && recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Your chats will show up here.</p>}
+        {!archived && !recents.loaded && <div role="status" aria-label={t.loading} className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
+        {!archived && recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">{t.empty}</p>}
         {!archived && (
           <ChatsList view={view} open={open} past={groups} hrefOf={(id) => workspaceHref(root?.id, id)} chatId={chatId} onNavigate={opened} busyId={busyId} byOf={(o) => managerMarkOf(o.agent, teams)?.label}
             selectOf={(k) => ({ mode: picked.size > 0, on: picked.has(k), pick: (range) => pick(k, range) })} onOpenPast={(o) => void resume(o)}
-            onRename={(i, name) => (i.kind === "live" ? act("rename the chat", () => rename(i.c.id, name)) : setName(i.o.sessionId, name))} onArchive={(i) => archive([i])} onDelete={(i) => clean.del([pickOf(i)])} onArchiveAll={archive} />
+            onRename={(i, name) => (i.kind === "live" ? act(t.rename,() => rename(i.c.id, name)) : setName(i.o.sessionId, name))} onArchive={(i) => archive([i])} onDelete={(i) => clean.del([pickOf(i)])} onArchiveAll={archive} />
         )}
         {!archived && needle && <ChatsFound query={q.trim()} found={said} titles={open.length + groups.length > 0} names={names} onOpen={opened} />}
-        {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
+        {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>{t.more}</button>}
         {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onArchive={() => archive(chosen)} onDelete={() => setAsk(chosen.map(pickOf))}
-          block={blocked.length ? `${plural(blocked.length, "selected chat")} can't be deleted while ${blocked.length === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${blocked.length === 1 ? "it" : "them"}.` : null} />}
+          block={blocked.length ? t.blocked(blocked.length) : null} />}
         {clean.toast && <UndoToast toast={clean.toast} onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
         {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
       </div>}
       <div className="flex flex-none flex-col gap-px border-t p-2">
         <div className="flex gap-1">
-          <button type="button" aria-pressed={archived} onClick={() => { setArchived(!archived); clearPicks(); }} className={cn(ROW, FOOT)}><Archive aria-hidden className="size-4 flex-none" />{archived ? "Back to chats" : "Archived"}</button>
-          {view.editable && <button type="button" aria-haspopup="dialog" disabled={!root} onClick={() => setOlder(true)} className={cn(ROW, FOOT, "flex-none whitespace-nowrap w-auto disabled:opacity-50")}><ClockArrowDown aria-hidden className="size-4 flex-none" />Archive older chats…</button>}
+          <button type="button" aria-pressed={archived} onClick={() => { setArchived(!archived); clearPicks(); }} className={cn(ROW, FOOT)}><Archive aria-hidden className="size-4 flex-none" />{archived ? t.back : t.archived}</button>
+          {view.editable && <button type="button" aria-haspopup="dialog" disabled={!root} onClick={() => setOlder(true)} className={cn(ROW, FOOT, "flex-none whitespace-nowrap w-auto disabled:opacity-50")}><ClockArrowDown aria-hidden className="size-4 flex-none" />{t.older}</button>}
         </div>
         <TasksToggle onNavigate={onNavigate} />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
-        <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className={cn(ROW, "text-muted-foreground lg:hidden")}><Menu aria-hidden className="size-4 flex-none" />Menu</button>
+        <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className={cn(ROW, "text-muted-foreground lg:hidden")}><Menu aria-hidden className="size-4 flex-none" />{t.menu}</button>
       </div>
-      <ConfirmDialog open={ask !== null} destructive title={`Delete ${plural(ask?.length ?? 0, "chat")} for good?`} body={`${deleteSummary(ask ?? [])} ${FOR_GOOD_NOTE}`} confirmLabel="Delete for good" onCancel={() => setAsk(null)}
+      <ConfirmDialog open={ask !== null} destructive title={t.askTitle(ask?.length ?? 0)} body={`${deleteSummary(ask ?? [])} ${forGoodNote()}`} confirmLabel={t.del} cancelLabel={t.cancel} onCancel={() => setAsk(null)}
         onConfirm={() => { const picks = ask; setAsk(null); if (picks) clean.del(picks); }} />
       <ArchiveOlderDialog open={older} root={root?.id} projectName={root?.name} names={names} onClose={() => setOlder(false)} onArchive={clean.archiveOlder} />
     </nav>

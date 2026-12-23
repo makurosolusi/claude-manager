@@ -8,6 +8,13 @@ import { BoardPicker } from "@/components/workspace.board.picker.tsx";
 import { buildBoard, edgeScrollSpeed } from "@/lib/workspace.board.ts";
 import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
+import { useLang } from "@/lib/lang.use.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { board: "Workspace board", search: "Search workspaces", close: "Close the board", nonePinned: "Nothing pinned", noMatch: "No match", drop: "Drop a project here" },
+  { board: "Papan Workspace", search: "Cari workspace", close: "Tutup papan", nonePinned: "Belum ada yang disematkan", noMatch: "Tidak ada yang cocok", drop: "Taruh proyek di sini" },
+);
 
 // The Workspace board (as in Orca): every tag as a column of project cards, with a Pinned strip on top. It opens in two
 // ways: while a project is dragged in the sidebar (`dragId`, the drop closes it) and from the header button (browse mode,
@@ -49,7 +56,9 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
   const scroller = useRef<HTMLDivElement>(null);
   const [own, setOwn] = useState<string | null>(null); // a card dragged inside the board
   const drag = dragId ?? own;
-  const board = useMemo(() => buildBoard(tags, projects, query), [tags, projects, query]);
+  const lang = useLang(); // the board names its Untagged column
+  const t = SAY();
+  const board = useMemo(() => buildBoard(tags, projects, query), [tags, projects, query, lang]);
   useEdgeAutoscroll(scroller, drag !== null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (takeEscape(e)) onClose(); };
@@ -63,20 +72,20 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
       onOpen={(id) => { if (onOpen) { onOpen(id); onClose(); } }} onDragStart={setOwn} onDragEnd={() => setOwn(null)} />
   );
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Workspace board" data-tag-overlay="" className={`fixed inset-0 ${Z.overlay} flex flex-col bg-black/50 p-3 sm:p-8`}
+    <div role="dialog" aria-modal="true" aria-label={t.board} data-tag-overlay="" className={`fixed inset-0 ${Z.overlay} flex flex-col bg-black/50 p-3 sm:p-8`}
       onMouseDown={(e) => { if (e.target === e.currentTarget && !dragId) onClose(); }}>
       <div className="flex min-h-0 flex-1 flex-col gap-3 rounded-xl border bg-background p-4 text-foreground shadow-xl">
         <header className="flex flex-none items-center gap-3">
-          <h2 className="flex-none whitespace-nowrap text-base font-semibold">Workspace board</h2>
+          <h2 className="flex-none whitespace-nowrap text-base font-semibold">{t.board}</h2>
           <label className="relative ml-auto flex w-full min-w-0 max-w-72 items-center">
             <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
-            <input type="search" autoFocus={!dragId} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search workspaces" aria-label="Search workspaces"
+            <input type="search" autoFocus={!dragId} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.search} aria-label={t.search}
               className="h-8 w-full rounded-md border bg-background pl-7 pr-2 text-sm max-sm:h-11" />
           </label>
-          <button type="button" onClick={onClose} aria-label="Close the board" className="flex size-8 flex-none items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11"><X aria-hidden className="size-4" /></button>
+          <button type="button" onClick={onClose} aria-label={t.close} className="flex size-8 flex-none items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11"><X aria-hidden className="size-4" /></button>
         </header>
         <PinnedStrip active={drag !== null} onDrop={dropped(onPin)}>
-          {board.pinned.length > 0 ? board.pinned.map((n) => card(n, true)) : <span className="py-1 text-xs text-muted-foreground">Nothing pinned</span>}
+          {board.pinned.length > 0 ? board.pinned.map((n) => card(n, true)) : <span className="py-1 text-xs text-muted-foreground">{t.nonePinned}</span>}
         </PinnedStrip>
         <div ref={scroller} className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
           {board.columns.map((c) => (
@@ -84,7 +93,7 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
               onAdd={!editable ? undefined : c.id === null ? onAddProject : () => setAdding(adding === c.id ? null : c.id)}
               adding={c.id !== null && adding === c.id ? <BoardPicker tag={c.id} projects={projects} onClose={() => setAdding(null)} onPick={(p) => { onTag(p, c.id); setAdding(null); }} /> : undefined}>
               {c.projects.map((n) => card(n))}
-              {c.projects.length === 0 && (c.id === null || adding !== c.id) && <p className="px-1 py-2 text-xs text-muted-foreground">{query.trim() ? "No match" : "Drop a project here"}</p>}
+              {c.projects.length === 0 && (c.id === null || adding !== c.id) && <p className="px-1 py-2 text-xs text-muted-foreground">{query.trim() ? t.noMatch : t.drop}</p>}
             </BoardColumnView>
           ))}
         </div>

@@ -4,13 +4,29 @@ import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 import { RowMeta, UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { projectState } from "../../board/work.state.ts";
 import { cn } from "@/lib/cn.ts";
-import { fmtUsd, plural } from "@/lib/format.ts";
+import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
 import { splitWorktrees, statesOf, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { markOf, projectWords } from "@/lib/workspace.sidebar.words.ts";
 
 // One project of the sidebar tree: its name, and under it what happens there in a few words, its branch and how long ago; its
 // worktrees below. Its chats are in the chat list of the open project, never here.
+
+const SAY = words(
+  {
+    branch: (name: string, dirty: boolean) => `Branch ${name}${dirty ? ", uncommitted changes" : ""}`, mergedHint: "Merged: its work is already in the main branch",
+    synthetic: "This repo is not in your project list; its worktrees are", spent: (usd: string) => `Spent today ${usd}`, pinned: "Pinned", notOpened: "Not opened", dirty: "Uncommitted changes", merged: "Merged",
+    count: (n: number) => plural(n, "worktree"), group: (n: number, project: string, shown: boolean) => `${plural(n, "worktree")} in ${project}, ${shown ? "shown" : "folded"}`,
+    old: (n: number) => `+${n} old worktrees`, oldGroup: (n: number, project: string, shown: boolean) => `${n} old worktrees in ${project}, ${shown ? "shown" : "folded"}`, unread: ", unread", more: (name: string) => `More for ${name}`,
+  },
+  {
+    branch: (name, dirty) => `Branch ${name}${dirty ? ", ada perubahan belum di-commit" : ""}`, mergedHint: "Sudah di-merge: hasilnya ada di branch utama",
+    synthetic: "Repo ini tidak ada di daftar proyek Anda; worktree-nya ada", spent: (usd) => `Biaya hari ini ${usd}`, pinned: "Disematkan", notOpened: "Belum dibuka", dirty: "Belum di-commit", merged: "Sudah di-merge",
+    count: (n) => `${fmtInt(n)} worktree`, group: (n, project, shown) => `${fmtInt(n)} worktree di ${project}, ${shown ? "ditampilkan" : "dilipat"}`,
+    old: (n) => `+${fmtInt(n)} worktree lama`, oldGroup: (n, project, shown) => `${fmtInt(n)} worktree lama di ${project}, ${shown ? "ditampilkan" : "dilipat"}`, unread: ", belum dibaca", more: (name) => `Menu untuk ${name}`,
+  },
+);
 
 export const SWATCH: Record<GroupColor, string> = {
   gray: "bg-zinc-400", red: "bg-red-500", orange: "bg-orange-500", amber: "bg-amber-500", green: "bg-green-500",
@@ -83,28 +99,29 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   } : {};
   const name = worktree && git?.branch ? git.branch : root.name;
   const states = statesOf(node);
-  const words = projectWords(states);
+  const said = projectWords(states);
+  const t = SAY();
   const hover = [
-    name, root.path_display, !worktree && git?.branch && `Branch ${git.branch}${git.dirty ? ", uncommitted changes" : ""}`,
-    worktree && git?.merged && "Merged: its work is already in the main branch", node.synthetic && "This repo is not in your project list; its worktrees are",
-    node.costToday > 0 && `Spent today ${fmtUsd(node.costToday)}`,
+    name, root.path_display, !worktree && git?.branch && t.branch(git.branch, !!git.dirty),
+    worktree && git?.merged && t.mergedHint, node.synthetic && t.synthetic,
+    node.costToday > 0 && t.spent(fmtUsd(node.costToday)),
   ].filter(Boolean).join("\n");
-  const facts = [node.pinned && "Pinned", node.synthetic && "Not opened", ...(worktree ? [git?.dirty && "Uncommitted changes", git?.merged && "Merged"] : [git?.branch && !USUAL_BRANCH.test(git.branch) && git.branch])];
+  const facts = [node.pinned && t.pinned, node.synthetic && t.notOpened, ...(worktree ? [git?.dirty && t.dirty, git?.merged && t.merged] : [git?.branch && !USUAL_BRANCH.test(git.branch) && git.branch])];
   const unread = node.markers.unread;
   const kids = node.worktrees.length > 0 ? (
     <ul role="group" className="flex flex-col pb-0.5">
-      <Item id={`wt:${id}`} level={level + 1} label={`${plural(node.worktrees.length, "worktree")} in ${root.name}, ${wtOpen ? "shown" : "folded"}`} expanded={wtOpen} h={h} onActivate={() => setWtOpen((s) => !s)}
-        className={cn(FOLD_ROW, "pl-5")}><FoldArrow open={wtOpen} />{plural(node.worktrees.length, "worktree")}</Item>
+      <Item id={`wt:${id}`} level={level + 1} label={t.group(node.worktrees.length, root.name, wtOpen)} expanded={wtOpen} h={h} onActivate={() => setWtOpen((s) => !s)}
+        className={cn(FOLD_ROW, "pl-5")}><FoldArrow open={wtOpen} />{t.count(node.worktrees.length)}</Item>
       {wtOpen && fresh.map(worktreeRow)}
       {wtOpen && old.length > 0 && (
-        <Item id={`old:${id}`} level={level + 1} label={`${old.length} old worktrees in ${root.name}, ${showOld ? "shown" : "folded"}`} expanded={showOld} h={h} onActivate={() => setShowOld((s) => !s)}
-          className={cn(FOLD_ROW, "pl-5")}><FoldArrow open={showOld} />+{old.length} old worktrees</Item>
+        <Item id={`old:${id}`} level={level + 1} label={t.oldGroup(old.length, root.name, showOld)} expanded={showOld} h={h} onActivate={() => setShowOld((s) => !s)}
+          className={cn(FOLD_ROW, "pl-5")}><FoldArrow open={showOld} />{t.old(old.length)}</Item>
       )}
       {wtOpen && showOld && old.map(worktreeRow)}
     </ul>
   ) : undefined;
   return (
-    <Item id={id} level={level} label={`${name}${words ? `, ${words}` : ""}${unread ? ", unread" : ""}`} current={isSel} expanded={kids ? true : undefined} h={h}
+    <Item id={id} level={level} label={`${name}${said ? `, ${said}` : ""}${unread ? t.unread : ""}`} current={isSel} expanded={kids ? true : undefined} h={h}
       onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={{ ...dragProps, title: hover }} group={kids}
       className={cn("h-auto min-h-11 py-1 max-sm:h-auto", ROW_ROOM, worktree && "pl-8", isSel && "bg-tone-info-bg")}>
       <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
@@ -114,9 +131,9 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
           <span className={cn("min-w-0 truncate text-foreground", worktree ? "font-medium" : "font-semibold")}>{name}</span>
           {unread && <UnreadDot />}
         </span>
-        <RowMeta mark={words ? markOf(projectState(states)) : null} words={words} facts={facts} at={node.at} />
+        <RowMeta mark={said ? markOf(projectState(states)) : null} words={said} facts={facts} at={node.at} />
       </span>
-      {!node.synthetic && <button type="button" tabIndex={-1} aria-label={`More for ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>}
+      {!node.synthetic && <button type="button" tabIndex={-1} aria-label={t.more(root.name)} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>}
     </Item>
   );
 }

@@ -6,7 +6,8 @@ import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.pr
 import { TEMP_TREE_ID, TempGroup } from "@/components/workspace.projects.temp.tsx";
 import { FOLD_ROW, FoldArrow, Item, ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { dropEdit, moveGroupBy, moveProjectBy, renameGroup, type DragItem, type DropOver, type Edit } from "@/lib/workspace.sidebar.ops.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
@@ -15,6 +16,11 @@ import { neighboursOf, splitOthers } from "@/lib/workspace.sidebar.others.ts";
 // The projects tree (role="tree"): groups → projects → worktrees; projects left alone for long fold into "Others". Keyboard:
 // ↑/↓/Home/End move, ←/→ fold or go to the parent, Enter opens, F2 renames a group, Alt+↑/↓ moves the focused project or group
 // (the drag alternative), and Shift+F10 opens the row menu. Mouse: HTML5 drag and drop with a drop line, or a highlighted group to drop into.
+
+const SAY = words(
+  { others: (n: number) => `Others (${n})`, othersItem: (n: number) => `Others, ${plural(n, "project")}`, quiet: "Projects without activity for two weeks", projects: "Projects" },
+  { others: (n) => `Lainnya (${fmtInt(n)})`, othersItem: (n) => `Lainnya, ${fmtInt(n)} proyek`, quiet: "Proyek tanpa aktivitas selama dua minggu", projects: "Proyek" },
+);
 
 export const DRAG_TYPE = "application/x-cm-sidebar";
 export const groupTreeId = (key: string) => `group:${key}`;
@@ -137,16 +143,16 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
       <>
         {shown.map(row(level))}
         {others.length > 0 && (
-          <Item id={`${OTHERS}${key}`} level={level} label={`Others, ${plural(others.length, "project")}`} expanded={open} h={h} onActivate={() => onOthers?.(key, !open)}
-            extra={{ title: "Projects without activity for two weeks" }} className={cn(FOLD_ROW)} group={open ? <ul role="group" className="flex flex-col gap-px pl-2">{others.map(row(level + 1))}</ul> : undefined}>
-            <FoldArrow open={open} />{`Others (${others.length})`}
+          <Item id={`${OTHERS}${key}`} level={level} label={SAY().othersItem(others.length)} expanded={open} h={h} onActivate={() => onOthers?.(key, !open)}
+            extra={{ title: SAY().quiet }} className={cn(FOLD_ROW)} group={open ? <ul role="group" className="flex flex-col gap-px pl-2">{others.map(row(level + 1))}</ul> : undefined}>
+            <FoldArrow open={open} />{SAY().others(others.length)}
           </Item>
         )}
       </>
     );
   };
   return (
-    <ul ref={tree} data-projects-tree="" role="tree" aria-label="Projects" onKeyDown={onKey} className="flex flex-col gap-px" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
+    <ul ref={tree} data-projects-tree="" role="tree" aria-label={SAY().projects} onKeyDown={onKey} className="flex flex-col gap-px" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
       {model.groups.map((g) => {
         const key = groupKey(g);
         return (
