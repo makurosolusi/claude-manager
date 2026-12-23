@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Copy } from "lucide-react";
+import { ChevronRight, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { flagsOf, getDirSize, getInfo, octalOf, setMode, type DirSize, type FileInfo } from "@/lib/files.info.ts";
 import { formatSize } from "@/lib/files.sort.ts";
@@ -71,7 +71,36 @@ function FolderSize({ root, path }: { root: string; path: string }) {
   );
 }
 
-/** The Info dialog of one file or folder: size, permissions (changeable by the owner), owner, dates, type, git state, link target and path. `path` null = closed. */
+/** What the owner asks first: size, last change, kind, place. The rest (dates, owner, permissions) is folded under Advanced. */
+export function InfoFacts({ info, root, onCopyPath, onChanged }: { info: FileInfo; root: string; onCopyPath: () => void; onChanged: (i: FileInfo) => void }) {
+  return (
+    <>
+      <dl>
+        <Row label="Size">
+          {info.type === "dir" ? <><span className="mr-2">{info.items === null ? "cannot be listed" : `${info.items} item${info.items === 1 ? "" : "s"}`}</span><FolderSize root={root} path={info.path} /></> : `${formatSize(info.size)} (${info.size.toLocaleString()} bytes)`}
+        </Row>
+        <Row label="Changed">{when(info.modified)}</Row>
+        <Row label="Kind">{info.type === "dir" ? "Folder" : info.type === "symlink" ? "Link" : "File"}</Row>
+        {info.git && <Row label="Git">{info.git}</Row>}
+        {info.target !== null && <Row label="Points to"><span className="font-mono">{info.target}</span></Row>}
+        <Row label="Path"><span className="font-mono">{info.path || "."}</span> <button type="button" aria-label="Copy path" onClick={onCopyPath} className={`inline-flex size-6 items-center justify-center rounded align-middle text-muted-foreground hover:bg-accent max-sm:size-11 ${FOCUS}`}><Copy aria-hidden className="size-3.5" /></button></Row>
+      </dl>
+      <details className="group/adv mt-2 border-t pt-1">
+        <summary className={`flex min-h-8 cursor-pointer list-none items-center gap-1 rounded-sm font-medium max-sm:min-h-11 [&::-webkit-details-marker]:hidden ${FOCUS}`}><ChevronRight aria-hidden className="size-3.5 text-muted-foreground transition-transform group-open/adv:rotate-90 motion-reduce:transition-none" />Advanced</summary>
+        <dl>
+          <Row label="Type">{info.mime}</Row>
+          <Row label="Created">{when(info.created)}</Row>
+          <Row label="Opened">{when(info.accessed)}</Row>
+          <Row label="Owner">{info.owner ?? info.uid ?? "unknown"} / {info.group ?? info.gid ?? "unknown"}</Row>
+          <Row label="Permissions"><span className="font-mono">{info.rwx} · {info.octal}</span></Row>
+        </dl>
+        {info.path !== "" && <Permissions info={info} root={root} onChanged={onChanged} />}
+      </details>
+    </>
+  );
+}
+
+/** The Info dialog of one file or folder. `path` null = closed. */
 export function InfoPanel({ root, path, onClose, onToast }: { root: string; path: string | null; onClose: () => void; onToast: (text: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -96,23 +125,7 @@ export function InfoPanel({ root, path, onClose, onToast }: { root: string; path
       <div className="mt-2 max-h-[calc(100dvh-10rem)] overflow-y-auto text-[13px]">
         {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}
         {!info && !error && <p className="text-muted-foreground">Loading…</p>}
-        {info && (
-          <dl>
-            <Row label="Kind">{info.type === "dir" ? "Folder" : info.type === "symlink" ? "Link" : "File"} · {info.mime}</Row>
-            <Row label="Size">
-              {info.type === "dir" ? <><span className="mr-2">{info.items === null ? "cannot be listed" : `${info.items} item${info.items === 1 ? "" : "s"}`}</span><FolderSize root={root} path={info.path} /></> : `${formatSize(info.size)} (${info.size.toLocaleString()} bytes)`}
-            </Row>
-            <Row label="Permissions"><span className="font-mono">{info.rwx} · {info.octal}</span></Row>
-            <Row label="Owner">{info.owner ?? info.uid ?? "unknown"} / {info.group ?? info.gid ?? "unknown"}</Row>
-            <Row label="Created">{when(info.created)}</Row>
-            <Row label="Modified">{when(info.modified)}</Row>
-            <Row label="Accessed">{when(info.accessed)}</Row>
-            {info.git && <Row label="Git">{info.git}</Row>}
-            {info.target !== null && <Row label="Points to"><span className="font-mono">{info.target}</span></Row>}
-            <Row label="Path"><span className="font-mono">{info.path || "."}</span> <button type="button" aria-label="Copy path" onClick={() => void copy()} className={`inline-flex size-6 items-center justify-center rounded align-middle text-muted-foreground hover:bg-accent ${FOCUS}`}><Copy aria-hidden className="size-3.5" /></button></Row>
-          </dl>
-        )}
-        {info && info.path !== "" && <Permissions info={info} root={root} onChanged={(i) => { setInfo(i); onToast("Permissions changed"); }} />}
+        {info && <InfoFacts info={info} root={root} onCopyPath={() => void copy()} onChanged={(i) => { setInfo(i); onToast("Permissions changed"); }} />}
       </div>
       <div className="mt-4 flex justify-end"><Button type="button" variant="outline" onClick={onClose} className={FOCUS}>Close</Button></div>
     </dialog>

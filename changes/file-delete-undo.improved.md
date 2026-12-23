@@ -1,0 +1,1 @@
+**Deleting a file offers Undo.** Files go at once and come back with one click; a folder still asks first. A right click shows six choices with the rest under More, and Info starts with size and date.

@@ -6,7 +6,7 @@ import { dragShapes, press, selectedIndex, type Drag, type Selection } from "@/l
 import { overlay } from "@/lib/screenshot.overlay.ts";
 import { exportPng, paint, textSizeFor, type Source } from "@/lib/screenshot.render.ts";
 import { IMAGE_MAX_BYTES } from "@/lib/workspace.attach.ts";
-import { Z } from "@/lib/layers.ts";
+import { FULL_PICTURE, Z } from "@/lib/layers.ts";
 
 export { TOOLBAR } from "@/components/screenshot.toolbar.tsx";
 
@@ -173,7 +173,7 @@ export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
   const cursor = dragged ?? hover ?? (tool === "select" ? "default" : "crosshair");
 
   return (
-    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Annotate screenshot" className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
+    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" {...FULL_PICTURE} aria-label="Annotate screenshot" className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
       <ScreenshotToolbar
         tool={tool} onTool={pick} color={color} onColor={recolor}
         canUndo={hist.past.length > 0} canRedo={hist.future.length > 0} onUndo={() => step(undo)} onRedo={() => step(redo)}

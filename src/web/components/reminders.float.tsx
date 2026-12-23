@@ -22,7 +22,10 @@ const TRIGGER_ID = "reminders-float-toggle";
 const PANEL_ID = "reminders-float";
 export const REMINDERS_SHORTCUT = altShiftLabel("R", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 
-/** Header button plus the floating Reminders panel; the badge counts open reminders, amber when any is due. */
+/** A half-typed reminder outlives its window on this page: closing it, or opening another one, loses nothing. */
+const typed = { current: { text: "", when: "" } };
+
+/** Header button plus the floating Reminders panel;the badge counts open reminders, amber when any is due. */
 export function RemindersFloat({ badge, tick, refresh }: { badge: { open: number; due: number }; tick: number; refresh: () => void }) {
   const { open, toggle, close } = useFloatOpen("reminders", "R", TRIGGER_ID);
   return (
@@ -61,7 +64,7 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
   };
   return (
     <FloatPanel id={PANEL_ID} label="Reminders" fullHref={hashHref("/reminders")} close={close}>
-      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} repeatable={!!rep.project} />
+      <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} repeatable={!!rep.project} kept={typed} />
       {addError && <p role="alert" className="text-sm break-words text-tone-danger-fg">{addError}</p>}
       {acts.problem && <p role="alert" className="text-sm break-words text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
@@ -72,8 +75,8 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
               onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
       <EarlierToday tick={tick} />
       {list.data?.next !== undefined && <a href={hashHref("/reminders")} className="px-1 text-sm text-muted-foreground underline">See all reminders</a>}
-      {note && <Toast tone="success" placement="panel" onClose={() => setNote(null)}>{note}</Toast>}
-      {acts.toast && <Toast tone="success" placement="panel" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
+      {note && <Toast tone="success" onClose={() => setNote(null)}>{note}</Toast>}
+      {acts.toast && <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </FloatPanel>
   );
 }

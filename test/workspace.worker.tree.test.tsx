@@ -69,8 +69,8 @@ describe("nested workers", () => {
     expect(bots.filter((b) => b.state === "working").map((b) => b.name)).toEqual(["coder", "debugger"]);
     const html = renderToStaticMarkup(<TeamView team={team} bots={bots} managerId="m" workers={ALL} readOnly onOpenWorker={() => {}} />);
     expect(html).toContain("2 working now");
-    expect(html).toContain("coder, working. Open its live view");
-    expect(html).toContain("tester, Idle. Actions");
+    expect(html).toContain("Cody (coder), working. Open its live view");
+    expect(html).toContain("Tess (tester), Idle. Actions");
     expect(html).toContain('href="#/divisions/default"');
   });
 });

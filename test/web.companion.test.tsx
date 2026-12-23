@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CompanionFace, FACE_CSS, moodOf, NOD, nodHead } from "../src/web/components/companion.avatar.tsx";
 import { SpeechBubble } from "../src/web/components/companion.subtitle.tsx";
-import { bubbleLine, clampSpot, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { bubbleLine, clampSpot, COMPANION_ROOT, companionHost, liveWords, columnRight, companionOn, CompanionSetting, DEFAULT_SPOT, defaultSpot, dodgeComposer, dodgeControls, dodgeField, gutterSpot, PHONE_SIZE_PX, pictureOpen, readSpot, setCompanionOn, SIDE_PANEL_IDS, SIZE_PX, statusOf } from "../src/web/components/companion.layer.tsx";
+import { FULL_PICTURE, FULL_PICTURE_SELECTOR } from "../src/web/lib/layers.ts";
 import { TASKS_REGION_ID } from "../src/web/components/tasks.panel.tsx";
 import { PANEL_ID } from "../src/web/components/workspace.panel.tsx";
 import { DOCK_ID } from "../src/web/lib/workspace.layout.ts";
@@ -223,6 +224,14 @@ describe("on top of every page (T-911)", () => {
     expect(companionHost(fakeDoc({ full: stage, modals: [el("DIALOG")] }).doc)).toBe(stage);
     const { doc, body } = fakeDoc({ full: el("CANVAS") });
     expect(companionHost(doc)).toBe(body);
+  });
+
+  test("F24: it stays away while a picture fills the screen: every viewer and the picture editor say so", async () => {
+    const asked: string[] = [];
+    const doc = (hit: unknown) => ({ querySelector: (q: string) => { asked.push(q); return hit; } }) as unknown as Document;
+    expect([pictureOpen(doc({})), pictureOpen(doc(null)), asked[0]]).toEqual([true, false, FULL_PICTURE_SELECTOR]);
+    expect(renderToStaticMarkup(<i {...FULL_PICTURE} />)).toContain("data-full-picture");
+    for (const f of ["chat.lightbox", "browser.lightbox", "screenshot.editor"]) expect([f, (await Bun.file(`${import.meta.dir}/../src/web/components/${f}.tsx`).text()).includes("{...FULL_PICTURE}")]).toEqual([f, true]);
   });
 });
 

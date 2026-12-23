@@ -1,11 +1,12 @@
 import { fuzzyScore, wordHit, wordsOf } from "./palette.match.ts";
 import type { PaletteItem } from "./palette.sources.ts";
+import { ENTRY_WORDS, otherWordScore, SETTING_WORDS } from "./palette.words.ts";
 import { ENTRIES, entryOnDashboard, sectionOf } from "./settings.registry.ts";
 import { settingsHref } from "./settings.routes.ts";
 import { SETTINGS_NAV } from "./shell.routes.ts";
 
 /** A Settings row and the words it is found by: its label, its keywords, and `text` (group, section and help). */
-interface Row { item: PaletteItem; label: string[]; keywords: string[]; text: string[] }
+interface Row { item: PaletteItem; label: string[]; keywords: string[]; text: string[]; /** Its Indonesian words (palette.words.ts). */ words?: string }
 
 const rows = (): Row[] => ENTRIES.filter(entryOnDashboard).flatMap((e) => {
   const section = sectionOf(e.section).label;
@@ -13,7 +14,7 @@ const rows = (): Row[] => ENTRIES.filter(entryOnDashboard).flatMap((e) => {
   const text = wordsOf([e.group, section, e.help].filter(Boolean).join(" "));
   const entry: Row = {
     item: { id: `set:${e.id}`, group: "Settings", label: e.label, hint, href: settingsHref(e.section, { focus: e.id }), icon: SETTINGS_NAV.icon },
-    label: wordsOf(e.label), keywords: wordsOf((e.keywords ?? []).join(" ")), text,
+    label: wordsOf(e.label), keywords: wordsOf((e.keywords ?? []).join(" ")), text, words: `${SETTING_WORDS[e.section] ?? ""} ${ENTRY_WORDS[e.id] ?? ""}`,
   };
   return [entry, ...(e.spots ?? []).map((s): Row => ({
     item: { id: `set:${e.id}:${s.id}`, group: "Settings", label: s.label, hint: `${hint} › ${e.label}`, href: settingsHref(e.section, { focus: s.id }), icon: SETTINGS_NAV.icon },
@@ -35,6 +36,7 @@ function score(q: string, r: Row, typos: boolean): number {
   const flat = q.replace(/\s+/g, "");
   let s = wordHit(q, terms) === 2 ? 3 * flat.length : -1;
   if (!/\s/.test(q.trim())) s = Math.max(s, bestIn(flat, r.label), bestIn(flat, r.keywords) - 1);
+  s = Math.max(s, otherWordScore(q, r.words));
   if (s >= 0) return s;
   const typed = wordsOf(q);
   if (typed.length && typed.every((w) => r.text.includes(w) || terms.some((x) => x.startsWith(w)))) return 1;

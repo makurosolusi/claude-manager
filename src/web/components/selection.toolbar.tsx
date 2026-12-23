@@ -45,7 +45,7 @@ async function saveClipping(text: string, project: string, source: string): Prom
   return found.id;
 }
 
-/** Floating actions over a text selection in a chat or a document: copy at once, then Quote, Ask manager, Make task, Save to Notes. */
+/** Floating actions over a text selection in a chat or a document (copied at once when that setting is on): Quote, Ask manager, Make task, Save to Notes. */
 export function SelectionToolbar({ chat, root }: Props) {
   const [mode, setMode] = useState<Mode>(null);
   const { selection, hide } = useSelection(mode !== null);

@@ -9,16 +9,25 @@ import { toComposer } from "@/components/selection.toolbar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { introOf, quoteForChat, SEND_MAX_CHARS } from "@/lib/notes.float.ts";
-import { useOpenNote } from "@/lib/notes.open.use.ts";
+import { useOpenNote, type NoteDraft } from "@/lib/notes.open.use.ts";
 import type { NoteAt } from "@/lib/notes.view.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 
 const SAID_MS = 2500;
 const SHORTENED_TOAST_MS = 4000;
 
+interface Props {
+  /** The note, or null for the new one in `draft`. */
+  id: string | null;
+  draft?: NoteDraft;
+  /** Opens it at this line of its original text. */
+  at?: NoteAt;
+  onTitle: (title: string | null) => void;
+}
+
 /** One note inside the floating panel: Pin, Send to chat, the title, and the same body as on the Notes page. Edits save on their own; privacy mode makes it read-only. */
-export function FloatNote({ id, at, onTitle }: { id: string; /** Opens it at this line of its original text. */ at?: NoteAt; onTitle: (title: string | null) => void }) {
-  const open = useOpenNote(id);
+export function FloatNote({ id, draft, at, onTitle }: Props) {
+  const open = useOpenNote(id, draft);
   const privacy = usePrivacy();
   const readOnly = privacy !== false;
   const [said, setSaid] = useState<string | null>(null);
@@ -46,7 +55,7 @@ export function FloatNote({ id, at, onTitle }: { id: string; /** Opens it at thi
     // The padding is inside the scroll box: a sticky row stops at the padding of the box it scrolls in, and text would show above it.
     <div className="min-h-0 flex-1 overflow-y-auto"><article aria-label={`Note: ${open.title}`} className="flex min-w-0 flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="outline" disabled={readOnly} aria-pressed={note.pinned} onClick={() => open.edit({ pinned: !note.pinned })}><Pin aria-hidden className={note.pinned ? "fill-current" : ""} />{note.pinned ? "Pinned" : "Pin"}</Button>
+        <Button size="sm" variant="outline" disabled={readOnly || !note.id} aria-pressed={note.pinned} onClick={() => open.edit({ pinned: !note.pinned })}><Pin aria-hidden className={note.pinned ? "fill-current" : ""} />{note.pinned ? "Pinned" : "Pin"}</Button>
         <Button size="sm" variant="outline" onClick={send}><Quote aria-hidden />Send to chat</Button>
         <p role="status" aria-live="polite" className="ml-auto text-meta text-muted-foreground">{said}</p>
       </div>
@@ -54,8 +63,8 @@ export function FloatNote({ id, at, onTitle }: { id: string; /** Opens it at thi
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {open.save === "conflict" && <NoteConflictBanner busy={false} onUseDisk={() => void open.reload()} onKeepMine={() => void open.keepMine()} />}
       <NoteTitle open={open} readOnly={readOnly} className="text-title" />
-      <p className="text-meta text-muted-foreground"><NoteAuthorLine note={note} now={Date.now()} /></p>
-      <NoteBody key={note.id} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem} inPanel at={at} />
+      <p className="text-meta text-muted-foreground">{note.id ? <NoteAuthorLine note={note} now={Date.now()} /> : "A new note. It is stored from the first letter."}</p>
+      <NoteBody key={id ?? "draft" /* the same editor before and after the first letter stores it */} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem} inPanel at={at} />
     </article></div>
   );
 }

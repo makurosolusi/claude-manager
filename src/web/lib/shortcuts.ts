@@ -1,0 +1,84 @@
+// The shortcuts sheet's list (`?`). Each row holds the key press itself and the rule that listens for it, never a written-down name: the
+// sheet draws the keys from the press, and a test sends every press to its rule, so a changed shortcut cannot leave an old line here.
+import { trayKey } from "./chat.tray.ts";
+import { isNotesShortcut } from "./notes.float.ts";
+import { isWorkingShortcut } from "./presence.menu.ts";
+import { isScreenshotKey } from "./screenshot.keys.ts";
+import { shellShortcut } from "./shell.routes.ts";
+import { isAltShift } from "./workspace.floats.ts";
+import { isOpenFolderKey } from "./workspace.folders.ts";
+import { tabForAltKey } from "./workspace.panel.ts";
+import { sidebarKey } from "./workspace.sidebar.keys.ts";
+
+export interface Press { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing: boolean }
+type Mods = Pick<Press, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
+
+/** ⌘K / Ctrl+K: the quick search. */
+export const isSearchKey = (e: Pick<Press, "key" | "metaKey" | "ctrlKey">): boolean => e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey);
+const chord = (e: Mods & Pick<Press, "key">, key: string, shift: boolean): boolean => (e.metaKey || e.ctrlKey) && !e.altKey && e.shiftKey === shift && e.key.toLowerCase() === key;
+/** ⌘B / Ctrl+B in the Workspace: files and tools. */
+export const isFilesKey = (e: Mods & Pick<Press, "key">): boolean => chord(e, "b", false);
+/** ⌘⇧O / Ctrl+Shift+O in the Workspace: a new chat. */
+export const isNewChatKey = (e: Mods & Pick<Press, "key">): boolean => chord(e, "o", true);
+
+const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], .monaco-editor, .xterm";
+/** `?` on its own, not while typing: the sheet itself. `covered`: a dialog is open and keeps its keys. */
+export function isHelpKey(e: Pick<Press, "key" | "metaKey" | "ctrlKey" | "altKey"> & { isComposing?: boolean; defaultPrevented?: boolean }, target: { closest?: (s: string) => unknown } | null, covered: boolean): boolean {
+  return e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented && !covered && !target?.closest?.(TYPING);
+}
+
+export interface Shortcut {
+  what: string;
+  /** The press, on a Mac or elsewhere. */
+  press: (mac: boolean) => Press;
+  /** The rule the page listens with. */
+  heard: (e: Press, mac: boolean) => boolean;
+  /** Drawn instead of the one key of the press: the row stands for several ("1–5"). */
+  keyText?: string;
+}
+
+const NONE = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false };
+const codeOf = (key: string): string => (/^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key === "\\" ? "Backslash" : key === "," ? "Comma" : key === "?" ? "Slash" : key);
+const plain = (key: string, over: Partial<Press> = {}) => (): Press => ({ ...NONE, key, code: codeOf(key), ...over });
+const cmd = (key: string, over: Partial<Press> = {}) => (mac: boolean): Press => ({ ...plain(key)(), metaKey: mac, ctrlKey: !mac, ...over });
+const alt = (key: string) => plain(key, { altKey: true });
+const altShift = (key: string) => plain(key, { altKey: true, shiftKey: true });
+
+const PAGE = { editable: false, inSidebar: true };
+const sidebar = (kind: NonNullable<ReturnType<typeof sidebarKey>>["kind"]) => (e: Press) => sidebarKey(e, PAGE)?.kind === kind;
+
+/** The ten that help most, most used first. */
+export const TOP_SHORTCUTS: readonly Shortcut[] = [
+  { what: "Search everything", press: cmd("k"), heard: isSearchKey },
+  { what: "New chat", press: cmd("o", { shiftKey: true }), heard: isNewChatKey },
+  { what: "Find a project", press: cmd("p"), heard: sidebar("find") },
+  { what: "Next chat that needs you", press: alt("n"), heard: sidebar("next-needs") },
+  { what: "Files and tools", press: cmd("b"), heard: isFilesKey },
+  { what: "Notes", press: altShift("n"), heard: isNotesShortcut },
+  { what: "Reminders", press: altShift("r"), heard: (e) => isAltShift(e, "R") },
+  { what: "Schedule", press: altShift("j"), heard: (e) => isAltShift(e, "J") },
+  { what: "Messages", press: altShift("c"), heard: (e) => isAltShift(e, "C") },
+  { what: "This list", press: plain("?", { shiftKey: true }), heard: (e) => isHelpKey(e, null, false) },
+];
+
+/** The other page-wide ones, behind "Show all". Keys of one list or editor are written where they work. */
+export const MORE_SHORTCUTS: readonly Shortcut[] = [
+  { what: "Who is working", press: altShift("w"), heard: isWorkingShortcut },
+  { what: "Settings", press: cmd(","), heard: (e) => shellShortcut(e, null) === "settings" },
+  { what: "Take a screenshot", press: cmd("s", { shiftKey: true }), heard: (e, mac) => isScreenshotKey({ ...e, target: null }, mac ? "MacIntel" : "Win32") },
+  { what: "Open a folder", press: cmd("o"), heard: (e) => isOpenFolderKey(e, null, false) },
+  { what: "Go to a project by its place", press: cmd("1"), heard: sidebar("jump"), keyText: "1–9" },
+  { what: "Go to a tab of files and tools", press: alt("1"), heard: (e) => tabForAltKey(e) !== null, keyText: "1–5" },
+  { what: "Minimize the chat", press: alt("m"), heard: (e) => trayKey(e, false) },
+  { what: "Show or fold the chats", press: alt("h"), heard: sidebar("chats") },
+  { what: "Compact or wide chats", press: alt("l"), heard: sidebar("rail") },
+  { what: "Collapse the projects", press: cmd("\\", { shiftKey: true }), heard: sidebar("collapse") },
+  { what: "Collapse the menu on the left", press: cmd("\\"), heard: (e) => shellShortcut(e, null) === "sidebar" },
+];
+
+/** The keys of a press as the owner reads them: ["⌘", "⇧", "O"] on a Mac, ["Ctrl", "Shift", "O"] elsewhere. */
+export function keysOf(s: Pick<Shortcut, "press" | "keyText">, mac: boolean): string[] {
+  const e = s.press(mac);
+  const mods = [e.ctrlKey && "Ctrl", e.altKey && (mac ? "⌥" : "Alt"), e.metaKey && "⌘", e.shiftKey && e.key !== "?" && (mac ? "⇧" : "Shift")].filter((x) => x !== false);
+  return [...(mac && e.metaKey ? ["⌘", ...mods.filter((m) => m !== "⌘")] : mods), s.keyText ?? e.key.toUpperCase()];
+}

@@ -226,7 +226,7 @@ describe("whatsnew unread dot and toast", () => {
     expect(html).toMatch(/<a href="#\/whatsnew"[^>]*>View<\/a>/);
   });
 
-  test("the toast stack is top-right below the header and the page's action row, never at the bottom over the composer", () => {
+  test("the toast stack is at the top, below the header and the page's action row, never at the bottom over the composer", () => {
     // Header 48 px + page padding 24 px + PageHeader title and description (~52 px): the action buttons end near 124 px.
     expect(TOASTER_REGION).toContain("top-36"); // 144 px, clear of them
     expect(TOASTER_REGION).not.toMatch(/(^|\s)top-(14|28)(\s|$)/);

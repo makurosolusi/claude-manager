@@ -5,7 +5,7 @@ import { ENTRIES } from "@/lib/settings.registry.ts";
 
 const entry = ENTRIES.find((e) => e.id === "copy-select")!;
 
-/** Settings row: copy selected chat or document text to the clipboard at once (on by default; kept in this browser only). */
+/** Settings row: copy selected chat or document text to the clipboard at once (off by default; kept in this browser only). */
 export function CopyOnSelectSetting() {
   const name = useId();
   const [on, setOn] = useState(readCopyOnSelect);

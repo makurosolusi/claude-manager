@@ -12,9 +12,9 @@ export const SELECTION_MAX_CHARS = TASK_BODY_MAX;
 
 const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-/** On unless the owner switched it off; storage that cannot be read keeps the default. */
+/** Off unless the owner switched it on: selecting text never replaces what he copied. Storage that cannot be read keeps the default. */
 export function readCopyOnSelect(store?: Pick<Storage, "getItem">): boolean {
-  try { return (store ?? localStorage).getItem(COPY_ON_SELECT_KEY) !== "off"; } catch { return true; }
+  try { return (store ?? localStorage).getItem(COPY_ON_SELECT_KEY) === "on"; } catch { return false; }
 }
 
 /** Saves the preference; blocked storage only loses the memory. */

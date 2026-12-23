@@ -1,18 +1,8 @@
 import { expect, test } from "bun:test";
-import { toastBoxClass } from "../src/web/components/toaster.tsx";
 import { useListKeys } from "../src/web/lib/list.keys.ts";
 
 // QC batch 8 (main 1eddd70d), run in a real browser on an isolated dashboard. Each test pins one measured failure and fails on purpose
 // until the product is fixed.
-
-// FAIL Reminders panel, add a repeating reminder: the success toast ("Repeating reminder added (every week, until 19 Mar)") is placed with
-// `inset-x-3` but also `w-full`, so below sm it starts at x=13 and ends at x=291 in a 280 px panel (11 px past the edge, its right border
-// cut off). From sm up it is a fixed `sm:w-96` (384 px) in a panel whose minimum width is 320 px (MIN_W), so it overflows the left edge.
-test("a toast placed in a panel is bounded by the panel (never wider than its box)", () => {
-  const cls = toastBoxClass(false, "panel");
-  expect(cls).toMatch(/max-w-/);
-  expect(cls).not.toMatch(/(^|\s)w-full(\s|$)/); // w-full + inset-x-3 = 100% + 12 px
-});
 
 // FAIL Reminders panel (D, S) and Notes panel (P): after the key acts, the row is re-rendered (done: gone; pinned: moved to the top) and
 // focus falls to <body>, so J/K and the next D/S/P do nothing until the owner clicks a row again. Focus should land on a neighbouring row.

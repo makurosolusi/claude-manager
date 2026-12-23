@@ -172,7 +172,7 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
       <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: menu.term, chat: chatId, say: setSay, rename: () => setEditing(menu.id) }} onClose={() => { menu?.term.focus(); setMenu(null); }} />
       <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={`Closing the terminal ${ending?.name ?? ""} stops it for good.`} confirmLabel="End it" cancelLabel="Keep it running"
         onCancel={() => setEnding(null)} onConfirm={() => { const e = ending; setEnding(null); if (e) void close(e.id, true); }} />
-      {say && <Toast placement="panel" tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
+      {say && <Toast tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
     </>
   );
 }

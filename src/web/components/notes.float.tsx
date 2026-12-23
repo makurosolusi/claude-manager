@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NotebookPen, Plus } from "lucide-react";
 import { GLOBAL_PROJECT } from "../../notes/notes.types.ts";
@@ -7,14 +7,12 @@ import { NotesList, useNoteQuickActions } from "@/components/notes.list.tsx";
 import { RecordButton } from "@/components/recording.start.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
-import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { inOwnKeys, isNotesShortcut, noteHeading, NOTES_PANEL_EVENT, notesShortcutLabel, type PanelRequest } from "@/lib/notes.float.ts";
-import { createNote } from "@/lib/notes.client.ts";
+import { draftWaits } from "@/lib/notes.open.use.ts";
 import { useNoteRoots, useNotesList } from "@/lib/notes.list.use.ts";
 import { NO_FILTER, projectOf, type NoteAt, type NoteFilter } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
-import { whyFailed } from "@/lib/workspace.files.ts";
 import { notesMark, notesWords } from "@/lib/workspace.floats.ts";
 import { useFloatPeers } from "@/lib/workspace.floats.use.ts";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
@@ -63,43 +61,45 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
   const now = useNow();
   const [filter, setFilter] = useState<NoteFilter>(NO_FILTER);
   const [version, setVersion] = useState(0);
-  const [creating, setCreating] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  // The project of a new note, stored from its first letter; one whose words could not be stored yet opens again.
+  const [draft, setDraft] = useState<string | null>(() => (draftWaits() ? panelProject() : null));
+  const [stored, setStored] = useState<string | null>(null); // that note's id once it is
   const roots = useNoteRoots();
   const list = useNotesList(filter, false, version);
   const project = projectOf(filter.scope) ?? panelProject();
   const quick = useNoteQuickActions(() => setVersion((v) => v + 1));
   const [title, setTitle] = useState<string | null>(null);
   const [hit, setHit] = useState<(NoteAt & { id: string }) | undefined>(); // the search hit he opened, for that note only
-  const back = () => { setNoteId(null); setTitle(null); setHit(undefined); setVersion((v) => v + 1); };
-  const create = useCallback(async () => {
-    setCreating(true); setProblem(null);
-    try {
-      setNoteId((await createNote({ project })).note.id);
-    } catch (e) { setProblem(couldnt("start a note", whyFailed(e))); } finally { setCreating(false); }
-  }, [setNoteId, project]);
+  const back = () => { setNoteId(null); setDraft(null); setStored(null); setTitle(null); setHit(undefined); setVersion((v) => v + 1); };
+  const create = useCallback(() => { setStored(null); setDraft(project); }, [project]);
+  const drafting = !noteId && draft !== null;
+  const inNote = !!noteId || drafting;
+  const shownId = noteId ?? stored;
+  // Put away while a new note is open: it opens there again, like any other note.
+  const last = useRef<string | null>(null);
+  last.current = drafting ? stored : null;
+  useEffect(() => () => { if (last.current) setNoteId(last.current); }, [setNoteId]);
   useEffect(() => {
-    if (noteId) return;
+    if (inNote) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      if (isNewNoteKey(e) && t?.closest(`#${PANEL_ID}`) && !t.closest(TYPING)) { e.preventDefault(); void create(); }
+      if (isNewNoteKey(e) && t?.closest(`#${PANEL_ID}`) && !t.closest(TYPING)) { e.preventDefault(); create(); }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [noteId, create]);
+  }, [inNote, create]);
   return (
-    <FloatPanel id={PANEL_ID} label="Notes" title={noteId ? noteHeading(title) : undefined} fullHref={hashHref("/notes", noteId ? { id: noteId } : {})} close={close}
-      back={noteId ? { label: "All notes", onClick: back } : undefined} bare={!!noteId}>
-      {noteId
-        ? <FloatNote key={noteId} id={noteId} at={hit?.id === noteId ? hit : undefined} onTitle={setTitle} />
+    <FloatPanel id={PANEL_ID} label="Notes" title={inNote ? drafting && !title?.trim() ? "New note" : noteHeading(title) : undefined} fullHref={hashHref("/notes", shownId ? { id: shownId } : {})} close={close}
+      back={inNote ? { label: "All notes", onClick: back } : undefined} bare={inNote} cursor={noteId ? null : drafting ? "new" : "list"}>
+      {inNote
+        ? <FloatNote key={noteId ?? "draft"} id={noteId} draft={noteId || draft === null ? undefined : { project: draft, onStored: setStored }} at={hit?.id === noteId ? hit : undefined} onTitle={setTitle} />
         : (
           <>
-            {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
             <div className="grid flex-none grid-cols-[minmax(0,1fr)_auto] gap-2">
-              <Button size="sm" onClick={() => void create()} disabled={creating} aria-keyshortcuts="N" title="New note (N)"><Plus aria-hidden />{creating ? "Starting…" : "New note"}</Button>
+              <Button size="sm" onClick={create} aria-keyshortcuts="N" title="New note (N)"><Plus aria-hidden />New note</Button>
               <RecordButton target={{ project }} onStarted={setNoteId} />
             </div>
-            <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={(id, line) => { setHit(line ? { id, line } : undefined); setNoteId(id); }} onNew={() => void create()} actions={quick.actions} surface="panel" />
+            <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={(id, line) => { setHit(line ? { id, line } : undefined); setNoteId(id); }} onNew={create} actions={quick.actions} surface="panel" />
             {quick.toast}
           </>
         )}

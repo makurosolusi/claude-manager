@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
+import { Keyboard } from "lucide-react";
+import { openShortcuts, ShortcutsSheet } from "@/components/shortcuts.sheet.tsx";
 import { Toast } from "@/components/toaster.tsx";
+import { isSearchKey } from "@/lib/shortcuts.ts";
 import { useSleep } from "@/lib/sleep.live.ts";
 import { useVerbLists, verbItems, type VerbToast } from "@/lib/palette.verbs.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
@@ -40,10 +43,13 @@ function Lead({ item }: { item: PaletteItem }) {
 
 const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm border bg-muted px-1 font-mono text-[11px]">{children}</kbd>;
 
+/** The way to the shortcuts for who does not know `?` yet. */
+const SHORTCUTS_ROW: PaletteItem = { id: "act:shortcuts", group: "Actions", label: "Show shortcuts", href: "", keywords: "keyboard keys help", words: "pintasan tombol bantuan papan ketik", shortcut: "?", icon: Keyboard, run: openShortcuts };
+
 function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Dispatch<PaletteAction>; notify: (t: VerbToast) => void }) {
   const id = useId();
   const { managers, sessions, team, failed } = usePaletteData(state.query);
-  const actions = useMemo(paletteActions, []);
+  const actions = useMemo(() => [...paletteActions(), SHORTCUTS_ROW], []);
   const lists = useVerbLists(state.query);
   const sleep = useSleep().state;
   const verbs = useMemo(() => verbItems(state.query, { now: new Date(), ...lists, sleep, mac: isMac(), notify }), [state.query, lists, sleep, notify]);
@@ -128,7 +134,7 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
   const [toast, setToast] = useState<VerbToast | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   useEffect(() => {
-    const on = (e: globalThis.KeyboardEvent) => { if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dispatch({ type: "toggle" }); } };
+    const on = (e: globalThis.KeyboardEvent) => { if (isSearchKey(e)) { e.preventDefault(); dispatch({ type: "toggle" }); } };
     addEventListener("keydown", on);
     return () => removeEventListener("keydown", on);
   }, [dispatch]);
@@ -149,6 +155,7 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
     >
       {state.open && <Body state={state} dispatch={dispatch} notify={setToast} />}
     </dialog>
+    <ShortcutsSheet mac={isMac()} />
     {toast && <Toast tone={toast.tone} onClose={closeToast}>{toast.text}</Toast>}
     </>
   );

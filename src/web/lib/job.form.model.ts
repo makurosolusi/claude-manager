@@ -176,15 +176,15 @@ export const clearDraft = (): void => store()?.removeItem(DRAFT_KEY);
 
 /** Brief starters shown as chips. */
 export const BRIEF_TEMPLATES: { label: string; text: string }[] = [
-  { label: "Review open PRs", text: "Review the open pull requests. For each, list risks, missing tests and a verdict (approve / changes needed). Do not merge or push." },
-  { label: "Update dependencies", text: "Check for outdated dependencies, update patch and minor versions, run the tests, and report what changed and anything that failed. Do not push." },
-  { label: "Summarise yesterday's work", text: "Summarise yesterday's commits and merged changes in five bullet points, then list open risks and suggested next steps." },
-  { label: "Triage new issues", text: "Read issues opened since the last run, label each by area and severity, and flag any that look urgent." },
+  { label: "Summarise the news", text: "Read today's main news and summarise it in five short points in plain words, each with a link to its source. Say so when something is not certain." },
+  { label: "Look at yesterday's work", text: "Summarise what changed in this project yesterday in five short points, then say what is still open and what to do next." },
+  { label: "Check a price", text: "Look up the price of <what> on <which site>. Write today's price, the last one you noted, and whether it went up or down." },
+  { label: "Plan the week", text: "Read the notes and open tasks of this project and write a short plan for the week: at most five things, the most important first." },
 ];
 
 /** Ready-made jobs for the empty state: each opens the form filled in. */
 export const EXAMPLE_JOBS: { title: string; text: string; form: Partial<JobForm> }[] = [
-  { title: "Morning PR review", text: "A reviewer reads open PRs every weekday at 09:00 and leaves a verdict.", form: { agent: "reviewer", preset: "weekdays", at: "09:00", brief: BRIEF_TEMPLATES[0]!.text } },
+  { title: "Summarise the news every morning", text: "A researcher reads the news every day at 07:00 and writes five short points.", form: { agent: "researcher", preset: "daily", at: "07:00", brief: BRIEF_TEMPLATES[0]!.text } },
   { title: "Send me a message every hour", text: "A Telegram message with your own text, sent to you every hour. No agent runs.", form: { type: "telegram", preset: "hourly", hours: "1", brief: "Hourly reminder: stand up, stretch and drink some water." } },
-  { title: "Fix until the tests pass", text: "A coder loops on a failing suite, stopping as soon as bun test passes.", form: { agent: "coder", type: "loop", checkCmd: "bun test", gap: "5", brief: "Make the failing tests pass with the smallest correct change. Do not push." } },
+  { title: "Plan the week every Monday", text: "A researcher reads your notes and open tasks on Monday at 08:00 and writes a short plan.", form: { agent: "researcher", preset: "weekly", days: [1], at: "08:00", brief: BRIEF_TEMPLATES[3]!.text } },
 ];

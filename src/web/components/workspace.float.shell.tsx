@@ -6,8 +6,9 @@ import { takeEscape } from "@/lib/escape.ts";
 import { Z } from "@/lib/layers.ts";
 import { usePanelPlacement } from "@/lib/notes.float.use.ts";
 import { escClosesTasks, OVERLAY_OPEN } from "@/lib/tasks.route.ts";
-import type { BadgeMark } from "@/lib/workspace.floats.ts";
-import { holdBack } from "@/lib/workspace.floats.use.ts";
+import { focusFirstField, touchScreen } from "@/lib/first.field.ts";
+import { putAwayText, type BadgeMark, type FloatName } from "@/lib/workspace.floats.ts";
+import { holdBack, toggleFloat, usePutAway } from "@/lib/workspace.floats.use.ts";
 
 // The frame the Reminders and Jobs panels share with Notes: the same place on screen (floating, docked, or a sheet on phones),
 // drag and resize, Esc to close, and a link to the full page.
@@ -30,6 +31,17 @@ export function HeaderBadge({ mark }: { mark: BadgeMark }) {
   return <span aria-hidden data-badge={mark.tone} className={cn("pointer-events-none absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] leading-none font-semibold tabular-nums ring-2 ring-background", BADGE_TONE[mark.tone])}>{mark.text}</span>;
 }
 
+/** One quiet line at the foot of a panel: the one it replaced is put away, with the way back. */
+export function PutAwayNote({ name, onReopen, onClose }: { name: FloatName; onReopen: () => void; onClose: () => void }) {
+  return (
+    <div role="status" className="flex flex-none items-center gap-2 border-t bg-muted/40 py-1 pr-6 pl-3 text-xs text-muted-foreground">
+      <span className="min-w-0 flex-1">{putAwayText(name)}</span>
+      <button type="button" onClick={onReopen} className="focus-ring min-h-8 rounded px-1.5 font-medium text-foreground underline underline-offset-2 max-sm:min-h-touch">Show it again</button>
+      <IconButton label="Dismiss" onClick={onClose}><X aria-hidden className="size-3.5" /></IconButton>
+    </div>
+  );
+}
+
 interface PanelProps {
   id: string;
   /** The panel's name (the dialog's label and, without `title`, the heading). */
@@ -42,15 +54,19 @@ interface PanelProps {
   title?: string;
   /** Children fill the body as they are, without the padded scroll box (a view that scrolls itself). */
   bare?: boolean;
+  /** What the panel shows, as a word: the cursor goes to its first field when it opens and each time the word changes. null: it stays where it is. */
+  cursor?: string | null;
   children: ReactNode;
 }
 
 /** A floating panel like Notes: header (drag to move), Open full page, Dock right / Float, Close (Esc); a sheet below 640 px. */
-export function FloatPanel({ id, label, fullHref, close, back, title, bare, children }: PanelProps) {
+export function FloatPanel({ id, label, fullHref, close, back, title, bare, cursor = "open", children }: PanelProps) {
   const { pref, sheet, active, begin, toggleDock, dockW } = usePanelPlacement();
   const box = useRef<HTMLElement>(null);
   const beside = pref.docked && !sheet;
+  const { away, clear } = usePutAway();
   useEffect(() => { box.current?.focus(); }, []);
+  useEffect(() => (cursor === null || !box.current ? undefined : focusFirstField(box.current, sheet || touchScreen())), [cursor]); // eslint-disable-line react-hooks/exhaustive-deps -- when it opens, not when it turns into a sheet
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -80,6 +96,7 @@ export function FloatPanel({ id, label, fullHref, close, back, title, bare, chil
         <IconButton label="Close" kbd="Esc" onClick={close}><X aria-hidden className="size-4" /></IconButton>
       </header>
       {bare ? children : <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">{children}</div>}
+      {away && <PutAwayNote name={away} onReopen={() => toggleFloat(away)} onClose={clear} />}
       {!sheet && !docked && <div role="separator" aria-label={`Resize ${label}`} onPointerDown={(e) => begin(e, "resize")} className="absolute right-0 bottom-0 size-5 cursor-nwse-resize touch-none after:absolute after:right-1 after:bottom-1 after:size-2.5 after:rounded-br-sm after:border-r-2 after:border-b-2 after:border-muted-foreground/60" />}
       {!sheet && docked && <div role="separator" aria-orientation="vertical" aria-label={`Resize ${label}`} onPointerDown={(e) => begin(e, "resize")} className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize touch-none hover:bg-primary/30" />}
     </section>

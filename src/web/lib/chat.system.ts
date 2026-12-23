@@ -24,6 +24,14 @@ const NOTE_TITLES: [RegExp, string][] = [
   [/^Owner (allowed|approved|denied)/, "Policy answer"], [/^Job /, "Scheduled job"], [/^You are taking over/, "Taking over"],
 ];
 
+/**
+ * Notes the host writes only to steer the manager: file the owner's requests (tasks.inbox.ts), go on with open tasks (drive.rules.ts),
+ * do not take a cut turn for a "no" (crash.cut.ts). They reach the manager as they are; the chat page leaves them out. Matched to the
+ * last character: a note can ride ahead of the owner's own words in one message, and those are never hidden.
+ */
+const FOR_MANAGER_RE = /^\[claude-manager\] (?:\d+ owner request\(s\) are not filed yet\.[^\n]*(?:\n#\d+: [^\n]*)*|(?:Drive \(app reminder, not an owner order\):|No person rejected this\.)[^\n]*)\s*$/;
+export const isForManager = (m: { role: string; text: string }): boolean => m.role === "user" && FOR_MANAGER_RE.test(m.text);
+
 const firstLine = (s: string): string => s.split("\n").find((l) => l.trim()) ?? "";
 const plain = (s: string): string => s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#*_`>~]/g, "").replace(/\s+/g, " ").trim();
 const titleOf = (body: string): string => plain(firstLine(body)).slice(0, TITLE_MAX);
