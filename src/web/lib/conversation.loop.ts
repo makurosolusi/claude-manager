@@ -10,7 +10,7 @@ import { prepare, warn } from "@/lib/conversation.start.ts";
 import { cueChoiceOf, DEFAULT_CUE_PREFS, type CuePrefs } from "@/lib/cue.options.ts";
 import type { CueName } from "@/lib/cue.sets.ts";
 import { setConversationOn } from "@/lib/conversation.lock.ts";
-import { createBarge } from "@/lib/conversation.barge.loop.ts";
+import { createBarge, type ReplyClip } from "@/lib/conversation.barge.loop.ts";
 import { ClipQueue } from "@/lib/voice.queue.ts";
 import { finalWords } from "@/lib/live.transcript.ts";
 import { LIVE_FALLBACK, type LivePreview } from "@/lib/live.fallback.ts";
@@ -18,7 +18,7 @@ import { startConvLive } from "@/lib/conversation.live.ts";
 import { setAudioSession, watchPage } from "@/lib/conversation.page.ts";
 import { endSilenceOf } from "@/lib/conversation.endpoint.ts";
 import { playCueSound } from "@/lib/conversation.cue.ts";
-import { addSpeechPlayer, stopAllSpeech } from "@/lib/voice.stop.ts";
+import { addSpeechPlayer, speechChanged, stopAllSpeech } from "@/lib/voice.stop.ts";
 
 // The conversation mic (docs/plans/conversation-mic-t756.md): listen until the owner stops talking, write it down and send it, wait for the
 // manager, play its spoken reply in this tab, listen again, until the owner turns it off. The mic is closed while the reply plays (iOS sends
@@ -75,7 +75,10 @@ export function createConversation(d: ConvDeps) {
   let left: number | null = null; // the pause countdown on screen
   let cues: CuePrefs = DEFAULT_CUE_PREFS;
 
-  const go = (s: ConvState) => { state = s; d.onState(s); };
+  let hushed = false; // the owner paused the voice (voice.stop.ts): no reply starts until he goes on
+  let parked: ReplyClip | null = null; // the clip that was still loading when he paused
+
+  const go = (s: ConvState) => { state = s; d.onState(s); speechChanged(); };
   const countdown = (n: number | null) => { if (n !== left) { left = n; d.onPause?.(n); } };
   const live = () => state !== "off";
   /** After an await: this session (`g`) was stopped, or stopped and started again. */
@@ -115,7 +118,7 @@ export function createConversation(d: ConvDeps) {
    *  While paused the mic listens only for a resume phrase, with no "your turn" tone and no live words. */
   async function listen(sound: CueName | null = null): Promise<void> {
     if (!live() || !ctx || r.playing) return;
-    if (queue.pending()) return b.playNext();
+    if (queue.pending() && !hushed) return b.playNext();
     if (sound === "turn") replyDue = false;
     const s: ConvState = paused.on ? "paused" : replyDue ? "adding" : "listening";
     go(s);
@@ -235,6 +238,45 @@ export function createConversation(d: ConvDeps) {
     return stopAllSpeech();
   }
 
+  /** The owner paused the voice (T-1141): the reply stays where it is, with the mic closed, so silence is not taken for his turn. */
+  function hush(): void {
+    if (hushed || !live()) return;
+    hushed = true;
+    if (state !== "speaking") return; // another voice was paused: this conversation's next reply waits in the queue
+    if (r.play) r.play.hold();
+    else { parked = r.cur; r.cuts++; } // still loading: it does not start; or between two sentences
+    r.playing = true; // nothing else plays and no turn starts
+    if (r.wait) clearTimeout(r.wait);
+    r.wait = null;
+    r.det = null;
+    r.vol = 1;
+    r.play?.volume(1);
+    void closeMic(false);
+  }
+
+  /** Go on: the reply from the same place, with the mic open again for talking over it; or the reply that came meanwhile. */
+  function unhush(): void {
+    if (!hushed) return;
+    hushed = false;
+    const next = parked;
+    parked = null;
+    if (state !== "speaking") { if (queue.pending() && state !== "hearing") startReply(); return; }
+    if (r.play) { r.play.go(); if (barge && !paused.on) void b.openBarge(); return; }
+    r.playing = false;
+    if (next) r.saying = [...r.saying, r.said.get(next.id) ?? ""].slice(-3); // its words were not noted yet (playNext does not for a clip handed to it)
+    void b.playNext(next);
+  }
+
+  /** This conversation's part of "stop all speech", also of a paused reply and of one that waited for the end of a pause. */
+  function cutReply(): boolean {
+    const waited = hushed && state !== "speaking" && queue.pending();
+    hushed = false;
+    parked = null;
+    if (!waited) return b.cutHere();
+    queue.cut();
+    return true;
+  }
+
   /** A fresh recording on the open mic keeps the clip small. */
   function restart(m: Mic): void {
     m.rec.ondataavailable = null;
@@ -247,7 +289,7 @@ export function createConversation(d: ConvDeps) {
     const now = Date.now();
     if (now - startedAt >= CONV.SESSION_MAX_MS) return end(CONV_SAY.session);
     if (state === "thinking" || state === "adding") {
-      if (overdue(now)) { d.onNote(CONV_SAY.noReply, null); void closeMic(false); void listen("turn"); return; }
+      if (overdue(now) && !(hushed && queue.pending())) { d.onNote(CONV_SAY.noReply, null); void closeMic(false); void listen("turn"); return; }
       if (state === "thinking") return;
     }
     if (state === "speaking") return b.bargeTick(now);
@@ -279,16 +321,21 @@ export function createConversation(d: ConvDeps) {
     if (!mine) return false;
     if (!queue.push(ev, Date.now())) return true; // a stale turn's frame: dropped
     if (r.playing) { r.ahead ??= b.load(); return true; } // fetched while the current clip plays
-    if (waiting) {
-      // Between clips (a held gap, or the pause before listening) the next step is decided again now; an end frame with nothing left
-      // to play goes straight to the owner's turn. The reply starting closes the mic the owner was adding on (nothing said yet).
-      if (state === "adding" || state === "paused") void closeMic(false);
-      if (r.wait) clearTimeout(r.wait);
-      r.wait = null;
-      void b.playNext();
-    } else if (ev.end) return true;
-    else if (state === "listening") { void closeMic(false); void b.playNext(); } // nothing said yet: the reply comes first
+    if (hushed) { speechChanged(); return true; } // the owner paused the voice: it waits for Go on
+    // Between clips (a held gap, or the pause before listening) the next step is decided again now; an end frame with nothing left
+    // to play goes straight to the owner's turn.
+    if (waiting || (state === "listening" && !ev.end)) startReply();
     return true; // hearing or sending: held until the owner's words are sent
+  }
+
+  /** Plays what is queued now (hearing, writing down or sending: once the owner's words are sent). The mic he was to speak or add on
+   *  closes (nothing said yet). */
+  function startReply(): void {
+    if (state === "transcribing" || state === "sending") return;
+    if (state === "listening" || state === "adding" || state === "paused") void closeMic(false);
+    if (r.wait) clearTimeout(r.wait);
+    r.wait = null;
+    void b.playNext();
   }
 
   function end(note: string | null = null, href: string | null = null): void {
@@ -310,6 +357,8 @@ export function createConversation(d: ConvDeps) {
     r.cutText = null;
     r.interrupted = false;
     replyDue = false;
+    hushed = false;
+    parked = null;
     paused.clear();
     queue.clear();
     r.ahead = null;
@@ -356,7 +405,8 @@ export function createConversation(d: ConvDeps) {
       barge = p.bargeIn;
       if (barge) void resumed.then(() => b.openOut(g)).catch(warn("the reply loopback could not open"));
       claimClips(onClip);
-      offStop ??= addSpeechPlayer({ active: () => state === "speaking" || r.held !== null, stop: b.cutHere });
+      offStop ??= addSpeechPlayer({ active: () => state === "speaking" || r.held !== null || (hushed && queue.pending()), stop: cutReply,
+        pause: hush, resume: unhush, paused: () => hushed, who: () => d.managerId });
       timer = setInterval(tick, CONV.TICK_MS);
       void listen("turn");
     })();

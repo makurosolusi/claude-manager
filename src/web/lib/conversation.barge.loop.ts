@@ -252,5 +252,5 @@ export function createBarge(e: BargeEnv) {
     later(() => void e.listen("turn"), CONV.POST_PLAY_MS);
   }
 
-  return { r, load, later, playNext, openOut, bargeTick, resumeReply, confirmCut, cutHere, stopReply, report };
+  return { r, load, later, playNext, openOut, openBarge, bargeTick, resumeReply, confirmCut, cutHere, stopReply, report };
 }

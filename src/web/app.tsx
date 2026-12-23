@@ -10,6 +10,7 @@ import { PeerNotices } from "@/components/peer.notice.tsx";
 import { DriveLayer } from "@/components/drive.layer.tsx";
 import { CompanionLayer } from "@/components/companion.layer.tsx";
 import { RecordingPill } from "@/components/recording.pill.tsx";
+import { SpeechControls } from "@/components/speech.controls.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
@@ -122,6 +123,7 @@ export function App() {
       <DriveLayer />
       <CompanionLayer route={route} />
       <RecordingPill />
+      <SpeechControls />
       {voice.toast && <Toast tone="info" autoDismissMs={TOAST_MS} onClose={voice.close}>{voice.toast.text}</Toast>}
     </div>
   );

@@ -82,6 +82,11 @@ export class ClipQueue {
     return this.plain.length > 0 || [...this.lanes.values()].some((l) => l.held.size > 0);
   }
 
+  /** A turn was partly taken and its end frame has not come: more of it may follow. */
+  open(): boolean {
+    return [...this.lanes.values()].some((l) => l.endSeq === null && l.next > 0);
+  }
+
   /** The manager's current turn got its end frame and every clip of it has been taken. */
   over(managerId?: string): boolean {
     const l = this.lanes.get(managerId ?? "");

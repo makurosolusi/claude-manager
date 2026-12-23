@@ -3,8 +3,8 @@ import type { SocketEvent } from "./managers.socket.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
-import { ClipQueue, type QueuedClip } from "./voice.queue.ts";
-import { addSpeechPlayer, onSpeechKey, stopAllSpeech } from "./voice.stop.ts";
+import { ClipQueue, SEQ_WAIT_MS, type QueuedClip } from "./voice.queue.ts";
+import { addSpeechPlayer, onSpeechKey, speechChanged, stopAllSpeech } from "./voice.stop.ts";
 import { clipEnded, clipStarted, noteClipText, showSubtitlesAgain } from "./subtitle.store.ts";
 
 // Manager voice in this browser: the per-browser switch, the audio unlock and the clip player. The host announces a spoken update with a live
@@ -70,22 +70,54 @@ export class ClipPlayer {
   private cuts = 0; // one per stop: a clip fetched or started before it is not played
   private end: (() => void) | null = null; // ends the clip playing now
   private live = false; // a clip is being fetched or played (not one a stop already cut)
+  private gap: ReturnType<typeof setTimeout> | null = null; // between two sentences of a reply that goes on: for a moment it still speaks
+  private held = false; // paused by the owner
+  private go: (() => void) | null = null; // lets the clip that waits for the end of the pause play
+  private play: (() => void) | null = null; // starts (or goes on with) the clip in the audio element
+  private tries = 0; // one per play() and pause(): the answer to an older play() no longer counts
+  private readonly owners = new Map<string, string | undefined>(); // clip id -> whose voice
+  private owner: string | undefined;
   private readonly off: () => void;
   constructor(private readonly d: PlayerDeps) {
-    this.off = addSpeechPlayer({ active: () => this.live || this.q.pending(), stop: () => this.stop() });
+    this.off = addSpeechPlayer({ active: () => this.active(), stop: () => this.stop(), pause: () => this.pause(), resume: () => this.resume(), paused: () => this.held, who: () => this.owner });
   }
+  private active(): boolean { return this.live || this.q.pending() || (this.gap !== null && this.q.open()); }
   /** Stops the clip playing now and drops the rest of its reply (late clips of its turn too); true when something played or waited. */
   stop(): boolean {
-    const was = this.live || this.q.pending();
+    const was = this.active();
     this.live = false;
     this.cuts++;
     this.q.cut();
     this.ahead = null;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
-    try { this.d.audio.pause?.(); } catch { /* an element that cannot pause has nothing playing */ }
+    this.endGap();
+    this.quiet();
+    this.play = null;
     this.end?.();
+    this.release();
     return was;
+  }
+  /** Holds the clip where it is; until `resume` nothing starts, what comes meanwhile waits in the queue. */
+  private pause(): void {
+    this.held = true;
+    if (this.play) this.quiet();
+  }
+  private resume(): void {
+    this.release();
+    this.play?.();
+    if (this.gap) this.startGap();
+  }
+  private release(): void { this.held = false; this.go?.(); this.go = null; }
+  private quiet(): void {
+    this.tries++;
+    try { this.d.audio.pause?.(); } catch { /* an element that cannot pause has nothing playing */ }
+  }
+  private endGap(): void { if (this.gap) clearTimeout(this.gap); this.gap = null; }
+  /** Waits for the next sentence as long as a missing one is waited for; a pause makes that wait last. */
+  private startGap(): void {
+    this.endGap();
+    this.gap = setTimeout(() => { if (this.held) return; this.gap = null; speechChanged(); }, SEQ_WAIT_MS);
   }
   /** Stops and leaves the tab's speech players (the app unmounts). */
   dispose(): void { this.stop(); this.off(); }
@@ -94,9 +126,11 @@ export class ClipPlayer {
   enqueue(c: string | QueuedClip): void {
     const clip = typeof c === "string" ? { id: c } : c;
     if (!clip.end && !CLIP_ID.test(clip.id)) return;
-    if (!this.q.push(clip, Date.now())) return;
+    if (!this.q.push(clip, Date.now())) return speechChanged(); // an end frame may still have closed its turn
+    if (!clip.end) this.owners.set(clip.id, clip.managerId);
     if (this.busy) { if (!clip.end) this.live = true; this.ahead ??= this.load(); }
     else void this.drain();
+    speechChanged();
   }
   private load(): { id: string; blob: Promise<Blob | null> } | null {
     const id = this.q.next(Date.now());
@@ -112,14 +146,21 @@ export class ClipPlayer {
         this.ahead = null;
         this.live = true;
         const k = this.cuts;
+        if (this.owner === undefined) this.owner = this.owners.get(cur.id);
         const blob = await cur.blob;
+        while (this.held && k === this.cuts) await new Promise<void>((r) => { this.go = r; });
         if (k !== this.cuts || this.q.stale(cur.id)) continue; // stopped meanwhile, or fetched ahead but a newer turn came since
         this.ahead ??= this.load(); // fetched while this one plays
+        this.owner = this.owners.get(cur.id);
+        speechChanged();
         if (blob) await this.playOne(blob, cur.id);
       }
     } finally {
       this.busy = false;
       this.live = false;
+      if (this.q.open()) this.startGap(); else this.endGap();
+      if (!this.active()) { this.owners.clear(); this.owner = undefined; }
+      speechChanged();
     }
     const wait = this.q.retryIn(Date.now()); // a missing chunk: the clips after it play once the wait is over
     if (wait !== null) this.retry = setTimeout(() => void this.drain(), wait);
@@ -134,7 +175,11 @@ export class ClipPlayer {
         a.onended = () => resolve();
         a.onerror = () => resolve();
         a.src = url;
-        a.play().then(() => { if (k === this.cuts) clipStarted(id, a.duration ?? NaN, () => a.currentTime ?? 0); }, reject);
+        this.play = () => {
+          const n = ++this.tries;
+          a.play().then(() => { if (k === this.cuts) clipStarted(id, a.duration ?? NaN, () => a.currentTime ?? 0); }, (err: unknown) => { if (n === this.tries) reject(err); });
+        };
+        this.play();
       });
       blocked = false;
     } catch {
@@ -144,6 +189,7 @@ export class ClipPlayer {
       }
     } finally {
       this.end = null;
+      this.play = null;
       clipEnded(id);
       (this.d.revoke ?? URL.revokeObjectURL)(url);
     }

@@ -1,27 +1,88 @@
+import { useSyncExternalStore } from "react";
 import { interruptKey } from "@/lib/conversation.bargein.ts";
 import { stopVoiceReply } from "@/lib/voice.client.ts";
 
-// "Stop all speech now" for this tab (T-877). A tab can be speaking through more than one player: the conversation's AudioContext
+// Pause, go on and stop for everything this tab says. Pausing (T-1141) stays in this tab: `pauseSpeech` holds every player where it is.
+// "Stop all speech now" (T-877): A tab can be speaking through more than one player: the conversation's AudioContext
 // (conversation.play.ts), the app-wide clip player for spoken replies outside a conversation and the player of a clip the owner asked for
 // (voice.browser.ts). Every interrupt (talking over a reply, Space or Esc, a tap on the companion or the subtitle bar) goes through
 // `stopAllSpeech`: each player stops what it plays and drops what it holds, and the host is told to stop making the rest of the reply
 // and to tell the owner's other tabs to stop too (POST /api/voice/stop, the host's `voice.stop`).
 
-/** One player in this tab: `active` while it plays or holds a clip to play; `stop` ends that now, true when something was stopped. */
-export interface SpeechPlayer { active(): boolean; stop(): boolean }
+/** One player in this tab. */
+export interface SpeechPlayer {
+  /** It plays (or is paused in) a clip, or holds one to play. */
+  active(): boolean;
+  /** Ends that now; true when something was stopped. */
+  stop(): boolean;
+  /** Holds the sentence where it is, and until `resume` starts nothing new; an idle player holds back what comes meanwhile. */
+  pause(): void;
+  /** Goes on from the same place, then with what waited. */
+  resume(): void;
+  paused(): boolean;
+  /** The manager whose voice it is, when known. */
+  who(): string | undefined;
+}
 
+export interface Speech { state: "idle" | "speaking" | "paused"; managerId?: string }
+
+const IDLE: Speech = { state: "idle" };
 const players = new Set<SpeechPlayer>();
+const subs = new Set<() => void>();
+let snap: Speech = IDLE;
+let held = false; // the owner paused: every player holds back, also one with nothing to say yet
 let tell: () => Promise<unknown> = stopVoiceReply;
 let stops = 0;
+
+/** Runs `fn` on every player; one that fails is logged and the others still get it. */
+function each(what: string, fn: (p: SpeechPlayer) => void): void {
+  for (const p of [...players]) {
+    try { fn(p); } catch (err) { console.warn(`voice: a player could not ${what}: ${err instanceof Error ? err.message : String(err)}`); }
+  }
+}
 
 /** Adds a player; the returned function takes it out. */
 export function addSpeechPlayer(p: SpeechPlayer): () => void {
   players.add(p);
-  return () => { players.delete(p); };
+  return () => { players.delete(p); speechChanged(); };
 }
 
-/** Something in this tab is speaking now. */
+/** Something in this tab is speaking now, or paused in it. */
 export const speechActive = (): boolean => [...players].some((p) => p.active());
+
+/** A player started, ended or paused: works out the tab's state again. With nothing left to go on with, a pause is over. */
+export function speechChanged(): void {
+  if (held && !speechActive()) { held = false; each("go on", (p) => p.resume()); }
+  const on = [...players].filter((p) => p.active());
+  const now = on.find((p) => !p.paused()) ?? on[0];
+  const next: Speech = now ? { state: now.paused() ? "paused" : "speaking", managerId: now.who() } : IDLE;
+  if (next.state === snap.state && next.managerId === snap.managerId) return;
+  snap = next;
+  subs.forEach((f) => f());
+}
+
+export const getSpeech = (): Speech => snap;
+const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+/** Whether this tab speaks or is paused, and whose voice it is. */
+export const useSpeech = (): Speech => useSyncExternalStore(subscribe, getSpeech, getSpeech);
+
+/** Holds every voice in this tab where it is; a newer answer waits too. False when nothing spoke. */
+export function pauseSpeech(): boolean {
+  if (snap.state !== "speaking") return false;
+  held = true;
+  each("pause", (p) => p.pause());
+  speechChanged();
+  return true;
+}
+
+/** Goes on from the same place. False when nothing was paused. */
+export function resumeSpeech(): boolean {
+  if (snap.state !== "paused") return false;
+  held = false;
+  each("go on", (p) => p.resume());
+  speechChanged();
+  return true;
+}
 
 /**
  * Stops every player in this tab at once; true when anything was speaking. `cut`: the caller already stopped its own reply (talking
@@ -29,13 +90,8 @@ export const speechActive = (): boolean => [...players].some((p) => p.active());
  */
 export function stopAllSpeech(o: { cut?: boolean; host?: boolean } = {}): boolean {
   let any = o.cut === true;
-  for (const p of [...players]) {
-    try {
-      if (p.stop()) any = true;
-    } catch (err) {
-      console.warn(`voice: a player could not stop: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  each("stop", (p) => { if (p.stop()) any = true; });
+  speechChanged();
   if (!any) return false;
   stops++;
   if (o.host !== false) tell().catch((err: unknown) => console.warn(`voice: the host was not told to stop the reply: ${err instanceof Error ? err.message : String(err)}`));
@@ -60,6 +116,8 @@ export const speechStops = (): number => stops;
 /** Test hook: the host call, and a clean slate. */
 export function resetSpeechStop(t: () => Promise<unknown> = async () => undefined): void {
   players.clear();
+  held = false;
+  snap = IDLE;
   tell = t;
   stops = 0;
 }

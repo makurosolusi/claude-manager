@@ -32,6 +32,9 @@ type Plain = Mods & Pick<Press, "key"> & { isComposing?: boolean; repeat?: boole
 const bare = (e: Plain): boolean => !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented;
 /** ⌥⇧A: the focus goes to the newest approval on the page. */
 export const isAnswerFocusKey = (e: Mods & Pick<Press, "key" | "code">): boolean => isAltShift(e, "A");
+export const SPEECH_PAUSE_KEY = "P";
+/** ⌥⇧P: pauses the voice that speaks, or goes on; in the message box too (speech.buttons.tsx). */
+export const isSpeechPauseKey = (e: Mods & Pick<Press, "key" | "code">): boolean => isAltShift(e, SPEECH_PAUSE_KEY);
 /** Y and N on an approval that has the focus. A held key is one press. */
 export function answerKeyOf(e: Plain): "allow" | "deny" | null {
   if (!bare(e) || e.repeat) return null;
@@ -69,14 +72,14 @@ const SAY = words(
     reminders: "Reminders", messages: "Messages", thisList: "This list", working: "Who is working", settings: "Settings", screenshot: "Take a screenshot",
     openFolder: "Open a folder", byPlace: "Go to a project by its place", byTab: "Go to a tab of files and tools", chats: "Show or fold the chats",
     rail: "Compact or wide chats", collapse: "Collapse the projects", menu: "Collapse the menu on the left", approval: "Go to the newest approval",
-    answer: "Allow or refuse, on that approval", message: "Next or previous message", newest: "Newest message",
+    answer: "Allow or refuse, on that approval", message: "Next or previous message", newest: "Newest message", speech: "Pause the voice, or go on",
   },
   {
     search: "Cari semuanya", newChat: "Chat baru", findProject: "Cari proyek", nextNeeds: "Chat berikutnya yang menunggu Anda", files: "File dan alat", notes: "Catatan",
     reminders: "Pengingat", messages: "Pesan", thisList: "Daftar ini", working: "Siapa yang sedang bekerja", settings: "Pengaturan", screenshot: "Ambil tangkapan layar",
     openFolder: "Buka folder", byPlace: "Buka proyek menurut urutannya", byTab: "Buka tab file dan alat", chats: "Tampilkan atau lipat chat",
     rail: "Chat ringkas atau lebar", collapse: "Lipat proyek", menu: "Lipat menu di kiri", approval: "Ke persetujuan terbaru",
-    answer: "Izinkan atau tolak, di persetujuan itu", message: "Pesan berikutnya atau sebelumnya", newest: "Pesan terbaru",
+    answer: "Izinkan atau tolak, di persetujuan itu", message: "Pesan berikutnya atau sebelumnya", newest: "Pesan terbaru", speech: "Jeda suara, atau lanjutkan",
   },
 );
 
@@ -115,6 +118,7 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   item("rail", { press: alt("l"), heard: sidebar("rail") }),
   item("collapse", { press: cmd("\\", { shiftKey: true }), heard: sidebar("collapse") }),
   item("menu", { press: cmd("\\"), heard: (e) => shellShortcut(e, null) === "sidebar" }),
+  item("speech", { press: altShift("p"), heard: isSpeechPauseKey }),
   item("approval", { press: altShift("a"), heard: isAnswerFocusKey }),
   item("answer", { press: plain("y"), heard: (e) => answerKeyOf(e) === "allow", keyText: "Y / N" }),
   item("message", { press: plain("j"), heard: (e) => messageKeyOf(e, null) === "next", keyText: "J / K" }),
