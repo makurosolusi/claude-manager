@@ -88,6 +88,7 @@ describe("injection", () => {
     const registry = {
       status: () => ({ manager: old }),
       start: async () => fresh,
+      leaveLoan: async () => undefined,
       pin: (_id: string, on: boolean) => ({ ...fresh, pinned: on }),
       send: async (id: string, text: string) => void sent.push({ id, text }),
     };

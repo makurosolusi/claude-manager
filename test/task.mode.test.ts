@@ -342,7 +342,7 @@ describe("only his own words and what carries them on run in it", () => {
     const s = setup({ own: "default" });
     await s.reg.resume(s.id);
     await s.lend();
-    await buildHandlers({ registry: s.reg } as never).recover({ managerId: s.id, how: "new" }, {} as never);
+    await buildHandlers({ registry: s.reg } as never).recover!({ managerId: s.id, how: "new" }, {} as never);
     expect([s.now().modeTask, s.childMode()]).toEqual([undefined, "default"]);
   });
 
