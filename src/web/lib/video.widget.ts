@@ -1,6 +1,7 @@
 // The video that plays in the right-hand panel (docs/break.md): one browser session kept by the server, drawn by
 // components/video.widget.tsx. This store is what the header button, the panel and the widget share.
 import { useSyncExternalStore } from "react";
+import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { BreakSite } from "@/lib/break.window.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 
@@ -62,12 +63,23 @@ export async function openVideo(site: BreakSite): Promise<void> {
   }
 }
 
+/** The running video. A guarded GET: it needs the token, which `call` sends on writes only. A 403 about the token retries once. */
+async function readVideo(): Promise<{ id: string; site: BreakSite } | null> {
+  for (let again = false; ; again = true) {
+    const { token } = again ? await loadSession() : (getSession() ?? (await loadSession()));
+    const res = await fetch(VIDEO, { cache: "no-store", headers: token ? { "X-CM-Token": token } : {} });
+    if (res.ok) return (await res.json()) as { id: string; site: BreakSite } | null;
+    const why = ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? res.statusText;
+    if (again || res.status !== 403 || !/token/i.test(why)) throw new Error(`GET ${VIDEO} failed (${res.status}): ${why}`);
+  }
+}
+
 /** After a page reload: picks up the video that still runs. It opens nothing. */
 export async function findVideo(): Promise<void> {
   if (state.site) return;
   const mine = turn;
   try {
-    const video = await call<{ id: string; site: BreakSite } | null>("GET", VIDEO);
+    const video = await readVideo();
     if (video?.id && mine === turn) set({ id: video.id, site: video.site });
   } catch (e) {
     // Nothing is on screen to repair: the Video button starts or reuses the session.

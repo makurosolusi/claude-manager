@@ -4,7 +4,7 @@ import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { openBreak, SITES, type BreakSite } from "@/lib/break.window.ts";
+import { openBreak, rememberBreak, SITES,type BreakSite } from "@/lib/break.window.ts";
 import { cn } from "@/lib/cn.ts";
 import { isAppWindow } from "@/lib/install.app.ts";
 import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
@@ -65,10 +65,13 @@ export function VideoBody({ video, hostname = typeof location === "undefined" ? 
   );
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div role="group" aria-label={t.sites} className="flex flex-wrap gap-1">
-        {(Object.keys(SITES) as BreakSite[]).map((s) => (
-          <Button key={s} size="sm" variant={s === site ? "secondary" : "ghost"} aria-pressed={s === site} className={cn("px-2", TOUCH)} onClick={() => { if (s !== site) void openVideo(s); }}>{SHORT[s]}</Button>
-        ))}
+      <div className="@container">
+        {/* One line where all four names fit, else 2x2: never a lone name on its own line, never a cut one. */}
+        <div role="group" aria-label={t.sites} className="grid grid-cols-2 gap-1 @min-[18rem]:grid-cols-4">
+          {(Object.keys(SITES) as BreakSite[]).map((s) => (
+            <Button key={s} size="sm" variant={s === site ? "secondary" : "ghost"} aria-pressed={s === site} className={cn("px-1", TOUCH)} onClick={() => { if (s !== site) { void openVideo(s); rememberBreak(s, "panel"); } }}>{SHORT[s]}</Button>
+          ))}
+        </div>
       </div>
       <div className="flex flex-wrap items-center gap-1">
         {icon(t.prev, ChevronUp, () => void actVideo("prev"), !id || hidden)}
