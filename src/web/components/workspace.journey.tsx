@@ -7,6 +7,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { taskWhy } from "@/lib/host.words.ts";
+import { requestCostText } from "@/lib/message.fate.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { isDismissed, JOURNEY_TONE, JOURNEY_WORD, orderJourneys, readDismissed, saveDismissed, STEP_WORD, stepsText, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -106,6 +107,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
             <span className="sm:hidden">{stepsText(j)}</span>
             {eta && <span><span aria-hidden className="sm:hidden">· </span>{eta}</span>}
           </p>
+          {j.cost && <p className="text-xs text-muted-foreground tabular-nums" title="Estimated from token prices, helpers included. Not your bill.">{requestCostText(j.cost)}</p>}
           {j.asked && <p className="text-xs break-words text-muted-foreground">You asked: <span className="text-foreground">{mask(j.asked)}</span></p>}
           {j.waiting.length > 0 && (
             <ul aria-label="Waiting on you" className="flex flex-col gap-1.5">

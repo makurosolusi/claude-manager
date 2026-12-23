@@ -2,6 +2,9 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { Card } from "../../board/board.types.ts";
+import type { MessageFate } from "../../board/journey.types.ts";
+import { NewLine } from "@/components/workspace.answer.scroll.tsx";
+import { FateLine } from "@/components/workspace.fate.tsx";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
@@ -110,11 +113,15 @@ interface Props {
   connection?: string | null;
   /** What system cards need: approvals, device names, read-only. */
   sys?: SysCtx;
+  /** What became of his messages that are a request (the board's). */
+  fates?: readonly MessageFate[];
+  /** The message "New" stands before; none when all is read. */
+  newAt?: string | null;
 }
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
@@ -159,6 +166,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
     const errored = !!chat.messages.find((m) => m.id === r.ids.at(-1))?.error;
     return outcomeOf({ isError }, false, errored) === "failed" ? callsOf(r, chat).at(-1)?.id : undefined;
   };
+  /** The word under a message of his; `answering` is the one the running turn is for. */
+  const answering = running ? chat.messages.findLast((m) => m.role === "user" && !isInjected(m.text) && !isHostNote(m.text))?.id : undefined;
+  const fate = (id: string) => <FateLine fate={fates.find((f) => f.uuid === id)} answering={id === answering} />;
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
   return (
@@ -182,8 +192,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const steps = [...(m.steps ?? []), ...(olderRuns.extra.get(m.id) ?? []).flatMap((id) => olderSteps.get(id) ?? [])];
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
-          <li key={`t:${m.id}`} id={m.role === "user" ? messageAnchor(m.id) : undefined} className={`${ROW} scroll-mt-4`}>
-            {m.role === "user" ? <UserBubble images={m.images} owner={m.id}><SentText text={m.text || "(prompt text not stored)"}>{words}</SentText></UserBubble> : (
+          <Fragment key={`t:${m.id}`}>
+          {m.id === newAt && <NewLine />}
+          <li id={m.role === "user" ? messageAnchor(m.id) : undefined} className={`${ROW} scroll-mt-4`}>
+            {m.role === "user" ? <><UserBubble images={m.images} owner={m.id}><SentText text={m.text || "(prompt text not stored)"}>{words}</SentText></UserBubble>{fate(m.id)}</> : (
               <div className="flex flex-col gap-2">
                 {m.text && <PictureContext.Provider value={pictures.at.get(m.id)!}><Prose text={m.text} /></PictureContext.Provider>}
                 {steps.length ? <ToolGroup hidePaths={crew.hidePaths} tools={steps.map((t) => ({ ...t, status: "done" as const }))} />
@@ -192,6 +204,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
               </div>
             )}
           </li>
+          </Fragment>
         );
       })}
       {chat.messages.map((m) => {
@@ -215,7 +228,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const look = end ? lookReason(calls, changed) : null;
         const refill = !!onRefill && mayHaveChanged(changed, calls);
         return (
-          <li key={m.id} id={messageAnchor(m.id)} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
+          <Fragment key={m.id}>
+          {m.id === newAt && <NewLine />}
+          <li id={messageAnchor(m.id)} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
             {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
               <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} reason={blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length))} />
             ) : m.role === "notice" && isStopMark(m.text) ? (
@@ -223,7 +238,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
-              <UserBubble images={imagesOf(m)} owner={m.id}><SentText text={m.text}>{words}</SentText></UserBubble>
+              <div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={m.text}>{words}</SentText></UserBubble>{fate(m.id)}</div>
             ) : (
               <>
                 {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
@@ -257,6 +272,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
               </>
             )}
           </li>
+          </Fragment>
         );
       })}
       {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} /></li>}

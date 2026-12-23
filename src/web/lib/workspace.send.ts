@@ -1,9 +1,12 @@
 import { useRef, useState } from "react";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
-import { NotConfirmedError, sendUntilLanded, whyOf } from "./managers.client.ts";
+import { ManagersApiError, NotConfirmedError, sendUntilLanded, whyOf } from "./managers.client.ts";
 import type { DraftImage } from "./chat.draft.ts";
 import { takeFocusLine } from "./companion.focus.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
+
+/** In place of the server's words, which name a socket path. */
+const HOST_OFF = "Claude is not running.";
 
 /** A sent image as the composer had it: its staged id and its name, enough to put it back. */
 export type SentImage = DraftImage;
@@ -11,9 +14,12 @@ export type SentImage = DraftImage;
 /**
  * Sends from this tab with "sending…" shown until the host echoes the message (same uuid). Like `useSessionActions.send`, plus
  * attachments. A failed one stays in the list: `retry` sends it again under the same uuid, `take` hands it back for editing.
+ * `onHostOff`: it was not taken because the service that runs Claude is off.
  */
-export function useWorkspaceSend(id: string) {
+export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void) {
   const [pending, setPending] = useState<PendingSend[]>([]);
+  const hostOff = useRef(onHostOff);
+  hostOff.current = onHostOff;
   /** How to send each listed message again, by key; `busy` while an ask is out, so a double click sends once. */
   const sends = useRef(new Map<string, { text: string; attachments?: SentImage[]; busy: boolean; go: () => Promise<boolean> }>());
   const patch = (key: string, p: Partial<PendingSend>) => setPending((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
@@ -37,7 +43,9 @@ export function useWorkspaceSend(id: string) {
       entry.busy = false;
       // Unconfirmed: keep the uuid so the message drops out of the list once the host echoes it.
       if (e instanceof NotConfirmedError) { patch(key, { uuid, error: whyOf(e), unconfirmed: true }); return true; } // true: the saved draft goes too, or it would come back and be sent a second time
-      patch(key, { error: whyOf(e) });
+      const off = e instanceof ManagersApiError && e.startHost;
+      patch(key, { error: off ? HOST_OFF : whyOf(e) });
+      if (off) hostOff.current?.(key);
       return false;
     });
     const entry = { text, attachments, busy: true, go };

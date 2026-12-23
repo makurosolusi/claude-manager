@@ -259,6 +259,7 @@ describe("what the host hears of tasks", () => {
     ]);
     expect(status(() => h.call("tasks.capture", { managerId: "nobody", uuid: "u5", text: "ya", channel: "web" }))).toBe(404);
     expect(h.texts).toHaveLength(3);
+    expect(h.changes).toEqual([[MID]]); // the one that is a request: the chat shows it as noted at once
   });
 
   test("a write or a tick that changed a task tells its chats once; a read, a quiet tick or a refused write says nothing", async () => {
@@ -280,7 +281,7 @@ describe("what the host hears of tasks", () => {
     const h = heard({ fail: true });
     expect(h.call("tasks.capture", { managerId: MID, uuid: "u1", text: "please tidy the page", channel: "web" }).captured).toBe(true);
     expect(h.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title: "one", by }).task.id).toBe(1);
-    expect(h.logs).toHaveLength(2);
+    expect(h.logs).toHaveLength(3);
     expect(h.logs[0]).toContain("u1");
   });
 });

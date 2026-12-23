@@ -95,7 +95,7 @@ describe("rail: sign-in status, paused chats", () => {
       return renderToStaticMarkup(createElement(LiveRow, { c: model.all[0]!.chats[0]!, hint: "Fix login", href: "#", current: false, onNavigate: noop, onRename: noop, onArchive: noop, onDelete: noop, select: { mode: false, on: false, pick: noop } }));
     };
     expect(row("reaped")).not.toMatch(/[Pp]aused/);
-    expect(row("budget")).toContain("Paused: daily limit");
+    expect(row("budget")).toContain("Paused: spending limit");
     expect(pausedNote({ status: "suspended", exit: { reason: "reaped" } }, false)).toBe("Paused to free up room. Send a message and Claude picks up where you left off.");
     expect(pausedNote({ status: "suspended", exit: { reason: "reaped" } }, true)).toBe("Picking up where you left off…");
     expect(pausedNote({ status: "suspended", exit: { reason: "owner" } }, false)).toBeNull();

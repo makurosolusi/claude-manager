@@ -191,13 +191,11 @@ export const ENGINE_RESTART_NOTE = "Stopped by an engine restart · send a messa
 /** True when the paused strip can offer Resume: the chat is paused by the reaper or a restart, not held by a terminal and not already waking for a send. */
 export const pausedResumable = (m: Parameters<typeof pausedNote>[0], sending: boolean): boolean => pausedNote(m, sending) !== null && !m.outside && !sending;
 
-/** The strip of a chat paused by the idle reaper or an engine restart, or held by a terminal; null for any other chat. A send wakes it. */
-export function pausedNote(m: { status: string; exit: { reason: string; lifted?: true } | null; outside?: unknown }, sending: boolean): string | null {
+/** The strip of a chat paused by the idle reaper or an engine restart, or held by a terminal; null for any other chat (the budget's has its own, budget.stop.ts). A send wakes it. */
+export function pausedNote(m: { status: string; exit: { reason: string } | null; outside?: unknown }, sending: boolean): string | null {
   // Another process holds the session (the owner resumed it in a terminal): it is running, not paused.
   if (m.outside) return "Running in a terminal. Watch it here; reply there.";
-  const lifted = m.exit?.reason === "budget" && m.exit.lifted; // while the budget still pauses it, the health strip says so instead
-  if (m.status !== "suspended" || (m.exit?.reason !== "reaped" && m.exit?.reason !== "host-restart" && !lifted)) return null;
+  if (m.status !== "suspended" || (m.exit?.reason !== "reaped" && m.exit?.reason !== "host-restart")) return null;
   if (sending) return "Picking up where you left off…";
-  if (lifted) return "The budget pause is over. Send a message and Claude picks up where you left off.";
   return m.exit?.reason === "host-restart" ? ENGINE_RESTART_NOTE : "Paused to free up room. Send a message and Claude picks up where you left off.";
 }

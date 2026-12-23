@@ -20,7 +20,19 @@ export const levelFor = (s: BudgetState, managerId?: string): BudgetLevel => (ma
 export const usedPct = (s: BudgetState): number => (s.limitTodayUsd > 0 ? Math.min(100, Math.round((s.spentTodayUsd / s.limitTodayUsd) * 100)) : 0);
 /** "$4.20 of $20.00", or "$4.20" without a daily limit. */
 export const spentText = (s: BudgetState): string => (s.limitTodayUsd > 0 ? `${fmtUsd(s.spentTodayUsd)} of ${fmtUsd(s.limitTodayUsd)}` : fmtUsd(s.spentTodayUsd));
-export const todayText = (s: BudgetState): string => `Today ${spentText(s)}`;
+/** What all chats cost today, and when that was counted (ms). */
+export interface TodayCost { usd: number; limitUsd?: number; at: number }
+/** The budget page's own number; the limit only while it pauses (`enabled`), else it is a guide. */
+export const todayCost = (s: BudgetState, enabled: boolean): TodayCost =>
+  ({ usd: s.spentTodayUsd, at: Date.parse(s.at), ...(enabled && s.limitTodayUsd > 0 ? { limitUsd: s.limitTodayUsd } : {}) });
+/** The dashboard counts again at least once a minute: a count older than this is said to be old. */
+export const TODAY_OLD_MS = 5 * 60_000;
+/** "today $13.76", "today $13.76 of $20.00", with "as of 14:02" once old; a count of another day is not today's: null. */
+export function todayLine(t: TodayCost, now: number, asOf: (ms: number) => string): string | null {
+  if (new Date(t.at).toDateString() !== new Date(now).toDateString()) return null;
+  return `today ${fmtUsd(t.usd)}${t.limitUsd ? ` of ${fmtUsd(t.limitUsd)}` : ""}${now - t.at > TODAY_OLD_MS ? ` ${asOf(t.at)}` : ""}`;
+}
+export const todayText =(s: BudgetState): string => `Today ${spentText(s)}`;
 /** The PUT body that turns pausing on: the switch itself. */
 export const turnOn = (): { enabled: true } => ({ enabled: true });
 /** The line above the budget form: today's spend when global limits pause, else what an off budget still does. */

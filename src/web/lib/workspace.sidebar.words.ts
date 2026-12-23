@@ -10,7 +10,7 @@ const MARKS: readonly Mark[] = ["waiting", "failed", "working"];
 export const markOf = (v: WorkView): Mark | null => MARKS.find((m) => m === v.state) ?? null;
 
 const PAUSED: Partial<Record<WorkReason, string>> = {
-  budget: "Paused: daily limit", connection: "Paused: no connection", resuming: "Paused: starts again soon",
+  budget: "Paused: spending limit", connection: "Paused: no connection", resuming: "Paused: starts again soon",
 };
 export const WAITING = "Waiting on you";
 export const FAILED = "Stopped by an error";

@@ -1,7 +1,7 @@
 import { BOUNCE_WHY, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
 import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import {
-  ASKED_MAX, ETA_MIN_RUNS, JOURNEY_EVENTS_MAX, type Journey, type JourneyEta, type JourneyEvent, type JourneyState, type JourneyStep, type JourneyStepState, type RoleTime,
+  ASKED_MAX, ETA_MIN_RUNS, JOURNEY_EVENTS_MAX, type FateState, type Journey, type JourneyEta, type JourneyEvent, type JourneyState, type JourneyStep, type JourneyStepState, type RoleTime,
 } from "./journey.types.ts";
 import { requestState, stepState, type WorkState, type WorkView } from "./work.state.ts";
 
@@ -129,16 +129,29 @@ export function etaOf(steps: { step: JourneyStep; role: string | null; since: nu
   return measured ? { minMin: runLo + lo, maxMin: Math.max(runLo + lo, runHi + hi), partial } : null;
 }
 
+/** The request's state from its rows. */
+export function viewOf(i: Omit<JourneyInput, "history" | "times" | "now">): WorkView {
+  const { request } = i;
+  const runsOf = (t: Task): TaskRun[] => i.runs.get(t.id) ?? [];
+  const steps = i.steps.filter((t) => t.status !== "cancelled");
+  const allRuns = [request, ...steps].flatMap(runsOf);
+  const liveRuns = allRuns.filter(isLive).length;
+  return requestState({
+    status: request.status, why: request.why, current: i.current, chat: i.chat, approvals: i.approvals.length, asks: i.asks.length, liveRuns, endedRuns: allRuns.length - liveRuns,
+    steps: (steps.length ? steps : isParked(request) ? [request] : []).map((t) => ({ status: t.status, parked: isParked(t), liveRun: runsOf(t).some(isLive) })),
+  });
+}
+
+/** The word a message of his gets from its request's state: the card's own, but for work that is finished and being checked. */
+export const fateOf = (request: Pick<Task, "status">, view: WorkView): FateState =>
+  request.status === "cancelled" ? "cancelled" : view.reason === "check" ? "checking" : CARD_STATE[view.state];
+
 export function buildJourney(i: JourneyInput): Journey {
   const { request, now } = i;
   const runsOf = (t: Task): TaskRun[] => i.runs.get(t.id) ?? [];
   const steps = i.steps.filter((t) => t.status !== "cancelled");
   const allRuns = [request, ...steps].flatMap(runsOf);
-  const liveRuns = allRuns.filter(isLive).length;
-  const view = requestState({
-    status: request.status, why: request.why, current: i.current, chat: i.chat, approvals: i.approvals.length, asks: i.asks.length, liveRuns, endedRuns: allRuns.length - liveRuns,
-    steps: (steps.length ? steps : isParked(request) ? [request] : []).map((t) => ({ status: t.status, parked: isParked(t), liveRun: runsOf(t).some(isLive) })),
-  });
+  const view = viewOf(i);
   const { detail, ...bare } = view;
   const work: WorkView = { ...bare, ...(detail ? { detail: plain(detail) } : {}) };
   // Work done on the request itself, with no steps filed, is one step: the request (T-1053). Not begun yet: no step at all.

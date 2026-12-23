@@ -247,6 +247,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       if (a.channel !== "web" && a.channel !== "telegram" && a.channel !== "backfill") throw new CliError("channel must be web, telegram or backfill");
       const { uuid, text, channel } = a;
       const res = capture(db, { managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid, text, channel, question: a.question === true }, now());
+      if (res.captured && channel !== "backfill") guarded(`telling that the owner message ${uuid} is noted`, () => d.onChanged?.([m.id])); // no history row yet, so tellChanged would not
       if (channel !== "backfill") guarded(`reading the owner message ${uuid} of manager ${m.id}`, () => d.onOwnerText?.({ managerId: m.id, uuid, text, channel }));
       return res;
     },
