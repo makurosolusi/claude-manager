@@ -9,7 +9,7 @@ import { PutAwayNote } from "../src/web/components/workspace.float.shell.tsx";
 import { focusFirstField, TEXT_FIELD } from "../src/web/lib/first.field.ts";
 import { createAutosave, type SaveState } from "../src/web/lib/notes.autosave.ts";
 import { draftSaver, draftWaits, hasText, leaveNote, takeUnstored, type Unstored } from "../src/web/lib/notes.open.use.ts";
-import { BRIEF_TEMPLATES, EXAMPLE_JOBS } from "../src/web/lib/job.form.model.ts";
+import { briefTemplates, exampleJobs }from "../src/web/lib/job.form.model.ts";
 import { QUICK_EXAMPLES } from "../src/web/lib/reminder.form.model.ts";
 import { FLOAT_AWAY_EVENT } from "../src/web/lib/workspace.floats.ts";
 import { sayPutAway } from "../src/web/lib/workspace.floats.use.ts";
@@ -107,7 +107,7 @@ describe("F13: a new note is stored from its first letter", () => {
 describe("F14: examples from daily life", () => {
   const CODE = /\b(PRs?|pull request|deploy|API|release|dependenc|commit|tests?|coder|bun|merge|repo|issues?)\b/i;
   test("no programmer words in Reminders and Schedule", () => {
-    const said = [...QUICK_EXAMPLES, ...BRIEF_TEMPLATES.flatMap((t) => [t.label, t.text]), ...EXAMPLE_JOBS.flatMap((x) => [x.title, x.text, x.form.brief ?? ""])];
+    const said = [...QUICK_EXAMPLES, ...briefTemplates().flatMap((t) => [t.label, t.text]), ...exampleJobs().flatMap((x) => [x.title, x.text, x.form.brief ?? ""])];
     expect(said.filter((s) => CODE.test(s))).toEqual([]);
   });
   test("both windows show them", () => {

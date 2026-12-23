@@ -5,7 +5,7 @@ import { REC_FIX_MAX, type RecDetail, type RecSource } from "../../notes/notes.r
 import type { SpokenPassage } from "../../notes/notes.types.ts";
 import type { SaidMark } from "@/components/notes.editor.entry.ts";
 import { saveAs } from "@/components/people.file.tsx";
-import { factsOf, NO_WORDS, REC_HIDDEN, writtenOf, type PlayerState } from "@/components/recording.panel.tsx";
+import { factsOf, noWords, recHidden, writtenOf, type PlayerState } from "@/components/recording.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -289,7 +289,7 @@ export function noTextYet(d: RecDetail): string {
     case "held": return "Nothing is written yet. Choose Write the text above to get it.";
     case "waiting": return "Nothing is written yet. The audio is saved.";
     case "writing": return "The first words appear here soon.";
-    default: return NO_WORDS;
+    default: return noWords();
   }
 }
 
@@ -373,7 +373,7 @@ export function OriginalText({ detail, error, recorded, spoken, rows, player, fi
     return () => { removeEventListener("wheel", hand, true); removeEventListener("touchmove", hand, true); document.removeEventListener("scroll", scrolled, true); };
   }, [player.playing]);
 
-  if (hidden) return <p className="py-6 text-sm text-muted-foreground">{recorded ? REC_HIDDEN : "What you said is hidden in privacy mode."}</p>;
+  if (hidden) return <p className="py-6 text-sm text-muted-foreground">{recorded ? recHidden() :"What you said is hidden in privacy mode."}</p>;
   if (recorded && !detail) return error ? <p role="alert" className="py-6 text-sm text-tone-danger-fg">The original text could not be read: {error}</p> : <Skeleton label="Loading the original text" className="h-40" />;
   const heard = rows.filter((r) => r.kind !== "spoken"), said = rows.filter((r) => r.kind === "spoken");
   const words = heard.some((r) => r.kind !== "gap");

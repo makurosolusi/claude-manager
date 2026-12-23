@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { HISTORY_SHOWN, HistoryRow, ShowMore } from "../src/web/components/job.history.tsx";
 import { countdown, JobsFloatList, JobsLoadError, JobsLoading, spanText } from "../src/web/components/jobs.float.list.tsx";
 import { SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
-import { EXAMPLE_JOBS } from "../src/web/lib/job.form.model.ts";
+import { exampleJobs }from "../src/web/lib/job.form.model.ts";
 import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
 import { jobsBadge, jobsInOrder, jobsMark, jobsWords } from "../src/web/lib/workspace.floats.ts";
 import { doneOfRun } from "../src/web/components/job.form.tsx";
@@ -88,7 +88,7 @@ describe("jobs panel rows", () => {
     expect(read).toContain('href="#/jobs"');
     expect(read).not.toContain('aria-label="Examples"');
     const write = renderToStaticMarkup(<JobsFloatList jobs={[]} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} onStart={() => {}} />);
-    for (const x of EXAMPLE_JOBS) expect(write).toContain(`>${x.title}</button>`);
+    for (const x of exampleJobs())expect(write).toContain(`>${x.title}</button>`);
     expect(write).toContain(">New job</button>");
     expect(write).toContain("max-sm:min-h-touch");
   });

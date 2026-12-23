@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import type { SyncMeta, SyncStep } from "../../server/dashboard.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
@@ -24,14 +25,39 @@ export function hostState(error: Error | null, loaded: boolean): HostState {
 
 export type SyncState = "connecting" | "ok" | "syncing" | "stalled" | "failed";
 
-/** What a tick step does, in plain words ("Stuck on …"). */
-export const STEP_TEXT: Record<SyncStep, string> = {
-  ingest: "reading new Claude Code transcripts",
-  sleep: "ending sleep mode",
-  engine: "checking the managers engine",
-  budget: "sending budget limits to the engine",
-  archive: "closing archived chats",
-};
+const SAY = words(
+  {
+    /** What a tick step does, in plain words ("Stuck on …"). */
+    step: {
+      ingest: "reading new Claude Code transcripts", sleep: "ending sleep mode", engine: "checking the managers engine",
+      budget: "sending budget limits to the engine", archive: "closing archived chats",
+    } satisfies Record<SyncStep, string>,
+    connecting: "Connecting…", syncFailed: "Sync failed", stalled: (age: string) => `Sync stalled · ${age}`, syncing: "Syncing…", synced: (age: string) => `Synced ${age} ago`,
+    waiting: "Waiting for the first answer from the dashboard.",
+    failed: (error: string | null | undefined, every: string) => `The last sync failed: ${error}. It retries every ${every}.`,
+    upToDate: "Up to date.", upToDateNotes: (notes: string) => `Up to date, with notes: ${notes}`,
+    stepFor: (step: string, age: string) => `${step} for ${age}`,
+    catching: (step: string | null) => `Catching up: the sync is ${step}, so the next import waits for it.`,
+    stuck: (step: string) => `Stuck ${step}. Nothing new is imported until it finishes; restarting the engine usually clears it.`,
+    none: (age: string) => `No sync has finished for ${age} and none is running. The dashboard process may be busy; check it on Machine.`,
+    degraded: "Degraded", stopped: "Stopped", starting: "Starting", running: "Running",
+  },
+  {
+    step: {
+      ingest: "membaca transkrip Claude Code baru", sleep: "mengakhiri mode tidur", engine: "memeriksa layanan latar belakang",
+      budget: "mengirim batas biaya ke layanan latar belakang", archive: "menutup chat yang diarsipkan",
+    },
+    connecting: "Menyambung…", syncFailed: "Sinkron gagal", stalled: (age) => `Sinkron macet · ${age}`, syncing: "Menyinkronkan…", synced: (age) => `Sinkron ${age} lalu`,
+    waiting: "Menunggu jawaban pertama dari dasbor.",
+    failed: (error, every) => `Sinkron terakhir gagal: ${error}. Dicoba lagi tiap ${every}.`,
+    upToDate: "Sudah terbaru.", upToDateNotes: (notes) => `Sudah terbaru, dengan catatan: ${notes}`,
+    stepFor: (step, age) => `${step} selama ${age}`,
+    catching: (step) => `Menyusul: sinkron sedang ${step}, jadi impor berikutnya menunggu.`,
+    stuck: (step) => `Macet saat ${step}. Tidak ada yang baru diimpor sebelum selesai; memulai ulang layanan latar belakang biasanya mengatasinya.`,
+    none: (age) => `Sudah ${age} tidak ada sinkron yang selesai dan tidak ada yang berjalan. Proses dasbor mungkin sibuk; periksa di Mesin.`,
+    degraded: "Terganggu", stopped: "Berhenti", starting: "Memulai", running: "Berjalan",
+  },
+);
 
 /**
  * A server-measured age plus the time since the page received it (both on one clock each), so a skewed client clock
@@ -60,23 +86,23 @@ export function syncState(meta: SyncMeta | undefined, now: number): SyncState {
 export function syncSummary(meta: SyncMeta | undefined, now: number): string {
   const s = syncState(meta, now);
   const age = fmtDuration(ageOf(meta, now));
-  if (s === "connecting") return "Connecting…";
-  if (s === "failed") return "Sync failed";
-  if (s === "stalled") return `Sync stalled · ${age}`;
-  return s === "syncing" ? "Syncing…" : `Synced ${age} ago`;
+  const t = SAY();
+  if (s === "connecting") return t.connecting;
+  if (s === "failed") return t.syncFailed;
+  if (s === "stalled") return t.stalled(age);
+  return s === "syncing" ? t.syncing : t.synced(age);
 }
 
 /** The sync state in plain words, with the real reason when it is not fine; for the popover and the top-bar chip. */
 export function syncExplain(meta: SyncMeta | undefined, now: number): string {
   const s = syncState(meta, now);
-  if (s === "connecting") return "Waiting for the first answer from the dashboard.";
-  if (s === "failed") return `The last sync failed: ${meta?.error}. It retries every ${fmtDuration(meta?.interval_ms ?? 0)}.`;
-  if (s === "ok") return meta?.warnings.length ? `Up to date, with notes: ${meta.warnings.join("; ")}` : "Up to date.";
-  const step = meta?.busy ? `${STEP_TEXT[meta.busy.step]} for ${fmtDuration(stepAge(meta, now))}` : null;
-  if (s === "syncing") return `Catching up: the sync is ${step}, so the next import waits for it.`;
-  return step
-    ? `Stuck ${step}. Nothing new is imported until it finishes; restarting the engine usually clears it.`
-    : `No sync has finished for ${fmtDuration(ageOf(meta, now))} and none is running. The dashboard process may be busy; check it on Machine.`;
+  const t = SAY();
+  if (s === "connecting") return t.waiting;
+  if (s === "failed") return t.failed(meta?.error, fmtDuration(meta?.interval_ms ?? 0));
+  if (s === "ok") return meta?.warnings.length ? t.upToDateNotes(meta.warnings.join("; ")) : t.upToDate;
+  const step = meta?.busy ? t.stepFor(t.step[meta.busy.step], fmtDuration(stepAge(meta, now))) : null;
+  if (s === "syncing") return t.catching(step);
+  return step ? t.stuck(step) : t.none(fmtDuration(ageOf(meta, now)));
 }
 
 export type SystemKey = "running" | "starting" | "stopped" | "degraded";
@@ -87,10 +113,11 @@ const status = (key: SystemKey, label: string, tone: ToneKey, live = false): Sys
 
 /** One status for the engine and the sync together: trouble in either wins, a stop the owner made is neutral. */
 export function systemStatus(host: HostState, sync: SyncState, hasWarnings = false): SystemStatus {
-  if (sync === "failed") return status("degraded", "Degraded", "danger");
-  if (host === "stopped") return status("stopped", "Stopped", "neutral");
-  if (host === "down") return status("stopped", "Stopped", "warning");
-  if (host === "error" || sync === "stalled" || hasWarnings) return status("degraded", "Degraded", "warning");
-  if (host === "checking" || sync === "connecting") return status("starting", "Starting", "info");
-  return status("running", "Running", "success", true);
+  const t = SAY();
+  if (sync === "failed") return status("degraded", t.degraded, "danger");
+  if (host === "stopped") return status("stopped", t.stopped, "neutral");
+  if (host === "down") return status("stopped", t.stopped, "warning");
+  if (host === "error" || sync === "stalled" || hasWarnings) return status("degraded", t.degraded, "warning");
+  if (host === "checking" || sync === "connecting") return status("starting", t.starting, "info");
+  return status("running", t.running, "success", true);
 }

@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { LoaderCircle, Mic, Square, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { fmtClock, needsKey, SPEECH_SETTINGS_HREF, useMic } from "@/lib/mic.record.ts";
+import { fmtClock, micNote, needsKey, SPEECH_SETTINGS_HREF, useMic } from "@/lib/mic.record.ts";
+import { words } from "../../lang/lang.ts";
 import { holdPlainMic, useConversationOn } from "@/lib/conversation.lock.ts";
 import { useRecorder } from "@/lib/rec.browser.ts";
 import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
@@ -29,12 +30,26 @@ export function useTalk({ onText, onLive }: TalkProps) {
 }
 export type Talk = ReturnType<typeof useTalk>;
 
+const SAY = words(
+  {
+    ask: "Talk: your browser will ask to use the microphone", stopWrite: "Stop and write it down", writing: "Writing it down…", talk: "Talk",
+    stopTip: "Stop and write it down (Esc discards)", noting: "A note is being recorded. Pause that recording to talk here.",
+    openVoice: "Open Settings › Voice", dismiss: "Dismiss",
+  },
+  {
+    ask: "Bicara: browser akan meminta izin memakai mikrofon", stopWrite: "Hentikan dan tuliskan", writing: "Menuliskan…", talk: "Bicara",
+    stopTip: "Hentikan dan tuliskan (Esc membuang)", noting: "Catatan sedang direkam. Jeda rekaman itu untuk bicara di sini.",
+    openVoice: "Buka Pengaturan › Suara", dismiss: "Tutup",
+  },
+);
+
 /** The dictate button of a `useTalk`: click to talk, click again to write it down. `tip`: its hint while it is idle. */
-export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip = "Talk: your browser will ask to use the microphone" }: { talk: Talk; tip?: string }) {
+export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip }: { talk: Talk; tip?: string }) {
+  const t = SAY();
   const recording = mic.state === "recording";
   const busy = mic.state === "asking" || mic.state === "sending";
-  const label = recording ? "Stop and write it down" : mic.state === "sending" ? "Writing it down…" : "Talk";
-  const tip = recording ? "Stop and write it down (Esc discards)" : noting ? "A note is being recorded. Pause that recording to talk here." : idleTip;
+  const label = recording ? t.stopWrite : mic.state === "sending" ? t.writing : t.talk;
+  const tip = recording ? t.stopTip : noting ? t.noting : idleTip ?? t.ask;
   return (
     <Tooltip side="top" content={tip}>
       <button type="button" data-focus-skip="" data-talk={recording ? "on" : mic.state === "sending" ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
@@ -57,10 +72,10 @@ export function MicButton(props: TalkProps) {
       {mic.message && (
         <span role="status" className={VOICE_NOTE}>
           <span className="flex-1">
-            {mic.message}
-            {needsKey(mic.message, mic.code) && <> <a href={SPEECH_SETTINGS_HREF} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Settings › Voice</a></>}
+            {micNote(mic.message)}
+            {needsKey(mic.message, mic.code) && <> <a href={SPEECH_SETTINGS_HREF} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{SAY().openVoice}</a></>}
           </span>
-          <button type="button" aria-label="Dismiss" onClick={mic.dismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
+          <button type="button" aria-label={SAY().dismiss} onClick={mic.dismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
         </span>
       )}
     </span>

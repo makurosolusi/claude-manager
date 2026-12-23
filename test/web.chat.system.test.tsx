@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import { HOST_RESTART_NOTE } from "../src/host/crash.recovery.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { failoverNote } from "../src/host/connection.failover.ts";
 import { approvalNoticeText } from "../src/host/manager.permission.ts";
 import { markMessage } from "../src/control/message.mark.ts";
@@ -21,6 +22,17 @@ const notice = (a = approval()) => approvalNoticeText(a, " within 5 minutes or i
 const html = (text: string, extra: Partial<Parameters<typeof SystemMessage>[0]> = {}) => renderToStaticMarkup(<SystemMessage text={text} role="user" at="2026-12-12T10:00:00.000Z" {...extra} />);
 
 describe("classifySystemMessage", () => {
+  test("the host's restart note is drawn in the page's language; the sent text stays", () => {
+    expect(classifySystemMessage(HOST_RESTART_NOTE, meta)!.body).toBe(HOST_RESTART_NOTE.replace("[claude-manager] ", ""));
+    setCurrentLang("id");
+    try {
+      const m = classifySystemMessage(`${HOST_RESTART_NOTE}\n\nkeep this`, meta)!;
+      expect(m.body).toBe("Dimulai ulang di tengah pekerjaan; langkah terakhir diperiksa dulu sebelum ada yang diulang.\n\nkeep this");
+    } finally {
+      setCurrentLang("en");
+    }
+  });
+
   test("a CLI message is an order from the owner, with no prefix in title or body", () => {
     const m = classifySystemMessage(markMessage("Ship the redesign\nthen test", cli), meta)!;
     expect(m).toMatchObject({ kind: "order", sender: { type: "owner-cli", name: "Owner via CLI" }, title: "Ship the redesign", body: "Ship the redesign\nthen test", time: meta.at });

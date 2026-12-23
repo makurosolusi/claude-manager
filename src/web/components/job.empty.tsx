@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarClock, Plus, Repeat, Send } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
-import { EXAMPLE_JOBS, type JobForm } from "@/lib/job.form.model.ts";
+import { exampleJobs, type JobForm } from "@/lib/job.form.model.ts";
 
 const ICONS = [CalendarClock, Send, Repeat];
 
@@ -14,7 +14,7 @@ export function JobsEmpty({ canWrite, onStart }: { canWrite: boolean; onStart: (
         {canWrite && <Button className="mt-2 max-sm:min-h-11" onClick={() => onStart()}><Plus aria-hidden />New job</Button>}
       </div>
       <ul className="grid w-full max-w-2xl grid-cols-1 gap-3 text-left sm:grid-cols-2" aria-label="Examples">
-        {EXAMPLE_JOBS.map((x, i) => {
+        {exampleJobs().map((x, i) => {
           const Icon = ICONS[i] ?? CalendarClock;
           const body = (
             <>

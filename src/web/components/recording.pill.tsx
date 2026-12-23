@@ -9,6 +9,8 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
 import { recorder, useRecorder } from "@/lib/rec.browser.ts";
+import { recSay } from "@/lib/rec.recorder.ts";
+import { words } from "../../lang/lang.ts";
 import { recordingState } from "@/lib/rec.client.ts";
 import { fmtRecTime } from "@/lib/rec.cut.ts";
 import { useHosted, warningOf, type RecKind } from "@/lib/rec.hosted.ts";
@@ -36,6 +38,25 @@ const BELOW_PX = 320;
 const BELOW_EDGE_PX = 8;
 
 const reduced = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const SAY = words(
+  {
+    saving: "Saving the recording…", savingState: "Saving the recording", elsewhere: (time: string) => `${time} in another tab or device`, paused: (time: string) => `Paused ${time}`,
+    stoppedAt: (time: string) => `Recording stopped at ${time}`, recordingAt: (time: string) => `Recording ${time}`, pausedAt: (time: string) => `Recording paused at ${time}`,
+    closed: "Recording stopped when the page closed.", move: "Move the recorder", moveTip: "Drag to move. The arrows move it too; a double click or Home puts it back",
+    open: (state: string, title: string) => `${state}. Open the note: ${title}`, openTip: (title: string) => `Open the note: ${title}`,
+    pause: "Pause", resume: "Resume", cont: "Continue", stop: "Stop", finish: "Finish",
+    sayElsewhere: "Recording in another tab or device", sayPaused: "Recording paused", recording: "Recording", recorder: "Recorder", openNote: "Open the note",
+  },
+  {
+    saving: "Menyimpan rekaman…", savingState: "Menyimpan rekaman", elsewhere: (time) => `${time} di tab atau perangkat lain`, paused: (time) => `Dijeda ${time}`,
+    stoppedAt: (time) => `Rekaman berhenti di ${time}`, recordingAt: (time) => `Merekam ${time}`, pausedAt: (time) => `Rekaman dijeda di ${time}`,
+    closed: "Rekaman berhenti saat halaman ditutup.", move: "Pindahkan perekam", moveTip: "Seret untuk memindahkan. Tombol panah juga bisa; klik dua kali atau Home mengembalikannya",
+    open: (state, title) => `${state}. Buka catatan: ${title}`, openTip: (title) => `Buka catatan: ${title}`,
+    pause: "Jeda", resume: "Lanjutkan", cont: "Teruskan", stop: "Hentikan", finish: "Selesaikan",
+    sayElsewhere: "Merekam di tab atau perangkat lain", sayPaused: "Rekaman dijeda", recording: "Merekam", recorder: "Perekam", openNote: "Buka catatan",
+  },
+);
 
 export interface PillProps {
   kind: RecKind;
@@ -66,35 +87,36 @@ export function RecordingPillView({ kind, phase, ms, note, title, warning, hint,
   const left = kind === "left", saving = phase === "stopping";
   const on = phase === "recording" && !left;
   const time = fmtRecTime(ms);
-  const words = saving ? "Saving the recording…" : kind === "elsewhere" ? `${time} in another tab or device` : phase === "paused" && !left ? `Paused ${time}` : time;
-  const state = saving ? "Saving the recording" : `${left ? "Recording stopped at" : on ? "Recording" : "Recording paused at"} ${time}`;
+  const t = SAY();
+  const shown = saving ? t.saving : kind === "elsewhere" ? t.elsewhere(time) : phase === "paused" && !left ? t.paused(time) : time;
+  const state = saving ? t.savingState : left ? t.stoppedAt(time) : on ? t.recordingAt(time) : t.pausedAt(time);
   const buttons = !compact && !saving && kind !== "elsewhere";
   const btn = "rounded-full sm:h-7 max-sm:min-h-touch max-sm:min-w-touch";
-  const said = compact ? [] : [left && "Recording stopped when the page closed.", warning].filter(Boolean);
+  const said = compact ? [] : [left && t.closed, warning && recSay(warning)].filter(Boolean);
   return (
     <>
       <div className="flex items-center gap-1 rounded-full border border-tone-danger-border bg-popover py-0.5 pr-1 pl-0.5 text-popover-foreground shadow-lg">
-        <button type="button" onClick={onHandle} aria-label="Move the recorder" title="Drag to move. Arrow keys move it too; a double click or Home puts it back"
+        <button type="button" onClick={onHandle} aria-label={t.move} title={t.moveTip}
           className="focus-ring flex h-7 flex-none cursor-grab items-center gap-0.5 rounded-full pr-1 pl-1.5 active:cursor-grabbing max-sm:min-h-touch max-sm:min-w-touch max-sm:justify-center">
           <GripVertical aria-hidden className="size-3.5 text-fg-subtle" />
           <span className={cn("size-3 flex-none rounded-full", on ? "bg-tone-danger motion-safe:animate-pulse" : "border-2 border-tone-danger")} />
         </button>
-        <a href={hashHref("/notes", { id: note })} draggable={false} aria-label={`${state}. Open the note: ${title}`} title={`Open the note: ${title}`}
+        <a href={hashHref("/notes", { id: note })} draggable={false} aria-label={t.open(state, title)} title={t.openTip(title)}
           className="focus-ring flex h-7 items-center gap-2 rounded-full px-1 text-ui font-medium whitespace-nowrap tabular-nums underline-offset-4 hover:underline max-sm:min-h-touch">
           {kind === "mine" && !compact && !saving && wave}
-          <span className={compact ? "pr-1" : ""}>{words}</span>
+          <span className={compact ? "pr-1" : ""}>{shown}</span>
         </a>
         {buttons && (on
-          ? <Button size="sm" variant="ghost" className={cn(btn, "sm:w-7 has-[>svg]:px-0")} disabled={busy} aria-label="Pause" title="Pause" onClick={onPause}><Pause aria-hidden className="fill-current" /></Button>
-          : <Button size="sm" variant="ghost" className={btn} disabled={busy} onClick={onResume}><Play aria-hidden />{left ? "Continue" : "Resume"}</Button>)}
-        {buttons && <Button size="sm" variant="ghost" className={cn(btn, "border border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg hover:bg-tone-danger-bg/70 hover:text-tone-danger-fg dark:hover:bg-tone-danger-bg/70")} disabled={busy} onClick={onStop}><Square aria-hidden className="size-3 fill-current" />{left ? "Finish" : "Stop"}</Button>}
+          ? <Button size="sm" variant="ghost" className={cn(btn, "sm:w-7 has-[>svg]:px-0")} disabled={busy} aria-label={t.pause} title={t.pause} onClick={onPause}><Pause aria-hidden className="fill-current" /></Button>
+          : <Button size="sm" variant="ghost" className={btn} disabled={busy} onClick={onResume}><Play aria-hidden />{left ? t.cont : t.resume}</Button>)}
+        {buttons && <Button size="sm" variant="ghost" className={cn(btn, "border border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg hover:bg-tone-danger-bg/70 hover:text-tone-danger-fg dark:hover:bg-tone-danger-bg/70")} disabled={busy} onClick={onStop}><Square aria-hidden className="size-3 fill-current" />{left ? t.finish : t.stop}</Button>}
       </div>
       <div role="status" style={{ width: `min(${BELOW_PX}px, 100vw - ${2 * BELOW_EDGE_PX}px)`, transform: `translateX(calc(-50% + ${shift}px))` }}
         className={cn("pointer-events-none absolute left-1/2 flex justify-center", low ? "bottom-full pb-1.5" : "top-full pt-1.5")}>
         {(said.length > 0 || (hint && !compact)) && (
           <div className="flex flex-col gap-0.5 rounded-lg border bg-popover px-3 py-1.5 text-meta text-popover-foreground shadow-lg">
             {said.map((line) => <p key={String(line)} className="text-tone-warning-fg">{line}</p>)}
-            {hint && <p className="text-muted-foreground">{hint}</p>}
+            {hint && <p className="text-muted-foreground">{recSay(hint)}</p>}
           </div>
         )}
       </div>
@@ -212,7 +234,7 @@ const ARROWS: Readonly<Record<string, readonly [-1 | 0 | 1, -1 | 0 | 1]>> = { Ar
 
 type FloatProps = Omit<PillProps, "wave" | "low" | "shift" | "compact" | "onHandle">;
 const sayOf = ({ kind, phase }: FloatProps): string =>
-  kind === "left" ? "" : phase === "stopping" ? "Saving the recording" : kind === "elsewhere" ? "Recording in another tab or device" : phase === "paused" ? "Recording paused" : "Recording";
+  kind === "left" ? "" : phase === "stopping" ? SAY().savingState : kind === "elsewhere" ? SAY().sayElsewhere : phase === "paused" ? SAY().sayPaused : SAY().recording;
 
 /** The recorder on the page: drags, flies and keeps off things. */
 function FloatingPill(p: FloatProps) {
@@ -266,7 +288,7 @@ function FloatingPill(p: FloatProps) {
   // Small, it stays at the side of its full width that is nearer to the window's edge, so it never jumps.
   const side = center < vw / 3 ? "justify-start" : center > (vw * 2) / 3 ? "justify-end" : "justify-center";
   return createPortal(
-    <section ref={root} popover="manual" aria-label="Recorder" data-recorder="" onPointerDown={begin} onKeyDown={onKey} onClickCapture={onClick}
+    <section ref={root} popover="manual" aria-label={SAY().recorder}data-recorder="" onPointerDown={begin} onKeyDown={onKey} onClickCapture={onClick}
       style={{ left: x, top: at?.y ?? 0, ...(compact ? { width: w } : {}) }}
       className={cn(COMPANION_ROOT, "touch-none select-none", !dragging && landed && "motion-safe:transition-[left,top] motion-safe:duration-300", compact && `pointer-events-none flex ${side}`)}>
       <div className="pointer-events-auto relative w-max">
@@ -306,8 +328,8 @@ export function RecordingPill() {
     <>
       {pill}
       {ended && (
-        <Toast tone={ended.good ? "success" : "warning"} onClose={closeToast} action={{ label: "Open the note", onClick: () => { location.hash = hashHref("/notes", { id: ended.note }); } }}
-          autoDismissMs={ended.good ? undefined : 0}>{ended.text}</Toast>
+        <Toast tone={ended.good ? "success" : "warning"} onClose={closeToast} action={{ label: SAY().openNote, onClick: () => { location.hash = hashHref("/notes", { id: ended.note }); } }}
+          autoDismissMs={ended.good ? undefined : 0}>{recSay(ended.text)}</Toast>
       )}
     </>
   );

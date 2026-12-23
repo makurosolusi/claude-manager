@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+import { words } from "../../lang/lang.ts";
 import type { SocketEvent } from "./managers.socket.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { VOICE_API } from "./voice.client.ts";
@@ -10,9 +11,11 @@ import { VOICE_API } from "./voice.client.ts";
 export const REPLIES_API = `${VOICE_API}/replies`;
 /** Where voice replies without a speech key send the owner: Settings › Voice › Manager voice, on the key field. */
 export const VOICE_KEY_HREF = "#/settings/voice?focus=voice-key";
-export const IDLE_OFF_TEXT = "Voice replies turned off after a quiet stretch";
-/** The one line for a voice that was never set up, and its link. */
-export const VOICE_SETUP = { text: "Voice isn't set up yet.", link: "Set up (2 min)" } as const;
+/** The note of a mode that switched itself off, and the one line for a voice that was never set up with its link. */
+export const REPLIES_SAY = words(
+  { idle: "Voice replies turned off after a quiet stretch", setupText: "Voice isn't set up yet.", setupLink: "Set up (2 min)" },
+  { idle: "Balasan suara dimatikan setelah lama hening", setupText: "Suara belum disiapkan.", setupLink: "Siapkan (2 mnt)" },
+);
 const ANY = "*";
 const FORBIDDEN = 403;
 
