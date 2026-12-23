@@ -91,6 +91,10 @@ export interface ManagerRecord {
    * start of the first of those. `chars`: the length of `note` while it holds nothing else.
    */
   unread?: { uuids: string[]; his: number; said?: string; chars?: number };
+  /** His messages waiting for a free place (start.line.ts); `seq`: the order across chats. `images`: stored under `uuid`. */
+  line?: { seq: number; uuid: string; text: string; images?: true }[];
+  /** While in `line`: how many chats start before this one. */
+  waitsBefore?: number;
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
   /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */
