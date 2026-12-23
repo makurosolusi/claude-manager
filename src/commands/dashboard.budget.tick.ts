@@ -13,12 +13,15 @@ export interface BudgetTickDeps {
   call: (req: HostCall) => Promise<unknown>;
   /** Manager ids in host/state.json; a record id is its claude session id (forks have their own). */
   managerIds: () => string[];
+  /** Whose spending counts, the chats that are gone included. */
+  sessions: () => readonly SpendSession[];
   loadConfig: () => Promise<Partial<Config>>;
 }
 
 const DEFAULTS: BudgetTickDeps = {
   call: (req) => hostCall(req),
   managerIds: () => loadState().managers.map((m) => m.id),
+  sessions: () => managerSessions(),
   loadConfig,
 };
 
@@ -50,8 +53,8 @@ export const budgetManagerIds = (settings: SmartSettings): string[] =>
   [...new Set([...loadState().managers.map((m) => m.id), ...Object.keys(settings.budget.perManager)])];
 
 /** The evaluated state for `settings` (what the UI and CLI show); `ids` defaults to `budgetManagerIds`. */
-export const budgetStateOf = (db: Database, settings: SmartSettings, now: Date, ids = budgetManagerIds(settings)): BudgetState =>
-  evaluateBudget(budgetSpend(db, ids, now), settings, now);
+export const budgetStateOf = (db: Database, settings: SmartSettings, now: Date, ids = budgetManagerIds(settings), known?: readonly SpendSession[]): BudgetState =>
+  evaluateBudget(budgetSpend(db, ids, now, known), settings, now);
 
 /** What the host receives: the evaluated state, with `limitTodayUsd` 0 ("no limit") when no daily limit pauses. */
 export const hostBudgetState = (state: BudgetState, settings: SmartSettings): BudgetState =>
@@ -83,7 +86,7 @@ export async function budgetTick(db: Database, readOnly: boolean, now = new Date
   try {
     const { settings } = smartSettings(await d.loadConfig(), now);
     const ids = [...new Set([...d.managerIds(), ...Object.keys(settings.budget.perManager)])];
-    const state = hostBudgetState(budgetStateOf(db, settings, now, ids), settings);
+    const state = hostBudgetState(budgetStateOf(db, settings, now, ids, d.sessions()), settings);
     // `at` moves every tick; the rest only when spend, limits or managers do.
     const key = JSON.stringify({ ...state, at: undefined });
     const last = lastPush.get(d.call);

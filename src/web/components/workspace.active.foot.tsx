@@ -50,7 +50,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const { s, act, out, smart, meta, attach, side, draft, host, hosted, hidePaths, readOnly, scroll, unsent, waiting, modePick, setStopped } = d;
   const { startup, budgetStop, strip, crashed, live, pool, central } = f;
   const { chat } = s.view;
-  const still = useStandStill(m, d, f);
+  const { box, ...still } = useStandStill(m, d, f);
   return (
     <div className="pb-[env(safe-area-inset-bottom)]">
       <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6 max-sm:pb-2`}>
@@ -72,6 +72,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
         {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
         <ComposerFold fold={d.fold}><WorkspaceComposer
           onDraft={draft.type}
+          outside={box}
           managerId={id}
           draftKey={chatDraftKey(id)}
           allowQuestion

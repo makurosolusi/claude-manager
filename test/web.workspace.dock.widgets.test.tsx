@@ -75,7 +75,8 @@ describe("Overview", () => {
     expect(dock(false)).toContain("Customize widgets");
     expect(dock(false)).not.toContain(">Overview</h2>");
     const page = await Bun.file(new URL("../src/web/components/workspace.active.tsx", import.meta.url)).text();
-    expect(page).toContain('title="Overview"');
+    expect(page).toContain('overview: "Overview"');
+    expect(page).toContain("title={SAY().overview}");
     expect(page).not.toContain("Team and status");
   });
   test("a hidden widget is not rendered; the kept ones follow the saved order", () => {

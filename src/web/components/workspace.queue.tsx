@@ -1,20 +1,17 @@
-import { Send } from "lucide-react";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { Strip } from "@/components/workspace.states.tsx";
 import { pendingLabel } from "@/lib/claude.retry.ts";
 import { words } from "../../lang/lang.ts";
 
-// His messages that are not with the manager yet: one that waits for its turn (E13), and one that never left the box (E14).
+// His messages that wait for their turn with the manager (E13).
 
 const SAY = words(
   {
     takenBack: (name: string) => `Taken back. ${name} never read it.`, put: "Put it in the box", dismiss: "Dismiss", read: "It was read already.",
-    noAnswer: "No answer. It may still be waiting.", change: "Change", takeBack: "Take back", send: "Send", sendNow: "Not sent yet. Send it now?", notSent: "Not sent yet",
+    noAnswer: "No answer. It may still be waiting.", change: "Change", takeBack: "Take back",
   },
   {
     takenBack: (name) => `Ditarik kembali. ${name} tidak sempat membacanya.`, put: "Taruh di kotak", dismiss: "Tutup", read: "Sudah dibaca.",
-    noAnswer: "Tidak ada jawaban. Mungkin masih menunggu.", change: "Ubah", takeBack: "Tarik kembali", send: "Kirim", sendNow: "Belum terkirim. Kirim sekarang?", notSent: "Belum terkirim",
+    noAnswer: "Tidak ada jawaban. Mungkin masih menunggu.", change: "Ubah", takeBack: "Tarik kembali",
   },
 );
 
@@ -47,15 +44,5 @@ export function QueuedLine({ message: p, running, name, onTakeBack, onEdit, onDi
       <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(true)}>{t.change}</button>
       <button type="button" className={ACT} disabled={busy} onClick={() => onTakeBack(false)}>{t.takeBack}</button>
     </>
-  );
-}
-
-/** Over the words that could not be sent because Claude was off. Once it runs again: one press, never by itself. */
-export function NotSentLine({ ready, busy, onSend }: { ready: boolean; busy: boolean; onSend: () => void }) {
-  const t = SAY();
-  return (
-    <Strip tone="info" icon={Send} action={ready ? <Button type="button" size="sm" disabled={busy} onClick={onSend} className="max-sm:min-h-11">{t.send}</Button> : undefined}>
-      {ready ? t.sendNow : t.notSent}
-    </Strip>
   );
 }

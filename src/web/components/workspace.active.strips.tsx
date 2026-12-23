@@ -19,6 +19,10 @@ interface Props {
   readOnly: boolean;
   act: ReturnType<typeof useSessionActions>;
   onStand: (act: StandAct) => void;
+  /** Send was pressed on a stopped chat, which is still coming up. */
+  comingUp: boolean;
+  /** Why the message box cannot send now: its Send here is off and says so. */
+  why: string | null;
   modeNote: string | null;
   /** It went on by itself after a spending pause. */
   wentOn: string | null;
@@ -28,19 +32,20 @@ interface Props {
 }
 
 /** The state strips above an active chat's composer: what keeps it standing still, health, mode, usage and the last action error. */
-export function ActiveStrips({ stand, rest, readOnly, act, onStand, modeNote, wentOn, usage, modeError, onDismissModeError }: Props) {
+export function ActiveStrips({ stand, rest, readOnly, act, onStand, comingUp, why, modeNote, wentOn, usage, modeError, onDismissModeError }: Props) {
   const [all, setAll] = useState(false);
   // Beside the strip stands one other warning at most; the others wait behind "Show more".
   const beside = stand && !all ? rest.slice(0, 1) : rest;
   const line = stand?.kind === "line" ? stand : null;
+  const held = line?.button?.act.do === "send" ? why : null;
   return (
     <>
       <HealthStrip health={stand?.kind === "warning" ? [stand.item, ...beside] : beside} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
       <ShowMore left={rest.length - beside.length} onMore={() => setAll(true)} />
       {line && (
         <Strip tone={line.tone} icon={line.button?.act.do === "send" ? Send : ICON[line.tone]} role={line.tone === "danger" ? "alert" : "status"}
-          action={line.button && !readOnly ? <Button size="sm" variant="outline" data-stand-still="" disabled={act.busy === "recover"} onClick={() => onStand(line.button!.act)} className="max-sm:min-h-11">{line.button.label}</Button> : undefined}>
-          {line.text}
+          action={line.button && !readOnly ? <Button size="sm" variant="outline" data-stand-still="" disabled={act.busy === "recover" || comingUp || held !== null} onClick={() => onStand(line.button!.act)} className="max-sm:min-h-11">{line.button.label}</Button> : undefined}>
+          {held ? `${line.text} ${held}` : line.text}
         </Strip>
       )}
       {modeNote && <Strip tone="info" icon={CircleAlert}>{modeNote}</Strip>}

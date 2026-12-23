@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { COMPOSER_ID, WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import type { HealthItem } from "../src/server/managers.types.ts";
 import { restartWords } from "../src/web/lib/host.words.ts";
 import { standStill, type StandInput, type Stand } from "../src/web/lib/stand.still.ts";
@@ -14,12 +11,6 @@ const chat = (status: string, reason?: string) => ({ status, exit: reason ? { re
 const at = (o: Partial<StandInput> = {}): StandInput => ({ health: [], chat: chat("idle"), startup: false, budget: false, sending: false, words: false, unsent: false, hostDown: false, ...o });
 const cut = (o: Partial<StandInput> = {}) => at({ chat: chat("suspended", "host-restart"), health: [item("host-restart")], ...o });
 const line = (s: Stand | null) => (s?.kind === "line" ? [s.text, s.button?.label ?? null, s.button?.act ?? null] : s);
-
-test("the message box's Send is the last button of its card, which the strip's Send presses", () => {
-  const html = renderToStaticMarkup(createElement(WorkspaceComposer, { onSend: async () => true, working: true, onStop: () => {}, onNewChat: () => {}, onSendNow: async () => true, meta: {} as never, attach: { items: [] } as never, placeholder: "Reply" }));
-  const card = html.slice(html.indexOf(`id="${COMPOSER_ID}"`));
-  expect(card.slice(card.lastIndexOf("<button")).startsWith(`<button type="button" aria-label="Send message"`)).toBe(true);
-});
 
 describe("one strip for a chat that stands still", () => {
   test("a chat that runs or rests has none", () => {

@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { managerSessions } from "../budget/budget.sessions.ts";
 import { loadConfig, type Config } from "../config/config.store.ts";
 import { loadState } from "../host/host.state.ts";
 import { sync, type SyncResult } from "../ingest/ingest.service.ts";
@@ -102,7 +103,7 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
     step("engine");
     const engine = await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: (d, at) => watcherTick(d, at) });
     step("budget");
-    const budget = await budgetTick(db, readOnly, now, { managerIds: () => managers().map((m) => m.id), loadConfig: config });
+    const budget = await budgetTick(db, readOnly, now, { managerIds: () => managers().map((m) => m.id), sessions: () => managerSessions(managers()), loadConfig: config });
     step("archive");
     steps = [sleep, engine, budget, await closeArchivedTick(db, readOnly, now)];
   } finally {

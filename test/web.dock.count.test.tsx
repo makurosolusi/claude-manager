@@ -5,7 +5,7 @@ import type { Board, Step } from "../src/board/board.types.ts";
 import type { NoteMeta } from "../src/notes/notes.types.ts";
 import type { SinceView } from "../src/since/since.types.ts";
 import { BrowserBody, browserCount, browserMeta, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
-import { cardCount, CountMark, DockCard, type CardCount } from "../src/web/components/workspace.dock.cards.tsx";
+import { cardCount, CountMark, DockCard, StaleNote, type CardCount } from "../src/web/components/workspace.dock.cards.tsx";
 import { comingCount, comingMeta, comingOf, ComingView } from "../src/web/components/workspace.dock.coming.tsx";
 import { imagesCount } from "../src/web/components/workspace.dock.images.tsx";
 import { noteNews, notesCount, notesMeta, NotesView } from "../src/web/components/workspace.dock.notes.tsx";
@@ -137,6 +137,11 @@ describe("each card counts the rows of its list", () => {
     expect(noteNews(items, () => undefined, NOW, count)).toMatch(/^the last by /);
     expect(mark(notesCount({ items, total: 500 }))![0]).toBe("2+");
     expect(notesCount({ items: [], total: 0 })).toBeUndefined();
+  });
+  test("a card whose check failed says so without a second time: the time stands in a title", () => {
+    const note = (okAt: number | null) => html(StaleNote, { what: "Telegram", facts: { fail: { offline: false, message: "x" }, okAt }, onRetry: () => {} }).replace(/<[^>]+>/g, "");
+    expect(note(NOW)).toBe("Couldn&#x27;t check Telegram. This may be old.Try again");
+    expect(note(null)).toBe("Couldn&#x27;t check Telegram.Try again");
   });
   test("Telegram: messages that could not be sent", () => {
     const msg = (id: number) => ({ id, at: ISO, dir: "out", text: `m${id}`, status: "dropped", media: null, buttons: [] }) as never;

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { statSync } from "node:fs";
 import { MANUAL_SQL } from "../db/sessions.archive.repository.ts";
+import { safeExists } from "../host/fs.safe.ts";
 import { loadState } from "../host/host.state.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import { projectLabel } from "../host/session.name.ts";
@@ -40,17 +40,32 @@ function managersBySession(): Map<string, ManagerRecord> {
   }
 }
 
-/** The found messages worth showing: of chats that still exist, a copied message once, a few per chat. */
-function pick(found: readonly Found[], limit: number): Found[] {
+/**
+ * The hits of the chats that still exist: one deleted this moment, before the background reading saw it, makes room for the next. Only what
+ * would show is looked up, while the hits are written; a transcript nobody can look at now is not called deleted.
+ */
+async function hitsThere(db: Database, found: readonly Found[], limit: number, words: readonly string[]): Promise<ChatHit[]> {
+  const gone = new Set<string>();
+  const looked = new Set<string>();
+  for (;;) {
+    const picked = pick(found, limit, gone);
+    const paths = [...new Set(picked.map((f) => f.path))].filter((p) => !looked.has(p));
+    const looking = Promise.all(paths.map(safeExists)); // never rejects
+    const hits = hitsOf(db, picked, words);
+    const there = await looking;
+    paths.forEach((p, i) => { looked.add(p); const r = there[i]!; if (r.ok && !r.value) gone.add(p); });
+    if (!paths.some((p) => gone.has(p))) return hits;
+  }
+}
+
+/** The found messages worth showing: not of a `gone` chat, a copied message once, a few per chat. */
+function pick(found: readonly Found[], limit: number, gone: ReadonlySet<string>): Found[] {
   const perChat = new Map<string, number>();
   const seen = new Set<string>();
-  const there = new Map<string, boolean>();
   const out: Found[] = [];
   for (const f of found) {
     if (out.length >= limit) break;
-    if (seen.has(f.message) || (perChat.get(f.session) ?? 0) >= PER_CHAT) continue;
-    if (!there.has(f.path)) there.set(f.path, statSync(f.path, { throwIfNoEntry: false }) !== undefined);
-    if (!there.get(f.path)) continue; // deleted this moment, before the background reading saw it
+    if (gone.has(f.path) || seen.has(f.message) || (perChat.get(f.session) ?? 0) >= PER_CHAT) continue;
     seen.add(f.message);
     perChat.set(f.session, (perChat.get(f.session) ?? 0) + 1);
     out.push(f);
@@ -78,14 +93,14 @@ function hitsOf(db: Database, found: readonly Found[], words: readonly string[])
   });
 }
 
-function search(db: Database, url: URL): Response {
+async function search(db: Database, url: URL): Promise<Response> {
   const q = (url.searchParams.get("q") ?? "").slice(0, SEARCH_MAX_CHARS);
   const asked = Number(url.searchParams.get("limit") ?? SEARCH_LIMIT_DEFAULT);
   if (!Number.isInteger(asked) || asked < 1 || asked > SEARCH_LIMIT_MAX) return fail(BAD_REQUEST, `limit: use 1-${SEARCH_LIMIT_MAX}`);
   const root = url.searchParams.get("root");
   const folders = root ? [...new Set([rootParam(db, url), pathOfId(root)])] : undefined; // the real folder, and the path as Claude recorded it
   const got = askChats((ix) => ({ found: ix.find(q, asked * LOOK, folders), complete: ix.complete }));
-  const page: ChatSearchPage = { hits: got ? hitsOf(db, pick(got.found, asked), searchWords(q)) : [], state: got?.complete ? "ready" : "reading" };
+  const page: ChatSearchPage = { hits: got ? await hitsThere(db, got.found, asked, searchWords(q)) : [], state: got?.complete ? "ready" : "reading" };
   return Response.json(page);
 }
 
@@ -100,11 +115,11 @@ function last(url: URL): Response {
 export const searchModule: ApiModule = {
   matches: (p) => clean(p) === BASE || clean(p) === LAST,
   isWrite: () => false,
-  read(db, url, req, session) {
+  async read(db, url, req, session) {
     const refused = refuseAgent(req) ?? checkRead(req, session);
     if (refused) return refused;
     try {
-      return clean(url.pathname) === LAST ? last(url) : search(db, url);
+      return clean(url.pathname) === LAST ? last(url) : await search(db, url);
     } catch (err) {
       return errorResponse(err, `GET ${clean(url.pathname)}`);
     }

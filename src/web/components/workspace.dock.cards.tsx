@@ -4,7 +4,6 @@ import { ExpandButton } from "@/components/dock.expand.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
-import { asOf } from "@/lib/workspace.dock.read.ts";
 import type { DockFacts } from "@/lib/workspace.dock.rule.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
@@ -13,12 +12,12 @@ const SAY = words(
   {
     over: (max: number, many: string) => `more than ${max} ${many}`, orMore: (n: number, many: string) => `${n} or more ${many}`,
     move: (title: string) => `Move ${title} widget. Drag, or press Up or Down arrow`, drag: "Drag to reorder", retry: "Try again",
-    stale: (what: string, asOf: string | null) => (asOf ? `Couldn't check ${what}. Shown ${asOf}.` : `Couldn't check ${what}.`),
+    stale: (what: string, old: boolean) => (old ? `Couldn't check ${what}. This may be old.` : `Couldn't check ${what}.`),
   },
   {
     over: (max, many) => `lebih dari ${max} ${many}`, orMore: (n, many) => `${n} atau lebih ${many}`,
     move: (title) => `Pindahkan widget ${title}. Seret, atau tekan panah Atas atau Bawah`, drag: "Seret untuk mengurutkan", retry: "Coba lagi",
-    stale: (what, asOf) => (asOf ? `Tidak bisa memeriksa ${what}. Data ${asOf}.` : `Tidak bisa memeriksa ${what}.`),
+    stale: (what, old) => (old ? `Tidak bisa memeriksa ${what}. Data ini mungkin lama.` : `Tidak bisa memeriksa ${what}.`),
   },
 );
 
@@ -118,7 +117,7 @@ export function StaleNote({ what, facts, onRetry }: { what: string; facts: Pick<
   if (!facts.fail || facts.fail.offline) return null;
   return (
     <div role="alert" title={facts.fail.message} className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
-      <span>{SAY().stale(what, facts.okAt ? asOf(facts.okAt) : null)}</span>
+      <span>{SAY().stale(what, !!facts.okAt)}</span>
       <Button size="xs" variant="outline" className="max-sm:h-11" onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );

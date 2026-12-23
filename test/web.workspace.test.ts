@@ -10,7 +10,7 @@ import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx"
 import { Greeting, Starters } from "../src/web/components/workspace.empty.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { SlashMenu } from "../src/web/components/workspace.slash.tsx";
-import { ConnectingSkeleton, CrashedStrip, HostDownCard, ProblemCard, ReconnectingStrip, UsageStrip } from "../src/web/components/workspace.states.tsx";
+import { ConnectingSkeleton,HostDownCard, ProblemCard, ReconnectingStrip, UsageStrip } from "../src/web/components/workspace.states.tsx";
 import { CONNECTION_GUARD_MESSAGE } from "../src/policy/policy.denial.ts";
 import { applyEvent, BLOCKED_PREFIX, blockedReason, emptyChat } from "../src/web/lib/managers.model.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
@@ -184,11 +184,6 @@ describe("states", () => {
     const html = (problem: "signed-out" | "missing") => renderToStaticMarkup(createElement(ProblemCard, { problem, detail: "", onRetry: noop }));
     expect(html("signed-out")).toContain("Claude is not signed in");
     expect(html("missing")).toContain("Claude Code not found");
-  });
-
-  test("crashed offers Resume unless read-only", () => {
-    expect(renderToStaticMarkup(createElement(CrashedStrip, { onResume: noop, busy: false, readOnly: false }))).toContain("Resume chat");
-    expect(renderToStaticMarkup(createElement(CrashedStrip, { onResume: noop, busy: false, readOnly: true }))).not.toContain("Resume chat");
   });
 });
 
