@@ -182,6 +182,31 @@ describe("the stream", () => {
     expect(FakePeer.all.length).toBeGreaterThan(1);
   });
 
+  test("the page's numbers do not displace the place messages, and a failed post of lag numbers leaves the stream alone", async () => {
+    let frozen = 0;
+    const getStats = async () => [{ type: "inbound-rtp", kind: "video", freezeCount: frozen++ }];
+    const answer = g.fetch as (url: string, init?: RequestInit) => Promise<Response>;
+    let posts = 0;
+    g.fetch = async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/stats")) return answer(url, init);
+      posts++;
+      throw new Error("offline");
+    };
+    const peer = await connected({ ...FAST, lostMs: 60_000, statsMs: 10 });
+    Object.assign(peer, { getStats });
+    frame!();
+    peer.say(PLACE);
+    peer.say({ ...PLACE, rect: { ...PLACE.rect, y: 20 } });
+    peer.say(`{"stats":{"reason":"bandwidth"}}`);
+    await wait(150);
+    frame!();
+    expect(shown.at(-1)?.rect.y).toBe(20);
+    // Every window after the pause at the start has settled is bad (a freeze); the first post goes at once.
+    await wait(2_200);
+    frame!();
+    expect([posts, peer.closed, shown.at(-1)?.rect.y]).toEqual([1, false, 20]);
+  });
+
   test("closing ends the connection and nothing asks again", async () => {
     const peer = await connected();
     stop();

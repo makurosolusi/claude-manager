@@ -12,6 +12,36 @@ test("the page reports places and states only, never a title, address or text", 
   expect(senderScript("k")).not.toMatch(/document\.title|location|currentSrc|innerText|textContent|\.src\b/);
 });
 
+test("the sender reports its own numbers at most once every 5 s, as differences", async () => {
+  let now = 0, every = () => {};
+  const sent: string[] = [];
+  let encoded = 0;
+  class Peer {
+    iceGatheringState = "complete";
+    localDescription = { type: "offer", sdp: "v=0" };
+    createDataChannel() { return { readyState: "open", send: (s: string) => void sent.push(s) }; }
+    addTransceiver() { return { sender: {} }; }
+    async createOffer() { return {}; }
+    async setLocalDescription() {}
+    addEventListener() {}
+    async getStats() {
+      encoded += 150;
+      return [
+        { type: "outbound-rtp", kind: "video", qualityLimitationReason: "bandwidth", targetBitrate: 100_000, framesEncoded: encoded, framesSent: encoded, totalEncodeTime: encoded / 100, frameWidth: 270, frameHeight: 480 },
+      ];
+    }
+  }
+  const run = new Function("window", "document", "RTCPeerConnection", "setInterval", "performance", "innerWidth", "innerHeight", `return ${senderScript("k")}`);
+  await run({}, { querySelectorAll: () => [] }, Peer, (fn: () => void) => void (every = fn), { now: () => now }, 500, 890);
+  for (now = 100; now <= 10_000; now += now === 7_000 ? 400 : 100) {
+    every();
+    await Bun.sleep(0);
+  }
+  const stats = sent.filter((s) => s.startsWith(`{"stats":`)).map((s) => JSON.parse(s).stats);
+  expect(stats).toHaveLength(2);
+  expect(stats[1]).toEqual({ reason: "bandwidth", kbps: 100, encoded: 150, sent: 150, encodeMs: 10, w: 270, h: 480, lateMs: 300 });
+});
+
 test("boxes close to each other become one, unless that one would be too big", () => {
   const a = { x: 0, y: 0, w: 10, h: 10 }, b = { x: 0, y: 30, w: 10, h: 10 }, between = { x: 0, y: 14, w: 10, h: 12 };
   expect(joinBoxes([a, b], 6, 1_000)).toEqual([a, b]);
