@@ -26,7 +26,7 @@ import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
 import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
-import { botNamesOf, callsOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood } from "@/lib/workspace.turn.ts";
+import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
@@ -127,6 +127,13 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   const sentImages = new Map(pending.flatMap((p) => (p.uuid && p.images ? [[p.uuid, p.images] as const] : [])));
   const moodOf = (r: unknown) => (r === lastReply ? crew.mood ?? (running ? "planning" : undefined) : undefined);
+  /** The call that ended a reply's work: its last one, when the reply ended as failed. Every other error is only a note. */
+  const brokeOn = (r: Reply): string | undefined => {
+    if (r === lastReply && (running || crew.mood === "stopped")) return undefined;
+    const isError = view.footers.filter((f) => f.afterId !== null && r.ids.includes(f.afterId)).at(-1)?.isError;
+    const errored = !!chat.messages.find((m) => m.id === r.ids.at(-1))?.error;
+    return outcomeOf({ isError }, false, errored) === "failed" ? callsOf(r, chat).at(-1)?.id : undefined;
+  };
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
   return (
@@ -172,6 +179,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
         const foot = end ? totalsOf(view.footers, end.ids) : {};
         const text = end ? replyText(end.ids) : "";
+        const failedId = reply && brokeOn(reply);
         return (
           <li key={m.id} id={messageAnchor(m.id)} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
             {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
@@ -187,7 +195,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
                 {replySegments(m).map((seg, i, all) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
                   <Fragment key={i}>
-                    <ToolGroup hidePaths={crew.hidePaths} tools={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => !delegationOf(t))} />
+                    <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => !delegationOf(t))} />
                     <DelegatedCards calls={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={ctx} />
                   </Fragment>
                 )))}

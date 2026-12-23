@@ -11,6 +11,7 @@ import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
 import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
 import { WorkerRelay } from "@/components/workspace.worker.relay.tsx";
+import { noteReason } from "@/lib/chat.tool.line.ts";
 import { fmtTokens } from "@/lib/format.ts";
 import { listWorkers, workerAction, workerErrorText } from "@/lib/workers.client.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
@@ -40,13 +41,14 @@ interface Props {
 
 const H = "text-xs font-medium tracking-wide text-muted-foreground uppercase";
 
-/** One step of the log: a message, or a tool call with its input and short result. */
-function Step({ s, hide }: { s: SubagentStep; hide?: boolean }) {
+/** One step of the log: a message, or a tool call with its input and short result. An error is a grey note; red only when it `failed` the worker. */
+export function WorkerStep({ s, hide, failed = false }: { s: SubagentStep; hide?: boolean; failed?: boolean }) {
   if (s.kind === "text") return <li className="text-sm [&_*]:text-sm"><Prose text={taskText(s.text, hide)} /></li>;
   return (
     <li className="flex min-w-0 flex-col gap-0.5 rounded-md border bg-muted/40 px-2 py-1.5 text-xs">
       <span className="truncate"><span className="font-medium">{s.name}</span> <span className="text-muted-foreground">{taskText(s.input, hide)}</span></span>
-      {s.result !== undefined && <span className={`line-clamp-4 break-words whitespace-pre-wrap ${s.isError ? "text-tone-danger-fg" : "text-muted-foreground"}`}>{s.result ? taskText(s.result, hide) : "(no output)"}</span>}
+      {s.isError && <span className={failed ? "text-tone-danger-fg" : "text-muted-foreground"}>{failed ? "failed" : noteReason({ name: s.name, preview: s.result })}</span>}
+      {s.result !== undefined && <span className={`line-clamp-4 break-words whitespace-pre-wrap ${s.isError && failed ? "text-tone-danger-fg" : "text-muted-foreground"}`}>{s.result ? taskText(s.result, hide) : "(no output)"}</span>}
       {s.result === undefined && <span className="text-tone-info-fg">Running…</span>}
     </li>
   );
@@ -82,6 +84,8 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
       .finally(() => setStopping(false));
   };
   const l = log.state === "ready" ? log.log : null;
+  // Only a worker that ended as failed has a step that stopped it: its last tool call.
+  const lastStep = state === "failed" ? l?.steps.findLast((s) => s.kind === "tool") : undefined;
   return (
     <Portal>
     <aside data-overlay aria-label={`${nick}'s live view`} className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(480px,100vw)] flex-col border-l bg-background shadow-xl`}>
@@ -115,7 +119,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
         {l && l.steps.length > 0 && (
           <section className="flex flex-col gap-1">
             <h3 className={H}>Steps{l.truncated ? " (latest)" : ""}</h3>
-            <ol className="flex flex-col gap-1.5">{l.steps.map((s, i) => <Step key={s.kind === "tool" ? s.id : `t${i}`} s={s} hide={hidePaths} />)}</ol>
+            <ol className="flex flex-col gap-1.5">{l.steps.map((s, i) => <WorkerStep key={s.kind === "tool" ? s.id : `t${i}`} s={s} hide={hidePaths} failed={s === lastStep} />)}</ol>
           </section>
         )}
         {l?.final && state !== "working" && <section className="flex flex-col gap-1"><h3 className={H}>Final report</h3><div className="rounded-md bg-muted/50 p-2 text-sm [&_*]:text-sm"><Prose text={taskText(l.final, hidePaths)} /></div></section>}

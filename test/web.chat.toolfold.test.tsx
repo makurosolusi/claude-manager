@@ -28,7 +28,7 @@ describe("tool rows fold into one quiet line", () => {
     expect(renderToStaticMarkup(<ToolGroup tools={one} />)).toContain("1 work step");
   });
   test("a running or failed call stays visible under the folded line", () => {
-    const html = renderToStaticMarkup(<ToolGroup tools={[call("ok"), call("bad cmd", { status: "error" }), call("live cmd", { status: "running" })]} />);
+    const html = renderToStaticMarkup(<ToolGroup tools={[call("ok"), call("bad cmd", { status: "error" }), call("live cmd", { status: "running" })]} failedId="c-bad cmd" />);
     expect(html).toContain("bad cmd");
     expect(html).toContain("live cmd");
     expect(html).not.toContain(">ok<");
