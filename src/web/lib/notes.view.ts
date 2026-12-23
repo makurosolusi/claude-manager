@@ -1,7 +1,7 @@
 // What the Notes page shows, as plain functions: the list order, the dates, the tag counts, the templates and the action items of a body.
 import { defaultTitle } from "../../notes/notes.templates.ts";
 import type { RecBrief } from "../../notes/notes.rec.types.ts";
-import { GLOBAL_PROJECT, NOTE_AUTHOR_KINDS, NOTE_KINDS, type NoteAuthorKind, type NoteFacets, type NoteKind, type NoteMeta, type NoteTemplate } from "../../notes/notes.types.ts";
+import { GLOBAL_PROJECT, NOTE_AUTHOR_KINDS, NOTE_KINDS, type NoteAuthorKind, type NoteFacets, type NoteHeard, type NoteKind, type NoteMeta, type NoteTemplate } from "../../notes/notes.types.ts";
 import { parseChecklist, type ChecklistItem } from "../../tasks/tasks.docs.parse.ts";
 import { fmtRecTime } from "./rec.cut.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
@@ -122,11 +122,15 @@ export function heardParts(text: string, q: string): { text: string; hit: boolea
   return parts;
 }
 
-/** The line a link opens a note at (`?at=`): a segment or passage number from 1. */
-export function atOf(params: URLSearchParams): number | undefined {
-  const at = Number(params.get("at"));
-  return Number.isInteger(at) && at > 0 ? at : undefined;
+/** The address of a hit's line: "12" is segment 12 of the recording, "v2" passage 2 of what was spoken into the note. A note can have both. */
+export const lineOf = (h: NoteHeard): string => `${h.in === "voice" ? "v" : ""}${h.n}`;
+/** The line a link opens a note at (`?at=`), as `lineOf` writes it. */
+export function atOf(params: URLSearchParams): string | undefined {
+  const at = params.get("at") ?? "";
+  return /^v?[1-9]\d*$/.test(at) ? at : undefined;
 }
+/** Asks an open note to go to a line; the same line in a new object goes there again. */
+export interface NoteAt { line: string }
 
 /** The tooltip of a row's time: when it changed and when it was written, in full. */
 export const timesTitle = (n: Pick<NoteMeta, "created" | "updated">): string => `Updated ${stamp(n.updated)}\nCreated ${stamp(n.created)}`;

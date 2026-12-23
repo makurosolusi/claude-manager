@@ -7,7 +7,7 @@ import type { NotesEditorHandle } from "@/components/notes.editor.entry.ts";
 import { NotesEditor } from "@/components/notes.editor.tsx";
 import { NotesToolbar } from "@/components/notes.toolbar.tsx";
 import { lengthText, RecordingHead, RecordingPlayer, usePlayer, type RecordingState } from "@/components/recording.panel.tsx";
-import { originalText, OriginalText, textRows, TextTools, useTextFind } from "@/components/recording.text.tsx";
+import { originalText, OriginalText, lineKey, partKey, saidOf, textRows, TextTools, useTextFind } from "@/components/recording.text.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
@@ -15,6 +15,7 @@ import { Z } from "@/lib/layers.ts";
 import { appendTranscript } from "@/lib/mic.record.ts";
 import type { SaveState } from "@/lib/notes.autosave.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
+import type { NoteAt } from "@/lib/notes.view.ts";
 import { retryRecording } from "@/lib/rec.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -59,10 +60,12 @@ interface Props {
   inPanel?: boolean;
   /** Beside the text when there is room, else below it: action items and decisions. */
   side?: ReactNode;
+  /** Opens Original text at this line, and again whenever a new object comes: keep it stable between renders. */
+  at?: NoteAt;
 }
 
 /** The body of the open note. Give it the note's id as `key`: tab, search and player belong to one note. */
-export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side }: Props) {
+export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, at }: Props) {
   const id = useId();
   const readOnly = privacy !== false, hidden = privacy === true;
   const recorded = !!note.recording;
@@ -72,7 +75,17 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side }:
   const find = useTextFind(rows);
 
   const tabs = tabsOf(note, rec.detail?.seconds ?? note.recording?.seconds ?? 0);
-  const [picked, setPicked] = useState<NoteTab | null>(null);
+  const [picked, setPicked] = useState<NoteTab | null>(at === undefined ? null : "original");
+  // The line Original text goes to as soon as it is there; null once it went.
+  const [goTo, setGoTo] = useState(at === undefined ? null : lineKey(at.line));
+  const [opened, setOpened] = useState(at);
+  if (opened !== at) {
+    setOpened(at);
+    if (at !== undefined) { setPicked("original"); setGoTo(lineKey(at.line)); }
+  }
+  const sources = rec.detail?.recording.summary.sources;
+  const said = useMemo(() => saidOf(rows, sources), [rows, sources]);
+  const drafts = useRef(new Map<string, string>());
   const opening = hidden ? "note" : openingTab(note.recording, rec.detail);
   // Once the original text is on screen it stays, also when the summary lands: nobody loses the line he reads.
   useEffect(() => { if (opening === "original") setPicked((t) => t ?? "original"); }, [opening]);
@@ -126,12 +139,13 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side }:
       {/* The text stays mounted behind the other tab: its undo history and a running mic go on. */}
       <div {...(tabs.length ? { role: "tabpanel", id: `${id}-panel-note`, "aria-labelledby": `${id}-tab-note` } : {})} hidden={tab !== "note"}
         className={cn(tab === "note" && "grid min-w-0 gap-6", side && "@3xl/note:grid-cols-[minmax(0,1fr)_17rem]")}>
-        <NotesEditor key={open.rev} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={onProblem} onHandle={setHandle} onTransaction={() => redraw((n) => n + 1)} />
+        <NotesEditor key={open.rev} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={onProblem} onHandle={setHandle} onTransaction={() => redraw((n) => n + 1)}
+          said={said} onSaid={(n) => { setPicked("original"); setGoTo(partKey(n)); }} />
         {side && <aside aria-label="From this note" className="flex min-w-0 flex-col gap-3 @3xl/note:[&_li:has(>svg)]:items-start @3xl/note:[&_li>svg]:mt-0.5 @3xl/note:[&_li:has(>svg)>:last-child]:ml-6 @3xl/note:[&_li>span]:basis-[calc(100%-1.5rem)]">{side}</aside>}
       </div>
       {tabs.length > 0 && <div role="tabpanel" id={`${id}-panel-original`} aria-labelledby={`${id}-tab-original`} hidden={tab !== "original"}>
         {tab === "original" && <OriginalText detail={readOnly ? null : rec.detail} error={rec.error} recorded={recorded} spoken={spoken} rows={rows} player={player} find={find} hidden={hidden} readOnly={readOnly} busy={rec.busy}
-          onRetry={() => rec.act(() => retryRecording(note.id, { what: "text" }))} />}
+          onRetry={() => rec.act(() => retryRecording(note.id, { what: "text" }))} onFix={readOnly ? undefined : rec.fix} drafts={drafts.current} goTo={goTo} onArrived={() => setGoTo(null)} />}
       </div>}
     </div>
   );

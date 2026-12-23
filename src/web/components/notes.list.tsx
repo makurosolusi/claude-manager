@@ -19,7 +19,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { ANY_VERSION, restoreNote, saveNote, trashNote } from "@/lib/notes.client.ts";
 import { useNoteGrouping } from "@/lib/notes.list.use.ts";
-import { cutGroups, groupNotes, heardParts, kindOf, NO_FILTER, previewOf, projectNamer, recordingWords, rowTime, tagCounts, timesTitle, titleOf, type NoteFilter } from "@/lib/notes.view.ts";
+import { cutGroups, groupNotes, heardParts, kindOf, lineOf, NO_FILTER, previewOf, projectNamer, recordingWords, rowTime, tagCounts, timesTitle, titleOf, type NoteFilter } from "@/lib/notes.view.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -46,8 +46,8 @@ interface Props {
   selectedId: string | null;
   /** The clock the times and the Today / Yesterday groups count from. */
   now: number;
-  /** `at`: the spoken line the search found, when the row shows one. */
-  onOpen: (id: string, at?: number) => void;
+  /** `at`: the spoken line the search found (`lineOf`), when the row shows one. */
+  onOpen: (id: string, at?: string) => void;
   /** Starts a note from the empty list. */
   onNew?: () => void;
   /** Pin, Copy link and Trash on each row: on hover or focus, behind one button on touch screens. */
@@ -97,7 +97,7 @@ function Said({ text, q }: { text: string; q: string }) {
   );
 }
 
-interface RowProps { n: NoteMeta; q: string; selected: boolean; time: string; nameOf: ManagerNameOf; project: string | null; onOpen: (id: string, at?: number) => void; actions?: NoteQuickActions; rowProps: ListKeys["rowProps"] }
+interface RowProps { n: NoteMeta; q: string; selected: boolean; time: string; nameOf: ManagerNameOf; project: string | null; onOpen: (id: string, at?: string) => void; actions?: NoteQuickActions; rowProps: ListKeys["rowProps"] }
 
 /** One note: what kind it is, its title and when it changed; the start of its text; then the length, who wrote it (when not the owner), the project and the tags. */
 function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps }: RowProps) {
@@ -110,7 +110,7 @@ function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps 
   const details = !!(n.recording || writer || project || n.tags.length);
   return (
     <li {...rowProps(n.id)} className="focus-ring-inset group relative flex min-w-0 scroll-mt-10 rounded-lg max-md:scroll-mt-24">
-      <button type="button" onClick={() => onOpen(n.id, heard?.n)}aria-current={selected ? "true" : undefined}
+      <button type="button" onClick={() => onOpen(n.id, heard && lineOf(heard))} aria-current={selected ? "true" : undefined}
         className={cn("focus-ring-inset flex w-full min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2 py-2 text-left motion-safe:transition-colors motion-safe:duration-(--motion-press) max-sm:min-h-touch", selected ? SELECTED_FILL : "hover:bg-surface-hover")}>
         <NoteKindIcon kind={kindOf(n)} className="mt-0.5" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -154,7 +154,7 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
   const unread = total > items.length;
   const more = (key: string) => unread && (by !== "date" || key === all.at(-1)?.key);
   const { listProps, rowProps } = useListKeys({
-    enter: (id) => onOpen(id, filter.q.trim() ? items.find((x) => x.id === id)?.heard?.n : undefined),
+    enter: (id) => { const heard = filter.q.trim() ? items.find((x) => x.id === id)?.heard : undefined; onOpen(id, heard && lineOf(heard)); },
     keys: { p: (id) => { const n = items.find((x) => x.id === id); if (n && actions) actions.onPin(n); } },
   });
   const empty = !loading && !error && items.length === 0;

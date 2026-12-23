@@ -10,13 +10,14 @@ import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { introOf, quoteForChat, SEND_MAX_CHARS } from "@/lib/notes.float.ts";
 import { useOpenNote } from "@/lib/notes.open.use.ts";
+import type { NoteAt } from "@/lib/notes.view.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 
 const SAID_MS = 2500;
 const SHORTENED_TOAST_MS = 4000;
 
 /** One note inside the floating panel: Pin, Send to chat, the title, and the same body as on the Notes page. Edits save on their own; privacy mode makes it read-only. */
-export function FloatNote({ id, onTitle }: { id: string; onTitle: (title: string | null) => void }) {
+export function FloatNote({ id, at, onTitle }: { id: string; /** Opens it at this line of its original text. */ at?: NoteAt; onTitle: (title: string | null) => void }) {
   const open = useOpenNote(id);
   const privacy = usePrivacy();
   const readOnly = privacy !== false;
@@ -54,7 +55,7 @@ export function FloatNote({ id, onTitle }: { id: string; onTitle: (title: string
       {open.save === "conflict" && <NoteConflictBanner busy={false} onUseDisk={() => void open.reload()} onKeepMine={() => void open.keepMine()} />}
       <NoteTitle open={open} readOnly={readOnly} className="text-title" />
       <p className="text-meta text-muted-foreground"><NoteAuthorLine note={note} now={Date.now()} /></p>
-      <NoteBody key={note.id} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem} inPanel />
+      <NoteBody key={note.id} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem} inPanel at={at} />
     </article></div>
   );
 }

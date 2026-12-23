@@ -129,17 +129,17 @@ describe("conflict banner", () => {
 describe("action items and decisions", () => {
   const items = actionItems("- [ ] Call the bank\n- [x] Send the file (T-52)");
   test("a line without a task offers Make task; one that is a task links to its T-n", () => {
-    const out = html(createElement(NoteItems, { items, canMake: true, onMake: async () => undefined, taskHref: (no) => `#/workspace?task=${no}` }));
+    const out = html(createElement(NoteItems, { items, canMake: true, onMake: async () => undefined, onMakeAll: async () => undefined, taskHref: (no) => `#/workspace?task=${no}` }));
     expect(out).toContain("Make task");
     expect(out.match(/Make task/g)).toHaveLength(1);
     expect(out).toContain('href="#/workspace?task=52"');
     expect(out).toContain("T-52");
   });
   test("Make task is off while a conflict waits", () => {
-    expect(html(createElement(NoteItems, { items, canMake: false, onMake: async () => undefined, taskHref: () => "#" }))).toMatch(/<button[^>]*disabled[^>]*>Make task/);
+    expect(html(createElement(NoteItems, { items, canMake: false, onMake: async () => undefined, onMakeAll: async () => undefined, taskHref: () => "#" }))).toMatch(/<button[^>]*disabled[^>]*>Make task/);
   });
   test("a note without checklist lines or decisions shows neither section", () => {
-    expect(html(createElement(NoteItems, { items: [], canMake: true, onMake: async () => undefined, taskHref: () => "#" }))).toBe("");
+    expect(html(createElement(NoteItems, { items: [], canMake: true, onMake: async () => undefined, onMakeAll: async () => undefined, taskHref: () => "#" }))).toBe("");
     expect(html(createElement(NoteDecisions, { items: [], canSave: true, onSave: async () => undefined }))).toBe("");
   });
   test("each decision can be saved to the brain", () => {

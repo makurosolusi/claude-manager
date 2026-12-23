@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { useNoteActions } from "@/lib/notes.actions.use.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
-import { actionItems, parseTags, timesTitle } from "@/lib/notes.view.ts";
+import { actionItems, parseTags, timesTitle, type NoteAt } from "@/lib/notes.view.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -26,6 +26,8 @@ interface Props {
   actions: ReturnType<typeof useNoteActions>;
   taskHref: (no: number) => string;
   onBack: () => void;
+  /** Opens Original text at this line: NoteBody's `at`. */
+  at?: NoteAt;
 }
 
 /** "Today 14:02", "Yesterday 09:15", "22 Dec 09:15", or with the year when it is another one; the clock as in the list. */
@@ -63,7 +65,7 @@ export function NoteTags({ tags, readOnly, onChange }: { tags: readonly string[]
 }
 
 /** The open note: title and actions, its facts and tags, then the body (notes.body.tsx) with action items and decisions beside it. */
-export function NotesPane({ open, actions, taskHref, onBack }: Props) {
+export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
   const { note } = open;
   const [history, setHistory] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -108,9 +110,9 @@ export function NotesPane({ open, actions, taskHref, onBack }: Props) {
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {open.save === "conflict" && <NoteConflictBanner busy={actions.busy} onUseDisk={() => void open.reload()} onKeepMine={() => void open.keepMine()} />}
       {history && <NoteHistory noteId={note.id} refresh={note.etag} onRestore={actions.restoreVersion} onClose={() => setHistory(false)} />}
-      <NoteBody key={note.id} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem}
+      <NoteBody key={note.id} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem} at={at}
         side={items.length || decisions.length ? <>
-          <NoteItems items={items} canMake={canAct} onMake={actions.makeTask} taskHref={taskHref} />
+          <NoteItems items={items} canMake={canAct} onMake={actions.makeTask} onMakeAll={actions.makeAllTasks} taskHref={taskHref} />
           <NoteDecisions items={decisions} canSave={canAct} onSave={actions.saveDecision} />
         </> : undefined} />
       <DeleteAudioDialog rec={rec} open={asking} onClose={() => setAsking(false)} />
