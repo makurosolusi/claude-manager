@@ -5,7 +5,7 @@ import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
 import { addMissingColumns } from "../src/peers/peers.db.ts";
 import { pruneChat } from "../src/peers/peers.prune.ts";
 import {
-  DAY_MS, DEFAULT_SETTINGS, decideArrival, DIRECT_TURNS_PER_HOUR, enqueue, expireWaiting, forward, getReview, holdForOwner, listReview, messageSettings, nextState, raiseAsk, redirect, reject, rejectAndBlock, rejectWaitingOf,
+  DAY_MS, DEFAULT_SETTINGS, decideArrival, enqueue, expireWaiting, forward, getReview, holdForOwner, listReview, messageSettings, nextState, raiseAsk, redirect, reject, rejectAndBlock, rejectWaitingOf,
   saveMessageSettings,
 } from "../src/peers/peers.review.ts";
 import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
@@ -34,20 +34,19 @@ const asks = (db: Database, id: string, now = T0) => (arrive(db, id, {}, now), r
 const approveAsBefore = (db: Database) => db.query("INSERT INTO review_approvals (thread_id, device, at, target) VALUES ('T1', ?, ?, 'kambing@shop')").run(FRIEND, T0);
 
 describe("pure decisions", () => {
-  test("arrival: limited, then rejected thread, else direct; nothing starts as forwarded", () => {
+  test("arrival: rejected thread, then over the limit, else direct; nothing starts as forwarded or is turned away for its number", () => {
     expect(decideArrival({ overLimit: false, threadRejected: false })).toMatchObject({ state: "direct", by: "system" });
     expect(decideArrival({ overLimit: false, threadRejected: true })).toMatchObject({ state: "rejected", by: "system" });
-    expect(decideArrival({ overLimit: true, threadRejected: true })).toMatchObject({ state: "limited", by: "system" });
-    expect(decideArrival({ overLimit: false, threadRejected: false, directOver: true })).toMatchObject({ state: "waiting", by: "system", reason: "direct-limit" });
+    expect(decideArrival({ overLimit: true, threadRejected: true })).toMatchObject({ state: "rejected", by: "system" });
+    expect(decideArrival({ overLimit: true, threadRejected: false })).toMatchObject({ state: "waiting", by: "system", reason: "rate-limit" });
   });
 
-  test("over the direct-turn cap the message waits for the owner, and the owner can still pass it on", async () => {
+  test("over the limit the message waits, and the owner can still pass it on", async () => {
     const db = await store();
-    const over = await arrive(db, "m-over", { directOver: true });
+    const over = await arrive(db, "m-over", { overLimit: true });
     expect(over).toBe("waiting");
-    expect(getReview(db, FRIEND, "m-over")?.state).toBe("waiting");
+    expect(getReview(db, FRIEND, "m-over")).toMatchObject({ state: "waiting", held: "limit" });
     expect(forward(db, FRIEND, "m-over")).toMatchObject({ state: "forwarded" });
-    expect(DIRECT_TURNS_PER_HOUR).toBe(10);
   });
 
   test("holdForOwner moves a direct message to waiting with a new expiry and an audit row", async () => {
@@ -103,12 +102,12 @@ describe("queue", () => {
     expect(listAudit(db)).toHaveLength(rows);
   });
 
-  test("over the limit is limited; a stored always-allow rule is ignored, so its message is only direct; both are audited", async () => {
+  test("over the limit waits; a stored always-allow rule is ignored, so its message is only direct; both are audited", async () => {
     const db = await store();
-    expect(arrive(db, "M1", { overLimit: true })).toBe("limited");
+    expect(arrive(db, "M1", { overLimit: true })).toBe("waiting");
     expect(arrive(db, "M2", { perms: { autoForward: ["*"] } })).toBe("direct");
     expect(listReview(db, "direct")).toMatchObject([{ msgId: "M2", decidedBy: "system" }]);
-    expect(listAudit(db).map((a) => [a.actor, a.action, a.detail]).reverse()).toEqual([["system", "arrive-limited", "rate-limit"], ["system", "arrive-direct", "new"]]);
+    expect(listAudit(db).map((a) => [a.actor, a.action, a.detail]).reverse()).toEqual([["system", "arrive-waiting", "rate-limit"], ["system", "arrive-direct", "new"]]);
   });
 
   test("forward lets that one message through and approves nothing else: the next one of the thread is only direct", async () => {
@@ -138,13 +137,13 @@ describe("queue", () => {
     expect(db.query("SELECT COUNT(*) AS n FROM review_approvals").get()).toEqual({ n: 0 });
   });
 
-  test("a flood of limited messages writes one audit row per device per hour", async () => {
+  test("a flood over the limit writes one audit row per device per hour", async () => {
     const db = await store();
-    for (const [i, id] of ["M1", "M2", "M3"].entries()) expect(arrive(db, id, { overLimit: true }, T0 + i * 1000)).toBe("limited");
-    expect(listAudit(db).filter((a) => a.action === "arrive-limited")).toHaveLength(1);
-    expect(listReview(db, "limited")).toHaveLength(3);
+    for (const [i, id] of ["M1", "M2", "M3"].entries()) expect(arrive(db, id, { overLimit: true }, T0 + i * 1000)).toBe("waiting");
+    expect(listAudit(db).filter((a) => a.action === "arrive-waiting")).toHaveLength(1);
+    expect(listReview(db)).toHaveLength(3);
     arrive(db, "M4", { overLimit: true }, T0 + 3_600_001);
-    expect(listAudit(db).filter((a) => a.action === "arrive-limited")).toHaveLength(2);
+    expect(listAudit(db).filter((a) => a.action === "arrive-waiting")).toHaveLength(2);
   });
 
   test("redirect names the other manager and adds it to the thread", async () => {

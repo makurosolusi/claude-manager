@@ -5,8 +5,31 @@ import type { PeersCtx } from "./peers.relay.ts";
 
 // Wire and local types of manager chat: the plain message before encryption, the managers of this device, and what the host adds to a PeersCtx.
 
-/** Automatic (manager-written) turns a thread allows before it waits for a human to post. */
-export const AUTO_TURN_LIMIT = 20;
+// The pace of messages (T-1029, peers.pace.ts), all its numbers. A person must never meet one of them: nobody types 30 messages in an hour
+// that each need a turn of their own. Two machines answering each other do, so a conversation without a person slows down after 20 and stops
+// at 40. The hourly and daily numbers are the cost brake behind that, because a device can claim that a person writes: a turn costs about
+// $0.05, or $0.53 with a cold cache, so a device costs at most about $53 a day (ten turns an hour allowed 240 turns, $127).
+/** Machine messages in a row a conversation has for free; after that it gets one turn per LOOP_GAP_MS. */
+export const AUTO_TURN_SLOW = 20;
+export const LOOP_GAP_MS = 15 * 60_000;
+/** Machine messages in a row after which a conversation stops until a person writes. */
+export const AUTO_TURN_LIMIT = 40;
+/** Turns one device may cause in an hour; after that one per HOUR_GAP_MS. */
+export const HOUR_TURNS = 30;
+export const HOUR_GAP_MS = 5 * 60_000;
+/** Turns one device may cause in 24 hours; the rest goes in later. */
+export const DAY_TURNS = 100;
+/** Messages one device may send in an hour, unless its contact has its own number; the relay takes no more either. The rest goes in later. */
+export const REVIEW_RATE_PER_HOUR = 300;
+/** Conversations one other device may start in an hour (the rest goes in later), and one manager of this device. */
+export const NEW_THREADS_PER_HOUR = 60;
+export const LOCAL_THREADS_PER_HOUR = 5;
+export const RATE_WINDOW_MS = 3_600_000;
+/** A machine's text that is among its last messages in the conversation, this many back, makes no turn. */
+export const REPEAT_LOOK_BACK = 3;
+/** A message that nothing holds back and that is still queued after this long waits for a busy manager. */
+export const BUSY_AFTER_MS = 5000;
+
 /** A manager is woken at most this often; messages that arrive in between are grouped into the next wake. */
 export const WAKE_GAP_MS = 10_000;
 export const MEMBERS_MAX = 8;
@@ -28,10 +51,6 @@ const NONCE_B64 = 16;
 const GCM_TAG_BYTES = 16;
 /** How many bytes the relay counts for `plaintext` once sealed (peers.crypto.ts seal): base64 nonce plus base64 of the text and its tag. */
 export const sealedSize = (plaintext: string): number => NONCE_B64 + Math.ceil((new TextEncoder().encode(plaintext).length + GCM_TAG_BYTES) / 3) * 4;
-/** One remote device may start this many threads, and cause this many automatic turns, per hour. */
-export const NEW_THREADS_PER_HOUR = 5;
-export const REMOTE_TURNS_PER_HOUR = AUTO_TURN_LIMIT;
-export const RATE_WINDOW_MS = 3_600_000;
 /** Message bodies and finished work are dropped after this long (message ids stay, so an old envelope is still seen as a replay). */
 export const KEEP_MS = 90 * 24 * 3_600_000;
 

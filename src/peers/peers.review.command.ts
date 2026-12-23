@@ -4,7 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { listAudit, writeAudit, type AuditEntry } from "./peers.audit.ts";
 import { canonicalId, showId } from "./peers.crypto.ts";
-import { AUTO_TURN_LIMIT, isThreadId, TEXT_MAX, type ChatCtx } from "./peers.chat.types.ts";
+import { isThreadId, TEXT_MAX, type ChatCtx } from "./peers.chat.types.ts";
 import { findContact, getContact } from "./peers.contacts.ts";
 import { deviceOfHandle, managerHandle, stateManagers } from "./peers.directory.ts";
 import { openPeersDb } from "./peers.db.ts";
@@ -14,7 +14,8 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { expireWaiting, forward, getReview, givenToManager, listReview, nextState, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
 import { setTalk, settingsView, talkRefusal, type SettingsView } from "./peers.settings.ts";
-import { deliverMessage, deliverReviewed, directFreeAt, getThread, isHuman, storedMessage } from "./peers.thread.ts";
+import { ownerLetsGo, waitOf, type Wait } from "./peers.pace.ts";
+import { deliverMessage, deliverReviewed, getThread, isHuman, storedMessage } from "./peers.thread.ts";
 import { postMessage } from "./peers.chat.ts";
 
 // The review queue of friends' messages, as the owner's verbs: `peers review | forward | redirect | reject | messages | audit`.
@@ -27,7 +28,8 @@ export const REVIEW_USAGE = `  peers review [--state waiting|direct|forwarded|re
                                       (owner only) Requests from other devices that wait for your yes; --state direct lists the other messages.
                                       A manager only answers them; nothing is done before your yes. Each shows as <device>/<id>.
   peers forward <device>/<id>         (owner only) Yes: give one message to the manager it was written to, which then does what it asks.
-  peers message <device>/<id>         (owner only) Give one message to its manager as a message: it can answer it, not act on it (Central only reads).
+  peers message <device>/<id>         (owner only) Give one message to its manager as a message now: it can answer it, not act on it (Central only reads).
+                                      A conversation that slowed down or stopped after many machine messages goes on.
   peers redirect <device>/<id> --to <manager>
                                       (owner only) Give a message to another manager instead; --to is its handle (<device>/<name>).
   peers reject <device>/<id> [--block]
@@ -129,6 +131,7 @@ async function checkLocalTarget(ctx: ChatCtx, db: Database, verb: ReviewVerb, fr
 /**
  * Passes one waiting or undecided message on to its manager as a message, not as work: the manager reads it in a message turn and can only
  * answer or ask (peers.direct.ts). It decides nothing, so a card stays a card. What would stop the turn is said here, not found out later.
+ * It also lets the conversation go on: the count of machine messages and the pace of the devices in it start again.
  */
 async function giveMessage(ctx: ChatCtx, db: Database, cur: ReviewRow, now: number): Promise<ReviewResult> {
   const name = `${showId(cur.fromDevice)}/${cur.msgId}`;
@@ -139,8 +142,9 @@ async function giveMessage(ctx: ChatCtx, db: Database, cur: ReviewRow, now: numb
   const c = getContact(db, cur.fromDevice);
   if (!c || c.blocked || c.state !== "active") throw new CliError(`${showId(cur.fromDevice)} is blocked or no longer linked`, 1, "conflict");
   const t = getThread(db, cur.threadId);
-  const why = !t ? "its conversation is gone" : t.autoTurns >= AUTO_TURN_LIMIT ? "the conversation is paused after 20 automatic turns: write in it first" : talkRefusal(db, { handle: cur.target, name: "" }, t.members);
+  const why = !t ? "its conversation is gone" : talkRefusal(db, { handle: cur.target, name: "" }, t.members);
   if (why) throw new CliError(why, 1, "conflict");
+  ownerLetsGo(db, cur.threadId, now); // the owner stepped in: a stopped or slowed conversation goes on, with this message first
   const delivered = deliverMessage(db, me, cur.fromDevice, cur.msgId, now);
   writeAudit(db, { actor: "owner", action: "message", device: cur.fromDevice, thread: cur.threadId, msg: cur.msgId }, now);
   return { item: getReview(db, cur.fromDevice, cur.msgId)!, delivered };
@@ -235,10 +239,18 @@ export function mutedNow(db: Database, now = Date.now()): { contacts: Map<string
   };
 }
 
-/** The list the owner sees: overdue items first become "expired". `heldUntil`: when the hourly limit lets the message go in by itself. */
-export function reviewList(db: Database, state: ReviewState = "waiting"): (ReviewRow & { heldUntil?: number })[] {
+/**
+ * The list the owner sees: overdue items first become "expired". `why` and `goesAt`: what keeps a message from its manager and until when
+ * (peers.pace.ts waitOf); `heldUntil` is the same time for one over an arrival limit, as pages of versions up to 3.31 read it.
+ */
+export function reviewList(db: Database, state: ReviewState = "waiting", now = Date.now()): (ReviewRow & Wait & { heldUntil?: number })[] {
   expireWaiting(db);
-  return listReview(db, state).map((r) => (r.state === "waiting" && r.held === "limit" ? { ...r, heldUntil: directFreeAt(db, r.fromDevice) } : r));
+  const rows = listReview(db, state);
+  const managers = rows.length ? stateManagers() : [];
+  return rows.map((r) => {
+    const wait = waitOf(db, deviceOfHandle(r.target), r.fromDevice, r.msgId, managers, [], now);
+    return { ...r, ...wait, ...(r.held === "limit" && wait.goesAt !== undefined ? { heldUntil: wait.goesAt } : {}) };
+  });
 }
 
 export const auditPage = (db: Database, before?: number): AuditEntry[] => listAudit(db, before);

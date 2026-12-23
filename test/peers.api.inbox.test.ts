@@ -2,13 +2,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
-import { AUTO_TURN_LIMIT, type LocalManager } from "../src/peers/peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, AUTO_TURN_SLOW, DAY_TURNS, LOOP_GAP_MS, type LocalManager } from "../src/peers/peers.chat.types.ts";
+import { countTurn } from "../src/peers/peers.pace.ts";
 import { managerSender, openAndSend, postMessage } from "../src/peers/peers.chat.ts";
 import { buildDirectory, cacheDirectory } from "../src/peers/peers.directory.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
-import { raiseAsk, setDesk } from "../src/peers/peers.review.ts";
+import { DAY_MS, raiseAsk, setDesk } from "../src/peers/peers.review.ts";
 import { acceptDevice } from "../src/peers/peers.link.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
@@ -170,6 +171,28 @@ describe("thread view", () => {
     const [q, a] = await view(thread);
     expect(q).toMatchObject({ mine: true, who: baru, auto: false, review: null, desk: null, label: "local manager laptop-app" });
     expect(a).toMatchObject({ mine: false, who: peacock, auto: false, review: { id: ref, state: "direct", ask: null, expiresAt: expect.any(Number), answer: true }, desk: null });
+  });
+
+  test("what a message waits for: a slowed loop has its time, a stopped one has none, the day pace has one", async () => {
+    const { thread, otherId, msgId } = await askAndAnswer();
+    const waits = async () => { const { why, goesAt } = (await view(thread))[1]; return { why, goesAt }; };
+    expect((await view(thread))[1]).not.toHaveProperty("why");
+    mine.db.query("UPDATE work SET done = 0, at = ? WHERE kind = 'desk'").run(Date.now());
+    const now = Date.now();
+    countTurn(mine.db, otherId, thread, now);
+    const turns = (n: number) => mine.db.query("UPDATE threads SET auto_turns = ? WHERE id = ?").run(n, thread);
+    turns(AUTO_TURN_SLOW + 1);
+    expect(await waits()).toEqual({ why: "loop", goesAt: now + LOOP_GAP_MS });
+    turns(AUTO_TURN_LIMIT);
+    expect((await view(thread))[1]).toMatchObject({ why: "loop", desk: "running" });
+    expect((await view(thread))[1]).not.toHaveProperty("goesAt");
+    turns(0);
+    for (let i = 1; i < DAY_TURNS; i++) countTurn(mine.db, otherId, thread, now);
+    expect(await waits()).toEqual({ why: "day", goesAt: now + DAY_MS });
+    const item = ((await call(req("GET", "/api/peers/review?state=direct", undefined, T))).body.items as any[])[0];
+    expect(item).toMatchObject({ msgId, why: "day", goesAt: now + DAY_MS });
+    await call(req("POST", "/api/peers/message", { id: `${otherId}:${msgId}` })); // "Let it in now"
+    expect((await view(thread))[1]).not.toHaveProperty("why");
   });
 
   test("a request for work shows its ask, waiting, and masked in privacy mode on the review list too", async () => {
