@@ -39,20 +39,30 @@ export function requeueNote(note: string | undefined, texts: string[]): string {
 }
 
 /** The owner's own words in a written turn, without what the app put before them; null for a turn that is the app's. */
-function ownWords(text: string, parts: TurnParts | undefined): string | null {
+export function ownWords(text: string, parts: TurnParts | undefined): string | null {
   const said = text.slice(parts?.at ?? parts?.brief?.[1] ?? 0).trim();
   return said && (parts?.his || !said.startsWith(APP_MARK)) ? said : null;
 }
+
+/** Uuids of written turns the host looks after by itself (host.condense.ts: its own `/compact`, messages it keeps whole): a dead child's note leaves them out. */
+export const hostTurns = new Set<string>();
+
+/** What the page says about messages of `turns` that no child read: `uuids`, how many are his, and the start of the first. */
+export const unreadOf = (uuids: string[], his: string[], was?: ManagerRecord["unread"]): NonNullable<ManagerRecord["unread"]> => {
+  const said = was?.said ?? his[0]?.slice(0, SAID_MAX_CHARS);
+  return { uuids: [...(was?.uuids ?? []), ...uuids], his: (was?.his ?? 0) + his.length, ...(said ? { said } : {}) };
+};
 
 /**
  * `requeueNote` on the record, plus what the page says about it (`unread`) and the turns' stored images: their uuids go to `noteImages`,
  * so the note's turn carries them again. `parts`: the dead child's, by uuid.
  */
-export function requeueTurns(rec: ManagerRecord, base: string | undefined, turns: readonly { uuid: string; text: string }[], log: (m: string) => void, parts: Readonly<Record<string, TurnParts>> = {}): void {
+export function requeueTurns(rec: ManagerRecord, base: string | undefined, unread: readonly { uuid: string; text: string }[], log: (m: string) => void, parts: Readonly<Record<string, TurnParts>> = {}): void {
+  const turns = unread.filter((t) => !hostTurns.has(t.uuid));
+  if (!turns.length) return void (base && (rec.note = base));
   rec.note = requeueNote(base, turns.map((t) => t.text));
   const his = turns.flatMap((t) => ownWords(t.text, parts[t.uuid]) ?? []);
-  const said = rec.unread?.said ?? his[0]?.slice(0, SAID_MAX_CHARS);
-  rec.unread = { uuids: [...(rec.unread?.uuids ?? []), ...turns.map((t) => t.uuid)], his: (rec.unread?.his ?? 0) + his.length, ...(said ? { said } : {}), ...(base ? {} : { chars: rec.note.length }) };
+  rec.unread = { ...unreadOf(turns.map((t) => t.uuid), his, rec.unread), ...(base ? {} : { chars: rec.note.length }) };
   try {
     const ids = withImages(turns.map((t) => t.uuid));
     if (ids.length) rec.noteImages = [...(rec.noteImages ?? []), ...ids];

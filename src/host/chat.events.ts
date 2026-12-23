@@ -8,7 +8,7 @@ import { apiStatusOf, callUsageOf, contextPctOf, mapStream, mapUser, mapWorker, 
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
 import type { TurnParts } from "../managers/turn.parts.ts";
-import type { CutBy } from "./manager.record.ts";
+import type { CutBy, ManagerRecord } from "./manager.record.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
 import type { EventImage } from "../attachments/attachments.blocks.ts";
 
@@ -52,7 +52,9 @@ export type UiEvent =
   /** `images`: a tool's screenshots and other images; their base64 `data` is host-only (see `publicEvent`). */
   | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string; images?: EventImage[] }
   /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). `parts`: who wrote which part of `text`, for drawing it only. */
-  | { type: "user"; uuid: string; text: string; images?: EventImage[]; parts?: TurnParts }
+  | { type: "user"; uuid: string; text: string; images?: EventImage[]; parts?: TurnParts;
+      /** The host sent this turn again (host.condense.ts): the uuids it was written under before. The page shows the message once. */
+      again?: string[] }
   | { type: "notice"; text: string }
   /**
    * A subagent line (it carries `parent_tool_use_id`). `toolUses` keep their inputs for the host worker registry only:
@@ -123,8 +125,26 @@ export interface MapState {
   tokens?: number;
   /** The command uuid of the turn that started last. */
   turn?: string;
-  /** The turn the host wrote for itself last (host.condense.ts); `on` until its result came. Here, so a host restart in the middle still knows it. */
-  quiet?: { uuid: string; on: boolean };
+  /** The turn the host wrote for itself last. Here, so a host restart in the middle still knows all of it. */
+  quiet?: QuietTurn;
+  /** `again` of turns written and not echoed yet, by uuid. */
+  again?: Record<string, string[]>;
+}
+
+/** The host's own turn (host.condense.ts). Times are ms on the registry's clock. */
+export interface QuietTurn {
+  uuid: string;
+  /** Until its result came, or it took far too long. */
+  on: boolean;
+  /** When it was written, and when it really began. */
+  since: number;
+  at?: number;
+  /** It condensed the conversation. */
+  ok?: true;
+  /** It was interrupted for taking too long. */
+  cut?: true;
+  /** What the record said before it, which it changes none of. */
+  before?: Pick<ManagerRecord, "lastEventAt" | "ownerStopHeld" | "hostStopHeld">;
 }
 
 /** A compaction ended without condensing anything: its "running" line goes. */
@@ -203,13 +223,16 @@ const inputTokens = (u: Json | undefined): number => num(u?.input_tokens) + num(
 const SAID: ReadonlySet<UiEvent["type"]> = new Set(["message", "delta", "notice", "tool_result", "retry", "denied"]);
 
 /** `e` as the chat may see it while the host's own turn is open: its command and answers are left out, its end is marked. Another turn still queued ahead of it passes as it is. */
-function duringQuiet(e: UiEvent, st: MapState, uuid: string): UiEvent | null {
+function duringQuiet(e: UiEvent, st: MapState, quiet: QuietTurn): UiEvent | null {
+  const { uuid } = quiet;
   if (e.type === "user") return e.uuid === uuid ? null : e;
   if (e.type === "turn_end") {
     if (e.userMessageUuid ? e.userMessageUuid !== uuid : st.turn !== undefined && st.turn !== uuid) return e;
-    st.quiet = { uuid, on: false };
+    st.quiet = { ...quiet, on: false };
+    st.turn = undefined;
     return { ...e, quiet: true };
   }
+  if (e.type === "system" && e.kind === "compact") quiet.ok = true;
   return st.turn === uuid && SAID.has(e.type) ? null : e;
 }
 
@@ -220,7 +243,12 @@ function duringQuiet(e: UiEvent, st: MapState, uuid: string): UiEvent | null {
 export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | null {
   const e = mapAny(m, st);
   if (e?.type === "lifecycle" && e.state === "started") st.turn = e.commandUuid;
-  return e && st.quiet?.on ? duringQuiet(e, st, st.quiet.uuid) : e;
+  if (e?.type === "user" && st.again?.[e.uuid]) {
+    e.again = st.again[e.uuid];
+    delete st.again[e.uuid];
+  }
+  // One that ended after the host stopped waiting for it is still nobody's.
+  return e && st.quiet && (st.quiet.on || st.turn === st.quiet.uuid) ? duringQuiet(e, st, st.quiet) : e;
 }
 
 function mapAny(m: unknown, st: MapState): UiEvent | null {

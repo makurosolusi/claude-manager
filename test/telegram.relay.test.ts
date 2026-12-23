@@ -187,10 +187,57 @@ describe("telegram reply relay (M8)", () => {
     expect(sent.at(-1)!.text).toContain("chat-a: the turn failed. Claude's servers were overloaded");
     expect(sent.at(-1)!.text).toContain("Not resent automatically: Bash already ran");
 
+    const told = sent.length;
     relay.track("a", "u3");
     relay.onEvent(user("a", "u3"));
     relay.onEvent(failEnd("u3", { text: "Prompt is too long", errors: [] }));
-    expect(sent.at(-1)!.text).toBe("chat-a: the turn failed. The conversation is too long for the model's context window. The app tidies the chat's memory and goes on by itself; nothing to do.");
+    expect([sent.length, relay.size()]).toEqual([told, 1]); // the host repairs the chat and sends it again: nothing to tell him yet
+  });
+
+  describe("a message the conversation was too long for", () => {
+    const refused = (id: string, uuid: string) => ev(id, { type: "turn_end", subtype: "success", isError: true, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: uuid, error: { text: "Prompt is too long", errors: [] } });
+    const status = (id: string, o: { status?: string; next?: "ignore" | "owner" }): HostEvent =>
+      ({ type: "status", managerId: id, status: (o.status ?? "waiting") as "waiting", manager: { id, lastError: { class: "context", message: "x", at: "", next: o.next ?? "ignore", retry: null } } as unknown as ManagerRecord });
+
+    test("silent until its answer, also when that comes from the new chat and the old one went to sleep", () => {
+      const { relay, sent } = setup();
+      relay.track("a", "u1", "what now?");
+      relay.onEvent(user("a", "u1"));
+      relay.onEvent(message("a", "Prompt is too long"));
+      relay.onEvent(refused("a", "u1"));
+      relay.onEvent(status("a", {}));
+      relay.onEvent(status("a", { status: "suspended" }));
+      expect(sent).toEqual([]);
+      relay.onEvent(ev("b", { type: "user", uuid: "u2", text: "x", again: ["u1"] }));
+      relay.onEvent(message("b", "the answer"));
+      relay.onEvent(turnEnd("b", { uuid: "u2" }));
+      expect(sent.map((s) => s.text)).toEqual(["the answer"]);
+      expect(relay.size()).toBe(0);
+    });
+
+    test("he hears once that the host gave up, is asked nothing, and still gets the answer that comes later", () => {
+      const { relay, sent } = setup();
+      relay.track("a", "u1", "what now?");
+      relay.onEvent(user("a", "u1"));
+      relay.onEvent(refused("a", "u1"));
+      relay.onEvent(status("a", { next: "owner" }));
+      relay.onEvent(status("a", { next: "owner" }));
+      expect(sent.map((s) => s.text)).toEqual(["chat-a: this chat's memory is full and could not be tidied yet. Your message is kept whole and goes along with the next one."]);
+      expect(relay.pending()).toEqual([]); // no "has not answered yet" on top
+      relay.onEvent(ev("a", { type: "user", uuid: "u2", text: "x", again: ["u1"] }));
+      relay.onEvent(message("a", "the answer"));
+      relay.onEvent(turnEnd("a", { uuid: "u2" }));
+      expect(sent.at(-1)!.text).toBe("the answer");
+    });
+
+    test("after a host restart the refusal read back from the transcript is not sent as the answer", () => {
+      const { relay, sent } = setup();
+      relay.track("a", "u1", "what now?", { key: "u1", since: Date.now(), asked: true });
+      relay.onEvent(user("a", "u1"));
+      relay.onEvent(message("a", "(This answer was delayed because the host restarted.)\n\nPrompt is too long"));
+      relay.onEvent(turnEnd("a", { uuid: "u1" }));
+      expect([sent.length, relay.size()]).toEqual([0, 1]);
+    });
   });
 
   test("dispose clears every tracked message", () => {

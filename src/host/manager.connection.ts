@@ -138,8 +138,9 @@ export abstract class RegistryConnection extends RegistryCondense {
 
   /** Remembers the turn for a failover resend, then writes it. */
   protected override sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
-    this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}), ...(tail ? { tail } : {}) });
     super.sendLive(rec, live, text, uuid, app, images, tail);
+    if (this.lastTurns.get(rec.id)?.uuid === uuid) return; // a kept message went under it (host.condense.ts), and is remembered
+    this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}), ...(tail ? { tail } : {}) });
   }
 
   /**
