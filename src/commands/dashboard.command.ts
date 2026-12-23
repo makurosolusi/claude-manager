@@ -31,6 +31,7 @@ import { createLiveSocket, SPEECH_LIVE_PATH } from "../server/speech.live.ts";
 import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
+import { startChatSearch } from "../search/search.service.ts";
 import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
 import { startTrashPurgeLoop } from "./dashboard.trash.tick.ts";
 import { startUpdateLoop } from "./dashboard.update.tick.ts";
@@ -121,6 +122,7 @@ Options:
     if (!server) return RESTART_EXIT_CODE;
     const unwatch = watchPending(db);
     const timer = startSyncLoop(db, state, readOnly);
+    const stopSearch = startChatSearch(readOnly);
     const reaper = startOrphansLoop(state, readOnly);
     const purger = startTrashPurgeLoop(readOnly);
     const stopAutoUpdate = startUpdateLoop(readOnly, isSupervised(), bind, server.port ?? port);
@@ -130,6 +132,7 @@ Options:
     await new Promise<void>((resolve) =>
       process.once("SIGINT", () => {
         unwatch();
+        stopSearch();
         clearInterval(timer);
         if (reaper) clearInterval(reaper);
         if (purger) clearInterval(purger);

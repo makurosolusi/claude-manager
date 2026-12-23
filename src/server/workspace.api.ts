@@ -7,6 +7,7 @@ import { projectLabel, sessionName } from "../host/session.name.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { MANUAL_SQL } from "../db/sessions.archive.repository.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { sayingTitles } from "./chat.title.facts.ts";
 import { classifyProject } from "../projects/projects.classify.ts";
 import { pathOfId } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
@@ -80,8 +81,10 @@ function history(db: Database, url: URL): Response {
     `SELECT s.id, s.title, s.main_agent, s.last_ts, ${FIRST_PROMPT_SQL} AS first
      FROM sessions s WHERE s.project_cwd IN (?, ?) AND COALESCE(s.last_ts, '') < ? AND ${MANUAL_SQL("s")} = ? ORDER BY s.last_ts DESC LIMIT ?`,
   ).all(root, raw, before, archived, limit + 1);
-  const items: HistoryItem[] = rows.slice(0, limit).map((r) => ({
-    sessionId: r.id, title: chatTitle(r, root), lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
+  const page = rows.slice(0, limit).map((r) => ({ ...r, title: chatTitle(r, root) }));
+  const better = sayingTitles(db, page); // "baru" says nothing: his first message that does names the chat
+  const items: HistoryItem[] = page.map((r) => ({
+    sessionId: r.id, title: better.get(r.id) ?? r.title, lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
   }));
   return Response.json({ items, next: rows.length > limit ? (items.at(-1)?.lastTs ?? null) : null });
 }

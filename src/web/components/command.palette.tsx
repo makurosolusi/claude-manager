@@ -6,6 +6,10 @@ import { isSearchKey } from "@/lib/shortcuts.ts";
 import { useSleep } from "@/lib/sleep.live.ts";
 import { useVerbLists, verbItems, type VerbToast } from "@/lib/palette.verbs.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { HitLine } from "@/components/chat.hit.line.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
+import { READING_TEXT, SEARCH_EVENT } from "@/lib/chat.search.client.ts";
+import { usePaletteFound } from "@/lib/palette.found.ts";
 import { cn } from "@/lib/cn.ts";
 import { colorOf } from "@/lib/divisions.view.ts";
 import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
@@ -33,7 +37,7 @@ export function SearchButton({ onClick }: { onClick: () => void }) {
 /** The row's lead: a bot face, a tinted division tile, or the page/session icon. */
 function Lead({ item }: { item: PaletteItem }) {
   if (item.face) return <AgentAvatar role={item.face.name} manager={item.face.manager} icon={item.face.icon} size={24} decorative />;
-  const Icon = item.group === "Divisions" ? NAV_ICON.divisions : item.group === "Sessions" ? NAV_ICON.sessions : item.icon ?? UI_ICON.search;
+  const Icon = item.group === "Divisions" ? NAV_ICON.divisions : item.icon ?? UI_ICON.search;
   return (
     <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", item.group === "Divisions" ? colorOf(item) : "text-muted-foreground")}>
       <Icon className="size-4" />
@@ -48,12 +52,19 @@ const SHORTCUTS_ROW: PaletteItem = { id: "act:shortcuts", group: "Actions", labe
 
 function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Dispatch<PaletteAction>; notify: (t: VerbToast) => void }) {
   const id = useId();
-  const { managers, sessions, team, failed } = usePaletteData(state.query);
+  const data = usePaletteData(state.query);
+  const { managers, team } = data;
+  const found = usePaletteFound(state.query, managers, data.sessions);
+  const failed = data.failed || found.failed;
   const actions = useMemo(() => [...paletteActions(), SHORTCUTS_ROW], []);
   const lists = useVerbLists(state.query);
   const sleep = useSleep().state;
   const verbs = useMemo(() => verbItems(state.query, { now: new Date(), ...lists, sleep, mac: isMac(), notify }), [state.query, lists, sleep, notify]);
-  const items = useMemo(() => mergeItems(state.query, managers, sessions, team, actions, verbs), [state.query, managers, sessions, team, actions, verbs]);
+  const items = useMemo(() => mergeItems(state.query, managers, found.items, team, actions, verbs), [state.query, managers, found.items, team, actions, verbs]);
+  /** Enter came before the first result: it opens as soon as it is here. */
+  const eager = useRef(false);
+  useEffect(() => { eager.current = false; }, [state.query]);
+  useEffect(() => { if (eager.current && !found.busy) { eager.current = false; go(0); } }, [items, found.busy]);
   const active = Math.min(state.active, items.length - 1);
   const listRef = useRef<HTMLDivElement>(null);
   const optId = (i: number) => `${id}-opt-${i}`;
@@ -68,14 +79,15 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
-    else if (e.key === "Enter") { e.preventDefault(); go(active); }
+    else if (e.key === "Enter") { e.preventDefault(); if (items.length) go(active); else eager.current = found.busy; }
   };
+  const nothing = found.busy ? "Searching…" : found.reading ? READING_TEXT : "No matches. Try other words: this looks in projects, chats, tasks, notes, reminders, pages and settings.";
   return (
     <div className="flex max-h-[min(32rem,80dvh)] flex-col">
       <input
         autoFocus
         role="combobox"
-        aria-label="Search pages, settings, bots, divisions and sessions"
+        aria-label="Search projects, chats, tasks, notes, reminders, files, pages and settings"
         aria-autocomplete="list"
         aria-expanded={items.length > 0}
         aria-controls={`${id}-list`}
@@ -83,7 +95,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
         value={state.query}
         onChange={(e) => dispatch({ type: "query", query: e.target.value })}
         onKeyDown={onKey}
-        placeholder="Search pages, settings, bots (try “Cody”), divisions, sessions"
+        placeholder="Search anything: a chat, a task, a note, a page"
         className="h-12 shrink-0 border-b bg-transparent px-4 text-sm outline-hidden placeholder:text-muted-foreground"
       />
       <div ref={listRef} className="overflow-y-auto p-1">
@@ -100,9 +112,15 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
                   onClick={() => go(index)}
                   className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-sm hover:bg-surface-hover", index === active && "bg-surface-hover")}
                 >
-                  <span className="flex min-w-0 items-center gap-2.5"><Lead item={item} /><span className="truncate">{item.label}</span></span>
-                  <span className="flex min-w-0 shrink-0 items-center gap-2">
+                  <span className="flex min-w-0 items-center gap-2.5"><Lead item={item} />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{item.label}</span>
+                      {item.said && <span className="line-clamp-2 pb-1 text-xs text-muted-foreground"><HitLine {...item.said} /></span>}
+                    </span>
+                  </span>
+                  <span className={cn("flex min-w-0 shrink-0 items-center gap-2", item.said && "self-start pt-2.5")}>
                     {item.hint && <span className="max-w-32 min-w-0 truncate text-xs text-muted-foreground sm:max-w-48">{item.hint}</span>}
+                    {item.at && <span className="text-xs text-muted-foreground"><RelativeTime iso={item.at} /></span>}
                     {item.shortcut && <kbd aria-hidden className="shrink-0 rounded-sm border bg-muted px-1 font-mono text-[11px] text-muted-foreground max-sm:hidden">{item.shortcut}</kbd>}
                   </span>
                 </div>
@@ -111,9 +129,10 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
           ))}
         </div>
         <p role="status" className={items.length ? "sr-only" : "px-3 py-6 text-center text-sm text-muted-foreground"}>
-          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : "No matches. Try a page, a setting, a bot's name, a division or a session."}
+          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : nothing}
           {failed && " Some results could not load."}
         </p>
+        {items.length > 0 && (found.reading || failed) && <p aria-hidden className="px-3 py-2 text-xs text-muted-foreground">{found.reading ? READING_TEXT : "Some results could not load."}</p>}
       </div>
       <div aria-hidden className="flex shrink-0 items-center gap-4 border-t px-4 py-2 text-[11px] text-muted-foreground max-sm:hidden">
         <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> move</span>
@@ -125,7 +144,8 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
 }
 
 /**
- * ⌘K / Ctrl+K command palette on a native `<dialog>`: pages, settings, managers, agents (by nickname), divisions and sessions in one fuzzy list.
+ * ⌘K / Ctrl+K command palette on a native `<dialog>`: the one search box. Pages, settings, managers, agents (by nickname) and divisions in one fuzzy
+ * list with projects, chats (title and what was said), tasks, notes, reminders and files.
  * The body mounts only while open, so data loads on open. Mounted once on every page, it also runs the `?focus=` spotlight its rows link to.
  */
 export function CommandPalette({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
@@ -135,8 +155,10 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
   const closeToast = useCallback(() => setToast(null), []);
   useEffect(() => {
     const on = (e: globalThis.KeyboardEvent) => { if (isSearchKey(e)) { e.preventDefault(); dispatch({ type: "toggle" }); } };
+    const words = (e: Event) => { dispatch({ type: "open" }); dispatch({ type: "query", query: (e as CustomEvent<string>).detail }); };
     addEventListener("keydown", on);
-    return () => removeEventListener("keydown", on);
+    addEventListener(SEARCH_EVENT, words);
+    return () => { removeEventListener("keydown", on); removeEventListener(SEARCH_EVENT, words); };
   }, [dispatch]);
   useEffect(() => {
     const d = ref.current;

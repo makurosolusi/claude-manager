@@ -1,0 +1,257 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { openDb } from "../src/db/db.schema.ts";
+import { sync } from "../src/ingest/ingest.service.ts";
+import { MESSAGE_TURN_HEAD } from "../src/peers/peers.turn.text.ts";
+import { ChatIndex, chatsDbPath } from "../src/search/search.index.ts";
+import { lastSentence, LINE_MAX, lineOf } from "../src/search/search.line.ts";
+import { ChatReader } from "../src/search/search.reader.ts";
+import { startChatSearch } from "../src/search/search.service.ts";
+import type { ChatLast, ChatSearchPage } from "../src/search/search.types.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
+import { searchModule } from "../src/server/search.api.ts";
+import { TOKEN_HEADER } from "../src/server/write.guard.ts";
+import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
+import { useTempHome } from "./test.home.ts";
+
+// test-only: made-up transcripts in a temp HOME.
+const home = useTempHome();
+const BASE_TS = Date.parse("2026-12-20T08:00:00.000Z");
+let clock = 0;
+beforeEach(() => { clock = 0; });
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+interface Line { type: string; [k: string]: unknown }
+const at = () => new Date(BASE_TS + ++clock * 60_000).toISOString();
+const user = (text: string, extra: object = {}): Line => ({ type: "user", uuid: crypto.randomUUID(), timestamp: at(), message: { role: "user", content: text }, ...extra });
+const answer = (text: string, more: object[] = []): Line => ({ type: "assistant", uuid: crypto.randomUUID(), timestamp: at(), message: { role: "assistant", model: "m", content: [...more, { type: "text", text }] } });
+const toolResult = (text: string): Line => ({ type: "user", uuid: crypto.randomUUID(), timestamp: at(), toolUseResult: { stdout: text }, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: text }] } });
+
+const fileOf = (id: string, project = "toko") => join(home.claude, "projects", `-w-${project.replaceAll("/", "-")}`, `${id}.jsonl`);
+function chat(id: string, lines: Line[], project = "toko"): string {
+  const path = fileOf(id, project);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, lines.map((l) => `${JSON.stringify({ sessionId: id, cwd: `/w/${project}`, ...l })}\n`).join(""));
+  return path;
+}
+/** An index brought up to date with the transcripts. */
+async function built(ix = ChatIndex.open()): Promise<ChatIndex> {
+  await new ChatReader(ix, () => undefined).pass();
+  return ix;
+}
+const texts = (ix: ChatIndex, q: string, folders?: string[]) => ix.find(q, 20, folders).map((f) => f.text);
+
+describe("what is searched", () => {
+  test("a word that is only in an answer is found, with the owner's message it answers", async () => {
+    const ask = user("kenapa halaman ini lambat?");
+    chat(uuid(1), [ask, answer("Karena tombol simpan memuat semua gambar.")]);
+    const hit = (await built()).find("tombol simpan", 5)[0]!;
+    expect(hit).toMatchObject({ session: uuid(1), role: "assistant", near: ask.uuid as string, cwd: "/w/toko" });
+    expect(hit.text).toContain("tombol simpan");
+  });
+
+  test("tool output, thinking, app notes, commands, reminders and workers' reports are not", async () => {
+    chat(uuid(1), [
+      user("mulai dari sini"),
+      answer("beres", [{ type: "thinking", thinking: "zebrapikir" }, { type: "tool_use", id: "t", name: "Bash", input: { command: "echo zebraperintah" } }]),
+      toolResult("zebrakeluaran"),
+      user("[claude-manager] Reminder R-1: zebracatatan"),
+      user("<command-name>/zebraslash</command-name>"),
+      user("<task-notification><task-id>a</task-id><result>zebrapekerja</result></task-notification>"),
+      user('<agent-message from="a1">\nzebralapor\n</agent-message>'),
+      user("zebrarangkuman", { isCompactSummary: true }),
+      user("zebrameta", { isMeta: true }),
+      { ...answer("zebracabang"), isSidechain: true },
+      user("lanjut <system-reminder>zebraingat</system-reminder>"),
+    ]);
+    const ix = await built();
+    expect(texts(ix, "zebra")).toEqual([]);
+    expect(texts(ix, "lanjut")).toEqual(["lanjut"]);
+  });
+
+  test("another person's words in a message turn, and the answer that repeats them, are not; his next message is", async () => {
+    chat(uuid(1), [user("pagi kelinci"), user(`${MESSAGE_TURN_HEAD}T1 from Budi: rahasiakelinci`), answer("Budi bilang rahasiakelinci"), user("terima kasih kelinci"), answer("sama-sama kelinci")]);
+    expect(texts(await built(), "rahasiakelinci")).toEqual([]);
+    expect(texts(await built(), "kelinci")).toHaveLength(3);
+  });
+
+  test("a message turn that is read in two steps stays out", async () => {
+    const path = chat(uuid(1), [user("pagi"), user(`${MESSAGE_TURN_HEAD}T1 from Budi: hai`)]);
+    const ix = await built();
+    appendFileSync(path, `${JSON.stringify({ sessionId: uuid(1), cwd: "/w/toko", ...answer("Budi menulis musangrahasia") })}\n`);
+    await built(ix);
+    expect(texts(ix, "musangrahasia")).toEqual([]);
+  });
+
+  test("his Telegram words are found without the app's label", async () => {
+    chat(uuid(1), [user(`${TELEGRAM_LABEL}\ntolong cek gudang`)]);
+    const ix = await built();
+    expect(texts(ix, "gudang")).toEqual(["tolong cek gudang"]);
+    expect(texts(ix, "pairing")).toEqual([]);
+  });
+
+  test("secrets are masked before they are stored", async () => {
+    const key = `ghp_${"a1B2c3D4e5".repeat(4)}`;
+    chat(uuid(1), [user(`pakai kunci ${key} untuk rilis`)]);
+    const ix = await built();
+    expect(texts(ix, "kunci")[0]).toBe("pakai kunci *** untuk rilis");
+    ix.close();
+    for (const tail of ["", "-wal"]) {
+      const file = Bun.file(`${chatsDbPath()}${tail}`);
+      if (await file.exists()) expect(Buffer.from(await file.bytes()).includes(key)).toBe(false);
+    }
+  });
+});
+
+describe("how it is matched", () => {
+  test("newest first, the words together before the words apart, starts of words too, accents and case aside", async () => {
+    chat(uuid(1), [user("tombol simpan lama"), user("simpan dulu, baru tombol"), user("Tombol Simpan baru"), user("simpanan kafé")]);
+    const ix = await built();
+    expect(texts(ix, "tombol simpan")).toEqual(["Tombol Simpan baru", "tombol simpan lama", "simpan dulu, baru tombol"]);
+    expect(texts(ix, "simp")).toHaveLength(4);
+    expect(texts(ix, "CAFE")).toEqual([]);
+    expect(texts(ix, "kafe")).toEqual(["simpanan kafé"]);
+    for (const q of ["", "a", '"', "* OR", "text:", "NEAR("]) expect(() => ix.find(q, 5)).not.toThrow();
+    expect(ix.find("a", 5)).toEqual([]);
+  });
+
+  test("one project: its folder and those inside it, not its neighbour", async () => {
+    chat(uuid(1), [user("cari gajah satu")], "toko");
+    chat(uuid(2), [user("cari gajah dua")], "toko/web");
+    chat(uuid(3), [user("cari gajah tiga")], "toko-lama");
+    const ix = await built();
+    expect(texts(ix, "gajah")).toHaveLength(3);
+    expect(texts(ix, "gajah", ["/w/toko"]).sort()).toEqual(["cari gajah dua", "cari gajah satu"]);
+    expect(texts(ix, "gajah", ["/w/none"])).toEqual([]);
+  });
+});
+
+describe("following the chats", () => {
+  test("new messages are added once; a line still being written waits", async () => {
+    const path = chat(uuid(1), [user("satu badak")]);
+    const ix = await built();
+    const next = JSON.stringify({ sessionId: uuid(1), cwd: "/w/toko", ...user("dua badak") });
+    appendFileSync(path, next.slice(0, 40));
+    await built(ix);
+    expect(texts(ix, "badak")).toHaveLength(1);
+    appendFileSync(path, `${next.slice(40)}\n`);
+    await built(ix);
+    await built(ix);
+    expect(texts(ix, "badak")).toEqual(["dua badak", "satu badak"]);
+  });
+
+  test("a deleted chat leaves, one written anew is read again", async () => {
+    chat(uuid(1), [user("hapus panda")]);
+    const path = chat(uuid(2), [user("simpan panda"), user("panjang sekali supaya berkasnya lebih besar")]);
+    const ix = await built();
+    rmSync(fileOf(uuid(1)));
+    writeFileSync(path, `${JSON.stringify({ sessionId: uuid(2), cwd: "/w/toko", ...user("panda baru") })}\n`);
+    await built(ix);
+    expect(texts(ix, "panda")).toEqual(["panda baru"]);
+    ix.close();
+    expect(Buffer.from(await Bun.file(chatsDbPath()).bytes()).includes("hapus panda")).toBe(false);
+  });
+
+  test("a broken index starts over and finds everything again; the file is the owner's only", async () => {
+    chat(uuid(1), [user("temukan rusa")]);
+    (await built()).close();
+    for (const tail of ["-wal", "-shm"]) rmSync(`${chatsDbPath()}${tail}`, { force: true });
+    writeFileSync(chatsDbPath(), "not a database at all, but long enough to look like one".repeat(200));
+    const said: string[] = [];
+    const ix = ChatIndex.open(undefined, (l) => said.push(l));
+    expect(ix.complete).toBe(false);
+    expect(said).toHaveLength(1);
+    await built(ix);
+    expect(texts(ix, "rusa")).toEqual(["temukan rusa"]);
+    expect(ix.complete).toBe(true);
+    expect(statSync(chatsDbPath()).mode & 0o777).toBe(0o600);
+  });
+
+  test("a line longer than the limit is passed over, the next one is read", async () => {
+    const big = user("raksasa");
+    chat(uuid(1), [{ ...big, message: { role: "user", content: [{ type: "text", text: "raksasa" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(40 * 1024 * 1024) } }] } }, user("sesudahnya koala")]);
+    const ix = await built();
+    expect(texts(ix, "koala")).toHaveLength(1);
+    expect(texts(ix, "raksasa")).toEqual([]);
+  });
+});
+
+describe("the line of a result", () => {
+  test("stays short, around the words, and marks them", () => {
+    const { line, marks } = lineOf(`${"pembuka yang panjang ".repeat(20)}di sini **tombol simpan** ada\n\n${"penutup ".repeat(40)}`, ["tombol", "simpan"]);
+    expect(line.length).toBeLessThanOrEqual(LINE_MAX + 2);
+    expect(marks.map(([a, b]) => line.slice(a, b))).toEqual(["tombol", "simpan"]);
+    expect(line).not.toContain("*");
+  });
+  test("marks an accented word at its own place", () => {
+    const { line, marks } = lineOf("İstanbul kafé", ["kafe"]);
+    expect(marks.map(([a, b]) => line.slice(a, b))).toEqual(["kafé"]);
+  });
+  test("the last sentence of an answer", () => {
+    expect(lastSentence("Sudah.\n\n- satu\n- dua\n\nVersi 3.31.1 terbit. Mau saya lanjut?")).toBe("Mau saya lanjut?");
+    expect(lastSentence("Selesai")).toBe("Selesai");
+  });
+});
+
+describe("GET /api/search", () => {
+  const TOKEN = "t".repeat(64);
+  let db: Database;
+  let stop = () => undefined as void;
+  beforeEach(() => { db = openDb(); });
+  afterEach(() => { stop(); stop = () => undefined; db.close(); setPrivacy(false); });
+  const ask = async <T>(path: string, headers: Record<string, string> = { [TOKEN_HEADER]: TOKEN }, agent = false, readOnly = false): Promise<{ status: number; body: T }> => {
+    const req = new Request(`http://127.0.0.1:1${path}`, { headers });
+    if (agent) markActor(req, "manager:abc");
+    const res = (await searchModule.read(db, new URL(req.url), req, { readOnly, token: readOnly ? null : TOKEN } as never, 1))!;
+    return { status: res.status, body: (await res.json()) as T };
+  };
+  const ready = async () => {
+    await sync(db);
+    stop = startChatSearch(false);
+    for (let i = 0; i < 200 && (await ask<ChatSearchPage>("/api/search?q=xx")).body.state !== "ready"; i++) await Bun.sleep(10);
+  };
+
+  test("a hit names its project, title, time and line; an archived chat is labelled", async () => {
+    chat(uuid(1), [user("baru"), user("Rapikan tombol di halaman masuk"), answer("Tombol simpan sudah rapi.")]);
+    await ready();
+    db.run("UPDATE sessions SET archived_at = '2027-01-01T00:00:00Z'");
+    const { body } = await ask<ChatSearchPage>("/api/search?q=simpan");
+    expect(body.state).toBe("ready");
+    expect(body.hits).toEqual([expect.objectContaining({ session: uuid(1), project: "toko", root: "/w/toko", title: "Rapikan tombol di halaman masuk", line: "Tombol simpan sudah rapi.", marks: [[7, 13]], archived: true, role: "assistant" })]);
+    expect((await ask<ChatLast>(`/api/search/last?session=${uuid(1)}`)).body.last).toMatchObject({ role: "assistant", line: "Tombol simpan sudah rapi." });
+  });
+
+  test("a chat deleted a moment ago is not shown, also before the reading noticed", async () => {
+    chat(uuid(1), [user("cari unta")]);
+    await ready();
+    rmSync(fileOf(uuid(1)));
+    expect((await ask<ChatSearchPage>("/api/search?q=unta")).body.hits).toEqual([]);
+  });
+
+  test("without an index it says it is still reading, never that nothing matches", async () => {
+    chat(uuid(1), [user("cari unta")]);
+    expect((await ask<ChatSearchPage>("/api/search?q=unta")).body).toEqual({ hits: [], state: "reading" });
+  });
+
+  test("privacy mode masks paths in the line, the title and the project", async () => {
+    chat(uuid(1), [user("buka /opt/rahasia/berkas.txt lalu cek serigala")]);
+    await ready();
+    setPrivacy(true);
+    const { body } = await ask<ChatSearchPage>("/api/search?q=serigala");
+    expect(body.hits).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toContain("/opt/rahasia");
+    expect(JSON.stringify(body)).not.toContain('"/w/toko"');
+  });
+
+  test("the owner's page only: no token, an agent and a read-only dashboard are refused, as for a transcript", async () => {
+    for (const path of ["/api/search?q=unta", `/api/search/last?session=${uuid(1)}`]) {
+      expect((await ask(path, {})).status).toBe(403);
+      expect((await ask(path, undefined, true)).status).toBe(403);
+      expect((await ask(path, undefined, false, true)).status).toBe(403);
+    }
+    expect((await ask("/api/search/last?session=../x")).status).toBe(400);
+  });
+});

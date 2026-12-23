@@ -3,6 +3,10 @@ import { closeWhenWide } from "../src/web/components/shell.drawer.tsx";
 import { fuzzyScore } from "../src/web/lib/palette.match.ts";
 import { baseName, failReducer, groupItems, mergeItems, PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.sources.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
+import { parseLocate } from "../src/web/lib/chat.locate.ts";
+import type { ChatHit } from "../src/web/lib/chat.search.client.ts";
+import { parseHash } from "../src/web/lib/hash.route.ts";
+import { hitRows, projectRows, titleRows } from "../src/web/lib/palette.found.ts";
 
 const mgr = (id: string, cwd: string, name?: string) => ({ id, cwd, name }) as never;
 const ses = (id: string, title: string | null) => ({ id, title, project_cwd: "/work/app" }) as never;
@@ -20,9 +24,9 @@ test("fuzzyScore: consecutive and word-start hits beat scattered hits", () => {
   expect(fuzzyScore("a b", "ab")).toBe(fuzzyScore("ab", "ab"));
 });
 
-test("mergeItems orders Pages, Managers, Sessions and filters pages and managers by the query", () => {
-  const all = mergeItems("", [mgr("m1", "/w/api", "Billing")], [ses("s1", "Fix login"), ses("s2", null)]);
-  expect(all.map((i) => i.group)).toEqual([...Array(6).fill("Pages"), "Managers", "Sessions", "Sessions"]);
+test("mergeItems orders Pages, Chats, Managers and filters pages and managers by the query", () => {
+  const all = mergeItems("", [mgr("m1", "/w/api", "Billing")], titleRows("", [], [ses("s1", "Fix login"), ses("s2", null)]));
+  expect(all.map((i) => i.group)).toEqual([...Array(6).fill("Pages"), "Chats", "Chats", "Managers"]);
   expect(all.find((i) => i.id === "m:m1")).toMatchObject({ label: "Billing", href: "#/managers/m1" });
   expect(all.find((i) => i.id === "s:s2")?.label).toBe("s2");
   const hit = mergeItems("bil", [mgr("m1", "/w/api", "Billing"), mgr("m2", "/w/web")], []);
@@ -51,9 +55,34 @@ test("⌘K finds agents, managers and divisions by persona nickname, never showi
 });
 
 test("groupItems keeps flat indexes and drops empty groups", () => {
-  const g = groupItems(mergeItems("sess", [], [ses("s1", "a")]));
-  expect(g.map((x) => x.group)).toEqual(["Pages", "Sessions"]);
+  const g = groupItems(mergeItems("sess", [], titleRows("sess", [], [ses("s1", "a")])));
+  expect(g.map((x) => x.group)).toEqual(["Pages", "Chats"]);
   expect(g[1]!.rows[0]!.index).toBe(g[0]!.rows.length);
+});
+
+const hit = (over: Partial<ChatHit> = {}): ChatHit => ({ session: "s1", chat: "m1", message: "a-1", near: "u-1", role: "assistant", title: "Halaman masuk", root: "/w/toko", project: "toko", at: "2026-12-20T08:00:00Z", line: "Tombol simpan sudah rapi", marks: [[7, 13]], archived: false, ...over });
+
+test("a chat found by what was said shows project, title, time and line, and opens at that message", () => {
+  const [row] = hitRows([hit({ archived: true })], "simpan");
+  expect(row).toMatchObject({ group: "Chats", label: "Halaman masuk", hint: "toko · Archived", at: "2026-12-20T08:00:00Z", said: { line: "Tombol simpan sudah rapi", marks: [[7, 13]] } });
+  const p = parseHash(row!.href).params;
+  expect([p.get("chat"), p.get("root"), p.get("reopen")]).toEqual(["m1", "/w/toko", "1"]);
+  expect(parseLocate(p.get("locate"))).toEqual({ kind: "said", message: "a-1", near: "u-1", words: "simpan" });
+  expect(hitRows([hit()], "simpan", { s1: "Nama saya" })[0]!.label).toBe("Nama saya"); // his own name for the chat
+});
+
+test("titles: his own names and open chats are found too, and a manager's chat opens by its own id", () => {
+  const open = { id: "m9", sessionId: "s9", cwd: "/w/toko", title: "Rapikan tombol", agent: "manager" } as never;
+  const rows = titleRows("tombol", [open], [ses("s9", "old"), ses("s1", "tombol lama")], { s5: "Tombol merah" });
+  expect(rows.map((r) => [r.label, parseHash(r.href).params.get("chat")])).toEqual([["Tombol merah", "s5"], ["Rapikan tombol", "m9"], ["tombol lama", "s1"]]);
+});
+
+test("a real hit elsewhere keeps typo guesses away, and the cursor order is the order on screen", () => {
+  const found = [...projectRows([{ id: "/w/toko", name: "toko-online", path_display: "~/toko" }, { id: "/w/x", name: "tepi-okok", path_display: "~/x" }], "toko"), ...hitRows([hit()], "toko")];
+  expect(mergeItems("speach", [], []).length).toBeGreaterThan(0); // alone, the guess is worth showing
+  const items = mergeItems("speach", [], found);
+  expect(items.map((i) => i.label)).toEqual(["toko-online", "Halaman masuk"]);
+  expect(groupItems(items).flatMap((g) => g.rows.map((r) => r.index))).toEqual([0, 1]);
 });
 
 test("keyboard reducer: toggle, wrap-around moves, typing resets the cursor, close resets all", () => {

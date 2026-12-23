@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { fallbackTitle } from "../control/chat.title.fallback.ts";
+import { fallbackTitle, isGenericTitle } from "../control/chat.title.fallback.ts";
 import { titleText } from "../control/message.mark.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import { recordSessionName } from "../host/session.name.ts";
@@ -43,8 +43,9 @@ export function resolveChatTitle(rec: Titled, facts: TitleFacts = {}): ChatTitle
   const name = titleText(rec.name ?? "").trim();
   if (name) return { title: name, rank: TITLE_RANK.rename };
   const topic = promptLine(sessionTopic(rec, facts));
-  if (topic) return { title: topic, rank: TITLE_RANK.sessionName };
   const prompt = promptLine(facts.firstPrompt ?? null, true);
+  const says = !isGenericTitle(prompt); // "baru" gives way to what he asked for next
+  if (topic && !(says && isGenericTitle(topic))) return { title: topic, rank: TITLE_RANK.sessionName };
   if (prompt) return { title: prompt, rank: TITLE_RANK.prompt };
   return { title: fallbackTitle(rec.cwd, rec.createdAt), rank: TITLE_RANK.fallback };
 }
@@ -57,11 +58,17 @@ export function dropPromptTitle(rec: Pick<ManagerRecord, "title" | "titleRank">,
   return true;
 }
 
-/** Takes `next` onto `rec` unless it is empty or ranks below the title `rec` has; true when `rec` changed. */
+/** A title that says nothing ("baru") and was not given by the owner: any that says something may replace it. */
+export const saysNothing = (rec: Pick<ManagerRecord, "title" | "titleRank">): boolean => rec.titleRank !== TITLE_RANK.rename && isGenericTitle(rec.title ?? "");
+
+/** Takes `next` onto `rec` unless it is empty, ranks below the title `rec` has, or says less than it; true when `rec` changed. */
 export function mergeTitle(rec: Pick<ManagerRecord, "title" | "titleRank">, next: ChatTitle): boolean {
   const title = next.title.trim();
   if (!title) return false;
-  if (rec.title?.trim() && next.rank > (rec.titleRank ?? TITLE_RANK.fallback)) return false;
+  const rank = rec.titleRank ?? TITLE_RANK.fallback;
+  const better = saysNothing(rec) && !isGenericTitle(title) && next.rank !== TITLE_RANK.fallback;
+  if (rec.title?.trim() && !better && next.rank > rank) return false;
+  if (rank < TITLE_RANK.fallback && next.rank !== TITLE_RANK.rename && isGenericTitle(title) && !isGenericTitle(rec.title ?? "")) return false;
   if (rec.title === title && rec.titleRank === next.rank) return false;
   rec.title = title;
   rec.titleRank = next.rank;

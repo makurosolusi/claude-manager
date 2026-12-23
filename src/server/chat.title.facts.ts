@@ -1,14 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { HOST_NOTE_SQL } from "../control/message.mark.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
-import { dropPromptTitle, mergeTitle, resolveChatTitle, TITLE_RANK, type SavedTitle, type TitleFacts } from "./chat.title.ts";
+import { isGenericTitle } from "../control/chat.title.fallback.ts";
+import { dropPromptTitle, mergeTitle, resolveChatTitle, saysNothing, TITLE_RANK, type SavedTitle, type TitleFacts } from "./chat.title.ts";
 import { promptLine } from "./session.title.ts";
 
 // The analytics-DB side of chat titles: what the host can't know (Claude's title, the first prompt), read for every listed
 // chat at once, and the better titles it gives saved back on the host record.
 
-/** Owner prompts read per session to find the first real one (a hand-over brief has no topic and is skipped). */
-const PROMPT_SCAN = 5;
+/** Owner prompts read per session to find the first that says something (a hand-over brief has no topic; "baru" and "lanjut" say nothing). */
+const PROMPT_SCAN = 8;
 /** Leading whitespace a command, caveat or system line may start with (`LTRIM` trims spaces only by default). */
 const BLANKS = "' ' || char(9) || char(10) || char(13)";
 
@@ -32,15 +33,25 @@ export function titleFacts(db: Database, ids: readonly string[], promptIds: read
   ).all(...promptIds);
   for (const r of prompts) {
     const f = out.get(r.id) ?? {};
-    if (!f.firstPrompt && promptLine(r.text)) f.firstPrompt = r.text;
+    const line = promptLine(r.text);
+    if (line && (!f.firstPrompt || (isGenericTitle(promptLine(f.firstPrompt)) && !isGenericTitle(line)))) f.firstPrompt = r.text;
     out.set(r.id, f);
   }
   return out;
 }
 
 const sessionsOf = (m: ManagerRecord) => (m.sessionId ? [m.id, m.sessionId] : [m.id]);
-/** A chat a prompt could still give a better title: untitled, or only "<folder> · <day>" so far. */
-const wantsPrompt = (m: ManagerRecord) => !m.title?.trim() || (m.titleRank ?? TITLE_RANK.fallback) === TITLE_RANK.fallback;
+/** A chat a prompt could still give a better title: untitled, only "<folder> · <day>" so far, or a title that says nothing. */
+const wantsPrompt = (m: ManagerRecord) => saysNothing(m) || (m.titleRank ?? TITLE_RANK.fallback) === TITLE_RANK.fallback;
+
+/** Titles for chats with no manager: a stored one that says nothing gives way to the first message that does. Names nothing it cannot better. */
+export function sayingTitles(db: Database, rows: readonly { id: string; title: string }[]): Map<string, string> {
+  const vague = rows.filter((r) => isGenericTitle(r.title)).map((r) => r.id);
+  return new Map([...titleFacts(db, [], vague)].flatMap(([id, f]) => {
+    const line = promptLine(f.firstPrompt ?? null, true);
+    return isGenericTitle(line) ? [] : [[id, line] as const];
+  }));
+}
 
 /**
  * The records with their titles resolved from the DB (the chat's first session, then its live one after a /clear), never
