@@ -48,6 +48,8 @@ export interface ControlHubOptions {
   present(id: string): boolean;
   /** A session the owner held changed hands: "owner" on take-over, "agent" on hand-back, null once closed. Seen on any write, from any process. */
   onControl?(id: string, control: "owner" | "agent" | null): void;
+  /** Another dashboard runs on this home: a hold whose owner tab was never seen here may be theirs. */
+  otherDashboard?(): boolean;
 }
 
 type Send = (ws: TermWs, frame: ServerFrame) => void;
@@ -67,8 +69,11 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
   const blank = new Map<string, number>();
   /** Sessions whose last bstep a socket could not take (backed up): its next one is a reset. */
   const lost = new WeakMap<TermWs, Set<string>>();
+  /** Held sessions this dashboard has seen its own owner at. */
+  const mine = new Set<string>();
   let lastList: string | null = null;
   let reaping = false;
+  let stopped = false;
   const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "berror", id, error, status });
   const here = (id: string) => !!owners.get(id)?.size || o.present(id);
 
@@ -124,6 +129,7 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
 
   /** Reads the sessions, ends views of closed ones, starts orphaned countdowns, and sends bevent when the list changed. */
   function push() {
+    if (stopped) return; // a late scan, a closing socket or a take-over still in flight
     const live = readSessions();
     const ids = new Set(live.map((s) => s.id));
     const found = o.seen?.();
@@ -134,7 +140,11 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
     // The owner took over from a dashboard that has since restarted or lost every tab: count down from now.
     // The owner is there while a tab of theirs took control or watches with input rights (an owner-started session is
     // held from the start, with no bcontrol): only once none is left does the countdown run.
-    for (const s of live) if (handsBack(s) && !here(s.id)) startHandBack(s.id);
+    for (const s of live) {
+      if (s.control !== "owner") mine.delete(s.id);
+      else if (here(s.id)) mine.add(s.id);
+      if (handsBack(s) && !here(s.id) && (mine.has(s.id) || !o.otherDashboard?.())) startHandBack(s.id);
+    }
     for (const s of live) if (!handsBack(s) || here(s.id)) cancelHandBack(s.id);
     for (const s of live) {
       const owner = s.control === "owner";
@@ -199,6 +209,7 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
       scan();
     },
     stop() {
+      stopped = true;
       clearInterval(scanTimer);
       if (reapTimer) clearInterval(reapTimer);
       for (const id of [...handBacks.keys()]) cancelHandBack(id);

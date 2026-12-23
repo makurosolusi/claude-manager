@@ -1,5 +1,7 @@
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { readSession } from "../browser/browser.registry.ts";
+import { pidAlive } from "../storage/file.lock.owner.ts";
+import { listDashboards } from "./dashboard.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
 import { browserApiDeps } from "./browser.api.ts";
 import { createPageFiles } from "./browser.chooser.ts";
@@ -64,6 +66,8 @@ export interface BrokerOptions {
 }
 
 const OWNER_DEPS = { watchCdp, cdpUrlOf, followPopup, tabAction };
+/** A dashboard other than this one runs on the same home: it shares the session files. */
+const otherDashboard = () => listDashboards().some((d) => d.pid !== process.pid && pidAlive(d.pid));
 
 type Send = (ws: TermWs, frame: ServerFrame) => void;
 
@@ -85,7 +89,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
   // A read-only dashboard gives nothing, so it does not ask either.
   const permissions = opts.permissions === false || readOnly ? null : createPermissionWatch({
     run: () => o.deps().run, cdpUrlOf, link: linkPermissions, computer: machineName(), platform: process.platform,
-    notify: (session) => hostCall({ verb: "browser.needsYou", args: { session } }, { gapRetry: false }), changed: () => hub.scan(), ...opts.permissions,
+    notify: (session) => hostCall({ verb: "browser.needsYou", args: { session } }, { gapRetry: false }), changed: () => hub.scan(), otherDashboard, ...opts.permissions,
   });
   if (permissions) permissionTarget.watch = permissions;
   const hub = createControlHub(send, sockets, {
@@ -103,7 +107,9 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     gone,
     present: (id) => drivers(id).length > 0,
     onControl,
+    otherDashboard,
   });
+  let stopped = false;
 
   function join(ws: TermWs, id: string, mode: unknown, maxFps: unknown) {
     const m = (mode ?? "thumb") as ViewMode;
@@ -218,7 +224,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
 
   return {
     /** One frame from a socket past hello: true when it was a browser frame (handled here), false to let the hub go on. */
-    handle: (ws: TermWs, frame: ClientFrame) => handleBrowserFrame(actions, ws, frame),
+    handle: (ws: TermWs, frame: ClientFrame) => handleBrowserFrame(actions, ws, frame, stopped),
     /** A socket closed: its views end, and if it was the owner's last, the hand-back countdown starts. */
     leaveAll(ws: TermWs) {
       for (const id of [...feeds.keys()]) void leave(ws, id);
@@ -231,6 +237,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
     /** Waits until every session's upstream opens and stops have run (tests). */
     settled: () => Promise.all([...feeds.values()].map((f) => f.chain)).then(() => undefined),
     stop() {
+      stopped = true;
       hub.stop();
       seenHub?.stop();
       permissions?.stop();
@@ -241,6 +248,7 @@ export function createBroker(send: Send, readOnly: boolean, sockets: Iterable<Te
       for (const [id, feed] of feeds) {
         for (const v of feed.viewers.values()) v.stop();
         feed.viewers.clear();
+        if (feed.saveTimer) clearTimeout(feed.saveTimer);
         void sync(id, feed);
       }
     },

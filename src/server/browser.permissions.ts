@@ -30,6 +30,8 @@ export interface PermissionHooks {
   notify: (id: string) => Promise<unknown>;
   /** A session file changed: push the list. */
   changed: () => void;
+  /** Another dashboard runs on this home: a question already on a session may be its open one. */
+  otherDashboard?: () => boolean;
 }
 
 interface Ask {
@@ -247,7 +249,7 @@ export function createPermissionWatch(h: PermissionHooks) {
         const w: Watch = { profile: s.profile, link: null, asks: [], once: [], timer: null, delay: RETRY_FIRST_MS };
         watches.set(s.id, w);
         // A question left by a dashboard that has since gone: its page asks again by itself.
-        if (s.ask) publish(s.id, w);
+        if (s.ask && !h.otherDashboard?.()) publish(s.id, w);
         connect(s.id, w);
       }
     },
