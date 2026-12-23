@@ -29,7 +29,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const b of brokers) b.stop();
-  await Bun.sleep(50); // let `stream disable` finish before the fake goes
+  await Promise.all(brokers.map((b) => b.settled())); // their `stream disable` calls, before the fake goes
   await site.stop();
   rig.stop();
 });
@@ -100,6 +100,31 @@ test("the page's address still waiting to be saved at stop is not written", asyn
   b.stop();
   await Bun.sleep(450); // past PAGE_SAVE_MS
   expect(readSession(s.id)?.url).toBe(before);
+});
+
+test("after stop the one call left is the stream disable, and settled() waits for it", async () => {
+  const s = await openSession({ url: `${site.url}/account`, profile: "admin", task: "check" }, caller("abcdef123456"), rig.deps);
+  const gate = Promise.withResolvers<void>();
+  const run = rig.deps.run;
+  const after: string[] = [];
+  let stopped = false;
+  rig.deps.run = async (argv, stdin) => {
+    if (stopped) after.push(argv.slice(2).join(" "));
+    if (argv.includes("disable")) await gate.promise;
+    return run(argv, stdin);
+  };
+  const b = broker();
+  b.handle(ws, { type: "bsub", id: s.id, mode: "stage" });
+  await until(() => frames.some((f) => f.type === "bstate" && f.stream === "live"));
+  stopped = true;
+  b.stop();
+  let done = false;
+  const settled = b.settled().then(() => (done = true));
+  await Bun.sleep(100);
+  expect(done).toBe(false);
+  gate.resolve();
+  await settled;
+  expect(after).toEqual(["stream disable"]);
 });
 
 test("a second dashboard on the same home does not hand back what the owner holds in the first", async () => {
