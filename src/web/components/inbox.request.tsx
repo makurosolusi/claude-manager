@@ -9,6 +9,8 @@ import { HIDDEN_NOTE, outcomeText, PHONE_DECIDE_HINT, revealHidden, SEND_HINT, s
 import type { MessageReview, ReviewAction } from "@/lib/messages.client.ts";
 
 const TAP = "max-sm:min-h-11";
+/** A button with a manager's name: it may wrap, and is never lower than the plain ones beside it (h-8). */
+const NAMED = `${TAP} h-auto whitespace-normal sm:min-h-8 max-sm:basis-full!`;
 
 export interface InboxRequestProps {
   review: MessageReview;
@@ -76,10 +78,10 @@ export function InboxRequest(p: InboxRequestProps) {
   );
   const words = p.text === null ? null : revealHidden(p.text);
   const send = manager && !p.handled && !p.sent && (
-    <Button type="button" size="sm" className={`${TAP} h-auto whitespace-normal max-sm:basis-full!`} disabled={off || words === null} onClick={() => act("message")}>Send to {manager}</Button>
+    <Button type="button" size="sm" className={NAMED} disabled={off || words === null} onClick={() => act("message")}>Send to {manager}</Button>
   );
   const yes = manager && (
-    <Button type="button" size="sm" variant="outline" className={`${TAP} h-auto whitespace-normal max-sm:basis-full!`} disabled={off || words === null} onClick={() => act("forward")}>Yes, let {manager} do it</Button>
+    <Button type="button" size="sm" variant="outline" className={NAMED} disabled={off || words === null} onClick={() => act("forward")}>Yes, let {manager} do it</Button>
   );
   const no = <Button type="button" size="sm" variant="outline" className={TAP} disabled={off} onClick={() => act("reject")}>No</Button>;
   const another = (

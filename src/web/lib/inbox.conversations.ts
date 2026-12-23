@@ -56,20 +56,22 @@ export const peopleRows = (chats: readonly ChatSummary[]): Conversation[] => cha
 });
 
 const newest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
+/** A thread with how many of its undecided messages are queued for an answer, or getting one now. */
+type CountedThread = PeerThread & { onItsWay?: number };
 const members = (n: number): string => `${n} ${n === 1 ? "member" : "members"}`;
 
 /** The list, newest first (no date last, then by title). Waiting items join their thread; Telegram shows only when linked and the host runs. */
-export function buildConversations(i: { threads: readonly PeerThread[]; waiting: readonly ReviewItem[]; telegram: TgHistoryPage | null }): Conversation[] {
+export function buildConversations(i: { threads: readonly CountedThread[]; waiting: readonly ReviewItem[]; telegram: TgHistoryPage | null }): Conversation[] {
   const byThread = Map.groupBy(i.waiting, (w) => w.threadId);
   const known = new Set(i.threads.map((t) => t.id));
   const waitingOf = (id: string) => byThread.get(id) ?? [];
   const latest = (items: readonly ReviewItem[]) => items.reduce<number | null>((m, w) => newest(m, w.at), null);
   const askOf = (items: readonly ReviewItem[]) => items.filter((w) => w.ask).sort((a, b) => b.at - a.at)[0]?.ask ?? null;
   // The server also counts what goes to the manager by itself: messages over the hourly limit, and an answer until the manager has it.
-  const needing = (t: PeerThread): number => {
+  const needing = (t: CountedThread): number => {
     const items = waitingOf(t.id), all = t.waiting ?? items.length;
-    const onItsWay = t.desk === "running" || t.desk === "manager-running" ? Math.max(0, all - items.length) : 0;
-    return Math.max(0, all - items.filter(goesByItself).length - onItsWay);
+    const answers = Math.max(0, all - items.length);
+    return Math.max(0, all - items.filter(goesByItself).length - Math.min(answers, t.onItsWay ?? 0));
   };
   const out: Conversation[] = i.threads.map((t) => ({
     id: `t:${t.id}`, kind: "thread", title: t.title, detail: members(t.members), lastAt: newest(t.lastAt ?? null, latest(waitingOf(t.id))),
@@ -93,14 +95,19 @@ export function buildConversations(i: { threads: readonly PeerThread[]; waiting:
 
 /**
  * The threads as the Inbox reads them. A thread's `desk` is how the newest message's automatic reply went, also after the owner
- * decided on that message; "failed" and "off" stay only while a message there is still undecided.
+ * decided on that message; "failed" and "off" stay only while a message there is still undecided. While an answer is on its way, the
+ * messages it is for are counted (no result yet), so an older one that got none is not taken for one of them.
  */
-async function readThreads(): Promise<PeerThread[]> {
+async function readThreads(): Promise<CountedThread[]> {
   const { threads } = await fetchThreads();
   const unanswered = (t: PeerThread) => (t.desk === "failed" || t.desk === "off") && !t.last?.mine;
-  if (!threads.some(unanswered)) return threads;
-  const open = new Set((await fetchReview("direct")).items.map((i) => i.threadId));
-  return threads.map((t) => (unanswered(t) && !open.has(t.id) ? { ...t, desk: null } : t));
+  const running = (t: PeerThread) => t.desk === "running" && (t.waiting ?? 0) > 0;
+  if (!threads.some((t) => unanswered(t) || running(t))) return threads;
+  const open = Map.groupBy((await fetchReview("direct")).items, (i) => i.threadId);
+  return threads.map((t) => {
+    if (running(t)) return { ...t, onItsWay: (open.get(t.id) ?? []).filter((i) => !i.desk || i.desk === "running").length };
+    return unanswered(t) && !open.has(t.id) ? { ...t, desk: null } : t;
+  });
 }
 
 /** How many conversations need the owner, for the badges: the same rule as the list, without Telegram, which never does. */

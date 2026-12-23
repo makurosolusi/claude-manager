@@ -31,15 +31,16 @@ export async function setup(o: { trust?: "mine" | "contact"; perms?: Perms; cent
   const web = managerHandle(me.deviceId, "home · web"), api = managerHandle(me.deviceId, "home · api"), fox = `${friend.deviceId}/fox`;
   const wakes: [string, string][] = [], turns: { id: string; m: MessageTurn }[] = [], kinds: (string | null)[] = [], runs: unknown[] = [];
   offs.push(onReviewArrival((a) => kinds.push(a.kind ?? null)));
-  /** What the fake host does with a turn: refuse it, or start it, run `act` as the manager and end so. */
-  const host: { refuse?: MessageOutcome; end: MessageOutcome; act: (m: MessageTurn) => unknown; running: boolean } = { end: "answered", act: () => undefined, running: false };
+  /** What the fake host does with a turn: refuse it, or wait for `before`, start it, run `act` as the manager and end so. */
+  const host: { refuse?: MessageOutcome; before?: () => unknown; end: MessageOutcome; act: (m: MessageTurn) => unknown; running: boolean } = { end: "answered", act: () => undefined, running: false };
   const ctx: DeskCtx = {
     ...dev.ctx, managers: () => managers, inject: async (id, text) => (wakes.push([id, text]), "turn"), log: () => undefined, claudeBin: "/x/claude", model: () => "haiku",
     run: async (argv) => (runs.push(argv), { code: 0, stdout: JSON.stringify({ type: "result", is_error: false, total_cost_usd: 0, structured_output: { reply: "desk says hi", ask: null } }), stderr: "" }),
     messaging: () => host.running,
     message: async (id, m, started) => {
       if (host.refuse) return host.refuse;
-      started();
+      await host.before?.();
+      try { started(); } catch { return "unable"; } // as the real host answers it
       turns.push({ id, m });
       writeMessageLock(id, { turn: "t", thread: m.thread, msgs: m.msgs, at: Date.now() });
       try { await host.act(m); } finally { dropMessageLock(id); }

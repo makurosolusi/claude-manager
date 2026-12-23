@@ -32,7 +32,7 @@ export function waitsLine(items: readonly WaitingItem[], manager: string): strin
   const it = plain.find((i) => !goesByItself(i)) ?? plain[0];
   if (!it) return null;
   switch (it.held) {
-    case "first": return `Their first message to ${manager} waits for you.`;
+    case "first": return `They started this, so it waits for you. ${manager} takes over once you send it a message.`;
     case "unable": return `${manager} can't take messages now, so this waits for you.`;
     case "limit": return `Hourly limit reached. The rest goes to ${manager} at ${clock(it.heldUntil)}.`;
     default: return "A message here waits for you.";

@@ -38,7 +38,7 @@ const leftWaiting = (s: Setup, m: ChatMsg, desk: string | null = null) => {
 const texts = (s: Setup) => s.turns.map((t) => t.m.text);
 
 describe("Central and a friend", () => {
-  test("a friend's message to Central is a message turn once Central or the owner wrote in that thread before it", async () => {
+  test("a conversation the friend started: Central's own words open it, a reply the owner wrote himself doesn't", async () => {
     for (const who of ["central", "owner"] as const) {
       const s = await setup({ central: true });
       s.host.act = s.reply("waalaikum salam");
@@ -51,10 +51,39 @@ describe("Central and a friend", () => {
       expect([who, s.turns.length, s.row(first)?.state]).toEqual([who, 0, who === "owner" ? "direct" : "waiting"]);
       const next = s.send({ text: "kabar baik", thread: first.thread });
       await s.tick();
+      expect(s.runs).toEqual([]);
+      if (who === "owner") {
+        expect(s.turns).toEqual([]);
+        expect(s.row(next)).toMatchObject({ state: "waiting", held: "first" });
+        continue;
+      }
       expect(s.turns.map((t) => [t.id, t.m.msgs.map((x) => x.id)])).toEqual([["m1", [next.id]]]);
       expect(s.row(next)).toMatchObject({ state: "direct", desk: "manager" });
       expect(texts(s)[0]).not.toContain("> salam");
-      expect(s.runs).toEqual([]);
+    }
+  });
+
+  test("the owner's Send to Central opens a conversation the friend started, also when Central wrote nothing back", async () => {
+    const s = await setup({ central: true });
+    const first = s.send();
+    await s.tick();
+    await reviewAct(s.ctx, s.db, "message", { device: s.friend.deviceId, msg: first.id });
+    await s.tick();
+    expect(s.turns).toHaveLength(1);
+    const next = s.send({ thread: first.thread });
+    await s.tick();
+    expect(s.turns.map((t) => t.m.msgs.map((x) => x.id))).toEqual([[first.id], [next.id]]);
+  });
+
+  test("a conversation the owner or Central started is open from its first answer", async () => {
+    for (const who of ["central", "owner"] as const) {
+      const s = await setup({ central: true });
+      const from = who === "owner" ? humanSender(s.me) : managerSender(s.me, s.managers[0]!);
+      const t = openThread(s.db, from.handle, [s.fox, s.web], "salam");
+      await postMessage(s.ctx, s.db, t.id, from, "salam");
+      const m = s.send({ thread: t.id });
+      await s.tick();
+      expect([who, s.turns.map((x) => x.m.msgs.map((y) => y.id))]).toEqual([who, [[m.id]]]);
     }
   });
 

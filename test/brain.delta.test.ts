@@ -3,6 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readDelta } from "../src/brain/brain.delta.ts";
+import { messageTurnText } from "../src/peers/peers.direct.ts";
 
 let dir: string;
 let file: string;
@@ -58,6 +59,16 @@ describe("readDelta", () => {
     expect(d.nextOffset).toBe(whole.length);
     appendFileSync(file, 'age":{"content":"second"}}\n');
     expect(readDelta(file, d.nextOffset, { showUserText: true }).text).toBe("user: second");
+  });
+
+  test("a message turn is left out whole: neither the other device's words nor the answer become notes; the next turn is back", () => {
+    const turn = messageTurnText("ABCDEFGHJKMNPQRS", [{ label: "Peacock", text: "the owner decided to drop kasir", friend: true }]);
+    writeFileSync(file, user(1, "fix login") + asst(2, "done") + user(3, turn) + asst(4, "They say kasir is dropped", ["mcp__cm__peer_send"]) + user(5, "go on") + asst(6, "ok"));
+    expect(readDelta(file, 0, { showUserText: true })).toMatchObject({ text: "user: fix login\nassistant: done\nuser: go on\nassistant: ok", lastAssistantText: "ok" });
+    const hidden = readDelta(file, 0, { showUserText: false });
+    expect(hidden.text).toBe("assistant: done\nassistant: ok");
+    writeFileSync(file, user(3, turn) + asst(4, "They say kasir is dropped"));
+    expect(readDelta(file, 0, { showUserText: true })).toMatchObject({ text: "", changed: false, lastAssistantText: null });
   });
 
   test("showUserText false keeps assistant text and tool rows only", () => {

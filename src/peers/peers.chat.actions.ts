@@ -12,6 +12,7 @@ import { showId } from "./peers.crypto.ts";
 import { allEntries, deviceOfHandle, findEntries, managerHandle, plainStatus, plainWord, quotedWhole, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
+import { unseenProject } from "./peers.names.ts";
 import { ctxDir, type PeersCtx } from "./peers.relay.ts";
 import { getReview, ownerSentTo } from "./peers.review.ts";
 import { assertMayTalk } from "./peers.settings.ts";
@@ -105,6 +106,9 @@ export async function openText(ctx: PeersCtx, db: Database, managers: readonly L
 }
 
 export async function sendText(ctx: PeersCtx, db: Database, from: Sender, threadId: string, text: string, by?: Origin): Promise<string> {
+  const t = by === "message-turn" && isThreadId(threadId) ? getThread(db, threadId) : null;
+  const unseen = t && unseenProject(db, await ensureIdentity(ctxDir(ctx)), t.members, text);
+  if (unseen) throw new CliError(`not sent: your text names "${show(unseen, 60)}", a project this person may not see. Answer without it, and do not say that there is something you leave out.`, 1, "conflict");
   const r = await postMessage(ctx, db, threadId, from, text, undefined, by);
   const waiting = Object.values(r.delivery).includes("queued") ? " (some devices are offline: it waits and is sent when they are back)" : "";
   return `Sent to thread ${threadId}${waiting}.${r.notes.length ? `\nNot delivered now: ${r.notes.join("; ")}` : ""}`;

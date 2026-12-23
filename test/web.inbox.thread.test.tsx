@@ -211,6 +211,7 @@ describe("straight to the manager", () => {
     const before = out.slice(0, out.indexOf('aria-label="Message options"'));
     expect(before).toContain(">Send to Baru</button>");
     expect(before).toContain(">No</button>");
+    expect(before).toMatch(/<button[^>]*class="[^"]*\bsm:min-h-8\b[^"]*"[^>]*>Send to Baru</); // as high as No beside it
     for (const label of ["Yes, let Baru do it", "Another manager…", ">Block<"]) {
       expect(before).not.toContain(label);
       expect(out).toContain(label);
@@ -253,11 +254,11 @@ describe("straight to the manager", () => {
     const head = (d: ThreadData, direct = true) => html(createElement(ThreadHeader, { data: d, meta: withDirect(direct), now: NOW, phone: false, busy: false, onMute: () => {}, onNewTopic: () => {}, onReplies: () => {}, onDirect: () => {}, onBlock: () => {} }));
 
     test("the line by the switch names the reason; off, or with only a request, it says nothing", () => {
-      expect(head(withHeld(held({ held: "first" })))).toContain("Their first message to Baru waits for you.");
+      expect(head(withHeld(held({ held: "first" })))).toContain("They started this, so it waits for you. Baru takes over once you send it a message.");
       expect(head(withHeld(held({ held: "unable" })))).toContain("Baru can&#x27;t take messages now, so this waits for you.");
       expect(head(withHeld(held({ held: "limit", heldUntil: until })))).toContain("Hourly limit reached. The rest goes to Baru at 14:05.");
       expect(head(withHeld(held({ held: null })))).toContain("A message here waits for you.");
-      expect(head(withHeld(held({ held: "limit", heldUntil: until }), held({ held: "first" })))).toContain("first message to Baru"); // what needs him comes first
+      expect(head(withHeld(held({ held: "limit", heldUntil: until }), held({ held: "first" })))).toContain("They started this"); // what needs him comes first
       for (const out of [head(withHeld(held({ held: "first" })), false), head(withHeld(held({ held: null, ask: "fix it" }))), head(withHeld())]) expect(out).not.toContain("waits for you.<");
     });
 

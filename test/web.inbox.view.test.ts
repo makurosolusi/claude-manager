@@ -70,9 +70,6 @@ describe("needs you, sorting, filters, search, counts", () => {
   test("Needs you leaves out what goes to the manager by itself: held by the hourly limit, or an answer it is about to get", () => {
     const limit = { ...item("T", NOW, null), held: "limit" } as ReviewItem, first = { ...item("T", NOW, null), held: "first" } as ReviewItem;
     expect([row({ waiting: 1 }, [limit]), row({ waiting: 2 }, [limit, first]), row({ waiting: 1 }, [first])].map((c) => [c.waiting, needsYou(c)])).toEqual([[0, false], [1, true], [1, true]]);
-    // The server counts an answer to our manager's question until the manager has it.
-    expect((["running", "manager-running", null] as const).map((desk) => needsYou(row({ waiting: 1, desk })))).toEqual([false, false, true]);
-    expect(needsYou(row({ waiting: 2, desk: "running" }, [first]))).toBe(true);
   });
   test("Needs you: waiting, not answered or paused", () => {
     expect(ids(list.filter(needsYou))).toEqual(["t:asks", "t:failed", "t:paused"]);

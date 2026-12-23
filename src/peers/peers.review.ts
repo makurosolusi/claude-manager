@@ -17,8 +17,8 @@ export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | 
 export type DeskState = "running" | "replied" | "quiet" | "failed" | "off" | "manager-running" | "manager";
 export const givenToManager = (r: Pick<ReviewRow, "desk"> | null): boolean => r?.desk === "manager" || r?.desk === "manager-running";
 /**
- * Why a message waits although messages go straight to the manager. "first": a friend's to Central before Central or the owner wrote in
- * that conversation; "unable": Central can't take a message turn; "limit": the hourly limit, it goes in by itself (peers.waiting.ts).
+ * Why a message waits although messages go straight to the manager. "first": in a conversation a friend started with Central that
+ * is not open yet (peers.auto.ts); "unable": Central can't take a message turn; "limit": the hourly limit, it goes in by itself (peers.waiting.ts).
  */
 export type HeldWhy = "first" | "unable" | "limit";
 export type ReviewAction = "forward" | "redirect" | "reject" | "expire";

@@ -254,7 +254,7 @@ const onOff = (v: string | undefined, flag: string): boolean | undefined => {
   return v === "on";
 };
 const ASK_SHOW = 200;
-const HELD_TEXT = { first: "a friend's first message to Central", unable: "Central can't take it now" } as const;
+const HELD_TEXT = { first: "a friend started it with Central", unable: "Central can't take it now" } as const;
 const age = (ms: number): string => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
 const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, ${r.held === "limit" ? "over the hourly limit: goes to the manager by itself" : `${r.held ? `${HELD_TEXT[r.held]}, ` : ""}expires in ${age(r.expiresAt - now)}`}` : ""}${r.ask ? `  asks: ${cleanLine(r.ask, ASK_SHOW)}` : ""}${givenToManager(r) ? "  answered by the manager itself" : r.desk ? `  automatic reply: ${r.desk}` : ""}`;
 /** The friend's own words under an item, whole: the ask is a model's line that the friend may have steered, these are what a yes covers. */

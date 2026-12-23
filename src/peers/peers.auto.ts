@@ -6,7 +6,7 @@ import { deviceOfHandle, managerHandle } from "./peers.directory.ts";
 import { mayReach } from "./peers.perms.ts";
 import { getReview, messageSettings, setDesk, type DeskState, type HeldWhy } from "./peers.review.ts";
 import { talkRefusal } from "./peers.settings.ts";
-import { announce, getThread, type ArrivalKind } from "./peers.thread.ts";
+import { announce, friendStarted, getThread, type ArrivalKind } from "./peers.thread.ts";
 import type { Identity } from "./peers.types.ts";
 
 // What the two ways to answer another device's message share: the manager itself (peers.direct.ts) and the reply desk (peers.desk.ts).
@@ -23,10 +23,17 @@ export const bodyOf = (db: Database, device: string, id: string): ChatMsg | null
 
 export type Gate = { ok: true; contact: Contact; manager: LocalManager; hidden: boolean } | { ok: false; why: string; silent?: boolean; /** Until the owner resumes it: the stop-all switch, or a paused budget. */ hold?: boolean; /** The message waits for the owner (the caller puts it in review state "waiting"), not a desk answer. */ owner?: boolean; held?: HeldWhy };
 
-/** `target` itself, or the owner on this device, wrote in the conversation before this message arrived. A reply desk's words don't count. */
+/**
+ * Before this message arrived, `target` itself wrote in the conversation; in one the friend started, that or the owner's Send to it on
+ * a message there, not a reply the owner wrote himself ("who is this?"); in any other one also the owner's own words. A reply desk's
+ * words never count.
+ */
 function opened(db: Database, me: string, j: Job): boolean {
+  const theirs = friendStarted(db, me, j.thread_id);
+  const at = getReview(db, j.from_device, j.msg_id)?.at ?? 0;
+  if (theirs && db.query("SELECT 1 FROM audit WHERE thread = ? AND actor = 'owner' AND action = 'message' AND at <= ?").get(j.thread_id, at)) return true;
   const rows = db.query("SELECT id FROM messages WHERE thread_id = ? AND from_device = ? AND rowid < (SELECT rowid FROM messages WHERE from_device = ? AND id = ?)").all(j.thread_id, me, j.from_device, j.msg_id) as { id: string }[];
-  return rows.some((r) => { const m = bodyOf(db, me, r.id); return m !== null && !isAuto(m) && (m.from.human === true || m.from.handle === j.target); });
+  return rows.some((r) => { const m = bodyOf(db, me, r.id); return m !== null && !isAuto(m) && ((m.from.human === true && !theirs) || m.from.handle === j.target); });
 }
 
 /**
@@ -43,10 +50,10 @@ export function gate(ctx: ChatCtx, db: Database, me: Identity, j: Job, by: "mana
   const no = (why: string): Gate => ({ ok: false, why });
   // An answer goes to every member device, so in a friend's conversation a third one (a friend's friend, or the owner's other computer) would get it too.
   if (contact.trust !== "mine" && !thread.members.every((h) => [me.deviceId, j.from_device].includes(deviceOfHandle(h)))) return no("another device is in the conversation");
-  // A friend can't start a conversation with Central (T-954), only write on in one Central or the owner wrote in; nobody replies in its name.
+  // A friend can't start a conversation with Central (T-954), only write on in one that is open (`opened`); nobody replies in its name.
   if (manager.central && contact.trust !== "mine" && j.kind !== "talk") {
     if (by === "desk") return { ok: false, why: "no automatic reply goes out for Central; it waits for the owner in Inbox", owner: true };
-    if (!opened(db, me.deviceId, j)) return { ok: false, why: "a friend's first message to Central waits for the owner in Inbox", owner: true, held: "first" };
+    if (!opened(db, me.deviceId, j)) return { ok: false, why: "a conversation a friend started with Central waits for the owner in Inbox", owner: true, held: "first" };
   }
   const talk = talkRefusal(db, managerSender(me, manager), thread.members);
   if (talk) return { ok: false, why: talk, hold: messageSettings(db).stopAll };

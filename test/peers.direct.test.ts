@@ -116,6 +116,41 @@ describe("by default a message goes to the manager", () => {
   });
 });
 
+describe("the turn text holds only what is still undecided", () => {
+  type S = Awaited<ReturnType<typeof setup>>;
+  const ref = (s: S, id: string) => ({ device: s.friend.deviceId, msg: id });
+  const ways: [string, (s: S, id: string) => unknown][] = [
+    ["No", (s, id) => reviewAct(s.ctx, s.db, "reject", ref(s, id))],
+    ["Yes", (s, id) => reviewAct(s.ctx, s.db, "forward", ref(s, id))],
+    ["another manager", (s, id) => reviewAct(s.ctx, s.db, "redirect", ref(s, id), s.api)],
+    ["closed as answered", (s, id) => { s.db.query("UPDATE review SET desk = 'quiet' WHERE msg_id = ?").run(id); s.db.query("UPDATE work SET done = 1 WHERE msg_id = ?").run(id); }],
+  ];
+  for (const when of ["while the manager was busy", "just before the text went in"] as const) {
+    test(`decided ${when}: only the other message's words arrive, once`, async () => {
+      for (const [name, decide] of ways) {
+        const s = await setup();
+        const a = s.send({ text: "FIRST words" });
+        const b = s.send({ text: "SECOND words", thread: a.thread });
+        if (when === "while the manager was busy") {
+          s.host.refuse = "busy";
+          await s.tick();
+          await decide(s, a.id);
+          delete s.host.refuse;
+        } else {
+          s.host.before = async () => { delete s.host.before; await decide(s, a.id); };
+          await s.tick();
+          expect([name, s.turns.length, s.runs.length, s.row(b)?.desk]).toEqual([name, 0, 0, null]); // nothing this round, and no desk reply for it
+        }
+        await s.tick();
+        await s.tick();
+        expect([name, s.turns.map((t) => t.m.msgs.map((m) => m.id))]).toEqual([name, [[b.id]]]);
+        expect(s.turns[0]!.m.text).toContain("SECOND words");
+        expect(s.turns[0]!.m.text).not.toContain("FIRST words");
+      }
+    });
+  }
+});
+
 describe("what still holds", () => {
   test("hidden, denied, no call grant, talk off, stop-all, blocked, paused, a third device, 20 turns: no message turn", async () => {
     const cases: [string, (s: Awaited<ReturnType<typeof setup>>) => unknown, Perms?][] = [
