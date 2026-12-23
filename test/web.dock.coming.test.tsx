@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { readLine, RemindLine, understood } from "../src/web/components/reminder.line.tsx";
+import { Elsewhere, elsewhereLine, elsewhereOf } from "../src/web/components/workspace.dock.elsewhere.tsx";
+import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
+import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import { ComingView, comingMeta, comingOf, failReason, nextWords } from "../src/web/components/workspace.dock.coming.tsx";
 import { QuietLine, ServerGone } from "../src/web/components/workspace.dock.tsx";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
@@ -22,7 +27,7 @@ const job = (id: string, over: Partial<JobView> = {}): JobView => ({
 const run = (jobId: string, status: JobRun["status"], summary?: string): JobRun => ({ id: "r1", jobId, n: 1, managerId: "m1", startedAt: at(9), status, ...(summary ? { summary } : {}) });
 const of = (reminders: Reminder[], jobs: JobView[] = [], runs: Record<string, JobRun> = {}) => comingOf(reminders, jobs, (id) => runs[id], NOW);
 const noop = () => {};
-const view = (c: ReturnType<typeof of>, onRun: ((j: JobView) => void) | undefined = noop) => renderToStaticMarkup(createElement(ComingView, { c, now: NOW, busy: false, onDone: noop, onSnooze: noop, onRun }));
+const view = (c: ReturnType<typeof of>, onRun: ((j: JobView) => void) | undefined = noop) => renderToStaticMarkup(createElement(ComingView, { c, now: NOW, busy: false, onDone: noop, onSnooze: noop, onMoveAll: noop, onRun }));
 /** Visible text only. */
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
@@ -46,7 +51,7 @@ describe("Coming up", () => {
   });
   test("a page that may not write offers no Run again", () => {
     const c = of([], [job("j1")], { j1: run("j1", "failed") });
-    expect(renderToStaticMarkup(createElement(ComingView, { c, now: NOW, busy: false, onDone: noop, onSnooze: noop }))).not.toContain("Run again");
+    expect(renderToStaticMarkup(createElement(ComingView, { c, now: NOW, busy: false, onDone: noop, onSnooze: noop, onMoveAll: noop }))).not.toContain("Run again");
   });
   test("one nearest thing ahead, reminder or job, in one line; another day keeps its name", () => {
     const c = of([rem("r1", at(9, 0, 20), "Call"), rem("r2", "next-session")], [job("j1", { brief: "news summary" }), job("j2", { status: "paused", nextDueAt: at(11) })]);
@@ -59,7 +64,62 @@ describe("Coming up", () => {
     expect(text(view(of([])))).toBe("No reminders and no scheduled jobs.");
   });
   test("more than 5 rows wait behind Show more", () => {
-    expect(text(view(of(Array.from({ length: 7 }, (_, i) => rem(`r${i}`, at(1, i))))))).toContain("Show more (2 left)");
+    const jobs = Array.from({ length: 7 }, (_, i) => job(`j${i}`));
+    expect(text(view(of([], jobs, Object.fromEntries(jobs.map((j) => [j.id, run(j.id, "failed")])))))).toContain("Show more (2 left)");
+  });
+  test("more than three overdue are one line that opens, with one button that moves them all", () => {
+    const due = (n: number) => of(Array.from({ length: n }, (_, i) => rem(`r${i}`, at(1, i))));
+    const out = view(due(5));
+    expect(text(out)).toBe("5 overdue Move all to tomorrow");
+    expect(out).toMatch(/<button type="button" aria-expanded="false"[^>]*>.*5 overdue<\/button>/);
+    expect(text(view(due(3)))).not.toContain("Move all");
+    expect(view(due(3))).toContain('aria-label="Mark done: Reminder r2"');
+  });
+});
+
+describe("Remind me… in one line (W7)", () => {
+  const line = (v: string) => understood(readLine(v, NOW), NOW);
+  test("what was understood stands under the field, in both languages", () => {
+    expect(line("bayar server besok jam 9")).toBe("Tomorrow 09:00 · bayar server");
+    expect(line("call the bank tomorrow 9am")).toBe("Tomorrow 09:00 · call the bank");
+    expect(line("ingatkan saya untuk bayar server besok")).toBe("Tomorrow 09:00 · bayar server");
+    expect(line("Remind me to call the bank tonight")).toBe("Today 18:00 · call the bank");
+  });
+  test("a repeating one says so; words without one clear time say nothing", () => {
+    expect(line("bayar kos tiap senin jam 8")).toBe("Every Monday 08:00 · bayar kos");
+    expect(line("minum obat tiap hari")).toBe("Every day 09:00 · minum obat");
+    expect(line("minum air tiap jam")).toBe("Every hour · minum air");
+    expect(line("rapat besok jam 3")).toBeNull();
+    expect(line("bayar server")).toBeNull();
+  });
+  test("a column without the card has only a quiet button; the card has the field", () => {
+    expect(text(renderToStaticMarkup(createElement(RemindLine, { quiet: true, onAdded: noop })))).toBe("Remind me");
+    expect(renderToStaticMarkup(createElement(RemindLine, { onAdded: noop }))).toContain('placeholder="Remind me…"');
+  });
+});
+
+describe("Working now: other projects (W19)", () => {
+  const mgr = (id: string, project: string, status: string, over = {}) => ({ id, cwd: `/work/${project}`, projectKey: project, status, agent: "manager", callName: id, ...over }) as unknown as ManagerRow;
+  const speaker: Speaker = { role: "manager", nickname: "Max", title: "Manager", manager: true };
+  const quiet: RunData = { speaker, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] };
+  const rows = elsewhereOf([mgr("me", "app", "working"), mgr("twin", "app", "working"), mgr("kucing", "toko-online", "working", { workers: 2 }), mgr("elang", "blog", "needs_you"), mgr("rusa", "old", "exited"), mgr("gajah", "idle", "waiting")], "me", NOW);
+  test("who works or waits in another project, who waits first; not this project, nobody at rest", () => {
+    expect(rows.map((r) => [r.call, r.project, r.waits])).toEqual([["elang", "blog", true], ["kucing", "toko-online", false]]);
+    expect(elsewhereOf([mgr("kucing", "toko-online", "working")], "unknown", NOW)).toEqual([]);
+  });
+  test("one closed line, a link for each", () => {
+    expect(elsewhereLine(rows)).toBe("2 more in blog and toko-online");
+    expect(elsewhereLine([...rows, { ...rows[0]!, project: "c" }, { ...rows[0]!, project: "d" }])).toBe("4 more in blog, toko-online and 2 others");
+    const out = renderToStaticMarkup(createElement(Elsewhere, { rows }));
+    expect(out).toMatch(/^<details class/); // closed
+    expect(out).toContain('href="#/workspace?chat=kucing"');
+    expect(text(out)).toContain("kucing · toko-online 2 helpers");
+  });
+  test("work there never brings the card up in a quiet chat; somebody who waits for him does", () => {
+    const working = rows.filter((r) => !r.waits);
+    expect(nowCard(quiet, undefined, working).facts.content).toBe(false);
+    expect(nowCard(quiet, undefined, rows)).toMatchObject({ facts: { content: true }, meta: "1 waits for you" });
+    expect(nowCard({ ...quiet, live: true, mood: "planning" }, undefined, working)).toMatchObject({ facts: { content: true }, meta: "1 working" });
   });
 });
 

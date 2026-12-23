@@ -1,0 +1,1 @@
+**Draw on a picture before you send it.** Press the pencil on a picture in the message box, then circle, point with an arrow, number or crop. It keeps its place in your message, and you can go back to the original until you send. [Open Workspace](#/workspace) <!-- highlight -->

@@ -32,7 +32,7 @@ claude-manager open --list                                  # every page, where 
 | `claude` | settings, env names, skills, commands, plugins, MCP, hooks, CLAUDE.md |
 | `machine` | system, processes, disk use, cleanup, trash, kill |
 | `privacy` | privacy mode of the running dashboard (the one command that needs it running) |
-| `app read`, `app change` | every operation above, and tiers, budget, projects, sessions, usage, devices, service, workers, brain, decisions, audit, and the task inbox: `tasks.inbox`, `tasks.file`, `tasks.doc-new`, `tasks.promote`, `tasks.close` |
+| `app read`, `app change` | every operation above, and tiers, budget, projects, sessions, usage, devices, service, workers, brain, decisions, audit, one task by its number (`app read tasks.show T-12`), and the task inbox: `tasks.inbox`, `tasks.file`, `tasks.doc-new`, `tasks.promote`, `tasks.close` |
 | `config` | list, get, set, reset any setting |
 | `usage` | tokens, requests, estimated cost and top consumers |
 | `open` | the address of any page, tab or record |

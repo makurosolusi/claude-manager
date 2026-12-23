@@ -113,7 +113,7 @@ export async function addReminder(input: ReminderInput, by: Actor, now: Date = n
 
 /**
  * Edits text, due, scope or project. Any due reopens the reminder; a changed due also re-arms it (not yet notified), while
- * the same due keeps its notification, so an undo of "done" does not fire it twice.
+ * the same due, or the one its last snooze moved it from, keeps its notification, so an undo of "done" or of a snooze does not fire it twice.
  */
 export async function editReminder(id: string, patch: ReminderPatch, by: Actor, now: Date = new Date()): Promise<Reminder> {
   checkActor(by);
@@ -129,7 +129,10 @@ export async function editReminder(id: string, patch: ReminderPatch, by: Actor, 
       if (due !== r.due && Date.parse(due) !== Date.parse(r.due)) { // same instant in another ISO spelling = unchanged
         delete r.notifiedAt;
         delete r.fromNextSession;
+        const was = r.snoozedFrom;
+        if (was && (due === was.due || Date.parse(due) === Date.parse(was.due))) Object.assign(r, was); // the snooze undone
       }
+      delete r.snoozedFrom;
       r.due = due;
       r.status = "open";
     }
@@ -149,7 +152,8 @@ export async function snoozeReminder(id: string, due: string, by: Actor, now: Da
   return mutate((d) => {
     const r = find(d, id, by, true);
     const before = { ...r };
-    Object.assign(r, { due: newDue, status: "snoozed" as const, updatedAt: now.toISOString() });
+    const { due, notifiedAt, fromNextSession } = r;
+    Object.assign(r, { due: newDue, status: "snoozed" as const, updatedAt: now.toISOString(), snoozedFrom: { due, ...(notifiedAt ? { notifiedAt } : {}), ...(fromNextSession ? { fromNextSession } : {}) } });
     delete r.notifiedAt;
     delete r.fromNextSession;
     history(by, "snooze", id, now, before, r);

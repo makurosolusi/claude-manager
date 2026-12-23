@@ -1,11 +1,11 @@
-import { ArrowUpRight, Crop, EyeOff, MousePointer2, Pencil, Redo2, Square, Type, Undo2 } from "lucide-react";
+import { ArrowUpRight, Circle, Crop, EyeOff, Hash, MousePointer2, Pencil, Redo2, Square, Type, Undo2 } from "lucide-react";
 import { COLORS, type Rect, type Tool } from "@/lib/screenshot.annotate.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 
 const TOOL_UI: { tool: Tool; label: string; Icon: typeof Square }[] = [
   { tool: "select", label: "Select", Icon: MousePointer2 },
-  { tool: "box", label: "Box", Icon: Square }, { tool: "arrow", label: "Arrow", Icon: ArrowUpRight }, { tool: "pen", label: "Pen", Icon: Pencil },
-  { tool: "text", label: "Text", Icon: Type }, { tool: "crop", label: "Crop", Icon: Crop }, { tool: "blur", label: "Blur (hide secrets)", Icon: EyeOff },
+  { tool: "box", label: "Box", Icon: Square }, { tool: "circle", label: "Circle", Icon: Circle }, { tool: "arrow", label: "Arrow", Icon: ArrowUpRight }, { tool: "pen", label: "Pen", Icon: Pencil },
+  { tool: "text", label: "Text", Icon: Type }, { tool: "number", label: "Number", Icon: Hash }, { tool: "crop", label: "Crop", Icon: Crop }, { tool: "blur", label: "Blur (hide secrets)", Icon: EyeOff },
 ];
 export const CROP_SHAPES: { label: string; ratio: number | null }[] = [{ label: "Free", ratio: null }, { label: "1:1", ratio: 1 }, { label: "4:3", ratio: 4 / 3 }, { label: "16:9", ratio: 16 / 9 }];
 
@@ -20,7 +20,7 @@ type Props = {
   color: string; onColor: (c: string) => void;
   canUndo: boolean; canRedo: boolean; onUndo: () => void; onRedo: () => void;
   ratio: number | null; onRatio: (r: number | null) => void; crop: Rect | null; onRemoveCrop: () => void;
-  busy: boolean; error: string | null; onCancel: () => void; onSend: () => void;
+  busy: boolean; error: string | null; onCancel: () => void; onSend: () => void; /** The words of the finishing button. */ sendLabel?: string;
 };
 
 export function ScreenshotToolbar(p: Props) {
@@ -39,7 +39,7 @@ export function ScreenshotToolbar(p: Props) {
       <span className="ml-auto flex items-center gap-2">
         {p.error && <span role="alert" className="text-xs text-tone-danger-fg">{p.error}</span>}
         <button type="button" onClick={p.onCancel} className={TEXT_BTN}>Cancel</button>
-        <button type="button" disabled={p.busy} onClick={p.onSend} className="min-h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:min-h-11">{p.busy ? "Preparing…" : "Send to chat"}</button>
+        <button type="button" disabled={p.busy} onClick={p.onSend} className="min-h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:min-h-11">{p.busy ? "Preparing…" : p.sendLabel ?? "Send to chat"}</button>
       </span>
       {p.tool === "crop" && (
         <div role="group" aria-label="Crop options" className="flex basis-full flex-wrap items-center gap-1 text-sm">

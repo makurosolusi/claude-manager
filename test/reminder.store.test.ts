@@ -103,6 +103,19 @@ describe("operations and history", () => {
     expect(await sweepDue(at(64))).toEqual([]);
   });
 
+  test("a snooze undone (its old time set back) does not announce it again; any other time does", async () => {
+    const r = await add("undo snooze");
+    await sweepDue(at(61));
+    await snoozeReminder(r.id, at(500).toISOString(), "owner", at(62));
+    const back = await editReminder(r.id, { due: r.due }, "owner", at(63));
+    expect(back).toMatchObject({ status: "open", due: r.due, notifiedAt: at(61).toISOString() });
+    expect(back.snoozedFrom).toBeUndefined();
+    expect(await sweepDue(at(64))).toEqual([]);
+    await snoozeReminder(r.id, at(500).toISOString(), "owner", at(65));
+    expect((await editReminder(r.id, { due: at(70).toISOString() }, "owner", at(66))).notifiedAt).toBeUndefined();
+    expect((await sweepDue(at(71))).map((x) => x.id)).toEqual([r.id]);
+  });
+
   test("the same instant in another ISO spelling counts as unchanged", async () => {
     const r = await add("spelling");
     await sweepDue(at(61));
