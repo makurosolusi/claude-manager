@@ -11,9 +11,7 @@ import { shownStrings } from "./shown.strings.ts";
 const COMPONENTS = join(import.meta.dir, "..", "src", "web", "components");
 
 /** Strings with a twin in files that belonged to somebody else on 2026-12-23, by file. */
-const OTHERS: Readonly<Record<string, readonly string[]>> = {
-  "workspace.chips.tsx": ["Plans the work and hands it to workers"], // the message box's mode picker
-};
+const OTHERS: Readonly<Record<string, readonly string[]>> = {};
 
 describe("one word for one thing", () => {
   test("a banned twin is found in what is shown, not in code, classes, comments or ids", () => {

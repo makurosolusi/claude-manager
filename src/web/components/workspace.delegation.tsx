@@ -12,7 +12,8 @@ import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
 import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
 import type { Handoff } from "@/lib/answer.shape.ts";
-import { fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
+import { fmtInt, fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
@@ -48,10 +49,27 @@ export interface CardContext {
 /** Steps an open card shows inline while its worker runs. */
 export const CARD_STEPS = 5;
 
+const SAY = words(
+  {
+    done: "Done", reported: (manager: string | undefined) => `Finished and reported back to ${manager ?? "the manager"}`, delegated: "Delegated to", files: (n: number) => plural(n, "file"),
+    tokens: (n: string) => `${n} tokens`, waitingOn: (n: number) => `Waiting on ${plural(n, "helper")}`, waiting: "Waiting on helpers", openLive: (nick: string) => `Open ${nick}'s live view`,
+    now: "Now", lastStep: "Last step", steps: "Steps", took: "Took", cost: "Cost", spend: (nick: string) => `${nick}'s spend in this chat`,
+    background: (nick: string) => `${nick} works in the background; its steps show here once the host lists it.`, reports: (nick: string) => `${nick}'s steps show here once it reports them.`,
+    latest: "Latest steps", touched: "Files touched", openChanges: "Open changes", result: "Result",
+  },
+  {
+    done: "Selesai", reported: (manager) => `Selesai dan sudah dilaporkan ke ${manager ?? "manager"}`, delegated: "Diserahkan ke", files: (n) => `${fmtInt(n)} file`,
+    tokens: (n) => `${n} token`, waitingOn: (n) => `Menunggu ${fmtInt(n)} pembantu`, waiting: "Menunggu pembantu", openLive: (nick) => `Buka tampilan langsung ${nick}`,
+    now: "Sekarang", lastStep: "Langkah terakhir", steps: "Langkah", took: "Lama", cost: "Biaya", spend: (nick) => `Biaya ${nick} di chat ini`,
+    background: (nick) => `${nick} bekerja di latar belakang; langkahnya muncul di sini setelah host mencatatnya.`, reports: (nick) => `Langkah ${nick} muncul di sini setelah dilaporkan.`,
+    latest: "Langkah terbaru", touched: "File yang diubah", openChanges: "Buka perubahan", result: "Hasil",
+  },
+);
+
 /** "✓ Done": a status, not a button (plain text, no pill), with who it reported to on hover. */
 const DoneStatus = ({ manager }: { manager?: string }) => (
-  <span title={`Finished and reported back to ${manager ?? "the manager"}`} className="inline-flex items-center gap-1 text-xs font-medium text-tone-success-fg">
-    <Check aria-hidden className="size-3" strokeWidth={3} />Done
+  <span title={SAY().reported(manager)} className="inline-flex items-center gap-1 text-xs font-medium text-tone-success-fg">
+    <Check aria-hidden className="size-3" strokeWidth={3} />{SAY().done}
   </span>
 );
 
@@ -80,37 +98,38 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
   const where = worker && state === "working" && open ? ctx.logFor?.(worker) : undefined;
   const log = useWorkerLog(where?.managerId ?? "", where ? worker!.taskId : undefined, `${worker?.lastActiveAt ?? ""}:${worker?.tokens ?? ""}:${worker?.lastTool ?? ""}:${steps?.count ?? ""}`, undefined, where?.terminal);
   const recent = where && log.state === "ready" ? (log.log?.steps ?? []).slice(-CARD_STEPS) : [];
+  const t = SAY();
   return (
     <details id={delegationAnchor(call.id)} onToggle={(e) => setOpen(e.currentTarget.open)} className="min-w-0 scroll-mt-24 rounded-xl border bg-card shadow-xs motion-safe:transition-colors">
       <summary className={SUMMARY}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
         <Face role={d.bot} size={26} working={state === "working"} />
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
-          <span className="truncate"><span className="sr-only">Delegated to </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}{d.worker && <span className="text-muted-foreground"> · {d.worker}</span>}</span>
+          <span className="truncate"><span className="sr-only">{t.delegated} </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}{d.worker && <span className="text-muted-foreground"> · {d.worker}</span>}</span>
           {task && <span className="truncate text-xs text-muted-foreground">{task}</span>}
           {now && <span className="truncate text-xs text-tone-info-fg">{now}…</span>}
           {note && <span className="truncate text-xs text-muted-foreground">{noteLine(note, d.worker ?? worker?.name ?? nick)}</span>}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
-          {entry && entry.files.length > 0 && <span className="max-sm:hidden">{plural(entry.files.length, "file")}</span>}
+          {entry && entry.files.length > 0 && <span className="max-sm:hidden">{t.files(entry.files.length)}</span>}
           {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
-          {worker?.tokens !== undefined && <span className="max-sm:hidden">{fmtTokens(worker.tokens)} tokens</span>}
-          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? `Waiting on ${plural(waiting, "helper")}` : "Waiting on helpers") : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
-          {worker && ctx.onOpenWorker && <button type="button" aria-label={`Open ${nick}'s live view`} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
+          {worker?.tokens !== undefined && <span className="max-sm:hidden">{t.tokens(fmtTokens(worker.tokens))}</span>}
+          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? t.waitingOn(waiting) : t.waiting) : state === "working" && worker ? <>{s.label} · <Elapsed since={worker.startedAt} /></> : s.label}</ToneBadge>}
+          {worker && ctx.onOpenWorker && <button type="button" aria-label={t.openLive(nick)} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
         </span>
       </summary>
       {kids.length > 0 && <div className="px-3 pb-2"><WorkerTree list={kids} ctx={{ workers: ctx.workers ?? null, groups: ctx.groups, pool: ctx.pool, hidePaths: ctx.hidePaths, onOpenWorker: ctx.onOpenWorker }} /></div>}
       <div className="flex flex-col gap-3 border-t px-3 py-2.5 text-xs text-muted-foreground">
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          {now && <><dt>Now</dt><dd className="text-foreground">{now}</dd></>}
-          {worker?.lastTool && state !== "working" && <><dt>Last step</dt><dd>{stepWords(worker.lastTool)}</dd></>}
-          {steps && <><dt>Steps</dt><dd className="tabular-nums">{steps.count}</dd></>}
-          {took !== null && took >= 0 && <><dt>Took</dt><dd className="tabular-nums">{fmtSpan(took)}</dd></>}
-          {spend !== undefined && <><dt>Cost</dt><dd className="tabular-nums" title={`${nick}'s spend in this chat`}>{fmtUsd(spend)}</dd></>}
-          {!worker && !steps && <><dt>Steps</dt><dd>{state === "working" ? `${nick} works in the background; its steps show here once the host lists it.` : `${nick}'s steps show here once it reports them.`}</dd></>}
+          {now && <><dt>{t.now}</dt><dd className="text-foreground">{now}</dd></>}
+          {worker?.lastTool && state !== "working" && <><dt>{t.lastStep}</dt><dd>{stepWords(worker.lastTool)}</dd></>}
+          {steps && <><dt>{t.steps}</dt><dd className="tabular-nums">{steps.count}</dd></>}
+          {took !== null && took >= 0 && <><dt>{t.took}</dt><dd className="tabular-nums">{fmtSpan(took)}</dd></>}
+          {spend !== undefined && <><dt>{t.cost}</dt><dd className="tabular-nums" title={t.spend(nick)}>{fmtUsd(spend)}</dd></>}
+          {!worker && !steps && <><dt>{t.steps}</dt><dd>{state === "working" ? t.background(nick) : t.reports(nick)}</dd></>}
         </dl>
         {recent.length > 0 && (
-          <ol aria-label="Latest steps" className="flex flex-col gap-1">
+          <ol aria-label={t.latest}className="flex flex-col gap-1">
             {recent.map((st, i) => (
               <li key={i} className="truncate">{st.kind === "tool" ? <><span className="font-medium text-foreground">{st.name}</span> {taskText(st.input, ctx.hidePaths)}</> : taskText(st.text, ctx.hidePaths)}</li>
             ))}
@@ -118,15 +137,15 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
         )}
         {entry && entry.files.length > 0 && (
           <div className="flex flex-col gap-1.5">
-            <p className="flex items-center gap-2 font-medium text-foreground">Files touched <span className="font-normal text-muted-foreground tabular-nums">+{entry.added} −{entry.removed}</span>
-              {ctx.onOpenChanges && <button type="button" onClick={() => ctx.onOpenChanges!(entry.id)} className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 hover:bg-accent hover:text-foreground max-sm:h-11 ${FOCUS}`}><FileDiff aria-hidden className="size-3.5" />Open changes</button>}
+            <p className="flex items-center gap-2 font-medium text-foreground">{t.touched} <span className="font-normal text-muted-foreground tabular-nums">+{entry.added} −{entry.removed}</span>
+              {ctx.onOpenChanges && <button type="button" onClick={() => ctx.onOpenChanges!(entry.id)} className={`ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 hover:bg-accent hover:text-foreground max-sm:h-11 ${FOCUS}`}><FileDiff aria-hidden className="size-3.5" />{t.openChanges}</button>}
             </p>
             <p className="leading-7"><MentionText text={entry.files.map((f) => mentionToken(f.path) ?? "").join("")} onOpen={ctx.onOpenFile} /></p>
           </div>
         )}
         {(worker?.result ?? note?.result) && (
           <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-2.5">
-            <p className="font-medium text-foreground">Result</p>
+            <p className="font-medium text-foreground">{t.result}</p>
             <div className="line-clamp-[12] text-foreground [&_*]:text-sm"><Prose text={(worker?.result ?? note?.result)!} /></div>
           </div>
         )}

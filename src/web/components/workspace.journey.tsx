@@ -9,8 +9,20 @@ import { cn } from "@/lib/cn.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { requestCostText } from "@/lib/message.fate.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
-import { isDismissed, JOURNEY_TONE, JOURNEY_WORD, orderJourneys, readDismissed, saveDismissed, STEP_WORD, stepsText, timeText } from "@/lib/workspace.journey.ts";
+import { isDismissed, JOURNEY_TONE, journeyWord, orderJourneys, readDismissed, saveDismissed, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    region: "Your request", hide: "Hide for this chat", hideTip: "Hide for this chat (back when a new request starts)", cost: "Estimated from token prices, helpers included. Not your bill.",
+    asked: "You asked:", waiting: "Waiting on you", answer: "Answer below", steps: "Steps", more: "More below",
+  },
+  {
+    region: "Permintaan Anda", hide: "Sembunyikan di chat ini", hideTip: "Sembunyikan di chat ini (muncul lagi saat permintaan baru dimulai)", cost: "Perkiraan dari harga token, termasuk pembantu. Bukan tagihan Anda.",
+    asked: "Anda meminta:", waiting: "Menunggu Anda", answer: "Jawab di bawah", steps: "Langkah", more: "Masih ada di bawah",
+  },
+);
 
 /** Icon and tone per step state; the word beside it carries the meaning, the colour only backs it up. */
 const STEP: Record<JourneyStepState, { icon: LucideIcon; tone: string }> = {
@@ -66,6 +78,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
   const shown = !!j && !isDismissed(list, dismissedAt);
   useEffect(() => { onShown?.(shown); return () => onShown?.(false); }, [onShown, shown]);
   if (!j || !shown) return null;
+  const tx = SAY();
   const mask = (t: string) => taskText(t, hidePaths);
   const eta = timeText(j);
   const tone = JOURNEY_TONE[j.state];
@@ -78,24 +91,24 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
     setDismissedAt(newest);
   };
   return (
-    <section ref={box} aria-label="Your request" data-folded={thin || undefined} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", thin && "max-sm:overflow-visible", open && !thin && MAX_H)}
+    <section ref={box} aria-label={tx.region} data-folded={thin || undefined} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", thin && "max-sm:overflow-visible", open && !thin && MAX_H)}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") setPeek(true); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setPeek(false); }}
       onFocus={(e) => { if (e.target.matches(":focus-visible")) setPeek(true); }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPeek(false); }}>
       <div className="flex min-w-0 items-center">
         <button type="button" aria-expanded={open && !thin} aria-controls={bodyId} onClick={() => (thin ? setPeek(true) : setOpen((o) => !o))}
           className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", thin ? THIN : "min-h-9 py-1 max-sm:min-h-11", FOCUS, "focus-visible:-outline-offset-2")}>
           <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && !thin && "rotate-90")} />
-          <LiveDot tone={tone} pulse={j.state === "working"} label={JOURNEY_WORD[j.state]} />
+          <LiveDot tone={tone} pulse={j.state === "working"} label={journeyWord(j.state)} />
           <span className={cn("min-w-0 flex-1 truncate", thin ? "text-xs text-muted-foreground" : "text-sm")}>{mask(j.title)}</span>
           {!thin && (
             <>
-              <ToneBadge tone={waiting ? "warning" : tone} className="shrink-0">{waiting ? JOURNEY_WORD.waiting : team && j.state === "working" ? team.word : JOURNEY_WORD[j.state]}</ToneBadge>
+              <ToneBadge tone={waiting ? "warning" : tone} className="shrink-0">{waiting ? journeyWord("waiting") : team && j.state === "working" ? team.word : journeyWord(j.state)}</ToneBadge>
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">{stepsText(j)}</span>
             </>
           )}
         </button>
         {chatId && !thin && (
-          <button type="button" aria-label="Hide for this chat" title="Hide for this chat (back when a new request starts)" onClick={dismiss}
+          <button type="button" aria-label={tx.hide} title={tx.hideTip} onClick={dismiss}
             className={cn("inline-flex size-9 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11", FOCUS, "focus-visible:-outline-offset-2")}>
             <X aria-hidden className="size-4" />
           </button>
@@ -107,20 +120,20 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
             <span className="sm:hidden">{stepsText(j)}</span>
             {eta && <span><span aria-hidden className="sm:hidden">· </span>{eta}</span>}
           </p>
-          {j.cost && <p className="text-xs text-muted-foreground tabular-nums" title="Estimated from token prices, helpers included. Not your bill.">{requestCostText(j.cost)}</p>}
-          {j.asked && <p className="text-xs break-words text-muted-foreground">You asked: <span className="text-foreground">{mask(j.asked)}</span></p>}
+          {j.cost && <p className="text-xs text-muted-foreground tabular-nums" title={tx.cost}>{requestCostText(j.cost)}</p>}
+          {j.asked && <p className="text-xs break-words text-muted-foreground">{tx.asked} <span className="text-foreground">{mask(j.asked)}</span></p>}
           {j.waiting.length > 0 && (
-            <ul aria-label="Waiting on you" className="flex flex-col gap-1.5">
+            <ul aria-label={tx.waiting}className="flex flex-col gap-1.5">
               {j.waiting.map((w, i) => (
                 <li key={`${i}:${w}`} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2.5 py-1.5 text-sm text-tone-warning-fg">
                   <CirclePause aria-hidden className="size-4 shrink-0" />
                   <span className="min-w-0 flex-1 break-words">{mask(w)}</span>
-                  {onAnswer && <button type="button" onClick={onAnswer} className={cn("inline-flex min-h-8 shrink-0 items-center rounded-md border border-tone-warning-border px-2.5 text-xs font-medium hover:bg-background/60 max-sm:min-h-11", FOCUS)}>Answer below</button>}
+                  {onAnswer && <button type="button" onClick={onAnswer} className={cn("inline-flex min-h-8 shrink-0 items-center rounded-md border border-tone-warning-border px-2.5 text-xs font-medium hover:bg-background/60 max-sm:min-h-11", FOCUS)}>{tx.answer}</button>}
                 </li>
               ))}
             </ul>
           )}
-          <ol aria-label="Steps" className="flex flex-col gap-1">
+          <ol aria-label={tx.steps}className="flex flex-col gap-1">
             {j.steps.map((s, i) => {
               const v = STEP[s.state];
               return (
@@ -128,7 +141,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
                   <v.icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", v.tone)} />
                   <span className="min-w-0 flex-1 break-words">
                     <span className={cn(s.state === "now" && "font-medium")}>{mask(s.title)}</span>
-                    <span className="text-xs text-muted-foreground"> · {STEP_WORD[s.state]}{s.who ? ` · ${s.who}` : ""}</span>
+                    <span className="text-xs text-muted-foreground"> · {stepWord(s.state)}{s.who ? ` · ${s.who}` : ""}</span>
                     {s.why && (s.state === "stuck" || s.state === "waiting") && <span className="block text-xs text-muted-foreground" title={mask(s.why)}>{mask(taskWhy(s.why))}</span>}
                   </span>
                 </li>
@@ -151,7 +164,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
         </div>
         {more && (
           <div aria-hidden className="pointer-events-none sticky bottom-0 -mt-8 flex h-8 items-end justify-center bg-linear-to-t from-card to-transparent pb-1 text-[11px] text-muted-foreground">
-            More below
+            {tx.more}
           </div>
         )}
       </div>
