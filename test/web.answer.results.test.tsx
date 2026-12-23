@@ -85,6 +85,33 @@ describe("under an answer", () => {
   });
 });
 
+describe("S4: what it did for good without asking", () => {
+  const did = (commands: string[], over: object = {}, status: ToolCall["status"] = "done") => thread(view([msg("u1", "user", "do it"), msg("a1", "assistant", "ok", { toolIds: commands.map((_, i) => `t${i}`) })],
+    commands.map((command, i) => call(`t${i}`, "Bash", { command }, { status }))), over, {});
+  test("one line, counted, from the commands; a click opens them", () => {
+    const h = did(["rm a.ts && ls", "cd src && rm b.ts", "bun add zod", "git push https://github.com/o/r main"]);
+    expect(text(h)).toContain("|Deleted 2 files, installed 1 package, pushed to GitHub|");
+    expect(h).toMatch(/<details(?![^>]* open="")[^>]*aria-label="Done without asking"/);
+    expect(text(h)).toContain("|cd src && rm b.ts|bun add zod|");
+  });
+  test("other things that cannot be undone, in words", () => {
+    expect(text(did(["git reset --hard HEAD~1"]))).toContain("|Went back to a saved state and threw away what changed since|");
+    expect(text(did(["npm publish"]))).toContain("|Published a package for everyone|");
+    expect(text(did(["rm -rf dist \"$X\""]))).toContain("|Deleted files or folders|");
+  });
+  test("quiet for ordinary work, for what the rules do not know, for what failed and for what he allowed himself", () => {
+    for (const c of ["ls -la", "bun test a.test.ts", "git commit -m x", "frobnicate --all", "for f in *; do rm $f; done"]) expect([c, did([c]).includes("Done without asking")]).toEqual([c, false]);
+    expect(did(["rm a.ts"], {}, "error")).not.toContain("Done without asking");
+    const allowed = { id: "p1", tool: "Bash", input: { command: "rm a.ts" }, status: "allowed", createdAt: "2026-12-23T10:00:00Z", answeredAt: "2026-12-23T10:00:01Z", by: "loopback" } as unknown as Approval;
+    expect(did(["rm a.ts"], { answered: [allowed] })).not.toContain("Done without asking");
+  });
+  test("deleted files are said once", () => {
+    const h = thread(view([msg("u1", "user", "do it"), msg("a1", "assistant", "ok", { toolIds: ["t1"] })], [call("t1", "Bash", { command: "rm a.ts" })]), {}, { entries: [entry({ files: [file("a.ts", "deleted")] })] });
+    expect(h).toContain("Deleted 1 file");
+    expect(h).not.toContain("Look at this one");
+  });
+});
+
 describe("while it works", () => {
   const busy = view([msg("u1", "user", "go"), msg("a1", "assistant", "", { toolIds: ["t1"] })], [call("t1", "Read", { file_path: "a" }, { status: "running" })]);
   test("C23: a running step is the sign; without one the thread says Working once", () => {

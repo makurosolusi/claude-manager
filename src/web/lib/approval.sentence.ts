@@ -71,16 +71,24 @@ function readStep(step: Step, before: Step | undefined, near: Omit<Around, "pipe
   return done(commandWords(name, args, { ...near, piped: step.piped }));
 }
 
-function shellWords(command: string): ActionWords {
-  const steps = parseShell(command);
-  const plain = (as: boolean) => neutral(as ? "Run a command as administrator" : "Run a command", as || MAYBE_FINAL.test(command) || steps?.some((s) => s.words[0]?.dynamic) === true); // a variable as the program could be anything
-  if (!steps?.length) return plain(false);
+/** What each step does, in order. */
+function readSteps(steps: readonly Step[]): Read[] {
   const github = steps.some((s) => s.words[0]?.text === "gh");
-  const read = steps.flatMap((s, i): Read[] => {
+  return steps.flatMap((s, i): Read[] => {
     const files = s.writes.filter((w) => w.text !== "/dev/null");
     const saves: Read[] = !files.length ? [] : files.some((w) => w.text.startsWith("/dev/")) ? [unknown] : [{ said: { say: `Write ${filesWords(files)}`, verb: "Write", rank: 32, final: false }, admin: false }];
     return [...(s.words.length ? readStep(s, steps[i - 1], { github, moved: movedBy(steps.slice(0, i)) }, 0) : []), ...saves];
   });
+}
+
+/** The steps of `command` the rules know; those they do not are left out. */
+export const knownActs = (command: string): Act[] => readSteps(parseShell(command) ?? []).flatMap((r) => (r.said && r.said !== "silent" ? [r.said] : []));
+
+function shellWords(command: string): ActionWords {
+  const steps = parseShell(command);
+  const plain = (as: boolean) => neutral(as ? "Run a command as administrator" : "Run a command", as || MAYBE_FINAL.test(command) || steps?.some((s) => s.words[0]?.dynamic) === true); // a variable as the program could be anything
+  if (!steps?.length) return plain(false);
+  const read = readSteps(steps);
   const as = read.some((r) => r.admin);
   const known = read.flatMap((r) => (r.said && r.said !== "silent" ? [{ ...r.said, say: r.admin ?`${r.said.say} as administrator` : r.said.say }] : []));
   const unread = read.filter((r) => r.said === null).length;

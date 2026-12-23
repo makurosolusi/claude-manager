@@ -9,7 +9,8 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
 import type { Approval } from "../../host/approvals.ts";
-import { LookLine, ResultLine, StoppedLine } from "@/components/answer.parts.tsx";
+import { LookLine, ResultLine, RiskFold, StoppedLine } from "@/components/answer.parts.tsx";
+import { riskLine } from "@/lib/answer.risk.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
 import { replyEntry } from "@/lib/workspace.changes.ts";
@@ -36,7 +37,7 @@ import { BLOCKED_PREFIX, blockedReason, type ChatState } from "@/lib/managers.mo
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
-import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
+import { delegationOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
@@ -225,7 +226,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const card = isLast ? crew.card : null;
         const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
-        const look = end ? lookReason(calls, changed) : null;
+        const risk = end ? riskLine(calls, answered) : null;
+        // Deleted files are said once: by the risk line when it knows them.
+        const look = end ? lookReason(calls, risk?.deletes ? undefined : changed) : null;
         const refill = !!onRefill && mayHaveChanged(changed, calls);
         return (
           <Fragment key={m.id}>
@@ -254,6 +257,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
                 {answeredLines(answeredAt.get(m.id))}
                 {look && <LookLine reason={look} />}
+                {risk && <RiskFold text={risk.text} list={risk.list.map((c) => taskText(c, crew.hidePaths))} />}
                 {(recap.length > 0 || (end && card)) && (
                   <div className="flex flex-wrap items-center gap-x-4">
                     {end && card && <WorkCard fold card={card} onAsk={crew.onAsk} summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}
