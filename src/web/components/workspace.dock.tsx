@@ -11,7 +11,7 @@ import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
 import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
 import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
 import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
-import { useNextUpCard } from "@/components/workspace.dock.next.tsx";
+import { useNeedsCard } from "@/components/needs.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
 import { ExpandedOverlay } from "@/components/dock.expand.tsx";
 import { ExpandedBody } from "@/components/dock.expanded.body.tsx";
@@ -33,6 +33,8 @@ export interface DockData {
   session: SessionData;
   board: Board | null;
   onOpenBoard: () => void;
+  /** Runs before a link in the Needs you card leads into a chat: the drawer steps aside. */
+  onLeave?: () => void;
   files?: ImagesData;
   /** The project folder of this chat: whose notes count as written "here". */ root?: string;
 }
@@ -55,11 +57,12 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readon
   const { team, run, board, onOpenBoard, files } = data;
   const prefs = useFilesPrefs();
   const work = board && workSummary(board);
+  const needs = useNeedsCard({ chat: run.managerId, onLeave: data.onLeave });
   const coming = useComingCard(!off("coming"));
   const cards: Record<DockCardId, CardView> = {
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
-    work: { facts: { content: !!work && (run.live ? work.total > work.doing.length : work.total > 0) }, meta: workMeta(board), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
-    nextup: useNextUpCard(!off("nextup"), board),
+    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, meta: workMeta(board), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
+    needs,
     now: nowCard(run, team),
     coming,
     people: usePeopleCard(!off("people")),
@@ -69,14 +72,14 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readon
     telegram: useTelegramCard(!off("telegram"), kept.includes("telegram")),
     learning: useLearningCard(!off("learning")),
   };
-  return { cards, prefs, next: coming.next, now: coming.now };
+  return { cards, prefs, calm: needs.calm, next: coming.next, now: coming.now };
 }
 
-/** Nothing to look at: one calm line for the whole column, with what comes next. */
-export function QuietLine({ next, now }: { next: NextThing | null; now: number }) {
+/** Nothing to look at: one calm line for the whole column, with what comes next. `said`: the line about what waits on him stands above already. */
+export function QuietLine({ next, now, said = false }: { next: NextThing | null; now: number; said?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 px-1">
-      <p role="status" className="text-sm text-muted-foreground">All quiet here.</p>
+      {!said && <p role="status" className="text-sm text-muted-foreground">All quiet here.</p>}
       {next && <NextLine next={next} now={now} />}
     </div>
   );
@@ -105,20 +108,22 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     const f = requestAnimationFrame(() => { focusWorkingCard(); onFocused?.(); });
     return () => cancelAnimationFrame(f);
   }, [focus, onFocused]);
-  const { order, hidden, kept, said, reorderFor, step, show, reset, changed } = useDockOrder();
+  const { order, hidden, kept, said: moved, reorderFor, step, show, reset, changed } = useDockOrder();
   const available = order.filter((id) => id !== "files" || !!data.files);
   const visible = available.filter((id) => !hidden.includes(id));
-  const { cards, prefs, next, now } = useCards(data, (id) => !visible.includes(id), kept, docked);
+  const { cards, prefs, calm, next, now } = useCards(data, (id) => !visible.includes(id), kept, docked);
   const place = (id: DockCardId) => placeOf(cards[id].facts, kept.includes(id));
   const facts = visible.map((id) => cards[id].facts);
   const loading = facts.some((f) => f.loading);
   const gone = serverGone(facts);
-  // Quiet: no card has anything, also none he hid that knows without asking (somebody works, a task waits).
-  const quiet = !loading && !gone && visible.length > 0 && !available.some((id) => place(id) === "card" && (visible.includes(id) || id === "now" || id === "work"));
+  // Quiet: no card has anything, also none he hid that knows without asking (something waits on him, somebody works, a task waits).
+  const quiet = !loading && !gone && visible.length > 0 && !available.some((id) => place(id) === "card" && (visible.includes(id) || id === "needs" || id === "now" || id === "work"));
   // "Next: 18:00" stands in the calm line, not in a card of its own.
   const wanted = visible.filter((id) => place(id) !== "none" && !(quiet && id === "coming" && !kept.includes(id)));
   const { shown: settled, waiting, join } = useSettled(box, wanted, kept, !loading);
   const shown = visible.filter((id) => settled.includes(id));
+  // The needs card gone at zero: its one line says whether that is known. The server being gone is said once for the column.
+  const said = visible.includes("needs") && !shown.includes("needs") && !gone && calm;
   const toggle = (id: DockCardId, open: boolean) => {
     if (place(id) !== "card") return setPeeked((p) => (open ? [...p, id] : p.filter((x) => x !== id)));
     setCollapsed((c) => {
@@ -134,13 +139,14 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
         line={!hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />}
         news={waiting.length} onNews={join}
         onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
-      <p role="status" className="sr-only">{said}</p>
+      <p role="status" className="sr-only">{moved}</p>
       {gone && <ServerGone since={gone.since} />}
-      {quiet && <QuietLine next={kept.includes("coming") ? null : next} now={now} />}
+      {said}
+      {quiet && <QuietLine next={kept.includes("coming") ? null : next} now={now} said={!!said} />}
       {loading && !shown.length && <p role="status" className="px-1 text-xs text-muted-foreground">Loading…</p>}
       {shown.map((id) => (
         <DockCard key={id} id={id} title={TITLES[id]} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
-          onExpand={docked && id !== "nextup" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
+          onExpand={docked && id !== "needs" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
       ))}
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
       {visible.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}

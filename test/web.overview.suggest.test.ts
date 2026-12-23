@@ -1,84 +1,117 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import type { Step } from "../src/board/board.types.ts";
-import type { BrowserSession } from "../src/web/lib/browser.view.ts";
-import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
-import { NEXT_UP_DISMISS_KEY, nextUp, readDismissed, writeDismissed, type NextInputs } from "../src/web/lib/overview.suggest.ts";
-import type { Reminder } from "../src/web/lib/reminders.client.ts";
+import { describe, expect, test } from "bun:test";
+import type { Approval } from "../src/host/approvals.ts";
+import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
+import type { RequestView } from "../src/server/policy.requests.api.ts";
+import { acceptAll, finishedIds, needRow, needsNote, type RowInputs } from "../src/web/lib/overview.suggest.ts";
+import { chatIsOpen } from "../src/web/lib/needs.jump.ts";
+
+// What each item of the "Needs you" list offers in its row (IMPROVE B5, B6, W3, W4, W30).
 
 // test-only fixtures
-const NOW = Date.parse("2026-12-19T10:00:00Z");
-const reminder = (id: string, due: string, over: Partial<Reminder> = {}): Reminder => ({ id, text: `Call ${id}`, due, scope: "global", author: "owner", status: "open", createdAt: due, updatedAt: due, ...over } as Reminder);
-const job = (id: string): JobView => ({ id, brief: `Brief ${id}` } as JobView);
-const run = (jobId: string, status: JobRun["status"], startedAt = "2026-12-19T09:00:00Z"): JobRun => ({ id: `r-${jobId}`, jobId, n: 1, managerId: "m1", startedAt, status });
-const browser = (id: string, attention: string | null): BrowserSession => ({ id, attention, control: "agent", headed: false, startedBy: "agent", attached: false, createdAt: NOW - 1000, owner: { agent: "parrot" } } as unknown as BrowserSession);
-const inputs = (over: Partial<NextInputs> = {}): NextInputs => ({
-  now: NOW, reminders: [], jobs: [], lastRun: () => undefined, steps: [], approvals: 0, browsers: [], taskHref: (id) => `#/tasks?task=${id}`, ...over,
-});
+const item = (kind: NeedKind, keys: string[], over: Partial<NeedItem> = {}): NeedItem =>
+  ({ key: keys[0]!, keys, kind, at: 1, managerId: "m1", taskId: null, title: "Title", tone: "warning", canSnooze: false, ...over });
+const q = (id: number, title: string, over: Partial<NeedItem> = {}) => item("question", [`question:${id}`], { title, ...over });
+const ap = (id: string, over: Partial<Approval> = {}): Approval =>
+  ({ id, managerId: "m1", requestId: id, tool: "Bash", kind: "tool", input: { command: "git push" }, createdAt: "", expiresAt: null, status: "pending", ...over });
+const x = (over: Partial<RowInputs> = {}): RowInputs => ({ chats: [{ id: "m1", cwd: "/p", status: "waiting", exit: null }], approvals: [], requests: [], taskHref: (id) => `#/t/${id}`, ...over });
+const labels = (i: NeedItem, over: Partial<RowInputs> = {}) => needRow(i, x(over)).buttons.map((b) => `${b.label}${b.best ? "*" : ""}`);
 
-describe("nextUp rules", () => {
-  test("nothing pending gives nothing", () => {
-    expect(nextUp(inputs())).toEqual([]);
+describe("questions", () => {
+  test("its options, with the recommended one marked; one it does not list joins them", () => {
+    expect(labels(q(1, "Which colour?", { options: ["Blue", "Green"], recommend: "green" }))).toEqual(["Blue", "Green*"]);
+    expect(labels(q(1, "Which colour?", { options: ["Blue", "Green"], recommend: "Red" }))).toEqual(["Red*", "Blue", "Green"]);
   });
-  test("an overdue reminder offers Done and Snooze 1h; a future or next-session one is left out", () => {
-    const items = nextUp(inputs({ reminders: [reminder("r1", "2026-12-19T09:00:00Z"), reminder("r2", "2026-12-19T11:00:00Z"), reminder("r3", "next-session")] }));
-    expect(items).toHaveLength(1);
-    expect(items[0]!.text).toBe("Due: Call r1");
-    expect(items[0]!.actions.map((a) => a.label)).toEqual(["Done", "Snooze 1h"]);
-    expect(items[0]!.actions[0]!.act).toEqual({ kind: "done", reminder: expect.objectContaining({ id: "r1" }) });
+  test("a yes or no question gets Yes and No, also when it recommends in Indonesian", () => {
+    expect(labels(q(1, "Boleh saya mulai sekarang?"))).toEqual(["Yes", "No"]);
+    expect(labels(q(1, "Boleh saya mulai sekarang?", { recommend: "ya" }))).toEqual(["Yes*", "No"]);
+    expect(labels(q(1, "May I start?", { recommend: "tidak" }))).toEqual(["Yes", "No*"]);
+    expect(labels(q(1, "May I start?", { recommend: "after lunch" }))).toEqual(["after lunch*", "Yes", "No"]);
   });
-  test("a job whose last run failed or timed out offers Run now and Open; an ok run is left out", () => {
-    const runs: Record<string, JobRun> = { a: run("a", "failed"), b: run("b", "timeout"), c: run("c", "ok") };
-    const items = nextUp(inputs({ jobs: [job("a"), job("b"), job("c")], lastRun: (id) => runs[id] }));
-    expect(items.map((i) => i.text)).toEqual(["Job failed: Brief a", "Job timed out: Brief b"]);
-    expect(items[0]!.actions.map((a) => a.label)).toEqual(["Run now", "Open"]);
-    expect(items[0]!.actions[1]!.act).toEqual({ kind: "open", href: "#/jobs/a" });
-    expect(items[0]!.tone).toBe("danger");
+  test("an open question has its answer field at once, one with buttons behind Write", () => {
+    expect(needRow(q(7, "Which colour?"), x())).toMatchObject({ buttons: [], field: { id: 7, open: true } });
+    expect(needRow(q(7, "Which colour?", { recommend: "Blue" }), x()).field).toEqual({ id: 7, open: true });
+    expect(needRow(q(7, "May I start?"), x()).field).toEqual({ id: 7, open: false });
+    expect(needRow(q(7, "May I start?"), x()).buttons[0]!.act).toEqual({ kind: "answer", id: 7, answer: "Yes" });
   });
-  test("a task in review or blocked opens on the Tasks tab; doing and next are left out", () => {
-    const steps: Step[] = [{ id: "s1", text: "T-1 Ship it", state: "review" }, { id: "s2", text: "Fix CI", state: "blocked", why: "no token" }, { id: "s3", text: "x", state: "doing" }, { id: "s4", text: "y", state: "next" }];
-    const items = nextUp(inputs({ steps }));
-    expect(items.map((i) => i.text)).toEqual(["Stuck: Fix CI", "Ready to check: Ship it"]);
-    expect(items[0]!.detail).toBe("no token");
-    expect(items[1]!.actions).toEqual([{ label: "Open", act: { kind: "open", href: "#/tasks?task=s1" } }]);
+  test("Open jumps to the chat; a task parked without a question is only a link", () => {
+    expect(needRow(q(7, "Which?"), x()).link).toEqual({ label: "Open", href: "#/workspace?root=%2Fp&chat=m1", jump: true });
+    expect(needRow(item("question", ["task:12"], { taskId: 12 }), x())).toMatchObject({ buttons: [], link: { label: "Open", href: "#/t/T-12" } });
+    expect(needRow(item("question", ["task:12"], { taskId: 12 }), x()).field).toBeUndefined();
   });
-  test("pending approvals and a browser that needs the owner open their pages", () => {
-    const items = nextUp(inputs({ approvals: 2, browsers: [browser("b1", "Solve the captcha"), browser("b2", null)] }));
-    expect(items.map((i) => i.text)).toEqual(["2 requests wait for your answer", "parrot's browser needs you"]);
-    expect(items[0]!.actions[0]!.act).toEqual({ kind: "open", href: "#/managers" });
-    expect(items[1]!.detail).toBe("Solve the captcha");
-    expect(items[1]!.actions[0]!.act).toEqual({ kind: "open", href: "#/browser?session=b1" });
-  });
-  test("ranked by urgency: approval, browser, blocked, failed job, due reminder, review; oldest first within a rule", () => {
-    const items = nextUp(inputs({
-      approvals: 1,
-      browsers: [browser("b1", "Log in")],
-      steps: [{ id: "s1", text: "Review me", state: "review" }, { id: "s2", text: "Stuck one", state: "blocked" }],
-      jobs: [job("a")], lastRun: (id) => (id === "a" ? run("a", "failed") : undefined),
-      reminders: [reminder("late", "2026-12-19T09:30:00Z"), reminder("later", "2026-12-18T09:00:00Z")],
-    }));
-    expect(items.map((i) => i.key.split(":")[0])).toEqual(["approvals", "browser", "blocked", "job", "reminder", "reminder", "review"]);
-    expect(items.filter((i) => i.key.startsWith("reminder")).map((i) => i.text)).toEqual(["Due: Call later", "Due: Call late"]);
-  });
-  test("a key changes with the thing: a new failed run or a new due time is a new suggestion", () => {
-    const a = nextUp(inputs({ jobs: [job("a")], lastRun: () => run("a", "failed") }))[0]!.key;
-    const b = nextUp(inputs({ jobs: [job("a")], lastRun: () => ({ ...run("a", "failed"), id: "r-next" }) }))[0]!.key;
-    expect(a).not.toBe(b);
+  test("the open chat is the one in the address, not a view over it", () => {
+    expect(chatIsOpen("#/workspace?chat=m1", "m1")).toBe(true);
+    for (const [hash, chat] of [["#/workspace?chat=m2", "m1"], ["#/workspace?chat=m1&view=tasks", "m1"], ["#/tasks?chat=m1", "m1"], ["#/workspace", null]] as const) expect(chatIsOpen(hash, chat)).toBe(false);
   });
 });
 
-describe("dismissed keys", () => {
-  const g = globalThis as unknown as { sessionStorage?: unknown };
-  const real = g.sessionStorage;
-  afterEach(() => { g.sessionStorage = real; });
-  test("are kept for the tab's session and read back", () => {
-    const store = new Map<string, string>();
-    g.sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-    writeDismissed(new Set(["job:a:r1"]));
-    expect(store.get(NEXT_UP_DISMISS_KEY)).toBe('["job:a:r1"]');
-    expect([...readDismissed()]).toEqual(["job:a:r1"]);
+describe("approvals", () => {
+  test("shows what it is about; a grouped card answers every key by itself, and nothing offers always", () => {
+    const row = needRow(item("approval", ["approval:a", "approval:b"]), x({ approvals: [ap("a"), ap("b"), ap("c")] }));
+    expect(row.what).toBe("git push");
+    expect(row.buttons).toEqual([{ label: "Allow all 2", act: { kind: "approve", ids: ["a", "b"], allow: true } }, { label: "Deny all 2", act: { kind: "approve", ids: ["a", "b"], allow: false } }]);
+    expect(JSON.stringify(row)).not.toMatch(/always/i);
   });
-  test("a broken value reads as none dismissed", () => {
-    g.sessionStorage = { getItem: () => "{oops", setItem: () => {} };
-    expect(readDismissed().size).toBe(0);
+  test("one whose details are not read yet, or answered by now, cannot be approved unseen", () => {
+    expect(labels(item("approval", ["approval:a"]))).toEqual([]);
+    expect(labels(item("approval", ["approval:a"]), { approvals: [ap("a", { status: "allowed" })] })).toEqual([]);
   });
+  test("a terminal prompt only opens the terminal, a blocking question brings its form, a plan its text", () => {
+    expect(needRow(item("approval", ["approval:a"]), x({ approvals: [ap("a", { kind: "terminal" })] }))).toMatchObject({ buttons: [], link: { label: "Open terminal", href: "#/managers/m1" } });
+    const asked = needRow(item("approval", ["approval:a"]), x({ approvals: [ap("a", { kind: "question", input: { questions: [{ question: "Which?", options: [{ label: "A" }] }] } })] }));
+    expect(asked).toMatchObject({ buttons: [], ask: { approval: "a", questions: [{ question: "Which?" }] } });
+    expect(needRow(item("approval", ["approval:a"]), x({ approvals: [ap("a", { kind: "plan", input: { plan: "1. Do it" } })] }))).toMatchObject({ what: "1. Do it", buttons: [{ label: "Approve plan" }, { label: "Keep planning" }] });
+    expect(labels(item("approval", ["approval:a"]), { approvals: [ap("a", { kind: "plan", input: {} })] })).toEqual([]); // its text is only in the chat
+  });
+  test("a policy request says what changes and how risky it is", () => {
+    const r = { id: "p1", status: "pending", reasons: ["why"], changes: [{ row: "coder", capability: "shell", decision: "allow", before: "ask" }] } as unknown as RequestView;
+    const row = needRow(item("approval", ["policy:p1"]), x({ requests: [r] }));
+    expect(row.what).toBe("coder.shell: ask → allow (high risk)");
+    expect(row.buttons.map((b) => b.label)).toEqual(["Approve", "Deny"]);
+  });
+});
+
+describe("the other kinds", () => {
+  test("browser, job, friend, budget and connection lead to their page", () => {
+    expect(needRow(item("browser", ["browser:b1:99"]), x()).link).toEqual({ label: "Take over", href: "#/browser?session=b1" });
+    expect(needRow(item("job", ["job:j1:r9"]), x())).toMatchObject({ buttons: [{ label: "Run again", act: { kind: "run", job: "j1" } }], link: { href: "#/jobs/j1" } });
+    expect(needRow(item("friend", ["friend:d1/5"]), x())).toMatchObject({ buttons: [], link: { label: "Open", href: "#/inbox?show=needs" } });
+    expect(needRow(item("budget", ["budget:m1:5"], { title: "Paused by budget" }), x()).link!.href).toBe("#/settings/budget");
+    expect(needRow(item("budget", ["budget:m1:5"], { title: "No usable connection" }), x()).link!.label).toBe("Open Connections");
+  });
+  test("Resume only for a chat that is down; one whose turn failed is awake and only opens", () => {
+    const crash = item("crash", ["crash:m1:5"]);
+    expect(labels(crash)).toEqual([]);
+    expect(labels(crash, { chats: [{ id: "m1", cwd: "/p", status: "exited", exit: null }] })).toEqual(["Resume"]);
+  });
+  test("finished requests: one Close for the card, Show has each by name", () => {
+    const row = needRow(item("finished", ["finished:4:11", "finished:9:12", "finished:10:13"], { title: "3 requests look finished", detail: "Pay\nShip\n+1 more" }), x());
+    expect(row.buttons).toEqual([{ label: "Close 3", act: { kind: "close", ids: [4, 9, 10] } }]);
+    expect(row.tasks).toEqual([{ id: 4, title: "Pay" }, { id: 9, title: "Ship" }]);
+    expect(row.unnamed).toBe(1); // the host's card names only the first few
+    expect(needRow(item("finished", ["finished:4:11"], { title: "Pay", detail: "quiet for a day" }), x()).tasks).toEqual([{ id: 4, title: "Pay" }]);
+  });
+});
+
+const view = (items: NeedItem[], over: Partial<NeedsView> = {}): NeedsView => ({ at: new Date(2026, 11, 23, 14, 2).getTime(), count: items.length, items, later: 0, partial: [], closed: [], ...over });
+
+test("yes to all takes the recommendations and plain yes or no, and says how many it leaves", () => {
+  const items = [q(1, "Which colour?", { options: ["Blue", "Green"], recommend: "Blue" }), q(2, "May I start?"), q(3, "Which size?", { options: ["S", "L"] }), q(4, "May I test?", { managerId: "m2" }), item("job", ["job:j:r"])];
+  expect(acceptAll(view(items))).toEqual({ answers: [{ id: 1, answer: "Blue", question: "Which colour?" }, { id: 2, answer: "yes", question: "May I start?" }, { id: 4, answer: "yes", question: "May I test?" }], left: 1 });
+  expect(acceptAll(view(items), "m2").answers.map((a) => a.id)).toEqual([4]);
+  expect(acceptAll(view([q(9, "May I push?", { detail: "Your answer does not allow a push." })])).answers[0]!.note).toBe("Your answer does not allow a push."); // the host's word stays under it
+  expect(acceptAll(null)).toEqual({ answers: [], left: 0 });
+});
+
+test("the ids of the finished requests that wait for his look", () => {
+  expect([...finishedIds(view([item("finished", ["finished:4:11", "finished:9:12"]), q(1, "x")]))]).toEqual(["T-4", "T-9"]);
+});
+
+test("the note beside the list: nothing when it is whole and fresh, else its age and what is missing", () => {
+  const s = (v: NeedsView | null, over = {}) => needsNote({ view: v, count: v?.count ?? 0, error: null, fresh: true, allClear: false, ...over });
+  expect(s(view([q(1, "x")]))).toBeNull();
+  expect(s(view([], {}), { allClear: true })).toBe("All clear. Nothing waits on you.");
+  expect(s(view([q(1, "x")]), { fresh: false })).toBe("This list is as of 14:02.");
+  expect(s(view([], { partial: ["job", "friend", "browser"] }), { fresh: false })).toBe("Nothing waited on you as of 14:02. Couldn't check jobs, friends' requests and browsers.");
+  expect(s(null)).toBe("Checking what waits on you…");
+  expect(s(null, { error: new Error("x") })).toBe("Couldn't check what waits on you.");
 });

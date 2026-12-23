@@ -1,6 +1,7 @@
 // Reads of the Work board (GET /api/managers/:id/board) and the hook that keeps it fresh.
 import { useEffect, useRef, useState } from "react";
 import type { Board } from "../../board/board.types.ts";
+import { onWork } from "./needs.store.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 
 /** How long to wait before the one retry when the closing card is older than the turn end (the Stop hook may still be writing it). */
@@ -31,9 +32,12 @@ export async function loadBoard(
 /** What makes the board worth reading again: the count of ended turns and a digest of the workers' states. */
 export interface BoardKey { turns: number; workers: string }
 
+/** A `work` event concerns this chat's board: it names the chat (a task, a worker, an answer), or no chat in particular. */
+export const touchesBoard = (id: string, changed: readonly string[]): boolean => !changed.length || changed.includes(id);
+
 export interface BoardState { board: Board | null; error: string | null; loading: boolean }
 
-/** The manager's board, read on mount, after every turn end and when a worker changes; a card no newer than the one before the turn gets one retry after 2 s. */
+/** The manager's board, read on mount, after every turn end, when a worker changes and when the host says its work changed; a card no newer than the one before the turn gets one retry after 2 s. */
 export function useBoard(id: string | undefined, key: BoardKey, enabled = true): BoardState {
   const [state, setState] = useState<BoardState>({ board: null, error: null, loading: true });
   const lastCardAt = useRef<string | null>(null);
@@ -50,7 +54,14 @@ export function useBoard(id: string | undefined, key: BoardKey, enabled = true):
       (board) => { if (alive) { lastCardAt.current = board.card?.at ?? null; setState({ board, error: null, loading: false }); } },
       (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e), loading: false })); },
     );
-    return () => { alive = false; };
+    const off = onWork((ids) => {
+      if (!touchesBoard(id, ids)) return;
+      fetchBoard(id).then(
+        (board) => { if (alive) setState((s) => ({ board, error: null, loading: s.loading })); },
+        (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e) })); },
+      );
+    });
+    return () => { alive = false; off(); };
   }, [id, enabled, key.turns, key.workers]);
   return state;
 }

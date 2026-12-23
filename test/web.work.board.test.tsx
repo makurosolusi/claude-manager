@@ -8,7 +8,7 @@ import { debtLine, humanLine, verifyChips, verifyRequest } from "../src/web/comp
 import { stripTaskId } from "../src/web/lib/task.title.ts";
 import { chatHint } from "../src/web/lib/workspace.sidebar.words.ts";
 import { boardLineOf } from "../src/web/lib/board.line.ts";
-import { cardIsStale, CARD_RETRY_MS, loadBoard } from "../src/web/lib/board.client.ts";
+import { cardIsStale, CARD_RETRY_MS, loadBoard, touchesBoard } from "../src/web/lib/board.client.ts";
 import { mergeOverview, NO_BOARD, progressOf, type RemoteBoards } from "../src/web/lib/work.overview.ts";
 import { crumbs } from "../src/web/lib/shell.routes.ts";
 import type { ChatLine } from "../src/web/lib/workspace.sidebar.model.ts";
@@ -55,6 +55,10 @@ test("a card is stale only when a turn ended and the board shows no card or the 
   expect(cardIsStale(board({ card: card() }), { cardAt: card().at })).toBe(true);
   expect(cardIsStale(board({ card: card() }), { cardAt: null })).toBe(false);
   expect(cardIsStale(board({ card: card({ at: "2026-12-12T10:00:05Z" }) }), { cardAt: card().at })).toBe(false);
+});
+
+test("a work event rereads the board of the chats it names, or every open one when it names none", () => {
+  expect([touchesBoard("m1", ["m2", "m1"]), touchesBoard("m1", []), touchesBoard("m1", ["m2"])]).toEqual([true, true, false]);
 });
 
 test("loadBoard retries once after 2 s when the card did not change since the turn ended, and returns the second answer", async () => {

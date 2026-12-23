@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { needsYou } from "./managers.inbox.ts";
 import { useManagerRows } from "./managers.list.store.ts";
+import { useNeeds } from "./needs.store.ts";
 import { applyTabStatus, domTabEnv, LOGO_URL, restoreTab, type TabEnv } from "./tab.status.apply.ts";
 import { tabState, tabStatus } from "./tab.status.ts";
-import { useInbox } from "./use.managers.ts";
-import { useUnreadMessages, useWaitingMessages }from "./use.nav.live.ts";
+import { useUnreadMessages, useWaitingMessages } from "./use.nav.live.ts";
 
 const REDUCED_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -21,16 +20,16 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
-/** Mount once at the app root: keeps the tab title and favicon in step with the live agent state, and restores both on unmount. */
+/**
+ * Mount once at the app root: keeps the tab title and favicon in step with the live agent state, and restores both on unmount. Its
+ * `useNeeds()` also keeps the one "Needs you" list (and `onWork`) alive on every page.
+ */
 export function useTabStatus(): void {
-  const inbox = useInbox();
+  const needs = useNeeds();
   const rows = useManagerRows();
-  const messages = useWaitingMessages();
+  useWaitingMessages(); // keeps the counts of the messages read
   const unread = useUnreadMessages();
-  const next = useMemo(() => {
-    const list = rows ?? [];
-    return tabStatus(tabState(needsYou(inbox.approvals, inbox.requests, list), list, Date.now(), messages, unread));
-  }, [inbox, rows, messages, unread]);
+  const next = useMemo(() => tabStatus(tabState(needs, rows ?? [], unread)), [needs, rows, unread]);
   // Keyed on primitives: a poll that changes nothing must not restart the animation.
   const status = useMemo(() => next, [next.mode, next.count, next.severity, next.unread]);// eslint-disable-line react-hooks/exhaustive-deps -- value-keyed on purpose
   const reduced = useReducedMotion();

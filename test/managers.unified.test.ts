@@ -60,7 +60,7 @@ test("a host manager waiting on workers or needing an answer groups right", () =
 });
 
 test("a terminal manager waiting for an answer counts as needing attention, linked to its session", () => {
-  const items = attentionItems([], [], [], [term("t", { status: "waiting" }), term("u")], NOW);
+  const items = attentionItems({ view: null, count: 0, error: null, fresh: true, allClear: true }, [], [term("t", { status: "waiting" }), term("u")]);
   expect(items).toEqual([{ key: "terminal", text: "1 waiting in a terminal", href: "#/sessions/t" }]);
 });
 

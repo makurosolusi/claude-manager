@@ -1,86 +1,147 @@
-import type { Step } from "../../board/board.types.ts";
-import type { JobRun, JobView } from "./jobs.client.ts";
-import { browserName, needsYouReason, type BrowserSession } from "./browser.view.ts";
+import type { Approval } from "../../host/approvals.ts";
+import type { NeedItem, NeedKind, NeedsView } from "../../needs/needs.types.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import type { RequestView } from "../../server/policy.requests.api.ts";
+import { acceptAnswer, typedAnswer } from "../../tasks/questions.detect.ts";
+import { PLAN_IN_CHAT, planOf, questionsOf, riskOf, summarizeInput, type AskQuestion } from "./approval.summary.ts";
+import { BUDGET_ROUTE } from "./budget.model.ts";
 import { hashHref } from "./hash.route.ts";
-import { isDueNow, type Reminder } from "./reminders.client.ts";
-import { stripTaskId } from "./task.title.ts";
+import type { NeedsState, OwnerAnswer } from "./needs.store.ts";
+import { settingsHref } from "./settings.routes.ts";
+import { clockAt } from "./workspace.dock.read.ts";
 
-// The Overview's "Next up": fixed rules over state the page already reads (no LLM). They only offer; the owner clicks.
+// The "Needs you" list as rows with buttons: what each host item (needs.build.ts) offers the owner. Pure, fixed rules, no model.
 
-/** At most this many show at once; the rest wait behind "Show more". */
-export const NEXT_UP_SHOWN = 3;
+/** What a button does; every id of a grouped card is answered by itself, and never with "always". */
+export type NeedAct =
+  | { kind: "answer"; id: number; answer: string }
+  | { kind: "approve"; ids: string[]; allow: boolean; message?: string }
+  | { kind: "policy"; ids: string[]; allow: boolean }
+  | { kind: "run"; job: string }
+  | { kind: "resume"; chat: string }
+  | { kind: "close"; ids: number[] };
+export interface NeedButton { label: string; act: NeedAct; /** The manager recommends this answer. */ best?: boolean }
+export interface NeedRow {
+  item: NeedItem;
+  buttons: NeedButton[];
+  /** The question his own words can answer; `open`: the field shows at once, because no button says it all. */
+  field?: { id: number; open: boolean };
+  /** A question a chat stands still for, answered with its own form. */
+  ask?: { approval: string; questions: AskQuestion[] };
+  /** Exactly what an approval is about. */
+  what?: string;
+  /** Where it can be seen; `jump`: in the chat itself, at the question. */
+  link?: { label: string; href: string; jump?: boolean };
+  /** The finished requests behind a grouped card, for Show. */
+  tasks?: { id: number; title: string }[];
+  /** Requests the host's card counts but does not name. */
+  unnamed?: number;
+}
 
-export type NextAct =
-  | { kind: "open"; href: string }
-  | { kind: "done"; reminder: Reminder }
-  | { kind: "snooze"; reminder: Reminder }
-  | { kind: "retry"; job: JobView };
-export interface NextAction { label: string; act: NextAct }
-/** One thing that needs the owner: what, why, at most 2 actions. `key` changes when the thing does (a new failed run comes back after a dismiss). */
-export interface NextItem { key: string; tone: "warning" | "danger"; text: string; detail?: string; actions: NextAction[] }
-
-export interface NextInputs {
-  now: number;
-  /** Open reminders. */
-  reminders: readonly Reminder[];
-  jobs: readonly JobView[];
-  lastRun: (jobId: string) => JobRun | undefined;
-  /** The Work board's steps (review and blocked tasks). */
-  steps: readonly Step[];
-  /** Approvals and policy requests waiting for the owner. */
-  approvals: number;
-  browsers: readonly BrowserSession[];
+export interface RowInputs {
+  chats: readonly Pick<ManagerRow, "id" | "cwd" | "status" | "exit">[];
+  approvals: readonly Approval[];
+  requests: readonly RequestView[];
   /** Where a task opens (the Tasks tab of this chat). */
   taskHref: (stepId: string) => string;
 }
 
-const FAILED: ReadonlySet<JobRun["status"]> = new Set(["failed", "timeout"]);
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** The ids behind an item's keys of one word: "approval:a1" gives "a1". */
+const idsOf = (i: NeedItem, word: string): string[] => i.keys.flatMap((k) => (k.startsWith(`${word}:`) ? [k.slice(word.length + 1)] : []));
+/** An id without the time or run after its last colon ("browser:<id>:<at>"). */
+const stem = (id: string): string => id.slice(0, id.lastIndexOf(":"));
 
-/** Urgency, most urgent first: a waiting agent is blocked on the owner; a reminder or a review can wait a little. */
-const RANK = { approval: 0, browser: 1, blocked: 2, job: 3, reminder: 4, review: 5 } as const;
-
-/** Everything that needs the owner now, most urgent first; within a rule the oldest first. */
-export function nextUp({ now, reminders, jobs, lastRun, steps, approvals, browsers, taskHref }: NextInputs): NextItem[] {
-  const out: { rank: number; at: number; item: NextItem }[] = [];
-  const add = (rank: number, at: number, item: NextItem) => out.push({ rank, at, item });
-  if (approvals > 0) {
-    add(RANK.approval, 0, { key: `approvals:${approvals}`, tone: "warning", text: `${plural(approvals, "request waits", "requests wait")} for your answer`, actions: [{ label: "Open", act: { kind: "open", href: hashHref("/managers") } }] });
-  }
-  for (const s of browsers) {
-    const why = needsYouReason(s);
-    if (why) add(RANK.browser, s.createdAt, { key: `browser:${s.id}:${why}`, tone: "warning", text: `${browserName(s)} needs you`, detail: why, actions: [{ label: "Open", act: { kind: "open", href: hashHref("/browser", { session: s.id }) } }] });
-  }
-  for (const s of steps) {
-    if (s.state === "blocked") add(RANK.blocked, 0, { key: `blocked:${s.id}`, tone: "danger", text: `Stuck: ${stripTaskId(s.text)}`, detail: s.why, actions: [{ label: "Open", act: { kind: "open", href: taskHref(s.id) } }] });
-    if (s.state === "review") add(RANK.review, 0, { key: `review:${s.id}`, tone: "warning", text: `Ready to check: ${stripTaskId(s.text)}`, actions: [{ label: "Open", act: { kind: "open", href: taskHref(s.id) } }] });
-  }
-  for (const j of jobs) {
-    const r = lastRun(j.id);
-    if (!r || !FAILED.has(r.status)) continue;
-    add(RANK.job, Date.parse(r.startedAt) || 0, {
-      key: `job:${j.id}:${r.id}`, tone: "danger", text: `${r.status === "timeout" ? "Job timed out" : "Job failed"}: ${j.brief}`,
-      actions: [{ label: "Run now", act: { kind: "retry", job: j } }, { label: "Open", act: { kind: "open", href: hashHref(`/jobs/${j.id}`) } }],
-    });
-  }
-  for (const r of reminders) {
-    if (!isDueNow(r, now)) continue;
-    add(RANK.reminder, Date.parse(r.due), { key: `reminder:${r.id}:${r.due}`, tone: "warning", text: `Due: ${r.text}`, actions: [{ label: "Done", act: { kind: "done", reminder: r } }, { label: "Snooze 1h", act: { kind: "snooze", reminder: r } }] });
-  }
-  return out.sort((a, b) => a.rank - b.rank || a.at - b.at).map((x) => x.item);
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** What he could answer to `i`: its options, or Yes and No; the recommended one is marked, and joins them when it is neither. */
+function answersOf(i: NeedItem): { label: string; answer: string; best: boolean }[] {
+  const plain = !i.options?.length && acceptAnswer({ text: i.title, recommend: null, options: [] }) !== null;
+  const options = i.options?.length ? i.options : plain ? ["Yes", "No"] : [];
+  const best = i.recommend && (options.find((o) => same(o, i.recommend!)) ?? (plain ? typedAnswer({ text: i.title, recommend: null, options }, i.recommend) : null) ?? i.recommend);
+  return (best && !options.includes(best) ? [best, ...options] : options).map((o) => ({ label: o, answer: o, best: o === best }));
 }
 
-/** Dismissed suggestions are remembered for the browser tab's session only. */
-export const NEXT_UP_DISMISS_KEY = "cm.nextUp.dismissed";
+const requestLines = (r: RequestView): string => r.changes.map((c) => `${c.row}.${c.capability}: ${c.before ?? "unknown"} → ${c.decision} (${riskOf(c)} risk)`).join("\n");
+const KEEP_PLANNING = "The owner wants you to keep planning. Revise the plan and ask again.";
 
-export function readDismissed(): Set<string> {
-  if (typeof sessionStorage === "undefined") return new Set();
-  try { return new Set(JSON.parse(sessionStorage.getItem(NEXT_UP_DISMISS_KEY) ?? "[]") as string[]); }
-  catch { return new Set(); } // unreadable or foreign value: start with none dismissed
+function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedRow {
+  const requests = x.requests.filter((r) => r.status === "pending" && idsOf(item, "policy").includes(r.id));
+  if (requests.length) {
+    const act = (allow: boolean): NeedAct => ({ kind: "policy", ids: requests.map((r) => r.id), allow });
+    return { item, what: requests.map(requestLines).join("\n"), buttons: [{ label: "Approve", act: act(true) }, { label: "Deny", act: act(false) }], link: link ?? { label: "Open", href: hashHref("/managers/needs-you") } };
+  }
+  const all = x.approvals.filter((a) => a.status === "pending" && idsOf(item, "approval").includes(a.id));
+  const [a] = all;
+  if (!a) return { item, buttons: [], link }; // not read yet: nothing is approved unseen
+  if (a.kind === "terminal") return { item, buttons: [], link: { label: "Open terminal", href: hashHref(`/managers/${encodeURIComponent(a.managerId)}`) } };
+  if (a.kind === "question") return { item, buttons: [], ask: { approval: a.id, questions: questionsOf(a) }, link };
+  const act = (allow: boolean, message?: string): NeedAct => ({ kind: "approve", ids: all.map((y) => y.id), allow, ...(message ? { message } : {}) });
+  if (a.kind === "plan") {
+    const plan = planOf(a);
+    return plan === PLAN_IN_CHAT ? { item, buttons: [], link } : { item, what: plan, buttons: [{ label: "Approve plan", act: act(true) }, { label: "Keep planning", act: act(false, KEEP_PLANNING) }], link };
+  }
+  const n = all.length > 1 ? ` all ${all.length}` : "";
+  return { item, what: summarizeInput(a.input), buttons: [{ label: `Allow${n}`, act: act(true) }, { label: `Deny${n}`, act: act(false) }], link };
 }
 
-export function writeDismissed(keys: ReadonlySet<string>): void {
-  if (typeof sessionStorage === "undefined") return;
-  try { sessionStorage.setItem(NEXT_UP_DISMISS_KEY, JSON.stringify([...keys])); }
-  catch (e) { console.warn(`next up: could not remember a dismiss: ${(e as Error).message}`); }
+/** The row of one item: its buttons and where it can be seen. */
+export function needRow(item: NeedItem, x: RowInputs): NeedRow {
+  const chat = x.chats.find((c) => c.id === item.managerId);
+  const inChat: NeedRow["link"] = item.managerId ? { label: "Open", href: hashHref("/workspace", { root: chat?.cwd, chat: item.managerId }), jump: true } : undefined;
+  switch (item.kind) {
+    case "approval": return approvalRow(item, x, inChat);
+    case "question": {
+      const [id] = idsOf(item, "question").map(Number);
+      if (!id) return { item, buttons: [], link: { label: "Open", href: x.taskHref(`T-${item.taskId}`) } }; // a task parked on him, with no question filed
+      const answers = answersOf(item);
+      return { item, buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
+    }
+    case "browser": return { item, buttons: [], link: { label: "Take over", href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
+    case "crash": {
+      const down = chat?.status === "suspended" || chat?.status === "exited";
+      return { item, buttons: down ? [{ label: "Resume", act: { kind: "resume", chat: chat.id } }] : [], link: inChat && { ...inChat, jump: false } };
+    }
+    case "budget": return { item, buttons: [], link: chat?.exit?.reason === "connection" || /connection/i.test(item.title)
+      ? { label: "Open Connections", href: settingsHref("claude-code") } : { label: "Open budget", href: hashHref(BUDGET_ROUTE) } };
+    case "friend": return { item, buttons: [], link: { label: "Open", href: hashHref("/inbox", { show: "needs" }) } };
+    case "job": {
+      const id = stem(idsOf(item, "job")[0] ?? "");
+      return { item, buttons: [{ label: "Run again", act: { kind: "run", job: id } }], link: { label: "Open", href: hashHref(`/jobs/${id}`) } };
+    }
+    case "finished": {
+      const ids = idsOf(item, "finished").map((k) => Number(stem(k)));
+      // The card's detail names the first few, one per line in the order of the keys; the rest are a number.
+      const titles = ids.length === 1 ? [item.title] : (item.detail?.split("\n") ?? []).filter((t) => !/^\+\d+ more$/.test(t));
+      const tasks = titles.slice(0, ids.length).map((title, n) => ({ id: ids[n]!, title }));
+      return { item, buttons: [{ label: ids.length > 1 ? `Close ${ids.length}` : "Close", act: { kind: "close", ids } }], tasks, unnamed: ids.length - tasks.length };
+    }
+  }
+}
+
+/** The ids ("T-12") of the finished requests that wait for his look. */
+export const finishedIds = (view: NeedsView | null): Set<string> => new Set((view?.items ?? []).filter((i) => i.kind === "finished").flatMap((i) => idsOf(i, "finished").map((k) => `T-${stem(k)}`)));
+
+export interface AcceptAll { answers: (OwnerAnswer & { question: string; /** The host's word under it: an answer is no permission. */ note?: string })[]; /** Questions with nothing to say yes to; they stay open. */ left: number }
+/** What "yes to all" answers, of one chat or of all of them: the rule of the host's "ya semua". */
+export function acceptAll(view: NeedsView | null, chat?: string): AcceptAll {
+  const questions = (view?.items ?? []).filter((i) => i.kind === "question" && (!chat || i.managerId === chat));
+  const answers = questions.flatMap((i) => {
+    const [id] = idsOf(i, "question").map(Number);
+    const answer = id ? acceptAnswer({ text: i.title, recommend: i.recommend ?? null, options: i.options ?? [] }) : null;
+    return id && answer ? [{ id, answer, question: i.title, ...(i.detail ? { note: i.detail } : {}) }] : [];
+  });
+  return { answers, left: questions.length - answers.length };
+}
+
+const SOURCE: Record<NeedKind, string> = {
+  approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", job: "jobs", finished: "finished requests",
+};
+const listed = (words: readonly string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
+
+/** The one line beside or in place of the list: how old it is, or which sources nobody could read. "All clear" only when that is known; null: nothing to add. */
+export function needsNote({ view, error, fresh, allClear, count }: NeedsState): string | null {
+  if (allClear) return "All clear. Nothing waits on you.";
+  if (!view) return error ? "Couldn't check what waits on you." : "Checking what waits on you…";
+  const old = fresh ? "" : `${count ? "This list is" : "Nothing waited on you"} as of ${clockAt(view.at)}.`;
+  const missing = view.partial.length ? `Couldn't check ${listed(view.partial.map((k) => SOURCE[k]))}.` : "";
+  return [old, missing].filter(Boolean).join(" ") || null;
 }

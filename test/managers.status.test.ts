@@ -5,6 +5,7 @@ import { attentionItems, terminalManagers } from "../src/web/lib/managers.attent
 import { reasonOf } from "../src/web/lib/managers.reason.ts";
 import { managerStatus, workersLine } from "../src/web/lib/managers.status.ts";
 import { terminalRowStatus } from "../src/web/lib/managers.unified.ts";
+import { pausedResumable } from "../src/web/lib/workspace.model.ts";
 
 // test-only fixtures: a fixed clock and minimal records.
 const NOW = Date.parse("2026-11-30T12:00:00.000Z");
@@ -36,6 +37,11 @@ describe("status vocabulary", () => {
   test("owner and host restart are Stopped with their reason and since when", () => {
     expect(managerStatus(src("suspended", { exit: exit("owner") }), NOW)).toMatchObject({ label: "Stopped", tone: "neutral", reason: `Stopped by you · since ${clock(ago(0))}` });
     expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: `Stopped by an engine restart · send a message to continue · since ${clock(ago(0))}` });
+  });
+  test("quiet when the engine went down: Asleep and calm, nobody stopped it, and no strip asks for Resume", () => {
+    const m = src("suspended", { exit: exit("host-stop") });
+    expect(managerStatus(m, NOW)).toEqual({ key: "sleeping", label: "Asleep", tone: "neutral", reason: "A message wakes it." });
+    expect(pausedResumable(m as never, false)).toBe(false);
   });
   test("budget is Paused", () => {
     expect(managerStatus(src("suspended", { exit: exit("budget") }), NOW)).toMatchObject({ label: "Paused", tone: "warning", reason: `Daily budget reached · since ${clock(ago(0))}` });
@@ -141,18 +147,18 @@ describe("workers, terminal and attention", () => {
     const rows = terminalManagers([other("a", "manager"), other("b", "session"), other("c", "manager")], [rec("c", "working")]);
     expect(rows.map((o) => o.sessionId)).toEqual(["a"]);
   });
-  test("nothing pending is an empty list", () => {
-    expect(attentionItems([], [], [rec("a", "waiting")], [], NOW)).toEqual([]);
+  const clear = { view: null, count: 0, error: null, fresh: true, allClear: true };
+  test("nothing pending is an empty list; a list nobody could read is not", () => {
+    expect(attentionItems(clear, [rec("a", "waiting")], [])).toEqual([]);
+    expect(attentionItems({ ...clear, allClear: false, error: new Error("x") }, [], []).map((i) => i.text)).toEqual(["Couldn't check what waits on you."]);
+  });
+  test("what waits on the owner is the one number of the Needs you list, crashes included", () => {
+    expect(attentionItems({ ...clear, count: 3, allClear: false }, [rec("a", "exited", exit("crash"))], [])).toEqual([{ key: "needs", text: "3 need you", href: "#/managers/needs-you" }]);
   });
   test("a host manager's stalled workers join the count and link to that manager", () => {
-    const items = attentionItems([], [], [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [other("t", "manager", 1)], NOW);
+    const items = attentionItems(clear, [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [other("t", "manager", 1), other("p", "session", 5)]);
     expect(items.map((i) => i.text)).toEqual(["3 stalled workers"]);
-    expect(attentionItems([], [], [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [], NOW)[0]!.href).toBe("#/managers/h");
-  });
-  test("stalled workers and crashes are counted and linked", () => {
-    const items = attentionItems([], [], [rec("a", "exited", exit("crash"))], [other("t", "manager", 3), other("p", "session", 5)], NOW);
-    expect(items.map((i) => i.text)).toEqual(["3 stalled workers", "1 crashed"]);
     expect(items[0]!.href).toBe("#/sessions/t");
-    expect(items[1]!.href).toBe("#/managers/a");
+    expect(attentionItems(clear, [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [])[0]!.href).toBe("#/managers/h");
   });
 });

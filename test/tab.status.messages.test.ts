@@ -5,22 +5,19 @@ import { sleepingNow } from "../src/policy/policy.sleep.ts";
 import { navLive } from "../src/web/lib/nav.live.ts";
 import { tabState, tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
 
-// Friends' messages waiting for review: a badge on the Messages sidebar item and the tab's "needs you" state.
+// Friends' messages waiting for review: a badge on the Messages sidebar item; unread ones show in the tab beside what waits on the owner.
 
 const NOW = Date.parse("2026-12-19T10:00:00Z");
 const row = (id: string, status: string) => ({ id, status, createdAt: "2026-12-19T09:00:00Z", lastEventAt: "2026-12-19T09:59:00Z" }) as ManagerRow;
 
 describe("tab", () => {
-  test("waiting messages count toward needs (amber) and beat working; none leaves the state as before", () => {
+  test("unread messages beat working and stay beside the number of what waits on the owner, never in it", () => {
     const working = [row("a", "working")];
-    expect(tabState([], working, NOW)).toEqual({ working: 1, approvals: 0, questions: 0, errors: 0 });
-    expect(tabState([], working, NOW, 0)).not.toHaveProperty("messages");
-    const s = tabState([], working, NOW, 2);
-    expect(s.messages).toBe(2);
-    const status = tabStatus(s);
-    expect(status).toEqual({ mode: "needs", count: 2, severity: "amber" });
-    expect(titleFor(status, "claude-manager")).toBe("! Needs you · claude-manager");
-    expect(tabStatus({ working: 0, approvals: 1, questions: 0, errors: 1, messages: 3 })).toEqual({ mode: "needs", count: 5, severity: "red" });
+    expect(tabState({ count: 0, view: null }, working, 0)).toEqual({ working: 1, needs: 0, danger: false, unread: 0 });
+    expect(tabStatus(tabState({ count: 0, view: null }, working, 2))).toEqual({ mode: "unread", count: 2, unread: 2 });
+    const status = tabStatus(tabState({ count: 1, view: null }, working, 2));
+    expect(status).toEqual({ mode: "needs", count: 1, severity: "amber", unread: 2 });
+    expect(titleFor(status, "claude-manager")).toBe("(2) ! 1 needs you · claude-manager");
   });
 });
 

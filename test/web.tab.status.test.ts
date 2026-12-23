@@ -2,32 +2,27 @@ import { expect, test } from "bun:test";
 import { FRAME_MS, runTab, startFrames } from "../src/web/lib/tab.status.loop.ts";
 import { countLegible, drawIcon, type Ctx } from "../src/web/lib/tab.status.icon.ts";
 import { tabState, tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
-import type { InboxItem } from "../src/web/lib/managers.inbox.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 
-const ZERO = { working: 0, approvals: 0, questions: 0, errors: 0 };
-const NOW = Date.parse("2026-12-12T00:00:00Z");
+const ZERO = { working: 0, needs: 0, danger: false, unread: 0 };
 const row = (id: string, o: Partial<ManagerRow> = {}) => ({ id, status: "waiting", createdAt: "2026-12-11T00:00:00Z", lastEventAt: "2026-12-11T23:59:00Z", ...o }) as ManagerRow;
-const item = (kind: InboxItem["kind"], id: string) => ({ kind, id, managerId: id, title: "", createdAt: "", action: { verb: "open", label: "" } }) as InboxItem;
-
 test("tabStatus: idle, working count, needs beats working, red beats amber", () => {
   expect(tabStatus(ZERO)).toEqual({ mode: "idle", count: 0 });
   expect(tabStatus({ ...ZERO, working: 3 })).toEqual({ mode: "working", count: 3 });
-  expect(tabStatus({ ...ZERO, working: 3, approvals: 1 })).toEqual({ mode: "needs", count: 1, severity: "amber" });
-  expect(tabStatus({ ...ZERO, questions: 2 }).severity).toBe("amber");
-  expect(tabStatus({ ...ZERO, working: 1, approvals: 2, errors: 1 })).toEqual({ mode: "needs", count: 3, severity: "red" });
+  expect(tabStatus({ ...ZERO, working: 3, needs: 1 })).toEqual({ mode: "needs", count: 1, severity: "amber" });
+  expect(tabStatus({ ...ZERO, working: 1, needs: 3, danger: true })).toEqual({ mode: "needs", count: 3, severity: "red" });
 });
 
-test("tabState reads the sidebar's working test, the inbox and errored managers", () => {
+test("tabState takes the one number of the Needs you list and the sidebar's working test; a crash the list does not hold adds nothing", () => {
   const rows = [row("a", { status: "working" }), row("b", { status: "waiting", workers: 2 }), row("c"), row("d", { status: "exited", exit: { reason: "crash" } as never })];
-  const s = tabState([item("approval", "x"), item("policy", "y"), item("manager", "c")], rows, NOW);
-  expect(s).toEqual({ working: 2, approvals: 2, questions: 1, errors: 1 });
+  expect(tabState({ count: 2, view: null }, rows, 1)).toEqual({ working: 2, needs: 2, danger: false, unread: 1 });
+  expect(tabState({ count: 1, view: { items: [{ tone: "danger" }] } as never }, [], 0).danger).toBe(true);
 });
 
 test("titleFor", () => {
   expect(titleFor({ mode: "idle", count: 0 }, "claude-manager")).toBe("claude-manager");
   expect(titleFor({ mode: "working", count: 3 }, "claude-manager")).toBe("(3) working · claude-manager");
-  expect(titleFor({ mode: "needs", count: 2, severity: "red" }, "claude-manager")).toBe("! Needs you · claude-manager");
+  expect(titleFor({ mode: "needs", count: 2, severity: "red" }, "claude-manager")).toBe("! 2 need you · claude-manager");
 });
 
 function fakeTimers() {

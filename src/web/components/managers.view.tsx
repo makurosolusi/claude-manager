@@ -21,6 +21,7 @@ import type { BudgetCtl } from "@/lib/budget.model.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
 import { attentionItems, type OtherRow } from "@/lib/managers.attention.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
 import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
 import type { ManagersLive } from "@/lib/managers.live.ts";
 import { useRowActions } from "@/lib/managers.row.use.ts";
@@ -78,7 +79,7 @@ export function ManagersView(p: ManagersViewState) {
   const selfWork = useSelfWork(rows.map((m) => m.id));
   const hostDown = live.error instanceof ManagersApiError && live.error.startHost;
   const byOwner = hostDown && live.error instanceof ManagersApiError && live.error.stoppedByOwner;
-  const attention = attentionItems(p.approvals, p.requests, rows, others, now);
+  const attention = attentionItems(useNeeds(), rows, others);
   const home = homeFromCwds([...rows.map((m) => m.cwd), ...others.flatMap((o) => (o.cwd ? [o.cwd] : []))]);
   const { running, saved } = unifiedRows({ managers: rows, others, now, home, summaries: live.summaries, spent: p.spent });
   const list = { canWrite, ctl, ask, health: live.health, selfWork, busyId: p.busyId, onContinue: p.onContinue, teams, workersOf: p.workersOf, onPeek: (r: UnifiedRow) => setPeek(r.key) };

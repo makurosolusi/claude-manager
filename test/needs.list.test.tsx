@@ -1,0 +1,133 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
+import { runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
+import { AcceptAllButton, AcceptAllList } from "../src/web/components/needs.all.tsx";
+import { NeedsFoot } from "../src/web/components/needs.list.tsx";
+import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.tsx";
+import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { forgetLater, LATER_KEY, readLater, rememberLater } from "../src/web/lib/needs.later.ts";
+import type { NeedRow } from "../src/web/lib/overview.suggest.ts";
+
+// The rows of the "Needs you" list and what their buttons send (IMPROVE B5-B7, W3).
+
+// test-only fixtures
+const NOW = new Date(2026, 11, 23, 14, 2).getTime();
+const item = (kind: NeedKind, keys: string[], over: Partial<NeedItem> = {}): NeedItem =>
+  ({ key: keys[0]!, keys, kind, at: NOW - 2 * 3_600_000, managerId: "m1", taskId: null, title: "May I start?", tone: "warning", canSnooze: false, ...over });
+const actions: NeedsActions = { busy: new Set(), act: () => {}, answerAll: () => {}, later: () => {}, back: () => {}, undoClosed: () => {}, said: [] };
+const html = (row: NeedRow, over: Partial<NeedRowProps> = {}) => renderToStaticMarkup(createElement(NeedRowView, { row, who: "Checkout", now: NOW, readOnly: false, actions, requests: [], ...over }));
+const text = (s: string) => s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const question: NeedRow = {
+  item: item("question", ["question:7"], { detail: "Your answer does not allow a push or release by itself." }), field: { id: 7, open: false }, link: { label: "Open", href: "#/c", jump: true },
+  buttons: [{ label: "Yes", best: true, act: { kind: "answer", id: 7, answer: "Yes" } }, { label: "No", best: false, act: { kind: "answer", id: 7, answer: "No" } }],
+};
+
+describe("a row", () => {
+  test("its own words first, then who asks and for how long, the host's note, and the buttons in place", () => {
+    const out = html(question);
+    expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Open Later");
+    for (const b of out.match(/<(button|a) [^>]*>/g)!) expect(b).toMatch(/max-sm:min-h-11/); // 44 px on a phone
+  });
+  test("read-only: the words and a way to them, no button and no field", () => {
+    for (const row of [question, { ...question, field: { id: 7, open: true } }]) {
+      const out = html(row, { readOnly: true });
+      expect(out).not.toMatch(/<button|<input|<form/);
+      expect(out).toContain('<a href="#/c"');
+    }
+  });
+  test("an open question has its field at once; words of others stay plain text", () => {
+    const out = html({ ...question, item: item("question", ["question:7"], { title: "<img src=x> **bold** [go](http://x)" }), buttons: [], field: { id: 7, open: true } });
+    expect(out).toContain('id="need-answer-7"');
+    expect(out).toContain("&lt;img src=x&gt; **bold** [go](http://x)");
+  });
+  test("Later where it can be put off, Dismiss where only that is possible, neither for an approval or a browser", () => {
+    const words = (kind: NeedKind) => text(html({ item: item(kind, [`${kind}:1:2`]), buttons: [] })).split("waits 2h")[1]!.trim();
+    expect(Object.fromEntries((["approval", "browser", "question", "crash", "budget", "friend", "job", "finished"] as const).map((k) => [k, words(k)])))
+      .toEqual({ approval: "", browser: "", question: "Later", crash: "Dismiss", budget: "Later", friend: "Later", job: "Dismiss", finished: "Later" });
+  });
+});
+
+describe("what a button sends", () => {
+  const real = globalThis.fetch;
+  let sent: { path: string; body: unknown }[] = [];
+  let reply: (path: string) => Response = () => Response.json({});
+  beforeEach(async () => {
+    sent = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (path.includes("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
+      sent.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null });
+      return reply(path);
+    }) as unknown as typeof fetch;
+    await loadSession();
+  });
+  afterEach(() => { globalThis.fetch = real; reply = () => Response.json({}); resetSession(); });
+
+  test("an answer, and Undo takes it back within the 5 s the host holds it", async () => {
+    reply = () => Response.json({ items: [{ id: 7, answer: "Yes" }] });
+    const done = await runNeedAct({ kind: "answer", id: 7, answer: "Yes" }, question.item, []);
+    expect(done).toMatchObject({ text: "Answered: Yes", undoMs: 5000 });
+    await done.undo!();
+    expect(sent).toEqual([{ path: "/api/needs/answer", body: { answers: [{ id: 7, answer: "Yes" }] } }, { path: "/api/needs/undo", body: { ids: [7] } }]);
+  });
+  test("equal approvals are answered one by one, never with always; one answered elsewhere does not stop the rest", async () => {
+    reply = (p) => (p.endsWith("/a") ? Response.json({ error: "already answered by loopback" }, { status: 409 }) : Response.json({}));
+    await runNeedAct({ kind: "approve", ids: ["a", "b"], allow: true }, item("approval", ["approval:a", "approval:b"]), []);
+    expect(sent).toEqual([{ path: "/api/approvals/a", body: { decision: "allow" } }, { path: "/api/approvals/b", body: { decision: "allow" } }]);
+  });
+  test("any other failure stops the group and is told", async () => {
+    reply = () => Response.json({ error: "host is down" }, { status: 500 });
+    await expect(runNeedAct({ kind: "approve", ids: ["a", "b"], allow: true }, item("approval", ["approval:a", "approval:b"]), [])).rejects.toThrow("host is down");
+    expect(sent).toHaveLength(1);
+  });
+  test("Run again starts the job and takes that failure off the list", async () => {
+    await runNeedAct({ kind: "run", job: "j1" }, item("job", ["job:j1:r9"]), []);
+    expect(sent).toEqual([{ path: "/api/jobs/j1/run", body: {} }, { path: "/api/needs/snooze", body: { keys: ["job:j1:r9"], until: "dismiss" } }]);
+  });
+  test("closing finished requests is one line with Undo for the whole batch", async () => {
+    reply = () => Response.json({ batch: "B1", tasks: [] });
+    const done = await runNeedAct({ kind: "close", ids: [4, 9] }, item("finished", ["finished:4:1", "finished:9:1"]), []);
+    expect(done.text).toBe("Closed 2 finished requests");
+    await done.undo!();
+    expect(sent.at(-1)).toEqual({ path: "/api/needs/finish", body: { batch: "B1", undo: true } });
+  });
+});
+
+describe("yes to all", () => {
+  const all = { answers: [{ id: 1, answer: "Blue", question: "Which colour?" }, { id: 2, answer: "yes", question: "May I start?" }], left: 1 };
+  test("one button from two answers on; the list comes before anything is sent", () => {
+    const button = (n: number) => text(renderToStaticMarkup(createElement(AcceptAllButton, { all: { ...all, answers: all.answers.slice(0, n) }, actions })));
+    expect([button(1), button(2)]).toEqual(["", "Yes to all (2)"]);
+    expect(text(renderToStaticMarkup(createElement(AcceptAllList, { all, busy: false, onSend: () => {}, onCancel: () => {} }))))
+      .toBe("Which colour? Blue May I start? yes 1 question has no recommendation and stays open. Send 2 answers Cancel");
+  });
+});
+
+describe("below the list", () => {
+  const view = (o: Partial<NeedsView>): NeedsView => ({ at: NOW, count: 0, items: [], later: 0, partial: [], closed: [], ...o });
+  const foot = (o: Partial<NeedsView>, readOnly = false) => text(renderToStaticMarkup(createElement(NeedsFoot, { needs: { view: view(o), count: 0, error: null, fresh: true, allClear: true }, actions, readOnly, now: NOW })));
+  const closed = [{ batch: "B", at: NOW, tasks: Array.from({ length: 9 }, (_, id) => ({ id, title: `R${id}` })) }];
+  test("what closed by itself is one line with Undo; what he put off a quiet count; nothing for neither", () => {
+    expect(foot({ closed, later: 2 })).toBe("Closed 9 finished requests · Undo 2 later");
+    expect(foot({ closed }, true)).toBe("Closed 9 finished requests");
+    expect(foot({})).toBe("");
+  });
+  test("this browser remembers what it put off until it returns or is brought back", () => {
+    const g = globalThis as unknown as { localStorage?: unknown };
+    const saved = g.localStorage;
+    const m = new Map<string, string>();
+    g.localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    rememberLater({ keys: ["question:1"], title: "A" }, NOW + 20, NOW);
+    rememberLater({ keys: ["question:2"], title: "B" }, NOW + 10, NOW);
+    rememberLater({ keys: ["question:1"], title: "A" }, NOW + 30, NOW);
+    expect(readLater(NOW).map((p) => p.title)).toEqual(["B", "A"]);
+    expect(readLater(NOW + 10).map((p) => p.title)).toEqual(["A"]);
+    forgetLater(["question:1"], NOW);
+    expect(readLater(NOW).map((p) => p.title)).toEqual(["B"]);
+    m.set(LATER_KEY, "{oops");
+    expect(readLater(NOW)).toEqual([]);
+    g.localStorage = saved;
+  });
+});

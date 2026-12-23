@@ -1,7 +1,8 @@
 import { useCallback, useSyncExternalStore } from "react";
-import type { NeedsView } from "../../needs/needs.types.ts";
+import type { NeedsView, OwnerQuestion } from "../../needs/needs.types.ts";
 import { getJson } from "./api.client.ts";
 import { getSession } from "./api.write.ts";
+import { call } from "./managers.client.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
@@ -117,6 +118,26 @@ export function useNeeds(): NeedsState {
 
 /** Reads the list now (after an answer, an Undo, a snooze); settles when it is there. A no-op while nothing shows it. */
 export const refreshNeeds = (): Promise<void> => running?.load() ?? Promise.resolve();
+
+/** One write to /api/needs, then the list as it is now; a refusal (409 when somebody was first) also reads it again. */
+async function write<T>(action: "answer" | "undo" | "snooze" | "finish", body: object): Promise<T> {
+  try {
+    return await call<T>("POST", `${NEEDS_PATH}/${action}`, body);
+  } finally {
+    void refreshNeeds();
+  }
+}
+
+export interface OwnerAnswer { id: number; answer: string }
+/** Sends his answers; the ones another device settled first are missing from `items`. The manager gets them after UNDO_ANSWER_MS. */
+export const answerQuestions = (answers: readonly OwnerAnswer[]) => write<{ items: OwnerQuestion[] }>("answer", { answers: answers.map(({ id, answer }) => ({ id, answer })) });
+export const undoAnswers = (ids: readonly number[]) => write<{ items: OwnerQuestion[] }>("undo", { ids });
+/** Puts keys off until tonight or tomorrow, dismisses them until they change, or (null) brings them back; `until` is when they return. */
+export const putOff = (keys: readonly string[], until: "tonight" | "tomorrow" | "dismiss" | null) => write<{ until: number | null }>("snooze", { keys, until });
+export const closeFinished = (ids: readonly number[]) => write<{ batch: string }>("finish", { ids });
+export const undoFinished = (batch: string) => write<{ batch: string }>("finish", { batch, undo: true });
+/** How long the host holds an answer before the manager gets it. */
+export const UNDO_ANSWER_MS = 5_000;
 
 /**
  * For an effect: calls `fn` when work changed, with the chats it changed for (none = no chat in particular). Events arrive while a

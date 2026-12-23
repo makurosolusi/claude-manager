@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import { Inbox } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { NeedsError } from "@/components/needs.host.down.tsx";
+import { NeedsSection } from "@/components/needs.list.tsx";
 import { NeedsView } from "@/components/needs.view.tsx";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { listManagers } from "@/lib/managers.client.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
 import { groupPending, pendingId, type Pending } from "@/lib/needs.group.ts";
+import { needsNote } from "@/lib/overview.suggest.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
@@ -42,14 +45,17 @@ export function NeedsYouPage(_props: PageProps) {
     const all = groups.flatMap((g) => g.items);
     setSeen((prev) => (all.map((p) => pendingId(p) + (p.gone ? "!" : "")).join() === prev.map((p) => pendingId(p) + (p.gone ? "!" : "")).join() ? prev : all));
   }, [groups]);
-  const count = groups.reduce((n, g) => n + g.items.filter((p) => !p.gone).length, 0);
+  const needs = useNeeds();
+  const { count } = needs;
   return (
     <>
-      <PageHeader title="Needs you" icon={Inbox} description={count ? `${count} waiting, oldest first.` : "Approvals and policy requests from your managers show up here."} />
+      <PageHeader title="Needs you" icon={Inbox} description={count ? `${count} waiting, oldest first.` : "What waits for your answer shows up here."} />
       {write === false && count === 0 && <ApprovalReadOnlyHint />}
       {inbox.error && <NeedsError error={inbox.error} canStart={write === true} />}
       {!inbox.loaded && !inbox.error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-      {inbox.loaded && <NeedsView groups={groups} cwds={cwds} names={names} deviceNames={deviceNames} readOnly={write === false} />}
+      {count === 0 && !needs.allClear && !inbox.error && <p role="status" className="text-sm text-muted-foreground">{needsNote(needs)}</p>}
+      {inbox.loaded && (groups.length > 0 || needs.allClear) &&<NeedsView groups={groups} cwds={cwds} names={names} deviceNames={deviceNames} readOnly={write === false} />}
+      <NeedsSection skipApprovals readOnly={write === false} />
       <PastAnswersLink />
     </>
   );

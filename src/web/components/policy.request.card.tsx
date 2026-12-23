@@ -10,6 +10,7 @@ import { worstRisk, type Risk } from "@/lib/approval.summary.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { revokeTemporary } from "@/lib/authority.client.ts";
 import { answerPolicyRequest, ManagersApiError } from "@/lib/managers.client.ts";
+import { needAnchor } from "@/lib/needs.jump.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 
@@ -92,7 +93,7 @@ export function PolicyRequestCard({ request, onAnswered, readOnly, gone = false 
   const risk = worstRisk(request.changes);
   const blocked = [request.blocked?.worker, request.blocked?.tool].filter(Boolean).join(" · ");
   return (
-    <article aria-label="Policy change request" className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
+    <article id={needAnchor(`policy:${request.id}`)} aria-label="Policy change request" className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone={RISK_TONE[risk]} icon={ShieldAlert}>{risk} risk</ToneBadge>
         <h3 className="text-sm font-medium text-foreground">Change the policy?</h3>

@@ -4,9 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, Step } from "../src/board/board.types.ts";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
-import { NextUpView, nextUpMeta } from "../src/web/components/workspace.dock.next.tsx";
-import type { NextItem } from "../src/web/lib/overview.suggest.ts";
-import type { Reminder } from "../src/web/lib/reminders.client.ts";
 import { DOCK_CARDS_KEY } from "../src/web/lib/workspace.layout.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 
@@ -46,36 +43,6 @@ describe("the dock", () => {
     const out = dock(true, busy);
     expect(out).toMatch(/<details id="dock-now" open=""/);
     expect(out).toMatch(/<details id="dock-work" class/);
-  });
-});
-
-describe("Next up", () => {
-  const item = (n: number, over: Partial<NextItem> = {}): NextItem => ({ key: `k${n}`, tone: "warning", text: `Thing ${n}`, actions: [{ label: "Open", act: { kind: "open", href: `#/x/${n}` } }], ...over });
-  const view = (items: NextItem[]) => renderToStaticMarkup(createElement(NextUpView, { items, busy: null, onAct: () => {}, onDismiss: () => {} }));
-  test("the dock shows no Next up card by default; with nothing pending the body says so", () => {
-    expect(dock(true)).not.toContain('id="dock-nextup"');
-    expect(view([])).toContain("Nothing needs you right now.");
-  });
-  test("its body lists what needs the owner and the card meta counts it", () => {
-    const out = view([item(1)]);
-    expect(nextUpMeta(1)).toBe("1 needs you");
-    expect(nextUpMeta(2)).toBe("2 need you");
-    expect(out).toContain('href="#/x/1"');
-    expect(out).toContain('aria-label="Dismiss: Thing 1"');
-  });
-  test("shows the 3 most urgent, then Show more with the rest", () => {
-    const out = view([1, 2, 3, 4, 5].map((n) => item(n)));
-    for (const n of [1, 2, 3]) expect(out).toContain(`Thing ${n}`);
-    expect(out).not.toContain("Thing 4");
-    expect(out).toContain("Show more (2 left)");
-  });
-  test("write actions are buttons and every target is 44 px on a phone", () => {
-    const r = { id: "r1", text: "Call", due: "2026-12-19T09:00:00Z" } as Reminder;
-    const out = view([item(1, { actions: [{ label: "Done", act: { kind: "done", reminder: r } }, { label: "Snooze 1h", act: { kind: "snooze", reminder: r } }] })]);
-    expect(out).toMatch(/<button[^>]*>Done<\/button>/);
-    expect(out).toMatch(/<button[^>]*>Snooze 1h<\/button>/);
-    expect(out.match(/max-sm:min-h-11/g)?.length).toBeGreaterThanOrEqual(2); // the two actions (the card's own summary is the shared DockCard's)
-    expect(out).toContain("max-sm:size-11");
   });
 });
 

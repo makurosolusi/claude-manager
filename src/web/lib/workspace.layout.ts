@@ -25,18 +25,18 @@ export const WORK_BOARD_ID = "work-board";
 /**
  * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins. What needs the
  * owner first, then what happens now, what comes next, people, and the rest. A card shows only when it has something to say
- * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end (workspace.dock.order.ts).
+ * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end, but `needs` at the top (workspace.dock.order.ts).
  */
-export const DOCK_CARD_IDS = ["work", "nextup", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
+export const DOCK_CARD_IDS = ["needs", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 /** What Customize widgets lists and can hide: the line about this chat in the column's head, then the cards. */
 export const DOCK_ITEM_IDS = ["session", ...DOCK_CARD_IDS] as const;
 export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
 /** Widgets that start hidden: the owner turns them on in Customize widgets (an install that predates one keeps it hidden). */
-export const DOCK_OPT_IN: readonly DockCardId[] = ["nextup", "learning"];
+export const DOCK_OPT_IN: readonly DockCardId[] = ["learning"];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
 export const DOCK_CARD_TITLES: Record<DockItemId, string> = {
-  session: "This chat", work: "Work", nextup: "Next up", now: "Working now", coming: "Coming up", people: "People",
+  session: "This chat", needs: "Needs you", work: "Work", now: "Working now", coming: "Coming up", people: "People",
   browser: "Browser", files: "Images", notes: "Notes", telegram: "Telegram", learning: "Learning",
 };
 /** Cards made of older ones: storage may still name the parts. */

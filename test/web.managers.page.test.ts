@@ -131,12 +131,10 @@ describe("managers page", () => {
     expect(view({}, list([rec("alpha", { name: "Planner" })]))).toContain("Planner");
   });
 
-  test("the summary says Nothing needs you, or lists what does", () => {
-    expect(view({}, list([rec("alpha")]))).toContain("Nothing needs you");
-    const crashed = rec("alpha", { status: "exited", exit: { code: 1, signal: null, at: "2026-11-28T10:06:00.000Z", reason: "crash", detail: "boom" } });
-    const html = view({}, list([crashed], [{ ...outside({ kind: "manager" }), stalledWorkers: 2 } as OutsideSession]));
+  test("the summary never says Nothing needs you before the list was read, and lists the silent workers", () => {
+    const html = view({}, list([rec("alpha")], [{ ...outside({ kind: "manager" }), stalledWorkers: 2 } as OutsideSession]));
     expect(html).not.toContain("Nothing needs you");
-    expect(html).toContain("1 crashed");
+    expect(html).toContain("Checking what waits on you…");
     expect(html).toContain("2 stalled workers");
   });
 
