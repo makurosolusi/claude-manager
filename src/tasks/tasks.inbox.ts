@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { bestContained } from "./tasks.link.ts";
@@ -34,9 +35,9 @@ export class DuplicateRequest extends CliError {
   }
 }
 
-/** True for a message that is not a request: a flagged question, `?...`, a slash command, or a short acknowledgement. */
+/** True for a message that is not a request: a flagged question, `?...`, a slash command, a short acknowledgement, or pictures without a word (their marks aside). */
 export function skipsInbox(text: string, question?: boolean): boolean {
-  const t = text.trim();
+  const t = withoutMarks(text).trim();
   if (!t || question || t.startsWith("?") || t.startsWith("/")) return true;
   const words = t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
   return words.length <= ACK_WORDS_MAX && words.every((w) => ACKS.has(w));

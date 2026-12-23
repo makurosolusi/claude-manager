@@ -80,11 +80,22 @@ export interface PictureTag {
   earlier?: number;
 }
 
-const NAME_MAX = 80;
-const LABEL_RE = /^Image \d+(?: from earlier message (\d+))?(?: \([^()\n]*\))?:$/;
+const NAME_MAX = 60;
+const LABEL = String.raw`Image \d+(?: from earlier message (\d+))?(?: \([\p{L}\p{N} _-]+(?:\.[A-Za-z0-9]{1,5})?\))?:`;
+const LABEL_RE = new RegExp(`^${LABEL}$`, "u");
+const LEADING_LABELS_RE = new RegExp(`^(?:${LABEL}(?:\n|$))+`, "u");
+
+/** A file name fit for a label: letters, digits, spaces, "_", "-" and one extension, so no name reads as a sentence, a quote or a tag. */
+function labelName(raw: string): string {
+  const name = raw.normalize("NFC").trim(); // macOS names carry accents as separate characters
+  const ext = /\.[A-Za-z0-9]{1,5}$/.exec(name)?.[0] ?? "";
+  const base = name.slice(0, ext ? -ext.length : undefined).replace(/[^\p{L}\p{N}_-]+/gu, " ").trim();
+  const short = Array.from(base).slice(0, NAME_MAX - ext.length).join("").trim();
+  return short && `${short}${ext}`;
+}
 
 function labelOf(tag: PictureTag, n: number): string {
-  const name = tag.name && !isGenericName(tag.name) ? tag.name.replace(/[()\s]+/g, " ").trim().slice(0, NAME_MAX) : "";
+  const name = tag.name && !isGenericName(tag.name) ? labelName(tag.name) : "";
   return `Image ${tag.n ?? n}${tag.earlier ? ` from earlier message ${tag.earlier}` : ""}${name ? ` (${name})` : ""}:`;
 }
 
@@ -113,6 +124,13 @@ export const isEarlierPicture = (content: readonly Block[], i: number): boolean 
 /** The prompt Claude Code hands its prompt hook for a turn: the text blocks joined, labels included (seen on 2.1.345). */
 export const hookPromptOf = (content: string | readonly Block[]): string =>
   typeof content === "string" ? content : content.flatMap((b) => (b.type === "text" ? [String(b.text)] : [])).join("\n");
+
+/**
+ * The words of a hook's prompt, without the label lines at its very start: what may be judged as the owner's. Only a host
+ * session (`hostSession`, CLAUDE_MANAGER_HOST_SESSION) has labels; any other prompt comes back as it is. Checks that compare
+ * the prompt with a record (its hash, the host's delivered turns) take the prompt itself, as the record holds the labels too.
+ */
+export const promptWords = (prompt: string, hostSession: string | undefined): string => (hostSession ? prompt.replace(LEADING_LABELS_RE, "") : prompt);
 
 /** The number of each image of a message, by its index there (a gap keeps the numbers of the rest); null for one carried from an earlier message (those come first). */
 export function pictureNumbers(images: readonly { idx?: number; earlier?: boolean }[]): (number | null)[] {

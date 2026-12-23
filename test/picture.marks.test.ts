@@ -67,7 +67,7 @@ describe("the turn as the model gets it", () => {
 
   test("each picture right after its label, the owner's text whole and last", () => {
     expect(wireContent("make [Image 1] like [Image 2]", [{ ...img("a"), tag: { name: "image.png" } }, { ...img("b"), tag: { name: "log\nin (2).png" } }])).toEqual([
-      { type: "text", text: "Image 1:" }, img("a"), { type: "text", text: "Image 2 (log in 2 .png):" }, img("b"), { type: "text", text: "make [Image 1] like [Image 2]" },
+      { type: "text", text: "Image 1:" }, img("a"), { type: "text", text: "Image 2 (log in 2.png):" }, img("b"), { type: "text", text: "make [Image 1] like [Image 2]" },
     ]);
     expect(wireContent("no pictures", [])).toBe("no pictures");
   });
