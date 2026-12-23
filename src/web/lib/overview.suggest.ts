@@ -3,13 +3,41 @@ import type { NeedItem, NeedKind, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { acceptAnswer, typedAnswer } from "../../tasks/questions.detect.ts";
-import { actionWords, groupLabels, requestDetails, warningOf } from "./approval.sentence.ts";
+import { words } from "../../lang/lang.ts";
+import { KEEP_PLANNING } from "./approval.codes.ts";
+import { actionWords, groupLabels,requestDetails, warningOf } from "./approval.sentence.ts";
 import { PLAN_IN_CHAT, planOf, questionsOf, riskOf, type AskQuestion } from "./approval.summary.ts";
 import { BUDGET_ROUTE } from "./budget.model.ts";
+import { fmtInt } from "./format.ts";
 import { hashHref } from "./hash.route.ts";
 import type { NeedsState, OwnerAnswer } from "./needs.store.ts";
 import { settingsHref } from "./settings.routes.ts";
 import { clockAt } from "./workspace.dock.read.ts";
+
+/** The two buttons of a plan, for the approval card and the row alike. */
+export const PLAN_SAY = words({ approve: "Approve plan", keep: "Keep planning" }, { approve: "Setujui rencana", keep: "Lanjutkan merencanakan" });
+
+/** The English `yes` and `no` are also what is sent as the answer. */
+const SAY = words(
+  {
+    yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", accept: "Accept", takeOver: "Take over", resume: "Resume",
+    connections: "Open Connections", budget: "Open budget", again: "Run again", close: (n: number) => (n > 1 ? `Close ${n}` : "Close"),
+    unknown: "unknown", risk: (risk: string) => `${risk} risk`,
+    source: { approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", job: "jobs", finished: "finished requests" },
+    listed: (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`),
+    clear: "All clear. Nothing waits on you.", failed: "Couldn't check what waits on you.", checking: "Checking what waits on you…",
+    old: (count: number, at: string) => `${count ? "This list is" : "Nothing waited on you"} as of ${at}.`, missing: (names: string) => `Couldn't check ${names}.`,
+  },
+  {
+    yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", accept: "Terima", takeOver: "Ambil alih", resume: "Lanjutkan",
+    connections: "Buka Koneksi", budget: "Buka anggaran", again: "Jalankan lagi", close: (n) => (n > 1 ? `Tutup ${fmtInt(n)}` : "Tutup"),
+    unknown: "tidak diketahui", risk: (risk) => `risiko ${risk}`,
+    source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
+    listed: (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} dan ${names.at(-1)}`),
+    clear: "Semua beres. Tidak ada yang menunggu Anda.", failed: "Tidak bisa memeriksa apa yang menunggu Anda.", checking: "Memeriksa apa yang menunggu Anda…",
+    old: (count, at) => `${count ? "Daftar ini" : "Tidak ada yang menunggu Anda"} per ${at}.`, missing: (names) => `Tidak bisa memeriksa ${names}.`,
+  },
+);
 
 // The "Needs you" list as rows with buttons: what each host item (needs.build.ts) offers the owner. Pure, fixed rules, no model.
 
@@ -66,24 +94,26 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /** What he could answer to `i`: its options, or Yes and No; the recommended one is marked, and joins them when it is neither. */
 function answersOf(i: NeedItem): { label: string; answer: string; best: boolean }[] {
   const plain = !i.options?.length && acceptAnswer({ text: i.title, recommend: null, options: [] }) !== null;
-  const options = i.options?.length ? i.options : plain ? ["Yes", "No"] : [];
+  const { yes, no } = SAY("en");
+  const t = SAY();
+  const options = i.options?.length ? i.options : plain ? [yes, no] : [];
   const best = i.recommend && (options.find((o) => same(o, i.recommend!)) ?? (plain ? typedAnswer({ text: i.title, recommend: null, options }, i.recommend) : null) ?? i.recommend);
-  return (best && !options.includes(best) ? [best, ...options] : options).map((o) => ({ label: o, answer: o, best: o === best }));
+  const shown = (o: string) => (!plain ? o : o === yes ? t.yes : o === no ? t.no : o);
+  return (best && !options.includes(best) ? [best, ...options] : options).map((o) => ({ label: shown(o), answer: o, best: o === best }));
 }
 
-const requestLines = (r: RequestView): string => r.changes.map((c) => `${c.row}.${c.capability}: ${c.before ?? "unknown"} → ${c.decision} (${riskOf(c)} risk)`).join("\n");
-const KEEP_PLANNING = "The owner wants you to keep planning. Revise the plan and ask again.";
+const requestLines = (r: RequestView): string => r.changes.map((c) => `${c.row}.${c.capability}: ${c.before ?? SAY().unknown} → ${c.decision} (${SAY().risk(riskOf(c))})`).join("\n");
 
 function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedRow {
   const requests = x.requests.filter((r) => r.status === "pending" && idsOf(item, "policy").includes(r.id));
   if (requests.length) {
     const act = (allow: boolean): NeedAct => ({ kind: "policy", ids: requests.map((r) => r.id), allow });
-    return { item, what: requests.map(requestLines).join("\n"), buttons: [{ label: "Approve", act: act(true) }, { label: "Deny", act: act(false) }], link: link ?? { label: "Open", href: hashHref("/managers/needs-you") } };
+    return { item, what: requests.map(requestLines).join("\n"), buttons: [{ label: SAY().approve, act: act(true) }, { label: SAY().deny, act: act(false) }], link: link ?? { label: SAY().open, href: hashHref("/managers/needs-you") } };
   }
   const all = x.approvals.filter((a) => a.status === "pending" && idsOf(item, "approval").includes(a.id));
   const [a] = all;
   if (!a) return { item, buttons: [], link }; // not read yet: nothing is approved unseen
-  if (a.kind === "terminal") return { item, buttons: [], link: { label: "Open terminal", href: hashHref(`/managers/${encodeURIComponent(a.managerId)}`) } };
+  if (a.kind === "terminal") return { item, buttons: [], link: { label: SAY().terminal, href: hashHref(`/managers/${encodeURIComponent(a.managerId)}`) } };
   if (a.kind === "question") {
     const questions = questionsOf(a);
     return { item, title: questions[0]?.question, buttons: [], ask: { approval: a.id, questions }, link }; // whole, so the form need not say it again
@@ -91,7 +121,7 @@ function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedR
   const act = (allow: boolean, message?: string): NeedAct => ({ kind: "approve", ids: all.map((y) => y.id), allow, ...(message ? { message } : {}) });
   if (a.kind === "plan") {
     const plan = planOf(a);
-    return plan === PLAN_IN_CHAT ? { item, buttons: [], link } : { item, what: plan, buttons: [{ label: "Approve plan", act: act(true) }, { label: "Keep planning", act: act(false, KEEP_PLANNING) }], link };
+    return plan === PLAN_IN_CHAT ? { item, buttons: [], link } : { item, what: plan, buttons: [{ label: PLAN_SAY().approve, act: act(true) }, { label: PLAN_SAY().keep, act: act(false, KEEP_PLANNING) }], link };
   }
   // The host groups equal requests only (needs.build.ts), so the words of one are the words of all.
   const words = actionWords(a);
@@ -105,36 +135,37 @@ function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedR
 /** The row of one item: its buttons and where it can be seen. */
 export function needRow(item: NeedItem, x: RowInputs): NeedRow {
   const chat = x.chats.find((c) => c.id === item.managerId);
-  const inChat: NeedRow["link"] = item.managerId ? { label: "Open", href: hashHref("/workspace", { root: chat?.cwd, chat: item.managerId }), jump: true } : undefined;
+  const t = SAY();
+  const inChat: NeedRow["link"] = item.managerId ? { label: t.open,href: hashHref("/workspace", { root: chat?.cwd, chat: item.managerId }), jump: true } : undefined;
   switch (item.kind) {
     case "approval": return approvalRow(item, x, inChat);
     case "question": {
       const [id] = idsOf(item, "question").map(Number);
       if (!id) { // a task parked on him, with no question filed
-        const link = { label: "Open", href: x.taskHref(`T-${item.taskId}`) };
-        return item.review && item.taskId ? { item, buttons: [{ label: "Accept", best: false, act: { kind: "accept", task: item.taskId } }], back: item.taskId, link } : { item, buttons: [], link };
+        const link = { label: t.open, href: x.taskHref(`T-${item.taskId}`) };
+        return item.review && item.taskId ? { item, buttons: [{ label: t.accept,best: false, act: { kind: "accept", task: item.taskId } }], back: item.taskId, link } : { item, buttons: [], link };
       }
       const answers = answersOf(item);
       return { item, buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
     }
-    case "browser": return { item, buttons: [], link: { label: "Take over", href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
+    case "browser": return { item, buttons: [], link: { label: t.takeOver,href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
     case "crash": {
       const down = chat?.status === "suspended" || chat?.status === "exited";
-      return { item, buttons: down ? [{ label: "Resume", act: { kind: "resume", chat: chat.id } }] : [], link: inChat && { ...inChat, jump: false } };
+      return { item, buttons: down ? [{ label: t.resume,act: { kind: "resume", chat: chat.id } }] : [], link: inChat && { ...inChat, jump: false } };
     }
     case "budget": return { item, buttons: [], link: chat?.exit?.reason === "connection" || /connection/i.test(item.title)
-      ? { label: "Open Connections", href: settingsHref("claude-code") } : { label: "Open budget", href: hashHref(BUDGET_ROUTE) } };
-    case "friend": return { item, buttons: [], link: { label: "Open", href: hashHref("/inbox", { show: "needs" }) } };
+      ? { label: t.connections, href: settingsHref("claude-code") } : { label: t.budget, href: hashHref(BUDGET_ROUTE) } };
+    case "friend": return { item, buttons: [], link: { label: t.open,href: hashHref("/inbox", { show: "needs" }) } };
     case "job": {
       const id = stem(idsOf(item, "job")[0] ?? "");
-      return { item, buttons: [{ label: "Run again", act: { kind: "run", job: id } }], link: { label: "Open", href: hashHref(`/jobs/${id}`) } };
+      return { item, buttons: [{ label: t.again, act: { kind: "run", job: id } }], link: { label: t.open,href: hashHref(`/jobs/${id}`) } };
     }
     case "finished": {
       const ids = idsOf(item, "finished").map((k) => Number(stem(k)));
       // The card's detail names the first few, one per line in the order of the keys; the rest are a number.
       const titles = ids.length === 1 ? [item.title] : (item.detail?.split("\n") ?? []).filter((t) => !/^\+\d+ more$/.test(t));
       const tasks = titles.slice(0, ids.length).map((title, n) => ({ id: ids[n]!, title }));
-      return { item, buttons: [{ label: ids.length > 1 ? `Close ${ids.length}` : "Close", act: { kind: "close", ids } }], tasks, unnamed: ids.length - tasks.length };
+      return { item, buttons: [{ label: t.close(ids.length),act: { kind: "close", ids } }], tasks, unnamed: ids.length - tasks.length };
     }
   }
 }
@@ -154,16 +185,13 @@ export function acceptAll(view: NeedsView | null, chat?: string): AcceptAll {
   return { answers, left: questions.length - answers.length };
 }
 
-const SOURCE: Record<NeedKind, string> = {
-  approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", job: "jobs", finished: "finished requests",
-};
-const listed = (words: readonly string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
-
 /** The one line beside or in place of the list: how old it is, or which sources nobody could read. "All clear" only when that is known; null: nothing to add. */
 export function needsNote({ view, error, fresh, allClear, count }: NeedsState): string | null {
-  if (allClear) return "All clear. Nothing waits on you.";
-  if (!view) return error ? "Couldn't check what waits on you." : "Checking what waits on you…";
-  const old = fresh ? "" : `${count ? "This list is" : "Nothing waited on you"} as of ${clockAt(view.at)}.`;
-  const missing = view.partial.length ? `Couldn't check ${listed(view.partial.map((k) => SOURCE[k]))}.` : "";
+  const t = SAY();
+  if (allClear) return t.clear;
+  if (!view) return error ? t.failed : t.checking;
+  const old = fresh ? "" : t.old(count, clockAt(view.at));
+  const source: Record<NeedKind, string> = t.source;
+  const missing = view.partial.length ? t.missing(t.listed(view.partial.map((k) => source[k]))) : "";
   return [old, missing].filter(Boolean).join(" ") || null;
 }

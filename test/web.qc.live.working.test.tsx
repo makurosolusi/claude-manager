@@ -33,7 +33,7 @@ describe("QC T-408: a manager that waits on its running workers", () => {
 
   test("the pill does not call it idle while its workers run", () => {
     expect(presenceSummary([parrot], NOW).text).not.toContain("idle");
-    expect(presenceSummary([parrot], NOW)).toMatchObject({ text: "1 working · 2 workers", live: true });
+    expect(presenceSummary([parrot], NOW)).toMatchObject({ text: "1 working · 2 helpers", live: true });
   });
 
   test("a manager without workers still reads idle, and the sidebar shows no Managers count", () => {
@@ -52,7 +52,7 @@ describe("QC T-408: the working menu is reachable on every page", () => {
       await new Promise((r) => setTimeout(r, 0));
       const html = renderToStaticMarkup(<WorkspaceFrame rail={() => null} title="Tasks" newChatHref="#/workspace" open={false} setOpen={() => undefined}>board</WorkspaceFrame>);
       expect(html).toContain(WORKING_TRIGGER_ATTR);
-      expect(html).toContain('aria-label="Working now: 1 working · 2 workers"');
+      expect(html).toContain('aria-label="Working now: 1 working · 2 helpers"');
       expect(html).toContain('aria-keyshortcuts="Alt+Shift+W"');
     } finally {
       off();
