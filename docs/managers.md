@@ -239,7 +239,7 @@ Managers and the owner keep reminders with `claude-manager remind` (host manager
 
 ## Automatic resume
 
-After a mid-turn crash, a pinned manager resumes on its own after 10 s, then 60 s, then 5 min. The 4th crash in the window is a crash loop and stops it. It never resumes during an unsafe git or owner-only step. The health strip shows a countdown and **Resume now**.
+After a mid-turn crash, a pinned manager resumes on its own after 10 s, then 60 s, then 5 min. The 4th crash in the window is a crash loop and stops it. It never resumes during an unsafe git or owner-only step. A step that certainly only reads (`git status`, `git log`, `git diff` and the like, without redirects or settings) is not unsafe. The health strip shows a countdown and **Resume now**.
 
 ## Controlling workers
 

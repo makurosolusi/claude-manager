@@ -1,6 +1,7 @@
 import { isClaude } from "../machine/orphans.ts";
 import { winProcess, winProcs, type WinProc } from "../machine/process.list.win.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
+import { onlyReads } from "./crash.readonly.ts";
 import { shellCalls } from "../policy/policy.shell.ts";
 import { type ProcEnv, processCommandOf, procListing, psMissing, realProcEnv } from "../system/proc.info.ts";
 import { pushes } from "../policy/policy.three.ts";
@@ -49,6 +50,9 @@ export const isUnsafeCall = (c: ToolUse): boolean => {
   return typeof cmd === "string" && (/\bgit\b|\bclaude-manager\b/.test(cmd) || shellCalls(cmd).some(pushes));
 };
 
+/** An open call that holds the resume back: an unsafe one, unless every command in its line only reads. */
+const waitsForOwner = (c: ToolUse): boolean => isUnsafeCall(c) && !onlyReads((c.input as { command: string }).command);
+
 /**
  * Maps a chat child exit to the stored reason (§7.3). `null` exit = the host restarted and found the manager working.
  * Crash-loop is not decided here: it needs the restart history (`nextResume`).
@@ -66,7 +70,7 @@ export function classify(exit: Pick<Exit, "reason"> | null, ctx: ClassifyContext
   }
   // An idle resumed child never got a turn, so it never emitted init: its death is an idle crash, not a failed startup.
   if ((ctx.initSeen === false && ctx.sent === true) || ctx.authFailure) return "startup-failed";
-  const unsafe = ctx.turnRunning && (ctx.pendingApprovals > 0 || ctx.openCalls.some(isUnsafeCall));
+  const unsafe = ctx.turnRunning && (ctx.pendingApprovals > 0 || ctx.openCalls.some(waitsForOwner));
   return unsafe ? "crash-unsafe" : "crash";
 }
 
