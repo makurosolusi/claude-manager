@@ -1,4 +1,4 @@
-import { waitingText, type WaitingOn } from "../../host/waiting.on.ts";
+import type { WaitingOn } from "../../host/waiting.on.ts";
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
 import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
@@ -37,6 +37,10 @@ const SAY = words(
     forHelpers: (n: number) => `Waiting for ${plural(n, "helper")}`, canMessage: "You can message it now", waiting: "Waiting",
     idle: "Idle", ready: "Ready for your next message", stuck: "Stuck", noProgress: (min: number | null) => (min === null ? "No progress" : `No progress for ${min} min`),
     running: (n: number) => `${n} running`, stalled: (n: number) => `${n} stalled`, none: "None running",
+    // The sentences of `waitingText` (src/host/waiting.on.ts), drawn from the same fields in the page's language.
+    onAnswer: (tool: string, span: string) => `Waiting on your answer (${tool}, ${span})`, onApproval: (tool: string, span: string) => `Waiting on your approval (${tool}, ${span})`,
+    onTimer: (what: string, span: string) => `Waiting for ${what} in ${span}`, onHelpers: (n: number, list: string) => `Waiting on ${plural(n, "helper")}: ${list}`,
+    timers: { "automatic resume": "automatic resume", "Drive's next nudge": "Drive's next nudge" },
   },
   {
     byYou: "Dihentikan oleh Anda", afterIdle: "Dihentikan setelah menganggur", background: "Dipindahkan ke sesi latar belakang", budget: "Anggaran harian tercapai",
@@ -55,8 +59,29 @@ const SAY = words(
     forHelpers: (n) => `Menunggu ${fmtInt(n)} pembantu`, canMessage: "Anda bisa mengirim pesan sekarang", waiting: "Menunggu",
     idle: "Menganggur", ready: "Siap untuk pesan berikutnya", stuck: "Macet", noProgress: (min) => (min === null ? "Tidak ada kemajuan" : `Tidak ada kemajuan selama ${fmtInt(min)} mnt`),
     running: (n) => `${fmtInt(n)} berjalan`, stalled: (n) => `${fmtInt(n)} macet`, none: "Tidak ada yang berjalan",
+    onAnswer: (tool, span) => `Menunggu jawaban Anda (${tool}, ${span})`, onApproval: (tool, span) => `Menunggu persetujuan Anda (${tool}, ${span})`,
+    onTimer: (what, span) => `Menunggu ${what} dalam ${span}`, onHelpers: (n, list) => `Menunggu ${fmtInt(n)} pembantu: ${list}`,
+    timers: { "automatic resume": "dilanjutkan otomatis", "Drive's next nudge": "dorongan Drive berikutnya" },
   },
 );
+
+/** How many helpers a waiting line names, as in `waitingText`. */
+const HELPERS_NAMED = 3;
+
+/** `waitingText` in the page's language; a timer the page does not know keeps its own name. */
+export function waitingWords(w: WaitingOn | null | undefined, now: number): string | null {
+  if (!w) return null;
+  const t = SAY();
+  const since = (iso: string) => fmtDuration(now - (Date.parse(iso) || now));
+  if (w.kind === "owner") return (w.what === "question" ? t.onAnswer : t.onApproval)(w.tool, since(w.since));
+  if (w.kind === "timer") {
+    const known: Record<string, string> = t.timers;
+    return t.onTimer(Object.hasOwn(known, w.label) ? known[w.label]! : w.label, fmtDuration(Date.parse(w.due) - now));
+  }
+  const more = w.workers.length - HELPERS_NAMED;
+  const list = w.workers.slice(0, HELPERS_NAMED).map((x) => `${x.name} (${since(x.startedAt)})`).join(", ");
+  return t.onHelpers(w.workers.length, `${list}${more > 0 ? ` +${more}` : ""}`);
+}
 
 type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & Partial<Pick<ManagerRecord, "lastTurnOk" | "lastError" | "conn">> & { resumeAt?: string; waitingOn?: WaitingOn | null; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
 
@@ -151,9 +176,9 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
   switch (m.status) {
     case "starting": return row("starting", t.starting, "info");
     case "working": return row("working", t.working, "info");
-    case "needs_you": return row("needs_you", t.needsYou, "warning", waitingText(m.waitingOn, now) ?? t.answer);
+    case "needs_you": return row("needs_you", t.needsYou, "warning", waitingWords(m.waitingOn, now) ?? t.answer);
     case "waiting": {
-      const why = waitingText(m.waitingOn, now);
+      const why = waitingWords(m.waitingOn, now);
       if (workers > 0) return row("idle", t.forHelpers(workers), "info", why ?? t.canMessage);
       return why ? row("idle", t.waiting, "info", why) : row("idle", t.idle, "success", t.ready);
     }

@@ -80,7 +80,7 @@ describe("jobs panel rows", () => {
   test("the collapsed row line reads Last run: status · time", () => {
     expect(lastRunText(run("j2", "ok", "2026-12-19T09:02:00Z"), NOW)).toMatch(/^Last run: OK · \d{1,2}:\d{2}\s?[AP]M$/);
     expect(lastRunText(run("j2", "ok"), Date.parse("2026-12-25T10:00:00Z"))).toMatch(/^Last run: OK · Dec 19, /);
-    expect(lastRunText(run("j2", "running"), NOW)).toBe("Running now");
+    expect(lastRunText(run("j2", "running"), NOW)).toBe("Working now");
   });
   test("none: an empty state with New job and the example jobs as chips when the owner can write; a link to Jobs when not", () => {
     const read = renderToStaticMarkup(<JobsFloatList jobs={[]} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} />);
@@ -95,7 +95,7 @@ describe("jobs panel rows", () => {
   test("a running job: live dot (still under reduced motion) and how long it has run; the next run counts down", () => {
     const a = job("j2", "active", "2026-12-19T11:20:00Z");
     const html = renderToStaticMarkup(<JobsFloatList jobs={[a]} lastRun={() => run("j2", "running")} now={NOW} busy={null} onAct={() => {}} />);
-    expect(html).toContain("Running now · 1h");
+    expect(html).toContain("Working now · 1h");
     expect(html).toContain("motion-safe:animate-ping motion-reduce:hidden");
     expect(html).toContain("in 1h 20m");
     expect(countdown("2026-12-19T09:00:00Z", NOW)).toBe("due now");

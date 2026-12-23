@@ -9,7 +9,7 @@ import { TalkButton, useTalk, type TalkProps } from "@/components/mic.button.tsx
 import { cn } from "@/lib/cn.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import type { ConvDeps } from "@/lib/conversation.loop.ts";
-import { CONV_SAY } from "@/lib/conversation.vad.ts";
+import { CONV_SAY, convNote } from "@/lib/conversation.vad.ts";
 import { MIC_SAY, needsKey, SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { onSpeechChange, speechReady } from "@/lib/speech.client.ts";
@@ -26,7 +26,7 @@ const SetUp = ({ href }: { href: string }) => <>{VOICE_SETUP.text} <a href={href
 export function VoiceNote({ text, href, onDismiss }: { text: string; href: string | null; onDismiss: () => void }) {
   return (
     <span role="status" className={VOICE_NOTE}>
-      <span className="flex-1">{NOT_SET_UP.has(text) && href ? <SetUp href={href} /> : <>{text}{href && <> <a href={href} className={LINK}>Open Settings › Voice</a></>}</>}</span>
+      <span className="flex-1">{NOT_SET_UP.has(text) && href ? <SetUp href={href} /> : <>{convNote(text)}{href && <> <a href={href} className={LINK}>Open Settings › Voice</a></>}</>}</span>
       <button type="button" aria-label="Dismiss" onClick={onDismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
     </span>
   );

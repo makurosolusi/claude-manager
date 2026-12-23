@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatOptionsView } from "../src/web/components/workspace.chips.tsx";
 import { Starters } from "../src/web/components/workspace.empty.tsx";
-import { CENTRAL_AGENT_HINT, CENTRAL_NAME, CENTRAL_PLACEHOLDER, CENTRAL_STARTERS, chatHeader, isCentralChat, isCentralRow, replyPlaceholder } from "../src/web/lib/central.ts";
+import { CENTRAL_NAME, CENTRAL_PLACEHOLDER, CENTRAL_STARTERS, centralAgentHint, chatHeader,isCentralChat, isCentralRow, replyPlaceholder } from "../src/web/lib/central.ts";
 import { callNameOf } from "../src/web/lib/manager.callname.ts";
 import { STARTERS } from "../src/web/lib/workspace.model.ts";
 
@@ -38,10 +38,10 @@ test("the composer says Talk to Central; other chats reply to their manager", ()
 });
 
 test("Options names Central's fixed role with its reason, not the Plain Claude switcher", () => {
-  const html = renderToStaticMarkup(<ChatOptionsView role={{ fixed: CENTRAL_NAME, reason: CENTRAL_AGENT_HINT }} model={{ picked: undefined, name: undefined, busy: false, onPick: () => {} }}
+  const html = renderToStaticMarkup(<ChatOptionsView role={{ fixed: CENTRAL_NAME, reason: centralAgentHint() }} model={{ picked: undefined, name: undefined, busy: false, onPick: () => {} }}
     mode={{ shown: null, isDefault: false, running: null, usual: null, onPick: () => {} }} />);
   expect(html).toContain('aria-label="Options: Central, Default, Default"');
-  expect(html).toContain(`Role: Central. ${CENTRAL_AGENT_HINT}`);
+  expect(html).toContain(`Role: Central. ${centralAgentHint()}`);
   expect(html).not.toContain("Plain Claude");
   expect(html).not.toContain("Choose who answers");
 });

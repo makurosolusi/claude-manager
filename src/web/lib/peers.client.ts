@@ -1,6 +1,8 @@
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { CENTRAL_NAME } from "./central.ts";
 import { couldnt } from "./error.copy.ts";
+import { fmtInt } from "./format.ts";
+import { words } from "../../lang/lang.ts";
 import type { DeskState, MessageReview } from "./messages.client.ts";
 import { apiJson } from "./workspace.files.ts";
 
@@ -167,9 +169,29 @@ export function linkingLabel(l: PeerLinking): string {
   return `Linking…${why ? ` ${why}` : ""} · retry ${clock(l.retryAt)}`;
 }
 
+const SAY = words(
+  {
+    mine: "Mine", friend: "Friend", blockedMark: "Blocked",
+    getting: "Getting its managers…", offline: "Offline: its managers show when it is back",
+    blocked: "Blocked. Nothing they write reaches you.", joined: (name: string) => `${name} joined with your code. Accept, then you can write to each other.`,
+    unheard: (name: string) => `${name} has not answered yet. You can write: your messages are kept.`,
+    none: "No managers there yet.", shareNone: (name: string) => `You can write to ${name}. They share no managers yet.`,
+    online: "Online", unseen: "Not seen yet", seenMin: (n: number) => `Seen ${n}m ago`, seenHours: (n: number) => `Seen ${n}h ago`, seenDays: (n: number) => `Seen ${n}d ago`,
+  },
+  {
+    mine: "Milik Anda", friend: "Teman", blockedMark: "Diblokir",
+    getting: "Mengambil daftar manager…", offline: "Offline: manager-nya tampil saat ia kembali",
+    blocked: "Diblokir. Tulisannya tidak sampai ke Anda.", joined: (name) => `${name} bergabung dengan kode Anda. Terima, lalu kalian bisa saling menulis.`,
+    unheard: (name) => `${name} belum menjawab. Anda bisa menulis: pesan Anda disimpan.`,
+    none: "Belum ada manager di sana.", shareNone: (name) => `Anda bisa menulis ke ${name}. Belum ada manager yang dibagikan.`,
+    online: "Online", unseen: "Belum pernah terlihat", seenMin: (n) => `Terlihat ${fmtInt(n)} mnt lalu`, seenHours: (n) => `Terlihat ${fmtInt(n)} jam lalu`, seenDays: (n) => `Terlihat ${fmtInt(n)} hari lalu`,
+  },
+);
+
 /** "Mine · Online", "Friend · Seen 5m ago", with " · Blocked" when blocked. */
 export function deviceLine(c: PeerContact, now: number): string {
-  return `${c.trust === "mine" ? "Mine" : "Friend"} · ${presenceText(c, now)}${c.blocked ? " · Blocked" : ""}`;
+  const t = SAY();
+  return `${c.trust === "mine" ? t.mine : t.friend} · ${presenceText(c, now)}${c.blocked ? ` · ${t.blockedMark}` : ""}`;
 }
 
 /** "2 projects", "1 project", "" for none. */
@@ -183,23 +205,25 @@ export const phoneHint = (place: { local: boolean | null; tunnel: boolean }): st
 /** Why an accepted contact shows no managers yet (the host asks for them by itself); null once its list is here. */
 export function unlistedLine(c: Pick<PeerContact, "listed" | "blocked" | "state" | "online" | "lastSeen">): string | null {
   if (c.listed !== false || c.blocked || c.state === "pending") return null;
-  return c.online || c.lastSeen === null ? "Getting its managers…" : "Offline: its managers show when it is back"; // never seen: just linked
+  return c.online || c.lastSeen === null ? SAY().getting : SAY().offline; // never seen: just linked
 }
 
 /** What to know about someone before writing to them, in one sentence; null when nothing is out of the ordinary. */
 export function contactLine(c: PeerContact): string | null {
-  if (c.blocked) return "Blocked. Nothing they write reaches you.";
-  if (c.state === "pending") return `${c.name} joined with your code. Accept, then you can write to each other.`;
-  if (c.heard === false) return `${c.name} has not answered yet. You can write: your messages are kept.`;
+  const t = SAY();
+  if (c.blocked) return t.blocked;
+  if (c.state === "pending") return t.joined(c.name);
+  if (c.heard === false) return t.unheard(c.name);
   const unlisted = unlistedLine(c);
   if (unlisted || c.projects.some((p) => p.managers.length > 0)) return unlisted;
-  return c.trust === "mine" ? "No managers there yet." : `You can write to ${c.name}. They share no managers yet.`;
+  return c.trust === "mine" ? t.none : t.shareNone(c.name);
 }
 
 /** "online", "seen 5m ago" or "not seen yet". */
 export function presenceText(c: Pick<PeerContact, "online" | "lastSeen">, now: number): string {
-  if (c.online) return "Online";
-  if (c.lastSeen === null) return "Not seen yet";
+  const t = SAY();
+  if (c.online) return t.online;
+  if (c.lastSeen === null) return t.unseen;
   const min = Math.max(1, Math.round((now - c.lastSeen) / 60_000));
-  return min < 60 ? `Seen ${min}m ago` : min < 1440 ? `Seen ${Math.round(min / 60)}h ago` : `Seen ${Math.round(min / 1440)}d ago`;
+  return min < 60 ? t.seenMin(min) : min < 1440 ? t.seenHours(Math.round(min / 60)) : t.seenDays(Math.round(min / 1440));
 }

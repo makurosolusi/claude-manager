@@ -7,7 +7,7 @@ import { resolveStartAgent } from "../src/host/manager.spawn.ts";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { TeamView } from "../src/web/components/workspace.team.tsx";
-import { agentKeyOf, isAgentKey, MODES, modeLabel, NOT_A_SANDBOX, readLastAgent, rememberAgent, replySegments, startFields } from "../src/web/lib/workspace.model.ts";
+import { agentKeyOf, isAgentKey, MODES, modeLabel, notASandbox,readLastAgent, rememberAgent, replySegments, startFields } from "../src/web/lib/workspace.model.ts";
 import { botsOf, contextLeft, delegationOf, spendByType, startSpendPoll, TEAM_SPEND_POLL_MS, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
 
 // test-only fixtures
@@ -114,7 +114,7 @@ describe("Options offers every Claude Code mode", () => {
     expect(MODES.map((m) => m.value)).toEqual(["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]);
     expect(modeLabel("bypassPermissions")).toBe("Don't ask");
     expect(MODES.find((m) => m.value === "bypassPermissions")!.hint).toContain("Never asks");
-    expect(NOT_A_SANDBOX).toContain("not a sandbox");
+    expect(notASandbox()).toContain("not a sandbox");
   });
 });
 

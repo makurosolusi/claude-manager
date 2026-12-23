@@ -35,8 +35,8 @@ export const chatHeader = (central: boolean, title: string, project: string | un
   central ? { title: CENTRAL_NAME, project: undefined } : { title, project };
 
 const PLACEHOLDER = words(
-  { talk: `Talk to ${CENTRAL_NAME}…`, reply: (name: string) => `Reply to ${name}…` },
-  { talk: `Bicara dengan ${CENTRAL_NAME}…`, reply: (name) => `Balas ${name}…` },
+  { talk: `Talk to ${CENTRAL_NAME}…`, reply: (name: string) => `Reply to ${name}…`, fixed: "Central is one fixed agent across all projects, so there is no other agent to switch to" },
+  { talk: `Bicara dengan ${CENTRAL_NAME}…`, reply: (name) => `Balas ${name}…`, fixed: "Central adalah satu agen tetap untuk semua proyek, jadi tidak ada agen lain untuk dipilih" },
 );
 
 /** The composer's placeholder in Central's chat, in English. */
@@ -46,7 +46,7 @@ export const CENTRAL_PLACEHOLDER = PLACEHOLDER("en").talk;
 export const replyPlaceholder = (central: boolean, name: string): string => (central ? PLACEHOLDER().talk : PLACEHOLDER().reply(name));
 
 /** Why Central's agent chip is fixed: Central is one agent across every project, not a project's manager or team. */
-export const CENTRAL_AGENT_HINT = "Central is one fixed agent across all projects, so there is no other agent to switch to";
+export const centralAgentHint = (): string => PLACEHOLDER().fixed;
 
 /** Empty-state starters of Central's chat: the owner's cross-project questions. A click fills the composer, it never sends. */
 export const CENTRAL_STARTERS = words(

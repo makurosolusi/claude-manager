@@ -26,9 +26,6 @@ const SAY = words(
 
 export const stepWord = (state: JourneyStepState): string => SAY().step[state];
 export const journeyWord = (state: Journey["state"]): string => SAY().journey[state];
-/** The English words, for message.fate.ts, which is not translated yet. */
-export const STEP_WORD: Readonly<Record<JourneyStepState, string>> = SAY("en").step;
-export const JOURNEY_WORD: Readonly<Record<Journey["state"], string>> = SAY("en").journey;
 
 /** Tone of a whole request's status dot. */
 export const JOURNEY_TONE: Record<Journey["state"], ToneKey> = { working: "info", waiting: "warning", done: "success", stuck: "danger", paused: "neutral", next: "neutral" };

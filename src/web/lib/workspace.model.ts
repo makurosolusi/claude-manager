@@ -20,6 +20,7 @@ const SAY = words(
     standard: "Default", options: "Options",
     guardDelete: "Deleting critical folders, and anything you made an ask rule for, still asks you.", guardPeople: "Your private chats with people stay closed to every agent.",
     guardRemote: "While it answers another device, it can only write messages.", guardPush: "Pushes, folder deletes and secret files ask you only when Protection is on. Off, they are only recorded.",
+    notASandbox: "This is not a sandbox: Claude can change or delete anything your account can. For work you don't trust, use a container or VM you can throw away.",
     read: (n: number) => `Read ${n} ${plural(n, "file", "files")}`, searched: "Searched the project", edited: (n: number) => `Edited ${n} ${plural(n, "file", "files")}`,
     ran: (n: number) => (n === 1 ? "Ran a command" : `Ran ${n} commands`), online: "Looked something up online", delegated: (n: number) => (n === 1 ? "Delegated a task" : `Delegated ${n} tasks`),
     todo: "Updated the to-do list", used: (name: string) => `Used ${name}`, moment: "Thought for a moment", thought: (s: number) => `Thought for ${s}s`,
@@ -38,6 +39,7 @@ const SAY = words(
     standard: "Bawaan", options: "Opsi",
     guardDelete: "Menghapus folder penting, dan apa pun yang Anda beri aturan tanya, tetap ditanyakan.", guardPeople: "Chat pribadi Anda dengan orang tetap tertutup bagi semua agen.",
     guardRemote: "Saat menjawab perangkat lain, ia hanya bisa menulis pesan.", guardPush: "Push, penghapusan folder, dan file rahasia hanya ditanyakan bila Proteksi aktif. Bila mati, hanya dicatat.",
+    notASandbox: "Ini bukan sandbox: Claude bisa mengubah atau menghapus apa pun yang bisa diubah akun Anda. Untuk pekerjaan yang tidak Anda percaya, pakai container atau VM yang bisa dibuang.",
     read: (n) => `Membaca ${fmtInt(n)} file`, searched: "Mencari di proyek", edited: (n) => `Mengubah ${fmtInt(n)} file`,
     ran: (n) => `Menjalankan ${fmtInt(n)} perintah`, online: "Mencari sesuatu di internet", delegated: (n) => `Menyerahkan ${fmtInt(n)} tugas`,
     todo: "Memperbarui daftar kerja", used: (name) => `Memakai ${name}`, moment: "Berpikir sebentar", thought: (s) => `Berpikir selama ${fmtInt(s)} dtk`,
@@ -70,7 +72,7 @@ export const modeLabel = (mode: string | null | undefined): string => (!mode ? S
 const GUARDED: readonly TextKey[] = ["guardDelete", "guardPeople", "guardRemote", "guardPush"];
 export const STILL_GUARDED: readonly string[] = Object.defineProperties(new Array<string>(GUARDED.length), Object.fromEntries(GUARDED.map((key, i) => [i, { enumerable: true, get: () => SAY()[key] }])));
 /** The other side of "Don't ask", for its details and its confirm. */
-export const NOT_A_SANDBOX = "This is not a sandbox: Claude can change or delete anything your account can. For work you don't trust, use a container or VM you can throw away.";
+export const notASandbox = (): string => SAY().notASandbox;
 
 /** The Options button's words: the role when it is not the usual one, then the model family and the mode, as far as they are known. */
 export function optionsWords(o: { role: string; usualRole: boolean; model: string | undefined; mode: string | null }): { role: string; state: string } {
