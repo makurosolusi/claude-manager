@@ -5,7 +5,7 @@ import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
 import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
 import { SessionLine } from "@/components/workspace.dock.session.tsx";
 import { VideoBody } from "@/components/video.widget.tsx";
-import { SITES } from "@/lib/break.window.ts";
+import { SITES } from "@/lib/break.site.ts";
 import { findVideo, useVideo, videoSeen } from "@/lib/video.widget.ts";
 import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
 import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";

@@ -8,7 +8,7 @@ import { finishSession, openAsOwner } from "../browser/browser.owner.ts";
 import { readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import { VIDEO_PROFILE } from "../browser/browser.types.ts";
 import type { Caller } from "../control/control.caller.ts";
-import { SITES, type BreakSite } from "../web/lib/break.window.ts";
+import { SITES, type BreakSite } from "../web/lib/break.site.ts";
 import { fail, STATUS } from "./policy.api.ts";
 
 // The owner's one short-video session (owner only; routed and guarded by browser.api.ts):

@@ -2,7 +2,7 @@
 // components/video.widget.tsx. This store is what the header button, the panel and the widget share.
 import { useSyncExternalStore } from "react";
 import { getSession, loadSession } from "@/lib/api.write.ts";
-import type { BreakSite } from "@/lib/break.window.ts";
+import type { BreakSite } from "@/lib/break.site.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 
 const VIDEO = "/api/browser/video";

@@ -13,7 +13,7 @@ import { DASHBOARD_REFUSED, showsDashboard } from "./browser.dashboard.ts";
 import { openedTitle } from "./browser.observe.ts";
 import { freshSeen } from "./browser.seen.ts";
 import { VIDEO_PROFILE } from "./browser.types.ts";
-import type { BreakSite } from "../web/lib/break.window.ts";
+import type { BreakSite } from "../web/lib/break.site.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
 
 const DEFAULT_PROFILE = "default";
