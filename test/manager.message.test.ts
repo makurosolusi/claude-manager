@@ -80,7 +80,7 @@ describe("a message turn", () => {
       await lend(s);
       expect(await s.message("hello")).toBe("answered");
       expect(record(s).modeTask).toMatchObject({ on: true });
-      await s.reg.send(s.id, "now work", "u-9", "owner");
+      await s.reg.send(s.id, "now work", "u-9", "owner", [], "owner", { ownerTry: true }); // from his own page: an agent's send would end it
       await s.turnEnd("u-9");
       expect(s.lines()).toEqual([LOOSE, STRICT, DENY, "user hello", OFF, LOOSE, "user now work"]);
     }, 15_000);

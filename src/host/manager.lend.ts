@@ -1,9 +1,11 @@
 import { CliError } from "../cli.error.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import type { UiEvent } from "./chat.events.ts";
+import { processCommand } from "./crash.recovery.ts";
 import { flushState } from "./host.state.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
 import type { LiveChild as Live } from "./manager.types.ts";
+import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import { RegistryMessage } from "./manager.message.ts";
 import { BYPASS_RISK } from "./manager.spawn.ts";
 import { lent, timeUp, type ModeAnchor, type ModeBackWhy } from "./task.mode.ts";
@@ -29,7 +31,10 @@ export abstract class RegistryLend extends RegistryMessage {
       if (r.modeTask) throw new CliError(`This chat is already in "Don't ask" for a task`, 1, "conflict");
       const live = this.live.get(id);
       if (live?.message) throw new CliError("It is answering a message from another device. Try again in a moment", 1, "conflict");
-      const back = (live?.child.mode || r.permissionMode || this.d.permissionMode?.(r) || this.d.settingsMode?.(r) || "default") as PermissionMode;
+      // A failed turn may be sent once more by the host, so that one counts as not over yet.
+      if (r.otherWork && (r.note || r.lastTurnOk === false || (live && !this.isQuiet(id, live)))) throw new CliError("It is on something that did not come from you. Wait until that is done, or send it a message first, then try again", 1, "conflict");
+      delete r.otherWork;
+      const back = (live?.child.mode as PermissionMode | undefined) || this.ownMode(r);
       if (back === LOOSE || r.permissionMode === LOOSE) throw new CliError("This chat already works without asking", 1, "conflict");
       const now = this.now().getTime();
       r.modeTask = { ...anchor(), at: now, active: now, back, ...(live ? {} : { on: true as const }) };
@@ -81,7 +86,7 @@ export abstract class RegistryLend extends RegistryMessage {
   }
 
   /** Call under the writer lock. The chat is back in its own mode, or stopped, before the note goes. */
-  private async returnLocked(rec: ManagerRecord, why: ModeBackWhy): Promise<void> {
+  protected async returnLocked(rec: ManagerRecord, why: ModeBackWhy): Promise<void> {
     const m = rec.modeTask;
     if (!m) return;
     m.ended ??= why;
@@ -102,6 +107,24 @@ export abstract class RegistryLend extends RegistryMessage {
     await Object.assign(live, { stopReason: "reaped" as const }).child.stop();
   }
 
+  /** The mode this chat's record, preset or settings name; what nothing names is the strict one. */
+  private ownMode(rec: ManagerRecord): PermissionMode {
+    return rec.permissionMode || this.d.permissionMode?.(rec) || this.d.settingsMode?.(rec) || "default";
+  }
+
+  /** A child taken over from the previous host in "Don't ask" that no loan or own mode explains, as after a lost state.json: back, or stopped. */
+  protected override adoptMessage(rec: ManagerRecord, live: Live): void {
+    super.adoptMessage(rec, live);
+    void this.locks.withWriter(rec.id, async () => { // it is adopted under this lock, so this runs right after
+      const back = this.ownMode(rec);
+      if (rec.modeTask || back === LOOSE || this.live.get(rec.id) !== live) return;
+      // Before its first turn it never said its mode: its command line does.
+      if (live.child.mode ? live.child.mode !== LOOSE : !(processCommand(live.child.pid) ?? LOOSE).includes(LOOSE)) return;
+      this.log(`manager ${rec.id}: its child was taken over in "Don't ask" without a reason on record; back to ${back}`);
+      await this.strictChild(rec, live, back);
+    }).catch((err: unknown) => this.log(`manager ${rec.id}: putting its child back in its own mode failed: ${msg(err)}`));
+  }
+
   /** Marks a loan as over before anything else happens; the note itself goes with `returnMode`. */
   protected endLoan(id: string, why: ModeBackWhy): boolean {
     const m = this.state.managers.find((x) => x.id === id)?.modeTask;
@@ -115,11 +138,31 @@ export abstract class RegistryLend extends RegistryMessage {
     return this.returnMode(id, (rec) => rec.modeTask!.ended ?? null);
   }
 
+  /** Its work went to another chat: a loan of this one is over now. */
+  async leaveLoan(id: string): Promise<void> {
+    if (this.endLoan(id, "unclear")) await this.finishLoan(id);
+  }
+
   /** The owner's Stop on the running turn ends the loan too: he stopped what it was given for. */
   override async interrupt(id: string, by: CutBy): Promise<void> {
     const had = by.by === "owner" && this.endLoan(id, "stopped");
     await super.interrupt(id, by);
     if (had) await this.finishLoan(id);
+  }
+
+  /**
+   * A turn that is not his (a friend's request, a job, a reminder, a wake), or that has one waiting ahead of it, ends the loan before a
+   * child is started or told: it may never run in "Don't ask", nor keep it alive. Thrown = the turn is not sent.
+   */
+  protected override async beforeWork(rec: ManagerRecord, his: boolean): Promise<void> {
+    if (his && !(rec.note && rec.otherWork)) {
+      const live = this.live.get(rec.id);
+      if (!live || this.isQuiet(rec.id, live)) delete rec.otherWork;
+      return;
+    }
+    rec.otherWork = true;
+    await this.returnLocked(rec, "unclear");
+    if (rec.modeTask) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict"); // the host is closing, and the mode stays with the child
   }
 
   protected override async strictForMessage(rec: ManagerRecord, live: Live): Promise<boolean> {
@@ -141,7 +184,7 @@ export abstract class RegistryLend extends RegistryMessage {
     void this.finishLoan(rec.id).catch((err: unknown) => this.log(`manager ${rec.id}: ending its task mode failed, tried again soon: ${msg(err)}`));
   }
 
-  private saveNow(): void {
+  protected saveNow(): void {
     this.persist();
     if (!this.d.save) flushState();
   }

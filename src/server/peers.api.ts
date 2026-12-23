@@ -31,7 +31,7 @@ import { checkRead, checkWrite, isTunnelRequest } from "./write.guard.ts";
 // dashboard session alone: this computer, the owner's ssh tunnel or a paired device, and an agent holding a page token is refused.
 // A paired device reads everything here and writes with PHONE_VERBS only: chat (post, open, name, refresh), invite a friend and cancel that
 // invite, block, unblock, and answer a request (forward = Do it, reject = No, reject-block). Its invite is always a plain friend's: a body that
-// asks for more is refused (peers.api.write.ts). join, accept, unlink, hide, perms, mute, redirect, message, message-settings and any later verb
+// asks for more is refused, and so is a block or unblock of the owner's own device (peers.api.write.ts). join, accept, unlink, hide, perms, mute, redirect, message, message-settings and any later verb
 // answer 403 "phone_not_allowed". Each invite, cancel, block and answer from it gets an audit row "phone-<verb>" that names the device.
 // Everything another device wrote is returned as plain strings (`untrusted: true`); the page must render it as text, never as HTML.
 //   GET  /api/peers                  { me, contacts, invites, linking, untrusted }   GET /api/peers/threads   { threads (with unread, kind, people, last, waiting, desk) }

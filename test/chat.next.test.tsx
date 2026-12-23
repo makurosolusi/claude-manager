@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
-import { goOnInNew, openWorkNote } from "../src/host/chat.next.ts";
-import type { ManagerRecord } from "../src/host/host.types.ts";
+import { goOnInNew, openWorkNote, settleHandOvers } from "../src/host/chat.next.ts";
+import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { routeIdAction } from "../src/server/managers.id.api.ts";
-import { addQuestion, answerQuestion, openQuestions } from "../src/tasks/questions.store.ts";
+import { addQuestion, answerQuestion, claimDelivery, getQuestion, openQuestions } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows, listInbox } from "../src/tasks/tasks.inbox.ts";
 import { getTask, upsertTask } from "../src/tasks/tasks.store.ts";
@@ -24,8 +24,17 @@ const CHILD = `for await (const line of console) { const m = JSON.parse(line);
   if (m.type === "user" && !line.includes("keep going")) console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, user_message_uuid: m.uuid })); }`;
 const home = useTempHome();
 let reg: ManagerRegistry, db: Database, cwd: string, old: ManagerRecord, sent: { id: string; text: string }[], failSend = false;
-const next = (id = old.id) => goOnInNew({ reg, db, takeover: (o, n) => `takeover of ${o.id} by ${n}`, changed: () => undefined, log: () => undefined }, id);
+let saved: HostState;
+/** `told`: runs right before the new chat gets its first turn. */
+const deps = (told: () => void = () => undefined) => ({ reg, db, takeover: (o: ManagerRecord, n: string) => (told(), `takeover of ${o.id} by ${n}`), changed: () => undefined, log: () => undefined });
+const next = (id = old.id, told?: () => void) => goOnInNew(deps(told), id);
 const now = (id: string) => reg.list().find((m) => m.id === id)!;
+const registry = (state: HostState) => new ManagerRegistry({
+  claudeBin: ["bun", "-e", CHILD, "--"], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), env: { PATH: process.env.PATH ?? "" }, onEvent: () => undefined, settings: { ...MANAGERS_DEFAULTS, hostMaxManagers: 2 },
+  loadSnapshot: () => null, save: (s) => { saved = structuredClone(s); }, log: () => undefined, state, findTranscript: () => null,
+  firstTurn: (rec, text) => { if (failSend && rec.id !== old?.id) throw new Error("no room"); sent.push({ id: rec.id, text }); return text; },
+  timeouts: { sigintAfterMs: 300, sigtermAfterMs: 300, sigkillAfterMs: 300 },
+});
 
 beforeEach(async () => {
   cwd = join(home.home, "proj");
@@ -33,12 +42,7 @@ beforeEach(async () => {
   db = openTasksDb(join(home.home, "tasks.db"));
   sent = [];
   failSend = false;
-  reg = new ManagerRegistry({
-    claudeBin: ["bun", "-e", CHILD, "--"], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), env: { PATH: process.env.PATH ?? "" }, onEvent: () => undefined, settings: { ...MANAGERS_DEFAULTS, hostMaxManagers: 2 },
-    loadSnapshot: () => null, save: () => undefined, log: () => undefined, state: { version: 1, managers: [], pins: {} }, findTranscript: () => null,
-    firstTurn: (rec, text) => { if (failSend && rec.id !== old?.id) throw new Error("no room"); sent.push({ id: rec.id, text }); return text; },
-    timeouts: { sigintAfterMs: 300, sigtermAfterMs: 300, sigkillAfterMs: 300 },
-  });
+  reg = registry({ version: 1, managers: [], pins: {} });
   old = await reg.start({ cwd, separate: true, model: "sonnet", workspace: true });
   await reg.setPermissionMode(old.id, "plan", "test");
   reg.setTitle(old.id, { title: "Export page", rank: 3 }, "test");
@@ -96,6 +100,75 @@ describe("going on", () => {
     const fresh = await next();
     expect(sent.find((s) => s.id === fresh.id)!.text).toContain("The owner changed T-9.");
     expect(now(old.id).note).toBeUndefined();
+  });
+});
+
+describe("what comes in while it happens", () => {
+  /** Runs `then` in the gap between the last look at the old chat and the move. */
+  const inGap = (then: () => void) => { const own = reg.setPermissionMode.bind(reg); reg.setPermissionMode = async (...a) => { const r = await own(...a); then(); return r; }; };
+
+  test("\"Don't ask\" lent to the old chat ends with it, at once", async () => {
+    await reg.lendMode(old.id, "test", true, () => ({ row: 0, running: false, task: null }));
+    expect(now(old.id).modeTask?.on).toBe(true);
+    const fresh = await next();
+    expect([now(old.id).modeTask, now(old.id).modeBack?.to, now(fresh.id).modeTask]).toEqual([undefined, "plan", undefined]);
+  });
+
+  test("an answer given in the gap goes to the new chat", async () => {
+    const q = question();
+    inGap(() => void answerQuestion(db, q.id, "blue", "owner:loopback", 2));
+    const fresh = await next();
+    expect(getQuestion(db, q.id)).toMatchObject({ managerId: fresh.id, state: "answered", answer: "blue", delivered: false });
+    expect(sent.find((s) => s.id === fresh.id)!.text).not.toContain("Blue or green?"); // it has its answer
+  });
+
+  test("an answer already being delivered to the old chat stops the hand-over; it stays there", async () => {
+    const [t, q] = [request("Build the export page"), question()];
+    inGap(() => { answerQuestion(db, q.id, "blue", "owner:loopback", 2); claimDelivery(db, [q.id], "u1"); });
+    await expect(next()).rejects.toThrow("answer of yours");
+    expect([getQuestion(db, q.id)!.managerId, getTask(db, t.id)!.managerId, now(old.id).continuedIn, reg.list().length]).toEqual([old.id, old.id, undefined, 1]);
+  });
+
+  test("a note that comes while the new chat is told goes to the new chat, once", async () => {
+    reg.recordExit(old.id, { exit: null, note: "T-9 changed." });
+    const fresh = await next(old.id, () => reg.recordExit(old.id, { exit: null, note: "Q-3: his answer is green." }));
+    expect(sent.find((s) => s.id === fresh.id)!.text).toContain("T-9 changed.");
+    expect([now(fresh.id).note, now(old.id).note]).toEqual(["Q-3: his answer is green.", undefined]);
+  });
+});
+
+describe("the host dies in the middle", () => {
+  /** What is on disk at the moment the new chat is about to be told, as the next host finds it. */
+  async function crashed(began = false) {
+    const [t, q] = [request("Build the export page"), question()];
+    await reg.lendMode(old.id, "test", true, () => ({ row: 0, running: false, task: null }));
+    let state: HostState | undefined;
+    const path = join(home.home, "tasks.after.db");
+    const fresh = await next(old.id, () => { state = structuredClone(saved); writeFileSync(path, db.serialize()); });
+    await reg.stopAll();
+    db.close();
+    db = openTasksDb(path);
+    if (began) state!.managers.find((m) => m.id === fresh.id)!.transcriptPath = "/t.jsonl";
+    reg = registry(state!);
+    expect(getTask(db, t.id)!.managerId).toBe(fresh.id); // the move was done
+    await settleHandOvers(deps());
+    return { t, q, fresh };
+  }
+
+  test("before the new chat was told: everything goes back at the next start, and it can be tried again", async () => {
+    const { t, q, fresh } = await crashed();
+    expect([getTask(db, t.id)!.managerId, openQuestions(db, old.id).map((x) => x.id)]).toEqual([old.id, [q.id]]);
+    expect([reg.list().map((m) => m.id), now(old.id).continuedIn]).toEqual([[old.id], undefined]);
+    const again = await next();
+    expect(again.id).not.toBe(fresh.id);
+    expect(sent.find((s) => s.id === again.id)!.text).toContain("Build the export page");
+  });
+
+  test("after it was told: the hand-over stands and is finished", async () => {
+    const { t, fresh } = await crashed(true);
+    expect([getTask(db, t.id)!.managerId, now(old.id).continuedIn, now(old.id).modeTask]).toEqual([fresh.id, fresh.id, undefined]);
+    expect(now(fresh.id).takesOver).toBeUndefined();
+    expect((await next()).id).toBe(fresh.id);
   });
 });
 

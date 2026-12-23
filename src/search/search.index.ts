@@ -16,7 +16,8 @@ const SLOTS = 1000;
 /** A page never waits longer for another dashboard's write. */
 const BUSY_MS = 50;
 const CACHE_KB = 16 * 1024;
-const VERSION = 1;
+/** 2: a deleted chat leaves the file completely (`leaving`, `parts.left`); an index from before may hold words of one. */
+const VERSION = 2;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS chats (
@@ -28,7 +29,8 @@ const SCHEMA = `
     id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, message TEXT NOT NULL, near TEXT, role TEXT NOT NULL, text TEXT NOT NULL, scope TEXT NOT NULL, part INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS said_chat ON said(chat, id);
   CREATE TABLE IF NOT EXISTS words (w TEXT PRIMARY KEY) WITHOUT ROWID;
-  CREATE TABLE IF NOT EXISTS parts (n INTEGER PRIMARY KEY, messages INTEGER NOT NULL DEFAULT 0);`;
+  CREATE TABLE IF NOT EXISTS leaving (w TEXT PRIMARY KEY) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS parts (n INTEGER PRIMARY KEY, messages INTEGER NOT NULL DEFAULT 0, left INTEGER NOT NULL DEFAULT 0);`;
 
 /** Messages per full-text table: tidying one up takes as long as it is big, and the pages wait for it. */
 const PART_MESSAGES = 100_000;
@@ -47,6 +49,7 @@ function open(path: string): Database {
     chmodSync(path, FILE_MODE);
     db.run("PRAGMA journal_mode = WAL");
     db.run("PRAGMA synchronous = OFF"); // waiting for the disk held the pages up to 0.2 s; after a power cut a broken index is only built again
+    db.run("PRAGMA secure_delete = ON"); // always: merging the full-text tables frees pages with words of chats deleted only later
     db.run(`PRAGMA busy_timeout = ${BUSY_MS}`);
     db.run(`PRAGMA cache_size = -${CACHE_KB}`);
     const at = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
@@ -74,11 +77,16 @@ const LOOK_BACK = 100;
 const MERGE_PAGES = 30;
 
 const LONG_WORD = new RegExp(`[\\p{L}\\p{N}]{${PREFIX_MAX + 1},40}`, "gu");
+const longWords = (text: string): string[] => fold(text).match(LONG_WORD) ?? [];
 /** Words remembered as already in the table. */
 const KNOWN_MAX = 100_000;
+/** Words of deleted chats looked up per step. */
+const SWEEP_WORDS = 200;
 
 export class ChatIndex {
   private readonly known = new Set<string>();
+  /** The clearing `known` was gathered after. */
+  private swept: string | null = null;
   private constructor(readonly path: string, private db: Database) {}
 
   /** Opens the index; one that is broken, or written by another version, is thrown away and starts empty. */
@@ -142,6 +150,8 @@ export class ChatIndex {
       const n = row?.n ?? Number(this.db.query("INSERT INTO chats (session, path, inode, offset) VALUES (?, ?, ?, 0)").run(chat.session, chat.path, chat.inode).lastInsertRowid);
       this.db.query("UPDATE chats SET offset = ?, cwd = COALESCE(cwd, ?), near = ?, outside = ? WHERE n = ?").run(to, chat.cwd, state.near, state.outside ? 1 : 0, n);
       if (!said.length) return true;
+      const swept = this.meta("swept"); // words were taken out, by this dashboard or another one: what is remembered may be wrong
+      if (swept !== this.swept) { this.known.clear(); this.swept = swept; }
       const scope = this.scopeOf(row?.cwd ?? chat.cwd ?? ""); // the folder it began in, wherever Claude went since
       const part = this.partFor(said.length);
       const put = this.db.query("INSERT OR IGNORE INTO said (id, chat, message, near, role, text, scope, part) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
@@ -151,7 +161,7 @@ export class ChatIndex {
         let id = s.ts * SLOTS;
         while (put.run(id, n, s.id, s.near, s.role, s.text, scope, part).changes === 0) id++; // two messages of the same millisecond
         words.run(id, s.text, scope);
-        for (const w of fold(s.text).match(LONG_WORD) ?? []) if (!this.known.has(w)) { fresh.run(w); this.known.add(w); }
+        for (const w of longWords(s.text)) if (!this.known.has(w)) { fresh.run(w); this.known.add(w); }
       }
       if (this.known.size > KNOWN_MAX) this.known.clear();
       return true;
@@ -162,36 +172,79 @@ export class ChatIndex {
   /** Tidies the index a little, so that searching stays fast; true while there is more to do. */
   merge(): boolean {
     const part = this.parts()[0];
-    if (part === undefined) return false;
+    return part !== undefined && this.mergePart(part, MERGE_PAGES);
+  }
+
+  private mergePart(part: number, pages: number): boolean {
     const t = partTable(part);
     const changes = () => this.db.query<{ n: number }, []>("SELECT total_changes() AS n").get()!.n;
     const before = changes();
-    this.db.run(`INSERT INTO ${t} (${t}, rank) VALUES ('merge', ?)`, [MERGE_PAGES]);
+    this.db.run(`INSERT INTO ${t} (${t}, rank) VALUES ('merge', ?)`, [pages]);
     return changes() - before > 1; // FTS5's own sign that it found something to merge
   }
 
-  /** A deleted chat: out of every result at once; `sweep` then clears its rows. */
-  drop(session: string): void { this.db.run("UPDATE chats SET gone = 1 WHERE session = ?", [session]); }
+  /** A deleted chat: out of every result at once; `sweep` then takes its words out of the file. */
+  drop(session: string): void {
+    this.db.transaction(() => {
+      this.db.run("UPDATE chats SET gone = 1 WHERE session = ?", [session]);
+      this.db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('unclean', '1')");
+    }).immediate();
+  }
 
-  /** Clears up to `max` messages of dropped chats; true while there are more. */
+  /**
+   * One short step of taking dropped chats out of the file: their messages (`max` at a time), their words and folder, what the full-text
+   * tables still hold of them, and the write-ahead log. True while there is more; a clearing that was cut goes on at the next call.
+   */
   sweep(max: number): boolean {
-    const secure = (on: boolean) => this.db.run(`PRAGMA secure_delete = ${on ? "ON" : "OFF"}`); // its text leaves the file too, not only the results
-    if (!this.db.query("SELECT 1 FROM chats WHERE gone = 1 LIMIT 1").get()) { secure(false); return false; }
-    secure(true);
-    const clear = this.db.transaction(() => {
-      const chat = this.db.query<{ n: number }, []>("SELECT n FROM chats WHERE gone = 1 LIMIT 1").get();
-      if (!chat) return false;
-      const rows = this.db.query<{ id: number; text: string; scope: string; part: number }, [number, number]>("SELECT id, text, scope, part FROM said WHERE chat = ? LIMIT ?").all(chat.n, max);
-      const del = this.db.query("DELETE FROM said WHERE id = ?");
-      for (const r of rows) {
-        const t = partTable(r.part);
-        this.db.query(`INSERT INTO ${t} (${t}, rowid, text, scope) VALUES ('delete', ?, ?, ?)`).run(r.id, r.text, r.scope);
-        del.run(r.id);
-      }
-      if (rows.length < max) this.db.run("DELETE FROM chats WHERE n = ?", [chat.n]);
-      return true;
-    });
-    return clear.immediate();
+    if (this.meta("unclean") === null) return false;
+    const step = this.db.transaction(() => this.clearMessages(max) || this.clearWords() || this.clearParts());
+    if (step.immediate()) return true;
+    const log = this.db.query<{ busy: number }, []>("PRAGMA wal_checkpoint(TRUNCATE)").get(); // the log holds pages as they were
+    if (log?.busy === 0) this.db.run("DELETE FROM meta WHERE key = 'unclean' AND NOT EXISTS (SELECT 1 FROM chats WHERE gone = 1)");
+    return false; // busy: another dashboard reads, the next pass tries again
+  }
+
+  private meta(key: string): string | null { return this.db.query<{ value: string }, [string]>("SELECT value FROM meta WHERE key = ?").get(key)?.value ?? null; }
+
+  private clearMessages(max: number): boolean {
+    const chat = this.db.query<{ n: number }, []>("SELECT n FROM chats WHERE gone = 1 LIMIT 1").get();
+    if (!chat) return false;
+    const rows = this.db.query<{ id: number; text: string; scope: string; part: number }, [number, number]>("SELECT id, text, scope, part FROM said WHERE chat = ? LIMIT ?").all(chat.n, max);
+    const del = this.db.query("DELETE FROM said WHERE id = ?");
+    const leaves = this.db.query("INSERT OR IGNORE INTO leaving (w) VALUES (?)");
+    for (const r of rows) {
+      const t = partTable(r.part);
+      this.db.query(`INSERT INTO ${t} (${t}, rowid, text, scope) VALUES ('delete', ?, ?, ?)`).run(r.id, r.text, r.scope);
+      del.run(r.id);
+      for (const w of new Set(longWords(r.text))) leaves.run(w);
+    }
+    for (const part of new Set(rows.map((r) => r.part))) this.db.run("UPDATE parts SET left = 1 WHERE n = ?", [part]);
+    if (rows.length < max) this.db.run("DELETE FROM chats WHERE n = ?", [chat.n]);
+    return true;
+  }
+
+  /** The words of the cleared messages that no message holds any more, then the folders no chat is in. */
+  private clearWords(): boolean {
+    const words = this.db.query<{ w: string }, [number]>("SELECT w FROM leaving LIMIT ?").all(SWEEP_WORDS);
+    if (!words.length) return this.db.run("DELETE FROM folders WHERE cwd <> '' AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.cwd = folders.cwd)").changes > 0;
+    const parts = this.parts().map((n) => this.db.query(`SELECT 1 FROM ${partTable(n)} WHERE ${partTable(n)} MATCH ? LIMIT 1`));
+    const [word, done] = [this.db.query("DELETE FROM words WHERE w = ?"), this.db.query("DELETE FROM leaving WHERE w = ?")];
+    for (const { w } of words) {
+      if (!parts.some((p) => p.get(`text : "${w}"`))) word.run(w);
+      done.run(w);
+    }
+    this.db.run("INSERT INTO meta (key, value) VALUES ('swept', '1') ON CONFLICT (key) DO UPDATE SET value = value + 1");
+    return true;
+  }
+
+  /** FTS5 keeps deleted words until the pieces of a table are merged into one: started once per table, then a little at a time. */
+  private clearParts(): boolean {
+    const part = this.db.query<{ n: number; left: number }, []>("SELECT n, left FROM parts WHERE left > 0 LIMIT 1").get();
+    if (!part) return false;
+    const begin = part.left === 1;
+    const more = this.mergePart(part.n, begin ? -MERGE_PAGES : MERGE_PAGES); // below zero: all pieces, not only when there are many
+    this.db.run("UPDATE parts SET left = ? WHERE n = ?", [begin || more ? 2 : 0, part.n]);
+    return true;
   }
 
   /** The newest messages holding every word, best way of matching first; `folder`: only chats of that folder and those inside it. */

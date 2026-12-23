@@ -70,12 +70,16 @@ export interface ManagerRecord {
   forkedFrom?: string;
   /** The chat this one goes on from (chat.next.ts): its Claude session and title. */
   continuedFrom?: { session: string; title?: string };
+  /** The chat whose work this one is about to get; gone once it was told (chat.next.ts). */
+  takesOver?: string;
   /** The chat that goes on with this one's work. */
   continuedIn?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
   note?: string;
   /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
   ownerNote?: string;
+  /** What it was last given to do, or what waits in `note`, is neither the owner's own words nor a follow-up of them: no lent mode for it (manager.lend.ts). */
+  otherWork?: true;
   /** Uuids of unread turns folded into `note` whose stored images go with it (the note's turn carries them again); cleared with `note`. */
   noteImages?: string[];
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */

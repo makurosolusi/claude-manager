@@ -19,11 +19,15 @@ export const openWorkOf = (db: Database, managerId: string): OpenWork => ({
 export const answerUnderway = (db: Database, managerId: string): boolean =>
   all(db, "SELECT 1 FROM owner_questions WHERE manager_id = ? AND state = 'answered' AND delivered_at IS NULL LIMIT 1", managerId).length > 0;
 
-/** Moves the open tasks, the open questions and the messages not filed yet. What is finished, and what helpers did, stays where it happened. */
+/** An answer of his is being sent to this chat right now: it can't be called back. */
+export const answerSending = (db: Database, managerId: string): boolean =>
+  all(db, "SELECT 1 FROM owner_questions WHERE manager_id = ? AND state = 'answered' AND delivered_at IS NULL AND delivery_uuid IS NOT NULL LIMIT 1", managerId).length > 0;
+
+/** Moves the open tasks, the questions that are open or whose answer was not delivered yet, and the messages not filed yet. What is finished, and what helpers did, stays where it happened. */
 export function moveOpenWork(db: Database, from: string, to: string): void {
   db.transaction(() => {
     db.run(`UPDATE tasks SET manager_id = ? WHERE manager_id = ? AND status IN (${OPEN})`, [to, from]);
-    db.run("UPDATE owner_questions SET manager_id = ? WHERE manager_id = ? AND state = 'open'", [to, from]);
+    db.run("UPDATE owner_questions SET manager_id = ? WHERE manager_id = ? AND (state = 'open' OR (state = 'answered' AND delivered_at IS NULL))", [to, from]);
     db.run("UPDATE task_inbox SET manager_id = ? WHERE manager_id = ? AND state = 'open'", [to, from]);
   }).immediate();
 }

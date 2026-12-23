@@ -63,21 +63,25 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * manager gets it as a bracketed paste plus Enter (`deliverTerminal`). Unless it is the owner's own words alone, the
    * turn is marked and recorded as the app's (`turnOf`), so the prompt hook never reads an order or revoke from it.
    * `ownerTry` (an owner channel sent it) only lets a spawn try an exhausted connection; it never changes `from`.
+   * `same`: an app turn that carries his answer or goes on with his request (`beforeWork`).
    */
-  protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app", images?: ImageBlock[], ownerTry = false): Promise<void> {
+  protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app", images?: ImageBlock[], ownerTry = false, same = false): Promise<void> {
     this.cancelResume(id);
     // Never joined with a message turn (manager.message.ts); one that got the lock first is left again.
     for (let sent = false; !sent; ) {
       if (this.live.get(id)?.message) await this.leaveMessageTurn(id, from === "owner" || ownerTry); // no wait otherwise: a send takes its place in the lock's queue at once
       sent = await this.locks.withWriter(id, async () => {
         if (this.live.get(id)?.message) return false;
-        await this.deliverLocked(id, uuid, text, from, images, ownerTry);
+        await this.deliverLocked(id, uuid, text, from, images, ownerTry, same);
         return true;
       });
     }
   }
 
-  private async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean): Promise<void> {
+  /** Before a turn: the mode lent for the owner's task is only for his own words and what follows from them (`his`; manager.lend.ts). */
+  protected async beforeWork(_rec: ManagerRecord, _his: boolean): Promise<void> {}
+
+  private async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean): Promise<void> {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
     if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
     if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
@@ -86,6 +90,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     if (!turn) return;
     // Without a note of the app the whole turn is the message, also when it carries earlier words of his.
     const tail = tailOf(turn.app ? text : text && turn.body, from, ownerTry);
+    await this.beforeWork(rec, same || !text || ownerWordsOf(text, from, ownerTry) !== null);
     if (images?.length) this.needsVision.add(rec.id); // before the spawn, so its pick can avoid no-vision entries
     let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
     // The child was already running on a connection that can't read images while another can: restart on that one.
