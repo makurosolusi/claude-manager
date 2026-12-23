@@ -1,5 +1,9 @@
 // The journey of one owner request, built on the host from tasks.db (T-606 group C). Plain data; the web card only renders it.
 
+import type { WorkView } from "./work.state.ts";
+
+/** `work.state` in the card's own words: failed is "stuck". */
+export type JourneyState = "working" | "waiting" | "done" | "stuck" | "paused" | "next";
 export type JourneyStepState = "done" | "now" | "checking" | "next" | "waiting" | "stuck";
 
 export interface JourneyStep {
@@ -28,11 +32,14 @@ export interface Journey {
   /** The owner's own words (≤ ASKED_MAX characters). */
   asked: string;
   askedAt: number;
-  state: "working" | "waiting" | "done" | "stuck";
+  state: JourneyState;
+  /** What is going on and why (`requestState`); absent from an older host. */
+  work?: WorkView;
+  /** Its own steps; a request without any that has started is its own single step. */
   steps: JourneyStep[];
   done: number;
   total: number;
-  /** null = no measured run times yet. */
+  /** null = no measured run times yet, or nothing is moving (waiting, paused, stuck). */
   eta: JourneyEta | null;
   /** What waits on the owner, in plain words. */
   waiting: string[];

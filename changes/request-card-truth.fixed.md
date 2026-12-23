@@ -1,0 +1,1 @@
+**Request cards say what is really going on.** Finished work no longer reads "Working" and "Not started", an approval shows only on the request it belongs to, and the time left counts helpers that work side by side once.

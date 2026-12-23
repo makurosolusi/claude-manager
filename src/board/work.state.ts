@@ -29,7 +29,7 @@ export interface ChatFacts {
   turnOpen: boolean;
   workers: number;
   shells: number;
-  /** The budget is paused now (the live state, not the old exit). */
+  /** The budget is paused now (`budgetHolds`: an exit whose pause was lifted does not count). */
   budgetPaused: boolean;
   ownerStopped: boolean;
   approvals: { kind: ApprovalKind; at: number }[];
@@ -155,10 +155,10 @@ export function stuckReason(t: Pick<TaskListItem, "runs" | "updatedAt" | "lastRu
   return null;
 }
 
-/**
- * The facts a list row holds, for a row an older host sent without `state`. What it cannot know is never claimed: no filed
- * questions, no shells, and an old budget exit is not taken as a budget still paused.
- */
+/** The budget still pauses the chat it stopped: the host marks the exit `lifted` once the pause is over. */
+export const budgetHolds = (exit: ManagerRecord["exit"]): boolean => exit?.reason === "budget" && !exit.lifted;
+
+/** The facts a list row holds, for a row an older host sent without `state`. What it cannot know is never claimed: no filed questions, no shells. */
 export const factsOfRow = (m: ManagerRow): ChatFacts => {
   const lastEventAt = time(m.lastEventAt);
   const owner = m.waitingOn?.kind === "owner" ? m.waitingOn : null;
@@ -167,7 +167,7 @@ export const factsOfRow = (m: ManagerRow): ChatFacts => {
     status: m.status, exit: m.exit, resumeAt: m.resumeAt, lastTurnOk: m.lastTurnOk, lastError: m.lastError,
     turnOpen: m.status === "working" || m.outside?.status === "busy",
     workers: m.workers ?? m.outside?.workers ?? (m.waitingOn?.kind === "workers" ? m.waitingOn.workers.length : 0),
-    shells: 0, budgetPaused: false, ownerStopped: stoppedExit(m) || m.ownerStopHeld === true,
+    shells: 0, budgetPaused: budgetHolds(m.exit), ownerStopped: stoppedExit(m) || m.ownerStopHeld === true,
     approvals: asking ? [{ kind: owner?.what ?? "tool", at: time(owner?.since) ?? lastEventAt ?? time(m.createdAt) ?? 0 }] : [],
     asks: 0, lastEventAt,
   };

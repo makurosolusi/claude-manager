@@ -1,7 +1,9 @@
 import { BOUNCE_WHY, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
+import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import {
-  ASKED_MAX, ETA_MIN_RUNS, JOURNEY_EVENTS_MAX, type Journey, type JourneyEta, type JourneyEvent, type JourneyStep, type JourneyStepState, type RoleTime,
+  ASKED_MAX, ETA_MIN_RUNS, JOURNEY_EVENTS_MAX, type Journey, type JourneyEta, type JourneyEvent, type JourneyState, type JourneyStep, type JourneyStepState, type RoleTime,
 } from "./journey.types.ts";
+import { requestState, stepState, type WorkState, type WorkView } from "./work.state.ts";
 
 // Pure: one request's journey from rows already read by journey.host.ts. No model; the only clock is `now`.
 
@@ -11,7 +13,8 @@ const TITLE_MAX = 120;
 const ID_RE = /\b(?:r-[0-9a-f]{6,}|T-\d+)\b/g;
 /** The role that checks a step in review. */
 const CHECK_ROLE = "reviewer";
-const APPROVAL_PREFIX = /^waits on you:\s*/i;
+const CARD_STATE: Record<WorkState, JourneyState> = { waiting: "waiting", failed: "stuck", working: "working", paused: "paused", idle: "paused", next: "next", done: "done" };
+const CARD_STEP: Record<NonNullable<ReturnType<typeof stepState>>, JourneyStepState> = { done: "done", doing: "now", review: "checking", next: "next", blocked: "stuck", waiting: "waiting" };
 /** Brackets left empty once an id is dropped ("Journey card ()"). */
 const EMPTY_BRACKETS_RE = /\s*(?:\(\s*\)|\[\s*\])/g;
 /** A leading phase or group label ("Phase 2B:", "Group D -"), dropped like the worker chips drop it (web/lib/worker.title.ts). */
@@ -38,39 +41,32 @@ export const plain = (s: string | null | undefined, max = TITLE_MAX): string => 
 export interface JourneyInput {
   now: number;
   request: Task;
-  /** The request's steps: its subtasks, else fallbackSteps(). */
+  /** The request's own subtasks. */
   steps: Task[];
   /** Runs and history of the request and its steps, by task id. */
   runs: Map<number, TaskRun[]>;
   history: Map<number, TaskHistory[]>;
-  /** Pending approvals ("waits on you: Bash"). */
+  /** The tools this request's own helpers wait for an approval on. */
   approvals: string[];
+  /** Open questions filed on the request or a step. */
+  asks: string[];
+  /** The chat's open turn works on this request. */
+  current: boolean;
+  chat: WorkView;
   /** Measured run times by role. */
   times: Map<string, RoleTime>;
 }
 
-const before = (a: Task, b: Task): boolean => a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id);
-
-/** Fallback when a request has no subtasks: the manager's top-level plain tasks created from this request up to the next one. */
-export function fallbackSteps(request: Task, requests: Task[], tasks: Task[]): Task[] {
-  const next = requests.filter((r) => before(request, r)).reduce<Task | null>((a, r) => (!a || before(r, a) ? r : a), null);
-  return tasks.filter((t) => t.kind !== "request" && t.parentId === null && t.status !== "cancelled" && t.createdAt >= request.createdAt && (!next || t.createdAt < next.createdAt))
-    .sort((a, b) => a.createdAt - b.createdAt || a.id - b.id);
-}
-
-function stateOf(t: Task, open: TaskRun | undefined): JourneyStepState {
-  if (t.status === "done") return "done";
-  if (t.assigneeName === "owner") return "waiting";
-  if (t.status === "blocked") return "stuck";
-  if (t.status === "review") return "checking";
-  return t.status === "in_progress" || open ? "now" : "next";
-}
+/** Parked on the owner. */
+export const isParked = (t: { assigneeName?: string | null }): boolean => t.assigneeName === OWNER_ASSIGNEE;
+const isLive = (r: TaskRun): boolean => r.endedAt === null;
 
 const helper = (role: string | null | undefined): string => (/review|verif|test|check|qa/i.test(role ?? "") ? "Checker" : /code|build|writ/i.test(role ?? "") ? "Builder" : "Helper");
 
-function stepOf(t: Task, runs: TaskRun[]): JourneyStep {
-  const open = runs.find((r) => r.endedAt === null);
-  const state = stateOf(t, open);
+/** `working`: something is on it although no run is (the chat's own turn). */
+function stepOf(t: Task, runs: TaskRun[], working: boolean): JourneyStep {
+  const open = runs.find(isLive);
+  const state = CARD_STEP[stepState({ status: t.status, parked: isParked(t) }, !!open || working) ?? "done"]; // null = cancelled: never listed
   const who = t.assigneeName ?? t.assigneeRole ?? open?.role ?? undefined;
   const why = state === "stuck" || state === "waiting" ? plain(t.why) : "";
   return {
@@ -104,12 +100,15 @@ function eventsOf(i: JourneyInput, titles: Map<number, string>): JourneyEvent[] 
 const toMin = (ms: number): number => Math.round(ms / MIN_MS);
 
 /**
- * Time left from measured run times only. A step under way: median and p90 minus the time already spent (floors 1 and 2 min); a step
- * to come: median and p90. A role with fewer than ETA_MIN_RUNS runs makes it `partial`; no step with any data gives null.
+ * Time left from measured run times only: the longest step under way (they run side by side; median and p90 minus the time already
+ * spent, floors 1 and 2 min) plus every step to come or to be checked (median and p90). A role with fewer than ETA_MIN_RUNS runs
+ * makes it `partial`; no step with any data gives null.
  */
 export function etaOf(steps: { step: JourneyStep; role: string | null; since: number | null }[], now: number, times: Map<string, RoleTime>): JourneyEta | null {
   let lo = 0;
   let hi = 0;
+  let runLo = 0;
+  let runHi = 0;
   let measured = false;
   let partial = false;
   for (const { step, role, since } of steps) {
@@ -118,39 +117,48 @@ export function etaOf(steps: { step: JourneyStep; role: string | null; since: nu
     if (!t || t.runs === 0) { partial = true; continue; }
     measured = true;
     if (t.runs < ETA_MIN_RUNS) partial = true;
-    if (step.state === "next") {
+    if (step.state === "now") {
+      const elapsed = since === null ? 0 : Math.max(0, now - since);
+      runLo = Math.max(runLo, 1, toMin(t.medianMs - elapsed));
+      runHi = Math.max(runHi, 2, toMin(t.p90Ms - elapsed));
+    } else {
       lo += toMin(t.medianMs);
       hi += toMin(t.p90Ms);
-    } else {
-      const elapsed = since === null ? 0 : Math.max(0, now - since);
-      lo += Math.max(1, toMin(t.medianMs - elapsed));
-      hi += Math.max(2, toMin(t.p90Ms - elapsed));
     }
   }
-  return measured ? { minMin: lo, maxMin: Math.max(lo, hi), partial } : null;
+  return measured ? { minMin: runLo + lo, maxMin: Math.max(runLo + lo, runHi + hi), partial } : null;
 }
 
 export function buildJourney(i: JourneyInput): Journey {
   const { request, now } = i;
-  const live = i.steps.filter((t) => t.status !== "cancelled");
-  const rows = live.map((t) => ({ t, runs: i.runs.get(t.id) ?? [], step: stepOf(t, i.runs.get(t.id) ?? []) }));
+  const runsOf = (t: Task): TaskRun[] => i.runs.get(t.id) ?? [];
+  const steps = i.steps.filter((t) => t.status !== "cancelled");
+  const allRuns = [request, ...steps].flatMap(runsOf);
+  const liveRuns = allRuns.filter(isLive).length;
+  const view = requestState({
+    status: request.status, why: request.why, current: i.current, chat: i.chat, approvals: i.approvals.length, asks: i.asks.length, liveRuns, endedRuns: allRuns.length - liveRuns,
+    steps: (steps.length ? steps : isParked(request) ? [request] : []).map((t) => ({ status: t.status, parked: isParked(t), liveRun: runsOf(t).some(isLive) })),
+  });
+  const { detail, ...bare } = view;
+  const work: WorkView = { ...bare, ...(detail ? { detail: plain(detail) } : {}) };
+  // Work done on the request itself, with no steps filed, is one step: the request (T-1053). Not begun yet: no step at all.
+  const own = !steps.length;
+  const rows = (own && view.state !== "next" ? [request] : steps).map((t) => ({ t, runs: runsOf(t), step: stepOf(t, runsOf(t), own && i.current) }));
   const titles = new Map<number, string>([[request.id, plain(request.title)], ...rows.map((r): [number, string] => [r.t.id, r.step.title])]);
   const asked = i.history.get(request.id)?.find((h) => h.kind === "comment" && h.why === "owner request")?.new;
   const waiting = [
-    ...i.approvals.map((a) => TEXT.approval(plain(a.replace(APPROVAL_PREFIX, "")))),
+    ...i.approvals.map((a) => TEXT.approval(plain(a))),
+    ...i.asks.map((a) => plain(a)),
     ...rows.filter((r) => r.step.state === "waiting").map((r) => (r.step.why ? `${r.step.title} (${r.step.why})` : r.step.title)),
   ];
-  // Every step done and nothing waiting on the owner is finished work, even when the request row was never closed (left in review).
-  const allDone = rows.length > 0 && rows.every((r) => r.step.state === "done");
-  const done = request.status === "done" || (allDone && !waiting.length);
-  const eta = done ? null : etaOf(rows.map(({ t, runs, step }) => ({
-    step, since: runs.find((r) => r.endedAt === null)?.startedAt ?? t.startedAt,
-    role: step.state === "checking" ? CHECK_ROLE : t.assigneeRole ?? runs.at(-1)?.role ?? null,
-  })), now, i.times);
-  const state: Journey["state"] = done ? "done" : rows.some((r) => r.step.state === "stuck") ? "stuck" : waiting.length ? "waiting" : "working";
-  const updatedAt = Math.max(request.updatedAt, ...live.map((t) => t.updatedAt), ...[...i.runs.values()].flat().map((r) => r.endedAt ?? r.startedAt));
+  // A time left is honest only while it moves or has not begun.
+  const eta = work.state !== "working" && work.state !== "next" ? null : etaOf(rows.map(({ t, runs, step }) => {
+    const open = runs.find(isLive);
+    return { step, since: open?.startedAt ?? t.startedAt, role: step.state === "checking" ? CHECK_ROLE : open?.role ?? t.assigneeRole ?? runs.at(-1)?.role ?? null };
+  }), now, i.times);
+  const updatedAt = Math.max(request.updatedAt, ...steps.map((t) => t.updatedAt), ...allRuns.map((r) => r.endedAt ?? r.startedAt));
   return {
-    requestId: request.id, title: plain(request.title), asked: plain(asked, ASKED_MAX) || plain(request.title, ASKED_MAX), askedAt: request.createdAt, state,
+    requestId: request.id, title: plain(request.title), asked: plain(asked, ASKED_MAX) || plain(request.title, ASKED_MAX), askedAt: request.createdAt, state: CARD_STATE[work.state], work,
     steps: rows.map((r) => r.step), done: rows.filter((r) => r.step.state === "done").length, total: rows.length, eta, waiting,
     events: eventsOf(i, titles), updatedAt,
   };

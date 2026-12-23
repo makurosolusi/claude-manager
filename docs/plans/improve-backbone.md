@@ -79,7 +79,7 @@ Two exits would never reach their own row, so rows 3 and 7 leave them out:
 - The host marks a budget cut mid-work `problem: "interrupted"` with a failed turn of class `interrupted` (`crash.resume.ts`, `alertCut`). Row 3 skips `interrupted` when the exit is `budget`; row 7 skips the class `interrupted`.
 - A chat parked with no usable connection always has a failed last turn. Row 7 skips the exit `connection`.
 
-`factsOfRow` cannot know the live budget, filed questions or shells: it claims none of them, so an old budget exit reads as asleep. `liveRuns` and `endedRuns` count the runs of the request and its steps together. A step follows the request's order: live run, parked, blocked.
+`factsOfRow` cannot know filed questions or shells: it claims none of them. A budget exit is the budget's pause until the host marks it `lifted`. `liveRuns` and `endedRuns` count the runs of the request and its steps together. A step follows the request's order: live run, parked, blocked.
 
 **Request: first match wins**
 
@@ -97,7 +97,7 @@ Two exits would never reach their own row, so rows 3 and 7 leave them out:
 
 - An approval without `agentId` belongs to the chat, not to a card (B9).
 - **Host down or old data is not a state.** The page keeps the last view and marks it "as of 14:02" when the socket is down or the read failed. "All clear" needs a fresh, complete read with count 0.
-- **Callers.** `board.host.ts` gathers facts. `summary(id)` adds `state: WorkView`, computed fresh and never from the 10 s memo, so `list` carries it on each row. `Journey.state` and `reason` come from `requestState`. The open chat calls `chatState` on its live socket data.
+- **Callers.** `board.host.ts` gathers facts. `summary(id)` adds `state: WorkView`, computed fresh and never from the 10 s memo, so `list` carries it on each row as `board.state` (without `detail`). `Journey.work` is the `requestState` view; `Journey.state` is its word for the card. The open chat calls `chatState` on its live socket data.
 
 **Deleted**
 

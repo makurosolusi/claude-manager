@@ -211,5 +211,8 @@ describe("factsOfRow", () => {
     expect(state({ status: "suspended", exit: exit("owner"), outside: { status: "busy", lastTs: null, workers: 0 } })).toEqual(["working", "turn"]);
   });
 
-  test("a row does not say whether the budget is still paused, so that is not claimed", () => expect(state({ status: "suspended", exit: exit("budget") })).toEqual(["paused", "asleep"]));
+  test("a budget exit is the budget's pause until the host marks it lifted", () => {
+    expect(state({ status: "suspended", exit: exit("budget") })).toEqual(["paused", "budget"]);
+    expect(state({ status: "suspended", exit: exit("budget", { lifted: true }) })).toEqual(["paused", "asleep"]);
+  });
 });
