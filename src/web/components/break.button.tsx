@@ -1,4 +1,4 @@
-import { useState,useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Check, ChevronDown, Clapperboard, EyeOff } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
