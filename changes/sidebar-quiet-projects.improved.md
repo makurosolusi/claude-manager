@@ -1,0 +1,1 @@
+**Projects you left alone for two weeks fold into Others.** Pinned ones and ones that need you stay in sight, leftover temporary projects get one offer a month to leave the list (with Undo, nothing on disk changes), and the seven icons on top are now two and More.

@@ -4,10 +4,10 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { sidebarModule, SIDEBAR_PATH } from "../src/server/workspace.sidebar.api.ts";
 import { LIMITS, parseDoc } from "../src/server/workspace.sidebar.store.ts";
-import { buildSidebar, NO_FILTERS, visibleChats, type ModelInput, type SidebarModel } from "../src/web/lib/workspace.sidebar.model.ts";
+import { buildSidebar, chatsUnder, NO_FILTERS, type ModelInput, type SidebarModel } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar, togglePinChat } from "../src/web/lib/workspace.sidebar.ops.ts";
-import { chatDropEdit, heldOf, holdOrder, moveChatBy, setChatOrder, sortByRecent } from "../src/web/lib/workspace.sidebar.order.ts";
-import { holdStep, prefActions, TEMP_OPEN } from "../src/web/lib/workspace.sidebar.pane.ts";
+import { chatDropEdit, heldOf, holdOrder, moveChatBy, setChatOrder } from "../src/web/lib/workspace.sidebar.order.ts";
+import { holdStep, othersKey, prefActions, TEMP_OPEN } from "../src/web/lib/workspace.sidebar.pane.ts";
 import { DEFAULT_PREFS, type SidebarPrefs } from "../src/web/lib/workspace.sidebar.use.ts";
 import { BASE, get, PORT, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -24,7 +24,7 @@ const input = (over: Partial<ModelInput> = {}): ModelInput => ({
 });
 const chatsOf = (m: SidebarModel, project: string) => m.flat.find((n) => n.root.id === project)!.chats;
 const ids = (m: SidebarModel, project = "/p/atlas") => chatsOf(m, project).map((c) => c.id);
-const shown = (m: SidebarModel, project = "/p/atlas", open?: string) => visibleChats(chatsOf(m, project), false, open).map((c) => c.id);
+const listed = (m: SidebarModel, sort: ModelInput["sort"] = "manual") => chatsUnder(m, "/p/atlas", sort).map((c) => c.id);
 
 /** Five live updates as the 10 s poll and the socket deliver them: statuses flip and the last event moves. */
 const UPDATES: ManagerRow[][] = [
@@ -42,7 +42,7 @@ describe("live updates never move rows", () => {
     for (const managers of UPDATES) {
       const m = buildSidebar(input({ managers }));
       expect(ids(m)).toEqual(["c3", "c2", "c1"]);
-      expect(shown(m)).toEqual(["c3", "c2"]);
+      expect(listed(m)).toEqual(["c3", "c2", "c1"]);
       expect(m.flat.map((n) => n.root.id)).toEqual(["/p/atlas", "/p/blog"]); // unplaced projects by name, not by activity
     }
   });
@@ -50,11 +50,15 @@ describe("live updates never move rows", () => {
   test("the same holds with a manual order: activity shows as markers only", () => {
     const doc = setChatOrder("/p/atlas", ["c1", "c3", "c2"])(emptySidebar());
     for (const managers of UPDATES) expect(ids(buildSidebar(input({ doc, managers })))).toEqual(["c1", "c3", "c2"]);
-    expect(chatsOf(buildSidebar(input({ doc, managers: UPDATES[1]! })), "/p/atlas").find((c) => c.id === "c2")!.status).toBe("needs_you");
+    expect(chatsOf(buildSidebar(input({ doc, managers: UPDATES[1]! })), "/p/atlas").find((c) => c.id === "c2")!.state.state).toBe("waiting");
   });
 
-  test("the open chat always shows, even past the '+N more' cut", () => {
-    expect(shown(buildSidebar(input()), "/p/atlas", "c1")).toEqual(["c3", "c2", "c1"]);
+  test("the chat list holds the project's chats whatever the search and filters hide, then those of folders inside it; its pins first", () => {
+    const inner = { roots: ["/p/atlas", "/p/atlas/pkg"].map(root), managers: [...BASE_CHATS, mgr("i1", "/p/atlas/pkg", 5)] };
+    expect(listed(buildSidebar(input({ ...inner, query: "zzz" })))).toEqual(["c3", "c2", "c1", "i1"]);
+    expect(listed(buildSidebar(input({ ...inner, doc: togglePinChat("i1")(emptySidebar()) })))).toEqual(["i1", "c3", "c2", "c1"]);
+    expect(listed(buildSidebar(input({ ...inner, sort: "newest" })), "newest")).toEqual(["i1", "c3", "c2", "c1"]);
+    expect(chatsUnder(buildSidebar(input()), undefined, "manual")).toEqual([]);
   });
 
   test("a held order keeps rows still while the pointer is over the tree; a new chat waits at the end", () => {
@@ -63,7 +67,29 @@ describe("live updates never move rows", () => {
     expect(ids(buildSidebar(input({ managers: withNew })))).toEqual(["c4", "c3", "c2", "c1"]);
     const m = holdOrder(buildSidebar(input({ managers: withNew })), held);
     expect(ids(m)).toEqual(["c3", "c2", "c1", "c4"]);
-    expect(shown(m)).toEqual(["c3", "c2"]);
+  });
+});
+
+describe("newest first", () => {
+  test("rows sort by activity; chats that work count as now, so their events do not shuffle them", () => {
+    const busy = (a: number, b: number) => [mgr("c1", "/p/atlas", 30, { status: "working", lastEventAt: ago(a) }), mgr("c2", "/p/atlas", 20, { status: "working", lastEventAt: ago(b) }), BASE_CHATS[2]!, BASE_CHATS[3]!];
+    for (const managers of [busy(0, 1), busy(1, 0)]) expect(ids(buildSidebar(input({ managers, sort: "newest" })))).toEqual(["c1", "c2", "c3"]);
+  });
+
+  test("projects and chats hold still under the pointer, and take their places when it leaves; his own choice shows at once", () => {
+    const doc = emptySidebar();
+    const later = [...BASE_CHATS.slice(0, 3), mgr("d1", "/p/blog", 40, { lastEventAt: ago(0) })];
+    const projects = (m: SidebarModel) => m.flat.map((p) => p.root.name);
+    const first = holdStep(null, buildSidebar(input({ sort: "newest" })), doc, true, "newest");
+    expect(projects(first.model)).toEqual(["atlas", "blog"]);
+    const now = () => buildSidebar(input({ sort: "newest", managers: later }));
+    const held = holdStep(first.next, now(), doc, true, "newest");
+    expect(projects(held.model)).toEqual(["atlas", "blog"]);
+    expect(held.model.groups[0]!.projects).toEqual(held.model.flat);
+    expect(projects(holdStep(held.next, now(), doc, false, "newest").model)).toEqual(["blog", "atlas"]);
+    expect(projects(holdStep(held.next, buildSidebar(input({ sort: "name" })), doc, true, "name").model)).toEqual(["atlas", "blog"]);
+    const pinned = { ...doc, pins: ["/p/blog"] };
+    expect(projects(holdStep(first.next, buildSidebar(input({ sort: "newest", doc: pinned })), pinned, true, "newest").model)).toEqual(["blog", "atlas"]);
   });
 });
 
@@ -79,19 +105,19 @@ describe("the pane's hold and prefs", () => {
     expect(ids(holdStep(held.next, buildSidebar(input({ doc, managers: withNew })), doc, false).model)).toEqual(["c4", "c3", "c2", "c1"]);
   });
 
-  test("prefActions: fold, '+N more', the temp group and Manual after a reorder", () => {
-    let prefs: SidebarPrefs = { ...DEFAULT_PREFS, sort: "name" };
+  test("prefActions: fold, Others of a group, the temp group and Manual after a reorder", () => {
+    let prefs: SidebarPrefs = { ...DEFAULT_PREFS, sort: "newest" };
     const set = (fn: (p: SidebarPrefs) => SidebarPrefs) => { prefs = fn(prefs); };
-    prefActions(prefs, set).onExpand("/p/atlas", true);
-    expect(prefActions(prefs, set).isExpanded("/p/atlas")).toBe(true);
+    prefActions(prefs, set).onOthers("work", true);
+    expect([prefActions(prefs, set).othersOpen("work"), prefActions(prefs, set).othersOpen("")]).toEqual([true, false]);
     prefActions(prefs, set).onFold("work", false);
-    expect(prefs.folded).toEqual(["work"]);
+    expect(prefs.folded).toEqual([othersKey("work"), "work"]);
     prefActions(prefs, set).toggleTemp();
     expect(prefs.folded).toContain(TEMP_OPEN);
     prefActions(prefs, set).toManual();
     expect(prefs.sort).toBe("manual");
-    prefActions(prefs, set).onExpand("/p/atlas", false);
-    expect(prefs.expanded).toEqual([]);
+    prefActions(prefs, set).onOthers("work", false);
+    expect(prefs.folded).not.toContain(othersKey("work"));
   });
 });
 
@@ -110,7 +136,7 @@ describe("new chats", () => {
   });
 });
 
-describe("manual order: drag, keyboard and sort by recent", () => {
+describe("manual order: drag and keyboard", () => {
   test("a drop places the chat; Alt+Up/Down moves it by one and stops at the ends", () => {
     const order = ["c3", "c2", "c1"];
     const dropped = chatDropEdit("/p/atlas", "c1", { id: "c3", edge: "before" }, order)!(emptySidebar());
@@ -129,17 +155,6 @@ describe("manual order: drag, keyboard and sort by recent", () => {
     expect(Object.keys(d.chatOrder)).toHaveLength(LIMITS.orderedProjects);
     expect(d.chatOrder["/p/0"]).toBeUndefined();
     expect(d.chatOrder[`/p/${LIMITS.orderedProjects}`]).toEqual(["a"]);
-  });
-
-  test("'Sort by recent activity' is applied only when triggered, and nothing re-sorts afterwards", () => {
-    const busy = [mgr("c1", "/p/atlas", 30, { lastEventAt: ago(0) }), ...BASE_CHATS.slice(1, 3), mgr("d1", "/p/blog", 40, { lastEventAt: ago(0) })];
-    const before = buildSidebar(input({ managers: busy }));
-    expect(ids(before)).toEqual(["c3", "c2", "c1"]); // not applied by itself
-    const doc = sortByRecent(before)(emptySidebar());
-    expect(doc.chatOrder["/p/atlas"]).toEqual(["c1", "c3", "c2"]);
-    expect(doc.order).toEqual(["/p/atlas", "/p/blog"]);
-    expect(ids(buildSidebar(input({ doc, managers: busy })))).toEqual(["c1", "c3", "c2"]);
-    expect(ids(buildSidebar(input({ doc, managers: UPDATES[2]! })))).toEqual(["c1", "c3", "c2"]); // later activity: no move
   });
 });
 

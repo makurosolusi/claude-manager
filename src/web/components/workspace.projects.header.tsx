@@ -1,24 +1,31 @@
-import { Bell, ChevronsLeft, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags } from "lucide-react";
+import { Bell, Brush, ChevronsLeft, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
-import { ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
+import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
+import { MoreEntry } from "@/components/workspace.header.more.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
+import { StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
+import { plural } from "@/lib/format.ts";
 import { hasNativeBridge } from "@/lib/native.bridge.ts";
-import { filterCount, shortAgo, type AttentionItem, type Filters, type SortMode, type StatusFilter } from "@/lib/workspace.sidebar.model.ts";
+import { filterCount, NO_FILTERS, type AttentionItem, type Filters, type SortMode, type StatusFilter } from "@/lib/workspace.sidebar.model.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
+import { FAILED, WAITING } from "@/lib/workspace.sidebar.words.ts";
 
-// The pane header, as in Orca: title with the collapse control, then the attention bell (count), the filter button
-// (badge = active filters), Open folder…, New project… and New group.
+// The top row of the column: collapse, the attention bell (count), and More, which names everything else with its state: filter and
+// sort, Open folder…, New project…, New group, the Workspace board and the worktree clean-up.
 
 const BADGE = "absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none";
-const STATUS: { id: StatusFilter; label: string }[] = [{ id: "working", label: "Working" }, { id: "needs", label: "Needs you" }, { id: "idle", label: "Idle" }];
-const SORTS: { id: SortMode; label: string }[] = [{ id: "manual", label: "Manual (drag)" }, { id: "name", label: "Name" }];
+const STATUS: { id: StatusFilter; label: string }[] = [{ id: "working", label: "Working" }, { id: "needs", label: WAITING }, { id: "failed", label: FAILED }, { id: "idle", label: "Idle" }];
+const SORTS: { id: SortMode; label: string }[] = [{ id: "manual", label: "My order" }, { id: "newest", label: "Newest first" }, { id: "name", label: "Name" }];
 const IDLE_DAYS = [3, 7, 30];
 const CHECK_ROW = "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-surface-hover sm:min-h-8";
+const MORE_ID = "workspace-sidebar-more";
+const FILTER_ID = "workspace-sidebar-filter";
 
-function Inbox({ items, now, onOpen }: { items: AttentionItem[]; now: number; onOpen: (a: AttentionItem) => void }) {
+function Inbox({ items, onOpen }: { items: AttentionItem[]; onOpen: (a: AttentionItem) => void }) {
   const needs = items.filter((a) => a.kind === "needs").length;
   return (
     <Popover label="Needs your attention" align="end" trigger={(p) => (
@@ -27,17 +34,17 @@ function Inbox({ items, now, onOpen }: { items: AttentionItem[]; now: number; on
         {items.length > 0 && <span aria-hidden className={cn(BADGE, needs ? "bg-amber-500 text-black" : "bg-primary text-primary-foreground")}>{items.length}</span>}
       </button>
     )}>
-      <div className="w-80 py-1">
+      <div className="w-80 max-w-full py-1">
         <p className="px-3 py-1.5 text-xs font-medium text-muted-foreground">Needs you, then finished while you were away</p>
         <div role="menu" aria-label="Attention" className="max-h-80 overflow-y-auto">
           {items.map((a) => (
-            <button key={a.chat} type="button" role="menuitem" onClick={(e) => { (e.currentTarget.closest("[popover]") as HTMLElement | null)?.hidePopover(); onOpen(a); }} className={cn(MENU_ITEM, "gap-2.5")}>
-              <span aria-hidden className={cn("size-2 flex-none rounded-full", a.kind === "needs" ? "bg-amber-500" : "bg-primary")} />
+            <button key={a.chat} type="button" role="menuitem" onClick={(e) => closeMenu(e, () => onOpen(a))} className={cn(MENU_ITEM, "gap-2.5")}>
+              {a.kind === "needs" ? <StateMark mark="waiting" /> : <span aria-hidden className="mx-0.5 flex-none"><UnreadDot /></span>}
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-medium">{a.title}</span>
-                <span className="truncate text-xs text-muted-foreground">{a.project} · {a.kind === "needs" ? "needs you" : "finished"}</span>
+                <span className="truncate text-xs text-muted-foreground">{a.project} · {a.kind === "needs" ? WAITING : "Finished"}</span>
               </span>
-              <span className="flex-none text-[11px] text-muted-foreground">{shortAgo(a.at, now)}</span>
+              {a.at && <span className="flex-none text-xs text-muted-foreground"><RelativeTime iso={a.at} /></span>}
             </button>
           ))}
           {items.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">Nothing needs you right now.</p>}
@@ -50,19 +57,19 @@ function Inbox({ items, now, onOpen }: { items: AttentionItem[]; now: number; on
 /** The last folder name of a project id (real or masked path), for a removed project that no longer has a row. */
 const folderOf = (id: string) => id.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || id;
 
-interface FilterProps { filters: Filters; sort: SortMode; groups: SidebarGroup[]; removed: string[]; editable: boolean; onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onRestore: (id: string) => void; onSortRecent?: () => void }
+interface FilterProps { filters: Filters; sort: SortMode; groups: SidebarGroup[]; removed: string[]; editable: boolean; onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onRestore: (id: string) => void }
 
-function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSort, onRestore, onSortRecent }: FilterProps) {
-  const n = filterCount(filters);
+/** Filter and sort, opened from More: its own trigger is an invisible spot under that button and hands the focus to it. */
+function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSort, onRestore }: FilterProps) {
   const toggle = (s: StatusFilter) => onFilters({ ...filters, status: filters.status.includes(s) ? filters.status.filter((x) => x !== s) : [...filters.status, s] });
   return (
     <Popover label="Filter and sort projects" align="end" trigger={(p) => (
-      <button type="button" {...p} aria-label={n ? `Filters: ${n} on` : "Filter and sort"} className={cn(ICON_BTN, "relative")}>
-        <ListFilter aria-hidden className="size-4" />
-        {n > 0 && <span aria-hidden className={cn(BADGE, "bg-primary text-primary-foreground")}>{n}</span>}
-      </button>
+      <button type="button" id={FILTER_ID} tabIndex={-1} aria-hidden="true" onFocus={() => document.getElementById(MORE_ID)?.focus()} {...p} className="pointer-events-none absolute right-0 bottom-0 size-0 overflow-hidden" />
     )}>
       <div className="flex w-60 flex-col gap-2 p-2 text-sm">
+        <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Order of projects and chats</legend>
+          {SORTS.map((s) => <label key={s.id} className={CHECK_ROW}><input type="radio" name="cm-sidebar-sort" checked={sort === s.id} onChange={() => onSort(s.id)} />{s.label}</label>)}
+        </fieldset>
         <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Status</legend>
           {STATUS.map((s) => <label key={s.id} className={CHECK_ROW}><input type="checkbox" checked={filters.status.includes(s.id)} onChange={() => toggle(s.id)} />{s.label}</label>)}
         </fieldset>
@@ -78,13 +85,6 @@ function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSor
             <option value={0}>Show all</option>{IDLE_DAYS.map((d) => <option key={d} value={d}>Idle over {d} days</option>)}
           </select>
         </label>
-        <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Sort</legend>
-          {SORTS.map((s) => <label key={s.id} className={CHECK_ROW}><input type="radio" name="cm-sidebar-sort" checked={sort === s.id} onChange={() => onSort(s.id)} />{s.label}</label>)}
-          {editable && onSortRecent && (
-            <button type="button" onClick={(e) => { (e.currentTarget.closest("[popover]") as HTMLElement | null)?.hidePopover(); onSortRecent(); }}
-              title="Puts projects and chats in order of recent activity once; after that they stay where they are" className={cn(CHECK_ROW, "text-primary")}>Sort by recent activity</button>
-          )}
-        </fieldset>
         {removed.length > 0 && (
           <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">Removed projects</legend>
             {removed.map((id) => (
@@ -95,37 +95,57 @@ function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSor
             ))}
           </fieldset>
         )}
-        {n > 0 && <button type="button" onClick={() => onFilters({ status: [], group: null, idleDays: null })} className="h-8 rounded-md border text-sm hover:bg-accent max-sm:h-11">Clear filters</button>}
+        {filterCount(filters) > 0 && <button type="button" onClick={() => onFilters(NO_FILTERS)} className="h-8 rounded-md border text-sm hover:bg-accent max-sm:h-11">Clear filters</button>}
       </div>
     </Popover>
   );
 }
 
 export interface HeaderProps {
-  attention: AttentionItem[]; now: number; filters: Filters; sort: SortMode; groups: SidebarGroup[]; editable: boolean;
+  attention: AttentionItem[]; filters: Filters; sort: SortMode; groups: SidebarGroup[]; editable: boolean;
   /** Project ids the owner removed from the Workspace, listed under the filter menu with Restore. */ removed?: string[]; onRestore?: (id: string) => void;
   onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onOpenItem: (a: AttentionItem) => void;
-  /** "Sort by recent activity": writes the current activity order as the manual order, once. */ onSortRecent?: () => void;
-  /** Opens the Workspace board in browse mode (absent: no button). */ onBoard?: () => void;
+  /** Opens the Workspace board in browse mode (absent: no entry). */ onBoard?: () => void;
+  /** Removes finished worktrees (absent: no entry); `cleaning` while it runs. */ onClean?: () => void; cleaning?: boolean;
   onCollapse?: () => void; onNewGroup: () => void; onFolder?: (kind: FolderDialogKind) => void; onNavigate: () => void;
 }
 
 export function ProjectsHeader(p: HeaderProps) {
-  const tip = (label: string, kbd?: string) => <span className="flex items-center gap-2">{label}{kbd && <kbd className="font-sans text-muted-foreground">{kbd}</kbd>}</span>;
+  const n = filterCount(p.filters);
+  const on = n ? `${plural(n, "filter")} on` : "";
+  const label = on ? `More: ${on}` : "More";
+  const folder = (kind: FolderDialogKind) => () => { p.onNavigate(); p.onFolder!(kind); };
   return (
-    <div className="flex h-11 flex-none items-center gap-0.5 px-2 max-lg:h-14 max-lg:pr-14">
-      {p.onCollapse
-        ? <Tooltip side="bottom" content={tip("Collapse projects", "⌘⇧\\")}><button type="button" onClick={p.onCollapse} aria-label="Collapse projects" aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button></Tooltip>
-        : null}
+    <div className="relative flex h-11 flex-none items-center gap-0.5 px-2 max-lg:h-14 max-lg:pr-14">
+      {p.onCollapse && (
+        <Tooltip side="bottom" content={<span className="flex items-center gap-2">Collapse projects<kbd className="font-sans text-muted-foreground">⌘⇧\</kbd></span>}>
+          <button type="button" onClick={p.onCollapse} aria-label="Collapse projects" aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button>
+        </Tooltip>
+      )}
       <h2 className="sr-only">Projects</h2><span aria-hidden className="flex-1" />
-      <Inbox items={p.attention} now={p.now} onOpen={p.onOpenItem} />
-      <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} onSortRecent={p.onSortRecent} />
-      {p.onFolder && (hasNativeBridge()
-        ? <OpenFolderButton onDone={p.onNavigate} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /><span className="sr-only">Open folder…</span></OpenFolderButton>
-        : <Tooltip side="bottom" content={tip("Open folder…", "⌘O")}><button type="button" aria-label="Open folder…" aria-keyshortcuts="Meta+O" onClick={() => { p.onNavigate(); p.onFolder!("open"); }} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /></button></Tooltip>)}
-      {p.onFolder && <Tooltip side="bottom" content="New project…"><button type="button" aria-label="New project…" onClick={() => { p.onNavigate(); p.onFolder!("new"); }} className={ICON_BTN}><FolderPlus aria-hidden className="size-4" /></button></Tooltip>}
-      {p.onBoard && <Tooltip side="bottom" content="Workspace board"><button type="button" aria-label="Workspace board" onClick={p.onBoard} className={ICON_BTN}><LayoutGrid aria-hidden className="size-4" /></button></Tooltip>}
-      {p.editable && <Tooltip side="bottom" content="New group"><button type="button" aria-label="New group" onClick={p.onNewGroup} className={ICON_BTN}><Tags aria-hidden className="size-4" /></button></Tooltip>}
+      <Inbox items={p.attention} onOpen={p.onOpenItem} />
+      <span className="relative inline-flex flex-none">
+        <Popover align="end" label="More" trigger={(t) => (
+          <Tooltip side="bottom" content={label} suppressed={t["aria-expanded"]}>
+            <button type="button" id={MORE_ID} aria-haspopup="menu" aria-label={label} {...t} className={cn(ICON_BTN, "relative")}>
+              <Ellipsis aria-hidden className="size-4" />
+              {n > 0 && <span aria-hidden className={cn(BADGE, "bg-primary text-primary-foreground")}>{n}</span>}
+            </button>
+          </Tooltip>
+        )}>
+          <div role="menu" aria-label="More" className="w-72 max-w-full py-1">
+            <MoreEntry id="filter" icon={ListFilter} name="Filter and sort" state={[SORTS.find((s) => s.id === p.sort)!.label, on].filter(Boolean).join(", ")} popup="dialog" onSelect={() => document.getElementById(FILTER_ID)?.click()} />
+            {p.onFolder && (hasNativeBridge()
+              ? <OpenFolderButton onDone={p.onNavigate} role="menuitem" className={MENU_ITEM}><FolderOpen aria-hidden className="size-4 flex-none text-muted-foreground" />Open folder…</OpenFolderButton>
+              : <MoreEntry id="open" icon={FolderOpen} name="Open folder…" kbd="⌘O" popup="dialog" onSelect={folder("open")} />)}
+            {p.onFolder && <MoreEntry id="new-project" icon={FolderPlus} name="New project…" popup="dialog" onSelect={folder("new")} />}
+            {p.editable && <MoreEntry id="new-group" icon={Tags} name="New group" onSelect={p.onNewGroup} />}
+            {p.onBoard && <MoreEntry id="workspace-board" icon={LayoutGrid} name="Workspace board" popup="dialog" onSelect={p.onBoard} />}
+            {p.onClean && <MoreEntry id="clean" icon={Brush} name="Remove finished worktrees" state={p.cleaning ? "running" : undefined} onSelect={p.onClean} />}
+          </div>
+        </Popover>
+        <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} />
+      </span>
     </div>
   );
 }

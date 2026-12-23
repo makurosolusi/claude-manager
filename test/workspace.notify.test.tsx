@@ -5,11 +5,9 @@ import type { UiMessage } from "../src/managers/transcript.read.ts";
 import { emptyView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { DelegatedCard } from "../src/web/components/workspace.delegation.tsx";
-import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
+import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { isInjected, noteLine, noteState, notesByCard, parseNotification } from "../src/web/lib/workspace.notify.ts";
-import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
-import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
 import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 
 // `<task-notification>` and other injected turns become an event line on the worker's card, never an owner bubble;
@@ -70,16 +68,10 @@ describe("task notifications", () => {
   });
 });
 
-test("the selected chat sub-row is current and filled; its project row steps back to a lighter fill", () => {
-  const model = buildSidebar({
-    roots: [{ id: "/p/api", name: "api", path_display: "/p/api" }], doc: emptySidebar(), titleOf: (m) => `chat ${m.id}`, sort: "manual", filters: NO_FILTERS, query: "", now: Date.now(),
-    managers: [{ id: "c1", cwd: "/p/api", status: "waiting", createdAt: "2026-12-06T09:00:00Z" } as ManagerRow],
-  });
-  const noop = () => {};
-  const html = renderToStaticMarkup(<ProjectsTree model={model} selected="/p/api" chatId="c1" now={Date.now()} editable folded={new Set()} onFold={noop} renaming={null} setRenaming={noop} apply={noop} onReorder={noop} onGroupMenu={noop}
-    handlers={{ onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop }} />);
-  expect(html).toMatch(/aria-label="chat c1"[^>]*aria-current="page"/);
-  expect(html).not.toMatch(/aria-label="api"[^>]*aria-current="page"/);
-  expect(html).toMatch(/data-tree-id="chat:c1"[^>]*><div class="[^"]*bg-tone-info-bg"[\s\S]*?font-medium text-foreground[^>]*>chat c1/);
-  expect(html).toContain("bg-tone-info-bg/40");
+test("the project in view and its open chat are both current and filled, each in its own list", () => {
+  const root = { id: "/p/api", name: "api", path_display: "/p/api" };
+  const chat = { id: "c1", cwd: "/p/api", title: "chat c1", status: "waiting", createdAt: "2026-12-06T09:00:00Z" } as ManagerRow;
+  const html = renderToStaticMarkup(<WorkspaceRail roots={[root]} root={root} chatId="c1" recents={{ live: [chat], past: [], loaded: true, more: false, loadMore: () => {} }} onNavigate={() => {}} />);
+  expect(html).toMatch(/aria-label="api"[^>]*aria-current="page"[^>]*><div class="[^"]*bg-tone-info-bg"/);
+  expect(html).toMatch(/data-chat-row="c1"[^>]*><a [^>]*aria-current="page"[^>]*class="[^"]*bg-tone-info-bg"/);
 });

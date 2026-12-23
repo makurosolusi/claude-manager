@@ -7,6 +7,8 @@ import { ApprovalCard } from "../src/web/components/approval.card.tsx";
 import { openedHref, openFolderFailure } from "../src/web/components/workspace.open.folder.tsx";
 import { authStatus, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { LiveRow } from "../src/web/components/workspace.recents.tsx";
+import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
+import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { LOGIN_COMMAND, SignInSheet, SIGN_IN_COPY, type Auth } from "../src/web/components/workspace.signin.tsx";
 import { ProblemCard } from "../src/web/components/workspace.states.tsx";
 import { alwaysChoice } from "../src/web/lib/approval.always.ts";
@@ -86,9 +88,14 @@ describe("rail: sign-in status, paused chats", () => {
     expect(html).not.toContain("Open Folder"); // no app bridge in the browser build
   });
 
-  test("a chat the idle reaper paused says so in Recents and above the composer", () => {
-    const m = { id: "c1", cwd: "/p/acme", name: "Fix login", status: "suspended", createdAt: "2026-12-03T09:00:00Z", lastEventAt: null, exit: { reason: "reaped" } } as never;
-    expect(renderToStaticMarkup(createElement(LiveRow, { m, title: "Fix login", href: "#", current: false, onNavigate: noop, onRename: noop, onArchive: noop, onDelete: noop, select: { mode: false, on: false, pick: noop } }))).toContain(" · paused");
+  test("a chat the idle reaper paused is quiet in the list (a message wakes it) and says so above the composer; one the limit holds says why", () => {
+    const row = (reason: string) => {
+      const m = { id: "c1", cwd: "/p/acme", name: "Fix login", status: "suspended", createdAt: "2026-12-03T09:00:00Z", lastEventAt: null, exit: { reason } } as never;
+      const model = buildSidebar({ roots: [{ id: "/p/acme", name: "acme", path_display: "/p/acme" }], doc: emptySidebar(), managers: [m], titleOf: () => "Fix login", sort: "manual", filters: NO_FILTERS, query: "", now: Date.now() });
+      return renderToStaticMarkup(createElement(LiveRow, { c: model.all[0]!.chats[0]!, hint: "Fix login", href: "#", current: false, onNavigate: noop, onRename: noop, onArchive: noop, onDelete: noop, select: { mode: false, on: false, pick: noop } }));
+    };
+    expect(row("reaped")).not.toMatch(/[Pp]aused/);
+    expect(row("budget")).toContain("Paused: daily limit");
     expect(pausedNote({ status: "suspended", exit: { reason: "reaped" } }, false)).toBe("Paused to free up room. Send a message and Claude picks up where you left off.");
     expect(pausedNote({ status: "suspended", exit: { reason: "reaped" } }, true)).toBe("Picking up where you left off…");
     expect(pausedNote({ status: "suspended", exit: { reason: "owner" } }, false)).toBeNull();

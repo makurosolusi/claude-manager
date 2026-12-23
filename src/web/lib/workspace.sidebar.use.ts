@@ -7,6 +7,7 @@ import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
 import { createSidebarSync } from "./workspace.sidebar.sync.ts";
 import { NO_FILTERS, type Filters, type SortMode } from "./workspace.sidebar.model.ts";
+import type { Tidy } from "./workspace.sidebar.others.ts";
 import { startOfDay } from "./workspace.hero.ts";
 
 // Data hooks of the projects sidebar: the shared document (GET/PUT with an etag), the per-project facts that refresh on
@@ -38,12 +39,12 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
 }
 
 /** Per-project facts, read on mount and whenever the page regains focus (never on a timer per row). */
-export interface ProjectFacts { git: Record<string, GitChip | null>; cost: Record<string, number>; lastActive: Record<string, string | null> }
+export interface ProjectFacts { git: Record<string, GitChip | null>; cost: Record<string, number>; lastActive: Record<string, string | null>; /** `lastActive` was read at least once. */ known: boolean }
 
 const byProject = <T,>(r: ProjectsResponse, pick: (row: ProjectsResponse["items"][number]) => T) => Object.fromEntries(r.items.map((row) => [row.project, pick(row)]));
 
 export function useProjectFacts(): ProjectFacts {
-  const [facts, setFacts] = useState<ProjectFacts>({ git: {}, cost: {}, lastActive: {} });
+  const [facts, setFacts] = useState<ProjectFacts>({ git: {}, cost: {}, lastActive: {}, known: false });
   useEffect(() => {
     let alive = true;
     const read = (fresh: boolean) => {
@@ -61,6 +62,7 @@ export function useProjectFacts(): ProjectFacts {
           git: git.status === "fulfilled" ? git.value.chips : f.git,
           cost: today.status === "fulfilled" ? byProject(today.value, (row) => row.cost_usd) : f.cost,
           lastActive: recent.status === "fulfilled" ? byProject(recent.value, (row) => row.last_ts) : f.lastActive,
+          known: f.known || recent.status === "fulfilled",
         }));
       });
     };
@@ -74,12 +76,14 @@ export function useProjectFacts(): ProjectFacts {
   return facts;
 }
 
-/** UI choices that stay in this browser: the pane collapsed to its strip, folded groups, projects with "+N more" open, sort and filters. */
-export interface SidebarPrefs { collapsed: boolean; folded: string[]; expanded: string[]; sort: SortMode; filters: Filters;
+/** UI choices that stay in this browser: the pane collapsed to its strip, folded groups, sort and filters. */
+export interface SidebarPrefs { collapsed: boolean; folded: string[]; sort: SortMode; filters: Filters;
   /** The chat last open per project: a click on the project row selects it. */
-  lastChat: Record<string, string> }
+  lastChat: Record<string, string>;
+  /** The monthly offer to take leftover projects off the list. */
+  tidy: Tidy | null }
 export const PREFS_KEY = "cm-workspace-sidebar";
-export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], expanded: [], sort: "manual", filters: NO_FILTERS, lastChat: {} };
+export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], sort: "manual", filters: NO_FILTERS, lastChat: {}, tidy: null };
 
 /** Parses stored prefs; anything unreadable falls back to the defaults field by field. */
 export function parsePrefs(text: string | null | undefined): SidebarPrefs {
@@ -89,14 +93,14 @@ export function parsePrefs(text: string | null | undefined): SidebarPrefs {
   return {
     collapsed: raw.collapsed === true,
     folded: Array.isArray(raw.folded) ? raw.folded.filter((x): x is string => typeof x === "string") : [],
-    expanded: Array.isArray(raw.expanded) ? raw.expanded.filter((x): x is string => typeof x === "string") : [],
-    sort: raw.sort === "name" ? "name" : "manual", // the old live "recent" sort is gone: it reads as manual
+    sort: raw.sort === "name" || raw.sort === "newest" ? raw.sort : "manual", // an old "recent" (a sort long gone) reads as manual
     filters: {
-      status: Array.isArray(f.status) ? f.status.filter((s) => s === "working" || s === "needs" || s === "idle") : [],
+      status: Array.isArray(f.status) ? f.status.filter((s) => s === "working" || s === "needs" || s === "failed" || s === "idle") : [],
       group: typeof f.group === "string" ? f.group : null,
       idleDays: typeof f.idleDays === "number" && f.idleDays > 0 ? f.idleDays : null,
     },
     lastChat: Object.fromEntries(Object.entries(raw.lastChat && typeof raw.lastChat === "object" ? raw.lastChat : {}).filter((e): e is [string, string] => typeof e[1] === "string")),
+    tidy: typeof raw.tidy?.at === "number" ? { at: raw.tidy.at, done: raw.tidy.done === true } : null,
   };
 }
 

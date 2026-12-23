@@ -1,0 +1,1 @@
+**Each chat is in the left column once.** Projects are on top and the chats of the project you are in are below them, title first, with a New chat button that is always there; pins, your own order, drag and drop, search and archive all work in that one list. [Open Workspace](#/workspace)

@@ -2,11 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SidebarMenus } from "../src/web/components/workspace.projects.menus.tsx";
-import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import type { SidebarDoc } from "../src/server/workspace.sidebar.types.ts";
 import type { WorkspaceRoot } from "../src/web/lib/workspace.client.ts";
-import { buildSidebar, NO_FILTERS, removeProjectBlock, visibleChats } from "../src/web/lib/workspace.sidebar.model.ts";
+import { buildSidebar, NO_FILTERS, removeProjectBlock } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar, moveProjectBy, removedChanged, removeProjects, restoreProjects, setAlias, setGroup, togglePin } from "../src/web/lib/workspace.sidebar.ops.ts";
 
 // test-only fixtures
@@ -55,7 +54,7 @@ describe("remove, undo, restore", () => {
 
   const menu = (node: ReturnType<typeof build>["flat"][number], doc = emptySidebar(), managers: ManagerRow[] = []) => renderToStaticMarkup(createElement(SidebarMenus, {
     menu: { kind: "project", at: { x: 1, y: 1 }, node }, doc, model: build({ doc, managers }), /* the menu reads the row from this model, by id */ editable: true, setMenu: noop, apply: noop, onReorder: noop, worktree: null, onRemoveWorktree: noop,
-    onArchiveChat: noop, onDeleteChat: noop, onHidden: noop, onRenameProject: noop, onRemoveProject: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
+    onHidden: noop, onRenameProject: noop, onRemoveProject: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
   }));
 
   test("the project menu offers Rename…, Copy path and Remove from Workspace…; Remove is off with the reason while a chat runs; Reset name only with an alias", () => {
@@ -112,27 +111,5 @@ describe("a removed project leaves the sidebar at once (the roots list is read o
     expect(build({ roots, doc: setAlias("/p/web", "Site")(d0) }).flat.map((n) => n.root.name)).toContain("Site");
     const order = moveProjectBy("/p/web", -1, ids(d0), ids(d0))(d0);
     expect(ids(order)).toEqual(["/p/api", "/p/web", "/p/docs"]);
-  });
-});
-
-describe("+N more expands the chat sub-rows", () => {
-  const managers = [1, 2, 3, 4, 5, 6].map((n) => mgr(`c${n}`, "/p/api", "waiting"));
-  const model = build({ managers });
-  const node = model.flat.find((n) => n.root.id === "/p/api")!;
-
-  test("visibleChats lists two, or all of them newest created first once opened; the open chat always shows", () => {
-    expect(visibleChats(node.chats, false, "c1").map((c) => c.id)).toEqual(["c6", "c5", "c1"]);
-    expect(visibleChats(node.chats, false).map((c) => c.id)).toEqual(["c6", "c5"]);
-    expect(visibleChats(node.chats, true).map((c) => c.id)).toEqual(["c6", "c5", "c4", "c3", "c2", "c1"]);
-  });
-
-  test("collapsed, the tree shows '+4 more' as a button-like treeitem that is not expanded", () => {
-    const html = renderToStaticMarkup(createElement(ProjectsTree, {
-      model, selected: undefined, chatId: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
-      handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop },
-    }));
-    expect(html).toContain("+4 more");
-    expect(html).toMatch(/aria-label="4 more chats in api"[^>]*aria-expanded="false"/);
-    expect(html).not.toContain("chat c1");
   });
 });

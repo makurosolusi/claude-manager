@@ -4,28 +4,32 @@ import type { SidebarModel } from "./workspace.sidebar.model.ts";
 import { heldOf, holdOrder, type HeldOrder } from "./workspace.sidebar.order.ts";
 import type { SidebarPrefs } from "./workspace.sidebar.use.ts";
 
-// The projects pane's wiring of its browser prefs (fold, "+N more", sort) and of the hold that keeps rows still under the pointer.
+// The projects pane's wiring of its browser prefs (folds, sort) and of the hold that keeps rows still under the pointer.
 
 /** Key in the folded list that means "Temporary & removed" is open (the group is folded unless it is listed). */
 export const TEMP_OPEN = "~temp:open";
+/** Key in the folded list that means "Others" of a group ("" = Ungrouped) is open. */
+export const othersKey = (group: string): string => `~others:open:${group}`;
 
-/** What the hold remembers: the chat order shown, and the doc fields whose change is the owner's own edit. */
-export interface HoldState { order: HeldOrder; chatOrder: SidebarDoc["chatOrder"]; pins: string[] }
+/** The doc fields whose change is the owner's own edit of where rows are. */
+const PLACES = ["order", "chatOrder", "pins", "pinnedChats", "member", "groups"] as const;
+/** What the hold remembers: the order shown, and what he had chosen then (`view`: his sort, search and filters). */
+export interface HoldState { order: HeldOrder; doc: SidebarDoc; view: string }
 
 /**
- * One render of the hold, pure: while `holding`, the model keeps the remembered chat order (rows never move under the
- * pointer); the owner's own order edits (a changed `chatOrder` or chat pins) show at once; otherwise the order is remembered anew.
+ * One render of the hold, pure: while `holding`, the model keeps the remembered order (rows never move under the pointer); the
+ * owner's own moves, pins, sort, search and filters show at once; otherwise the order is remembered anew.
  */
-export function holdStep(prev: HoldState | null, model: SidebarModel, doc: SidebarDoc, holding: boolean): { model: SidebarModel; next: HoldState } {
-  const own = prev && (prev.chatOrder !== doc.chatOrder || prev.pins !== doc.pinnedChats);
+export function holdStep(prev: HoldState | null, model: SidebarModel, doc: SidebarDoc, holding: boolean, view = ""): { model: SidebarModel; next: HoldState } {
+  const own = prev && (prev.view !== view || PLACES.some((k) => prev.doc[k] !== doc[k]));
   if (holding && prev && !own) return { model: holdOrder(model, prev.order), next: prev };
-  return { model, next: { order: heldOf(model), chatOrder: doc.chatOrder, pins: doc.pinnedChats } };
+  return { model, next: { order: heldOf(model), doc, view } };
 }
 
-/** The model with chat rows held still while `holding` (the pointer is over the tree, or a menu is open); see holdStep. */
-export function useHeldModel(model: SidebarModel, doc: SidebarDoc, holding: boolean): SidebarModel {
+/** The model with its rows held still while `holding` (the pointer is over the sidebar, or a menu is open); see holdStep. */
+export function useHeldModel(model: SidebarModel, doc: SidebarDoc, holding: boolean, view: string): SidebarModel {
   const held = useRef<HoldState | null>(null);
-  const step = holdStep(held.current, model, doc, holding);
+  const step = holdStep(held.current, model, doc, holding, view);
   held.current = step.next;
   return step.model;
 }
@@ -33,12 +37,12 @@ export function useHeldModel(model: SidebarModel, doc: SidebarDoc, holding: bool
 type SetPrefs = (fn: (p: SidebarPrefs) => SidebarPrefs) => void;
 const toggled = (list: readonly string[], key: string, on: boolean) => (on ? [...new Set([...list, key])] : list.filter((k) => k !== key));
 
-/** The pane's pref edits: fold a group, open "+N more" of a project, open the temp group, and switch to Manual after a reorder. */
+/** The pane's pref edits: fold a group, open its "Others", open the temp group, and switch to his own order after a move. */
 export function prefActions(prefs: SidebarPrefs, setPrefs: SetPrefs) {
   return {
     onFold: (key: string, open: boolean) => setPrefs((p) => ({ ...p, folded: toggled(p.folded, key, !open) })),
-    isExpanded: (id: string) => prefs.expanded.includes(id),
-    onExpand: (id: string, on: boolean) => setPrefs((p) => ({ ...p, expanded: toggled(p.expanded, id, on) })),
+    othersOpen: (group: string) => prefs.folded.includes(othersKey(group)),
+    onOthers: (group: string, open: boolean) => setPrefs((p) => ({ ...p, folded: toggled(p.folded, othersKey(group), open) })), // like the temp group: "open" is what is stored
     tempOpen: prefs.folded.includes(TEMP_OPEN),
     toggleTemp: () => setPrefs((p) => ({ ...p, folded: toggled(p.folded, TEMP_OPEN, !p.folded.includes(TEMP_OPEN)) })), // folded by default: "open" is what is stored
     toManual: () => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); },

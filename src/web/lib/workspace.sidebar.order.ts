@@ -1,8 +1,8 @@
 import { LIMITS, type SidebarDoc } from "../../server/workspace.sidebar.types.ts";
-import type { ChatLine, ProjectNode, SidebarModel } from "./workspace.sidebar.model.ts";
+import type { GroupNode, ProjectNode, SidebarModel } from "./workspace.sidebar.model.ts";
 
-// The owner's chat order under each project, and the guards that keep rows still while the owner points at them. Live
-// updates (status, activity) never move a row: only a drag, Move up/down or "Sort by recent activity" writes an order.
+// The owner's chat order in each project, and the guards that keep rows still while the owner points at them. In his own order
+// live updates (status, activity) never move a row: only a drag or Move up/down writes an order. Newest first moves rows, but not under the pointer.
 
 type Edit = (doc: SidebarDoc) => SidebarDoc;
 
@@ -37,37 +37,30 @@ export function chatDropEdit(project: string, chat: string, over: { id: string; 
   return placeChat(project, chat, before, shown);
 }
 
-const familyOf = (n: ProjectNode): ProjectNode[] => [n, ...n.worktrees, ...n.hiddenNodes];
-const allNodes = (m: SidebarModel): ProjectNode[] => [...m.flat, ...m.temp].flatMap(familyOf);
-const byActivity = <T extends { at: string | null }>(list: readonly T[]): T[] => [...list].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
-
 /** The project row a chat is listed under, else undefined. */
-export const chatHome = (m: SidebarModel, chat: string): ProjectNode | undefined => allNodes(m).find((n) => n.chats.some((c) => c.id === chat));
+export const chatHome = (m: SidebarModel, chat: string): ProjectNode | undefined => m.all.find((n) => n.chats.some((c) => c.id === chat));
 
-/**
- * "Sort by recent activity", once: writes the projects (most recent first) and every project's chats (same) as the manual
- * order. Nothing re-sorts afterwards; activity keeps showing as markers.
- */
-export const sortByRecent = (m: SidebarModel): Edit => (doc) => {
-  const projects = byActivity([...m.flat, ...m.temp]).map((n) => n.root.id);
-  const order = [...projects, ...doc.order.filter((p) => !projects.includes(p))].slice(0, LIMITS.projects);
-  return allNodes(m).filter((n) => n.chats.length > 1).reduce((d, n) => setChatOrder(n.root.id, byActivity(n.chats).map((c) => c.id))(d), { ...doc, order });
-};
-
-/** Chat ids per project as shown, to hold while the owner points at the tree. */
+/** Chat ids per project, and project ids per group, as shown: to hold while the owner points at the sidebar. */
 export type HeldOrder = ReadonlyMap<string, readonly string[]>;
-export const heldOf = (m: SidebarModel): HeldOrder => new Map(allNodes(m).map((n) => [n.root.id, n.chats.map((c) => c.id)]));
+const groupId = (g: GroupNode) => `group:${g.group?.id ?? ""}`;
+export const heldOf = (m: SidebarModel): HeldOrder => new Map([
+  ...m.all.map((n) => [n.root.id, n.chats.map((c) => c.id)] as const),
+  ...m.groups.map((g) => [groupId(g), g.projects.map((p) => p.root.id)] as const),
+]);
 
 /**
- * The model with each project's chats in the held order: rows under the pointer never move. A chat that appeared meanwhile
- * goes last (behind "+N more"), and takes its real place once the pointer leaves. Sorts in place: the model is rebuilt every render.
+ * The model with every list in the held order: rows under the pointer never move. A row that appeared meanwhile goes last, and
+ * takes its real place once the pointer leaves. Sorts in place: the model is rebuilt every render.
  */
 export function holdOrder(m: SidebarModel, held: HeldOrder): SidebarModel {
-  const keep = (chats: readonly ChatLine[], ids: readonly string[] | undefined): ChatLine[] => {
-    if (!ids) return [...chats];
+  const keep = <T,>(list: readonly T[], ids: readonly string[] | undefined, idOf: (item: T) => string): T[] => {
+    if (!ids) return [...list];
     const rank = new Map(ids.map((id, n) => [id, n]));
-    return [...chats].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+    const at = (item: T) => rank.get(idOf(item)) ?? ids.length;
+    return [...list].sort((a, b) => at(a) - at(b));
   };
-  for (const n of allNodes(m)) n.chats = keep(n.chats, held.get(n.root.id));
+  for (const n of m.all) n.chats = keep(n.chats, held.get(n.root.id), (c) => c.id);
+  for (const g of m.groups) g.projects = keep(g.projects, held.get(groupId(g)), (p) => p.root.id);
+  m.flat = m.groups.flatMap((g) => g.projects);
   return m;
 }

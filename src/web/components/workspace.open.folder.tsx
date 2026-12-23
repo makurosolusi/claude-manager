@@ -12,7 +12,7 @@ export function openFolderFailure(r: OpenFolderReply): string | null {
 }
 
 /** "Open Folder…": the macOS app's folder panel. Render it only when `hasNativeBridge()`; a refusal or failure shows under it. */
-export function OpenFolderButton({ className, children, onDone }: { className: string; children: ReactNode; onDone?: () => void }) {
+export function OpenFolderButton({ className, children, onDone, role }: { className: string; children: ReactNode; onDone?: () => void; /** Set in a menu, so its arrow keys reach the button. */ role?: "menuitem" }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const run = async () => {
@@ -25,7 +25,7 @@ export function OpenFolderButton({ className, children, onDone }: { className: s
   };
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => void run()} className={className}>{children}</button>
+      <button type="button" role={role} disabled={busy} onClick={() => void run()} className={className}>{children}</button>
       {failure && <p role="alert" className="px-3 py-1 text-xs text-tone-danger-fg">{failure}</p>}
     </>
   );

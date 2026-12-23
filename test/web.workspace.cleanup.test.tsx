@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SidebarMenus } from "../src/web/components/workspace.projects.menus.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
+import { LiveRow } from "../src/web/components/workspace.recents.tsx";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { actionFailure, deleteBlock, deleteChats, deletedText, deleteSummary, type TrashCheck } from "../src/web/lib/workspace.chats.clean.ts";
 import { ChatActionError } from "../src/web/lib/workspace.recents.ts";
@@ -42,8 +43,8 @@ describe("old agent worktrees fold into one row", () => {
   test("the tree shows '+2 old worktrees' collapsed, not their branches, and keeps the others", () => {
     const model = buildSidebar(input());
     const html = renderToStaticMarkup(createElement(ProjectsTree, {
-      model, selected: undefined, chatId: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
-      handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop },
+      model, selected: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
+      handlers: { onOpen: noop, onMenu: noop },
     }));
     expect(html).toContain("+2 old worktrees");
     expect(html).toMatch(/aria-label="2 old worktrees in api, folded"[^>]*aria-expanded="false"/);
@@ -154,17 +155,15 @@ describe("deleting a chat", () => {
     for (const s of ["waiting", "suspended", "stuck", "exited"] as const) expect(deleteBlock({ status: s })).toBeNull();
   });
 
-  test("the sub-row menu offers Archive and Delete; Delete is off with the reason while the chat works", () => {
-    const model = buildSidebar({ roots: [root("/p/api")], doc: emptySidebar(), titleOf: () => "Fix login", sort: "manual", filters: NO_FILTERS, query: "", now: NOW, managers: [mgr("c1", "/p/api", "working")] });
-    const chat = model.flat[0]!.chats[0]!;
-    const html = (c: typeof chat) => renderToStaticMarkup(createElement(SidebarMenus, {
-      menu: { kind: "chat", at: { x: 1, y: 1 }, chat: c }, doc: emptySidebar(), model, editable: true, setMenu: noop, apply: noop, onReorder: noop, worktree: null, onRemoveWorktree: noop,
-      onArchiveChat: noop, onDeleteChat: noop, onHidden: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
-    }));
-    const busy = html(chat);
+  test("a chat row's menu offers Archive and Delete; Delete is off with the reason while the chat works", () => {
+    const html = (status: string) => {
+      const model = buildSidebar({ roots: [root("/p/api")], doc: emptySidebar(), titleOf: () => "Fix login", sort: "manual", filters: NO_FILTERS, query: "", now: NOW, managers: [mgr("c1", "/p/api", status)] });
+      return renderToStaticMarkup(createElement(LiveRow, { c: model.flat[0]!.chats[0]!, hint: "", href: "#", current: false, onNavigate: noop, onRename: noop, onArchive: noop, onDelete: noop, select: { mode: false, on: false, pick: noop } }));
+    };
+    const busy = html("working");
     expect(busy).toContain("Archive");
-    expect(busy).toMatch(/<button[^>]*role="menuitem"[^>]*disabled=""[^>]*>.*Delete….*Stop it first/);
-    expect(html({ ...chat, status: "waiting" })).not.toMatch(/disabled=""/);
+    expect(busy).toMatch(/<button[^>]*role="menuitem"[^>]*disabled=""[^>]*>.*Delete.*Stop it first/);
+    expect(html("waiting")).not.toMatch(/disabled=""/);
   });
 });
 
@@ -177,7 +176,7 @@ describe("worktree row menu", () => {
   const wt = main.worktrees[0]!;
   const html = (node: typeof wt, worktree: Parameters<typeof SidebarMenus>[0]["worktree"]) => renderToStaticMarkup(createElement(SidebarMenus, {
     menu: { kind: "project", at: { x: 1, y: 1 }, node }, doc: emptySidebar(), model, editable: true, setMenu: noop, apply: noop, onReorder: noop, worktree, onRemoveWorktree: noop,
-    onArchiveChat: noop, onDeleteChat: noop, onHidden: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
+    onHidden: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
   }));
 
   test("Hide is always there; Remove is off while checking and with the server's reason, on only when removable", () => {

@@ -14,7 +14,6 @@ import { STARTERS } from "../src/web/lib/workspace.model.ts";
 import { askDirectly, heroOf, pendingReason, isTeamAgent, placeholderFor, sendLabelFor, startersFor, STARTERS_MAX, startOfDay, teamCards, teamSpend } from "../src/web/lib/workspace.hero.ts";
 import { BUSY_CHATS_MAX, busyAgents } from "../src/web/lib/workspace.hero.use.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
-import { duplicateStamps } from "../src/web/lib/workspace.recents.ts";
 
 // test-only fixtures
 const div = (over: Partial<DivisionView>): DivisionView => ({
@@ -183,23 +182,6 @@ describe("components", () => {
 });
 
 describe("rail", () => {
-  test("duplicate titles get a time; unique ones and chats without a time get none", () => {
-    const now = new Date(2026, 11, 5, 18, 0);
-    const out = duplicateStamps([
-      { title: "Fix login", at: new Date(2026, 11, 5, 15, 5).toISOString() },
-      { title: "Fix login", at: new Date(2026, 11, 3, 9, 0).toISOString() },
-      { title: "Fix login", at: null },
-      { title: "Docs", at: new Date(2026, 11, 5, 15, 5).toISOString() },
-    ], now);
-    expect(out[0]).toMatch(/\d/);
-    expect(out[1]).toMatch(/\d/);
-    expect(out[0]).not.toBe(out[1]);
-    expect(out[1]!.length).toBeGreaterThan(out[0]!.length); // another day adds the date
-    expect(out[2]).toBeNull();
-    expect(out[3]).toBeNull();
-    const sameMinute = duplicateStamps([{ title: "A", at: new Date(2026, 11, 5, 12, 27, 5).toISOString() }, { title: "A", at: new Date(2026, 11, 5, 12, 27, 40).toISOString() }], now);
-    expect(sameMinute[0]).not.toBe(sameMinute[1]);
-  });
   test("team chats are told apart from plain ones", () => {
     expect(isTeamAgent("manager")).toBe(true);
     expect(isTeamAgent("frontend-manager")).toBe(true);
@@ -217,11 +199,11 @@ describe("rail", () => {
     expect(html).toContain('role="tooltip"');
     expect(html).toContain("Change it in Settings › Claude Code.");
   });
-  test("a manager chat row: the manager face named Run by, and the stamp instead of the hover time", () => {
-    const html = renderToStaticMarkup(createElement(PastRow, { title: "Fix login", stamp: "3:05 PM", mark: managerMarkOf("manager"), lastTs: "2026-12-05T15:05:00Z", busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onArchive: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
-    expect(html).toContain('data-avatar="manager"');
-    expect(html).toContain('aria-label="Run by ');
-    expect(html).toContain("3:05 PM");
-    expect(html).not.toContain("<time");
+  test("an earlier chat's row: its title and age, who ran it on hover; two chats with one title differ by their full time on hover", () => {
+    const row = (lastTs: string) => renderToStaticMarkup(createElement(PastRow, { id: "s1", title: "Fix login", by: managerMarkOf("manager")!.label, lastTs, busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onArchive: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
+    const html = row("2026-12-05T15:05:00Z");
+    expect(html).toMatch(/title="Fix login\nRun by /);
+    const full = (h: string) => /<time [^>]*title="([^"]+)"/.exec(h)![1];
+    expect(full(html)).not.toBe(full(row("2026-12-05T16:05:00Z")));
   });
 });

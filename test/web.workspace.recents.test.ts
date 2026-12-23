@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { archiveSessions } from "../src/db/sessions.archive.repository.ts";
 import { workspaceModule } from "../src/server/workspace.api.ts";
 import { chosenOf, pickOf, settle, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
+import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { clearTitle, listArchived, NAMES_KEY, readNames, removeChats, restoreChats, stopThen, writeName } from "../src/web/lib/workspace.recents.ts";
 import { BASE, makeProject } from "./claude.fixture.ts";
@@ -82,11 +85,12 @@ describe("Recents rail markup", () => {
 
 describe("review fixes", () => {
   test("a single Delete of an open chat stops it and trashes it, like bulk", async () => {
-    const live = { kind: "live", m: { id: "m1", sessionId: "s1" }, title: "Sales", at: null } as never;
+    const live = { kind: "live", c: { id: "m1", sessionId: "s1" }, title: "Sales", at: null } as never;
     expect(pickOf(live)).toEqual({ id: "m1", live: true, sessionId: "s1", title: "Sales" });
     // An open chat that never ran /clear has no `sessionId`: its session is its id. It used to pick null, so a Delete sent
     // `ids: []` (400 "name at least one chat") after already stopping the chat.
-    expect(pickOf({ kind: "live", m: { id: "m9" }, title: "Plain", at: null } as never).sessionId).toBe("m9");
+    const plain = buildSidebar({ roots: [{ id: "/p", name: "p", path_display: "/p" }], doc: emptySidebar(), managers: [{ id: "m9", cwd: "/p", status: "waiting", createdAt: "2026-12-03T09:00:00Z" } as ManagerRow], titleOf: () => "Plain", sort: "manual", filters: NO_FILTERS, query: "", now: 0 }).all[0]!.chats[0]!;
+    expect(pickOf({ kind: "live", c: plain, title: "Plain", at: null }).sessionId).toBe("m9");
     const done: string[] = [];
     await stopThen([pickOf(live)], async (id) => void done.push(`stop ${id}`), async (ids) => void done.push(`trash ${ids.join(",")}`));
     expect(done).toEqual(["stop m1", "trash s1"]);

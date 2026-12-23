@@ -4,22 +4,24 @@ import { WorkspaceBoard } from "@/components/workspace.board.tsx";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
 import { TEMP_TREE_ID, TempGroup } from "@/components/workspace.projects.temp.tsx";
-import { ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { FOLD_ROW, FoldArrow, Item, ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { cn } from "@/lib/cn.ts";
+import { plural } from "@/lib/format.ts";
 import { dropEdit, moveGroupBy, moveProjectBy, renameGroup, type DragItem, type DropOver, type Edit } from "@/lib/workspace.sidebar.ops.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
-import { chatDropEdit, chatHome, moveChatBy } from "@/lib/workspace.sidebar.order.ts";
+import { neighboursOf, splitOthers } from "@/lib/workspace.sidebar.others.ts";
 
-// The projects tree (role="tree"): groups → projects → chats and worktrees. Keyboard: ↑/↓/Home/End move, ←/→ fold or go to
-// the parent, Enter opens, F2 renames a group, Alt+↑/↓ moves the focused chat, project or group (the drag alternative), and
-// Shift+F10 opens the row menu. Mouse: HTML5 drag and drop with a drop line, or a highlighted group to drop into; a chat
-// drags only among the chats of its own project.
+// The projects tree (role="tree"): groups → projects → worktrees; projects left alone for long fold into "Others". Keyboard:
+// ↑/↓/Home/End move, ←/→ fold or go to the parent, Enter opens, F2 renames a group, Alt+↑/↓ moves the focused project or group
+// (the drag alternative), and Shift+F10 opens the row menu. Mouse: HTML5 drag and drop with a drop line, or a highlighted group to drop into.
 
-const DRAG_TYPE = "application/x-cm-sidebar";
+export const DRAG_TYPE = "application/x-cm-sidebar";
 export const groupTreeId = (key: string) => `group:${key}`;
+const OTHERS = "others:";
 
 interface Props {
-  model: SidebarModel; selected: string | undefined; chatId: string | undefined; now: number; editable: boolean;
+  model: SidebarModel; selected: string | undefined; now: number; editable: boolean;
   folded: ReadonlySet<string>; onFold: (key: string, open: boolean) => void;
   renaming: string | null; setRenaming: (id: string | null) => void; apply: (edit: Edit) => void;
   /** A group's name box closed; `none`: without a name (Esc, or empty). */
@@ -27,26 +29,26 @@ interface Props {
   /** A drop between rows in Recent or Name sort switches to Manual, so the move shows. */
   onReorder: () => void;
   onGroupMenu: (at: { x: number; y: number }, g: GroupNode) => void;
-  handlers: Omit<RowHandlers, "focusId" | "onFocusItem" | "drag" | "chatDrag">;
-  /** The "Temporary & removed" group below the groups: open or folded, and the cleanup it offers (absent: folded, no button). */
-  temp?: { open: boolean; onToggle: () => void; cleaning: boolean; onClean?: () => void };
+  handlers: Omit<RowHandlers, "focusId" | "onFocusItem" | "drag">;
+  /** The "Temporary & removed" group below the groups: open or folded (absent: folded). */
+  temp?: { open: boolean; onToggle: () => void };
+  /** Whether a group's "Others" is open, and the toggle ("" = Ungrouped); absent: closed. */
+  othersOpen?: (group: string) => boolean; onOthers?: (group: string, open: boolean) => void;
   /** Every tag of the document: while a project is dragged the Workspace board opens as their drop target. */
   tags?: readonly SidebarGroup[];
 }
 
-const FOLDED_TEMP = { open: false, onToggle: () => {}, cleaning: false };
+const FOLDED_TEMP = { open: false, onToggle: () => {} };
 const shownOf = (m: SidebarModel) => m.groups.map((g) => ({ key: groupKey(g), projects: g.projects.map((p) => p.root.id) }));
 
-export function ProjectsTree({ model, selected, chatId, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, tags }: Props) {
+export function ProjectsTree({ model, selected, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, othersOpen = () => false, onOthers, tags }: Props) {
   const tree = useRef<HTMLUListElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragItem | null>(null);
   const [over, setOver] = useState<DropOver | null>(null);
-  const [chatDrag, setChatDrag] = useState<{ project: string; chat: string } | null>(null);
-  const [chatOver, setChatOver] = useState<{ id: string; edge: "before" | "after" } | null>(null);
   useEffect(() => { scroller.current = tree.current?.closest<HTMLElement>("[data-projects-scroll]") ?? null; });
-  useDragAutoScroll(scroller, drag !== null || chatDrag !== null);
+  useDragAutoScroll(scroller, drag !== null);
   const single = model.groups.length === 1 && model.groups[0]!.group === null;
   const isOpen = (g: GroupNode) => single || !folded.has(groupKey(g));
   const items = () => [...(tree.current?.querySelectorAll<HTMLElement>("[role=treeitem]") ?? [])];
@@ -54,7 +56,7 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
   const stop = focusId ?? (selected && model.flat.some((p) => p.root.id === selected) ? selected : model.groups[0] ? (single ? model.flat[0]?.root.id ?? null : groupTreeId(groupKey(model.groups[0]))) : null);
   const focusTo = (id: string) => requestAnimationFrame(() => tree.current?.querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(id)}"]`)?.focus());
 
-  const end = () => { setDrag(null); setOver(null); setChatDrag(null); setChatOver(null); };
+  const end = () => { setDrag(null); setOver(null); };
   const edgeY = (e: DragEvent): "before" | "after" => { const r = e.currentTarget.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? "before" : "after"; };
   const accept = (e: DragEvent) => { if (!drag) return false; e.preventDefault(); e.dataTransfer.dropEffect = "move"; return true; };
   const drop = (e: DragEvent, to: DropOver) => {
@@ -71,23 +73,6 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
     onDrop: (e, id) => drop(e, { kind: "project", id, edge: edgeY(e) }),
     onDragEnd: end,
     edgeOf: (id) => (over?.kind === "project" && over.id === id && drag?.id !== id ? over.edge : null),
-  } : undefined;
-  const rowChatDrag: RowHandlers["chatDrag"] = editable ? {
-    onDragStart: (e, project, chat) => { e.stopPropagation(); e.dataTransfer.setData(DRAG_TYPE, chat); e.dataTransfer.effectAllowed = "move"; setChatDrag({ project, chat }); },
-    onDragOver: (e, project, chat) => {
-      e.stopPropagation();
-      if (chatDrag?.project !== project) return; // a chat stays in its project: elsewhere is no drop target
-      e.preventDefault(); e.dataTransfer.dropEffect = "move";
-      setChatOver({ id: chat, edge: edgeY(e) });
-    },
-    onDrop: (e, project, chat) => {
-      e.stopPropagation(); e.preventDefault();
-      const edit = chatDrag?.project === project ? chatDropEdit(project, chatDrag.chat, { id: chat, edge: edgeY(e) }, chatHome(model, chatDrag.chat)?.chats.map((c) => c.id) ?? []) : null;
-      if (edit) apply(edit);
-      end();
-    },
-    onDragEnd: end,
-    edgeOf: (chat) => (chatOver?.id === chat && chatDrag?.chat !== chat ? chatOver.edge : null),
   } : undefined;
   const groupDrag: GroupDrag | undefined = editable ? {
     draggable: true,
@@ -108,13 +93,9 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
     const i = list.indexOf(el);
     const go = (n: number) => { const t = list[Math.max(0, Math.min(n, list.length - 1))]; if (t) { e.preventDefault(); t.focus(); } };
     if (id === TEMP_TREE_ID && ((e.key === "ArrowRight" && !temp.open) || (e.key === "ArrowLeft" && temp.open))) { e.preventDefault(); temp.onToggle(); return; }
-    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && id.startsWith("chat:")) {
-      const chat = id.slice("chat:".length);
-      const home = chatHome(model, chat);
-      if (!editable || !home) return;
+    if (id.startsWith(OTHERS) && (e.key === "ArrowRight" || e.key === "ArrowLeft") && (e.key === "ArrowRight") !== (el.getAttribute("aria-expanded") === "true")) {
       e.preventDefault();
-      apply(moveChatBy(home.root.id, chat, e.key === "ArrowUp" ? -1 : 1, home.chats.map((c) => c.id)));
-      focusTo(id);
+      onOthers?.(id.slice(OTHERS.length), e.key === "ArrowRight");
       return;
     }
     const isGroup = id.startsWith("group:");
@@ -124,7 +105,7 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
       e.preventDefault();
       const delta = e.key === "ArrowUp" ? -1 : 1;
       if (isGroup && group?.group) { apply(moveGroupBy(group.group.id, delta, model.groups.flatMap((g) => (g.group ? [g.group.id] : [])))); focusTo(id); }
-      else if (!isGroup && group) { apply(moveProjectBy(id, delta, group.projects.map((p) => p.root.id), model.flat.map((p) => p.root.id))); onReorder(); focusTo(id); }
+      else if (!isGroup && group) { apply(moveProjectBy(id, delta, neighboursOf(model, id),model.flat.map((p) => p.root.id))); onReorder(); focusTo(id); }
       return;
     }
     if (e.key === "ArrowDown") go(i + 1);
@@ -146,8 +127,24 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
     }
   };
 
-  const h: RowHandlers = { ...handlers, focusId: stop, onFocusItem: setFocusId, drag: rowDrag, chatDrag: rowChatDrag };
-  const rows = (g: GroupNode, level: number) => g.projects.map((p) => <ProjectRow key={p.root.id} node={p} level={level} selected={selected} chatId={chatId} now={now} h={h} />);
+  const h: RowHandlers = { ...handlers, focusId: stop, onFocusItem: setFocusId, drag: rowDrag };
+  const rows = (g: GroupNode, level: number) => {
+    const key = groupKey(g);
+    const open = othersOpen(key);
+    const { shown, others } = splitOthers(model, g, open, selected);
+    const row = (at: number) => (p: GroupNode["projects"][number]) => <ProjectRow key={p.root.id} node={p} level={at} selected={selected} now={now} h={h} />;
+    return (
+      <>
+        {shown.map(row(level))}
+        {others.length > 0 && (
+          <Item id={`${OTHERS}${key}`} level={level} label={`Others, ${plural(others.length, "project")}`} expanded={open} h={h} onActivate={() => onOthers?.(key, !open)}
+            extra={{ title: "Projects without activity for two weeks" }} className={cn(FOLD_ROW)} group={open ? <ul role="group" className="flex flex-col gap-px pl-2">{others.map(row(level + 1))}</ul> : undefined}>
+            <FoldArrow open={open} />{`Others (${others.length})`}
+          </Item>
+        )}
+      </>
+    );
+  };
   return (
     <ul ref={tree} role="tree" aria-label="Projects" onKeyDown={onKey} className="flex flex-col gap-px" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
       {model.groups.map((g) => {
@@ -160,7 +157,7 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
           </GroupHeader>
         );
       })}
-      {model.temp.length > 0 && <TempGroup items={model.temp} open={temp.open} onToggle={temp.onToggle} cleaning={temp.cleaning} onClean={temp.onClean} selected={selected} chatId={chatId} now={now} h={h} />}
+      {model.temp.length > 0 && <TempGroup items={model.temp} open={temp.open} onToggle={temp.onToggle} selected={selected} now={now} h={h} />}
       {editable && tags && drag?.kind === "project" && (
         <WorkspaceBoard tags={tags} projects={model.flat} now={now} editable={editable} dragId={drag.id} onClose={end}
           onTag={(project, group) => { dropOnTag(apply, project, group); end(); }} onPin={(project) => { dropOnPinned(apply, project); end(); }} />

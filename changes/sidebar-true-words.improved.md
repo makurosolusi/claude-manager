@@ -1,0 +1,1 @@
+**The left column says what is going on in plain words.** "2 working", "Waiting on you", "Stopped by an error" or "Paused: daily limit" replace most icons, times all read "2h ago", and rows no longer jump under the pointer. [Open Workspace](#/workspace)

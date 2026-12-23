@@ -1,4 +1,4 @@
-import { Archive, Check, EllipsisVertical, ListChecks, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Check, EllipsisVertical, ListChecks, Mail, MailOpen, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
 import { closeMenu, FOCUS, MENU_ITEM, TITLE_MAX } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -15,6 +15,11 @@ export const SelectMark = ({ on }: { on: boolean }) => (
     {on && <Check className="size-3" />}
   </span>
 );
+
+/** The room every row keeps for its ⋮. */
+export const ROW_ROOM = "pr-9 max-sm:pr-11";
+/** The ⋮ of any row in the column: it lies over that room, so showing it on hover moves nothing (always shown on touch). */
+export const ROW_MORE = `absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground aria-expanded:opacity-100 max-sm:right-0 max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 ${FOCUS}`;
 
 /** Inline name box: Enter or blur saves, Esc cancels. `onDone` gets the new name, or null when nothing changed. */
 /** After Esc out of a row's rename box: the focus goes to that row's ⋮ button, drawn again in the next frame. */
@@ -34,19 +39,31 @@ export function RenameField({ title, onDone }: { title: string; onDone: (name: s
   );
 }
 
-/** The ⋮ button of a row and its menu: Rename, Select (the keyboard and touch way into multi-select), Archive, Delete (disabled, with the reason, while `block` is set). */
-export function RowMenu({ title, onRename, onSelect, onArchive, onDelete, block }: { title: string; onRename: () => void; onSelect: () => void; onArchive: () => void; onDelete: () => void; block?: string | null }) {
+/** What only an open chat's menu has besides the actions every chat has; absent for a past chat. */
+export interface OpenActions {
+  onBoard: () => void; pinned: boolean; unread: boolean;
+  /** Absent in a read-only dashboard. */ onPin?: () => void; onMark?: () => void;
+  /** Absent when there is no other chat to change places with. */ onMove?: (delta: -1 | 1) => void;
+}
+
+/** The ⋮ button of a row and its menu; Select is the keyboard and touch way into multi-select, Delete is off, with the reason, while `block` is set. */
+export function RowMenu({ title, open, onRename, onSelect, onArchive, onDelete, block }: { title: string; open?: OpenActions; onRename: () => void; onSelect: () => void; onArchive: () => void; onDelete: () => void; block?: string | null }) {
+  const item = (label: string, Icon: LucideIcon, run: () => void, hint?: string) => (
+    <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, run)}><Icon aria-hidden className="size-4 text-muted-foreground" /><span className="flex-1">{label}</span>{hint && <kbd className="font-sans text-xs text-muted-foreground max-sm:hidden">{hint}</kbd>}</button>
+  );
   return (
     <Popover align="end" label={`Actions for ${title}`} trigger={(p) => (
-      <button type="button" aria-haspopup="menu" aria-label={`More for ${title}`} {...p}
-        className={`absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground aria-expanded:opacity-100 max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/row:opacity-100 [@media(hover:hover)]:group-hover/row:opacity-100 ${FOCUS}`}>
-        <EllipsisVertical aria-hidden className="size-3.5" />
-      </button>
+      <button type="button" aria-haspopup="menu" aria-label={`More for ${title}`} {...p} className={ROW_MORE}><EllipsisVertical aria-hidden className="size-3.5" /></button>
     )}>
-      <div role="menu" aria-label="Chat actions" className="py-1">
-        <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}><Pencil aria-hidden className="size-4 text-muted-foreground" />Rename</button>
-        <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onSelect)}><ListChecks aria-hidden className="size-4 text-muted-foreground" />Select</button>
-        <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onArchive)}><Archive aria-hidden className="size-4 text-muted-foreground" />Archive</button>
+      <div role="menu" aria-label="Chat actions" className="min-w-44 py-1">
+        {open && item("Work board", SquareKanban, open.onBoard)}
+        {item("Rename", Pencil, onRename)}
+        {open?.onPin && item(open.pinned ? "Unpin" : "Pin", open.pinned ? PinOff : Pin, open.onPin)}
+        {open?.onMove && item("Move up", ArrowUp, () => open.onMove!(-1), "⌥↑")}
+        {open?.onMove && item("Move down", ArrowDown, () => open.onMove!(1), "⌥↓")}
+        {open?.onMark && item(open.unread ? "Mark as read" : "Mark as unread", open.unread ? MailOpen : Mail, open.onMark)}
+        {item("Select", ListChecks, onSelect)}
+        {item("Archive", Archive, onArchive)}
         <button type="button" role="menuitem" disabled={!!block} title={block ?? undefined} className={`${MENU_ITEM} text-tone-danger-fg disabled:opacity-60`} onClick={(e) => closeMenu(e, onDelete)}>
           <Trash2 aria-hidden className="size-4 flex-none" /><span className="min-w-0"><span className="block">Delete</span>{block && <span className="block text-xs whitespace-normal text-muted-foreground">{block}</span>}</span>
         </button>

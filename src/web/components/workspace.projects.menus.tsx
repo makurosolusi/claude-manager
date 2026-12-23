@@ -1,24 +1,21 @@
-import { Archive, ArrowDown, ListChecks, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, MailOpen, Mail, PaintBucket, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, PaintBucket, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import {
-  GROUP_BG_PALETTE, GROUP_COLORS, hideRows, markSeen, markUnread, moveGroupBy, moveProjectBy, recolorGroup, setAlias, setGroup, setGroupBg, showRows, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
+  GROUP_BG_PALETTE, GROUP_COLORS, hideRows, moveGroupBy, moveProjectBy, recolorGroup, setAlias, setGroup, setGroupBg, showRows, togglePin, type Edit, type SidebarDoc, type SidebarGroup,
 } from "@/lib/workspace.sidebar.ops.ts";
-import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
 import { isLinkedWorktree, removeBlock, type WorktreeState } from "@/lib/workspace.worktree.ts";
-import { chatHome, moveChatBy } from "@/lib/workspace.sidebar.order.ts";
-import { nodeById, removeProjectBlock, type ChatLine, type GroupNode, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
+import { neighboursOf } from "@/lib/workspace.sidebar.others.ts";
+import { nodeById, removeProjectBlock, type GroupNode, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 
-// Row menus of the sidebar: project (New chat, Pin, Move to group…, Move up/down; a worktree adds Hide and Remove…), chat (Pin,
-// Move up/down, Mark as unread/read, Archive, Delete) and
+// Row menus of the projects tree: project (New chat, Pin, Move to group…, Move up/down; a worktree adds Hide and Remove…) and
 // group (Rename, Change colour…, Move up/down, Delete). "Move to group…" and "Change colour…" open a second menu in place.
+// A chat's menu is on its own row (workspace.recents.parts.tsx).
 
 export type MenuState =
   | { kind: "project"; at: { x: number; y: number }; node: ProjectNode }
   | { kind: "move"; at: { x: number; y: number }; node: ProjectNode }
-  | { kind: "chat"; at: { x: number; y: number }; chat: ChatLine }
   | { kind: "group"; at: { x: number; y: number }; g: GroupNode }
   | { kind: "color"; at: { x: number; y: number }; g: SidebarGroup }
   | { kind: "bg"; at: { x: number; y: number }; g: SidebarGroup };
@@ -27,7 +24,7 @@ interface Props {
   menu: MenuState | null; doc: SidebarDoc; model: SidebarModel; editable: boolean;
   setMenu: (m: MenuState | null) => void; apply: (edit: Edit) => void; onReorder: () => void;
   /** The open worktree menu's removal check. */ worktree: WorktreeState | null; onRemoveWorktree: (node: ProjectNode) => void;
-  onArchiveChat: (chat: ChatLine) => void; onDeleteChat: (chat: ChatLine) => void; onHidden: (text: string, undo: Edit) => void;
+  onHidden: (text: string, undo: Edit) => void;
   onNewChat: (root: string) => void; onNewGroup: (projects: string[]) => void; onRename: (groupId: string) => void; onDelete: (g: SidebarGroup) => void;
   /** Rename… and Remove from Workspace… of a project row: the pane owns the dialogs, Undo and Copy path's notice. */
   onRenameProject?: (node: ProjectNode) => void; onRemoveProject?: (node: ProjectNode) => void; onCopied?: (text: string) => void;
@@ -36,7 +33,7 @@ interface Props {
 
 const sub = (fn: () => void) => () => setTimeout(fn, 0); // the first menu closes (popover toggle) before the second opens
 
-export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReorder, worktree, onRemoveWorktree, onArchiveChat, onDeleteChat, onHidden, onRenameProject, onRemoveProject, onCopied, onNewChat, onNewGroup, onRename, onDelete, onClosed }: Props) {
+export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReorder, worktree, onRemoveWorktree, onHidden, onRenameProject, onRemoveProject, onCopied, onNewChat, onNewGroup, onRename, onDelete, onClosed }: Props) {
   if (!menu) return null;
   const shown = model.flat.map((p) => p.root.id);
   let label = "";
@@ -44,8 +41,7 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
   if (menu.kind === "project") {
     const id = menu.node.root.id;
     const n = nodeById(model, id) ?? menu.node; // the row in this render's model: `menu.node` is from the render the menu was opened in
-    const siblings = model.groups.find((g) => g.projects.some((p) => p.root.id === id))?.projects.map((p) => p.root.id) ?? [];
-    const move = (d: -1 | 1) => { apply(moveProjectBy(id, d, siblings, shown)); onReorder(); };
+    const move = (d: -1 | 1) => { apply(moveProjectBy(id, d, neighboursOf(model, id), shown)); onReorder(); };
     label = `${n.root.name} actions`;
     items = [
       { id: "new", label: "New chat", icon: <SquarePen />, onSelect: () => onNewChat(id) },
@@ -74,23 +70,6 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
       { id: "none", label: "Ungrouped", icon: cur === null ? <Check /> : <Circle />, onSelect: () => apply(setGroup(id, null)) },
       { id: "new", label: "New group…", icon: <Plus />, onSelect: () => onNewGroup([id]) },
     ];
-  } else if (menu.kind === "chat") {
-    const c = menu.chat;
-    const home = chatHome(model, c.id);
-    const moveChat = (d: -1 | 1) => { if (home) apply(moveChatBy(home.root.id, c.id, d, home.chats.map((x) => x.id))); };
-    label = `${c.title} actions`;
-    items = [{ id: "board", label: "Work board", icon: <ListChecks />, onSelect: () => { location.hash = hashHref("/workspace", { chat: c.id, board: "1" }); } }, ...(editable ? [
-      { id: "pin", label: c.pinned ? "Unpin chat" : "Pin chat", icon: c.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePinChat(c.id)) },
-      ...(home && home.chats.length > 1 ? [
-        { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => moveChat(-1) },
-        { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => moveChat(1) },
-      ] : []),
-      c.unread
-        ? { id: "read", label: "Mark as read", icon: <MailOpen />, onSelect: () => apply(markSeen(c.id, c.at ?? new Date().toISOString())) }
-        : { id: "unread", label: "Mark as unread", icon: <Mail />, onSelect: () => apply(markUnread(c.id)) },
-      { id: "archive", label: "Archive", icon: <Archive />, onSelect: () => onArchiveChat(c) },
-      { id: "delete", label: "Delete…", icon: <Trash2 />, danger: true, disabled: deleteBlock(c) ?? undefined, onSelect: () => onDeleteChat(c) },
-    ] : [])];
   } else if (menu.kind === "group" && menu.g.group) {
     const g = menu.g.group;
     const shownGroups = model.groups.flatMap((x) => (x.group ? [x.group.id] : []));

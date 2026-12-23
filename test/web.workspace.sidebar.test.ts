@@ -114,7 +114,7 @@ describe("sidebar model", () => {
     const m = buildSidebar(input());
     const [work, ungrouped] = m.groups;
     expect(work!.group?.name).toBe("Work");
-    expect(work!.markers).toEqual({ working: true, needs: true, unread: false });
+    expect(work!.markers).toEqual({ working: true, needs: true, failed: false, unread: false });
     const api = work!.projects.find((p) => p.root.id === "/p/api")!;
     expect(api.markers.working).toBe(true);
     expect(api.worktrees.map((w) => w.root.id)).toEqual(["/p/api-wt"]);
@@ -167,7 +167,7 @@ describe("sidebar model", () => {
     expect(initials("acme")).toBe("AC");
     expect(parsePrefs("{bad")).toEqual(DEFAULT_PREFS);
     expect(parsePrefs(JSON.stringify({ collapsed: true, sort: "name", folded: ["x", 3], filters: { status: ["needs", "bogus"], idleDays: 7 } })))
-      .toEqual({ collapsed: true, folded: ["x"], expanded: [], sort: "name", filters: { status: ["needs"], group: null, idleDays: 7 }, lastChat: {} });
+      .toEqual({ collapsed: true, folded: ["x"], sort: "name", filters: { status: ["needs"], group: null, idleDays: 7 }, lastChat: {}, tidy: null });
   });
 });
 
@@ -197,20 +197,19 @@ describe("sidebar rendering and keys", () => {
     });
     const noop = () => {};
     const html = renderToStaticMarkup(createElement(ProjectsTree, {
-      model, selected: "/p/api", chatId: "c1", now: NOW, editable: true, folded: new Set([""]), onFold: noop, renaming: "work", setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
-      handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop },
+      model, selected: "/p/api", now: NOW, editable: true, folded: new Set([""]), onFold: noop, renaming: "work", setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
+      handlers: { onOpen: noop, onMenu: noop },
     }));
     expect(html).toContain('role="tree" aria-label="Projects"');
-    expect(html).toMatch(/role="treeitem" aria-level="1" aria-expanded="true" aria-label="Work, 2 projects, needs you"/);
+    expect(html).toMatch(/role="treeitem" aria-level="1" aria-expanded="true" aria-label="Work, 2 projects, waiting on you"/);
     expect(html).toMatch(/aria-level="1" aria-expanded="false" aria-label="Ungrouped, 1 project"/); // folded
-    expect(html).toMatch(/aria-label="chat c1"[^>]*aria-current="page"/); // the open chat, not its project, is current
-    expect(html).toContain('aria-label="web, needs you"');
+    expect(html).toMatch(/aria-label="api, 1 working"[^>]*aria-current="page"/);
+    expect(html).toContain('aria-label="web, Waiting on you"');
     expect(html).toContain('aria-label="Group name"'); // inline rename
     expect(html).toContain('draggable="true"');
-    expect(html).toContain("Opus 5.5");
-    const strip = renderToStaticMarkup(createElement(ProjectsStrip, { model, selected: "/p/web", onOpen: noop, onExpand: noop, onInbox: noop }));
+    const strip = renderToStaticMarkup(createElement(ProjectsStrip, { model, projects: model.flat, selected: "/p/web", onOpen: noop, onExpand: noop, onInbox: noop }));
     expect(strip).toContain('aria-label="api, working"');
-    expect(strip).toMatch(/aria-label="web, needs you" aria-current="page"/);
+    expect(strip).toMatch(/aria-label="web, waiting on you" aria-current="page"/);
     expect(strip).toContain('aria-label="Attention: 1"');
   });
 
@@ -281,18 +280,19 @@ describe("review fixes", () => {
   });
 
   test("each role=group sits inside its treeitem; an empty group describes itself with a hint instead of a fake child", () => {
-    const roots = ["/p/api", "/p/web"].map(root);
+    const roots = ["/p/api", "/p/web", "/p/api-wt"].map(root);
     const model = buildSidebar({
       roots, doc: addGroup(P)(addGroup(W, ["/p/api"])(emptySidebar())), titleOf: (m) => `chat ${m.id}`, sort: "manual", filters: NO_FILTERS, query: "", now: NOW,
+      git: { "/p/api-wt": { branch: "feat/x", dirty: false, main: false, repo: "/p/api" } },
       managers: [mgr("c1", "/p/api", "working")],
     });
     const noop = () => {};
     const html = renderToStaticMarkup(createElement(ProjectsTree, {
-      model, selected: undefined, chatId: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
-      handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop },
+      model, selected: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
+      handlers: { onOpen: noop, onMenu: noop },
     }));
     expect(html).not.toContain('role="none"');
-    expect(html).toMatch(/<li role="treeitem" aria-level="1"[^>]*aria-label="Work[^>]*><div[^]*?<ul role="group"[^]*?<li role="treeitem" aria-level="2"[^>]*aria-label="api, working"[^>]*><div[^]*?<ul role="group"[^]*?aria-level="3"/);
+    expect(html).toMatch(/<li role="treeitem" aria-level="1"[^>]*aria-label="Work[^>]*><div[^]*?<ul role="group"[^]*?<li role="treeitem" aria-level="2"[^>]*aria-label="api, 1 working"[^>]*><div[^]*?<ul role="group"[^]*?aria-level="3"/);
     expect(html).toMatch(/aria-label="Play, 0 projects" aria-describedby="group:play-hint"/);
     expect(html).toContain('<p id="group:play-hint"');
   });
