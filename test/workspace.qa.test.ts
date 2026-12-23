@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
+import { chatFacts } from "../src/web/components/workspace.active.data.tsx";
+import { ActiveStrips } from "../src/web/components/workspace.active.strips.tsx";
+import { ManagersApiError } from "../src/web/lib/managers.client.ts";
+import { startFirstChat } from "../src/web/lib/workspace.new.start.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Workspace phase 1 QA regressions (browser run on feat/workspace). Every test here FAILS ON PURPOSE until the bug is fixed.
@@ -18,9 +24,15 @@ const CHILD = `for await (const line of console) { const m = JSON.parse(line); i
 describe("QA-1 starting a chat while the host is down", () => {
   // Repro: stop the host, open #/workspace, type a message, Enter. The page shows "Something went wrong ... claude-manager host is not
   // running (/…/host.sock): ENOENT" with a Try again button, instead of the "Claude is not running / Start Claude" card the chat view uses.
-  test("NewChat recognises the host-down error (ManagersApiError.startHost) and shows HostDownCard", () => {
-    expect(web("lib/workspace.new.start.ts")).toContain("startHost"); // the start helper keeps the host-down flag
-    expect(web("components/workspace.new.tsx")).toContain("HostDownCard");
+  // What is drawn for it (the bar with Start over the box) is guarded by web.workspace.fate.test.tsx, "the service is off".
+  test("a start that finds the host down is told apart from other failures", async () => {
+    const failure = async (error: Error) => {
+      const r = await startFirstChat("/p", "claude", { text: "plan it", images: [], mode: null }, { startChat: async () => { throw error; } } as never);
+      return r.ok ? undefined : r.failure;
+    };
+    const down = new ManagersApiError("POST", "/api/managers", 503, "claude-manager host is not running", true);
+    expect((await failure(down))?.down).toEqual({ stoppedByOwner: false });
+    expect((await failure(new ManagersApiError("POST", "/api/managers", 500, "agent failed to start")))?.down).toBeUndefined();
   });
 });
 
@@ -44,11 +56,22 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
   // Fix: with a structured startup problem the ProblemCard alone speaks. No "Startup failed" health item, no stuck "Working…",
   // no "This chat is stopped" line (sending a message resumes the chat).
   test("a startup problem drops the startup-failed health item, the Working row and the stopped line", () => {
-    const src = activeChat();
-    expect(web("components/workspace.active.strips.tsx")).toContain('health.filter((h) => h.code !== "startup-failed")'); // the strips moved out
-    expect(src).toContain("startupFailed={!!startup}");
-    expect(src).toContain('running={!crashed && chat.turn === "running"}');
-    expect(src).toContain('m.status === "exited" && !startup ?');
+    const manager = { id: SESSION, agent: "claude", status: "exited", exit: { reason: "startup-failed", problem: "signed-out" }, transcriptPath: null };
+    const data = {
+      s: { view: { chat: { messages: [], streaming: {}, turn: "running" }, workerViews: [], workers: [], shells: [], footers: [] }, approvals: [], manager },
+      act: { earlier: { items: [], loading: false } }, out: { pending: [] }, teamData: {}, meta: {}, board: {}, shellInfos: [], requests: [],
+    };
+    const facts = chatFacts(data as never, manager as never, { entries: [] } as never, { onOpenChanges: () => {} });
+    expect(facts).toMatchObject({ crashed: true, turnRuns: false, working: false });
+    expect(facts.startup).not.toBeNull();
+    const html = renderToStaticMarkup(createElement(ActiveStrips, {
+      health: [{ code: "startup-failed", level: "error", title: "Startup failed", message: "auth failed", actions: [] }] as never,
+      startupFailed: true, crashed: true, stopped: true, readOnly: false, act: { busy: null, error: null, actions: {} } as never,
+      paused: null, canResume: false, modeNote: null, wentOn: null, usage: null, modeError: null, onDismissModeError: () => {},
+    }));
+    expect(html).toBe("");
+    // The composer's "This chat is stopped" line sits inside the whole message box, which needs a DOM to draw: read from its source.
+    expect(web("components/workspace.active.foot.tsx")).toContain('m.status === "exited" && !startup ?');
     expect(web("components/workspace.chat.tsx")).not.toContain('chat.turn === "running" && streaming');
   });
 });

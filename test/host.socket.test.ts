@@ -179,6 +179,7 @@ describe("hostCall timeouts", () => {
   test("slow verbs get longer defaults than the plain call; an explicit timeoutMs wins", () => {
     expect(HOST_VERB_TIMEOUT_MS).toEqual({
       stop: 20_000, forget: 20_000, continue: 10_000, start: 10_000, recover: 10_000, send: 15_000, "workers.control": 25_000,
+      takeBack: 15_000, // a turn being written, then Claude Code's answer to the cancel
       "approval.request": (APPROVAL_TIMEOUT_MIN + 1) * 60_000,
       mode: 30_000, "term.keyboard": 10_000, // mode = stop the old child + spawn the new one
       model: 10_000, "changes.undo": 60_000, // an undo snapshots a big tree twice
