@@ -208,7 +208,7 @@ describe("E12: a text that is too long can go as a file", () => {
 
   test("the file takes the place of the text and keeps what was typed behind it; a changed text is left alone", async () => {
     const lib = await textLib();
-    expect(lib?.withTextFile("long text and more", "long text", "@uploads/a.md ")).toBe("@uploads/a.md  and more");
+    expect(lib?.withTextFile("long text and more", "long text", "@uploads/a.md ")).toBe("@uploads/a.md and more");
     expect(lib?.withTextFile("other", "long text", "@uploads/a.md ")).toBeNull();
   });
 });

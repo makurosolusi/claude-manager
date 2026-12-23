@@ -23,4 +23,4 @@ export async function textToFile(text: string, rootId: string): Promise<string> 
 }
 
 /** The box after its text `long` became `mention`: what was typed behind it since stays; null when `long` is no longer there. */
-export const withTextFile = (cur: string, long: string, mention: string): string | null => (cur.startsWith(long) ? `${mention}${cur.slice(long.length)}` : null);
+export const withTextFile = (cur: string, long: string, mention: string): string | null => (cur.startsWith(long) ? `${mention}${cur.slice(long.length).trimStart()}` : null);
