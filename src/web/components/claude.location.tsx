@@ -11,7 +11,7 @@ import { claudeError } from "@/lib/claude.api.ts";
 
 const PATH = "/api/claude/binary";
 export const NOT_FOUND_TEXT = "Claude Code not found. Install it, or set its location.";
-const SOURCE_TEXT: Record<NonNullable<ClaudeBinView["source"]>, string> = { config: "your custom path", env: "CLAUDE_MANAGER_CLAUDE_BIN", path: "PATH", known: "its install folder" };
+const SOURCE_TEXT: Record<NonNullable<ClaudeBinView["source"]>, string> = { config: "your custom path", env: "CLAUDE_MANAGER_CLAUDE_BIN", newest: "the newest version here", path: "PATH", known: "its install folder" };
 
 /** One line about where Claude Code is, for the card and the tests. */
 export function locationText(v: ClaudeBinView): string {

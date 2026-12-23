@@ -81,6 +81,7 @@ const WARNINGS: Warning[] = [
   ...CLAUDE_VERSION_TABLE.flatMap((r) => claudeHealth(rec(), ctx({ claudeVersion: `${r.below.split(".").slice(0, 2).join(".")}.${Number(r.below.split(".")[2]) - 1}` }), r.platforms?.[0] ?? "darwin")),
   ...claudeHealth(rec(), ctx({ claude: claude({ readError: "/x/claude --version timed out" }) }), "darwin"),
   ...(["npm", "brew", "native"] as const).flatMap((m) => claudeHealth(rec(), ctx({ claude: claude({ installs: [install("/old/bin/claude", m, "9.0.0", true), install("/new/bin/claude", "native", "9.0.1", false)] }) }), "darwin")),
+  ...["9.0.0", null].flatMap((fromVersion) => claudeHealth(rec(), ctx({ claude: claude({ installs: [install("/new/bin/claude", "native", "9.0.1", true)], newest: { path: "/new/bin/claude", from: "/old/bin/claude", fromVersion, at: iso(NOW) } }) }), "darwin")),
   ...claudeHealth(rec({ pid: 1, claudeVersion: "8.0.0" }), ctx(), "darwin"),
   ...connectionHealth(rec(), facts({ hostEnvIgnored: ["ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"] })),
   ...connectionHealth(rec({ conn: { ...conn!, source: "settings:user" } as ManagerRecord["conn"] }), facts({})),

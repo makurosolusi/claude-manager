@@ -60,6 +60,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "changes.undo": UNDO_TIMEOUT_MS,
   "claude.update": CLAUDE_UPDATE_CALL_MS,
   "claude.recheck": CLAUDE_RECHECK_TIMEOUT_MS,
+  "claude.newest.undo": CLAUDE_RECHECK_TIMEOUT_MS,
   "telegram.photo": TELEGRAM_PHOTO_TIMEOUT_MS,
   "telegram.video": TELEGRAM_PHOTO_TIMEOUT_MS,
   "telegram.nodes.link": TELEGRAM_NODES_TIMEOUT_MS,

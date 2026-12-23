@@ -230,6 +230,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/speech/transcribe", reason: "owner only, dashboard only: the mic sends the owner's own recorded voice to the listening providers with the owner's keys; an agent has no microphone to speak for the owner" },
   { method: "POST", path: "/api/claude/connections/detect", reason: "dashboard only: the owner's Detect probes a URL (and may send a token to it) from the Connections card; an agent must not point the owner's token anywhere" },
   { method: "POST", path: "/api/feedback/remotes/url", reason: "owner only, dashboard only: sets every remote's feedback server over ssh, and whoever runs that server receives their reports" },
+  { method: "POST", path: "/api/claude/version/undo-newest", reason: "dashboard button (Undo): the owner keeps PATH's Claude Code; it picks the program the host runs, so an agent must not call it" },
   { method: "POST", path: "/api/claude/version/recheck", reason: "dashboard button (Re-check): the host reads the version again; from Terminal `claude-manager doctor` reads it" },
   { method: "POST", path: "/api/claude/remotes/update", reason: "owner only, dashboard only: installs software on every remote over ssh; on a node the owner runs `claude update`" },
   { method: "POST", path: "/api/central", reason: "owner only, dashboard only: the owner opens Central from the Workspace sidebar; the route refuses agent callers, and a manager reports up with its central_report tool" },

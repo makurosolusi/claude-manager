@@ -57,7 +57,11 @@ async function turn(uuid: string, text: string, content: unknown): Promise<void>
   waiting.delete(uuid);
   out({ type: "command_lifecycle", command_uuid: uuid, state: "started" });
   if (text === "/compact") await compact(uuid);
-  else {
+  else if (text === "/reload-plugins") {
+    out({ type: "user", isReplay: true, uuid, message: { role: "user", content } });
+    say([{ type: "text", text: "Reloaded: 1 plugin" }]);
+    end(uuid, { num_turns: 0 });
+  } else {
     if (text.includes("BIG")) tokens = 300_000;
     out({ type: "user", isReplay: true, uuid, message: { role: "user", content } });
     if (text.includes("taking over")) tookOver = true;

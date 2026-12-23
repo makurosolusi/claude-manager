@@ -128,6 +128,8 @@ export interface MapState {
   turn?: string;
   /** The turn the host wrote for itself last. Here, so a host restart in the middle still knows all of it. */
   quiet?: QuietTurn;
+  /** The plugins changed since this child began: it is told to reload them once it is at rest. */
+  reload?: true;
   /** `again` of turns written and not echoed yet, by uuid. */
   again?: Record<string, string[]>;
   flight?: Flight;
@@ -149,6 +151,8 @@ export interface QuietTurn {
   /** When it was written, and when it really began. */
   since: number;
   at?: number;
+  /** It reloads plugins; unset: it condenses. */
+  reload?: true;
   /** It condensed the conversation. */
   ok?: true;
   /** It was interrupted for taking too long. */
