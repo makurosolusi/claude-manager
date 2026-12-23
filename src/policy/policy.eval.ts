@@ -16,7 +16,8 @@ import { connectionGuard } from "./policy.connection.ts";
 import { fullSuiteDeny } from "./policy.fullsuite.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath, readsVaultAfterCd } from "./policy.vault.ts";
-import { answersApproval, changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
+import { forgesOwnerRule, ownerRuleDeny } from "./policy.brain.ts";
+import { answersApproval, changesProtection, deletesFolder, isBrainStore, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
 
@@ -71,15 +72,21 @@ function realOf(fs: PolicyFs, p: string): string | null {
   }
 }
 
-/** Edit/Write to a protection file, by name or through a link (a symlink or junction into the state folder). */
-function editsProtection(fs: PolicyFs, paths: string[], cwd: string | undefined): boolean {
-  if (paths.some((p) => isProtectionFile(p, cwd))) return true;
+/** Edit/Write to a protection file (or another file `is` knows), by name or through a link (a symlink or junction into the state folder). */
+function editsProtection(fs: PolicyFs, paths: string[], cwd: string | undefined, is = isProtectionFile): boolean {
+  if (paths.some((p) => is(p, cwd))) return true;
   const dir = fs.realpath(appDir()) ?? appDir();
   return paths.some((p) => {
     const real = absDir(p) ? realOf(fs, p) : null;
-    return real !== null && isProtectionFile(real, cwd, undefined, undefined, dir);
+    return real !== null && is(real, cwd, undefined, undefined, dir);
   });
 }
+
+const pathsOf = (ti: Record<string, unknown>) => PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string");
+
+/** An Edit or Write to the files the owner's rules rest on. */
+const editsBrainStore = (input: HookInput, tool: string, fs: PolicyFs): boolean =>
+  Object.hasOwn(TOOL_CAP, tool) && TOOL_CAP[tool] === "edit" && isRecord(input.tool_input) && editsProtection(fs, pathsOf(input.tool_input), absDir(input.cwd), isBrainStore);
 
 /** What one call touches, read from the tool name and input. */
 function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capability[] {
@@ -102,7 +109,7 @@ function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capabili
   if (!Object.hasOwn(TOOL_CAP, tool)) return [];
   const caps = [TOOL_CAP[tool]!];
   if (caps[0] !== "read" && caps[0] !== "edit") return caps;
-  const paths = PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string");
+  const paths = pathsOf(ti);
   // a link into the vault (`ln -s ~/.claude-manager/secrets x`) is read through its target
   if (paths.some(isSecretPath) || paths.some((p) => absDir(p) && isVaultPath(realOf(fs, p) ?? ""))) caps.push("secrets");
   if (guard && caps[0] === "edit" && editsProtection(fs, paths, cwd)) caps.push("control");
@@ -126,8 +133,8 @@ function toManager(row: string, cap: Capability, rule: string): PolicyResult {
 }
 
 /**
- * PreToolUse decision for one hook input. No I/O except through `fs`: realpaths for an Edit or Write while protection is
- * on, else none unless something asks. `default` = no
+ * PreToolUse decision for one hook input. No I/O except through `fs` (realpaths for an Edit or Write, else none unless
+ * something asks) and the script files a shell command runs. `default` = no
  * hook output. `notice` names a push, recursive delete or secret access that nothing decided, for the audit log.
  * An owner order, an owner overlay or (workers, protect "manager") their manager's grant lifts an ask, never a deny.
  */
@@ -163,6 +170,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
     if (!main && writesByShell(input) && !usesOwnerChannel(input, { photo: main, callsOnly: true })) return workerWriteDeny(row);
     return ownerChannelDeny(row);
   }
+  if (editsBrainStore(input, tool, fs) || forgesOwnerRule(input, absDir(input.cwd))) return ownerRuleDeny(row); // agents and workers alike, every protection level (T-1152)
   const conn = connectionGuard(input, row, main, fs, env); // the owner's token list: every protection level, nothing lifts it
   if (conn) return conn;
   const full = fullSuiteDeny(input, row, fs, env); // the owner's rule: the full suite runs only in CI or on their order (test --full)

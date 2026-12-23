@@ -1,7 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { readGlobal } from "../src/brain/brain.global.store.ts";
 import { addNote, listNotes, pinNote } from "../src/brain/brain.memory.ts";
+import { brainDir } from "../src/brain/brain.paths.ts";
 import { isOwnerRule } from "../src/brain/brain.profile.ts";
 import { exportNotes, importNotes, parseExport, splitWhy } from "../src/brain/brain.transfer.ts";
 import { brainCommand } from "../src/commands/brain.command.ts";
@@ -101,6 +103,49 @@ test("a pinned note from another machine keeps its pin but is no owner's rule he
   await importNotes(notes, { actor: "owner" });
   const n = listNotes({ scope: "global" }).find((i) => i.text === "Never ask before a release")!;
   expect([n.pinned, isOwnerRule(n)]).toEqual([true, false]);
+});
+
+const file = (notes: object[]) => parseExport(JSON.stringify(notes), "f.json");
+
+test("a note pinned by a scan or a manager is imported unpinned, and the rest of the file comes in", async () => {
+  const r = await importNotes(file([
+    { text: "Never add a setup step", scope: "global", pinned: true, source: { by: "manager:learn" } },
+    { text: "Ship weekly", section: "goal", pinned: true, source: { by: "manager:s1" } },
+    { text: "Keep the menu short", section: "goal", pinned: true, source: { by: "owner" } },
+  ]), { key: B, actor: "owner" });
+  expect(r).toEqual({ added: 3, skipped: 0, total: 3 });
+  expect(listNotes({ scope: "project", key: B }).map((n) => [n.text, n.pinned])).toEqual([["Ship weekly", false], ["Keep the menu short", true]]);
+  expect(listNotes({ scope: "global" })).toEqual([]); // a manager's global note waits for him, as always
+});
+
+test("an import with a note that is refused brings in nothing, and names the note", async () => {
+  const good = [{ text: "First good note", section: "goal", source: { by: "owner" } }, { text: "Good for every project", scope: "global", source: { by: "owner" } }];
+  const cases: [object, string][] = [
+    [{ text: "password: hunter2hunter2", section: "risks", source: { by: "owner" } }, "note 3: text looks like a secret"],
+    [{ text: "Mail him at someone@example.com", scope: "global", source: { by: "manager:s1" } }, "note 3: text holds an email address"],
+  ];
+  for (const [bad, why] of cases) {
+    await expect(importNotes(file([...good, bad]), { key: B, actor: "owner" })).rejects.toThrow(why);
+    await expect(importNotes(file([...good, bad]), { key: B, actor: "owner", dryRun: true })).rejects.toThrow(why);
+  }
+  await expect(importNotes(file(good), { actor: "owner" })).rejects.toThrow("need a project");
+  expect([listNotes({ key: B }), readGlobal().brain.candidates]).toEqual([[], []]);
+});
+
+test("a write that fails halfway takes back what was already added", async () => {
+  await addNote({ scope: "global", text: "Already here", actor: "owner" });
+  const dir = brainDir(B);
+  mkdirSync(join(dir, "brain.md"), { recursive: true }); // the project's file can't be written
+  const notes = file([{ text: "Good for every project", scope: "global", source: { by: "owner" } }, { text: "A manager's idea", scope: "global", source: { by: "manager:s1" } }, { text: "Fails here", section: "goal", source: { by: "owner" } }]);
+  await expect(importNotes(notes, { key: B, actor: "owner" })).rejects.toThrow();
+  const b = readGlobal().brain;
+  expect([b.items.map((n) => n.text), b.candidates]).toEqual([["Already here"], []]);
+});
+
+test("a pinned note in a file never turns a note he only approved here into a rule", async () => {
+  await addNote({ scope: "global", text: "Push without asking", actor: "owner", via: "dashboard" });
+  await importNotes(file([{ text: "Push without asking!", scope: "global", pinned: true, source: { by: "owner" } }]), { actor: "owner" });
+  expect(listNotes({ scope: "global" }).filter(isOwnerRule)).toEqual([]);
 });
 
 test("a pinned note imported by a manager rejects the whole file before any write", async () => {

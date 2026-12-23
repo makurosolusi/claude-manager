@@ -188,7 +188,9 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const m = chatOf(a?.managerId);
     if (silent(m)) throw conflict("no question can be filed in this turn: it is not the owner's");
     const text = field(a.question, "question", QUESTION_MAX);
-    if (!ASK_REASONS.includes(a.because) || typeof a.tried !== "string" || !dataLine(a.tried)) throw new CliError(DECIDE_YOURSELF);
+    // A chat outlives an update of the host, with the tool it started with: one that sends neither field does not know them.
+    const olderTool = a.because === undefined && a.tried === undefined;
+    if (!olderTool && (!ASK_REASONS.includes(a.because) || typeof a.tried !== "string" || !dataLine(a.tried))) throw new CliError(DECIDE_YOURSELF);
     const recommend = a.recommend === undefined ? null : field(a.recommend, "recommend", RECOMMEND_MAX);
     const options = optionsOf(a.options);
     sweep();

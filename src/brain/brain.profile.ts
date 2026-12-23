@@ -32,11 +32,12 @@ export function profileRefusal(text: string): string | null {
 export const approvalOf = (i: MemoryItem): ProfileApproval => i.approval ?? { by: i.source.by === "owner" ? "owner" : "legacy", at: i.createdAt, via: "migration" };
 
 /**
- * A note that is the owner's rule: he approved it and he pinned it. Not one whose pin or approval came another way: a manager's
- * replacement of a pinned note keeps its pin (`replaces`, approved by "owner-words"), and an import carries pins from another machine.
+ * A note that is the owner's rule: he approved it and he pinned it, himself. Not one whose pin or approval came another way: words
+ * found in his messages ("owner-words") approve a note without him, and may carry the pin of the note it replaced; an import
+ * ("migration") carries pins from another machine. His pin on such a note is his approval (`pinNote`), and then it is one.
  */
 export const isOwnerRule = (i: MemoryItem): boolean =>
-  i.scope === "global" && i.pinned && approvalOf(i).by === "owner" && i.approval?.via !== "migration" && !(i.approval?.via === "owner-words" && i.replaces);
+  i.scope === "global" && i.pinned && approvalOf(i).by === "owner" && i.approval?.via !== "migration" && i.approval?.via !== "owner-words";
 
 export const ownerApproval = (via: ApprovalVia, now: string): ProfileApproval => ({ by: "owner", at: now, via });
 

@@ -3,7 +3,7 @@ import { savedLine } from "./brain.fit.ts";
 import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
 import { applyOps, archivedIn } from "./brain.ops.ts";
 import { findRecord } from "../verify/verify.store.ts";
-import { approve, checkProposal, confirm, conflictsOf, expireCandidates, ownerWordsApproval, propose, type ApprovalVia, type ProposeOpts } from "./brain.profile.ts";
+import { approve, checkProposal, confirm, conflictsOf, expireCandidates, isOwnerRule, ownerWordsApproval, propose, type ApprovalVia, type ProposeOpts } from "./brain.profile.ts";
 import { freshLookup } from "./brain.provenance.ts";
 import { projectNotes, toNote } from "./brain.notes.project.ts";
 import { buildRefs } from "./brain.refs.ts";
@@ -163,17 +163,20 @@ async function proposeOrActivate(text: string, source: MemorySource, now: string
   }, etag)).result;
 }
 
-/** `addNote` plus the way back. */
-async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<unknown> }> {
+/** `addNote` plus the way back (a proposal long enough to be split leaves its later pieces). */
+export async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<unknown> }> {
   const inp = raw.why?.trim() ? { ...raw, text: `${raw.text}: why ${raw.why.trim()}` } : raw;
   const now = (inp.now ?? new Date()).toISOString();
   if (inp.scope === "global") {
     if (inp.pinned && inp.actor !== "owner") throw ownerOnly("pin a global note");
     const source = { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) };
-    if (inp.actor !== "owner") return { ...(await proposeOrActivate(inp.text, source, now, { evidence: inp.evidence }, inp.etag)), undo: async () => undefined };
+    if (inp.actor !== "owner") {
+      const r = await proposeOrActivate(inp.text, source, now, { evidence: inp.evidence }, inp.etag);
+      return { ...r, undo: async () => (r.pending ? mutateGlobal((b) => void (b.candidates = b.candidates.filter((c) => c.id !== r.item.id))) : undefined) };
+    }
     const p = (await mutateGlobal((b) => {
-      const placed = addTo(b, inp.text, source, now, inp.pinned);
-      approve(b, placed.made, inp.via ?? "cli", now);
+      const placed = addTo(b, inp.text, source, now, inp.pinned, true, inp.via === "migration");
+      approve(b, placed.approves, inp.via ?? "cli", now);
       return placed;
     }, inp.etag)).result;
     return { ...result(p.item, p.merged, p.rolled, (id) => p.made.includes(id)), undo: () => mutateGlobal((b) => undoAdd(b, p)) };
@@ -263,11 +266,19 @@ export async function doneNote(id: string, actor: Actor, key?: string, now = new
   });
 }
 
-/** Pins or unpins. Project pins stay owner-only (applyOps rejects a manager's). */
-export async function pinNote(scope: MemoryScope, id: string, pinned: boolean, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
+/**
+ * Pins or unpins. The owner's pin on a global note is his approval of it, so one that lacked his own (legacy, imported, taken from his
+ * messages) gets it. Project pins stay owner-only (applyOps rejects a manager's).
+ */
+export async function pinNote(scope: MemoryScope, id: string, pinned: boolean, actor: Actor, key?: string, now = new Date(), etag?: string, via: ApprovalVia = "cli"): Promise<MemoryItem> {
   if (scope === "global") {
     if (actor !== "owner") throw ownerOnly("pin or unpin a global note");
-    return (await mutateGlobal((b) => Object.assign(b.items[findIn(b.items, id)]!, { pinned }), etag)).result;
+    return (await mutateGlobal((b) => {
+      const n = b.items[findIn(b.items, id)]!;
+      n.pinned = pinned;
+      if (pinned && !isOwnerRule(n)) approve(b, [id], via, now.toISOString());
+      return n;
+    }, etag)).result;
   }
   const k = needKey(key);
   return withMemoryLock(() => {
@@ -307,7 +318,7 @@ export async function decideCandidate(id: string, promote: boolean, now = new Da
     if (!promote) return null;
     const old = c!.replaces && b.items.some((i) => i.id === c!.replaces) ? archiveGlobal(b, [c!.replaces])[0] : undefined;
     const placed = addTo(b, c!.text, c!.source, at, old?.pinned, true);
-    approve(b, placed.made, via, at);
+    approve(b, placed.approves, via, at);
     return placed.item;
   }, etag)).result;
 }

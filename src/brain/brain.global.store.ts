@@ -6,7 +6,7 @@ import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
 import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
 import { byId } from "./brain.score.ts";
 import { isPrivate } from "../projects/projects.private.ts";
-import { approvalOf, conflictsOf, expireCandidates, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
+import { approvalOf, conflictsOf, expireCandidates, isOwnerRule, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
 import { globalFile, globalOrNull, globalUsageFile, msg, readGlobalUsage, readRaw, readUsage, usageFile, withUsage } from "./brain.global.read.ts";
 import { cachedLookup, type OwnerWordsLookup } from "./brain.provenance.ts";
 import { brainEtag, BRAIN_STALE_CODE, readMeta } from "./brain.store.ts";
@@ -116,7 +116,7 @@ export function upgradeCandidates(b: GlobalBrain, lookup: () => OwnerWordsLookup
   return n;
 }
 
-const byOwner = (i: MemoryItem) => i.source.by === "owner";
+const byOwner = (i: Pick<MemoryItem, "source">) => i.source.by === "owner";
 
 /** Archives notes until the layer fits; the owner's only when the owner is writing. */
 function trim(b: GlobalBrain, fresh: ReadonlySet<string>, owner: boolean): MemoryItem[] {
@@ -132,22 +132,33 @@ export interface Placed {
   rolled: MemoryItem[];
   /** Ids this add created. */
   made: string[];
+  /** Ids an owner's add approves: what it created, and the notes that were there and got his pin. */
+  approves: string[];
 }
 
 /**
  * Adds a note's pieces, or returns the near-duplicate already there (`merged`), pinning it when the owner's new one asks for a
- * pin. A full layer rolls its oldest unpinned note to the archive.
+ * pin. A close note in other words is no duplicate when the owner pins his, or when it is a manager's and the new one is his:
+ * his text takes its place and that one goes to the archive. An import (`imported`) pins nothing that is here and replaces no
+ * rule of his. A full layer rolls its oldest unpinned note to the archive.
  */
-export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false, owner = source.by === "owner"): Placed {
+export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false, owner = source.by === "owner", imported = false): Placed {
   const pieces = piecesOf(text, b.items);
-  if (pinned && owner) for (const p of pieces) if (p.dup) p.dup.pinned = true;
+  const gives = (dup: MemoryItem, to: string) =>
+    owner && dup.text !== to && (pinned || (byOwner({ source }) && !byOwner(dup))) && !(isOwnerRule(dup) && (imported || !pinned));
+  const replaced = new Set(pieces.flatMap((p) => (p.dup && gives(p.dup, p.text) ? [p.dup.id] : [])));
+  const isNew = (p: (typeof pieces)[number]) => !p.dup || replaced.has(p.dup.id);
+  const pins = pinned && owner && !imported ? pieces.flatMap((p) => (isNew(p) ? [] : [p.dup!])) : [];
+  for (const dup of pins) dup.pinned = true;
+  const rolled = archiveGlobal(b, [...replaced]);
   const part = pieces.length > 1 ? { part: true as const } : {};
-  const made = pieces.filter((p) => !p.dup).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, createdAt: now, source, uses: 0, ...part }));
+  const made = pieces.filter(isNew).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, createdAt: now, source, uses: 0, ...part }));
   b.items.push(...made);
-  const rolled = archiveGlobal(b, made.slice(LIVE_PIECES_MAX).map((i) => i.id));
+  rolled.push(...archiveGlobal(b, made.slice(LIVE_PIECES_MAX).map((i) => i.id)));
   const fresh = new Set(made.map((i) => i.id));
   rolled.push(...trim(b, fresh, owner));
-  return made[0] ? { item: made[0], merged: false, rolled, made: [...fresh] } : { item: pieces[0]!.dup!, merged: true, rolled, made: [] };
+  const approves = [...fresh, ...pins.map((i) => i.id)];
+  return made[0] ? { item: made[0], merged: false, rolled, made: [...fresh], approves } : { item: pieces[0]!.dup!, merged: true, rolled, made: [], approves };
 }
 
 /** Takes an `addTo` back: its notes go, and what it rolled returns (whatever came in since rolls instead). */

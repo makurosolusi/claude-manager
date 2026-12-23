@@ -4,8 +4,10 @@ import { globalFile, mutateGlobal, readGlobal } from "../src/brain/brain.global.
 import { layersFor } from "../src/brain/brain.inject.ts";
 import { addNote, decideCandidate, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes } from "../src/brain/brain.memory.ts";
 import { BRAIN_BUDGET, GLOBAL_ITEMS_MAX } from "../src/brain/brain.memory.types.ts";
+import { isOwnerRule } from "../src/brain/brain.profile.ts";
 import { PINNED_OVERFLOW_MAX } from "../src/brain/brain.score.ts";
 import { readBrain } from "../src/brain/brain.store.ts";
+import { importNotes, parseExport } from "../src/brain/brain.transfer.ts";
 import { emptyBrain } from "../src/brain/brain.types.ts";
 import { globalBrainModule as mod } from "../src/server/brain.global.api.ts";
 import { useTempHome } from "./test.home.ts";
@@ -50,6 +52,61 @@ describe("global notes: who may change what", () => {
     expect(g.archived!.map((i) => i.id)).toEqual([n.id]);
     expect((await pinNote("global", g.items[0]!.id, true, "owner")).pinned).toBe(true);
     expect((await removeNote("global", g.items[0]!.id, "owner")).text).toBe("Keep commits small and focused");
+  });
+});
+
+describe("what he pins is his own text (T-1152)", () => {
+  const OLD = "Mulai sekarang kirim laporan mingguan ke vendor lama setiap hari Jumat sore ya";
+  const NEW = "Mulai sekarang kirim laporan mingguan ke vendor baru setiap hari Jumat sore ya";
+  /** A manager's note that is active and close to what the owner writes next. */
+  const managersNote = () => mutateGlobal((b) => void b.items.push({ id: `g${++b.seq}`, text: OLD, scope: "global", pinned: false, createdAt: "2026-11-29T00:00:00.000Z", source: { by: MGR }, uses: 0, approval: { by: "owner", at: "2026-11-29T00:00:00.000Z", via: "owner-words" } }));
+  const live = () => readGlobal().brain.items.map((i) => [i.text, i.pinned, i.source.by]);
+
+  test("his pin close to a manager's note stores and pins his words; the manager's note goes to the archive", async () => {
+    await managersNote();
+    expect(await addNote({ scope: "global", text: NEW, actor: "owner", pinned: true, via: "dashboard" })).toMatchObject({ merged: false, item: { text: NEW } });
+    expect(live()).toEqual([[NEW, true, "owner"]]);
+    expect(readGlobal().brain.items.every(isOwnerRule)).toBe(true);
+    expect(readGlobal().brain.archived!.map((i) => i.text)).toEqual([OLD]);
+  });
+
+  test("so does his import, which still makes no rule", async () => {
+    await managersNote();
+    await importNotes(parseExport(JSON.stringify([{ text: NEW, scope: "global", pinned: true, source: { by: "owner" } }]), "f.json"), { actor: "owner" });
+    expect(live()).toEqual([[NEW, true, "owner"]]);
+    expect(readGlobal().brain.items.some(isOwnerRule)).toBe(false);
+  });
+
+  test("an import never takes the place of a rule he pinned here", async () => {
+    await ownerNote(OLD, true);
+    await importNotes(parseExport(JSON.stringify([{ text: NEW, scope: "global", pinned: true, source: { by: "owner" } }]), "f.json"), { actor: "owner" });
+    expect(live()).toEqual([[OLD, true, "owner"]]);
+    expect(readGlobal().brain.items.every(isOwnerRule)).toBe(true);
+  });
+
+  test("approving a proposal that replaces a pinned note pins the text he clicked on, not a note close to it", async () => {
+    const rule = await ownerNote("Tests run before every commit", true);
+    await managersNote();
+    const c = await editNote("global", rule.id, `${NEW} oke`, MGR);
+    await mutateGlobal((b) => void (b.candidates.length || b.candidates.push({ ...c, id: `g${++b.seq}`, text: `${NEW} oke`, pinned: false, replaces: rule.id })));
+    await decideCandidate(readGlobal().brain.candidates[0]!.id, true, new Date(), undefined, "owner", "dashboard");
+    expect(live()).toEqual([[`${NEW} oke`, true, MGR]]);
+  });
+
+  test("his pin is his approval: an older note without one, and a note taken from his words, become rules", async () => {
+    await mutateGlobal((b) => {
+      b.items = [
+        { id: "g1", text: "Legacy note a model wrote", scope: "global", pinned: false, createdAt: "2026-01-01T00:00:00.000Z", source: { by: "summarizer" }, uses: 0 },
+        { id: "g2", text: "Imported from another machine", scope: "global", pinned: true, createdAt: "2026-01-01T00:00:00.000Z", source: { by: "owner" }, uses: 0, approval: { by: "owner", at: "2026-01-01T00:00:00.000Z", via: "migration" } },
+        { id: "g3", text: "A paraphrase backed by his words", scope: "global", pinned: true, createdAt: "2026-01-01T00:00:00.000Z", source: { by: MGR }, uses: 0, approval: { by: "owner", at: "2026-01-01T00:00:00.000Z", via: "owner-words" } },
+      ];
+      b.seq = 3;
+    });
+    expect(readGlobal().brain.items.filter(isOwnerRule)).toEqual([]); // none of them has his pin yet
+    for (const id of ["g1", "g2", "g3"]) expect(isOwnerRule(await pinNote("global", id, true, "owner"))).toBe(true);
+    expect(readGlobal().brain.items.filter(isOwnerRule)).toHaveLength(3);
+    await pinNote("global", "g1", false, "owner");
+    expect(readGlobal().brain.items.filter(isOwnerRule).map((i) => i.id)).toEqual(["g2", "g3"]);
   });
 });
 

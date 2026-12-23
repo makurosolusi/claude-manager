@@ -86,13 +86,19 @@ describe("the guard: only what he alone can settle reaches him", () => {
   const refused = (o: Record<string, unknown>) => fails(() => h.call("questions.ask", { managerId: MID, question: "Which colour for the button?", ...o } as never));
 
   test("without a reason or an own attempt nothing is filed, and the refusal says what to do instead", () => {
-    for (const o of [{}, { because: "money" }, { tried: "read the docs" }, { because: "unsure", tried: "read the docs" }, { because: ["money"], tried: "x" }, { because: "money", tried: "  " }, { because: "money", tried: 7 }]) {
+    for (const o of [{ tried: "" }, { because: "" }, { because: "", tried: "" }, { because: "money" }, { tried: "read the docs" }, { because: "unsure", tried: "read the docs" }, { because: ["money"], tried: "x" }, { because: "money", tried: "  " }, { because: "money", tried: 7 }]) {
       const { message } = refused(o);
       expect([o, message]).toEqual([o, expect.stringContaining("Decide it yourself, tell him what you chose, and offer undo.")]);
       for (const b of ASK_REASONS) expect(message).toContain(b);
       expect(message).toContain("tried");
     }
     expect([asked, changed, h.call("questions.list", { managerId: MID }).items]).toEqual([[], [], []]);
+  });
+
+  test("a chat that started before the update has a tool that knows neither field: its question is filed", () => {
+    const old = { managerId: MID, question: "Boleh saya bayar domainnya?", recommend: "ya" };
+    expect(h.call("questions.ask", old as never).question).toMatchObject({ text: "Boleh saya bayar domainnya?", recommend: "ya", state: "open" });
+    expect(asked).toHaveLength(1);
   });
 
   test("each of the four reasons passes with one line on what was tried", () => {

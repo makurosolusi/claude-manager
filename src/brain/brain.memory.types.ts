@@ -36,6 +36,8 @@ export interface MemoryItem {
   archived?: true;
   /** Global notes: a piece of a longer note that was split to fit; it ranks below whole notes. */
   part?: true;
+  /** Global notes: when the owner last had to repeat this sentence of his; it ranks before the other context notes. */
+  repeatedAt?: string;
   /** Global notes: who approved it. Missing = read as legacy (see `approvalOf`). */
   approval?: ProfileApproval;
   /** Candidates only: the owner's words that back the proposal (at most PROFILE_EVIDENCE_MAX characters). */

@@ -1,7 +1,9 @@
 import { CliError } from "../cli.error.ts";
-import { addNote, listNotes, type Actor } from "./brain.memory.ts";
+import { listNotes, place, type Actor } from "./brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "./brain.memory.types.ts";
+import { profileRefusal } from "./brain.profile.ts";
 import { normalizeText } from "./brain.score.ts";
+import { checkText } from "./brain.text.ts";
 import { BRAIN_SECTIONS, type BrainSectionId } from "./brain.types.ts";
 
 // Moving notes between machines: a full-fidelity export and an idempotent import. A note's "why" is stored folded into
@@ -70,14 +72,24 @@ export interface ImportReport { added: number; skipped: number; total: number }
 const fullText = (n: { text: string; why?: string | null }) => normalizeText(n.why?.trim() ? `${n.text}${WHY_MARK}${n.why.trim()}` : n.text);
 
 /**
- * Adds the notes not already there (same layer, same section, same text). Sections, why, pins and created times are kept;
- * the importer becomes the writer of the owner's notes; a note the owner did not write stays a manager's (`manager:import`),
- * so an import never turns a model's claim into the owner's word. With `dryRun` nothing is written and the counts say what would happen.
+ * Adds the notes not already there (same layer, same section, same text). Sections, why, the owner's pins and created times are kept;
+ * the importer becomes the writer of the owner's notes; a note the owner did not write stays a manager's (`manager:import`), unpinned,
+ * so an import never turns a model's claim into the owner's word. All or nothing: every note is checked before the first write, and a
+ * write that fails takes the earlier ones back. With `dryRun` nothing is written and the counts say what would happen.
  */
 export async function importNotes(notes: ExportedNote[], o: { key?: string; actor: Actor; dryRun?: boolean }): Promise<ImportReport> {
   // Checked before any write, so a refusal never leaves half a file imported.
   const pins = notes.filter((n) => n.pinned).length;
   if (pins && o.actor !== "owner") throw new CliError(`brain import: ${pins} pinned note(s) in the file, and only the owner can pin; nothing was imported`);
+  if (!o.key && notes.some((n) => n.scope === "project")) throw new CliError("project notes need a project (--project <dir>); nothing was imported");
+  const byOwner = (n: ExportedNote) => n.source?.by === "owner";
+  for (const [i, n] of notes.entries()) {
+    const text = n.why ? `${n.text}${WHY_MARK}${n.why}` : n.text;
+    const c = checkText(text, Infinity);
+    const why = "reason" in c ? c.reason : n.scope === "global" && !byOwner(n) ? profileRefusal(text) : null;
+    if (why) throw new CliError(`brain import: note ${i + 1}: ${why}; nothing was imported`);
+  }
+  const undos: (() => Promise<unknown>)[] = [];
   const have = new Set(listNotes({ key: o.key }).map((n) => `${n.scope}|${n.section ?? ""}|${normalizeText(n.text)}`));
   const report: ImportReport = { added: 0, skipped: 0, total: notes.length };
   for (const n of notes) {
@@ -92,12 +104,20 @@ export async function importNotes(notes: ExportedNote[], o: { key?: string; acto
       report.added++;
       continue;
     }
-    const r = await addNote({
-      scope: n.scope, via: "migration", text: n.text, ...(n.why ? { why: n.why } : {}), pinned: n.pinned, actor: n.source?.by === "owner" ? o.actor : "manager:import", key: o.key,
-      ...(section ? { section: section as BrainSectionId } : {}), ...(Date.parse(n.createdAt) ? { now: new Date(n.createdAt) } : {}),
-    });
-    if (r.merged) report.skipped++;
-    else report.added++;
+    try {
+      const r = await place({
+        scope: n.scope, via: "migration", text: n.text, ...(n.why ? { why: n.why } : {}), pinned: n.pinned && byOwner(n), actor: byOwner(n) ? o.actor : "manager:import", key: o.key,
+        ...(section ? { section: section as BrainSectionId } : {}), ...(Date.parse(n.createdAt) ? { now: new Date(n.createdAt) } : {}),
+      });
+      if (!r.merged) undos.unshift(r.undo);
+      if (r.merged) report.skipped++;
+      else report.added++;
+    } catch (err) {
+      let stuck = 0;
+      for (const undo of undos) await undo().catch(() => void stuck++); // counted: the message says how many notes stayed
+      const left = stuck ? `${stuck} of the notes added before it could not be taken back` : "nothing was imported";
+      throw new Error(`brain import: a note could not be written, ${left}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
   }
   return report;
 }

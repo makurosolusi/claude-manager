@@ -41,8 +41,10 @@ So a better note is no fix. It must be part of the product, reach everyone, and 
 
 **E. Said twice means it failed once.** In `brain.learn.owner.ts`:
 - Complaints about repeating ("berulang kali", "berkali-kali", "terus mengingatkan", "sudah sering", "again and again", "how many times") count as a lasting marker.
-- A captured rule that he repeats is pinned (owner approval as today: only his own words), with its count.
+- A captured rule that he repeats on another day is never pinned by the scan. It stays a context note, before every other context note. Only his own pin, by click in the app, puts a text under "Owner's rules": a scan can't tell his rule from a pasted text or a standing permission (review of 2026-12-23).
 - The manager gets one event: the owner had to repeat this; find out why it did not hold. The owner gets no message.
+
+**F. Only his click makes a rule.** At every protection level the hook denies an agent's `brain pin`, `brain add --pin`, `brain move`, any `brain` write whose command takes away the env that marks an agent, and direct writes to `brain/_global.json`, `brain/_learn.json` and `tasks/tasks.db` (`src/policy/policy.brain.ts`, with its limits). His pin is his approval of the note, his text is what is stored, and an import never makes a rule.
 
 ## Limits
 
@@ -52,6 +54,6 @@ So a better note is no fix. It must be part of the product, reach everyone, and 
 
 ## Proof
 
-- Tests: the text is in the context of a manager (startup, compact, resume), a division manager, Central, a custom worker and a worker whose pack timed out; a model-written pinned note is **not** under "Owner's rules"; a question without `because` is refused; a repeated complaint pins the rule once.
+- Tests: the text is in the context of a manager (startup, compact, resume), a division manager, Central, a custom worker and a worker whose pack timed out; a model-written pinned note is **not** under "Owner's rules"; a question with an empty `because` is refused (one from a tool older than the field is filed); a repeated rule is never pinned, and ranks before the other context notes.
 - Live, after the install: a new session in another project shows the block.
 - Look back: the last ten plans in `docs/plans/` are read once with "what is the user's part?"; what fails goes on the board.
