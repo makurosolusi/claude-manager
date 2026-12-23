@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { Approvals } from "../src/host/approvals.ts";
 import { childPaths } from "../src/host/chat.stdio.ts";
+import { CrashResumer } from "../src/host/crash.resume.ts";
 import { health, type HealthContext } from "../src/host/health.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
@@ -63,7 +64,7 @@ async function waiting() {
   };
   /** This host is gone: nothing of it may touch the child any more. */
   const abandon = () => void regs.splice(regs.indexOf(s.reg), 1);
-  return { ...s, id: rec.id, heard, next, abandon };
+  return { ...s, id: rec.id, read, heard, next, abandon };
 }
 const recover = (reg: ManagerRegistry, id: string) =>
   buildHandlers({ registry: reg, approvals: new Approvals({ timeoutMin: 0, audit: () => null }), subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: (x) => reg.status(x).manager.note ?? null, agents: async () => null })
@@ -95,6 +96,50 @@ describe("a message behind a waiting permission", () => {
     await n.turnEnd(u(3));
     expect(s.heard()).toBe(1);
     expect(one(n.reg, s.id).unread).toBeUndefined();
+  }, 20_000);
+
+  test("cut off with a git step open: Send resumes, then his new words go; one turn, told first, each message once", async () => {
+    const s = await waiting();
+    new CrashResumer({ registry: s.reg, settings: MANAGERS_DEFAULTS, pushHealth: () => {}, notify: () => {}, log: () => {} });
+    process.kill(one(s.reg, s.id).pid!, "SIGKILL");
+    await s.until(() => (one(s.reg, s.id).exit?.reason === "crash-unsafe" ? true : undefined), "the unsafe exit");
+    expect(warnings(one(s.reg, s.id)).map(([code]) => code)).toEqual(["message-unsent", "crash-unsafe"]);
+    await s.reg.resume(s.id); // the strip's Send on a stopped chat: resume without the note, then his words
+    expect(s.read()).toHaveLength(1); // resumed, and no turn of its own
+    expect(one(s.reg, s.id).note).toContain("Check the current state before redoing anything");
+    await s.reg.send(s.id, "then deploy", u(3), "owner", [], "owner", HIS);
+    await s.turnEnd(u(3));
+    await Bun.sleep(100);
+    const [, turn, ...more] = s.read();
+    expect(more).toEqual([]);
+    const at = ["You were restarted after a crash", "Check the current state before redoing anything", SAID, "then deploy"].map((x) => turn!.indexOf(x));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(turn!.split("then deploy")).toHaveLength(2);
+    expect(s.heard()).toBe(1);
+    expect(one(s.reg, s.id).note).toBeUndefined();
+  }, 20_000);
+
+  test("cut off by a restart: his words alone carry what happened, in front of them", async () => {
+    const s = await waiting();
+    await s.reg.takeBack(s.id, u(2));
+    await s.reg.stopAll();
+    const n = s.next();
+    expect(one(n.reg, s.id).note).toBeUndefined(); // no note: autopilot does not go on with it by itself
+    await n.reg.send(s.id, "go on", u(3), "owner", [], "owner", HIS);
+    await n.turnEnd(u(3));
+    expect(s.read().slice(1)).toEqual([expect.stringMatching(/The host restarted while you were working; check the last step.*go on$/)]);
+  }, 20_000);
+
+  test("cut off by a restart: Resume tells it what happened, once, and it goes on", async () => {
+    const s = await waiting();
+    await s.reg.takeBack(s.id, u(2));
+    await s.reg.stopAll();
+    const n = s.next();
+    await Promise.all([recover(n.reg, s.id), recover(n.reg, s.id)]);
+    await n.turnEnd();
+    await Bun.sleep(100);
+    expect(s.read().slice(1)).toEqual([expect.stringContaining("The host restarted while you were working")]);
   }, 20_000);
 
   test("a forced stop (every child killed) keeps it too", async () => {

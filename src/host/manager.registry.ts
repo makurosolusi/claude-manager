@@ -5,7 +5,7 @@ import { storeSent } from "./chat.images.ts";
 import { chatArgv } from "./chat.argv.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
-import { appendNote, type TurnFrom } from "./manager.delivery.ts";
+import { appendNote, noteOfEnd, type TurnFrom } from "./manager.delivery.ts";
 import { setCallName } from "./manager.animals.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
@@ -168,6 +168,7 @@ export class ManagerRegistry extends RegistryLend {
     this.cancelResume(id);
     const rec = await this.locks.withWriter(id, async () => {
       const r = this.get(id);
+      this.noteCut(r);
       if (r.mode === "terminal") await this.ensureTerminal(r);
       else await this.ensureLive(r, o.restored);
       return r;
@@ -290,13 +291,13 @@ export class ManagerRegistry extends RegistryLend {
 
   /**
    * Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts, status and note. The
-   * note is appended to a pending one, so an owner note queued for the next turn survives the crash. `other`: the note is somebody
+   * note joins a pending one (`noteOfEnd`), so an owner note queued for the next turn survives the crash. `other`: the note is somebody
    * else's work (`otherWork`).
    */
   recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; hostResume?: string; status?: ManagerStatus; note?: string; other?: true; resumeAt?: string }): ManagerRecord {
     const rec = this.get(id);
     const { restarts, note, resumeAt } = patch;
-    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: appendNote(rec.note, note) } : {}), ...(patch.other ? { otherWork: true } : {}), ...(resumeAt ? { resumeAt } : {}) });
+    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: noteOfEnd(rec, note) } : {}), ...(patch.other ? { otherWork: true } : {}), ...(resumeAt ? { resumeAt } : {}) });
     if (restarts || patch.hostResume) {
       // `hostResumes` only ever names entries still in `restarts` (the crash window prunes both together).
       const kept = [...(rec.hostResumes ?? []), ...(patch.hostResume ? [patch.hostResume] : [])].filter((t) => rec.restarts.includes(t));

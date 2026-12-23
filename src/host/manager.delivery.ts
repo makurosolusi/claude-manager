@@ -2,6 +2,7 @@ import type { ImageBlock } from "./chat.attachments.ts";
 import { resendImages } from "./chat.images.ts";
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
+import { HOST_RESTART_NOTE } from "./crash.recovery.ts";
 import { markForgotten } from "./host.forgotten.ts";
 import { within } from "./chat.lines.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
@@ -29,6 +30,12 @@ export const INTERRUPT_EXIT_WAIT_MS = 5_000;
 /** `note` appended to a pending one (an owner note and a crash note both reach the next turn), capped, newest kept. */
 export function appendNote(pending: string | undefined, note: string): string {
   return (pending ? `${pending}\n\n${note}` : note).slice(-NOTE_MAX_CHARS);
+}
+
+/** The pending note with `note`, which says how the last child ended: ahead of the messages that child never read, so it is known before them. */
+export function noteOfEnd(rec: Pick<ManagerRecord, "note" | "unread">, note: string): string {
+  const ahead = `${note}\n\n${rec.note ?? ""}`;
+  return rec.note && rec.unread && ahead.length <= NOTE_MAX_CHARS ? ahead : appendNote(rec.note, note);
 }
 
 /** Who wrote a turn's text. "app" is the default everywhere: only the host's `send` and `start` verbs carry the owner's words. */
@@ -78,6 +85,15 @@ export abstract class RegistryDelivery extends TerminalChildren {
     }
   }
 
+  /**
+   * Under the lock, before a new child: a chat that a stop of the host cut in its work is told so with its next turn. Not noted at the stop
+   * itself: with a note, autopilot would go on with it by itself after a stop he asked for (`bootWake`).
+   */
+  protected noteCut(rec: ManagerRecord): void {
+    if (rec.mode === "terminal" || rec.pid !== null || rec.exit?.reason !== "host-restart" || rec.note?.includes(HOST_RESTART_NOTE)) return;
+    rec.note = noteOfEnd(rec, HOST_RESTART_NOTE);
+  }
+
   /** Before a turn: the mode lent for the owner's task is only for his own words and what follows from them (`his`; manager.lend.ts). */
   protected async beforeWork(_rec: ManagerRecord, _his: boolean): Promise<void> {}
 
@@ -85,6 +101,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
     if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
     if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
+    this.noteCut(rec);
     const withNote = !!rec.note && rec.note !== text;
     const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
     if (!turn) return;
