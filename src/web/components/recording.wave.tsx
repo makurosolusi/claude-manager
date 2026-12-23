@@ -5,6 +5,8 @@ import { cn } from "@/lib/cn.ts";
 import { recorder, useRecorder } from "@/lib/rec.browser.ts";
 import { fmtRecTime } from "@/lib/rec.cut.ts";
 import { warningOf } from "@/lib/rec.hosted.ts";
+import { recSay } from "@/lib/rec.recorder.ts";
+import { words } from "../../lang/lang.ts";
 import { stage } from "@/lib/rec.stage.ts";
 import { KEPT, quietNow, subscribeQuiet, TICK_MS, watchWave, wave } from "@/lib/rec.wave.ts";
 
@@ -75,27 +77,33 @@ export const useQuiet = (): boolean => useSyncExternalStore(subscribeQuiet, quie
 
 interface BigProps { phase: "recording" | "paused" | "stopping"; ms: number; warning: string | null; hint: string | null; wave: ReactNode; onPause: () => void; onResume: () => void; onStop: () => void }
 
+const SAY = words(
+  { region: "Recorder of this note", saving: "Saving the recording…", recording: "Recording", paused: "Paused", pause: "Pause", resume: "Resume", stop: "Stop", after: "The text and the summary come after Stop." },
+  { region: "Perekam catatan ini", saving: "Menyimpan rekaman…", recording: "Merekam", paused: "Dijeda", pause: "Jeda", resume: "Lanjutkan", stop: "Hentikan", after: "Teks dan ringkasan muncul setelah dihentikan." },
+);
+
 /** The recorder in the open note of the running recording. */
 export function RecorderBigView({ phase, ms, warning, hint, wave: picture, onPause, onResume, onStop }: BigProps) {
   const on = phase === "recording", saving = phase === "stopping";
+  const t = SAY();
   return (
-    <section aria-label="Recorder of this note" className="flex min-w-0 flex-col gap-2 rounded-lg border border-tone-danger-border bg-tone-danger-bg/40 p-3">
+    <section aria-label={t.region}className="flex min-w-0 flex-col gap-2 rounded-lg border border-tone-danger-border bg-tone-danger-bg/40 p-3">
       <div className="flex items-center gap-2 text-sm font-medium">
         <span aria-hidden className={cn("size-3 flex-none rounded-full", on ? "bg-tone-danger motion-safe:animate-pulse" : "border-2 border-tone-danger")} />
-        <span>{saving ? "Saving the recording…" : on ? "Recording" : "Paused"}</span>
+        <span>{saving ? t.saving : on ? t.recording : t.paused}</span>
         <span className="ml-auto text-title tabular-nums">{fmtRecTime(ms)}</span>
       </div>
       {picture}
       {!saving && (
         <div className="flex flex-wrap items-center gap-2">
-          {on ? <Button size="sm" variant="outline" onClick={onPause}><Pause aria-hidden />Pause</Button> : <Button size="sm" variant="outline" onClick={onResume}><Play aria-hidden />Resume</Button>}
-          <Button size="sm" variant="outline" onClick={onStop} className="text-tone-danger-fg"><Square aria-hidden className="fill-current" />Stop</Button>
-          <p className="min-w-0 flex-1 basis-40 text-meta text-muted-foreground">The text and the summary come after Stop.</p>
+          {on ? <Button size="sm" variant="outline" onClick={onPause}><Pause aria-hidden />{t.pause}</Button> : <Button size="sm" variant="outline" onClick={onResume}><Play aria-hidden />{t.resume}</Button>}
+          <Button size="sm" variant="outline" onClick={onStop} className="text-tone-danger-fg"><Square aria-hidden className="fill-current" />{t.stop}</Button>
+          <p className="min-w-0 flex-1 basis-40 text-meta text-muted-foreground">{t.after}</p>
         </div>
       )}
       <div role="status" className="flex flex-col gap-0.5 text-meta empty:hidden">
-        {warning && <p className="text-tone-warning-fg">{warning}</p>}
-        {hint && <p className="text-muted-foreground">{hint}</p>}
+        {warning && <p className="text-tone-warning-fg">{recSay(warning)}</p>}
+        {hint && <p className="text-muted-foreground">{recSay(hint)}</p>}
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 import { REC_MAX_MS, REC_WARN_MS, type RecAction, type RecActive, type RecCut, type RecEnd, type RecPartQuery, type RecPartResult, type RecStartBody, type RecStateResult } from "../../notes/notes.rec.types.ts";
-import { micError } from "./mic.record.ts";
+import { words } from "../../lang/lang.ts";
+import { micError, micNote } from "./mic.record.ts";
 import { cutAfter, fmtRecTime, REC_CUT } from "./rec.cut.ts";
 import { createUploader, type SegmentUpload, type Uploader } from "./rec.upload.ts";
 import { FilesError, whyFailed } from "./workspace.files.ts";
@@ -52,7 +53,34 @@ export interface RecView {
 }
 export const REC_IDLE: RecView = { phase: "idle", note: null, title: "", ms: 0, muted: false, stalled: false, problem: null, hint: null, ended: null };
 
-/** What hears speech in a stream: the highest probability since the last call (null: not known). */
+const SAY_WORDS = words(
+  REC_SAY,
+  {
+    busy: "Mikrofon sedang dipakai di halaman ini. Akhiri percakapan atau pesan suara dulu.",
+    otherTab: "Tab lain sedang merekam. Selesaikan rekaman itu dulu.",
+    running: "Rekaman sudah berjalan.",
+    offline: "Dasbor tidak terjangkau. Masih merekam; biarkan tab ini terbuka.",
+    offlineEnd: "Dasbor tidak terjangkau. Bagian terakhir rekaman masih di tab ini; biarkan tetap terbuka.",
+    muted: "Mikrofon diam. Ponsel atau aplikasi lain mungkin sedang memakainya.",
+    stalled: "Tidak ada suara dari mikrofon, jadi saat ini tidak ada yang direkam.",
+    lost: "Mikrofon terputus. Sambungkan satu, lalu tekan Lanjutkan.",
+    switched: "Mikrofon terputus. Rekaman berlanjut dengan mikrofon bawaan.",
+    slept: "Komputer sempat tidur. Waktu itu tidak ada di rekaman.",
+    limitSoon: "Rekaman berakhir sendiri setelah 3 jam. Yang ini hampir sampai.",
+    saved: "Rekaman tersimpan.",
+    limit: "Rekaman mencapai 3 jam, jadi diselesaikan. Sudah tersimpan.",
+    disk: "Disk hampir penuh, jadi rekaman diselesaikan. Sudah tersimpan.",
+    elsewhere: "Rekaman diselesaikan di tempat lain.",
+  },
+);
+
+/** A recorder or mic sentence in the page's language (REC_SAY is what is kept and compared); any other text as it is. */
+export function recSay(text: string): string {
+  const key = (Object.keys(REC_SAY) as (keyof typeof REC_SAY)[]).find((k) => REC_SAY[k] === text);
+  return key ? SAY_WORDS()[key] : micNote(text);
+}
+
+/** What hears speech in a stream:the highest probability since the last call (null: not known). */
 export interface Listener { prob(): number | null; wake(): void; close(): void }
 type Listen = Pick<EventTarget, "addEventListener" | "removeEventListener">;
 
