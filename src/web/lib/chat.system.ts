@@ -6,16 +6,16 @@ import { restartNoteWords } from "./host.words.ts";
 const SAY = words(
   {
     reminder: "Reminder", connection: "Connection switched", restarted: "Restarted", policy: "Policy answer", job: "Scheduled job", takeover: "Taking over",
-    nearlyFull: "This chat goes on from the last one, which was nearly full.", tookOver: "This chat took over from the last one.",
+    tookOver: "This chat took over from the last one.",
     ownerCli: "Owner via CLI", managerNamed: (id: string) => `Manager ${id}`, noIdentity: "A manager with no identity",
-    compacted: "Context compacted", approval: "Approval request",
+    compacted: "Memory tidied", approval: "Approval request",
     within: (n: string) => `within ${n} minute${n === "1" ? "" : "s"}`, ownerFirst: "owner may answer first",
   },
   {
     reminder: "Pengingat", connection: "Koneksi diganti", restarted: "Dimulai ulang", policy: "Jawaban aturan", job: "Pekerjaan terjadwal", takeover: "Mengambil alih",
-    nearlyFull: "Chat ini melanjutkan chat sebelumnya, yang ingatannya hampir penuh.", tookOver: "Chat ini mengambil alih dari chat sebelumnya.",
+    tookOver: "Chat ini mengambil alih dari chat sebelumnya.",
     ownerCli: "Pemilik lewat CLI", managerNamed: (id) => `Manager ${id}`, noIdentity: "Manager tanpa identitas",
-    compacted: "Ingatan dipadatkan", approval: "Permintaan persetujuan",
+    compacted: "Ingatan dirapikan", approval: "Permintaan persetujuan",
     within: (n) => `dalam ${n} menit`, ownerFirst: "pemilik bisa menjawab lebih dulu",
   },
 );
@@ -63,9 +63,7 @@ const titleOf = (body: string): string => plain(firstLine(body)).slice(0, TITLE_
 
 /** What a hand-over (host.brain.inject.ts `takeoverTurn`) means for him; undefined for any other note. An older one always said "unavailable", so that is not repeated. */
 function handOverLead(note: string): string | undefined {
-  const first = firstLine(note);
-  if (!/^You are taking over as manager of /.test(first)) return undefined;
-  return /memory of the previous chat was nearly full/.test(first) ? SAY().nearlyFull : SAY().tookOver;
+  return /^You are taking over as manager of /.test(firstLine(note)) ? SAY().tookOver : undefined;
 }
 
 /** The title a host note gets ("Reminder"), or null when it has no special one. */

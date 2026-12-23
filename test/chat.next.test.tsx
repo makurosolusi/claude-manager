@@ -13,10 +13,11 @@ import { addQuestion, answerQuestion, claimDelivery, getQuestion, openQuestions 
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows, listInbox } from "../src/tasks/tasks.inbox.ts";
 import { getTask, upsertTask } from "../src/tasks/tasks.store.ts";
-import { GoesOnFrom, handOver, LeftToast, NearlyFull, nearlyFull } from "../src/web/components/workspace.next.chat.tsx";
+import { ChatMenuItems } from "../src/web/components/workspace.chat.menu.tsx";
+import * as nextChat from "../src/web/components/workspace.next.chat.tsx";
 import { useTempHome } from "./test.home.ts";
 
-// P10 / W26: a chat that is nearly full goes on in a new one; nothing is lost and nothing is done twice.
+// P10 / W26: a chat goes on in a new one from its menu; nothing is lost and nothing is done twice.
 
 // A stand-in claude: a turn starts on each user line and ends unless the line says "keep going".
 const CHILD = `for await (const line of console) { const m = JSON.parse(line);
@@ -203,18 +204,19 @@ describe("not now, or it fails: everything stays where it was", () => {
 
 test("nothing open, nothing said about it", () => expect(openWorkNote({ requests: [], questions: [], unfiled: 0 })).toBe(""));
 
+const { GoesOnFrom, handOver, LeftToast } = nextChat;
+
 describe("the page", () => {
   const m = { id: "m1", title: "Export page" } as ManagerRecord;
-  const line = (usedPct: number | null, over: object = {}) => renderToStaticMarkup(<NearlyFull manager={m} usedPct={usedPct} root="r" working={false} readOnly={false} {...over} />);
-  test("one line under 20% left; quiet above, when not known, and where nothing can be written", () => {
-    expect(line(81)).toContain("This chat is nearly full.");
-    expect(line(81)).toContain("Go on in a new chat");
-    expect([line(80), line(null), line(95, { readOnly: true })]).toEqual(["", "", ""]);
-    expect([nearlyFull(80), nearlyFull(80.6), nearlyFull(undefined)]).toEqual([false, true, false]);
+  test("a full chat says nothing: no strip, no advice", () => {
+    expect(Object.keys(nextChat).sort()).toEqual(["GoesOnFrom", "LeftToast", "handOver"]);
   });
-  test("while it works the button waits, and says so", () => {
-    expect(line(90, { working: true })).toMatch(/<button[^>]*disabled=""/);
-    expect(line(90, { working: true })).toContain("when it is done");
+  test("its menu offers a new chat beside Rename and Archive, only where the page gives it", () => {
+    const menu = renderToStaticMarkup(<ChatMenuItems chat={{ onRename: () => {}, onNext: () => {}, onArchive: () => {} }} />);
+    expect([...menu.matchAll(/data-more="(\w+)"/g)].map((x) => x[1])).toEqual(["rename", "next", "archive"]);
+    expect(menu).toContain("Go on in a new chat");
+    expect(menu).not.toContain("disabled");
+    expect(renderToStaticMarkup(<ChatMenuItems chat={{ onArchive: () => {} }} />)).not.toContain("Go on in a new chat");
   });
   test("the old chat is archived after the hand-over, never before; a failed archive is said, not lost", async () => {
     const steps: string[] = [];

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, EllipsisVertical, ExternalLink, ListChecks, Mail, MailOpen, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowRightLeft, ArrowUp, EllipsisVertical, ExternalLink, ListChecks, Mail, MailOpen, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
@@ -9,12 +9,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    group: "This chat", rename: "Rename", pin: "Pin", unpin: "Unpin", read: "Mark as read", unread: "Mark as unread", up: "Move up", down: "Move down", select: "Select", restore: "Restore", archive: "Archive",
+    group: "This chat", rename: "Rename", next: "Go on in a new chat", pin: "Pin", unpin: "Unpin", read: "Mark as read", unread: "Mark as unread", up: "Move up", down: "Move down", select: "Select", restore: "Restore", archive: "Archive",
     del: "Delete for good", board: "Open Work board", details: "Open technical view", delTitle: (title: string) => `Delete “${title}” for good?`, delThis: "Delete this chat for good?", cancel: "Cancel",
     actionsFor: (title: string) => `Actions for ${title}`, moreFor: (title: string) => `More for ${title}`, actions: "Chat actions",
   },
   {
-    group: "Chat ini", rename: "Ganti nama", pin: "Sematkan", unpin: "Lepas sematan", read: "Tandai sudah dibaca", unread: "Tandai belum dibaca", up: "Naikkan", down: "Turunkan", select: "Pilih", restore: "Pulihkan", archive: "Arsipkan",
+    group: "Chat ini", rename: "Ganti nama", next: "Lanjut di chat baru", pin: "Sematkan", unpin: "Lepas sematan", read: "Tandai sudah dibaca", unread: "Tandai belum dibaca", up: "Naikkan", down: "Turunkan", select: "Pilih", restore: "Pulihkan", archive: "Arsipkan",
     del: "Hapus selamanya", board: "Buka papan kerja", details: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
     actionsFor: (title) => `Aksi untuk ${title}`, moreFor: (title) => `Menu untuk ${title}`, actions: "Menu chat",
   },
@@ -30,6 +30,7 @@ export interface ChatActions {
   unread?: boolean; onMark?: () => void;
   /** Changes places with the chat above or below. */ onMove?: (delta: -1 | 1) => void;
   /** The keyboard and touch way into picking several. */ onSelect?: () => void;
+  /** Goes on in a new chat that takes the open work along. */ onNext?: () => void;
   onArchive?: () => void;
   onRestore?: () => void;
   onDelete?: () => void;
@@ -56,6 +57,7 @@ export function ChatMenuItems({ chat: c }: { chat: ChatActions }) {
       {c.onMove && item("down", t.down, ArrowDown, () => c.onMove!(1), "⌥↓")}
       {c.onSelect && item("select", t.select, ListChecks, c.onSelect)}
       {c.onRestore && item("restore", t.restore, ArchiveRestore, c.onRestore)}
+      {c.onNext && item("next", t.next, ArrowRightLeft, c.onNext)}
       {c.onArchive && item("archive", t.archive, Archive, c.onArchive)}
       {c.onDelete && (
         <button type="button" role="menuitem" data-more="delete" disabled={!!c.block} title={c.block ?? undefined} className={`${MENU_ITEM} text-tone-danger-fg disabled:opacity-60`} onClick={(e) => closeMenu(e, c.onDelete!)}>

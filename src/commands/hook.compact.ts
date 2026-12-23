@@ -1,5 +1,6 @@
 import { runningWorkers } from "../policy/resume.capsule.ts";
 import { sanitizeText } from "../brain/brain.text.ts";
+import { withoutBriefing } from "../control/message.mark.ts";
 import { markedPct } from "../policy/context.nudge.ts";
 import { beatKey, readBeats, type Beat } from "../policy/heartbeat.ts";
 import type { HookInput } from "../policy/policy.types.ts";
@@ -28,7 +29,7 @@ export function preCompactText(input: Input, env: Env, preserve: string, now = D
     const cp = snapshot(input, env, pct, "deterministic", now);
     if (!cp) return preserve;
     const workers = runningWorkers(beatsOf(input, env), now).map(([id, b]) => `${id} (${sanitizeText(b.type)})`);
-    const text = checkpointText({ ...cp, order: lastOrder(input.transcript_path as string | undefined) }, workers);
+    const text = checkpointText({ ...cp, order: lastOrder(input.transcript_path as string | undefined, withoutBriefing) }, workers);
     return text ? `${preserve}\n\n${text}` : preserve;
   } catch (err) {
     note("checkpoint left out of PreCompact", err);
@@ -42,7 +43,7 @@ export function capsuleCheckpoint(input: Input, env: Env): CheckpointView | null
     const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR;
     if (!cwd) return null;
     const cp = readCheckpoint(projectKeyOf(cwd));
-    return cp && cp.session === input.session_id ? { ...cp, order: lastOrder(input.transcript_path as string | undefined) } : null;
+    return cp && cp.session === input.session_id ? { ...cp, order: lastOrder(input.transcript_path as string | undefined, withoutBriefing) } : null;
   } catch (err) {
     note("checkpoint left out of the resume capsule", err);
     return null;

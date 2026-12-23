@@ -28,6 +28,7 @@ const DONE: readonly string[] = [
   "components/approval.parts.tsx",
   "components/approval.question.tsx",
   "components/bgshell.drawer.tsx",
+  "components/break.button.tsx",
   "components/chat.attachments.delete.tsx",
   "components/chat.attachments.select.tsx",
   "components/chat.bubble.tsx",

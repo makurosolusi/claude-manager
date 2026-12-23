@@ -1,10 +1,8 @@
 import { withoutBriefing } from "../control/message.mark.ts";
-import { parsePeer } from "../managers/peer.message.ts";
 import { toMessage } from "../managers/transcript.read.ts";
 import { MESSAGE_TURN_HEAD, outsideMessageTurns } from "../peers/peers.turn.text.ts";
-import { APP_MARK } from "../policy/policy.orders.delivered.ts";
+import { ownWords } from "../policy/own.words.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 
 // What of a transcript may be searched: the owner's own words and the managers' answers. Never tool output, thinking, app notes,
 // commands, workers' reports, nor another person's words (a message turn is left out whole, with the answer that repeats them).
@@ -15,17 +13,6 @@ export interface Said { id: string; near: string | null; role: "user" | "assista
 /** Where the reading of one chat stands between two steps. */
 export interface SaidState { near: string | null; /** Inside a message turn: nothing counts until the next turn. */ outside: boolean }
 export const SAID_START: SaidState = { near: null, outside: false };
-
-/** User turns only the machine wrote: notifications, reminders, slash commands and their output, a summary of an earlier chat, an interrupt. */
-const MACHINE = /^\s*(?:<(?:task-notification|system-reminder|local-command-|command-|bash-|cross-session|teammate-message|agent-message)|This session is being continued from a previous conversation|\[Request interrupted by user)/;
-const REMINDERS = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
-
-/** The owner's own words in a user turn; null when it holds none. */
-function ownWords(text: string): string | null {
-  if (text.startsWith(APP_MARK)) return text.startsWith(TELEGRAM_LABEL) ? text.split("\n").filter((l) => !l.startsWith(APP_MARK)).join("\n").trim() || null : null;
-  if (MACHINE.test(text) || parsePeer(text)) return null;
-  return text.replace(REMINDERS, "").trim() || null;
-}
 
 // Raw markers: inside JSON strings quotes are escaped, so they only match keys. They keep huge tool results from being parsed.
 const USER = '"type":"user"';

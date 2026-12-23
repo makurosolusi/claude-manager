@@ -1,0 +1,1 @@
+**Nothing you asked for gets lost in a long chat.** When Claude tidies a chat's memory, the manager gets every open request, open question, running helper and your last 8 messages word for word back from the app itself, instead of relying on a summary. You do nothing. [Open Workspace](#/workspace)

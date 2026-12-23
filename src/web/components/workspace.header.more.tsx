@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Activity, Bell, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
+import { BreakButton } from "@/components/break.button.tsx";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { InstallEntry } from "@/components/install.app.tsx";
 import { JOBS_SHORTCUT, JobsFloat } from "@/components/jobs.float.tsx";
@@ -211,6 +212,7 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
     <div className="relative flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]">
       <div className={`${WORDED} ${SAY().notesWord}`}><NotesFloat badge={badges.notes} /></div>
       <div className={`${WORDED} ${SAY().remindersWord}`}><RemindersFloat badge={badges} tick={tick} refresh={refresh} /></div>
+      <BreakButton />
       {panel && !phone && (
         <IconButton id={PANEL_TOGGLE_ID} label={filesName()} kbd={FILES_KEY} pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle} className="@4xl:w-auto @4xl:gap-1.5 @4xl:px-2.5 @4xl:text-sm">
           <PanelRight aria-hidden className="size-4" /><span aria-hidden className="hidden @4xl:inline">{filesName()}</span>
