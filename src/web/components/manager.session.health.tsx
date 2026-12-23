@@ -14,11 +14,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     region: "Health", run: "Run", updating: "Updating Claude Code…", checking: "Checking…", recheck: "Re-check", dismiss: "Dismiss",
-    checkFailed: (why: string) => `Couldn't check Claude Code. ${why}`, undoFailed: (why: string) => `Couldn't undo. ${why}`,updateFailed: (why: string) => `Couldn't update Claude Code. ${why}`,
+    checkFailed: (why: string) => `Couldn't check Claude Code. ${why}`, undoFailed: (why: string) => `Couldn't undo. ${why}`, updateFailed: (why: string) => `Couldn't update Claude Code. ${why}`,
   },
   {
     region: "Kondisi chat", run: "Jalankan", updating: "Memperbarui Claude Code…", checking: "Memeriksa…", recheck: "Periksa lagi", dismiss: "Tutup",
-    checkFailed: (why) => `Claude Code tidak bisa diperiksa. ${why}`, undoFailed: (why) => `Tidak bisa diurungkan. ${why}`,updateFailed: (why) => `Claude Code tidak bisa diperbarui. ${why}`,
+    checkFailed: (why) => `Claude Code tidak bisa diperiksa. ${why}`, undoFailed: (why) => `Tidak bisa diurungkan. ${why}`, updateFailed: (why) => `Claude Code tidak bisa diperbarui. ${why}`,
   },
 );
 const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverMessage : (e as Error).message);

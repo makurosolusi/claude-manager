@@ -130,7 +130,7 @@ export class HostClaudeVersion {
     const better = usual.found && !!best && (usualVersion === null || versionBelow(usualVersion, best.version!));
     const want = better ? { path: best.path, from: usual.path, fromVersion: usualVersion } : null;
     if ((choice?.path ?? null) === (want?.path ?? null)) return false;
-    writeNewest(want);
+    writeNewest(want && { ...want, at: (this.d.now?.() ?? new Date()).toISOString() });
     this.d.log(want ? `claude version: running ${want.path} (${best!.version}), newer than ${want.from} on PATH (${want.fromVersion ?? "no version"})` : `claude version: back to the one on PATH (${usual.path})`);
     return true;
   }
@@ -199,7 +199,7 @@ export class HostClaudeVersion {
 
   /** Host verbs: `claude.update`, `claude.recheck`, `claude.status`, `claude.newest.undo`. */
   handlers() {
-    return { "claude.newest.undo": () => this.undoNewest(), "claude.update": () => this.update(),"claude.recheck": () => this.recheck(), "claude.status": async () => this.status() };
+    return { "claude.newest.undo": () => this.undoNewest(), "claude.update": () => this.update(), "claude.recheck": () => this.recheck(), "claude.status": async () => this.status() };
   }
 
   /** Host shutdown: stops the timer, kills an update in flight and ignores any read that lands later. */

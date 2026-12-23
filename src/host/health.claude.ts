@@ -26,6 +26,9 @@ export const CLAUDE_PAGE_VERB = "claude.page";
 /** Restarts the chat's child on the same session once quiet (manager.connection.ts `restartWhenIdle`). */
 const RESTART_VERB = "connection.restart";
 
+/** How long after a newer version is picked the line with Undo is shown; the choice itself stays. */
+export const CLAUDE_NEWEST_LINE_MS = 24 * 60 * 60_000;
+
 const act = (label: string, verb: string) => ({ label, verb, args: {} });
 
 /** Claude Code warnings for `rec`; none from a version older than the last check. */
@@ -45,7 +48,7 @@ export function claudeHealth(rec: ManagerRecord, ctx: HealthContext, platform: s
   const winner = c?.installs.find((i) => i.wins);
   const newer = winner?.version ? c!.installs.filter((i) => !i.wins && i.version && versionBelow(winner.version!, i.version)).sort((a, b) => (versionBelow(a.version!, b.version!) ? 1 : -1))[0] : undefined;
   const picked = c?.newest && "path" in c.newest && c.newest.path === winner?.path ? c.newest : null;
-  if (picked) {
+  if (picked?.at && ctx.now - Date.parse(picked.at) < CLAUDE_NEWEST_LINE_MS) {
     const message = `Chats run Claude Code ${winner!.version}, the newest on this computer; the one on PATH is ${picked.fromVersion ?? "not starting"}.`;
     out.push({ code: "claude-newest", severity: "info", message, facts: { version: winner!.version, from: picked.fromVersion }, primaryAction: act("Undo", CLAUDE_NEWEST_UNDO_VERB), ...where });
   }

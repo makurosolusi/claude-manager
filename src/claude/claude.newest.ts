@@ -5,8 +5,11 @@ import { appDir } from "../app.paths.ts";
 // Several Claude Code versions on this computer: which one the host picked over PATH's, or that the owner undid that.
 // Kept on disk so every process (host, server, CLI) runs the same one. PATH and the installs are never changed.
 
-/** `path` runs instead of `from`, the one on PATH; `off`: the owner wants PATH's and nothing is picked again. */
-export type ClaudeNewest = { path: string; from: string; fromVersion: string | null } | { off: true };
+/**
+ * `path` runs instead of `from`, the one on PATH, since `at` (ISO; missing in files written before it was kept);
+ * `off`: the owner wants PATH's and nothing is picked again.
+ */
+export type ClaudeNewest = { path: string; from: string; fromVersion: string | null; at?: string } | { off: true };
 
 const file = () => join(appDir(), "claude-newest.json");
 
