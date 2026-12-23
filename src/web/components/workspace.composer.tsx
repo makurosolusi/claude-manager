@@ -275,7 +275,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
       {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
       {fbq !== null && <FeedbackMenu listId={listId} items={fbMatches} active={Math.min(active, Math.max(count - 1, 0))} loading={fb.loading} onPick={pickFb} onHover={setActive} />}
       {atMatches.length > 0 && <ManagerMenu listId={listId} items={atMatches} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
-      <div className={`group/composerflex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
+      <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
         {managerId && <PointingChip onRemoved={focusComposer} />}

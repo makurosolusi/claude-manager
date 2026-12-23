@@ -34,8 +34,10 @@ describe("Contacts widget", () => {
     expect(out).not.toContain("1 project");
     expect(rows([contact({ projects: [] })])).toContain("No projects shared yet");
   });
-  test("several managers of one project name the project once", () => {
-    expect(rows([one([mgr("d1/a"), mgr("d1/b")])]).split(">tracea<").length - 1).toBe(1);
+  test("every manager's line names its project, and one without an animal shows its initial", () => {
+    const out = rows([one([mgr("d1/a"), mgr("d1/b")])]);
+    expect(out.split(">tracea<").length - 1).toBe(2);
+    expect(out).toContain(">D<");
   });
   test("ended managers are left out beside live ones, and shown as ended when all have ended", () => {
     const mixed = rows([one([mgr("old", { status: "exited" }), mgr("live")])]);

@@ -8,7 +8,7 @@ import { mentionInsert } from "@/lib/workspace.mention.manager.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
-import { ManagerAvatar } from "@/components/manager.avatar.tsx";
+import { Face } from "@/components/inbox.list.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
@@ -40,7 +40,7 @@ function mention(e: MouseEvent<HTMLElement>, insert: string) {
 }
 
 /**
- * One line per manager: face, name, project (once for neighbours of one project). Ended managers show only when none is left running.
+ * One line per manager: face, name, project. Ended managers show only when none is left running.
  * `link`: the name writes to it, and `canMention` adds the "@" button. Names are another device's: plain text only.
  */
 function ContactManagers({ projects, device, link, canMention, conversations }: { projects: readonly PeerProject[]; device: string; link: boolean; canMention: boolean; conversations: readonly Conversation[] }) {
@@ -53,14 +53,14 @@ function ContactManagers({ projects, device, link, canMention, conversations }: 
   return (
     <>
       <ul className="flex min-w-0 flex-col pl-4">
-        {shown.map(({ m, project }, i) => {
+        {shown.map(({ m, project }) => {
           const name = managerName(m);
           const ended = m.status === "exited";
           const body = (
             <>
-              <span aria-hidden="true" className="flex size-5 shrink-0 justify-center"><ManagerAvatar animal={m.animal} size={20} /></span>
+              <Face animal={m.animal} name={name} size={20} />
               <span title={link ? `Message ${name}` : name} className={cn("max-w-[60%] shrink-0 truncate", ended && "text-muted-foreground")}>{name}</span>
-              {project !== shown[i - 1]?.project && <span title={project} className="min-w-0 truncate text-muted-foreground">{project}</span>}
+              <span title={project} className="min-w-0 truncate text-muted-foreground">{project}</span>
               {ended && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">ended</span>}
             </>
           );

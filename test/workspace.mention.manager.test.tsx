@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { ContactRows, messageHref } from "../src/web/components/workspace.dock.contacts.tsx";
+import { useAttachments } from "../src/web/lib/workspace.attach.ts";
+import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { ManagerTag, MentionText } from "../src/web/components/workspace.mention.chips.tsx";
 import { ManagerMenu } from "../src/web/components/workspace.mention.menu.tsx";
 import { buildConversations } from "../src/web/lib/inbox.conversations.ts";
@@ -69,6 +72,13 @@ describe("manager mentions", () => {
     const conversations = buildConversations({ threads: [thread("old", 1, "Peacock"), thread("new", 2, "Peacock"), thread("other", 3, "Rusa")], waiting: [], telegram: null });
     expect(messageHref("office-nabila", mgr("peacock"), "tracea", conversations)).toBe("#/inbox?c=t%3Anew");
     expect(messageHref("office-nabila", mgr("peacock"), "tracea", [])).toBe("#/inbox?new=h%2Fpeacock");
+  });
+  test("the message box keeps its group name and its flex layout as separate classes", () => {
+    const Box = () => createElement(WorkspaceComposer, { onSend: () => {}, working: false, onStop: () => {}, onNewChat: () => {}, meta: EMPTY_META, attach: useAttachments(undefined), placeholder: "Say" });
+    const classes = renderToStaticMarkup(createElement(Box)).match(/class="(group\/composer[^"]*)"/)![1]!.split(" ");
+    expect(classes).toContain("group/composer");
+    expect(classes).toContain("flex");
+    expect(classes).toContain("flex-col");
   });
   test("the @ button is there only with an open chat, and never for a blocked contact", () => {
     const rows = (canMention: boolean, c = contact()) => renderToStaticMarkup(createElement(ContactRows, { contacts: [c], canMention, busy: false, openId: null, onOpen: () => {}, onAct: () => {} }));
