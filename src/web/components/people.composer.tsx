@@ -102,7 +102,7 @@ export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onF
         <textarea ref={box} rows={1} value={text} aria-label={`Message ${name}`} placeholder={`Message ${name}`} dir="auto" enterKeyHint={touch ? "enter" : "send"} aria-invalid={over || undefined}
           onChange={(e) => write(e.target.value)} onKeyDown={onKey} onPaste={onPaste}
           className="min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-input bg-background px-4 py-2.5 text-base leading-5.5 outline-hidden placeholder:truncate placeholder:text-muted-foreground focus-visible:border-ring sm:text-sm sm:leading-5.5" />
-        <Button type="button" size="icon" aria-label="Send" disabled={!can} onClick={submit} className="size-11 rounded-full"><SendHorizontal aria-hidden /></Button>
+        <Button type="button" size="icon" data-focus-skip="" aria-label="Send" disabled={!can} onClick={submit} className="size-11 rounded-full"><SendHorizontal aria-hidden /></Button>
       </div>
       {text.length > COUNT_FROM && <p role="status" className={cn("pt-1 pr-14 text-right text-xs tabular-nums", over ? "text-tone-danger-fg" : "text-muted-foreground")}>{fmtInt(text.length)} of {fmtInt(TEXT_MAX_CHARS)} characters{over ? ". Send it in two parts." : ""}</p>}
       <div ref={shot} onKeyDown={(e) => { if (e.key === "Escape") e.preventDefault(); /* the editor's own Esc, not the panel's around it */ }} className="[&>span:not([role=alert])]:hidden [&>span[role=alert]]:mt-1 [&>span[role=alert]]:block">

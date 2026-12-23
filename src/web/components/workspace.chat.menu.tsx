@@ -64,7 +64,7 @@ export function ChatMenuButton({ title, chat }: { title: string; chat: ChatActio
   return (
     <>
       <Popover align="end" label={`Actions for ${title}`} trigger={(p) => (
-        <button type="button" aria-haspopup="menu" aria-label={`More for ${title}`} {...p} className={ROW_MORE}><EllipsisVertical aria-hidden className="size-3.5" /></button>
+        <button type="button" data-row-menu={title} aria-haspopup="menu" aria-label={`More for ${title}`} {...p} className={ROW_MORE}><EllipsisVertical aria-hidden className="size-3.5" /></button>
       )}>
         <div role="menu" aria-label="Chat actions" className="min-w-52"><ChatMenuItems chat={{ ...chat, onDelete: chat.onDelete && (() => setAsking(true)) }} /></div>
       </Popover>

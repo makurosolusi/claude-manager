@@ -146,7 +146,7 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
     );
   };
   return (
-    <ul ref={tree} role="tree" aria-label="Projects" onKeyDown={onKey} className="flex flex-col gap-px" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
+    <ul ref={tree} data-projects-tree="" role="tree" aria-label="Projects" onKeyDown={onKey} className="flex flex-col gap-px" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
       {model.groups.map((g) => {
         const key = groupKey(g);
         return (

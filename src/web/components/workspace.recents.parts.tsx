@@ -22,7 +22,7 @@ export const ROW_MORE = `absolute top-1/2 right-1 inline-flex size-6 -translate-
 
 /** Inline name box: Enter or blur saves, Esc cancels. `onDone` gets the new name, or null when nothing changed. */
 /** After Esc out of a row's rename box: the focus goes to that row's ⋮ button, drawn again in the next frame. */
-const focusRowMenu = (title: string) => requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]')].find((b) => b.getAttribute("aria-label") === `More for ${title}`)?.focus());
+const focusRowMenu = (title: string) => requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>("[data-row-menu]")].find((b) => b.dataset.rowMenu === title)?.focus());
 
 export function RenameField({ title, onDone }: { title: string; onDone: (name: string | null) => void }) {
   const done = (el: HTMLInputElement, save: boolean) => {

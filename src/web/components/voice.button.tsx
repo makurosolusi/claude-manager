@@ -101,7 +101,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
       <span className="inline-flex items-center">
         {on ? (
           <Tooltip side="top" content="End the conversation (Esc)">
-            <button type="button" aria-label="End conversation" title="End conversation" aria-pressed="true" onClick={conv.stop} className={`${VOICE_BTN} bg-tone-info-bg text-tone-info-fg`}>
+            <button type="button" data-focus-skip="" aria-label="End conversation" title="End conversation" aria-pressed="true" onClick={conv.stop} className={`${VOICE_BTN} bg-tone-info-bg text-tone-info-fg`}>
               <AudioLines aria-hidden className="size-4 animate-pulse motion-reduce:animate-none" />
             </button>
           </Tooltip>

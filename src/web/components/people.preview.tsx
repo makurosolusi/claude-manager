@@ -104,7 +104,7 @@ export function PeoplePreview({ items, name, onCaption, onRemove, onAdd, onCance
           <textarea ref={caption} rows={1} value={item.caption} disabled={!!item.problem} maxLength={TEXT_MAX_CHARS} aria-label="Caption" placeholder="Add a caption" onChange={(e) => onCaption(item.key, e.target.value)}
             onKeyDown={(e) => { if (enterSends(e.nativeEvent, isTouch())) { e.preventDefault(); send(); } }}
             className="field-sizing-content max-h-28 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-input bg-background px-4 py-2.5 text-base outline-hidden placeholder:text-muted-foreground focus-visible:border-ring sm:text-sm" />
-          <Button type="button" size="icon" disabled={busy || !ready} onClick={send} aria-label={ready > 1 ? `Send ${ready} files` : "Send"} className="relative size-11 rounded-full">
+          <Button type="button" size="icon" data-focus-skip="" disabled={busy || !ready} onClick={send} aria-label={ready > 1 ? `Send ${ready} files` : "Send"} className="relative size-11 rounded-full">
             <SendHorizontal aria-hidden />
             {ready > 1 && <span aria-hidden className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] text-background tabular-nums">{ready}</span>}
           </Button>
