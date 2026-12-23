@@ -3,6 +3,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { Pin, Quote } from "lucide-react";
 import { NoteAuthorLine } from "@/components/notes.author.tsx";
 import { NoteBody, NoteTitle } from "@/components/notes.body.tsx";
+import { NoteConflictBanner } from "@/components/notes.conflict.tsx";
 import { useRecording } from "@/components/recording.panel.tsx";
 import { toComposer } from "@/components/selection.toolbar.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -50,6 +51,7 @@ export function FloatNote({ id, onTitle }: { id: string; onTitle: (title: string
       </div>
       {shortened && <Toast tone="info" autoDismissMs={SHORTENED_TOAST_MS} onClose={closeShortened}>Note shortened to {SEND_MAX_CHARS} characters for the chat.</Toast>}
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
+      {open.save === "conflict" && <NoteConflictBanner busy={false} onUseDisk={() => void open.reload()} onKeepMine={() => void open.keepMine()} />}
       <NoteTitle open={open} readOnly={readOnly} className="text-title" />
       <p className="text-meta text-muted-foreground"><NoteAuthorLine note={note} now={Date.now()} /></p>
       <NoteBody key={note.id} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem} inPanel />
