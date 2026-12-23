@@ -5,7 +5,8 @@ import { humanSender, managerSender, openAndSend, postMessage } from "../src/pee
 import { AUTO_TURN_LIMIT, RATE_WINDOW_MS, type ChatCtx, type ChatMsg, type LocalManager } from "../src/peers/peers.chat.types.ts";
 import { deskRecover, deskTick, type DeskCtx } from "../src/peers/peers.desk.ts";
 import { directTick } from "../src/peers/peers.direct.ts";
-import { buildDirectory, cacheDirectory } from "../src/peers/peers.directory.ts";
+import type { ManagerRecord } from "../src/host/manager.record.ts";
+import { buildDirectory, cacheDirectory, localManagers } from "../src/peers/peers.directory.ts";
 import { peersTick } from "../src/peers/peers.host.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
@@ -14,6 +15,7 @@ import { acceptDevice } from "../src/peers/peers.link.ts";
 import { changeSettings, reviewAct, reviewList } from "../src/peers/peers.review.command.ts";
 import { DIRECT_TURNS_PER_HOUR, enqueue, getReview, raiseAsk, saveMessageSettings } from "../src/peers/peers.review.ts";
 import { newId, openThread, readThread } from "../src/peers/peers.thread.ts";
+import { UNABLE_RETRY_MS } from "../src/peers/peers.waiting.ts";
 import { cleanSetups, setup, type Setup } from "./peers.direct.helpers.ts";
 import { cleanDirs, makeDevice, startRelay } from "./peers.link.helpers.ts";
 import { useTempHome } from "./test.home.ts";
@@ -45,7 +47,8 @@ describe("Central and a friend", () => {
       expect(s.turns).toEqual([]);
       await write(s, first.thread, who);
       await s.tick();
-      expect([who, s.turns.length, s.row(first)?.state]).toEqual([who, 0, "waiting"]); // written after it: the first one still waits
+      // Written after it: the first one never goes to Central. It still waits, unless the owner answered it himself.
+      expect([who, s.turns.length, s.row(first)?.state]).toEqual([who, 0, who === "owner" ? "direct" : "waiting"]);
       const next = s.send({ text: "kabar baik", thread: first.thread });
       await s.tick();
       expect(s.turns.map((t) => [t.id, t.m.msgs.map((x) => x.id)])).toEqual([["m1", [next.id]]]);
@@ -90,6 +93,57 @@ describe("Central and a friend", () => {
       await s.tick();
       expect(s.turns).toHaveLength(1);
     }
+  });
+
+  /** Central refused `m`, an answer to its own words. */
+  const refused = async (shut?: true) => {
+    const s = await setup({ central: true });
+    if (shut) s.managers[0]!.shut = true;
+    const now = Date.now();
+    const first = s.send();
+    await write(s, first.thread, "central");
+    s.host.refuse = "unable";
+    let tries = 0;
+    const give = s.ctx.message!;
+    s.ctx.message = (...a) => (tries++, give(...a));
+    const m = s.send({ thread: first.thread });
+    await s.tick(now);
+    s.kinds.length = 0;
+    expect([tries, s.row(m)?.held]).toEqual([1, "unable"]);
+    return { s, m, now, tries: () => tries };
+  };
+
+  test("what Central couldn't take is tried again every 15 minutes, costs no turn of the hour and is told once", async () => {
+    const { s, m, now, tries } = await refused();
+    const used = () => (s.db.query("SELECT COUNT(*) AS n FROM rate WHERE key LIKE 'direct:%'").get() as { n: number }).n;
+    const before = used();
+    await s.tick(now + UNABLE_RETRY_MS - 1);
+    expect(tries()).toBe(1);
+    await s.tick(now + UNABLE_RETRY_MS);
+    await s.tick(now + UNABLE_RETRY_MS + 1000);
+    expect([tries(), s.row(m)?.held, used(), s.kinds]).toEqual([2, "unable", before, []]);
+    delete s.host.refuse;
+    for (const t of [2, 3, 4]) await s.tick(now + t * UNABLE_RETRY_MS);
+    expect(s.turns.map((t) => t.m.msgs.map((x) => x.id))).toEqual([[m.id]]);
+  });
+
+  test("and at once when Central's state changes to one that can take a turn, not when it merely stays or closes", async () => {
+    const { s, m, now, tries } = await refused(true);
+    await s.tick(now + 1000);
+    expect(tries()).toBe(1);
+    delete s.host.refuse;
+    delete s.managers[0]!.shut;
+    await s.tick(now + 2000);
+    expect(s.turns.map((t) => t.m.msgs.map((x) => x.id))).toEqual([[m.id]]);
+    const open = await refused();
+    open.s.managers[0]!.shut = true;
+    await open.s.tick(open.now + 1000);
+    expect(open.tries()).toBe(1);
+  });
+
+  test("a manager in a terminal, exited or on an unattended machine can't take a turn", () => {
+    const rec = (o: object) => ({ id: "x", label: "home-x", cwd: "/w/x", status: "waiting", mode: "chat", ...o }) as unknown as ManagerRecord;
+    expect(localManagers([rec({}), rec({ mode: "terminal" }), rec({ status: "exited" }), rec({ unattended: true })]).map((m) => m.shut ?? false)).toEqual([false, true, true, true]);
   });
 });
 
@@ -171,6 +225,30 @@ describe("messages left waiting", () => {
     await s.tick();
     expect(s.turns).toEqual([]);
     expect(s.row(m)).toMatchObject({ state: "rejected", decidedBy: "owner" });
+  });
+
+  test("one the owner has answered himself since is handled: no turn, also when it was queued already; a request still waits", async () => {
+    const s = await setup();
+    const a = s.send({ text: "answered by hand" });
+    leftWaiting(s, a, "off");
+    await write(s, a.thread, "owner");
+    const b = s.send({ text: "queued behind other work" }), c = s.send({ text: "do it" }), d = s.send({ text: "his words came before", thread: a.thread });
+    raiseAsk(s.db, s.friend.deviceId, c.id, "fix it");
+    s.db.query("UPDATE work SET done = 1 WHERE msg_id = ?").run(c.id);
+    leftWaiting(s, b);
+    leftWaiting(s, d);
+    s.host.refuse = "busy";
+    await s.tick();
+    expect(s.row(b)).toMatchObject({ state: "direct", desk: null });
+    await write(s, b.thread, "owner");
+    await write(s, c.thread, "owner");
+    await s.tick();
+    delete s.host.refuse;
+    await s.tick();
+    expect(s.turns.map((t) => t.m.msgs.map((x) => x.id))).toEqual([[d.id]]);
+    expect([a, b].map((m) => s.row(m))).toEqual([a, b].map(() => expect.objectContaining({ state: "direct", desk: "quiet", held: null })));
+    expect(reviewList(s.db).map((r) => r.msgId)).toEqual([c.id]);
+    expect(s.runs).toEqual([]);
   });
 
   test("the gate still holds: stop all, talk off, a paused manager or conversation, and they go once it opens", async () => {

@@ -63,7 +63,8 @@ describe("request card", () => {
     const out = body([msg({ text: "word ".repeat(600) + "THE-END", review: review() })]);
     expect(out).toContain("Rusa asks for work");
     expect(out).toContain("fix the login page");
-    expect(out.split("THE-END")).toHaveLength(2); // once, in the bubble the card hangs under
+    expect(out.split("THE-END")).toHaveLength(3); // in the bubble, and raw in the card: a Yes covers these words, not the ask
+    expect(body([msg({ text: "**run** `x`", review: review() })])).toContain(">**run** `x`</blockquote>");
     for (const label of ["Yes, let Baru do it", ">No<", "Another manager…", ">Block<"]) expect(out).toContain(label);
   });
   test("friend text is never a link, image or HTML", () => {
@@ -268,8 +269,11 @@ describe("straight to the manager", () => {
       expect(body([], { data: withHeld(held({ held: "first" })) })).toContain("Rusa wrote to Baru");
     });
 
-    test("the card says nothing the bubble above it says already", () => {
+    test("the plain card repeats the bubble above it only when hidden characters were found", () => {
       expect(body([greeting()]).split("Hello there")).toHaveLength(2);
+      const out = body([greeting({ text: "Hello​ there" })]);
+      expect(out.split("Hello⟨U+200B⟩ there")).toHaveLength(3);
+      expect(out).toContain("Hidden characters found");
     });
   });
   test("the manager reading is said in words, and its own answer has no automatic tag", () => {

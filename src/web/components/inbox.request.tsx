@@ -16,7 +16,7 @@ export interface InboxRequestProps {
   from: string;
   /** Set when the message goes to the manager by itself later, and says when: no card then. */
   later?: string | null;
-  /** The friend's words as stored, shown in the bubble above; null when they are not on this device. */
+  /** The friend's words as stored; null when they are not on this device. */
   text: string | null;
   file?: PeerFileView | null;
   /** The manager the message was written to; null when none on this device. */
@@ -119,7 +119,12 @@ export function InboxRequest(p: InboxRequestProps) {
     <section aria-label={title} data-companion-row="never" className={`flex min-w-0 flex-col gap-2 rounded-xl border-2 bg-card p-3 text-sm text-card-foreground ${asks ? "border-tone-warning" : ""}`}>
       <h4 className="font-semibold [overflow-wrap:anywhere]">{title}</h4>
       {p.review.ask && <p className="[overflow-wrap:anywhere] text-muted-foreground">{revealHidden(p.review.ask).text}</p>}
-      {words === null && <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p>}
+      {words === null ? <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p> : (asks || words.hidden) && (
+        // Raw: the ask is a model's line the sender may have steered, and the bubble above draws the words as markdown. A Yes covers these.
+        <blockquote tabIndex={0} aria-label={`${p.from}'s own words`} className="focus-ring max-h-48 overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {words.text || "No text, only a file."}
+        </blockquote>
+      )}
       {words?.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
       {p.file && <p className="text-xs break-all text-muted-foreground">Attached: {fileLine(p.file)} (the manager only learns the file exists)</p>}
       <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">

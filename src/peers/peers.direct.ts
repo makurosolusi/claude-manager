@@ -17,7 +17,7 @@ import { isDirect } from "./peers.settings.ts";
 import { fileOf } from "./peers.thread.ts";
 import { MESSAGE_NOTE } from "./peers.thread.gate.ts";
 import type { Identity } from "./peers.types.ts";
-import { giveWaiting, holdAll } from "./peers.waiting.ts";
+import { giveWaiting, holdAll, holdUnable } from "./peers.waiting.ts";
 
 // A message from another device goes to the manager it names, as a message turn (#294): a turn of its own in which the manager can
 // answer, or ask the owner, and nothing else (host/manager.message.ts sets the lock). A busy manager gets it later. One that can't
@@ -114,7 +114,7 @@ async function giveGroup(ctx: ChatCtx, me: Identity, jobs: readonly Job[], manag
       if (!text) return void db.query("UPDATE work SET done = 1 WHERE seq = ?").run(first.seq);
       if (manager.central && friend && first.kind !== "talk") { // nobody replies in Central's name
         const open = jobs.filter((j) => db.query("UPDATE work SET done = 1 WHERE seq = ? AND done = 0").run(j.seq).changes === 1);
-        return holdAll(db, me.deviceId, open, "unable");
+        return holdUnable(db, me.deviceId, open, manager, now);
       }
       for (const j of jobs) {
         admit(db, { from: j.from_device, id: j.msg_id, thread: j.thread_id, target: j.target });

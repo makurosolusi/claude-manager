@@ -51,7 +51,7 @@ export interface ChatMsg {
 export const isAuto = (m: Pick<ChatMsg, "data">): boolean => (m.data as { auto?: unknown } | null | undefined)?.auto === true;
 
 /** A manager running on this device, as the directory needs it. */
-export interface LocalManager { id: string; label: string; name?: string; call?: string; aliases?: string[]; animal?: string; project: string; status: string; task?: string; /** T-854: the owner's Central agent, never in a remote directory; a friend can't start a conversation with it. */ central?: true }
+export interface LocalManager { id: string; label: string; name?: string; call?: string; aliases?: string[]; animal?: string; project: string; status: string; task?: string; /** T-854: the owner's Central agent, never in a remote directory; a friend can't start a conversation with it. */ central?: true; /** It can't take a message turn as it is now: in a terminal, exited, or unattended. Never in a directory. */ shut?: true }
 
 /** What the host adds: which managers exist, and how to put text in front of one (a turn, a note, or held). */
 export interface ChatCtx extends PeersCtx {
