@@ -8,6 +8,9 @@ import { Placeholder } from "@tiptap/extension-placeholder";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { TaskItem } from "@tiptap/extension-task-item";
 import { TaskList } from "@tiptap/extension-task-list";
+import type { Node } from "@tiptap/pm/model";
+import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
 import { Suggestion } from "@tiptap/suggestion";
 import { addImages, imageFiles, NOTE_IMAGE_TYPES } from "../lib/notes.image.ts";
@@ -18,6 +21,8 @@ export type EditorCommand = SlashId | "bold" | "italic" | "strike" | "inlineCode
 
 /** What the "/" menu needs to draw itself; `pick` runs the item and removes the typed "/word". */
 export interface SlashView { items: SlashItem[]; rect: DOMRect | null; pick: (item: SlashItem) => void }
+/** Where a bullet was said: `text` is the bullet as the summary wrote it, `n` the segment, `label` and `title` what its button shows. */
+export interface SaidMark { text: string; n: number; label: string; title: string }
 export interface NotesEditorOptions {
   element: HTMLElement;
   markdown: string;
@@ -26,6 +31,8 @@ export interface NotesEditorOptions {
   onChange: (markdown: string) => void;
   /** The selection or formatting changed: the toolbar redraws. */
   onTransaction: () => void;
+  /** The time button of a bullet was clicked: segment `n`. */
+  onSaid: (n: number) => void;
   /** Saves one picture and answers its URL (the page's upload call). */
   upload: (file: File) => Promise<{ url: string }>;
   onProblem: (message: string) => void;
@@ -45,6 +52,8 @@ export interface NotesEditorHandle {
   addImages: (files: File[]) => void;
   /** Puts plain words where the cursor is, or in a new paragraph at the end when the owner has not clicked into the text yet. */
   insertText: (text: string) => void;
+  /** Shows a time button after each bullet that one of `marks` names, in place of those that are shown. */
+  setSaid: (marks: readonly SaidMark[]) => void;
   focus: () => void;
   destroy: () => void;
 }
@@ -75,6 +84,81 @@ function choosePictures(done: (files: File[]) => void): void {
   input.onchange = () => done(imageFiles(input.files));
   input.click();
 }
+
+// --- where a bullet was said: a button drawn behind it. It is a decoration, not a part of the document, so it is in no saved or copied text.
+
+/** `pos`: where the words of the bullet start. */
+interface Placed { pos: number; mark: SaidMark }
+const saidKey = new PluginKey<Placed[]>("saidAt");
+const BULLETS: ReadonlySet<string> = new Set(["listItem", "taskItem"]);
+/** Written behind a bullet by the host when it became a card, so it is no edit of the owner. */
+const TASK_NO = / \(T-\d+\)$/;
+
+/** The words of the bullet whose text starts at `pos`; null when that is no bullet. */
+function bulletAt(doc: Node, pos: number): string | null {
+  const at = doc.resolve(pos);
+  return at.depth > 1 && at.parent.isTextblock && BULLETS.has(at.node(-1).type.name) && at.index(-1) === 0 ? at.parent.textContent.replace(TASK_NO, "") : null;
+}
+
+/** Bullets and marks with the same words belong together, both in the order of the note: so the mark after the last one placed comes first. */
+function placeSaid(doc: Node, marks: readonly SaidMark[]): Placed[] {
+  const used = new Set<number>(), out: Placed[] = [];
+  let last = -1;
+  doc.descendants((node, before) => {
+    const words = node.isTextblock ? bulletAt(doc, before + 1) : null;
+    if (words === null) return;
+    const same = [...marks.keys()].filter((i) => !used.has(i) && marks[i]!.text === words);
+    const i = same.find((n) => n > last) ?? same[0];
+    if (i === undefined) return;
+    used.add(last = i);
+    out.push({ pos: before + 1, mark: marks[i]! });
+  });
+  return out;
+}
+
+function saidButton(mark: SaidMark, onSaid: (n: number) => void): HTMLElement {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "note-said";
+  el.textContent = el.ariaLabel = mark.label;
+  el.title = mark.title;
+  el.onmousedown = (e) => e.preventDefault(); // the cursor stays where it is
+  el.onclick = () => onSaid(mark.n);
+  return el;
+}
+
+/** The buttons follow their bullets; one goes as soon as the words of its bullet change. */
+export const saidPlugin = (onSaid: (n: number) => void) => new Plugin<Placed[]>({
+  key: saidKey,
+  state: {
+    init: () => [],
+    apply: (tr, was) => {
+      const marks = tr.getMeta(saidKey) as readonly SaidMark[] | undefined;
+      if (marks) return placeSaid(tr.doc, marks);
+      if (!tr.docChanged) return was;
+      return was.flatMap(({ pos, mark }) => {
+        const to = tr.mapping.mapResult(pos);
+        return !to.deleted && bulletAt(tr.doc, to.pos) === mark.text ? [{ pos: to.pos, mark }] : [];
+      });
+    },
+  },
+  props: {
+    decorations: (state) => DecorationSet.create(state.doc, saidIn(state).map(({ pos, mark }) =>
+      Decoration.widget(state.doc.resolve(pos).end(), () => saidButton(mark, onSaid), { side: 1, key: JSON.stringify(mark), stopEvent: () => true, ignoreSelection: true }))),
+  },
+});
+export const saidIn = (state: EditorState): readonly Placed[] => saidKey.getState(state) ?? [];
+/** TipTap adds an empty paragraph after a list that ends the text, on the first step that lacks this mark (`skipTrailingNodeMeta`). */
+const NO_TRAILING = "skipTrailingNode";
+/** The step that shows the buttons of `marks`. It changes nothing in the document, so opening a note still saves nothing. */
+export const saidStep = (state: EditorState, marks: readonly SaidMark[]): Transaction => state.tr.setMeta(saidKey, marks).setMeta(NO_TRAILING, true);
+
+/** What a note can hold, read from and written as markdown. */
+export const NOTE_FORMAT = [
+  StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } } }),
+  Markdown, TaskList, TaskItem.configure({ nested: true }), Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
+  Image.configure({ allowBase64: false }),
+];
 
 /** Starts the editor in `o.element`. */
 export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
@@ -131,16 +215,14 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
     },
   });
 
+  const said = Extension.create({ name: "saidAt", addProseMirrorPlugins: () => [saidPlugin(o.onSaid)] });
+
   editor = new Editor({
     element: o.element,
     editable: o.editable,
     content: o.markdown,
     contentType: "markdown",
-    extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true, HTMLAttributes: { rel: "noopener noreferrer", target: "_blank" } } }),
-      Markdown, TaskList, TaskItem.configure({ nested: true }), Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
-      Image.configure({ allowBase64: false }), Placeholder.configure({ placeholder: o.placeholder }), slash,
-    ],
+    extensions: [...NOTE_FORMAT, Placeholder.configure({ placeholder: o.placeholder }), slash, said],
     editorProps: {
       attributes: { class: "notes-prose", "aria-label": "Note text", spellcheck: "true" },
       handlePaste: (_v, e) => { const f = imageFiles(e.clipboardData?.files); if (!f.length) return false; upload(f); return true; },
@@ -168,6 +250,7 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
     setLink: (href) => { const c = editor.chain().focus().extendMarkRange("link"); (href ? c.setLink({ href }) : c.unsetLink()).run(); },
     addImages: upload,
     insertText,
+    setSaid: (marks) => editor.view.dispatch(saidStep(editor.state, marks)),
     focus: () => editor.commands.focus(),
     destroy: () => editor.destroy(),
   };

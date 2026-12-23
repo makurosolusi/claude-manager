@@ -121,7 +121,7 @@ describe("what the note says about its recording", () => {
     expect(factsOf(detail({ audio: "deleted" }, { bytes: 0 }))).toContain("Audio deleted");
   });
   test("privacy mode shows nothing of it; a recording that can't be read says why", () => {
-    const rec = { detail: detail(), error: null, busy: false, refresh: noop, act: noop };
+    const rec = { detail: detail(), error: null, busy: false, refresh: noop, act: noop, fix: async () => undefined };
     expect(text(<RecordingHead rec={rec} readOnly hidden />)).toBe("|The recording is hidden in privacy mode.|");
     expect(text(<RecordingHead rec={{ ...rec, detail: null, error: "The host is off." }} readOnly={false} />)).toContain("The recording could not be read: The host is off.");
     expect(text(<RecordingHead rec={{ ...rec, detail: detail({ state: "waiting", why: "retry" }) }} readOnly={false} />)).toContain("|Try again|");
@@ -179,7 +179,7 @@ describe("room for the bar", () => {
 
 describe("around the note", () => {
   test("a task from the summary waits for the owner's click", () => {
-    const out = text(<NoteItems items={actionItems("## Action items\n- [ ] Budi: send the offer")} canMake onMake={async () => undefined} taskHref={() => "#"} />);
+    const out = text(<NoteItems items={actionItems("## Action items\n- [ ] Budi: send the offer")} canMake onMake={async () => undefined} onMakeAll={async () => undefined} taskHref={() => "#"} />);
     expect(out).toContain("Budi: send the offer|Make task");
   });
 });

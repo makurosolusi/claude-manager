@@ -29,7 +29,13 @@
 .notes-prose th { background: var(--muted); font-weight: 600; text-align: left; }
 .notes-prose .selectedCell::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--primary) 18%, transparent); pointer-events: none; }
 .notes-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted-foreground); float: left; height: 0; pointer-events: none; }
+/* Where a bullet of the summary was said. An inline block, so the line through a ticked item does not reach it. */
+.notes-prose .note-said { position: relative; display: inline-block; margin-left: 0.5em; padding: 0 0.45em; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); font-size: 0.75rem; line-height: 1.25rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; user-select: none; }
+.notes-prose .note-said:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+.notes-prose .note-said:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 @media (max-width: 640px) {
+  .notes-prose .note-said { line-height: 1.5rem; }
+  .notes-prose .note-said::after { content: ""; position: absolute; inset: -0.6rem -0.4rem; } /* takes a finger; the button looks small */
   .notes-prose { font-size: 1rem; }
   .notes-prose .tableWrapper { overflow-x: auto; }
   .notes-prose table { table-layout: auto; min-width: 32rem; }
