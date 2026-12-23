@@ -1,4 +1,7 @@
-import { loopbackPortOf, readSeen, type SeenBrowser } from "../browser/browser.seen.ts";
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+import { loopbackPortOf, picksOwnPort, readSeen, userDataDirOf, type SeenBrowser } from "../browser/browser.seen.ts";
 import { processCommandOf } from "../system/proc.info.ts";
 import { CDP_MAX_MESSAGE_BYTES } from "./browser.cdp.ts";
 import type { StreamTab, Upstream, UpstreamEvents } from "./browser.frames.ts";
@@ -21,13 +24,48 @@ const SCREENCAST = { format: "jpeg", quality: 50, maxWidth: 480, maxHeight: 300 
 const LOOPBACK = "127.0.0.1";
 const TARGET_ID_RE = /^[\w-]{1,128}$/;
 const TEXT_MAX = 2000;
+/** Chrome's DevToolsActivePort is two short lines; anything bigger is not it. */
+const ACTIVE_PORT_MAX_BYTES = 1024;
+/** Longest wait for `lsof`. */
+const LSOF_MS = 3000;
 
 export interface SeenViewDeps {
   readSeen(): SeenBrowser[];
   commandOf(pid: number): string | null;
+  /** True when process `pid` itself listens on 127.0.0.1:`port`. */
+  listensOn(pid: number, port: number): Promise<boolean>;
   fetch(url: string, init: { signal: AbortSignal }): Promise<Response>;
 }
-export const realSeenViewDeps: SeenViewDeps = { readSeen, commandOf: (pid) => processCommandOf(pid), fetch: (url, init) => fetch(url, init) };
+
+async function listensOn(pid: number, port: number): Promise<boolean> {
+  try {
+    const proc = Bun.spawn(["lsof", "-nP", "-a", "-p", String(pid), `-iTCP:${port}`, "-sTCP:LISTEN", "-Fn"], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "ignore", timeout: LSOF_MS });
+    const out = await new Response(proc.stdout).text();
+    await proc.exited; // lsof exits 1 when nothing matches: the output says it
+    return out.split("\n").includes(`n${LOOPBACK}:${port}`);
+  } catch (err) {
+    throw new Error(`cannot check which process listens on port ${port} (pid ${pid}): ${(err as Error).message}`);
+  }
+}
+export const realSeenViewDeps: SeenViewDeps = { readSeen, commandOf: (pid) => processCommandOf(pid), listensOn, fetch: (url, init) => fetch(url, init) };
+
+/** The port Chrome wrote into its profile's DevToolsActivePort: a small regular file (no symlink) whose first line is 1-65535. */
+async function activePortOf(dir: string): Promise<number> {
+  const path = join(dir, "DevToolsActivePort");
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((err: Error) => {
+    throw new Error(`cannot open ${path}: ${err.message}`);
+  });
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > ACTIVE_PORT_MAX_BYTES) throw new Error(`${path} is not a small regular file`);
+    const first = (await file.readFile("utf8")).split("\n")[0]!.trim();
+    const port = /^\d{1,5}$/.test(first) ? Number(first) : 0;
+    if (port < 1 || port > 65535) throw new Error(`${path} does not start with a port number`);
+    return port;
+  } finally {
+    await file.close();
+  }
+}
 
 /** One CDP command as JSON, only for an allowed method; throws for any other (input, navigation, script, close…). */
 export function seenCdpMessage(id: number, method: string, params: object = {}, sessionId?: string): string {
@@ -37,16 +75,23 @@ export function seenCdpMessage(id: number, method: string, params: object = {}, 
 
 /**
  * The loopback port of detected browser `id`, checked now: it must be a Chrome with a debugging port on this machine,
- * and the recorded pid must still run the recorded command with that same port. Throws the reason otherwise.
+ * and the recorded pid must still run the recorded command with that same port. When Chrome picked the port itself it is
+ * read from the profile folder, and believed only if that pid is the one listening on it. Throws the reason otherwise.
  */
-export function seenPort(id: string, deps: Pick<SeenViewDeps, "readSeen" | "commandOf"> = realSeenViewDeps): number {
+export async function seenPort(id: string, deps: Pick<SeenViewDeps, "readSeen" | "commandOf" | "listensOn"> = realSeenViewDeps): Promise<number> {
   const rec = deps.readSeen().find((s) => s.id === id);
   if (!rec) throw new Error(`no detected browser ${id}`);
   if (rec.kind !== "chrome-debug-port") throw new Error(`live view isn't possible for ${id}: it was started without a debugging port`);
-  const port = loopbackPortOf(rec.command);
-  if (port === null || port !== rec.port) throw new Error(`live view isn't possible for ${id}: its debugging port is not on this machine only`);
+  const own = picksOwnPort(rec.command);
+  const fixed = loopbackPortOf(rec.command);
+  if (!own && (fixed === null || fixed !== rec.port)) throw new Error(`live view isn't possible for ${id}: its debugging port is not on this machine only`);
   const now = deps.commandOf(rec.pid);
-  if (now === null || !now.startsWith(rec.command) || loopbackPortOf(now) !== port) throw new Error(`${id} is no longer the browser that was detected`);
+  if (now === null || !now.startsWith(rec.command) || (own ? !picksOwnPort(now) : loopbackPortOf(now) !== fixed)) throw new Error(`${id} is no longer the browser that was detected`);
+  if (!own) return fixed!;
+  const dir = userDataDirOf(now);
+  if (!dir || !isAbsolute(dir)) throw new Error(`live view isn't possible for ${id}: it names no profile folder to read its port from`);
+  const port = await activePortOf(dir);
+  if (!(await deps.listensOn(rec.pid, port))) throw new Error(`live view of ${id} refused: pid ${rec.pid} is not the one listening on port ${port}`);
   return port;
 }
 
@@ -82,7 +127,7 @@ const stateOf = (tabs: StreamTab[]) => ({ tabs, url: tabs.find((t) => t.active)?
 export async function openSeenUpstream(id: string, on: UpstreamEvents, o: { openMs?: number; frameMs?: number; listMs?: number; deps?: SeenViewDeps } = {}): Promise<Upstream> {
   const deps = o.deps ?? realSeenViewDeps;
   const openMs = o.openMs ?? SEEN_OPEN_MS;
-  const port = seenPort(id, deps);
+  const port = await seenPort(id, deps);
   await getJson(deps, port, "/json/version", openMs);
   const tabs = pagesOf(await getJson(deps, port, "/json/list", openMs));
   const page = tabs.find((t) => t.active);

@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
-import { cardPlace, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
+import { cardPlace, NoPicture, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { ReadError } from "@/components/read.error.tsx";
@@ -254,11 +254,11 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
   return (
     <li ref={ref} className="@container/brow min-w-0 p-2">
       <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
-        {watchable && <div style={{ aspectRatio: ratio }} className={THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative size-full" /></div>}
+        {watchable && <div style={{ aspectRatio: ratio }} className={page.outside ? "hidden" : THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative size-full" /></div>}
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
           <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : t.fallback}</Truncate>
           <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={`${meta}. ${t.notOurs}`}>{meta}<span className="sr-only">. {t.notOurs}</span></p>
-          {!watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} />}
+          <NoPicture seen={b} page={page} />
           {page.outside ? null : asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
               <Button size="sm" variant="secondary" className={TOUCH} disabled title={t.noTakeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>

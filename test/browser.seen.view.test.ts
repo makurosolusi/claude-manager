@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Server } from "bun";
-import { isSeenId, loopbackPortOf, readSeen, type SeenBrowser } from "../src/browser/browser.seen.ts";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isSeenId, loopbackPortOf, readSeen, userDataDirOf, type SeenBrowser } from "../src/browser/browser.seen.ts";
 import type { PsRow } from "../src/machine/process.scan.ts";
 import { createBroker } from "../src/server/browser.broker.ts";
 import type { UpstreamFrame } from "../src/server/browser.frames.ts";
-import { openSeenUpstream, pagesOf, SEEN_CDP_METHODS, seenCdpMessage, seenPort, type SeenViewDeps } from "../src/server/browser.seen.view.ts";
+import { openSeenUpstream, pagesOf, realSeenViewDeps, SEEN_CDP_METHODS, seenCdpMessage, seenPort, type SeenViewDeps } from "../src/server/browser.seen.view.ts";
 import { keyboardIdOf, type TermWs } from "../src/server/managers.term.ts";
 import { processCommandOf } from "../src/system/proc.info.ts";
 import { makeRig, type Rig } from "./browser/session.deps";
@@ -73,7 +76,17 @@ const rec = (over: Partial<SeenBrowser> = {}): SeenBrowser => ({
   id: "b-seen-1", pid: 4242, command: `chrome --remote-debugging-port=${cdp.port}`, kind: "chrome-debug-port", port: cdp.port, startedAt: null,
   starter: { claudePid: null, agentType: null, session: null, cwd: null }, firstSeen: 1, lastSeen: 1, ...over,
 });
-const deps = (r: SeenBrowser, command: string | null = r.command): SeenViewDeps => ({ readSeen: () => [r], commandOf: () => command, fetch: (u, i) => fetch(u, i) });
+const deps = (r: SeenBrowser, command: string | null = r.command): SeenViewDeps => ({ readSeen: () => [r], commandOf: () => command, listensOn: realSeenViewDeps.listensOn, fetch: (u, i) => fetch(u, i) });
+
+/** A Chrome that picked its own port: a profile folder (its name has a space) and, unless `file` is null, the port file in it. */
+function ownPort(file: string | null, pid = process.pid) {
+  const dir = mkdtempSync(join(tmpdir(), "seen profile "));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }));
+  if (file !== null) writeFileSync(join(dir, "DevToolsActivePort"), file);
+  const r = rec({ pid, port: null, command: `chrome --remote-debugging-port=0 --user-data-dir=${dir} about:blank` });
+  return { dir, r };
+}
+const noEvents = { frame: () => {}, state: () => {}, ended: () => {} };
 
 test("only the screencast methods may be sent; input, navigation, script and close are refused", () => {
   expect([...SEEN_CDP_METHODS].sort()).toEqual(["Page.screencastFrameAck", "Page.startScreencast", "Page.stopScreencast"]);
@@ -92,16 +105,56 @@ test("a port counts only when it listens on this machine alone", () => {
   expect(isSeenId("b-1")).toBe(false);
 });
 
-test("the port is checked again against the pid before any connection", () => {
+test("the port is checked again against the pid before any connection", async () => {
   const r = rec();
-  expect(seenPort(r.id, deps(r))).toBe(cdp.port);
-  expect(() => seenPort("b-seen-9", deps(r))).toThrow("no detected browser b-seen-9");
-  expect(() => seenPort(r.id, deps(rec({ kind: "chrome-debug-pipe" })))).toThrow("started without a debugging port");
-  expect(() => seenPort(r.id, deps(r, null))).toThrow("no longer the browser that was detected");
-  expect(() => seenPort(r.id, deps(r, "chrome --remote-debugging-port=1"))).toThrow("no longer the browser that was detected");
+  expect(await seenPort(r.id, deps(r))).toBe(cdp.port);
+  await expect(seenPort("b-seen-9", deps(r))).rejects.toThrow("no detected browser b-seen-9");
+  await expect(seenPort(r.id, deps(rec({ kind: "chrome-debug-pipe" })))).rejects.toThrow("started without a debugging port");
+  await expect(seenPort(r.id, deps(r, null))).rejects.toThrow("no longer the browser that was detected");
+  await expect(seenPort(r.id, deps(r, "chrome --remote-debugging-port=1"))).rejects.toThrow("no longer the browser that was detected");
   const wide = rec({ command: `chrome --remote-debugging-address=0.0.0.0 --remote-debugging-port=${cdp.port}` });
-  expect(() => seenPort(wide.id, deps(wide))).toThrow("not on this machine only");
+  await expect(seenPort(wide.id, deps(wide))).rejects.toThrow("not on this machine only");
   expect(cdp.paths).toEqual([]); // nothing was contacted
+});
+
+test("the user data folder may hold spaces and be followed by flags or a page address", () => {
+  expect(userDataDirOf("chrome --user-data-dir=/tmp/a b --headless")).toBe("/tmp/a b");
+  expect(userDataDirOf("chrome --user-data-dir=/tmp/a b about:blank")).toBe("/tmp/a b");
+  expect(userDataDirOf("chrome --remote-debugging-port=0")).toBeNull();
+});
+
+test("port 0: the picture comes from the port Chrome wrote into its folder", async () => {
+  const { r } = ownPort(`${cdp.port}\n/devtools/browser/abc\n`);
+  const frames: UpstreamFrame[] = [];
+  const up = await openSeenUpstream(r.id, { ...noEvents, frame: (f) => frames.push(f) }, { deps: deps(r), frameMs: 0, listMs: SLOW });
+  await until(() => frames.length >= 1);
+  await up.stop();
+});
+
+test("port 0: a port another process listens on is refused before any connection", async () => {
+  const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60000)"], { stdout: "ignore", stderr: "ignore" });
+  stops.push(() => other.kill());
+  const { r } = ownPort(`${cdp.port}\n`, other.pid);
+  await expect(openSeenUpstream(r.id, noEvents, { deps: deps(r) })).rejects.toThrow("is not the one listening");
+  expect(cdp.paths).toEqual([]);
+});
+
+test("port 0: a symlink, a big file or rubbish is refused", async () => {
+  for (const bad of ["abc\n", "0\n", "70000\n", `${cdp.port}x\n`, `${cdp.port}\n${"x".repeat(2000)}`]) {
+    const { r } = ownPort(bad);
+    await expect(seenPort(r.id, deps(r))).rejects.toThrow("DevToolsActivePort");
+  }
+  const real = ownPort(`${cdp.port}\n`);
+  const link = ownPort(null);
+  symlinkSync(join(real.dir, "DevToolsActivePort"), join(link.dir, "DevToolsActivePort"));
+  await expect(seenPort(link.r.id, deps(link.r))).rejects.toThrow("cannot open");
+});
+
+test("port 0: no port file yet fails, and works once Chrome has written it", async () => {
+  const { dir, r } = ownPort(null);
+  await expect(seenPort(r.id, deps(r))).rejects.toThrow("cannot open");
+  writeFileSync(join(dir, "DevToolsActivePort"), `${cdp.port}\n`);
+  expect(await seenPort(r.id, deps(r))).toBe(cdp.port);
 });
 
 test("pages: only page targets with plain ids, the first one active", () => {

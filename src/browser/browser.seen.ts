@@ -32,12 +32,28 @@ const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
 /** True for an id the scan gives a detected browser (b-seen-N). */
 export const isSeenId = (id: string): boolean => /^b-seen-\d+$/.test(id);
 
+const localOnly = (command: string): boolean => {
+  const address = ADDRESS_RE.exec(command)?.[1];
+  return address === undefined || LOOPBACK_HOSTS.includes(address);
+};
+
 /** The debugging port in a command line, only when it listens on this machine alone; null otherwise. */
 export function loopbackPortOf(command: string): number | null {
-  const address = ADDRESS_RE.exec(command)?.[1];
-  if (address !== undefined && !LOOPBACK_HOSTS.includes(address)) return null;
+  if (!localOnly(command)) return null;
   const port = Number(PORT_RE.exec(command)?.[1]);
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+}
+
+/** True when Chrome picks the port itself (`--remote-debugging-port=0`), on this machine alone. */
+export const picksOwnPort = (command: string): boolean => localOnly(command) && PORT_RE.exec(command)?.[1] === "0";
+
+/**
+ * The `--user-data-dir` folder of a full command line, or null. `ps` drops the quoting, so a folder with spaces runs to
+ * the next ` --` or the end; trailing page addresses (about:blank, https://…) are not part of it.
+ */
+export function userDataDirOf(command: string): string | null {
+  const dir = /(?:^|\s)--user-data-dir=(.*?)(?=\s--|\s*$)/.exec(command)?.[1]?.replace(/(?:\s+(?:about|data|chrome|file|https?):\S*)+$/, "");
+  return dir || null;
 }
 
 export type SeenKind = "chrome-debug-port" | "chrome-debug-pipe" | "firefox-juggler" | "webkit-inspector";
