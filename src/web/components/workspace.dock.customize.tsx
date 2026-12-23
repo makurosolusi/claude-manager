@@ -102,7 +102,7 @@ export function CustomizePanel({ id, widgets, hidden, kept, states = {}, onShow,
         {widgets.map((w) => {
           const title = dockTitles()[w];
           return (
-            <li key={w} className="flex items-center gap-2">
+            <li key={w} className="flex items-center">
               <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm whitespace-nowrap max-sm:min-h-11">
                 <input type="checkbox" className={cn("size-4 shrink-0", FOCUS)} checked={!hidden.includes(w)} onChange={(e) => onShow(w, e.target.checked)} />
                 {title}

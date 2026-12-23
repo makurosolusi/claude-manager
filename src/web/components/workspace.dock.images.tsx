@@ -15,11 +15,11 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    result: "result", results: "results", picture: "picture", pictures: "pictures", files: "Files made in this chat", stale: "the images", none: "Nothing made in this chat yet",
+    result: "result", results: "results", picture: "picture", pictures: "pictures", files: "Files made in this chat", stale: "the images", none: "Nothing yet",
     hint: "Pages and documents made here show up, with pictures you send and ones a tool returns.",
   },
   {
-    result: "hasil", results: "hasil", picture: "gambar", pictures: "gambar", files: "File yang dibuat di chat ini", stale: "gambar", none: "Belum ada yang dibuat di chat ini",
+    result: "hasil", results: "hasil", picture: "gambar", pictures: "gambar", files: "File yang dibuat di chat ini", stale: "gambar", none: "Belum ada",
     hint: "Halaman dan dokumen yang dibuat di sini akan muncul, juga gambar yang Anda kirim dan yang dihasilkan tool.",
   },
 );

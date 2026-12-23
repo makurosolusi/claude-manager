@@ -50,7 +50,7 @@ export const mediaUrl = (m: Pick<TgHistoryMedia, "file">): string | null => (m.f
 
 const SAY = words(
   { file: "File", photo: "Photo", video: "Video", gif: "GIF", today: "Today", yesterday: "Yesterday", notLinked: "Not linked" },
-  { file: "File", photo: "Foto", video: "Video", gif: "GIF", today: "Hari ini", yesterday: "Kemarin", notLinked: "Belum terhubung" },
+  { file: "File", photo: "Foto", video: "Video", gif: "GIF", today: "Hari ini", yesterday: "Kemarin", notLinked: "Belum aktif" },
 );
 
 /** A media item in words, for the widget and a missing copy. */

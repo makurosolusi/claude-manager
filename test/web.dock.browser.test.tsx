@@ -36,7 +36,7 @@ describe("Browser widget", () => {
     expect(out).not.toContain("Page theirs");
     expect(out).not.toMatch(/<details open/);
     expect(browserMeta(here, 2)).toBe("1 waits for you · 1 open");
-    expect(browserMeta([], 1)).toBe("1 other browser on this computer");
+    expect(browserMeta([], 1)).toBe("1 other browser");
     expect(browserMeta([], 0)).toBe("None open");
   });
   test("two browsers of one manager have different names beside Stop, with the name people call it by", () => {
