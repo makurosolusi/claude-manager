@@ -25,6 +25,7 @@ import { driveTool } from "./mcp.drive.ts";
 import { browserPageTool } from "./mcp.browser.ts";
 import { terminalTools } from "./mcp.terminal.ts";
 import { voiceTools } from "./mcp.voice.ts";
+import { saidTools, trimWorkers } from "./mcp.said.ts";
 import { centralRole, centralTools, type CentralRole } from "./mcp.central.ts";
 import { decisionTool, recordAfterGrant, RISK_CHECK_SCHEMA, SUMMARY_SCHEMA } from "./mcp.decisions.ts";
 
@@ -140,11 +141,11 @@ function approveTool(d: ToolDeps): McpTool {
 function listWorkersTool(d: ToolDeps): McpTool {
   return {
     name: "list_workers",
-    description: "List your background workers as the host tracks them: type, status, and whether the owner stopped or paused one. Don't restart a worker the owner stopped.",
+    description: "List your background workers as the host tracks them: type, status, and whether the owner stopped or paused one. Shows those still going and the last 10 ended, without their reports. Don't restart a worker the owner stopped.",
     inputSchema: { type: "object", properties: {} },
     async handler() {
       try {
-        return toolOk(JSON.stringify(await d.call({ verb: "workers.list", args: { managerId: d.managerId } })));
+        return toolOk(JSON.stringify(trimWorkers(await d.call({ verb: "workers.list", args: { managerId: d.managerId } }))));
       } catch (err) {
         const why = err instanceof HostCallError ? err.message : `${HOST_DOWN} (${reasonOf(err)})`;
         return toolError(`list_workers failed: ${why}`);
@@ -255,6 +256,6 @@ function listGrantsTool(d: ToolDeps): McpTool {
  */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED, role: CentralRole = centralRole(d.managerId)): McpTool[] {
   const dashboard = role === "member" ? [] : [showTool(d), driveTool(d)];
-  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), ...dashboard, ...centralTools(d, role), ...voiceTools(d), browserPageTool(d)];
+  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...saidTools(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), ...dashboard, ...centralTools(d, role), ...voiceTools(d), browserPageTool(d)];
   return approve ? [approveTool(d), ...tools] : tools;
 }

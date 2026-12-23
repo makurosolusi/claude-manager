@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { fold } from "./search.line.ts";
@@ -15,6 +15,8 @@ const FILE_MODE = 0o600;
 const SLOTS = 1000;
 /** A page never waits longer for another dashboard's write. */
 const BUSY_MS = 50;
+/** A tool call asks from its own process, where no page waits. */
+const ASK_BUSY_MS = 1000;
 const CACHE_KB = 16 * 1024;
 /** 2: a deleted chat leaves the file completely (`leaving`, `parts.left`); an index from before may hold words of one. */
 const VERSION = 2;
@@ -99,6 +101,22 @@ export class ChatIndex {
       log(`chat search: the index was unreadable (${(err as Error).message}); reading the chats again`);
       remove(path);
       return new ChatIndex(path, open(path));
+    }
+  }
+
+  /** The index as it is, only to ask it: null when there is none; one that can't be read throws and is left alone. */
+  static openExisting(path = chatsDbPath()): ChatIndex | null {
+    if (!existsSync(path)) return null;
+    const db = new Database(path, { readwrite: true }); // a WAL database can't always be read through a read-only handle
+    try {
+      db.run("PRAGMA query_only = ON");
+      db.run(`PRAGMA busy_timeout = ${ASK_BUSY_MS}`);
+      const at = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
+      if (at !== VERSION) throw new Error(`chats.db is version ${at}, this app reads ${VERSION}`);
+      return new ChatIndex(path, db);
+    } catch (err) {
+      db.close();
+      throw new Error(`open ${path}: ${(err as Error).message}`, { cause: err });
     }
   }
 
@@ -247,8 +265,11 @@ export class ChatIndex {
     return true;
   }
 
-  /** The newest messages holding every word, best way of matching first; `folder`: only chats of that folder and those inside it. */
-  find(q: string, limit: number, folders?: readonly string[]): Found[] {
+  /**
+   * The newest messages holding every word, best way of matching first; `folder`: only chats of that folder and those inside it;
+   * `sessions`: only those chats.
+   */
+  find(q: string, limit: number, folders?: readonly string[], sessions?: readonly string[]): Found[] {
     const words = searchWords(q);
     if (!words.length) return [];
     let scope = "";
@@ -258,13 +279,16 @@ export class ChatIndex {
       if (!inside.length) return [];
       scope = ` AND scope : (${inside.map((f) => `p${f.n}`).join(" OR ")})`;
     }
-    const parts = this.parts().map((n) => this.db.query<{ id: number }, [string, number]>(`SELECT rowid AS id FROM ${partTable(n)} WHERE ${partTable(n)} MATCH ? ORDER BY rowid DESC LIMIT ?`));
+    // Inside the match, not after it: the newest hits of all chats would crowd the asked ones out.
+    const only = sessions ? " AND rowid IN (SELECT s.id FROM chats c JOIN said s ON s.chat = c.n WHERE c.gone = 0 AND c.session IN (SELECT value FROM json_each(?3)))" : "";
+    const own = sessions ? [JSON.stringify(sessions)] : [];
+    const parts = this.parts().map((n) => this.db.query<{ id: number }, (string | number)[]>(`SELECT rowid AS id FROM ${partTable(n)} WHERE ${partTable(n)} MATCH ?1${only} ORDER BY rowid DESC LIMIT ?2`));
     const read = this.db.query<Omit<Found, "tier">, [string]>(
       `SELECT s.id, s.message, s.near, s.role, s.text, c.session, c.path, c.cwd FROM json_each(?) f JOIN said s ON s.id = f.value JOIN chats c ON c.n = s.chat WHERE c.gone = 0`);
     const out = new Map<number, Found>();
     const together = fold(words.join(" "));
     const take = (plan: string, max: number, tier: number): number => {
-      const ids = parts.flatMap((p) => p.all(`text : (${plan})${scope}`, max).map((r) => r.id)).sort((a, b) => b - a).slice(0, max);
+      const ids = parts.flatMap((p) => p.all(`text : (${plan})${scope}`, max, ...own).map((r) => r.id)).sort((a, b) => b - a).slice(0, max);
       const rows = read.all(JSON.stringify(ids));
       for (const r of rows) if (!out.has(r.id)) out.set(r.id, { ...r, tier: words.length > 1 && fold(r.text).includes(together) ? 0 : tier });
       return rows.length;

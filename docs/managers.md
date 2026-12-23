@@ -278,6 +278,8 @@ Known limit: Claude Code's `asyncRewake` did not wake an idle main session in ou
 
 ## Context and compaction
 
+A manager searches what you and it said earlier in its own chat, also before a compaction, with the MCP tool `chat_recall {query, limit}` (at most 10 hits and about 6,000 characters, secrets masked, never another chat; it needs the chat index the dashboard builds). `list_workers` answers with the workers still going and the last 10 ended, without their reports.
+
 Claude Code compacts a long session by itself; nobody has to do anything. Right after, a session with workers (and every manager) gets its goal, open tasks, decisions, running workers and their directories back. `mcp__cm__status` reports the current context percentage.
 
 ## Self-work meter
