@@ -11,7 +11,7 @@ import { TeamSwitcher } from "../src/web/components/workspace.team.switcher.tsx"
 import { authStatus, CONNECTION_TEXT, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { PastRow } from "../src/web/components/workspace.recents.tsx";
 import { STARTERS } from "../src/web/lib/workspace.model.ts";
-import { askDirectly, heroOf, pendingReason, isTeamAgent, placeholderFor, sendLabelFor, startersFor, STARTERS_MAX, startOfDay, teamCards, teamSpend } from "../src/web/lib/workspace.hero.ts";
+import { askDirectly, heroOf, pendingReason, isTeamAgent, placeholderFor, startersFor, STARTERS_MAX, startOfDay, teamCards, teamSpend } from "../src/web/lib/workspace.hero.ts";
 import { BUSY_CHATS_MAX, busyAgents } from "../src/web/lib/workspace.hero.use.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { duplicateStamps } from "../src/web/lib/workspace.recents.ts";
@@ -59,7 +59,6 @@ describe("hero view model", () => {
     for (const h of [loading, gone]) {
       expect(h.name).not.toBe("Plain Claude");
       expect(placeholderFor(h, "zoomin")).toBe("Tell your team what you need…");
-      expect(sendLabelFor(h)).toBe("Send to team");
       expect(startersFor(h, "zoomin")).toEqual([]);
       expect(pendingReason(h)).toBeTruthy();
     }
@@ -105,9 +104,7 @@ describe("composer words", () => {
     expect(placeholderFor(heroOf("manager", snap), "zoomin")).toBe("Tell Max what you need…");
     expect(placeholderFor(heroOf("claude", snap), "zoomin")).toBe("Ask Claude about zoomin");
   });
-  test("Send reads Send to team only when a team answers", () => {
-    expect(sendLabelFor(heroOf("division:frontend", snap))).toBe("Send to team");
-    expect(sendLabelFor(heroOf("claude", snap))).toBeUndefined();
+  test("asking one bot directly names its agent", () => {
     expect(askDirectly({ name: "coder" })).toBe("Ask the coder agent directly: ");
   });
 });

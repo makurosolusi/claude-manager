@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ConversationButton, CONVERSATION_TIP } from "../src/web/components/conversation.button.tsx";
-import { MicButton } from "../src/web/components/mic.button.tsx";
+import { CONVERSATION_TIP } from "../src/web/components/conversation.button.tsx";
+import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 import { secureHint } from "../src/web/lib/secure.context.ts";
 
@@ -156,11 +156,9 @@ test("listenReady: asks once, caches briefly, asks again after the TTL, and says
   resetListenCheck();
 });
 
-test("the conversation button starts off, says what it does, and leaves the plain mic usable", () => {
-  const html = renderToStaticMarkup(createElement("div", null,
-    createElement(ConversationButton, { managerId: "m-1", working: false, send: () => undefined }),
-    createElement(MicButton, { onText: () => undefined })));
-  expect(html).toContain('aria-label="Conversation" title="Conversation"');
+test("the voice button starts off, dictates on a click, and says what a conversation does", () => {
+  const html = renderToStaticMarkup(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
+  expect(html).toContain('aria-label="Conversation: talk back and forth"');
   expect(html).toContain('aria-label="Talk" title="Talk"');
   expect(html).toContain('aria-pressed="false"');
   expect(html).toContain("max-sm:h-11 max-sm:min-w-11"); // 44 px on phones

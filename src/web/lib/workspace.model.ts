@@ -15,27 +15,37 @@ export const STARTERS = [
   { label: "Write tests", prompt: "Find the most important code without tests and write tests for it with the project's test runner." },
 ] as const;
 
-/** Mode chip choices: every Claude Code permission mode. `value` is what the permission-mode route takes. */
-export const MODES: readonly { value: PermissionMode; label: string; hint: string; risky?: true }[] = [
+/** Mode choices: every Claude Code permission mode under a plain name. `value` is what the permission-mode route takes. */
+export const MODES: readonly { value: PermissionMode; label: string; hint: string }[] = [
   { value: "default", label: "Ask first", hint: "Asks before changing files or running commands" },
-  { value: "acceptEdits", label: "Edit automatically", hint: "Changes files without asking; still asks before commands" },
+  { value: "acceptEdits", label: "Edit without asking", hint: "Changes files by itself; still asks before commands" },
   { value: "plan", label: "Plan only", hint: "Makes a plan and changes nothing until you approve" },
-  { value: "auto", label: "Auto", hint: "Claude Code checks each step and asks only for risky ones" },
-  { value: "dontAsk", label: "Don't ask", hint: "Never asks; anything not already allowed is skipped", risky: true },
-  { value: "bypassPermissions", label: "Bypass permissions", hint: "Never asks and runs everything, commands included. Use only in a sandbox or VM", risky: true },
+  { value: "auto", label: "Ask when risky", hint: "Claude Code checks each step and asks only for risky ones" },
+  { value: "dontAsk", label: "Only what's allowed", hint: "Never asks; anything not already allowed is skipped" },
+  { value: "bypassPermissions", label: "Don't ask", hint: "Never asks; runs commands and changes files by itself" },
 ];
-/** What the Mode chip says. Always the real mode: no mode yet reads as the Claude Code setting, an unknown one as its raw name. */
-export const modeLabel = (mode: string | null | undefined): string => (!mode ? "Your Claude Code setting" : MODES.find((m) => m.value === mode)?.label ?? mode);
+/** The name of a mode; an unknown one keeps its raw name, and one that can't be told yet is "Default". */
+export const modeLabel = (mode: string | null | undefined): string => (!mode ? "Default" : MODES.find((m) => m.value === mode)?.label ?? mode);
 
-/** Short chip label of a mode ("Ask", "Auto-edit"…); the menu keeps the long `modeLabel`. */
-const MODE_SHORT: Record<string, string> = { default: "Ask", acceptEdits: "Auto-edit", plan: "Plan", bypassPermissions: "Bypass", dontAsk: "Don't ask", auto: "Auto" };
-export const modeShort = (mode: string | null | undefined): string => (!mode ? "Default mode" : MODE_SHORT[mode] ?? mode);
-/** Modes where Claude acts without asking: the chip shows them in the warning colour. */
-export const riskyMode = (mode: string | null | undefined): boolean => MODES.some((m) => m.value === mode && m.risky);
+/** What still holds in "Don't ask" (docs/policy.md; MODE_TEXT.bypassPermissions in policy/preset.builtin.ts). */
+export const STILL_GUARDED: readonly string[] = [
+  "Deleting critical folders, and anything you made an ask rule for, still asks you.",
+  "Your private chats with people stay closed to every agent.",
+  "While it answers another device, it can only write messages.",
+  "Pushes, folder deletes and secret files ask you only when Protection is on. Off, they are only recorded.",
+];
+/** The other side of "Don't ask", for its details and its confirm. */
+export const NOT_A_SANDBOX = "This is not a sandbox: Claude can change or delete anything your account can. For work you don't trust, use a container or VM you can throw away.";
 
-/** Short model name for a chip: "claude-sonnet-4-6" → "Sonnet 4.6", an alias → its family; unset → "Default model". */
+/** The Options button's words: the role when it is not the usual one, then the model family and the mode, as far as they are known. */
+export function optionsWords(o: { role: string; usualRole: boolean; model: string | undefined; mode: string | null }): { role: string; state: string } {
+  const state = [o.model && modelShort(o.model).replace(/ [\d.]+$/, ""), o.mode && modeLabel(o.mode)].filter(Boolean).join(" · ");
+  return { role: o.usualRole ? "" : o.role, state: state || "Options" };
+}
+
+/** Short model name: "claude-sonnet-4-6" → "Sonnet 4.6", an alias → its family; not known → "Default". */
 export function modelShort(model: string | undefined): string {
-  if (!model) return "Default model";
+  if (!model) return "Default";
   const m = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d{1,2}))?(?:-(\d{1,2}))?(?:-|$|\[)/i.exec(model);
   if (!m) return model.replace(/^claude-/, "");
   const name = m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1).toLowerCase();

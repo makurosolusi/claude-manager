@@ -200,7 +200,7 @@ Workspace is a chat page for Claude Code in the style of claude.ai. It runs your
 
 - Chat with plain Claude, a manager or a division in a project. Replies stream; Stop (or Esc) interrupts.
 - Approvals appear as cards with Allow, Deny and, when Claude Code offers it, an "Always" option that says exactly what will be remembered. A Protection deny always wins.
-- The mode chip shows the mode Claude is really running in (including your own Claude Code setting) and switches it live. The model chip remembers your last pick per project.
+- One Options button under the message box holds the role, the model and the mode. It shows the mode Claude really runs in, also before the first message (from your own Claude Code setting), and switches it live; the model remembers your last pick per project.
 - Attach images, drop files (saved in the project's `uploads/` folder), and use the `/` menu for Claude Code's commands and skills.
 - Recents lists every past chat of the project, grouped by date and searchable; open one to continue it. Rename, select or Delete chats (Delete archives; Archived restores them). A chat left quiet for 10 minutes is paused and picks up again on your next message.
 - Pick a manager or a hired division in the agent menu and the header shows the team: each bot's current task, model and spend, delegation cards in the chat, and how much context is left.

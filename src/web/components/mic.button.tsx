@@ -6,17 +6,17 @@ import { holdPlainMic, useConversationOn } from "@/lib/conversation.lock.ts";
 import { useRecorder } from "@/lib/rec.browser.ts";
 import { VOICE_BTN, VOICE_NOTE } from "@/components/conversation.button.tsx";
 
+export interface TalkProps { onText: (text: string) => void; onLive?: (text: string) => void }
 
-/** The chat mic: click to talk, click again to write it down. The text goes into the box (`onText`), never sent by itself. */
-export function MicButton({ onText, onLive }: { onText: (text: string) => void; onLive?: (text: string) => void }) {
+/** Dictation: the mic, whether it can start here now, and Esc to drop the clip. The text goes to `onText`, never sent by itself. */
+export function useTalk({ onText, onLive }: TalkProps) {
   const mic = useMic({ onText, onLive });
   const recording = mic.state === "recording";
-  const busy = mic.state === "asking" || mic.state === "sending";
   const { phase } = useRecorder();
   const noting = phase === "starting" || phase === "recording"; // a note is being recorded; paused, the mic is free
   const talking = useConversationOn(); // a conversation holds the mic
   const holding = recording || mic.state === "asking";
-  useEffect(() => (holding ? holdPlainMic() : undefined), [holding]); // the Conversation button waits meanwhile
+  useEffect(() => (holding ? holdPlainMic() : undefined), [holding]); // a conversation waits meanwhile
 
   // Esc drops the clip; capture phase and preventDefault so the composer's Esc does not also stop the turn.
   useEffect(() => {
@@ -25,19 +25,35 @@ export function MicButton({ onText, onLive }: { onText: (text: string) => void; 
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [recording]);
+  return { mic, noting, talking };
+}
+export type Talk = ReturnType<typeof useTalk>;
 
+/** The dictate button of a `useTalk`: click to talk, click again to write it down. `tip`: its hint while it is idle. */
+export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip = "Talk: your browser will ask to use the microphone" }: { talk: Talk; tip?: string }) {
+  const recording = mic.state === "recording";
+  const busy = mic.state === "asking" || mic.state === "sending";
   const label = recording ? "Stop and write it down" : mic.state === "sending" ? "Writing it down…" : "Talk";
-  const tip = recording ? "Stop and write it down (Esc discards)" : noting ? "A note is being recorded. Pause that recording to talk here." :"Talk: your browser will ask to use the microphone";
+  const tip = recording ? "Stop and write it down (Esc discards)" : noting ? "A note is being recorded. Pause that recording to talk here." : idleTip;
+  return (
+    <Tooltip side="top" content={tip}>
+      <button type="button" aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
+        className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
+        {mic.state === "sending" ? <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+          : recording ? <Square aria-hidden className="size-3 fill-current" /> : <Mic aria-hidden className="size-4" />}
+        {recording && <span className="text-xs tabular-nums" aria-live="off">{fmtClock(mic.elapsed)}</span>}
+      </button>
+    </Tooltip>
+  );
+}
+
+/** A mic of its own (notes); the message box has it in its voice button (voice.button.tsx). */
+export function MicButton(props: TalkProps) {
+  const talk = useTalk(props);
+  const { mic } = talk;
   return (
     <span className="inline-flex">
-      <Tooltip side="top" content={tip}>
-        <button type="button" aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
-          className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
-          {mic.state === "sending" ? <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
-            : recording ? <Square aria-hidden className="size-3 fill-current" /> : <Mic aria-hidden className="size-4" />}
-          {recording && <span className="text-xs tabular-nums" aria-live="off">{fmtClock(mic.elapsed)}</span>}
-        </button>
-      </Tooltip>
+      <TalkButton talk={talk} />
       {mic.message && (
         <span role="status" className={VOICE_NOTE}>
           <span className="flex-1">

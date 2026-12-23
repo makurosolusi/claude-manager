@@ -18,9 +18,8 @@ import { findWorker, mergeWorkers, useSessionWorkers } from "@/lib/workspace.wor
 import { ChatThread, isEmptyChat, type Crew } from "@/components/workspace.chat.tsx";
 import { JourneyCard } from "@/components/workspace.journey.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
-import { AgentChip, FixedAgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
+import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { CENTRAL_AGENT_HINT, CENTRAL_NAME, isCentralRow, replyPlaceholder } from "@/lib/central.ts";
-import { VoiceRepliesChip } from "@/components/voice.replies.chip.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
@@ -60,7 +59,6 @@ import { speakerName, speakerOf } from "@/lib/workspace.persona.ts";
 import { botsOf, earlierCalls, taskText, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
 import { liveShells, reconcileShells } from "@/lib/workspace.background.ts";
 import { activityOf, withAnchors, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
-import { SEND_TO_TEAM } from "@/lib/workspace.hero.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
 
@@ -255,10 +253,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             fill={fill}
             insert={insert}
             placeholder={replyPlaceholder(central, speakerName(speaker))}
-            sendLabel={team ? SEND_TO_TEAM : undefined}
             onBrowse={onBrowse}
             blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}
-            chips={<>{central ? <FixedAgentChip label={CENTRAL_NAME} reason={CENTRAL_AGENT_HINT} /> : <AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} />}<ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} />{!readOnly && <VoiceRepliesChip managerId={id} />}</>}
+            options={<ChatOptions agent={m.agent} cwd={m.cwd}
+              role={central ? { fixed: CENTRAL_NAME, reason: CENTRAL_AGENT_HINT } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
+              model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}
+              mode={{ changed: mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: changeMode }} />}
           />
         </div>
       </div>

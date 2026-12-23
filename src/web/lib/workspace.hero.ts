@@ -118,9 +118,6 @@ export function startersFor(hero: Hero, project: string): Starter[] {
 /** The composer's placeholder: it names the manager who reads it. */
 export const placeholderFor = (hero: Hero, project: string): string =>
   hero.manager ? `Tell ${hero.manager.nickname} what you need…` : hero.pending ? "Tell your team what you need…" : `Ask Claude about ${project}`;
-/** The Send button's words when a team answers; plain Claude keeps the bare arrow. */
-export const SEND_TO_TEAM = "Send to team";
-export const sendLabelFor = (hero: Pick<Hero, "manager" | "pending">): string | undefined => (hero.manager || hero.pending ? SEND_TO_TEAM : undefined);
 /** Text that asks one bot directly; the manager hands it straight over. */
 export const askDirectly = (bot: Pick<HeroBot, "name">): string => `Ask the ${bot.name} agent directly: `;
 

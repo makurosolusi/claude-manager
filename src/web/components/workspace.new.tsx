@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { withoutMarks } from "../../attachments/picture.marks.ts";
-import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
+import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { HowItWorks, TeamHero } from "@/components/workspace.hero.tsx";
 import { TeamStarters } from "@/components/workspace.starters.tsx";
 import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
@@ -16,7 +16,7 @@ import { ManagerExistsDialog } from "@/components/manager.exists.dialog.tsx";
 import { classifyProblem, readLastModel, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { EMPTY_META } from "@/lib/workspace.meta.ts";
 import type { DraftImage } from "@/lib/chat.draft.ts";
-import { heroOf, pendingReason, placeholderFor, sendLabelFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
+import { heroOf, pendingReason, placeholderFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
 import { useHeroData } from "@/lib/workspace.hero.use.ts";
 
 /** The composer this page had is replaced by the opened chat's: focus the new one as soon as it exists (a chat loads in well under 3 s). */
@@ -107,11 +107,12 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           fill={fill}
           insert={insert}
           placeholder={placeholderFor(hero, root.name)}
-          sendLabel={sendLabelFor(hero)}
           onBrowse={onBrowse}
           onDraft={carry && ((t) => carry.typed(withoutMarks(t)))} // the pictures stay in this folder's own draft
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
-          chips={<>{agent && <AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} />}<ModelChip model={model} busy={false} onPick={(m) => { setModel(m ?? undefined); rememberModel(root.id, m); }} /><ModeChip mode={mode} onPick={setMode} /></>}
+          options={<ChatOptions role={agent && { value: agent, cwd: root.id, confirm: false, onPick: onAgent }} agent={agent === "claude" ? agent : hero.agent ?? null} cwd={root.id}
+            model={{ picked: model, busy: false, onPick: (m) => { setModel(m ?? undefined); rememberModel(root.id, m); } }}
+            mode={{ changed: mode, running: null, picked: undefined, live: false, onPick: setMode }} />}
         />
         </div>
         <TeamStarters starters={startersFor(hero, root.name)} onPick={put} />
