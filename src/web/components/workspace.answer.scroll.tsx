@@ -14,10 +14,6 @@ const NEW_ID = "chat-new";
 const isOwn = (m: { role: string; text: string; own?: true }): boolean => m.role === "user" && (m.own || (!isInjected(m.text) && !isHostNote(m) && !isStopMark(m.text)));
 const onScreen = () => document.visibilityState === "visible";
 
-/** The row of answer `id`: by its anchor, else (the transcript's rows have none) the last message row of the conversation. */
-const answerRow = (id: string): HTMLElement | null =>
-  document.getElementById(messageAnchor(id)) ?? [...document.querySelectorAll<HTMLElement>('[data-select-source="chat"] > li[class~="group/reply"]')].at(-1) ?? null;
-
 /**
  * The chat's scroll: pinned to the end as he follows, but an answer he did not watch being written and has not read to its end
  * (this chat's last read answer is remembered) stands at its first line, or at the "New" line when he missed more than that one.
@@ -36,7 +32,7 @@ export function useAnswerScroll(chatId: string, chat: ChatState, earlier: readon
   if (last && isOwn(last)) news.current.id = null;
   // Known by its text, not its id: a chat that goes to sleep shows the same answer from the transcript, and that is not a new one.
   const scroll = useStickToEnd(chat.messages.length, answer && {
-    id: answer.mark, node: () => document.getElementById(NEW_ID) ?? answerRow(answer.id), fresh,
+    id: answer.mark, node: () => document.getElementById(NEW_ID) ?? document.getElementById(messageAnchor(answer.id)), fresh,
   });
   useEffect(() => {
     for (const [id, s] of Object.entries(chat.streaming)) {

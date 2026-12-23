@@ -1,0 +1,65 @@
+import type { ReactNode } from "react";
+import { StoppedLine } from "@/components/answer.parts.tsx";
+import { SystemRow } from "@/components/manager.chat.list.tsx";
+import { AnsweredCards } from "@/components/manager.session.cards.tsx";
+import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
+import type { SessionData } from "@/components/manager.session.state.tsx";
+import { ScrollPane } from "@/components/scroll.pane.tsx";
+import type { ActiveData, ChatFacts } from "@/components/workspace.active.data.tsx";
+import { JumpToEnd } from "@/components/workspace.answer.scroll.tsx";
+import { ChatThread } from "@/components/workspace.chat.tsx";
+import { Greeting, Starters } from "@/components/workspace.empty.tsx";
+import { GoesOnFrom } from "@/components/workspace.next.chat.tsx";
+import { ProblemCard } from "@/components/workspace.states.tsx";
+import { stoppedAsleep } from "@/lib/answer.facts.ts";
+import { PathContext } from "@/lib/chat.paths.context.ts";
+import { CHAT_COLUMN, READING_LINES } from "@/lib/workspace.layout.ts";
+
+interface Props {
+  manager: NonNullable<SessionData["manager"]>;
+  data: ActiveData;
+  facts: ChatFacts;
+  onSignIn?: (retry: () => void) => void;
+  /** What lies over the conversation (a helper's view, the Work board on a narrow page). */
+  over: ReactNode;
+}
+
+/** The conversation in its scroll box: the greeting of an empty chat, else the messages, and the card of a chat that could not start. */
+export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Props) {
+  const { s, act, out, scroll, standing, readOnly, deviceNames, hidePaths, setFill, setStopped } = d;
+  const { chat } = s.view;
+  const recover = () => act.actions.recover("resume");
+  /** Retry after an answer that changed files: the message waits in the box, in front of anything typed since. */
+  const refill = (text: string) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+  const after = (
+    <>
+      {stoppedAsleep(m, chat.messages, act.earlier.items) && <StoppedLine by="owner" />}
+      {!f.startup && systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
+      <AnsweredCards {...f.cards} approvals={[]} />
+    </>
+  );
+  return (
+    <PathContext.Provider value={d.paths}>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
+          <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
+            {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
+            {f.empty ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
+              <ChatThread
+                view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
+                crew={f.crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
+                pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
+                onRetryPending={f.canSend ? (key) => { setStopped(false); out.retry(key); } : undefined}
+                onRetry={f.canSend ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill}
+              />
+            )}
+            {f.startup && <ProblemCard readOnly={readOnly} problem={f.startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={recover} onSignIn={onSignIn && (() => onSignIn(recover))} />}
+          </div>
+        </ScrollPane>
+        {/* In place of ScrollPane's wordless arrow while the view stands on a new answer. */}
+        {standing && <JumpToEnd onJump={scroll.jump} />}
+        {over}
+      </div>
+    </PathContext.Provider>
+  );
+}

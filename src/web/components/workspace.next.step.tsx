@@ -6,6 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { dismissedKeys } from "@/lib/dismissed.ts";
 import { useWidgetShown } from "@/lib/dock.running.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
@@ -14,8 +15,8 @@ import { nextStep, type NextStep } from "@/lib/next.step.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
-/** Steps he waved away, until the page is loaded again. */
-const dismissed = new Set<string>();
+/** Steps he waved away. */
+const dismissed = dismissedKeys("page", "next-step");
 
 interface Props {
   chat: string;

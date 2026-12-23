@@ -1,5 +1,6 @@
 // What the journey card says, in plain words: step labels, time left, the bar and which request shows first. Pure; the host sends the data.
 import type { Journey, JourneyEta, JourneyStepState } from "../../board/journey.types.ts";
+import { dismissedMark } from "./dismissed.ts";
 import { fmtRelative } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
 
@@ -34,21 +35,15 @@ export const stepsText = (j: Pick<Journey, "done" | "total" | "state">): string 
 /** Live work only: not finished, or still waiting on the owner. Also guards against an older host that still sends finished requests. */
 export const isLiveJourney = (j: Journey): boolean => j.waiting.length > 0 || (j.state !== "done" && !(j.total > 0 && j.done >= j.total));
 
-/** localStorage key of the newest request the owner dismissed the card for, per chat. */
-export const dismissKey = (chatId: string): string => `cm-journey-dismissed:${chatId}`;
+/** The newest request he dismissed the card for, per chat. */
+const dismissedCard = (chatId: string) => dismissedMark("browser", `cm-journey-dismissed:${chatId}`);
 
 /** The newest request id the card was dismissed at in this chat (0 = never). */
-export function readDismissed(chatId: string, store?: Pick<Storage, "getItem">): number {
-  try {
-    const v = Number((store ?? localStorage).getItem(dismissKey(chatId)));
-    return Number.isFinite(v) && v > 0 ? v : 0;
-  } catch { /* storage blocked: the card shows */ }
-  return 0;
+export function readDismissed(chatId: string): number {
+  const v = Number(dismissedCard(chatId).get());
+  return Number.isFinite(v) && v > 0 ? v : 0;
 }
-
-export function saveDismissed(chatId: string, requestId: number, store?: Pick<Storage, "setItem">): void {
-  try { (store ?? localStorage).setItem(dismissKey(chatId), String(requestId)); } catch { /* storage blocked: the card comes back on reload */ }
-}
+export const saveDismissed = (chatId: string, requestId: number): void => void dismissedCard(chatId).set(String(requestId));
 
 /** Dismissed until a request newer than the one it was dismissed at starts in the chat. */
 export const isDismissed = (journeys: readonly Journey[], dismissedAt: number): boolean =>

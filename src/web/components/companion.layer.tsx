@@ -37,7 +37,7 @@ export const COMPANION_MIGRATED_KEY = "cm.voice.companion.v2";
 /** Set once voice was usable while the owner had not chosen: the companion then stays open in this browser. Not his choice. */
 export const COMPANION_OPENED_KEY = "cm.voice.companion.opened";
 const POS_KEY = "cm-companion-pos";
-/** The chat's whole bottom block (workspace.active.tsx; the new chat's hint strip to composer, workspace.new.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
+/** The chat's whole bottom block (workspace.active.foot.tsx; the new chat's hint strip to composer, workspace.new.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
 export const COMPOSER_STACK_SELECTOR = "[data-composer-stack]";
 /** Avatar size: desktop, and below PHONE_BELOW_PX. */
 export const SIZE_PX = 84;

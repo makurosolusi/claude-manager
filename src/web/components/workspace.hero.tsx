@@ -6,13 +6,14 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeMenu, FOCUS } from "@/components/workspace.header.tsx";
 import { Face } from "@/components/workspace.team.tsx";
 import { TeamFace, TeamSwitcher } from "@/components/workspace.team.switcher.tsx";
+import { dismissedMark } from "@/lib/dismissed.ts";
 import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import type { AgentKey } from "@/lib/workspace.model.ts";
 import { askDirectly, HOW_IT_WORKS, MANAGER_LINE, TEAMS_DOC_URL, type Hero, type HeroBot } from "@/lib/workspace.hero.ts";
 
 const PILL = `inline-flex h-8 flex-none items-center gap-1.5 rounded-full border bg-background px-3 text-[13px] font-medium hover:bg-accent aria-expanded:bg-accent max-sm:h-11 ${FOCUS}`;
-/** localStorage key: the "How it works" strip was dismissed. */
-export const HOW_DISMISSED_KEY = "cm-workspace-how-dismissed";
+/** The "How it works" strip was dismissed: "1". */
+const howDismissed = dismissedMark("browser", "cm-workspace-how-dismissed");
 
 /** One bot in the face row: hover tells what it is good for, a click or tap opens its card with "Ask <bot> directly". On phones only the face shows, 44 px. */
 function BotButton({ bot: b, busy, onAsk }: { bot: HeroBot; busy: boolean; onAsk: (text: string) => void }) {
@@ -108,16 +109,11 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
   );
 }
 
-const readDismissed = () => { try { return localStorage.getItem(HOW_DISMISSED_KEY) === "1"; } catch { return false; } }; // no storage: show it
-
 /** One line on what happens when you send to a team; dismissible, and the choice is kept on this device. */
 export function HowItWorks() {
-  const [gone, setGone] = useState(readDismissed);
+  const [gone, setGone] = useState(() => howDismissed.get() === "1");
   if (gone) return null;
-  const dismiss = () => {
-    setGone(true);
-    try { localStorage.setItem(HOW_DISMISSED_KEY, "1"); } catch { /* private mode or quota: it shows again next visit */ }
-  };
+  const dismiss = () => { setGone(true); howDismissed.set("1"); };
   return (
     <aside aria-label="How it works" className="flex items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground max-sm:items-start">
       <ol className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">

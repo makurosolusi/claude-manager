@@ -1,4 +1,5 @@
 import type { PolicyResponse, SleepView } from "../../server/policy.types.ts";
+import { dismissedMark } from "./dismissed.ts";
 import { plural } from "./format.ts";
 import { settingsHref } from "./settings.routes.ts";
 // policy.sleep.ts pulls in node modules, so the browser keeps its own clock format; the constants file is node-free.
@@ -102,12 +103,8 @@ export const SLEEP_EXTEND_HOURS = 2;
 export const extendedUntil = (until: string, hours: number = SLEEP_EXTEND_HOURS): string | null =>
   until === SLEEP_NO_END ? null : new Date(Date.parse(until) + hours * HOUR_MS).toISOString();
 
-const READ_KEY = "cm.sleep.report.read";
-/** True when this viewer marked the report of the sleep that began at `since` as read (per browser; unreadable storage = unread). */
-export function isReportRead(since: string): boolean {
-  try { return localStorage.getItem(READ_KEY) === since; } catch { return false; }
-}
-/** Marks the report of the sleep that began at `since` as read in this browser; false when storage is blocked (it shows again on reload). */
-export function markReportRead(since: string): boolean {
-  try { localStorage.setItem(READ_KEY, since); return true; } catch { return false; }
-}
+const reportRead = dismissedMark("browser", "cm.sleep.report.read");
+/** True when this viewer marked the report of the sleep that began at `since` as read (unreadable storage = unread). */
+export const isReportRead = (since: string): boolean => reportRead.get() === since;
+/** Marks the report of the sleep that began at `since` as read; false when storage is blocked (it shows again on reload). */
+export const markReportRead = (since: string): boolean => reportRead.set(since);

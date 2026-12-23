@@ -12,5 +12,5 @@ const element = (file: string): string => {
 };
 
 test("the active chat's composer is given the manager id, so a conversation can be started", () => {
-  expect(element("workspace.active.tsx")).toMatch(/\bmanagerId=\{/);
+  expect(element("workspace.active.foot.tsx")).toMatch(/\bmanagerId=\{/);
 });

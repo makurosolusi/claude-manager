@@ -12,7 +12,7 @@ import { callNameOf } from "@/lib/manager.callname.ts";
 
 export type Place = "side" | "above" | "below";
 export interface Box { x: number; y: number; w: number; h: number }
-const COMPOSER_STACK = "[data-composer-stack]"; // workspace.active.tsx; the same selector the companion dodges
+const COMPOSER_STACK = "[data-composer-stack]"; // workspace.active.foot.tsx; the same selector the companion dodges
 const GAP_PX = 12;
 const EXIT_MS = 160;
 

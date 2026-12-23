@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey } from "../src/board/journey.types.ts";
 import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
-import { dismissKey, isDismissed, readDismissed, saveDismissed } from "../src/web/lib/workspace.journey.ts";
+import { isDismissed, readDismissed, saveDismissed } from "../src/web/lib/workspace.journey.ts";
 
 // T-622: × hides the journey card for one chat until a new request starts there; the choice is kept in localStorage per chat.
 const NOW = Date.now();
@@ -22,12 +22,14 @@ const memory = () => {
 describe("journey dismissal", () => {
   test("saved per chat and read back; missing or blocked storage means not dismissed", () => {
     const { m, store } = memory();
-    expect(readDismissed("chat-a", store)).toBe(0);
-    saveDismissed("chat-a", 7, store);
-    expect(m.get(dismissKey("chat-a"))).toBe("7");
-    expect(readDismissed("chat-a", store)).toBe(7);
-    expect(readDismissed("chat-b", store)).toBe(0);
-    expect(readDismissed("chat-a", { getItem: () => { throw new Error("blocked"); } })).toBe(0);
+    g.localStorage = store;
+    expect(readDismissed("chat-a")).toBe(0);
+    saveDismissed("chat-a", 7);
+    expect([...m]).toEqual([["cm-journey-dismissed:chat-a", "7"]]); // the key already in his browser
+    expect(readDismissed("chat-a")).toBe(7);
+    expect(readDismissed("chat-b")).toBe(0);
+    g.localStorage = { getItem: () => { throw new Error("blocked"); } };
+    expect(readDismissed("chat-a")).toBe(0);
   });
 
   test("stays dismissed until a newer request starts", () => {
@@ -41,7 +43,7 @@ describe("journey dismissal", () => {
     g.localStorage = store;
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey(3)]} hidePaths={false} />)).not.toContain("Hide for this chat");
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey(3)]} hidePaths={false} chatId="chat-a" />)).toContain('aria-label="Hide for this chat"');
-    saveDismissed("chat-a", 3, store);
+    saveDismissed("chat-a", 3);
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey(3)]} hidePaths={false} chatId="chat-a" />)).toBe("");
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey(3)]} hidePaths={false} chatId="chat-b" />)).toContain("Request 3");
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey(3), journey(4)]} hidePaths={false} chatId="chat-a" />)).toContain("Request 4");

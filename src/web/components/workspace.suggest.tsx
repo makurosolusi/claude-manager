@@ -4,7 +4,7 @@ import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import type { PreviewInfo, Detect } from "@/lib/workspace.preview.ts";
 import type { ShellHint, ShellInfo } from "@/lib/workspace.shells.ts";
-import { dismiss, readDismissed, suggest, type HintEntry, type SuggestAct, type Suggestion } from "@/lib/workspace.suggest.ts";
+import { dismissedSuggestions, suggest, type HintEntry, type SuggestAct, type Suggestion } from "@/lib/workspace.suggest.ts";
 
 /** Hints kept per project; older ones drop first. */
 const HINTS_MAX = 20;
@@ -15,14 +15,14 @@ const FOCUS = "focus-ring";
 /** The live suggestions for one project (hints come from the shells' `sh.hint` frames), minus the ones the owner dismissed this session. */
 export function useSuggestions(socket: ManagersSocket, root: string, enabled: boolean, inputs: { detect: Detect | null; previews: readonly PreviewInfo[]; shells: readonly ShellInfo[] }) {
   const [hints, setHints] = useState<HintEntry[]>([]);
-  const [dismissed, setDismissed] = useState(() => readDismissed(root));
-  useEffect(() => { setHints([]); setDismissed(readDismissed(root)); }, [root]);
+  const [dismissed, setDismissed] = useState(() => dismissedSuggestions(root).all());
+  useEffect(() => { setHints([]); setDismissed(dismissedSuggestions(root).all()); }, [root]);
   useEffect(() => {
     if (!enabled) return;
     return socket.on("sh.hint", (f: { id: string; hint: ShellHint }) => setHints((h) => [...h, { shell: f.id, hint: f.hint }].slice(-HINTS_MAX)));
   }, [socket, enabled]);
   const items = useMemo(() => suggest({ ...inputs, hints }).filter((s) => !dismissed.has(s.key)).slice(0, SHOWN_MAX), [inputs.detect, inputs.previews, inputs.shells, hints, dismissed]);
-  return { items, dismiss: (key: string) => { dismiss(root, key); setDismissed((d) => new Set(d).add(key)); } };
+  return { items, dismiss: (key: string) => { dismissedSuggestions(root).add(key); setDismissed((d) => new Set(d).add(key)); } };
 }
 
 /** A strip of at most two suggestions, each with its buttons and a ✕ that keeps it away for this session. */

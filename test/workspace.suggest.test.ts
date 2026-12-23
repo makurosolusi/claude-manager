@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { dismiss, readDismissed, suggest, tailForAsk, type SuggestInputs } from "../src/web/lib/workspace.suggest.ts";
+import { dismissedSuggestions, suggest, tailForAsk, type SuggestInputs } from "../src/web/lib/workspace.suggest.ts";
 import type { ShellInfo } from "../src/web/lib/workspace.shells.ts";
 
 // test-only fixtures
@@ -73,13 +73,14 @@ describe("dismissed keys", () => {
   beforeEach(() => { store.clear(); (globalThis as any).sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }; });
   afterEach(() => { delete (globalThis as any).sessionStorage; });
   test("stay dismissed, per project", () => {
-    dismiss("r1", "port:3000");
-    dismiss("r1", "static");
-    expect([...readDismissed("r1")].sort()).toEqual(["port:3000", "static"]);
-    expect(readDismissed("r2").size).toBe(0);
+    dismissedSuggestions("r1").add("port:3000");
+    dismissedSuggestions("r1").add("static");
+    expect([...store]).toEqual([["cm.ws.suggest.dismissed.r1", '["port:3000","static"]']]);
+    expect([...dismissedSuggestions("r1").all()]).toEqual(["port:3000", "static"]);
+    expect(dismissedSuggestions("r2").all().size).toBe(0);
   });
   test("a corrupt value reads as nothing dismissed", () => {
     store.set("cm.ws.suggest.dismissed.r1", "{not json");
-    expect(readDismissed("r1").size).toBe(0);
+    expect(dismissedSuggestions("r1").all().size).toBe(0);
   });
 });
