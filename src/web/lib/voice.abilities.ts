@@ -30,6 +30,10 @@ const HERO: Readonly<Record<Exclude<HeroState, "covering">, string>> = {
   speak: "Your managers can talk to you. Add an OpenAI or OpenRouter key so you can talk to them.",
   none: "Voice needs a key first. One OpenRouter key does both listening and speaking.",
 };
+const BUILT_IN = "Your managers can already speak with this Mac's voice. Add a key so they can hear you too, with better voices.";
+const MAC_VOICE = "This Mac's voice";
+/** No key speaks or listens, so the Mac's own voice is all there is. */
+const builtInAlone = (view: SpeechView): boolean => !view.listenReady && view.builtInVoice?.only === true;
 const BAD_WORDS: Readonly<Partial<Record<ProviderView["status"], string>>> = { limit: "at its limit", down: "not answering", refused: "refusing its key" };
 
 /** The first provider of a role that has a key but can't be used now, and the one covering for it. */
@@ -50,6 +54,10 @@ export function heroLine(view: SpeechView | undefined): { state: HeroState; text
   const refused = !l && !s ? refusedOnly(view) : undefined;
   if (refused) return { state: "none", text: `${refused.name} refused its key, so voice doesn't work. Paste a new one.`, tone: "danger" };
   if (!l && !s) return { state: "none", text: HERO.none, tone: "warning" };
+  if (builtInAlone(view)) {
+    const bad = refusedOnly(view);
+    return bad ? { state: "speak", text: `${bad.name} refused its key, so your managers can't hear you; they speak with this Mac's voice. Paste a new one.`, tone: "danger" } : { state: "speak", text: BUILT_IN, tone: "info" };
+  }
   const c = covering(view, "listen") ?? covering(view, "speak");
   if (c && l && s) return { state: "covering", text: `Voice works. ${c.first.name} is ${BAD_WORDS[c.first.status]}; ${c.other.name} is covering.`, tone: "warning" };
   if (!s) return { state: "listen", text: HERO.listen, tone: "warning" };
@@ -60,7 +68,7 @@ export function heroLine(view: SpeechView | undefined): { state: HeroState; text
 /** The one button of the status line: where what is missing gets fixed; null when everything works. */
 export function heroFix(view: SpeechView): { label: string; spot: string } | null {
   const { state } = heroLine(view);
-  if (state === "none") {
+  if (state === "none" || builtInAlone(view)) {
     const refused = refusedOnly(view);
     return refused ? { label: `Fix the ${refused.name} key`, spot: `speech-${refused.id}` } : { label: "Add a key", spot: `speech-${START_PROVIDER}` };
   }
@@ -84,7 +92,7 @@ export function factsOf(view: SpeechView, now: number): { label: string; value: 
   const month = [fmtUsd(view.monthUsd ?? 0)];
   if (sec > 0) month.push(`${Math.max(1, Math.round(sec / 60))} min heard`);
   if (chars > 0) month.push(`${chars.toLocaleString("en-US")} characters spoken`);
-  return [{ label: "Hears with", value: used("listen") }, { label: "Speaks with", value: used("speak") }, { label: "This month", value: month.join(" · ") }];
+  return [{ label: "Hears with", value: used("listen") }, { label: "Speaks with", value: view.builtInVoice?.only ? MAC_VOICE : used("speak") }, { label: "This month", value: month.join(" · ") }];
 }
 
 export type AbilityId = "mic" | "conversation" | "replies" | "updates" | "telegram";
@@ -121,12 +129,14 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
   const l = view.listenReady;
   const s = view.speakReady;
   const n = c.repliesOn ?? 0;
+  const lacks = view.builtInVoice?.only ? view.builtInVoice.lacks : null;
   return [
     { id: "mic", title: "Mic in chat", hint: "Talk instead of typing in any chat.", badge: l ? READY : NEEDS_LISTEN,
       ...(c.canRecord ? {} : { note: "This browser can't record audio here." }) },
     { id: "conversation", title: "Conversation mode", hint: "Talk back and forth, hands free.", badge: !l ? NEEDS_LISTEN : !s ? NEEDS_SPEAK : READY },
     { id: "replies", title: "Spoken replies", hint: "Managers answer out loud in a chat.",
-      badge: !s ? NEEDS_SPEAK : n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" } },
+      badge: !s ? NEEDS_SPEAK : n > 0 ? { tone: "success", text: `On in ${n} ${n === 1 ? "chat" : "chats"}` } : { tone: "neutral", text: "Off · turn on in any chat" },
+      ...(lacks ? { note: `This Mac has no ${lacks} voice, so it reads with its default one.` } : {}) },
     // Without a key that speaks, that is the reason it stays quiet; the service line would hide it.
     { id: "updates", title: "Spoken updates", hint: "A short spoken note while you're away.", badge: !s ? NEEDS_SPEAK : voice ? null : { tone: "info", text: "Checking…" },
       ...(s && c.updatesLine ? { note: c.updatesLine } : {}) },
@@ -199,7 +209,8 @@ export async function runChecks(view: SpeechView, hostRunning: boolean, deps: Ch
         after = await deps.reload().catch((e: unknown) => { console.warn(`voice: GET ${SPEECH_API} after the test sentence failed: ${speechError(e)}`); return null; });
         const last = after?.last?.speak;
         const ms = fmtMs(r.ms ?? last?.ms);
-        add({ tone: "ok", text: `Spoke a test sentence${last ? ` with ${nameOf(after!, last.id)}` : ""}${ms ? ` · ${ms}` : ""}` });
+        const by = (after ?? view).builtInVoice?.only ? "this Mac's voice" : last && nameOf(after!, last.id);
+        add({ tone: "ok", text: `Spoke a test sentence${by ? ` with ${by}` : ""}${ms ? ` · ${ms}` : ""}` });
       } else add({ tone: "bad", text: `Couldn't speak: ${problemWords(r.kind, r.error ?? "no answer")}` });
     } catch (e) {
       add({ tone: "bad", text: `Couldn't speak: ${speechError(e)}` });
