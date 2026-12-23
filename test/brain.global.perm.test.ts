@@ -16,7 +16,7 @@ useTempHome();
 const KEY = "proj-a";
 const MGR = "manager:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"; // test-only
 const OTHER = "manager:99999999-bbbb-cccc-dddd-eeeeeeeeeeee"; // test-only
-const ownerNote = (text: string, pinned = false) => addNote({ scope: "global", text, actor: "owner", pinned }).then((r) => r.item);
+const ownerNote = (text: string, pinned = false) => addNote({ scope: "global", text, actor: "owner", pinned, via: "dashboard" }).then((r) => r.item);
 
 describe("global notes: who may change what", () => {
   test("a manager cannot edit, remove or pin the owner's note, and the note is untouched", async () => {
@@ -91,9 +91,21 @@ describe("what he pins is his own text (T-1152)", () => {
     await mutateGlobal((b) => void (b.candidates.length || b.candidates.push({ ...c, id: `g${++b.seq}`, text: `${NEW} oke`, pinned: false, replaces: rule.id })));
     await decideCandidate(readGlobal().brain.candidates[0]!.id, true, new Date(), undefined, "owner", "dashboard");
     expect(live()).toEqual([[`${NEW} oke`, true, MGR]]);
+    expect(readGlobal().brain.items.every(isOwnerRule)).toBe(true);
   });
 
-  test("his pin is his approval: an older note without one, and a note taken from his words, become rules", async () => {
+  test("a pin made elsewhere takes no rule's place, and approving a swap of a note that was none makes none", async () => {
+    await ownerNote(OLD, true);
+    await addNote({ scope: "global", text: NEW, actor: "owner", pinned: true });
+    expect(live()).toEqual([[OLD, true, "owner"]]);
+    expect(readGlobal().brain.items.every(isOwnerRule)).toBe(true);
+    const n = (await addNote({ scope: "global", text: "Pinned in a terminal", actor: "owner", pinned: true })).item;
+    const c = await editNote("global", n.id, "Something else a manager wants", MGR);
+    await decideCandidate(c.id, true, new Date(), undefined, "owner", "dashboard");
+    expect(readGlobal().brain.items.filter((i) => i.pinned && !isOwnerRule(i)).map((i) => i.text)).toEqual(["Something else a manager wants"]);
+  });
+
+  test("his click is his approval: an older note without one, and a note taken from his words, become rules", async () => {
     await mutateGlobal((b) => {
       b.items = [
         { id: "g1", text: "Legacy note a model wrote", scope: "global", pinned: false, createdAt: "2026-01-01T00:00:00.000Z", source: { by: "summarizer" }, uses: 0 },
@@ -103,7 +115,8 @@ describe("what he pins is his own text (T-1152)", () => {
       b.seq = 3;
     });
     expect(readGlobal().brain.items.filter(isOwnerRule)).toEqual([]); // none of them has his pin yet
-    for (const id of ["g1", "g2", "g3"]) expect(isOwnerRule(await pinNote("global", id, true, "owner"))).toBe(true);
+    for (const id of ["g1", "g2", "g3"]) expect(isOwnerRule(await pinNote("global", id, true, "owner"))).toBe(false); // the terminal's pin: on top, as context
+    for (const id of ["g1", "g2", "g3"]) expect(await pinNote("global", id, true, "owner", undefined, new Date(), undefined, "dashboard")).toMatchObject({ pinnedVia: "dashboard", approval: { by: "owner", via: "dashboard" } });
     expect(readGlobal().brain.items.filter(isOwnerRule)).toHaveLength(3);
     await pinNote("global", "g1", false, "owner");
     expect(readGlobal().brain.items.filter(isOwnerRule).map((i) => i.id)).toEqual(["g2", "g3"]);

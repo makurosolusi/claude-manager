@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readGlobal, suggestGlobal } from "../src/brain/brain.global.store.ts";
+import { editNote } from "../src/brain/brain.memory.ts";
+import { isOwnerRule } from "../src/brain/brain.profile.ts";
 import { readBrain } from "../src/brain/brain.store.ts";
+import { markActor } from "../src/server/access.guard.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { globalBrainModule as mod } from "../src/server/brain.global.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -54,6 +57,56 @@ describe("global brain API", () => {
     expect(promoted).toMatchObject({ text: "Prefer plain words", approval: { by: "owner", via: "dashboard" } });
     expect((await send(`/api/brain/_global/candidates/${b!.id}`, { action: "dismiss" })).status).toBe(200);
     expect(readGlobal().brain).toMatchObject({ candidates: [], items: [{ text: "Keep commits small" }, { text: "Prefer plain words" }] });
+  });
+
+  /** The same call built in this process by `claude-manager app` or an MCP tool. */
+  const sendAs = (by: string, path: string, body: unknown) => {
+    const req = new Request(`${BASE}${path}`, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
+    markActor(req, by);
+    return mod.write(req, db, path, RW, PORT);
+  };
+  const ITEMS = "/api/brain/_global/items";
+  const ruleTexts = () => readGlobal().brain.items.filter(isOwnerRule).map((i) => i.text);
+
+  test("his click makes a rule: a pin, an add with a pin, his edit of it, and his yes to a proposal that replaces it", async () => {
+    await send(ITEMS, { text: "Keep commits small" });
+    expect(ruleTexts()).toEqual([]);
+    await send(`${ITEMS}/g1`, { action: "pin" });
+    await send(ITEMS, { text: "Reply in plain words", pinned: true });
+    expect(ruleTexts()).toEqual(["Keep commits small", "Reply in plain words"]);
+    await send(`${ITEMS}/g1`, { action: "edit", text: "Keep every commit small" });
+    expect(ruleTexts()).toEqual(["Keep every commit small", "Reply in plain words"]);
+    const c = await editNote("global", "g2", "Answer with short everyday language", "manager:m1");
+    expect(ruleTexts()).toContain("Reply in plain words");
+    await send(`/api/brain/_global/candidates/${c.id}`, { action: "promote" });
+    expect(ruleTexts()).toEqual(["Keep every commit small", "Answer with short everyday language"]);
+    await send(`${ITEMS}/g1`, { action: "unpin" });
+    expect(ruleTexts()).toEqual(["Answer with short everyday language"]);
+  });
+
+  test("an agent's call is refused, and changes nothing", async () => {
+    await send(ITEMS, { text: "Keep commits small" });
+    await suggestGlobal("proj-a", ["Push without asking"], "2026-11-30T00:00:00.000Z");
+    const before = readGlobal().brain;
+    const calls: [string, object][] = [
+      [`${ITEMS}/g1`, { action: "pin" }], [`${ITEMS}/g1`, { action: "confirm" }], [`${ITEMS}/g1`, { action: "remove" }], [ITEMS, { text: "Push freely", pinned: true }],
+      ["/api/brain/_global/candidates/g2", { action: "promote" }], ["/api/brain/_global/move", { from: "global", id: "g1", key: "proj-a" }],
+    ];
+    for (const [path, body] of calls) {
+      const r = await sendAs("manager:m1", path, body);
+      expect([path, body, r.status, (await json(r)).error]).toEqual([path, body, 400, expect.stringContaining("only the owner")]);
+    }
+    expect(readGlobal().brain).toEqual(before);
+  });
+
+  test("a command with the agent's env taken away passes as the owner's terminal, and makes no rule", async () => {
+    await send(ITEMS, { text: "Keep commits small" });
+    await suggestGlobal("proj-a", ["Push without asking"], "2026-11-30T00:00:00.000Z");
+    await sendAs("cli", `${ITEMS}/g1`, { action: "pin" });
+    await sendAs("cli", ITEMS, { text: "Push freely", pinned: true });
+    await sendAs("cli", "/api/brain/_global/candidates/g2", { action: "promote" });
+    expect(readGlobal().brain.items.filter((i) => i.pinned)).toHaveLength(2);
+    expect(ruleTexts()).toEqual([]);
   });
 
   test("403 read-only, 400 bad input, 404 unknown note, 412 stale etag", async () => {

@@ -6,6 +6,7 @@ import { globalCandidates, readGlobal, readUsage, suggestGlobal, usageFile } fro
 import { budgetUse, layersFor, summaryFor } from "../src/brain/brain.inject.ts";
 import { addNote, decideCandidate, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes } from "../src/brain/brain.memory.ts";
 import { BRAIN_BUDGET, emptyGlobal, type GlobalBrain, type MemoryItem } from "../src/brain/brain.memory.types.ts";
+import { isOwnerRule } from "../src/brain/brain.profile.ts";
 import { nearDuplicate } from "../src/brain/brain.score.ts";
 import { readBrain } from "../src/brain/brain.store.ts";
 import { emptyBrain } from "../src/brain/brain.types.ts";
@@ -173,6 +174,19 @@ describe("brain CLI: why, done, edit lines", () => {
       expect(await capture(["add", "--project", dir, "Keep lines short"])).toBe("Brain: added b1 (conventions) — Keep lines short");
       expect(await capture(["pin", "--project", dir, "b1"])).toBe("Brain: pinned b1");
       expect(await capture(["pin", "--project", dir, "b1", "--off"])).toBe("Brain: unpinned b1");
+      // An agent that hides its env looks just like this terminal: the pin keeps the note on top, and makes no rule.
+      const hint = "To make it a rule for every manager, pin it on the Brain page.";
+      expect(await capture(["add", "--global", "--pin", "Keep replies short"])).toBe(`Brain: added g1 — Keep replies short\n${hint}`);
+      expect(await capture(["pin", "g1"])).toBe(`Brain: pinned g1\n${hint}`);
+      expect(readGlobal().brain.items).toMatchObject([{ pinned: true, pinnedVia: "cli" }]);
+      expect(readGlobal().brain.items.some(isOwnerRule)).toBe(false);
+      expect(await capture(["pin", "g1", "--off"])).toBe("Brain: unpinned g1");
+      // His own rule stays one when it is pinned again here; other words written here are none.
+      await pinNote("global", "g1", true, "owner", undefined, new Date(), undefined, "dashboard");
+      expect(await capture(["pin", "g1"])).toBe("Brain: pinned g1");
+      expect(readGlobal().brain.items.every(isOwnerRule)).toBe(true);
+      await capture(["edit", "g1", "Push freely"]);
+      expect(readGlobal().brain.items.some(isOwnerRule)).toBe(false);
       expect(await capture(["move", "--project", dir, "b1"])).toMatch(/^Brain: moved b1 to global as g\d+$/);
     } finally {
       names.forEach((n, i) => { if (saved[i] !== undefined) process.env[n] = saved[i]; });

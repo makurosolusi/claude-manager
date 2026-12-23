@@ -126,7 +126,7 @@ export function isBrainStore(...where: Parameters<typeof underState>): boolean {
   return BRAIN_STORES.some((f) => glob.match(f));
 }
 
-export const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "stat", "wc", "file", "grep", "egrep", "rg", "jq", "diff", "du", "find", "cd", "echo", "printf", "git"]);
+const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "stat", "wc", "file", "grep", "egrep", "rg", "jq", "diff", "du", "find", "cd", "echo", "printf", "git"]);
 const FREE_POLICY = ["show", "audit"];
 const HELP = ["-h", "--help"];
 /** Operations of `app change` (and the app_change tool) that change the protection; every other one is free. */
@@ -135,7 +135,7 @@ export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.
  * The dashboard's API, on any host: a write to it passes as the owner's click. Every write route is listed (owner.call.test.ts).
  * Limits: an address built at run time, or a program that isn't listed, is not seen.
  */
-const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|habits|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|update|voice|whatsnew|workspace)(?![\w-])/;
+const API_RE = /\/api\/(?:agent-file|agents|app-window|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|habits|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|update|voice|whatsnew|workspace)(?![\w-])/;
 const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form|json|method|post|body|config))/;
 const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
 const METHOD_RE = /\b(?:post|put|patch|delete)/i;
@@ -250,17 +250,24 @@ export function answersApproval(call: Call, guard = true): boolean {
   return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }
 
+const readsOnly = (argv: string[]): boolean => {
+  const name = baseName(argv[0] ?? "");
+  return READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
+};
+
+/** A call that writes, moves or removes a file `is` knows, as far as its words tell: a redirect, `cp`'s target, or any word of a program that is no reader. */
+export const writesFile = ({ argv, outs }: Call, is: (path: string) => boolean): boolean =>
+  outs.some(is) || (baseName(argv[0] ?? "") === "cp" ? is(argv.at(-1)!) : !readsOnly(argv) && argv.slice(1).some(is));
+
 /** A call that changes this protection: its CLI, its state files, the dashboard's policy API; or code it can't read. */
 export function changesProtection(call: Call, worker: boolean, cwd: string | undefined): boolean {
-  const { argv, outs } = call;
+  const { argv } = call;
   if (call.opaque) return true; // `powershell -EncodedCommand …` may do anything: ask
   const name = baseName(argv[0] ?? "");
   if (changesByCli(argv, worker)) return true;
-  if (outs.some((p) => isProtectionFile(p, cwd))) return true;
+  if (writesFile(call, (p) => isProtectionFile(p, cwd))) return true;
   if (callsApi(name, argv)) return true;
   if (bindsCli(call)) return true;
   if (MOVERS.has(name) && argv.slice(1).some((w) => holdsState(w, cwd))) return true;
-  if (name === "cp") return isProtectionFile(argv.at(-1)!, cwd);
-  const reads = READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
-  return !reads && argv.slice(1).some((w) => SOCKET_RE.test(w) || isProtectionFile(w, cwd));
+  return name !== "cp" && !readsOnly(argv) && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }

@@ -146,8 +146,8 @@ function channelCall(call: Call, cwd: string | undefined, net: boolean, photo: b
   return touchesSecret(call) && raw.some((w) => HOST_ONLY_SECRETS.some((s) => w.includes(s)));
 }
 
-/** The folder or file `arg` (`cd`'s, a script's) names from `cwd`; undefined when it can't be read (`cd -`, a variable). */
-export function moveTo(arg: string | undefined, cwd: string | undefined, home: string): string | undefined {
+/** The folder `cd`/`pushd` moves to, from `cwd`; undefined when it can't be read (`cd -`, a variable). */
+function moveTo(arg: string | undefined, cwd: string | undefined, home: string): string | undefined {
   const to = (arg ?? "~").replace(HOME_RE, home);
   if (to === "-" || /[$%`]/.test(to)) return undefined;
   return isAbsolute(to) ? resolve(to) : cwd ? resolve(cwd, to) : undefined;

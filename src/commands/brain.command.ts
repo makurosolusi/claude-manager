@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { actorOfBy, addNote, doneNote, editNote, listNotes, moveNote, pinNote, NOTES_LIMIT_MAX, removeNote, searchPage, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "../brain/brain.memory.types.ts";
+import { isOwnerRule } from "../brain/brain.profile.ts";
 import { splitRefArgs } from "../brain/brain.refs.ts";
 import { exportNotes, importNotes, parseExport, withStructure } from "../brain/brain.transfer.ts";
 import { toSectionId } from "../brain/brain.update.ts";
@@ -54,6 +55,8 @@ const clip = (t: string) => (t.length > SHOW_CHARS ? `${t.slice(0, SHOW_CHARS - 
 /** The one readable line every write prints. */
 const said = (what: string) => console.log(`Brain: ${what}`);
 
+const PIN_HINT = "To make it a rule for every manager, pin it on the Brain page.";
+
 const line = (n: MemoryItem) => {
   const when = (n.lastUsedAt ?? n.createdAt).slice(0, 10);
   return `${n.id.padEnd(5)} ${n.pinned ? "*" : " "} ${n.scope === "global" ? "global " : "project"}  ${when}  ${n.uses}x  ${n.source.by}  ${n.text}${n.archived ? " (archived)" : ""}`;
@@ -85,7 +88,8 @@ async function run(args: string[]): Promise<number> {
       const { by, refs } = splitRefArgs(v.ref);
       const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, cwd: resolve(v.project ?? process.cwd()), section: sectionOf(v.section), why: v.why, pinned: v.pin, ...(by ? { by } : {}), refs });
       const sec = r.item.section ? ` (${r.item.section})` : "";
-      said(r.merged ? `already noted as ${r.item.id}${sec} — ${clip(r.item.text)}` : `added ${r.item.id}${sec} — ${clip(r.item.text)}${r.saved === "Saved" ? "" : ` [${r.saved}]`}`);
+      said(r.merged ?`already noted as ${r.item.id}${sec} — ${clip(r.item.text)}` : `added ${r.item.id}${sec} — ${clip(r.item.text)}${r.saved === "Saved" ? "" : ` [${r.saved}]`}`);
+      if (v.pin && scope === "global" && !isOwnerRule(r.item)) console.log(PIN_HINT);
       return 0;
     }
     case "edit":
@@ -98,9 +102,12 @@ async function run(args: string[]): Promise<number> {
     case "rm":
       said(`removed ${(await removeNote(scopeOfId(pos[0]), pos[0]!, actor, key)).id}`);
       return 0;
-    case "pin":
-      said(`${v.off ? "unpinned" : "pinned"} ${(await pinNote(scopeOfId(pos[0]), pos[0]!, !v.off, actor, key)).id}`);
+    case "pin": {
+      const n = await pinNote(scopeOfId(pos[0]), pos[0]!, !v.off, actor, key);
+      said(`${v.off ? "unpinned" : "pinned"} ${n.id}`);
+      if (n.pinned && n.scope === "global" && !isOwnerRule(n)) console.log(PIN_HINT);
       return 0;
+    }
     case "move": {
       const moved = await moveNote(scopeOfId(pos[0]), pos[0]!, actor, key, sectionOf(v.section));
       said(`moved ${pos[0]} to ${moved.scope} as ${moved.id}`);

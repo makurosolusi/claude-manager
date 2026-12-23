@@ -36,6 +36,8 @@ export interface MemoryItem {
   archived?: true;
   /** Global notes: a piece of a longer note that was split to fit; it ranks below whole notes. */
   part?: true;
+  /** Global notes: where the owner pinned it, and wrote the text it has now; only "dashboard" makes it a rule (`isOwnerRule`). Missing = not known. */
+  pinnedVia?: ProfileApproval["via"];
   /** Global notes: when the owner last had to repeat this sentence of his; it ranks before the other context notes. */
   repeatedAt?: string;
   /** Global notes: who approved it. Missing = read as legacy (see `approvalOf`). */

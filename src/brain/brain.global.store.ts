@@ -6,7 +6,7 @@ import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
 import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
 import { byId } from "./brain.score.ts";
 import { isPrivate } from "../projects/projects.private.ts";
-import { approvalOf, conflictsOf, expireCandidates, isOwnerRule, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
+import { type ApprovalVia, conflictsOf, expireCandidates, isOwnerRule, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
 import { globalFile, globalOrNull, globalUsageFile, msg, readGlobalUsage, readRaw, readUsage, usageFile, withUsage } from "./brain.global.read.ts";
 import { cachedLookup, type OwnerWordsLookup } from "./brain.provenance.ts";
 import { brainEtag, BRAIN_STALE_CODE, readMeta } from "./brain.store.ts";
@@ -136,23 +136,29 @@ export interface Placed {
   approves: string[];
 }
 
+/** The owner's pin on `i`, made through `via`; one made elsewhere takes no rule back. */
+export function pinItem(i: MemoryItem, via: ApprovalVia): void {
+  if (!isOwnerRule(i)) i.pinnedVia = via;
+  i.pinned = true;
+}
+
 /**
  * Adds a note's pieces, or returns the near-duplicate already there (`merged`), pinning it when the owner's new one asks for a
  * pin. A close note in other words is no duplicate when the owner pins his, or when it is a manager's and the new one is his:
- * his text takes its place and that one goes to the archive. An import (`imported`) pins nothing that is here and replaces no
- * rule of his. A full layer rolls its oldest unpinned note to the archive.
+ * his text takes its place and that one goes to the archive. `via`: where the owner pins; only a pin in the dashboard replaces a
+ * rule of his, and an import ("migration") pins nothing that is here. A full layer rolls its oldest unpinned note to the archive.
  */
-export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false, owner = source.by === "owner", imported = false): Placed {
+export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false, owner = source.by === "owner", via: ApprovalVia = "cli"): Placed {
   const pieces = piecesOf(text, b.items);
-  const gives = (dup: MemoryItem, to: string) =>
-    owner && dup.text !== to && (pinned || (byOwner({ source }) && !byOwner(dup))) && !(isOwnerRule(dup) && (imported || !pinned));
+  const click = pinned && via === "dashboard";
+  const gives = (dup: MemoryItem, to: string) => owner && dup.text !== to && (pinned || (byOwner({ source }) && !byOwner(dup))) && (click || !isOwnerRule(dup));
   const replaced = new Set(pieces.flatMap((p) => (p.dup && gives(p.dup, p.text) ? [p.dup.id] : [])));
   const isNew = (p: (typeof pieces)[number]) => !p.dup || replaced.has(p.dup.id);
-  const pins = pinned && owner && !imported ? pieces.flatMap((p) => (isNew(p) ? [] : [p.dup!])) : [];
-  for (const dup of pins) dup.pinned = true;
+  const pins = pinned && owner && via !== "migration" ? pieces.flatMap((p) => (isNew(p) ? [] : [p.dup!])) : [];
+  for (const dup of pins) pinItem(dup, via);
   const rolled = archiveGlobal(b, [...replaced]);
   const part = pieces.length > 1 ? { part: true as const } : {};
-  const made = pieces.filter(isNew).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, createdAt: now, source, uses: 0, ...part }));
+  const made = pieces.filter(isNew).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, ...(pinned && owner ? { pinnedVia: via } : {}), createdAt: now, source, uses: 0, ...part }));
   b.items.push(...made);
   rolled.push(...archiveGlobal(b, made.slice(LIVE_PIECES_MAX).map((i) => i.id)));
   const fresh = new Set(made.map((i) => i.id));

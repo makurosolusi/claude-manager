@@ -72,7 +72,7 @@ describe("said twice means it failed once (T-1152)", () => {
     await say(RULE);
     await say(RULE, 1);
     const id = globals()[0]!.id;
-    await pinNote("global", id, true, "owner");
+    await pinNote("global", id, true, "owner", undefined, later(1), undefined, "dashboard");
     expect(globals().every(isOwnerRule)).toBe(true);
     expect(summary(1)).toContain(`## Owner's rules (follow them)\n- ${RULE}`);
     await pinNote("global", id, false, "owner");

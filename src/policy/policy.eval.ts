@@ -133,8 +133,8 @@ function toManager(row: string, cap: Capability, rule: string): PolicyResult {
 }
 
 /**
- * PreToolUse decision for one hook input. No I/O except through `fs` (realpaths for an Edit or Write, else none unless
- * something asks) and the script files a shell command runs. `default` = no
+ * PreToolUse decision for one hook input. No I/O except through `fs`: realpaths for an Edit or Write, else none unless
+ * something asks. `default` = no
  * hook output. `notice` names a push, recursive delete or secret access that nothing decided, for the audit log.
  * An owner order, an owner overlay or (workers, protect "manager") their manager's grant lifts an ask, never a deny.
  */
