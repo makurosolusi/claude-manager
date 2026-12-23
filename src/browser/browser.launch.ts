@@ -3,7 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { agentBrowserConfigPath, browserDir, sessionId } from "./browser.paths.ts";
-import type { ChromeInfo, LaunchOpts, Stealth } from "./browser.types.ts";
+import type { ChromeInfo, LaunchOpts, StartedBy, Stealth } from "./browser.types.ts";
 
 /** Chrome flag that hides navigator.webdriver's automation hint. */
 export const AUTOMATION_FLAG = "--disable-blink-features=AutomationControlled";
@@ -81,10 +81,16 @@ export function chromeUserAgent(chrome: ChromeInfo, platform: string = process.p
  * and the session id. Headless adds the native --user-agent, --window-size and --screen-info inside --args (never
  * agent-browser's own --user-agent, which CreepJS flags); `headed` is for `browser login` only. Without a Chrome the
  * run goes on with its default build.
+ *
+ * A browser without a window that the owner did not start is muted, so an agent never plays sound on their computer.
+ * Chrome reads this only at launch, so a session that changes hands keeps what it started with. That is right for an
+ * owner's browser an agent attaches to (it stays the owner's); the cost is that an owner who takes over an agent's
+ * browser hears nothing.
  */
-export function buildLaunchArgs(o: LaunchOpts): string[] {
+export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy }): string[] {
   const chromeArgs = [AUTOMATION_FLAG];
   if (!o.headed && o.chrome) chromeArgs.push(`--user-agent=${chromeUserAgent(o.chrome, o.platform)}`, HEADLESS_WINDOW, HEADLESS_SCREEN);
+  if (!o.headed && o.startedBy !== "owner") chromeArgs.push("--mute-audio");
   const argv = ["--config", agentBrowserConfigPath()];
   if (o.chrome) argv.push("--executable-path", o.chrome.path);
   argv.push("--args", chromeArgs.join("\n"), "--profile", o.profileDir, "--session", o.session);

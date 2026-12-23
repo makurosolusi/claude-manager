@@ -142,7 +142,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   let title: string | undefined;
   try {
     ensureLaunchConfig();
-    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed }), ...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
+    const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed, startedBy: rec.startedBy }),...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
     const opened = await deps.run([...launch, "open", href]);
     if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
     title = openedTitle(opened.out);
