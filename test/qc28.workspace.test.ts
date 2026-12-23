@@ -10,8 +10,7 @@ const home = useTempHome();
 
 // Seen on the page: "today $4.66" turned into "today $2.97" the moment "Go on in a new chat" archived the old one. Archiving removes
 // the chat from host/state.json, and today's total (and so the daily limit) only sums the chats listed there.
-// Known bug, kept as todo: `bun test --todo test/qc28.workspace.test.ts` shows it failing (received 0).
-test.todo("money spent today stays counted after its chat is archived", () => {
+test("money spent today stays counted after its chat is archived", () => {
   const now = new Date();
   const db = openDb(`${home.app}/data.db`);
   db.run(

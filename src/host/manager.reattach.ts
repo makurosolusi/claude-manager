@@ -6,6 +6,8 @@ import { chatRoot, childIdentity, childPaths } from "./chat.stdio.ts";
 import { HANDOFF_VERSION, type BootReport, type HandoffFile, type HandoffSummary } from "./host.handoff.types.ts";
 import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
 import type { ManagerRecord } from "./host.types.ts";
+import type { TurnParts } from "../managers/turn.parts.ts";
+import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import type { WriterLocks } from "./host.writer.ts";
 import { mcpConfigPath } from "./manager.spawn.ts";
 import type { LiveChild } from "./manager.types.ts";
@@ -17,18 +19,17 @@ import type { LiveChild } from "./manager.types.ts";
 export const HANDOFF_WRITER_DRAIN_MS = 10_000;
 /** How often a busy terminal child is re-checked for quiet during a handoff. */
 export const PTY_QUIET_POLL_MS = 1_000;
-/** Cap of the note that carries turns a dead child never read to the next one (the registry's note cap). */
-const REQUEUE_NOTE_MAX_CHARS = 8 * 1024;
+/**
+ * Cap of the note that carries turns a dead child never read to the next one: under the registry's note cap (`NOTE_MAX_CHARS`, which cuts
+ * the start) by enough for the crash or restart note that may be appended to it.
+ */
+const REQUEUE_NOTE_MAX_CHARS = 7 * 1024;
+/** Characters of the owner's unread message that its "Not sent" warning shows. */
+const SAID_MAX_CHARS = 120;
 const REQUEUE_CUT = "\n\n[claude-manager] (the rest did not fit in this note; check the conversation before redoing anything)";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
 
-/**
- * Why only adopted children re-queue unread turns: a child of this host was written to while the host watched it, and
- * its crash path already hands its unanswered first turn on (`ExitInfo.first`) and resumes with a note; re-queuing on
- * top would change every crash note and risks a turn sent twice when the CLI took it but echoed late. Across a handoff
- * the host can't know whether the reader was alive, so there the echo is the only proof.
- */
 /** The text that hands turns a child never read (no `--replay-user-messages` echo) to the next child, appended to `note`. */
 export function requeueNote(note: string | undefined, texts: string[]): string {
   const add = `[claude-manager] These messages reached your previous session but it ended before reading them:\n\n${texts.join("\n\n---\n\n")}`;
@@ -37,9 +38,21 @@ export function requeueNote(note: string | undefined, texts: string[]): string {
   return all.length <= REQUEUE_NOTE_MAX_CHARS ? all : `${all.slice(0, REQUEUE_NOTE_MAX_CHARS - REQUEUE_CUT.length)}${REQUEUE_CUT}`;
 }
 
-/** `requeueNote` on the record, plus the turns' stored images: their uuids go to `noteImages`, so the note's turn carries them again. */
-export function requeueTurns(rec: ManagerRecord, base: string | undefined, turns: readonly { uuid: string; text: string }[], log: (m: string) => void): void {
+/** The owner's own words in a written turn, without what the app put before them; null for a turn that is the app's. */
+function ownWords(text: string, parts: TurnParts | undefined): string | null {
+  const said = text.slice(parts?.at ?? parts?.brief?.[1] ?? 0).trim();
+  return said && (parts?.his || !said.startsWith(APP_MARK)) ? said : null;
+}
+
+/**
+ * `requeueNote` on the record, plus what the page says about it (`unread`) and the turns' stored images: their uuids go to `noteImages`,
+ * so the note's turn carries them again. `parts`: the dead child's, by uuid.
+ */
+export function requeueTurns(rec: ManagerRecord, base: string | undefined, turns: readonly { uuid: string; text: string }[], log: (m: string) => void, parts: Readonly<Record<string, TurnParts>> = {}): void {
   rec.note = requeueNote(base, turns.map((t) => t.text));
+  const his = turns.flatMap((t) => ownWords(t.text, parts[t.uuid]) ?? []);
+  const said = rec.unread?.said ?? his[0]?.slice(0, SAID_MAX_CHARS);
+  rec.unread = { uuids: [...(rec.unread?.uuids ?? []), ...turns.map((t) => t.uuid)], his: (rec.unread?.his ?? 0) + his.length, ...(said ? { said } : {}), ...(base ? {} : { chars: rec.note.length }) };
   try {
     const ids = withImages(turns.map((t) => t.uuid));
     if (ids.length) rec.noteImages = [...(rec.noteImages ?? []), ...ids];

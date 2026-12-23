@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { SESSION_STATUS_MIN } from "../server/dashboard.types.ts";
+import { keepSpend } from "./budget.repository.ts";
 
 /** Most session ids one archive / forget call may name. */
 export const MAX_SESSION_IDS = 500;
@@ -90,6 +91,7 @@ export function forgetSessions(db: Database, ids: readonly string[], archiveEmpt
       .all({ ...params, cut: new Date(now.getTime() - SESSION_STATUS_MIN.idle * MINUTE_MS).toISOString() })
       .map((r) => r.id);
     if (active.length) throw new StillActiveError(active);
+    keepSpend(db, ids, now); // what it cost stays in the totals the limits are held against
     for (const table of SESSION_TABLES) run(db, `DELETE FROM ${table} WHERE session_id IN (${IDS})`, params);
     const forgotten = run(db, `DELETE FROM sessions WHERE id IN (${IDS})`, params);
     run(db, `INSERT OR IGNORE INTO forgotten_sessions (id, forgotten_at) SELECT value, $at FROM json_each($ids)`, { ...params, at: now.toISOString() });

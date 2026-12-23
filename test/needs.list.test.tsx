@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
-import { ClosedLine, runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
+import { backAt, ClosedLine, laterDone, runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
 import { AcceptAllButton, AcceptAllList } from "../src/web/components/needs.all.tsx";
 import { LaterList, NeedsFoot } from "../src/web/components/needs.list.tsx";
 import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.tsx";
@@ -122,6 +122,14 @@ describe("what a button sends", () => {
     await done.undo!();
     expect(sent.at(-1)).toEqual({ path: "/api/needs/finish", body: { batch: "B1", undo: true } });
   });
+  test("Later names what went away and when it is back; Undo has it back now", async () => {
+    const tonight = new Date().setHours(19, 0, 0, 0);
+    reply = () => Response.json({ until: tonight });
+    const done = await laterDone(question.item, "tonight");
+    expect(done.text).toBe("May I start?: back today at 19:00");
+    await done.undo!();
+    expect(sent.at(-1)).toEqual({ path: "/api/needs/snooze", body: { keys: ["question:7"], until: null } });
+  });
   test("Accept and Send back move the task he looked at, each with Undo; the note goes after the move", async () => {
     const { item: it } = review;
     const accept = await runNeedAct({ kind: "accept", task: 76 }, it, []);
@@ -169,7 +177,7 @@ describe("below the list", () => {
     const at = new Date(2026, 11, 23, 19, 0).getTime();
     const items = [{ keys: ["question:1"], title: "Which <b>colour</b>?", until: at }];
     const list = (p: { later: number; items?: NeedsView["laterItems"] }, readOnly = false) => renderToStaticMarkup(createElement(LaterList, { ...p, actions, readOnly }));
-    expect(text(list({ later: 1, items }))).toBe("Which &lt;b&gt;colour&lt;/b&gt;? back Wed 19:00 Bring back");
+    expect(text(list({ later: 1, items }))).toBe("Which &lt;b&gt;colour&lt;/b&gt;? back " + backAt(at) + " Bring back");
     expect(list({ later: 1, items }, true)).not.toContain("<button");
     expect(text(list({ later: 2 }))).toBe("2 put off; back by itself at the time you chose.");
   });

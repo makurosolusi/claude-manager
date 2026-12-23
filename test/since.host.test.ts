@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { SpendSession } from "../src/budget/budget.sessions.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
@@ -28,7 +29,10 @@ const CTX = {} as never;
 let db: Database;
 let usage: Database;
 let clock: number;
+/** The sessions of managers: whose spending counts. */
+let spenders: SpendSession[];
 beforeEach(() => {
+  spenders = [];
   db = openTasksDb(join(home.home, "tasks.db"));
   usage = openDb(join(home.home, "data.db"));
   clock = NOON;
@@ -47,7 +51,7 @@ function rig(o: { settings?: Partial<TelegramSettings>; paired?: boolean } = {})
   // The host's own record of the helpers: it alone gets what their calls change (`publicEvent` drops that for every other listener).
   const registry = new WorkerRegistry({ managerId: "m1", now: () => clock, writeUnsafe: () => {}, transcriptOf: () => null });
   const boot = () => startSince({
-    db, usage: () => usage, isPrivate: (cwd) => cwd.startsWith("/secret"), now: () => clock,
+    db, usage: () => usage, sessions: () => spenders, isPrivate: (cwd) => cwd.startsWith("/secret"), now: () => clock,
     reg: { list: () => [{ id: "m1", cwd: "/work/app" }, { id: "m2", cwd: "/secret/plan" }], workerList: () => r.workers, workerEdits: () => registry.edits(), recordExit: (id, p) => r.notes.push({ id, note: p.note }) },
     needs: async () => ({ at: clock, count: r.needs.length, items: r.needs, later: 0, partial: [], closed: [] }),
     telegram: () => (o.paired === false ? { state: () => "off", send: () => false } : notifier.morning), language: () => r.language, changed: () => { r.changed++; }, log: (l) => r.logs.push(l),
@@ -74,6 +78,7 @@ function task(title: string, o: { status?: TaskStatus; when?: number; by?: strin
 const move = (id: number, to: TaskStatus, when: number, by = "host") => applyStep(db, getTask(db, id)!, { status: to, why: null, history: [{ kind: "status", field: "status", old: "in_progress", new: to }] }, by, when);
 function spend(usd: number | null, when: number, cwd = "/work/app") {
   const id = crypto.randomUUID();
+  spenders.push({ id });
   usage.run("INSERT INTO sessions (id, project_cwd) VALUES (?, ?)", [id, cwd]);
   usage.run("INSERT INTO requests (message_id, session_id, ts, model, input, cache_5m, cache_1h, cache_read, output, thinking, web_search, cost_usd, pricing_version, is_sidechain) VALUES (?, ?, ?, 'm', 1, 0, 0, 0, 1, 0, 0, ?, 'v', 0)", [id, id, new Date(when).toISOString(), usd]);
 }

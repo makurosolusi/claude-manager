@@ -136,6 +136,7 @@ export abstract class TerminalChildren extends RegistryConnection {
     if (rec.note === t.queuedNote) {
       delete rec.note;
       delete rec.ownerNote;
+      delete rec.unread;
     }
     t.queuedNote = null;
     this.persist();

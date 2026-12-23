@@ -120,7 +120,8 @@ export function applyEvent(
   if (e.type === "meta" && e.sessionId && e.sessionId !== (rec.sessionId ?? rec.id)) {
     // `/clear` (or a resume under another id) starts a new Claude session: resume and the transcript follow it, the record id stays.
     o.log(`manager ${rec.id}: claude runs session ${e.sessionId} instead`);
-    Object.assign(rec, { sessionId: e.sessionId, transcriptPath: null });
+    const { [e.sessionId]: _back, ...past } = { ...rec.pastSessions, [rec.sessionId ?? rec.id]: now.toISOString() };
+    Object.assign(rec, { sessionId: e.sessionId, transcriptPath: null, pastSessions: past });
     moved = true;
   }
   // The CLI's own mode changes (Shift+Tab in a terminal, an "Always" that sets a mode) are the owner's pick now: the next spawn keeps them.

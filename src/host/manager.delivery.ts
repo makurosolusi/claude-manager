@@ -96,13 +96,17 @@ export abstract class RegistryDelivery extends TerminalChildren {
     // The child was already running on a connection that can't read images while another can: restart on that one.
     if (images?.length && this.connStale(rec)) live = (await this.restartVision(rec)) ?? live;
     // The note's unread turns had images: they go first, as they came before this turn.
-    const carried = withNote && rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
-    delete rec.note;
-    delete rec.ownerNote;
-    delete rec.noteImages;
+    const carried = this.takeNote(rec, uuid);
     await this.d.beforeTurn?.(rec, uuid);
     this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); // persists through the status change
     if (from === "owner" && text) this.titleFromPrompt(rec, text);
+  }
+
+  /** The note is on its way in turn `uuid`: it leaves the record, and the images of its unread turns are returned for that turn. */
+  private takeNote(rec: ManagerRecord, uuid: string): ImageBlock[] | undefined {
+    const images = rec.noteImages?.length ? this.resent(rec, rec.noteImages, uuid) : undefined;
+    for (const k of ["note", "ownerNote", "noteImages", "unread"] as const) delete rec[k];
+    return images;
   }
 
   /** Records the owner's own words (owner.words.ts); a failure is logged and the turn is delivered all the same. */
@@ -235,9 +239,16 @@ export abstract class RegistryDelivery extends TerminalChildren {
       }
       if (resumable) return false;
       this.cancelResume(id);
+      // The dead child never read `first`, so it waits in the note too: it goes once, by itself when the note holds nothing else.
+      const noted = !!first?.uuid && !!rec.unread?.uuids.includes(first.uuid);
+      const alone = noted && rec.unread!.uuids.length === 1 && rec.unread!.chars === rec.note?.length;
       const live = await this.ensureLive(rec);
       const uuid = crypto.randomUUID();
-      if (first) this.sendLive(rec, live, first.text, uuid, first.app, first.uuid ? this.resent(rec, [first.uuid], uuid, { earlier: first.earlierImages ?? 0 }) : undefined, first.tail);
+      const note = noted && rec.note ? markApp(rec.note) : null;
+      if (alone) delete rec.noteImages; // they go with `first` itself
+      const carried = noted ? this.takeNote(rec, uuid) : undefined;
+      if (note && !alone) this.sendLive(rec, live, note, uuid, true, carried);
+      else if (first) this.sendLive(rec, live, first.text, uuid, first.app, first.uuid ? this.resent(rec, [first.uuid], uuid, { earlier: first.earlierImages ?? 0 }) : undefined, first.tail);
       return true;
     });
   }
@@ -312,11 +323,15 @@ export abstract class RegistryDelivery extends TerminalChildren {
   protected drop(id: string): Promise<void> {
     return this.locks.withWriter(id, async () => {
       await this.stopLocked(id, "owner");
+      const gone = this.state.managers.find((m) => m.id === id);
       this.state.managers = this.state.managers.filter((m) => m.id !== id);
       this.lastWorkers.delete(id);
       reconcilePins(this.state);
       this.guard(id, "updating owned.json", () => this.syncOwned());
-      this.guard(id, "recording that it was forgotten", () => markForgotten(id));
+      const now = this.now();
+      const at = now.toISOString();
+      // Every session it ran, each until it left it: what they spent stays in the totals (budget.sessions.ts).
+      this.guard(id, "recording that it was forgotten", () => markForgotten({ [id]: at, ...(gone?.sessionId ? { [gone.sessionId]: at } : {}), ...gone?.pastSessions }, now));
       this.guard(id, "removing the MCP config", () => rmSync(mcpConfigPath(id), { force: true }));
       this.guard(id, "removing the carried workers file", () => saveCarried(id, []));
       this.guard(id, "removing the vault copy", () => forgetVault(id));

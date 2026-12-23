@@ -100,6 +100,16 @@ const MIGRATIONS: Migration[] = [
     const has = db.query("SELECT 1 FROM pragma_table_info('policy_decisions') WHERE name = 'detail'").get();
     if (!has) db.run("ALTER TABLE policy_decisions ADD COLUMN detail TEXT");
   },
+  `
+  -- v3.32.0: deleting a chat took what it had spent out of today's and this week's total, so the limits let more through. The cost of
+  -- its last days stays here (no text, no model; see keepSpend). No backfill: what an earlier delete removed is not known any more.
+  -- Rollback: binaries older than 3.32.0 refuse a schema v8 DB (guard in openDb); DROP TABLE forgotten_spend plus
+  -- PRAGMA user_version = 7 downgrades, losing only those amounts.
+  CREATE TABLE IF NOT EXISTS forgotten_spend (
+    message_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, ts TEXT NOT NULL, cost_usd REAL NOT NULL, project_cwd TEXT
+  );
+  CREATE INDEX IF NOT EXISTS forgotten_spend_session ON forgotten_spend(session_id, ts);
+  `,
 ];
 /** Latest `user_version` after all migrations; tests use it instead of hardcoding a number. */
 export const SCHEMA_VERSION = MIGRATIONS.length;

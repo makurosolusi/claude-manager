@@ -372,7 +372,7 @@ export class ManagerRegistry extends RegistryLend {
     const [old, fresh] = [this.get(id), this.get(next)];
     const late = taken && old.note?.startsWith(taken) ? old.note.slice(taken.length).trim() : old.note;
     if (late) this.recordExit(next, { exit: fresh.exit, note: late, ...(old.otherWork ? { other: true as const } : {}) });
-    for (const k of ["note", "ownerNote", "otherWork"] as const) delete old[k];
+    for (const k of ["note", "ownerNote", "otherWork", "unread"] as const) delete old[k];
     delete fresh.takesOver;
     this.guard(id, "saving the end of its hand-over", () => this.saveNow());
     await this.returnLocked(old, "unclear");

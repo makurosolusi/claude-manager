@@ -60,10 +60,22 @@ test("bell, sidebar, tab title, Tasks and Overview say the same number, whatever
 
 describe("the bell above the projects", () => {
   const unread = [{ kind: "unread", chat: "c1", title: "Prices", project: "shop", at: null }] as unknown as AttentionItem[];
-  const bell = (attention: AttentionItem[]) => {
-    const out = html(ProjectsHeader, { attention, filters: NO_FILTERS, sort: "manual", groups: [], editable: true, onFilters() {}, onSort() {}, onOpenItem() {}, onNewGroup() {}, onNavigate() {} });
-    return /<button[^>]*aria-keyshortcuts="Alt\+N".*?<\/button>/.exec(out)![0];
-  };
+  const header = (attention: AttentionItem[]) => html(ProjectsHeader, { attention, filters: NO_FILTERS, sort: "manual", groups: [], editable: true, onFilters() {}, onSort() {}, onOpenItem() {}, onNewGroup() {}, onNavigate() {} });
+  const bell = (attention: AttentionItem[]) => /<button[^>]*aria-keyshortcuts="Alt\+N".*?<\/button>/.exec(header(attention))![0];
+  test("its menu names what the number counts, also when no chat asks, then the finished chats, then the way to all", async () => {
+    await shows(view({ items: three }));
+    const menu = /<div role="menu" aria-label="Attention".*?<\/div>(.*?)<\/div>/.exec(header(unread))!;
+    for (const i of three) expect(menu[0]).toContain(i.title);
+    expect(menu[0].match(/role="menuitem"/g)).toHaveLength(three.length + 1);
+    expect(menu[0]).toContain("Prices");
+    expect(menu[1]).toContain("See all 3 that need you");
+    stop();
+    await shows(view());
+    expect(header([])).toContain("Nothing needs you right now.");
+    stop();
+    await shows(new Error("down"));
+    expect(header([])).toContain("What waits for you is not known right now.");
+  });
   test("says the same number; chats that only finished add none", async () => {
     await shows(view({ items: three }));
     expect(bell(unread)).toContain('aria-label="Needs you: 3, 1 finished chat"');

@@ -40,9 +40,11 @@ export class ChatProcess {
   /** The child's last stderr (capped), read for a turn error nothing else explains. */
   stderrTail = "";
   private result: { exit: Exit; openCalls: ToolUse[] } | null = null;
-  /** User-message uuids written to a file port and not yet echoed (`--replay-user-messages`), with their text. */
+  /** User-message uuids written to the child and not yet echoed (`--replay-user-messages`), with their text. */
   private readonly unechoed = new Map<string, string>();
   private readonly adopted: boolean;
+  /** It echoes what it reads (`yes`), or it worked without an echo (`no`: a Claude Code that never does); unset while neither was seen. */
+  private echoes?: "yes" | "no";
 
   static spawn(cmd: string[], opts: ChatSpawnOptions): ChatProcess {
     const files = opts.id && process.platform !== "win32";
@@ -89,8 +91,14 @@ export class ChatProcess {
   /** Stdout bytes handled so far (file ports; 0 on pipes), for the out-file cap. */
   outBytes = (): number => this.port.files?.offsets().out ?? 0;
 
-  /** Unechoed turn texts, adopted child only: a handoff write may reach a dead reader. Own children keep the crash path's `first`-turn handling (see manager.reattach.ts). */
+  /** Unechoed turn texts, adopted child only: what may be taken back is otherwise known from the sends themselves (manager.takeback.ts). */
   unechoedTurns = (): { uuid: string; text: string }[] => (this.adopted ? [...this.unechoed].map(([uuid, text]) => ({ uuid, text })) : []);
+
+  /**
+   * After the exit: the turns written to it that it never read, oldest first. The echo is the proof that one was read; a child that
+   * answered without ever echoing cannot be asked, so it left none.
+   */
+  unreadTurns = (): { uuid: string; text: string }[] => (this.adopted || this.echoes !== "no" ? [...this.unechoed].map(([uuid, text]) => ({ uuid, text })) : []);
 
   /** Hands the child to the next host: awaits stdin writes (up to `ms`), stops reading, returns the state at that offset; null (kept) on pipes, after exit, or undrained. */
   async handoff(ms: number): Promise<ChildSnapshot | null> {
@@ -139,7 +147,7 @@ export class ChatProcess {
     const bytes = Buffer.byteLength(text);
     if (bytes > USER_MESSAGE_MAX_BYTES) throw new Error(`chat: message ${uuid} is ${bytes} bytes; the limit is ${USER_MESSAGE_MAX_BYTES}`);
     const content = wireContent(text, images);
-    if (this.port.files) this.unechoed.set(uuid, text);
+    this.unechoed.set(uuid, text);
     this.write({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
   }
 
@@ -286,7 +294,10 @@ export class ChatProcess {
       this.mapState.unknown++; // a non-JSON stdout line is dropped like an unknown type, and counted for the turn's error
       return void (this.mapState.garbled = (this.mapState.garbled ?? 0) + 1);
     }
-    if (m.type === "user" && m.isReplay && typeof m.uuid === "string") this.unechoed.delete(m.uuid);
+    if (m.type === "user" && m.isReplay && typeof m.uuid === "string") {
+      this.unechoed.delete(m.uuid);
+      this.echoes = "yes";
+    }
     const req = parsePermissionRequest(m);
     if (req) {
       if (this.answered.has(req.requestId)) return; // replayed after a forced restart: the child already has its answer
@@ -307,6 +318,8 @@ export class ChatProcess {
       this.sessionId = ev.sessionId;
       this.permissionMode = ev.permissionMode ?? this.permissionMode;
     }
+    if (ev.type === "message" || ev.type === "turn_end") this.echoes ??= "no";
+    if (ev.type === "turn_end" && ev.userMessageUuid) this.unechoed.delete(ev.userMessageUuid); // answered, so read
     if (ev.type === "mode") {
       if (ev.permissionMode === this.permissionMode) return;
       this.permissionMode = ev.permissionMode;

@@ -59,6 +59,9 @@ export const orphansWarning = (n: number) => dismissable("orphans-stopped", `Sto
 
 export { versionBelow } from "../claude/claude.versions.ts";
 
+/** How many messages of his wait in the note because the last child never read them. While an automatic resume is due they go with that one. */
+export const unsentCount = (record: ManagerRecord): number => (record.note && !record.resumeAt ? record.unread?.his ?? 0 : 0);
+
 /** Every warning for one manager (§7.5, plus version and managed-settings checks); each has exactly one primary action. */
 export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   const out: Warning[] = [];
@@ -73,6 +76,11 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   if (ctx.resumeBroken) add("session-broken", "error", "The session cannot be resumed.", startNew());
 
   const exit = record.exit;
+  const unsent = unsentCount(record);
+  if (unsent) {
+    const more = unsent > 1 ? ` and ${unsent - 1} more` : "";
+    add("message-unsent", "warn", `Not sent, the chat stopped before it read this: “${record.unread!.said ?? ""}”${more}`, resume("Send it now", true));
+  }
   if (exit?.reason === "crash-loop") add("crash-loop", "error", `Crashed ${ctx.crashMaxResumes} times in a short time; automatic resume stopped.`, resume("Resume"));
   else if (exit?.reason === "crash-unsafe") add("crash-unsafe", "warn", "It crashed while a git or approval-gated action was open; check the result before it retries.", resume("Resume and tell it what happened", true));
   else if (exit?.reason === "crash" && record.resumeAt) {
@@ -82,7 +90,7 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   else if (exit?.reason === "startup-failed") add("startup-failed", "error", exit.detail ? `Startup failed: ${exit.detail}` : "Startup failed.", act("Retry", "recover", { how: "resume" }));
   else if (exit?.reason === "missing-transcript") {
     add("missing-transcript", "error", ctx.vaultCopy ? "Claude Code has no conversation for this session; a vault copy exists." : "Claude Code has no conversation for this session and there is no vault copy.", ctx.vaultCopy ? fromVault() : startNew());
-  } else if (exit?.reason === "host-restart") add("host-restart", "warn", "The host restarted while this manager was working.", resume("Resume and tell it what happened", true));
+  } else if (exit?.reason === "host-restart" && !unsent /* the same button */) add("host-restart", "warn", "The host restarted while this manager was working.", resume("Resume and tell it what happened", true));
   else if (exit?.reason === "bg-session") {
     add("bg-session", "warn", "This session is running in the background in another claude process.", act("Copy to a new manager", "continue", { sessionId: record.id, mode: "fork" }));
   }

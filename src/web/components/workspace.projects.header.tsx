@@ -4,10 +4,11 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { MoreEntry } from "@/components/workspace.header.more.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
+import { UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
+import { NeedsPeek } from "@/components/needs.peek.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { cn } from "@/lib/cn.ts";
@@ -23,7 +24,7 @@ const SAY = words(
   {
     working: "Working", idle: "Idle", myOrder: "My order", newest: "Newest first", byName: "Name",
     attention: "Needs your attention", bell: (count: number, finished: number) => `Needs you: ${count || "nothing"}${finished ? `, ${plural(finished, "finished chat")}` : ""}`,
-    lead: "Needs you, then finished while you were away", list: "Attention", finished: "Finished", clear: "Nothing needs you right now.", noWait: "No chat waits for you.", seeAll: (count: number) => `See all ${count} that need you`,
+    lead: "Needs you, then finished while you were away", list: "Attention", finished: "Finished", clear: "Nothing needs you right now.", notKnown: "What waits for you is not known right now.", seeAll: (count: number) => `See all ${count} that need you`,
     filterSort: "Filter and sort projects", order: "Order of projects and chats", status: "Status", group: "Group", allGroups: "All groups", ungrouped: "Ungrouped",
     hideIdle: "Hide idle projects", showAll: "Show all", idleOver: (d: number) => `Idle over ${d} days`, removed: "Removed projects", restoreOne: (folder: string) => `Restore ${folder}`, restore: "Restore", clear_: "Clear filters",
     filtersOn: (n: number) => `${plural(n, "filter")} on`, more: "More", moreWith: (on: string) => `More: ${on}`, collapse: "Collapse projects", projects: "Projects", filter: "Filter and sort",
@@ -32,7 +33,7 @@ const SAY = words(
   {
     working: "Bekerja", idle: "Diam", myOrder: "Urutan saya", newest: "Terbaru dulu", byName: "Nama",
     attention: "Menunggu Anda", bell: (count, finished) => `Menunggu Anda: ${count ? fmtInt(count) : "tidak ada"}${finished ? `, ${fmtInt(finished)} chat selesai` : ""}`,
-    lead: "Menunggu Anda, lalu yang selesai selagi Anda pergi", list: "Daftar tunggu", finished: "Selesai", clear: "Belum ada yang menunggu Anda.", noWait: "Tidak ada chat yang menunggu Anda.", seeAll: (count) => `Lihat semua ${fmtInt(count)} yang menunggu Anda`,
+    lead: "Menunggu Anda, lalu yang selesai selagi Anda pergi", list: "Daftar tunggu", finished: "Selesai", clear: "Belum ada yang menunggu Anda.", notKnown: "Yang menunggu Anda belum bisa diperiksa sekarang.", seeAll: (count) => `Lihat semua ${fmtInt(count)} yang menunggu Anda`,
     filterSort: "Saring dan urutkan proyek", order: "Urutan proyek dan chat", status: "Status", group: "Grup", allGroups: "Semua grup", ungrouped: "Tanpa grup",
     hideIdle: "Sembunyikan proyek diam", showAll: "Tampilkan semua", idleOver: (d) => `Diam lebih dari ${d} hari`, removed: "Proyek yang dikeluarkan", restoreOne: (folder) => `Pulihkan ${folder}`, restore: "Pulihkan", clear_: "Bersihkan filter",
     filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", projects: "Proyek", filter: "Saring dan urutkan",
@@ -52,13 +53,14 @@ const NEEDS_HREF = hashHref("/managers/needs-you");
 const MORE_ID = "workspace-sidebar-more";
 const FILTER_ID = "workspace-sidebar-filter";
 
-function Inbox({ items, onOpen }: { items: AttentionItem[]; onOpen: (a: AttentionItem) => void }) {
+/** The bell: what its number counts by name (the one "Needs you" list), then the chats that finished while he was away. */
+function Inbox({ items, onOpen, onLeave }: { items: AttentionItem[]; onOpen: (a: AttentionItem) => void; onLeave: () => void }) {
   const { count, allClear } = useNeeds();
-  const finished = items.filter((a) => a.kind !== "needs").length;
+  const finished = items.filter((a) => a.kind !== "needs");
   const t = SAY();
   return (
     <Popover label={t.attention} align="end" trigger={(p) => (
-      <button type="button" {...p} aria-label={t.bell(count, finished)} aria-keyshortcuts="Alt+N" className={cn(ICON_BTN, "relative")}>
+      <button type="button" {...p} aria-label={t.bell(count, finished.length)}aria-keyshortcuts="Alt+N" className={cn(ICON_BTN, "relative")}>
         <Bell aria-hidden className="size-4" />
         <NeedsBadge className="absolute -top-0.5 -right-0.5" />
       </button>
@@ -66,17 +68,18 @@ function Inbox({ items, onOpen }: { items: AttentionItem[]; onOpen: (a: Attentio
       <div className="w-80 max-w-full py-1">
         <p className="px-3 py-1.5 text-xs font-medium text-muted-foreground">{t.lead}</p>
         <div role="menu" aria-label={t.list} className="max-h-80 overflow-y-auto">
-          {items.map((a) => (
+          <NeedsPeek onLeave={onLeave} />
+          {finished.map((a) => (
             <button key={a.chat} type="button" role="menuitem" onClick={(e) => closeMenu(e, () => onOpen(a))} className={cn(MENU_ITEM, "gap-2.5")}>
-              {a.kind === "needs" ? <StateMark mark="waiting" /> : <span aria-hidden className="mx-0.5 flex-none"><UnreadDot /></span>}
+              <span aria-hidden className="mx-0.5 flex-none"><UnreadDot /></span>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-medium">{a.title}</span>
-                <span className="truncate text-xs text-muted-foreground">{a.project} · {a.kind === "needs" ? STATE_SAY().waiting : t.finished}</span>
+                <span className="truncate text-xs text-muted-foreground">{a.project} · {t.finished}</span>
               </span>
               {a.at && <span className="flex-none text-xs text-muted-foreground"><RelativeTime iso={a.at} /></span>}
             </button>
           ))}
-          {items.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">{allClear ? t.clear : t.noWait}</p>}
+          {!count && !finished.length && <p className="px-3 py-3 text-sm text-muted-foreground">{allClear ? t.clear : t.notKnown}</p>}
         </div>
         {count > 0 && <a href={NEEDS_HREF} className="flex min-h-8 items-center px-3 text-xs text-primary hover:underline focus-ring max-sm:min-h-11">{t.seeAll(count)}</a>}
       </div>
@@ -156,7 +159,7 @@ export function ProjectsHeader(p: HeaderProps) {
       )}
       <h2 className="sr-only">{t.projects}</h2><span aria-hidden className="flex-1" />
       <NextChatButton onNavigate={p.onNavigate} />
-      <Inbox items={p.attention} onOpen={p.onOpenItem} />
+      <Inbox items={p.attention} onOpen={p.onOpenItem} onLeave={p.onNavigate} />
       <span className="relative inline-flex flex-none">
         <Popover align="end" label={t.more} trigger={(tr) => (
           <Tooltip side="bottom" content={label} suppressed={tr["aria-expanded"]}>
