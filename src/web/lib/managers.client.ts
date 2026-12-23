@@ -30,7 +30,7 @@ export const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.
 type Method ="GET" | "POST" | "PUT" | "DELETE";
 interface ErrBody { error?: string; code?: string; action?: string; hostStoppedByOwner?: boolean; existing?: ExistingManager }
 
-async function once(method: Method, path: string, body: unknown): Promise<Response> {
+async function once(method: Method, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
   const token = method === "GET" ? null : (getSession() ?? (await loadSession())).token;
   try {
     return await fetch(path, {
@@ -38,20 +38,21 @@ async function once(method: Method, path: string, body: unknown): Promise<Respon
       ...(method === "GET" ? { cache: "no-store" as const } : {}),
       headers: { ...(token ? { "X-CM-Token": token } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   } catch (err) {
-    console.warn(`${method} ${path} failed: network error (${(err as Error).message})`);
+    if (!signal?.aborted) console.warn(`${method} ${path} failed: network error (${(err as Error).message})`);
     throw new ManagersApiError(method, path, 0, NO_ANSWER);
   }
 }
 
 /** One call; a 403 about the token refetches the session and retries once. Non-2xx throws ManagersApiError. */
-export async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
-  let res = await once(method, path, body);
+export async function call<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  let res = await once(method, path, body, signal);
   let err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   if (res.status === 403 && /token/i.test(err?.error ?? "")) {
     await loadSession();
-    res = await once(method, path, body);
+    res = await once(method, path, body, signal);
     err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   }
   if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true, err?.code, err?.existing);
@@ -112,6 +113,8 @@ export async function sendUntilLanded<T>(go: () => Promise<T>, waits: readonly n
     await sleep(waits[i]!);
   }
 }
+/** A quick question beside a working chat: the chat never sees it. Aborting ends the run. */
+export const askAside = (id: string, question: string, signal: AbortSignal) => call<{ answer: string; costUsd: number }>("POST", `${BASE}/${enc(id)}/aside`, { question }, signal);
 /** Asks for a message back before the manager reads it; true only when it will not run. Asking again after a lost answer is safe. */
 export const takeBack = (id: string, uuid: string): Promise<boolean> =>
   sendUntilLanded(() => call<{ takenBack: boolean }>("POST", `${BASE}/${enc(id)}/take-back`, { uuid })).then((r) => r.takenBack);

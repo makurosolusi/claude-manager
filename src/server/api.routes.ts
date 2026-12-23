@@ -37,6 +37,7 @@ import { peopleModule } from "./people.api.ts";
 import { remotesModule } from "./remotes.api.ts";
 import { remotesForwardsModule } from "./remotes.forwards.api.ts";
 import { remotesTestModule } from "./remotes.test.api.ts";
+import { asideModule } from "./side.question.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
 import { teamSpendModule } from "./team.spend.api.ts";
 import { telegramModule } from "./telegram.api.ts";
@@ -209,6 +210,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   modeModule, // same: /api/managers/:id/mode
   switchModule, // same: /api/managers/:id/division
+  asideModule, // same: /api/managers/:id/aside
   { matches: isManagersPath, isWrite: isManagersWriteRoute, read: routeManagersRead, write: routeManagersWrite },
   { matches: isApprovalsPath, isWrite: isApprovalsWriteRoute, read: routeApprovalsRead, write: routeApprovalsWrite },
 ] satisfies ApiModule[]).map(hostDownOk);

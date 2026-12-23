@@ -41,6 +41,8 @@ import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, Rec
 import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
 import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
+import { SideQuestion } from "@/components/workspace.side.question.tsx";
+import { useSideQuestion } from "@/lib/side.question.ts";
 import { SilentLine } from "@/components/workspace.silent.tsx";
 import { stoppedByBudget, wentOnLine } from "@/lib/budget.stop.ts";
 import { useNow } from "@/lib/now.ts";
@@ -106,6 +108,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // Nothing runs that could take a message: it goes back into the box, and the bar over the box says why.
   const out = useWorkspaceSend(id, (key) => { refreshInbox(); const back = editPending(key); if (back) setUnsent(back); });
   const [unsent, setUnsent] = useUnsent(id);
+  const side = useSideQuestion(id);
   /** A message that was not sent, or was taken back, goes into the box again, in front of anything typed since, with its pictures and their numbers. */
   function editPending(key: string): Unsent | null {
     const back = out.take(key);
@@ -299,12 +302,14 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <SubtitleBar box={scroll.ref} managerId={id} />
           <SimilarRequest draft={draft} />
           <UsualRequest draft={draft} project={root?.id} />
+          {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
           <ComposerFold fold={fold}><WorkspaceComposer
             onDraft={draft.type}
             managerId={id}
             draftKey={chatDraftKey(id)}
             allowQuestion
             onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated, landed, uuidFor(unsent, t)); }}
+            onAside={readOnly || side.running ? undefined : side.ask}
             unsent={unsent ? { ready: host === "up" && shown && !act.earlier.loading, gone: () => setUnsent(null) } : undefined}
             onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated, landed); }}
             working={working}
