@@ -5,7 +5,7 @@ import { modeLabel } from "./workspace.model.ts";
 
 export const TASK_MODE_LABEL = "Don't ask, this task";
 export const taskModeHint = (back: string | null): string => `For this task only, then back to ${modeLabel(back)}`;
-export const TASK_MODE_CONFIRM = "It goes back by itself when this task is done, cancelled or ready to check, when you press Stop, after 30 quiet minutes, or after 8 hours.";
+export const TASK_MODE_CONFIRM = "It goes back by itself when this task is done, cancelled or ready to check, when you start another one or press Stop, after 30 quiet minutes, or after 8 hours.";
 
 const WHY: Record<ModeBackWhy, string> = {
   done: "the task is done", cancelled: "the task was cancelled", check: "the task is ready to check", "other-task": "you started another task",

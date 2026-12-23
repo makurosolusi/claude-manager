@@ -239,7 +239,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     : dock.board && <WorkBoard place={place} board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />;
   const changeMode = (next: Parameters<typeof setPermissionMode>[1], task = false) => {
     setModeError(null);
-    setPermissionMode(id, next, task).then((r) => { if (!task) setMode(next);setModeNote(r.applied === "next-start" ? "Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
+    setPermissionMode(id, next, task).then((r) => { if (!task) setMode(next);setModeNote(r.applied === "next-start" && !task ?"Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
   };
   const after = (
     <>
