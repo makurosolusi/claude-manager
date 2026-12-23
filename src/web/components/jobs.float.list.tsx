@@ -9,7 +9,9 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { fmtDuration } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { EXAMPLE_JOBS, type JobForm } from "@/lib/job.form.model.ts";
@@ -21,20 +23,35 @@ export type StartJob = (initial: Partial<JobForm>) => void;
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
+const SAY = words(
+  {
+    under: "under 1m", dueNow: "due now", in: (span: string) => `in ${span}`, live: "Live:", repeating: "Repeating reminder", next: "Next:",
+    pauseJob: (id: string) => `Pause job ${id}`, pause: "Pause", resumeJob: (id: string) => `Resume job ${id}`, resume: "Resume", history: "History",
+    runJob: (verb: string, id: string) => `${verb}: job ${id}`, noJobs: "No jobs yet", what: "A job runs an agent on a schedule or in a loop, on its own, within limits you set.",
+    newJob: "New job", loading: "Loading jobs", load: "load the jobs", retry: "Retry", open: "open", runNow: "run now",
+  },
+  {
+    under: "kurang dari 1 mnt", dueNow: "sekarang waktunya", in: (span) => `${span} lagi`, live: "Langsung:", repeating: "Pengingat berulang", next: "Berikutnya:",
+    pauseJob: (id) => `Jeda jadwal ${id}`, pause: "Jeda", resumeJob: (id) => `Lanjutkan jadwal ${id}`, resume: "Lanjutkan", history: "Riwayat",
+    runJob: (verb, id) => `${verb}: jadwal ${id}`, noJobs: "Belum ada jadwal", what: "Jadwal menjalankan agen pada waktu tertentu atau berulang, sendiri, dalam batas yang Anda tetapkan.",
+    newJob: "Jadwal baru", loading: "Memuat jadwal", load: "memuat jadwal", retry: "Coba lagi", open: "buka", runNow: "jalankan sekarang",
+  },
+);
+
 /** A span in plain units: "under 1m", "45m", "1h 20m", "2d 3h". */
 export function spanText(ms: number): string {
-  if (ms < MIN) return "under 1m";
-  if (ms < HOUR) return `${Math.floor(ms / MIN)}m`;
-  const [big, unit, small, smallUnit] = ms < DAY ? [HOUR, "h", MIN, "m"] as const : [DAY, "d", HOUR, "h"] as const;
-  const a = Math.floor(ms / big), b = Math.floor((ms % big) / small);
-  return b ? `${a}${unit} ${b}${smallUnit}` : `${a}${unit}`;
+  if (ms < MIN) return SAY().under;
+  if (ms < HOUR) return fmtDuration(ms);
+  const [big, small] = ms < DAY ? [HOUR, MIN] as const : [DAY, HOUR] as const;
+  const rest = Math.floor((ms % big) / small) * small;
+  return rest ? `${fmtDuration(ms)} ${fmtDuration(rest)}` : fmtDuration(ms);
 }
 
 /** Countdown to the next run: "in 1h 20m"; "due now" once the time has come; "—" with none. */
 export function countdown(iso: string | undefined, now: number): string {
   if (!iso) return "—";
   const ahead = Date.parse(iso) - now;
-  return ahead <= 0 ? "due now" : `in ${spanText(ahead)}`;
+  return ahead <= 0 ? SAY().dueNow : SAY().in(spanText(ahead));
 }
 
 /** How long a running run has been going: "Running now · 3m". */
@@ -59,7 +76,7 @@ export function LastRun({ run, now }: { run: JobRun; now: number }) {
   const live = run.status === "running";
   return (
     <ToneBadge tone={RUN_TONE[run.status]}>
-      <LiveDot tone={RUN_TONE[run.status]} pulse={live} label={live ? "Live:" : ""} className="mr-1" />
+      <LiveDot tone={RUN_TONE[run.status]} pulse={live} label={live ? SAY().live : ""} className="mr-1" />
       <span className="tabular-nums">{live ? runningFor(run, now) : lastRunText(run, now)}</span>
     </ToneBadge>
   );
@@ -77,6 +94,7 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
   const s = statusOf(j);
   const active = j.status === "active";
   const RunIcon = j.type === "telegram" ? Send : Zap;
+  const t = SAY();
   return (
     <li data-job={j.id} {...rowProps(j.id)} className="focus-ring flex min-w-0 flex-col gap-1 rounded-lg px-2 py-2 hover:bg-surface-hover">
       <div className="flex min-w-0 items-start gap-2">
@@ -84,21 +102,21 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
           <a href={hashHref(`/jobs/${j.id}`)} className="truncate text-sm font-medium hover:underline max-sm:inline-flex max-sm:min-h-touch max-sm:items-center" title={j.brief}>{jobSubject(j)} · {kindLabel(j)}</a>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
-            {isRepeating(j.brief) && <span className="inline-flex items-center gap-1"><Repeat aria-hidden className="size-3.5 shrink-0" />Repeating reminder</span>}
+            {isRepeating(j.brief) && <span className="inline-flex items-center gap-1"><Repeat aria-hidden className="size-3.5 shrink-0" />{t.repeating}</span>}
             {run && <LastRun run={run} now={now} />}
-            <span>Next: <time dateTime={j.nextDueAt} className="tabular-nums">{active ? countdown(j.nextDueAt, now) : "—"}</time></span>
+            <span>{t.next} <time dateTime={j.nextDueAt} className="tabular-nums">{active ? countdown(j.nextDueAt, now) : "—"}</time></span>
           </div>
           {j.lastResult && <p className="truncate text-xs text-muted-foreground" title={j.lastResult}>{j.lastResult}</p>}
         </div>
         {active
-          ? <Button size="icon-sm" variant="ghost" aria-label={`Pause job ${j.id}`} title="Pause" disabled={busy === j.id} className="max-sm:size-11" onClick={() => act("pause")}><Pause aria-hidden /></Button>
-          : <Button size="icon-sm" variant="ghost" aria-label={`Resume job ${j.id}`} title="Resume" disabled={busy === j.id} className="max-sm:size-11" onClick={() => act("resume")}><Play aria-hidden /></Button>}
+          ? <Button size="icon-sm" variant="ghost" aria-label={t.pauseJob(j.id)} title={t.pause} disabled={busy === j.id} className="max-sm:size-11" onClick={() => act("pause")}><Pause aria-hidden /></Button>
+          : <Button size="icon-sm" variant="ghost" aria-label={t.resumeJob(j.id)} title={t.resume} disabled={busy === j.id} className="max-sm:size-11" onClick={() => act("resume")}><Play aria-hidden /></Button>}
       </div>
       <div className="flex flex-wrap items-center gap-1">
         <Button size="xs" variant="ghost" aria-expanded={open} aria-controls={`job-history-${j.id}`} className="max-sm:min-h-11" onClick={() => setOpen((o) => !o)}>
-          <ChevronDown aria-hidden className={cn("motion-safe:transition-transform", open && "rotate-180")} />History
+          <ChevronDown aria-hidden className={cn("motion-safe:transition-transform", open && "rotate-180")} />{t.history}
         </Button>
-        {active && <Button size="xs" variant="outline" aria-label={`${runNowLabel(j)}: job ${j.id}`} disabled={busy === j.id || run?.status === "running"} aria-busy={sending} className="max-sm:min-h-11" onClick={() => act("run")}>
+        {active && <Button size="xs" variant="outline" aria-label={t.runJob(runNowLabel(j), j.id)} disabled={busy === j.id || run?.status === "running"} aria-busy={sending} className="max-sm:min-h-11" onClick={() => act("run")}>
           <RunIcon aria-hidden />{sending ? runNowBusy(j) : runNowLabel(j)}
         </Button>}
       </div>
@@ -109,23 +127,24 @@ function Row({ j, run, now, busy, version, onAct, rowProps }: Omit<ListProps, "j
 
 /** No jobs yet: what a job is, New job, and the example jobs as one-click chips that open the form filled in. */
 export function JobsEmptyState({ onStart }: { onStart?: StartJob }) {
+  const t = SAY();
   return (
-    <EmptyState size="compact" icon={Timer} title="No jobs yet"
-      line="A job runs an agent on a schedule or in a loop, on its own, within limits you set."
-      action={onStart ? { label: "New job", onClick: () => onStart({}) } : { label: "Open Jobs", href: hashHref("/jobs") }}
+    <EmptyState size="compact" icon={Timer} title={t.noJobs}
+      line={t.what}
+      action={onStart ? { label: t.newJob, onClick: () => onStart({}) } : { label: "Open Jobs", href: hashHref("/jobs") }}
       examples={onStart ? EXAMPLE_JOBS.map((x) => ({ label: x.title, onClick: () => onStart(x.form) })) : undefined} />
   );
 }
 
 /** Grey rows while the jobs load. */
-export const JobsLoading = ({ rows = 4 }: { rows?: number }) => <Skeleton label="Loading jobs" rows={rows} className="px-1" />;
+export const JobsLoading = ({ rows = 4 }: { rows?: number }) => <Skeleton label={SAY().loading} rows={rows} className="px-1" />;
 
 /** The jobs could not be read: why, and Retry. */
 export function JobsLoadError({ message, retry }: { message: string; retry: () => void }) {
   return (
     <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 px-1 text-sm text-tone-danger-fg">
-      <span className="min-w-0 break-words">{couldnt("load the jobs", message)}</span>
-      <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={retry}>Retry</Button>
+      <span className="min-w-0 break-words">{COULDNT()(SAY().load, message)}</span>
+      <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={retry}>{SAY().retry}</Button>
     </div>
   );
 }
@@ -145,7 +164,7 @@ export function JobsFloatList({ jobs, lastRun, now, busy, version = 0, onAct, on
     <div {...listProps}>
       <ul aria-label="Jobs" className="flex min-w-0 flex-col">{visible.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} rowProps={rowProps} />)}</ul>
       <ShowMore left={left} onMore={more} />
-      <p className={KEYS_HINT_CLASS}>{keysHint(["Enter", "open"], ["R", "run now"])}</p>
+      <p className={KEYS_HINT_CLASS}>{keysHint(["Enter", SAY().open], ["R", SAY().runNow])}</p>
     </div>
   );
 }
