@@ -7,6 +7,7 @@ import { listManagers, ManagersApiError, whyOf } from "./managers.client.ts";
 import { retryRecording } from "./rec.client.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
 import { whyFailed } from "./workspace.files.ts";
+import type { NoteMeta } from "../../notes/notes.types.ts";
 import { taskRef } from "../../tasks/tasks.types.ts";
 
 export interface NoteNotice { tone: "success" | "danger"; text: string; href?: string; linkText?: string }
@@ -15,7 +16,7 @@ export const SUMMARISE_ASK = "Please summarise this note for me and file any fol
 const NO_PROJECT = "Open a project in Workspace first: tasks and plans belong to a project folder.";
 const NO_CHAT = "No manager chat is running. Start one in Workspace, then try again.";
 
-interface Opts { open: OpenNote; /** A workspace root id for tasks and plans, or undefined when no project is open. */ cwd: string | undefined; /** The chat the page was opened from (`chat=`), if any. */ chat: string | undefined; onTrashed: () => void }
+interface Opts { open: OpenNote; /** A workspace root id for tasks and plans, or undefined when no project is open. */ cwd: string | undefined; /** The chat the page was opened from (`chat=`), if any. */ chat: string | undefined; onTrashed: (n: Pick<NoteMeta, "id" | "title" | "excerpt">) => void }
 
 /** An error from the notes API or the managers API in the owner's words (both carry the server's message). */
 const whyAny = (e: unknown): string => (e instanceof ManagersApiError ? whyOf(e) : whyFailed(e));
@@ -83,10 +84,11 @@ export function useNoteActions({ open, cwd, chat, onTrashed }: Opts) {
       return (await open.flush()) ? null : { tone: "danger", text: "Could not save the pin." };
     }),
     trash: () => run(async () => {
-      if (!id || !(await saved())) return null;
-      await trashNote(id);
-      onTrashed();
-      return { tone: "success", text: "Moved to the trash. You can restore it there." };
+      const { note, title, body } = open;
+      if (!note || !(await saved())) return null;
+      await trashNote(note.id);
+      onTrashed({ id: note.id, title, excerpt: body });
+      return null; // the page says so, with Undo
     }),
     restoreVersion: (ts: number) => run(async () => {
       if (!open.note || !(await saved())) return null;

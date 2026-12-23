@@ -1,10 +1,11 @@
 /* The note editor's text styles. Plain CSS on the app's colour tokens (light and dark follow the page); it ships in the lazy editor
    bundle, not in the dashboard stylesheet. */
-.notes-prose { min-height: 50vh; outline: none; font-size: 0.9375rem; line-height: 1.7; color: var(--foreground); overflow-wrap: anywhere; }
+.notes-prose { min-height: var(--note-min-h, 40vh); outline: none; font-size: 0.9375rem; line-height: 1.7; color: var(--foreground); overflow-wrap: anywhere; }
 .notes-prose > * + * { margin-top: 0.6em; }
 .notes-prose h1 { font-size: 1.6rem; font-weight: 650; line-height: 1.25; margin-top: 1.2em; }
 .notes-prose h2 { font-size: 1.3rem; font-weight: 650; line-height: 1.3; margin-top: 1.1em; }
 .notes-prose h3 { font-size: 1.1rem; font-weight: 600; margin-top: 1em; }
+.notes-prose > :first-child { margin-top: 0; }
 .notes-prose a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .notes-prose ul, .notes-prose ol { padding-left: 1.4em; }
 .notes-prose ul { list-style: disc; }
@@ -29,7 +30,7 @@
 .notes-prose .selectedCell::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--primary) 18%, transparent); pointer-events: none; }
 .notes-prose p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted-foreground); float: left; height: 0; pointer-events: none; }
 @media (max-width: 640px) {
-  .notes-prose { font-size: 1rem; min-height: 40vh; }
+  .notes-prose { font-size: 1rem; }
   .notes-prose .tableWrapper { overflow-x: auto; }
   .notes-prose table { table-layout: auto; min-width: 32rem; }
 }

@@ -1,8 +1,8 @@
 // The note that is open on the Notes page: its text, its etag, the autosave and what a conflict needs. Written once for the page.
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Note } from "../../notes/notes.types.ts";
+import type { Note, SpokenPassage } from "../../notes/notes.types.ts";
 import { createAutosave, type Autosave, type NotePatch, type SaveState } from "./notes.autosave.ts";
-import { ANY_VERSION, getNote, isConflict, saveNote, type NoteReply } from "./notes.client.ts";
+import { addSpoken, ANY_VERSION, getNote, isConflict, saveNote, type NoteReply } from "./notes.client.ts";
 import { whyFailed } from "./workspace.files.ts";
 
 export interface OpenNote {
@@ -26,11 +26,17 @@ export interface OpenNote {
   reload: () => Promise<void>;
   /** After a conflict: saves the owner's edits over what is on disk. */
   keepMine: () => Promise<void>;
+  /** Keeps words the owner spoke into the note as its original text; rejects when the host did not keep them. */
+  keepSpoken: (text: string) => Promise<void>;
 }
 
-/** `next` as the note on screen: the answer to a write leaves `recording` out, so the same note keeps the one it had. */
+/** `next` as the note on screen: the answer to a write leaves `recording`, `kind` and `spoken` out, so the same note keeps the ones it had. */
 export const keepRecording = (cur: Note | null, next: Note): Note =>
-  (!next.recording && cur?.id === next.id && cur.recording ? { ...next, recording: cur.recording } : next);
+  (cur?.id === next.id ? { ...next, recording: next.recording ?? cur.recording, kind: next.kind ?? cur.kind, spoken: next.spoken ?? cur.spoken } : next);
+
+/** `note` with a passage the host has just kept: its original text shows without reading the note (and the editor) again. */
+export const withSpoken = (note: Note, passage: SpokenPassage): Note =>
+  ({ ...note, kind: note.recording ? "recording" : "voice", spoken: [...(note.spoken ?? []), passage] });
 
 /** Opens note `id` (null: none). Edits save on their own after a short pause; leaving the note saves what is pending. */
 export function useOpenNote(id: string | null): OpenNote {
@@ -45,10 +51,12 @@ export function useOpenNote(id: string | null): OpenNote {
   const auto = useRef<Autosave | null>(null);
   const idRef = useRef<string | null>(null);
 
-  const take = useCallback((r: NoteReply) => {
-    setNote((cur) => keepRecording(cur, r.note)); setBody(r.note.body); setTitle(r.note.title); setRev((n) => n + 1);
+  /** `read`: a full read of the note, which also says what it no longer has (privacy mode takes the spoken words away). */
+  const take = useCallback((r: NoteReply, read = false) => {
+    setNote((cur) => (read ? r.note : keepRecording(cur, r.note))); setBody(r.note.body); setTitle(r.note.title); setRev((n) => n + 1);
     auto.current?.reset(r.etag);
   }, []);
+  const adopt = useCallback((r: NoteReply) => take(r), [take]);
 
   useEffect(() => {
     idRef.current = id;
@@ -66,7 +74,7 @@ export function useOpenNote(id: string | null): OpenNote {
         onState: (s, error) => { if (alive) { setSave(s); setSaveError(error ?? null); } },
       });
       auto.current = mine;
-      take(r);
+      take(r, true);
     }, (e: unknown) => alive && setLoadError(whyFailed(e))).finally(() => alive && setLoading(false));
     // Leaving the note (another note, another page) saves what is pending first, then stops the autosave.
     return () => { alive = false; const m = mine; if (m) void m.flush().finally(() => m.dispose()); };
@@ -78,8 +86,13 @@ export function useOpenNote(id: string | null): OpenNote {
     auto.current?.edit(patch);
   }, []);
   const flush = useCallback(async () => { await auto.current?.flush(); return auto.current?.state() === "saved"; }, []);
-  const reload = useCallback(async () => { if (idRef.current) take(await getNote(idRef.current)); }, [take]);
+  const reload = useCallback(async () => { if (idRef.current) take(await getNote(idRef.current), true); }, [take]);
   const keepMine = useCallback(async () => { await auto.current?.keepMine(); }, []);
+  const keepSpoken = useCallback(async (text: string) => {
+    if (!id) return;
+    await addSpoken(id, text);
+    setNote((cur) => (cur?.id === id ? withSpoken(cur, { at: Date.now(), text }) : cur));
+  }, [id]);
 
-  return { note, body, title, loading, loadError, save, saveError, rev, edit, flush, adopt: take, reload, keepMine };
+  return { note, body, title, loading, loadError, save, saveError, rev, edit, flush, adopt, reload, keepMine, keepSpoken };
 }

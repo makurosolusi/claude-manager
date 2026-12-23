@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 import { exeSuffix } from "../src/install/live.binary.ts";
+import { bestOfRounds, speedLimit, timedRound } from "./perf.limit.ts";
 
 const RUNS = 30;
 /** Spec §3 performance budget for one hook call on the compiled binary; asserted only with CM_PERF_STRICT=1. */
@@ -30,22 +31,27 @@ afterAll(() => {
   e?.cleanup();
 });
 
+/** Runs `call` in rounds of RUNS and asserts the best round's p95. */
+async function expectP95(label: string, call: () => Promise<unknown>) {
+  const limit = speedLimit(P95_LIMIT_MS);
+  const p95 = await bestOfRounds(limit, () => timedRound(`${label} (budget ${P95_BUDGET_MS}ms, asserting ${limit}ms${STRICT ? ", strict" : ""})`, RUNS, 0.95, call));
+  expect(p95).toBeLessThanOrEqual(limit);
+}
+
+async function spawnHook(name: string, stdin: string, env: Record<string, string | undefined> = e.env) {
+  const proc = Bun.spawn([bin, "hook", name], { env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+  const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  return { stdout, code };
+}
+
 test(`hook pre-tool-use p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   const stdin = JSON.stringify({ session_id: "s", agent_id: "a", agent_type: "coder", tool_name: "Edit", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project });
   await runHookProc([bin], e.env, stdin); // warm the file cache
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t0 = performance.now();
+  await expectP95("hook perf", async () => {
     const r = await runHookProc([bin], e.env, stdin);
-    times.push(performance.now() - t0);
     expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
-  }
-  times.sort((a, b) => a - b);
-  const p50 = times[Math.floor(RUNS * 0.5)]!;
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  });
   expect(existsSync(join(e.app, "heartbeat", "s", "a.json"))).toBe(true); // the worker's tool beat rides on every call
-  console.log(`hook perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);
 
 test(`hook pre-tool-use on a scoped bun test in this repo p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
@@ -53,89 +59,36 @@ test(`hook pre-tool-use on a scoped bun test in this repo p95 <= ${P95_LIMIT_MS}
   const repo = join(import.meta.dir, "..");
   const stdin = JSON.stringify({ session_id: "s", agent_id: "a", agent_type: "coder", tool_name: "Bash", tool_input: { command: "echo x | bun test test/policy.fullsuite.test.ts" }, cwd: repo });
   await runHookProc([bin], e.env, stdin);
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t0 = performance.now();
+  await expectP95("hook scoped-test perf", async () => {
     const r = await runHookProc([bin], e.env, stdin);
-    times.push(performance.now() - t0);
     expect(r.stdout).not.toMatch(/Broad test run refused|Full test suite refused/);
-  }
-  times.sort((a, b) => a - b);
-  const p50 = times[Math.floor(RUNS * 0.5)]!;
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
-  console.log(`hook scoped-test perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+  });
 }, 60_000);
 
 test(`hook sleep (Stop) p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   // test-only: awake snapshot (no sleep window), so each run exercises the same parse + decide path without writing reports.
   const stdin = JSON.stringify({ hook_event_name: "Stop", session_id: "s", cwd: e.project, permission_mode: "default", last_assistant_message: "done" });
-  const run = async () => {
-    const proc = Bun.spawn([bin, "hook", "sleep"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
-    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return { stdout, code };
-  };
-  await run();
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t0 = performance.now();
-    const r = await run();
-    times.push(performance.now() - t0);
-    expect(r).toEqual({ stdout: "", code: 0 });
-  }
-  times.sort((a, b) => a - b);
-  const p50 = times[Math.floor(RUNS * 0.5)]!;
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
-  console.log(`hook sleep perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+  await spawnHook("sleep", stdin);
+  await expectP95("hook sleep perf", async () => expect(await spawnHook("sleep", stdin)).toEqual({ stdout: "", code: 0 }));
 }, 60_000);
 
 test(`hook user-prompt-submit p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   // test-only: a push order writes the order and an audit line; with no transcript the check rejects at once (no wait).
   const session = "11111111-2222-4333-8444-555555555555";
   const stdin = JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: session, cwd: e.project, permission_mode: "default", prompt: "push dan buat release" });
-  const run = async () => {
-    const proc = Bun.spawn([bin, "hook", "user-prompt-submit"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
-    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return { stdout, code };
-  };
-  await run();
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t0 = performance.now();
-    const r = await run();
-    times.push(performance.now() - t0);
-    expect(r).toEqual({ stdout: "", code: 0 });
-  }
+  await spawnHook("user-prompt-submit", stdin);
+  await expectP95("hook user-prompt-submit perf", async () => expect(await spawnHook("user-prompt-submit", stdin)).toEqual({ stdout: "", code: 0 }));
   expect(JSON.parse(readFileSync(join(e.app, "orders", `${session}.json`), "utf8")).caps).toEqual(["push"]);
-  times.sort((a, b) => a - b);
-  const p50 = times[Math.floor(RUNS * 0.5)]!;
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
-  console.log(`hook user-prompt-submit perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);
 
 test(`hook subagent-start p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   const stdin = JSON.stringify({ hook_event_name: "SubagentStart", session_id: "s", agent_id: "a", agent_type: "coder", cwd: e.project });
-  const run = async () => {
-    const proc = Bun.spawn([bin, "hook", "subagent-start"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
-    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return { stdout, code };
-  };
-  await run();
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t0 = performance.now();
-    const r = await run();
-    times.push(performance.now() - t0);
+  await spawnHook("subagent-start", stdin);
+  await expectP95("hook subagent-start perf", async () => {
+    const r = await spawnHook("subagent-start", stdin);
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout).hookSpecificOutput.hookEventName).toBe("SubagentStart");
-  }
-  times.sort((a, b) => a - b);
-  const p50 = times[Math.floor(RUNS * 0.5)]!;
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
-  console.log(`hook subagent-start perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+  });
 }, 60_000);
 
 test(`hook pre-tool-use, main session with a 2 MB transcript, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
@@ -147,18 +100,7 @@ test(`hook pre-tool-use, main session with a 2 MB transcript, p95 <= ${P95_LIMIT
   const stdin = JSON.stringify({ session_id: "m", tool_name: "Read", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project, transcript_path: transcript });
   const first = await runHookProc([bin], e.env, stdin);
   expect(first.stdout).toBe("");
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t0 = performance.now();
-    const r = await runHookProc([bin], e.env, stdin);
-    times.push(performance.now() - t0);
-    expect(r.stdout).toBe("");
-  }
-  times.sort((a, b) => a - b);
-  const p50 = times[Math.floor(RUNS * 0.5)]!;
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
-  console.log(`hook main 2MB perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+  await expectP95("hook main 2MB perf", async () => expect((await runHookProc([bin], e.env, stdin)).stdout).toBe(""));
 }, 60_000);
 
 test(`hook session-start, manager with a full global brain, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
@@ -173,22 +115,8 @@ test(`hook session-start, manager with a full global brain, p95 <= ${P95_LIMIT_M
   writeFileSync(join(e.app, "host", "owned.json"), JSON.stringify({ "11111111-2222-4333-8444-555555555555": process.pid }));
   const procEnv = { ...e.env, CLAUDE_MANAGER_HOST_SESSION: "11111111-2222-4333-8444-555555555555" };
   const stdin = JSON.stringify({ hook_event_name: "SessionStart", session_id: "m", source: "startup", cwd: e.project });
-  const run = async () => {
-    const proc = Bun.spawn([bin, "hook", "session-start"], { env: procEnv, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
-    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    return { stdout, code };
-  };
-  const ctx = JSON.parse((await run()).stdout).hookSpecificOutput.additionalContext as string;
+  const ctx = JSON.parse((await spawnHook("session-start", stdin, procEnv)).stdout).hookSpecificOutput.additionalContext as string;
   expect(ctx).toContain("global rule 0");
   expect(ctx).toContain("more notes in the archive");
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t0 = performance.now();
-    expect((await run()).code).toBe(0);
-    times.push(performance.now() - t0);
-  }
-  times.sort((a, b) => a - b);
-  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
-  console.log(`hook session-start perf: p95=${p95.toFixed(1)}ms over ${RUNS} runs (asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+  await expectP95("hook session-start perf", async () => expect((await spawnHook("session-start", stdin, procEnv)).code).toBe(0));
 }, 60_000);

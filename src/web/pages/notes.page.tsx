@@ -1,118 +1,121 @@
 import { useEffect, useMemo, useState } from "react";
 import { NotebookPen, Trash2 } from "lucide-react";
-import { authorKind } from "../../notes/notes.author.ts";
-import { NOTE_AUTHOR_KINDS,type NoteTemplate } from "../../notes/notes.types.ts";
+import type { NoteTemplate } from "../../notes/notes.types.ts";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { NoteNoticeBar } from "@/components/notes.notice.tsx";
 import { NewNote } from "@/components/notes.new.tsx";
-import { NotesList } from "@/components/notes.list.tsx";
+import { NotesList, useNoteQuickActions, type NoteQuickActions } from "@/components/notes.list.tsx";
 import { NotesPane } from "@/components/notes.pane.tsx";
 import { NotesTrash } from "@/components/notes.trash.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { RecordButton } from "@/components/recording.start.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Select } from "@/components/ui/select.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { useNoteActions } from "@/lib/notes.actions.use.ts";
 import { createNote, restoreNote } from "@/lib/notes.client.ts";
-import { useNotesList, type AuthorFilter } from "@/lib/notes.list.use.ts";
+import { useNoteRoots, useNotesList } from "@/lib/notes.list.use.ts";
 import { useOpenNote } from "@/lib/notes.open.use.ts";
-import { projectOf, scopeOf, type Scope } from "@/lib/notes.view.ts";
+import { filterOf, filterParams, NO_FILTER, projectOf, type NoteFilter, type Scope } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
-import { listRoots, type WorkspaceRoot } from "@/lib/workspace.client.ts";
+import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 export const NOTES_ROUTE = "/notes";
-const ALL = "all";
-const GLOBAL = "global";
 
-const go = (params: URLSearchParams, patch: Record<string, string | undefined>) => { location.hash = withParams({ path: NOTES_ROUTE, params }, patch); };
-const scopeValue = (s: Scope) => (s.kind === "project" ? s.id : s.kind);
+type Patch = Record<string, string | undefined>;
+/** The link of the page with `patch` applied. */
+export const notesHref = (params: URLSearchParams, patch: Patch): string => withParams({ path: NOTES_ROUTE, params }, patch);
+const go = (params: URLSearchParams, patch: Patch) => { location.hash = notesHref(params, patch); };
 
-/** The author filters in the URL: `?by=me|managers|workers` and `?author=<actor>` (an unknown `by` is ignored). */
-export const authorFilterOf = (params: URLSearchParams): AuthorFilter => {
-  const by = params.get("by");
-  return { by: NOTE_AUTHOR_KINDS.find((k) => k === by) ?? null, author: params.get("author") || null };
-};
-
-/** The project folder tasks and plans of a note go to: the scope's own, else the folder a manager runs in, else the first. */
-export function cwdFor(scope: Scope, roots: readonly WorkspaceRoot[]): string | undefined {
-  return scope.kind === "project" ? scope.id : (roots.find((r) => r.manager) ?? roots[0])?.id;
+/** The link after a filter change. Another project closes the open note: its tasks and plans go to the project on screen. */
+export function filterHref(params: URLSearchParams, patch: Partial<NoteFilter>): string {
+  const next = { ...filterOf(params), ...patch };
+  return notesHref(params, { ...filterParams(next), ...(patch.scope && projectOf(patch.scope) !== projectOf(filterOf(params).scope) ? { id: undefined } : {}) });
 }
 
-/** `#/notes`: notes as markdown files, per project or global, with search, tags, templates, an editor and the note's actions. `?id=` opens one, `?trash=1` shows deleted ones. */
+/**
+ * The project folder tasks and plans of a note go to: the scope's own, else the folder a manager runs in, else the first. A project the
+ * page knows no folder of is a key (it starts with `-`), which is no place for a task.
+ */
+export function cwdFor(scope: Scope, roots: readonly WorkspaceRoot[]): string | undefined {
+  return scope.kind === "project" && !scope.id.startsWith("-") ? scope.id : (roots.find((r) => r.manager) ?? roots[0])?.id;
+}
+
+/** `#/notes`: notes as markdown files with a filtered, grouped list beside the open note. The filters live in the link (`?root= &scope= &kind= &tag= &by= &author= &q=`); `?id=` opens a note, `?trash=1` shows deleted ones. */
 export function NotesPage({ params }: { params: URLSearchParams }) {
   const now = useNow();
   const canWrite = useWriteStatus().status === "write";
-  const scope = scopeOf(params);
+  const filter = filterOf(params);
+  const { scope } = filter;
   const id = params.get("id");
   const trash = params.get("trash") === "1";
   const chat = params.get("chat") ?? undefined;
-  const [roots, setRoots] = useState<WorkspaceRoot[]>([]);
-  const [query, setQuery] = useState("");
-  const [tag, setTag] = useState<string | null>(null);
+  const roots = useNoteRoots();
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
-  useEffect(() => { listRoots().then(setRoots, () => setRoots([])); }, []);
-  const who = authorFilterOf(params);
-  const list = useNotesList(scope, query, tag, trash, version, who);
+  const refresh = () => setVersion((v) => v + 1);
+  const list = useNotesList(filter, trash, version);
   const open = useOpenNote(trash ? null : id);
   const cwd = cwdFor(scope, roots);
-  const actions = useNoteActions({ open, cwd, chat, onTrashed: () => { setVersion((v) => v + 1); go(params, { id: undefined }); } });
+  const quick = useNoteQuickActions(refresh);
+  const actions = useNoteActions({ open, cwd, chat, onTrashed: (n) => { quick.trashed(n); go(params, { id: undefined }); } });
+  // The open note has its own autosave: pin and trash go through it, or its next save would meet a newer file.
+  const rowActions: NoteQuickActions = {
+    ...quick.actions,
+    onPin: (n) => (n.id === open.note?.id ? void actions.pin() : quick.actions.onPin(n)),
+    onTrash: (n) => (n.id === open.note?.id ? void actions.trash() : quick.actions.onTrash(n)),
+  };
   // The list shows titles, tags and pins: read it again when a save changes the note.
-  useEffect(() => { if (open.note) setVersion((v) => v + 1); }, [open.note?.etag]);
+  useEffect(() => { if (open.note) refresh(); }, [open.note?.etag]);
   const taskHref = useMemo(() => (no: number) => hashHref("/workspace", { view: "tasks", task: String(no), root: cwd }), [cwd]);
 
   const project = projectOf(scope);
+  // A new note opens in the unfiltered list of its project, so it is on screen.
+  const show = (note: string) => { refresh(); go(params, { ...filterParams({ ...NO_FILTER, scope }), id: note, trash: undefined }); };
   const create = async (template: NoteTemplate) => {
     setBusy(true); setNotice(null);
-    try {
-      const r = await createNote({ project, template });
-      setVersion((v) => v + 1);
-      go(params, { id: r.note.id, trash: undefined });
-    } catch (e) { setNotice({ tone: "danger", text: whyFailed(e) }); } finally { setBusy(false); }
+    try { show((await createNote({ project, template })).note.id); } catch (e) { setNotice({ tone: "danger", text: whyFailed(e) }); } finally { setBusy(false); }
   };
   const restore = async (noteId: string) => {
     setBusy(true); setNotice(null);
-    try { await restoreNote(noteId); setVersion((v) => v + 1); setNotice({ tone: "success", text: "Restored." }); } catch (e) { setNotice({ tone: "danger", text: whyFailed(e) }); } finally { setBusy(false); }
+    try { await restoreNote(noteId); refresh(); setNotice({ tone: "success", text: "Restored." }); } catch (e) { setNotice({ tone: "danger", text: whyFailed(e) }); } finally { setBusy(false); }
   };
-  const emptyText = query || tag || who.by || who.author ? "No notes match." : scope.kind === "global" ? "No global notes yet. Start one with New note." : "No notes here yet. Start one with New note.";
+  // Typing replaces the history entry, so Back leaves the search in one step; a chosen filter is a step of its own.
+  const onFilter = (patch: Partial<NoteFilter>) => {
+    const href = filterHref(params, patch);
+    if (Object.keys(patch).join() === "q") location.replace(href); else location.hash = href;
+  };
   const showPane = !!id && !trash;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <PageHeader title="Notes" icon={NotebookPen} description="Plain markdown files kept on this computer, never in your repository."
-        actions={
-          <>
-            <Select label="Show notes of" value={scopeValue(scope)} className="w-44" onChange={(e) => { const v = e.target.value; go(params, { id: undefined, root: v === ALL || v === GLOBAL ? undefined : v, scope: v === GLOBAL ? GLOBAL : undefined }); }}>
-              <option value={ALL}>All notes</option>
-              <option value={GLOBAL}>Global</option>
-              {roots.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </Select>
-            <Button size="sm" variant={trash ? "secondary" : "outline"} aria-pressed={trash} onClick={() => go(params, { trash: trash ? undefined : "1", id: undefined })}><Trash2 aria-hidden />Trash</Button>
-          </>
-        } />
+      {/* On a phone the open note has the screen to itself; "All notes" leads back here. */}
+      <div className={showPane ? "max-md:hidden" : undefined}>
+        <PageHeader title="Notes" icon={NotebookPen} description="Plain markdown files kept on this computer, never in your repository."
+          actions={<Button size="sm" variant={trash ? "secondary" : "outline"} aria-pressed={trash} onClick={() => go(params, { trash: trash ? undefined : "1", id: undefined })}><Trash2 aria-hidden />Trash</Button>} />
+      </div>
       {!canWrite && <p className="text-sm text-muted-foreground">This dashboard is read-only: you can read notes but not change them.</p>}
       <NoteNoticeBar notice={actions.notice ?? notice} onClose={() => { actions.clear(); setNotice(null); }} />
-      <div className="grid min-w-0 gap-6 md:grid-cols-[20rem_minmax(0,1fr)]">
-        <aside className={`flex min-w-0 flex-col gap-3 ${showPane ? "max-md:hidden" : ""}`} aria-label="Note list">
+      <div className="grid min-w-0 gap-6 md:grid-cols-[18rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
+        {/* From md up the list stays beside the note and scrolls by itself; on phones the page scrolls it. */}
+        <aside className={`flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem-var(--rec-bar,0px))] md:self-start ${showPane ? "max-md:hidden" : ""}`} aria-label="Note list">
           {/* New note and Record share a row; the templates New note opens take the full width under it. */}
-          {!trash && <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 [&>div]:contents [&_ul]:col-span-2 [&_ul]:row-start-2">
+          {!trash && <div className="grid flex-none grid-cols-[minmax(0,1fr)_auto] gap-2 [&>div]:contents [&_ul]:col-span-2 [&_ul]:row-start-2">
             <NewNote disabled={!canWrite} busy={busy} onCreate={(t) => void create(t)} />
-            <RecordButton target={{ project }} disabled={!canWrite} onStarted={(note) => { setVersion((v) => v + 1); go(params, { id: note, trash: undefined }); }} />
+            <RecordButton target={{ project }} disabled={!canWrite} onStarted={show} />
           </div>}
           {trash
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
-            : <NotesList items={list.items} total={list.total} loading={list.loading} error={list.error} selectedId={id} query={query} tag={tag} now={now} onQuery={setQuery} onTag={setTag}
-                onOpen={(n) => go(params, { id: n })} empty={emptyText}
-                by={who.by} author={who.author} authors={list.authors} onBy={(by) => go(params, { by: by ?? undefined, author: by && who.author && authorKind(who.author) !== by ? undefined : who.author ?? undefined })} onAuthor={(a) => go(params, { author: a ?? undefined })} />}
+            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={(n) => go(params, { id: n })} onNew={canWrite ? () => void create("none") : undefined} actions={canWrite ? rowActions : undefined} />}
         </aside>
         <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label="Open note">
           {showPane ? <NotesPane open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
-            : <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">{trash ? "Restore a note to open it again." : "Pick a note, or start a new one from a template."}</p>}
+            : <EmptyState icon={NotebookPen} title={trash ? "Deleted notes" : "No note open"} line={trash ? "Restore a note to open it again." : "Pick a note on the left, or start a new one."} />}
         </section>
       </div>
+      {quick.toast}
     </div>
   );
 }

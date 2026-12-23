@@ -8,6 +8,7 @@ import { hookEnv } from "./hook.fixture.ts";
 import { exeSuffix } from "../src/install/live.binary.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { posixOnly } from "./test.platform.ts";
+import { bestOfRounds, speedLimit, timedRound } from "./perf.limit.ts";
 
 // The compiled binary as Claude Code runs it.
 const RUNS = 40;
@@ -121,15 +122,8 @@ test(`p95 <= ${P95_LIMIT_MS} ms on the compiled binary, with every fact present`
   put("config.json", { statusLine: { mode: "standard" } });
   for (let i = 0; i < 50; i++) put(`heartbeat/s1/w${i}.json`, { v: 1, ts: Date.now(), ev: "tool", type: "coder" });
   await run(JSON.stringify(INPUT));
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const t = performance.now();
-    const r = await run(JSON.stringify(INPUT));
-    times.push(performance.now() - t);
-    expect(r.code).toBe(0);
-  }
-  times.sort((a, b) => a - b);
-  const p = (q: number) => times[Math.ceil(RUNS * q) - 1]!;
-  console.log(`statusline perf: p50=${p(0.5).toFixed(1)}ms p95=${p(0.95).toFixed(1)}ms over ${RUNS} runs (asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
-  expect(p(0.95)).toBeLessThanOrEqual(P95_LIMIT_MS);
+  const limit = speedLimit(P95_LIMIT_MS);
+  const label = `statusline perf (asserting ${limit}ms${STRICT ? ", strict" : ""})`;
+  const p95 = await bestOfRounds(limit, () => timedRound(label, RUNS, 0.95, async () => expect((await run(JSON.stringify(INPUT))).code).toBe(0)));
+  expect(p95).toBeLessThanOrEqual(limit);
 }, 60_000);

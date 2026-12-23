@@ -21,7 +21,7 @@ export const isConflict = (e: unknown): boolean => e instanceof FilesError && e.
 
 /** One page of notes: `project` is a project folder (a workspace root id) or `_global`; none = every project. */
 export const listNotes = (q: NotesListArgs) =>
-  apiJson<NotesPage>("GET", withQuery(NOTES_PATH, { project: q.project, tag: q.tag, by: q.by, author: q.author, pinned: q.pinned === undefined ? undefined : String(q.pinned), q: q.q, trashed: q.trashed ? "true" : undefined, limit: q.limit, offset: q.offset }));
+  apiJson<NotesPage>("GET", withQuery(NOTES_PATH, { project: q.project, tag: q.tag, by: q.by, kind: q.kind, author: q.author, pinned: q.pinned === undefined ? undefined : String(q.pinned), q: q.q, trashed: q.trashed ? "true" : undefined, limit: q.limit, offset: q.offset }));
 export const getNote = (id: string) => apiJson<NoteReply>("GET", `${NOTES_PATH}/${enc(id)}`);
 export const createNote = (input: { project?: string; title?: string; template?: NoteTemplate; body?: string; tags?: string[] }) => post<NoteReply>(NOTES_PATH, input);
 /** Saves title, body, tags or pin with the etag you read; a 409 (see `isConflict`) means the note changed since. */
@@ -32,6 +32,8 @@ export const restoreNote = (id: string) => post<NoteReply>(`${NOTES_PATH}/${enc(
 export const noteVersions = (id: string) => apiJson<{ items: NoteVersion[] }>("GET", `${NOTES_PATH}/${enc(id)}/history`);
 export const restoreVersion = (id: string, ts: number, etag: string) =>
   apiJson<NoteReply>("POST", `${NOTES_PATH}/${enc(id)}/versions/${ts}/restore`, { json: {}, headers: { "If-Match": etag } });
+/** Keeps what was spoken into the note as its original text; the words themselves go in through the editor. */
+export const addSpoken = (id: string, text: string) => post<{ ok: true }>(`${NOTES_PATH}/${enc(id)}/voice`, { text });
 /** Turns the checklist line `key` into a task (once); `cwd` is the project folder (a workspace root id). */
 export const itemToTask = (id: string, key: string, cwd?: string) => post<{ task: Task }>(`${NOTES_PATH}/${enc(id)}/items/${enc(key)}/task`, cwd ? { cwd } : {});
 export const decisionToBrain = (id: string, key: string) => post<{ added: boolean; text: string }>(`${NOTES_PATH}/${enc(id)}/decisions/${enc(key)}/brain`);

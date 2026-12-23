@@ -58,6 +58,24 @@ describe("notes in privacy mode", () => {
     host.dispose();
   });
 
+  test("tag facets are masked, spoken text is left out and none can be added", async () => {
+    const { mod, host } = setup();
+    const tag = "sk-ant-api03-abcdefghijklmnopqrstuvw"; // test-only fake key, short enough for a tag
+    const { note } = (await (await send(mod, "POST", "/api/notes", { title: "t", tags: [tag] })).json()) as { note: { id: string } };
+    expect((await send(mod, "POST", `/api/notes/${note.id}/voice`, { text: "what I said aloud" })).status).toBe(200);
+    expect(await (await get(mod, "/api/notes")).text()).toContain(tag);
+    setPrivacy(true);
+    const page = (await (await get(mod, "/api/notes")).json()) as { facets: { tags: { tag: string; count: number }[] } };
+    expect(page.facets.tags).toHaveLength(1);
+    expect(page.facets.tags[0]!.count).toBe(1);
+    expect(JSON.stringify(page)).not.toContain(tag);
+    const one = await (await get(mod, `/api/notes/${note.id}`)).text();
+    expect(one).not.toContain("what I said aloud");
+    expect(JSON.parse(one).note).not.toHaveProperty("spoken");
+    expect((await send(mod, "POST", `/api/notes/${note.id}/voice`, { text: "more" })).status).toBe(403);
+    host.dispose();
+  });
+
   test("a picture needs the dashboard's own page or the token, and is hidden in privacy mode", async () => {
     const { mod, host } = setup();
     const up = await mod.write(new Request(`${BASE}/api/notes/assets?project=_global`, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "image/png" }, body: PNG as BodyInit }), db, "/api/notes/assets", RW, PORT);

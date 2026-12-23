@@ -1,0 +1,147 @@
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { X } from "lucide-react";
+import type { RecBrief, RecDetail } from "../../notes/notes.rec.types.ts";
+import type { Note } from "../../notes/notes.types.ts";
+import { MicButton } from "@/components/mic.button.tsx";
+import type { NotesEditorHandle } from "@/components/notes.editor.entry.ts";
+import { NotesEditor } from "@/components/notes.editor.tsx";
+import { NotesToolbar } from "@/components/notes.toolbar.tsx";
+import { lengthText, RecordingHead, RecordingPlayer, usePlayer, type RecordingState } from "@/components/recording.panel.tsx";
+import { originalText, OriginalText, textRows, TextTools, useTextFind } from "@/components/recording.text.tsx";
+import { Tabs } from "@/components/ui/tabs.tsx";
+import { cn } from "@/lib/cn.ts";
+import { plural } from "@/lib/format.ts";
+import { Z } from "@/lib/layers.ts";
+import { appendTranscript } from "@/lib/mic.record.ts";
+import type { SaveState } from "@/lib/notes.autosave.ts";
+import type { OpenNote } from "@/lib/notes.open.use.ts";
+import { retryRecording } from "@/lib/rec.client.ts";
+import { whyFailed } from "@/lib/workspace.files.ts";
+
+// What an open note shows under its title, on the Notes page and in the floating window: the player, the tabs, the text and what was really said.
+
+/** The words for where the text stands. */
+export const SAVE_TEXT: Record<SaveState, string> = { saved: "Saved", dirty: "Unsaved changes…", saving: "Saving…", conflict: "Not saved", error: "Not saved" };
+
+export type NoteTab = "note" | "original";
+/** The tab a note opens on: its text, or the original text of a recording that has no summary yet. While it still records there is nothing to read, so he can write. */
+export function openingTab(recording: RecBrief | undefined, detail: RecDetail | null): NoteTab {
+  const state = detail?.recording.state ?? recording?.state;
+  if (!state || state === "recording" || state === "paused") return "note";
+  return (detail ? detail.recording.summary.state === "done" : state === "ready") ? "note" : "original";
+}
+
+/** The tabs of a note; none for a note that was only typed. */
+export function tabsOf(note: Pick<Note, "recording" | "kind" | "spoken">, seconds: number): { id: NoteTab; label: string }[] {
+  if (note.recording) return [{ id: "note", label: "Summary" }, { id: "original", label: seconds > 0 ? `Original text · ${lengthText(seconds)}` : "Original text" }];
+  return note.kind === "voice" || note.spoken?.length ? [{ id: "note", label: "Note" }, { id: "original", label: "Original text" }] : [];
+}
+
+/** Words in the text: what has a letter or a number in it. */
+export const wordCount = (markdown: string): number => markdown.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+const TEXT_MIN_H = "40vh";
+/** Under a recording the text takes the room it needs, so what follows it stays in sight. */
+const SUMMARY_MIN_H = "6rem";
+/** Focus here keeps the formatting tools: the text itself, and the tools with their link field. */
+const WRITING = ".notes-prose, [data-note-tools]";
+// The mic says "Talk" beside its icon (its own name is the same word), and its messages open under the row, not over the player.
+const MIC = "flex-none [&_[role=status]]:top-full [&_[role=status]]:bottom-auto [&_[role=status]]:mt-1 [&_[role=status]]:mb-0 [&_button[aria-pressed]]:border [&_button[aria-label=Talk]]:px-2 [&_button[aria-label=Talk]]:text-sm [&_button[aria-label=Talk]]:after:content-['Talk']";
+
+interface Props {
+  open: OpenNote;
+  note: Note;
+  rec: RecordingState;
+  /** Undefined until it is known; that counts as on. */
+  privacy: boolean | undefined;
+  onProblem: (message: string) => void;
+  /** In the floating window, which scrolls by itself; on the page the row sticks under the top bar. */
+  inPanel?: boolean;
+  /** Beside the text when there is room, else below it: action items and decisions. */
+  side?: ReactNode;
+}
+
+/** The body of the open note. Give it the note's id as `key`: tab, search and player belong to one note. */
+export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side }: Props) {
+  const id = useId();
+  const readOnly = privacy !== false, hidden = privacy === true;
+  const recorded = !!note.recording;
+  const player = usePlayer(rec.detail);
+  const spoken = readOnly ? undefined : note.spoken;
+  const rows = useMemo(() => textRows(readOnly ? null : rec.detail, spoken), [readOnly, rec.detail, spoken]);
+  const find = useTextFind(rows);
+
+  const tabs = tabsOf(note, rec.detail?.seconds ?? note.recording?.seconds ?? 0);
+  const [picked, setPicked] = useState<NoteTab | null>(null);
+  const opening = hidden ? "note" : openingTab(note.recording, rec.detail);
+  // Once the original text is on screen it stays, also when the summary lands: nobody loses the line he reads.
+  useEffect(() => { if (opening === "original") setPicked((t) => t ?? "original"); }, [opening]);
+  const tab: NoteTab = tabs.length ? picked ?? opening : "note";
+
+  const [handle, setHandle] = useState<NotesEditorHandle | null>(null);
+  const [, redraw] = useState(0);
+  const [writing, setWriting] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [notKept, setNotKept] = useState<string | null>(null);
+  const heard = (text: string) => {
+    const words = text.trim();
+    if (!words) return;
+    if (handle) handle.insertText(words); else open.edit({ body: appendTranscript(open.body, words) }); // the editor is loading: it starts with this text
+    setNotKept(null);
+    open.keepSpoken(words).catch((e: unknown) => setNotKept(whyFailed(e)));
+  };
+
+  const surface = inPanel ? "top-0 -mx-3 bg-popover px-3" : "top-12 -mx-1 bg-background px-1";
+  const saved = open.save === "saved";
+  return (
+    <div ref={box} className="@container/note flex min-w-0 flex-col gap-3" style={{ "--note-min-h": recorded ? SUMMARY_MIN_H : TEXT_MIN_H } as CSSProperties}
+      onFocus={(e) => { if (e.target.closest(WRITING)) { setWriting(true); if (tab === "note") setPicked("note"); } }}
+      // The next frame tells where focus went; it stays put when only the browser window lost it (the picture chooser).
+      onBlur={() => requestAnimationFrame(() => { const el = document.activeElement; if (!(el?.closest(WRITING) && box.current?.contains(el))) setWriting(false); })}>
+      {recorded && !(hidden && tab === "original") && <RecordingHead rec={rec} readOnly={readOnly} hidden={hidden} />}
+      <div className={cn("sticky flex flex-col", Z.raised, surface)}>
+        {recorded && player.tracks.length > 0 && <div className="pt-1 pb-1.5"><RecordingPlayer p={player} /></div>}
+        {player.error && <p role="alert" className="pb-1 text-sm break-words text-tone-danger-fg">{player.error}</p>}
+        <Tabs items={tabs} value={tab} onChange={setPicked} label="What to read" idBase={id} />
+        <div className={cn("relative flex h-12 min-w-0 items-center gap-2 border-b sm:h-11", !tabs.length && "border-t")}>
+          {tab === "original" && !hidden
+            ? <TextTools find={find} text={() => originalText(readOnly ? null : rec.detail, spoken)} title={open.title} />
+            : writing && !readOnly
+              ? <div data-note-tools className="flex min-w-0 flex-1 items-center"><NotesToolbar handle={handle} disabled={readOnly} /></div>
+              : <p className="min-w-0 flex-1 truncate pl-1 text-meta text-muted-foreground">
+                  {hidden ? "Privacy mode is on: this note is read-only." : <><span className="tabular-nums">{plural(wordCount(open.body), "word")}</span>{!readOnly && <span className="hidden @md/note:inline"> · Press / for headings, lists and tables</span>}</>}
+                </p>}
+          <p role="status" aria-live="polite" title={open.saveError ?? undefined}
+            className={cn("flex-none text-meta", saved ? "text-muted-foreground" : open.save === "conflict" || open.save === "error" ? "font-medium text-tone-danger-fg" : "text-fg-subtle", saved && (writing || tab === "original") && "sr-only @3xl/note:not-sr-only")}>{SAVE_TEXT[open.save]}</p>
+          {!readOnly && <div className={cn(MIC, (writing || tab === "original") && "@max-3xl/note:[&_button[aria-label=Talk]]:after:hidden")}><MicButton onText={heard} /></div>}
+        </div>
+        {notKept !== null && (
+          <div role="alert" className="flex items-start gap-2 border-b py-1.5 pl-1 text-sm text-tone-danger-fg">
+            <span className="min-w-0 flex-1">The original could not be kept. Your words are in the note. {notKept}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setNotKept(null)} className="focus-ring inline-flex size-6 flex-none items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3.5" /></button>
+          </div>
+        )}
+      </div>
+      {open.save === "error" && open.saveError && <p role="alert" className="text-sm break-words text-tone-danger-fg">Your changes are not saved: {open.saveError}</p>}
+      {/* The text stays mounted behind the other tab: its undo history and a running mic go on. */}
+      <div {...(tabs.length ? { role: "tabpanel", id: `${id}-panel-note`, "aria-labelledby": `${id}-tab-note` } : {})} hidden={tab !== "note"}
+        className={cn(tab === "note" && "grid min-w-0 gap-6", side && "@3xl/note:grid-cols-[minmax(0,1fr)_17rem]")}>
+        <NotesEditor key={open.rev} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={onProblem} onHandle={setHandle} onTransaction={() => redraw((n) => n + 1)} />
+        {side && <aside aria-label="From this note" className="flex min-w-0 flex-col gap-3 @3xl/note:[&_li:has(>svg)]:items-start @3xl/note:[&_li>svg]:mt-0.5 @3xl/note:[&_li:has(>svg)>:last-child]:ml-6 @3xl/note:[&_li>span]:basis-[calc(100%-1.5rem)]">{side}</aside>}
+      </div>
+      {tabs.length > 0 && <div role="tabpanel" id={`${id}-panel-original`} aria-labelledby={`${id}-tab-original`} hidden={tab !== "original"}>
+        {tab === "original" && <OriginalText detail={readOnly ? null : rec.detail} error={rec.error} recorded={recorded} spoken={spoken} rows={rows} player={player} find={find} hidden={hidden} readOnly={readOnly} busy={rec.busy}
+          onRetry={() => rec.act(() => retryRecording(note.id, { what: "text" }))} />}
+      </div>}
+    </div>
+  );
+}
+
+/** The note's title. A text area only so that a long title wraps; a title has no line breaks. */
+export function NoteTitle({ open, readOnly, className }: { open: OpenNote; readOnly: boolean; className?: string }) {
+  return (
+    <textarea rows={1} value={open.title} readOnly={readOnly} onChange={(e) => open.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+      aria-label="Title" placeholder="Untitled note" maxLength={200}
+      className={cn("field-sizing-content w-full min-w-0 resize-none border-0 bg-transparent font-semibold outline-hidden placeholder:text-muted-foreground", className)} />
+  );
+}

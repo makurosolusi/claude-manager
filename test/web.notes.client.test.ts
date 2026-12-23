@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { addImages, imageFiles, imageProblem } from "../src/web/lib/notes.image.ts";
-import { decisionToBrain, isConflict, itemToTask, saveNote, uploadNoteImage } from "../src/web/lib/notes.client.ts";
+import { addSpoken, decisionToBrain, isConflict, itemToTask, listNotes, saveNote, uploadNoteImage } from "../src/web/lib/notes.client.ts";
 import { NOTE_IMAGE_MAX_BYTES } from "../src/notes/notes.types.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 
@@ -79,6 +79,22 @@ describe("notes API calls", () => {
     expect(err).toBeInstanceOf(FilesError);
     expect(isConflict(err)).toBe(true);
     expect(isConflict(new Error("409"))).toBe(false);
+  });
+
+  test("the list asks for one kind of note, and for every kind when none is given", async () => {
+    answer = () => ({ json: { items: [], total: 0, search: null } });
+    await listNotes({ kind: "voice", tag: "work" });
+    await listNotes({});
+    expect(calls.map((c) => c.url)).toEqual(["/api/notes?tag=work&kind=voice", "/api/notes"]);
+  });
+
+  test("spoken words are posted to the note's voice route with the token", async () => {
+    answer = () => ({ json: { ok: true } });
+    expect(await addSpoken("note/1234", "buy milk")).toEqual({ ok: true });
+    expect(calls[0]!.method).toBe("POST");
+    expect(calls[0]!.url).toBe("/api/notes/note%2F1234/voice");
+    expect(JSON.parse(calls[0]!.body as string)).toEqual({ text: "buy milk" });
+    expect(calls[0]!.headers["x-cm-token"]).toBe("tok-1");
   });
 
   test("Make task posts the checklist key and the project folder", async () => {

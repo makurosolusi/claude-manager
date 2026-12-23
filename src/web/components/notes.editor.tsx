@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import type { NotesEditorHandle, SlashView } from "@/components/notes.editor.entry.ts";
-import { NotesToolbar } from "@/components/notes.toolbar.tsx";
 import { SlashMenu } from "@/components/notes.slash.menu.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -17,19 +16,22 @@ interface Props {
   project: string | undefined;
   onChange: (markdown: string) => void;
   onProblem: (message: string) => void;
+  /** The running editor for the tools above the text; null while there is none. */
+  onHandle: (handle: NotesEditorHandle | null) => void;
+  /** The selection or formatting changed: the tools redraw. */
+  onTransaction: () => void;
 }
 
-/** The toolbar, the text and the "/" menu of one note. The editor itself loads on demand (lib/notes.load.ts). */
-export function NotesEditor({ markdown, editable, project, onChange, onProblem }: Props) {
+/** The text and the "/" menu of one note; its tools are drawn above it (notes.body.tsx). The editor itself loads on demand (lib/notes.load.ts). */
+export function NotesEditor({ markdown, editable, project, onChange, onProblem, onHandle, onTransaction }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [handle, setHandle] = useState<NotesEditorHandle | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [tick, setTick] = useState(0);
   const [slash, setSlash] = useState<{ view: SlashView; index: number } | null>(null);
   // The editor is created once per mount, so what it calls back into is read from here, current at call time.
-  const live = useRef({ onChange, onProblem, project, slash });
-  live.current = { onChange, onProblem, project, slash };
+  const live = useRef({ markdown, onChange, onProblem, onHandle, onTransaction, project, slash });
+  live.current = { markdown, onChange, onProblem, onHandle, onTransaction, project, slash };
 
   useEffect(() => {
     let alive = true;
@@ -38,9 +40,9 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem }
     loadNotesEditor().then((m) => {
       if (!alive || !host.current) return;
       made = m.createNotesEditor({
-        element: host.current, markdown, editable, placeholder: "Write, or press / for headings, lists, tables and images",
+        element: host.current, markdown: live.current.markdown, editable,placeholder: "Write, or press / for headings, lists, tables and images",
         onChange: (md) => live.current.onChange(md),
-        onTransaction: () => setTick((n) => n + 1),
+        onTransaction: () => live.current.onTransaction(),
         upload: (f) => uploadNoteImage(f, live.current.project),
         onProblem: (msg) => live.current.onProblem(msg),
         slash: {
@@ -58,8 +60,9 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem }
         },
       });
       setHandle(made);
+      live.current.onHandle(made);
     }, (e: unknown) => alive && setFailure(whyFailed(e)));
-    return () => { alive = false; made?.destroy(); setHandle(null); setSlash(null); };
+    return () => { alive = false; made?.destroy(); setHandle(null); live.current.onHandle(null); setSlash(null); };
     // The text is read once, when the editor starts; a different note remounts this component.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
@@ -68,7 +71,6 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem }
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      <NotesToolbar handle={handle} disabled={!editable} tick={tick} />
       {failure && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
           <span className="min-w-0 flex-1">{failure}</span>
