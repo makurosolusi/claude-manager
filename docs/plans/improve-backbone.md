@@ -208,7 +208,7 @@ export interface NeedsVerbs {
 - Inside an order: oldest first. A blocked request is the manager's job, so it appears only if he files a question.
 - Grouping: approvals of the same chat, tool and input become one card whose button answers each approval separately, never with "always". All finished requests form one card. Questions are never merged.
 - Dismiss lasts until the thing changes, because the key holds the run id, exit time or `updatedAt`.
-- At zero there is no badge and no card. Snoozed items show only as "2 later".
+- At zero there is no badge and no card. Snoozed items show only as "2 later", which opens their names (`laterItems`).
 - Unread finished chats stay in the bell below the list, without a number. Reminders keep their own widget.
 - `nextUp` in `overview.suggest.ts` becomes the mapping from `NeedItem` to row and buttons. "Open" on a question jumps to the chat (X20).
 
@@ -220,7 +220,7 @@ export interface NeedsVerbs {
 3. `completeGuard` passes over all runs of the request and its steps, and not as `unverified`: ended, checked, merged.
 4. Every done step has a run. A step closed only on the manager's word is not proof.
 5. No open question or parked step, no open turn, and 10 minutes without a change.
-6. A run ended after he last sent it back: any move of his on it or a step (but to done or cancelled), a comment of his, or a message of his merged into it.
+6. A run ended after he last sent it back: any move of his on it or a step (but to done or cancelled), a comment of his, or a message of his merged into it. Undo of a Close he asked for is none: the request is back in the list as it was. A message of his in its chat that nobody filed yet holds it for 24 h at most.
 
 It writes a normal status row: by `host`, why "every step checked and merged", ref `auto:<batch>`. Undo restores the `old` status from that row. At most 5 git checks per tick, each request at most every 10 minutes.
 

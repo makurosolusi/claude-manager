@@ -97,7 +97,8 @@ async function failedJobs(): Promise<NeedsSources["jobs"]> {
   return failing.flatMap((j) => {
     const r = getRun(j.lastRunId!);
     if (r?.status !== "failed" && r?.status !== "timeout") return [];
-    return [{ id: j.id, runId: r.id, subject: jobSubject(j), timeout: r.status === "timeout", managerId: r.managerId || null, at: epoch(r.startedAt) }];
+    const does = jobSubject(j, Infinity);
+    return [{ id: j.id, runId: r.id, subject: j.type === "telegram" || !j.brief.trim() ? does : `${does}: ${j.brief}`, timeout: r.status === "timeout", managerId: r.managerId || null, at: epoch(r.startedAt) }];
   });
 }
 

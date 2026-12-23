@@ -6,7 +6,6 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { plural } from "@/lib/format.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
 import { answerApproval, ManagersApiError, recover, whyOf } from "@/lib/managers.client.ts";
-import { forgetLater, rememberLater } from "@/lib/needs.later.ts";
 import { answerQuestions, closeFinished, putOff, refreshNeeds, undoAnswers, undoFinished, UNDO_ANSWER_MS, type OwnerAnswer } from "@/lib/needs.store.ts";
 import type { NeedAct } from "@/lib/overview.suggest.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
@@ -114,17 +113,14 @@ export function useNeedsActions(): NeedsActions {
       setBusy((b) => new Set([...b].filter((k) => !keys.includes(k))));
     }
   };
-  const back = (keys: readonly string[]) => void go(keys, "bring it back", async () => { await putOff(keys, null); forgetLater(keys, Date.now()); return null; });
+  const back = (keys: readonly string[]) => void go(keys, "bring it back", async () => { await putOff(keys, null); return null; });
   return {
     busy, back,
     act: (item, act, requests = []) => void go(item.keys, WHAT[act.kind], () => runNeedAct(act, item, requests)),
     answerAll: (answers) => void go(answers.map((a) => `question:${a.id}`), "send the answers", () => answer(answers)),
     later: (item, until) => void go(item.keys, until === "dismiss" ? "dismiss it" : "put it off", async () => {
       const r = await putOff(item.keys, until);
-      const undo = () => putOff(item.keys, null).then(() => forgetLater(item.keys, Date.now()));
-      if (until === "dismiss" || r.until === null) return { text: "Dismissed", undo };
-      rememberLater(item, r.until, Date.now());
-      return { text: `Back ${backAt(r.until)}`, undo };
+      return { text: until === "dismiss" || r.until === null ? "Dismissed" : `Back ${backAt(r.until)}`, undo: () => putOff(item.keys, null) };
     }),
     undoClosed: (batch) => void go([batch], "undo it", async () => { await undoFinished(batch); return null; }),
     said: said.map((s) => <SaidLine key={s.id} said={s} onGone={gone} onFail={fail} />),

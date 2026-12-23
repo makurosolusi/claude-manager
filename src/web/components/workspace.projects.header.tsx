@@ -6,15 +6,18 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
+import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { useNeeds } from "@/lib/needs.store.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { filterCount, NO_FILTERS, type AttentionItem, type Filters, type SortMode, type StatusFilter } from "@/lib/workspace.sidebar.model.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { FAILED, WAITING } from "@/lib/workspace.sidebar.words.ts";
 
-// The top row of the column: collapse, the attention bell (count), and More, which names everything else with its state: filter and
+// The top row of the column: collapse, the bell with the one number of what waits on him, and More, which names everything else with its state: filter and
 // sort, Open folder…, New project…, New group, the Workspace board and the worktree clean-up.
 
 const BADGE = "absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none";
@@ -22,16 +25,18 @@ const STATUS: { id: StatusFilter; label: string }[] = [{ id: "working", label: "
 const SORTS: { id: SortMode; label: string }[] = [{ id: "manual", label: "My order" }, { id: "newest", label: "Newest first" }, { id: "name", label: "Name" }];
 const IDLE_DAYS = [3, 7, 30];
 const CHECK_ROW = "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-surface-hover sm:min-h-8";
+const NEEDS_HREF = hashHref("/managers/needs-you");
 const MORE_ID = "workspace-sidebar-more";
 const FILTER_ID = "workspace-sidebar-filter";
 
 function Inbox({ items, onOpen }: { items: AttentionItem[]; onOpen: (a: AttentionItem) => void }) {
-  const needs = items.filter((a) => a.kind === "needs").length;
+  const { count, allClear } = useNeeds();
+  const finished = items.filter((a) => a.kind !== "needs").length;
   return (
     <Popover label="Needs your attention" align="end" trigger={(p) => (
-      <button type="button" {...p} aria-label={`Attention: ${items.length} item${items.length === 1 ? "" : "s"}`} aria-keyshortcuts="Alt+N" className={cn(ICON_BTN, "relative")}>
+      <button type="button" {...p} aria-label={`Needs you: ${count || "nothing"}${finished ? `, ${plural(finished, "finished chat")}` : ""}`} aria-keyshortcuts="Alt+N" className={cn(ICON_BTN, "relative")}>
         <Bell aria-hidden className="size-4" />
-        {items.length > 0 && <span aria-hidden className={cn(BADGE, needs ? "bg-amber-500 text-black" : "bg-primary text-primary-foreground")}>{items.length}</span>}
+        <NeedsBadge className="absolute -top-0.5 -right-0.5" />
       </button>
     )}>
       <div className="w-80 max-w-full py-1">
@@ -47,8 +52,9 @@ function Inbox({ items, onOpen }: { items: AttentionItem[]; onOpen: (a: Attentio
               {a.at && <span className="flex-none text-xs text-muted-foreground"><RelativeTime iso={a.at} /></span>}
             </button>
           ))}
-          {items.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">Nothing needs you right now.</p>}
+          {items.length === 0 && <p className="px-3 py-3 text-sm text-muted-foreground">{allClear ? "Nothing needs you right now." : "No chat waits for you."}</p>}
         </div>
+        {count > 0 && <a href={NEEDS_HREF} className="flex min-h-8 items-center px-3 text-xs text-primary hover:underline focus-ring max-sm:min-h-11">See all {count} that need you</a>}
       </div>
     </Popover>
   );

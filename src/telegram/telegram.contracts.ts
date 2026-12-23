@@ -133,6 +133,8 @@ export interface OutboxDeps {
   /** Masks secrets (vault values, maskText, token patterns) before anything leaves (M9). */
   redact: (text: string) => string;
   now: Clock;
+  /** Whether the item with this dedupe key says nothing true any more (a question settled while it waited): it is dropped, not sent. */
+  stale?: (dedupe: string) => Promise<boolean>;
   /** Called with the message ids Telegram returned (one per part), e.g. to bind callback nonces. */
   onSent?: (item: OutItem, messageIds: number[]) => void;
   /** An item given up after OUTBOX_MAX_ATTEMPTS (kept in the history as not sent). */

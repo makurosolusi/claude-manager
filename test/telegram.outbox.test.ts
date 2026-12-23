@@ -77,6 +77,20 @@ async function until(cond: () => boolean, ms = 3000): Promise<void> {
 const texts = () => fake.callsTo("sendMessage").map((c) => c.params.text as string);
 
 describe("telegram outbox", () => {
+  test("what is settled before it leaves is dropped; when that cannot be told it goes out", async () => {
+    fake = startFakeTelegram();
+    const logs: string[] = [];
+    const s = setup(memStore(), { stale: async (key) => { if (key === "question:3") throw new Error("disk full"); return key === "question:1"; } });
+    outbox = createOutbox(s.deps, { sleep: s.sleep, log: (l) => logs.push(l) });
+    for (const n of [1, 2, 3]) outbox.push({ kind: "questions", text: `Question ${n}`, urgent: false, dedupe: `question:${n}` });
+    outbox.push({ kind: "other", text: "No key", urgent: false });
+    outbox.start();
+    await until(() => s.store.size() === 0);
+    expect(texts()).toEqual(["Question 2", "Question 3", "No key"]);
+    expect([...s.store.sentRows.keys()]).toEqual(["question:2", "question:3"]);
+    expect(logs).toEqual([expect.stringContaining("disk full")]);
+  });
+
   test("redacts, escapes as HTML and puts buttons on the last part only", async () => {
     fake = startFakeTelegram();
     const s = setup();

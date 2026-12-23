@@ -8,6 +8,8 @@ import { NeedsBadge } from "../src/web/components/needs.badge.tsx";
 import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
 import { TasksView } from "../src/web/components/tasks.view.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { ProjectsHeader } from "../src/web/components/workspace.projects.header.tsx";
+import { NO_FILTERS, type AttentionItem } from "../src/web/lib/workspace.sidebar.model.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { getNeeds, subscribeNeeds } from "../src/web/lib/needs.store.ts";
@@ -53,6 +55,24 @@ test("bell, sidebar, tab title, Tasks and Overview say the same number, whatever
   const tab = tabStatus(tabState(getNeeds(), working, 2));
   expect(tab).toMatchObject({ mode: "needs", count: 3 });
   expect(titleFor(tab, "cm")).toBe("(2) ! 3 need you · cm");
+});
+
+describe("the bell above the projects", () => {
+  const unread = [{ kind: "unread", chat: "c1", title: "Prices", project: "shop", at: null }] as unknown as AttentionItem[];
+  const bell = (attention: AttentionItem[]) => {
+    const out = html(ProjectsHeader, { attention, filters: NO_FILTERS, sort: "manual", groups: [], editable: true, onFilters() {}, onSort() {}, onOpenItem() {}, onNewGroup() {}, onNavigate() {} });
+    return /<button[^>]*aria-keyshortcuts="Alt\+N".*?<\/button>/.exec(out)![0];
+  };
+  test("says the same number; chats that only finished add none", async () => {
+    await shows(view({ items: three }));
+    expect(bell(unread)).toContain('aria-label="Needs you: 3, 1 finished chat"');
+    expect(text(bell(unread)).trim()).toBe("3");
+    stop();
+    await shows(view());
+    expect(bell(unread)).toContain('aria-label="Needs you: nothing, 1 finished chat"');
+    expect(text(bell(unread)).trim()).toBe("");
+    expect(bell([])).toContain('aria-label="Needs you: nothing"');
+  });
 });
 
 test("at zero there is no badge, no card and no number", async () => {

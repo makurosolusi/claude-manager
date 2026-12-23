@@ -28,6 +28,8 @@ export interface NeedsView {
   items: NeedItem[];
   /** How many are snoozed. */
   later: number;
+  /** Those by name, the one that is back soonest first. Absent from a host older than the page. */
+  laterItems?: { keys: string[]; title: string; until: number }[];
   /** Sources that could not be read: with any here, a count of 0 is not "all clear". */
   partial: NeedKind[];
   /** Requests closed by themselves, for Undo. */

@@ -46,6 +46,7 @@ export interface QuestionNoticeDeps {
 
 /** The outbox's key of a question's message: sent once, and the mark that he got it. */
 export const questionKey = (id: number): string => `question:${id}`;
+export const isQuestionKey = (dedupe: string): boolean => dedupe.startsWith("question:");
 
 /** The message for one filed question. Not urgent: nothing stands still without the answer. */
 export function questionNotice(q: OwnerQuestion, d: QuestionNoticeDeps): Omit<OutItem, "kind"> {

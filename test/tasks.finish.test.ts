@@ -219,6 +219,33 @@ describe("sent back by him: only a run that ended later proves it finished", () 
     }
   });
 
+  test("a message of his that nobody filed yet holds what would close by itself, for a day at most and only in its chat; filed as something else it lets go", async () => {
+    for (const swept of [true, false]) {
+      const say = (r: Rig, chat = MID) => r.db.query<{ id: number }, SQLQueryBindings[]>("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,?,'/tmp/proj','web',?,'masih rusak',?) RETURNING id").get(chat, PROJECT, crypto.randomUUID(), r.now())!.id;
+      const r = await setup({ swept });
+      const { request } = finished(r.db, T0);
+      say(r, "another-chat");
+      r.wait(FINISH_QUIET_MS);
+      const id = say(r);
+      await r.finish.tick();
+      await r.finish.tick();
+      expect([swept, r.status(request.id)]).toEqual([swept, "in_progress"]);
+      fileRows({ db: r.db, now: r.now }, { ids: [id], action: "question", by: `manager:${MID}` });
+      r.wait(FINISH_CHECK_MS);
+      await r.finish.tick();
+      expect([swept, r.status(request.id)]).toEqual([swept, "done"]);
+    }
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.db.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,?,'/tmp/proj','web','u-old','masih rusak',?)", [MID, PROJECT, T0]);
+    r.wait(24 * 3_600_000 - 1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    r.wait(FINISH_CHECK_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+
   test("what does not send it back lets it close: a step he marked done, a comment of the manager", async () => {
     const r = await setup();
     const f = finished(r.db, T0);
@@ -344,8 +371,8 @@ describe("Undo", () => {
     expect([res.batch, res.tasks.map((t) => [t.id, t.status, t.doneAt])]).toEqual([batch, [[a.id, "review", null], [b.id, "todo", null]]]);
     expect(r.finish.closed()).toEqual([]);
     await Bun.sleep(0);
-    expect(r.reg.notes).toHaveLength(1);
-    expect(r.reg.notes[0]!.text).toContain("first one");
+    expect(r.reg.held).toHaveLength(1);
+    expect(r.reg.held[0]!.text).toContain("first one");
     for (let i = 0; i < 5; i++) {
       r.wait(ASK_QUIET_MS);
       await r.finish.tick();
@@ -466,6 +493,50 @@ describe("what cannot be proven is asked once", () => {
     expect(again.asks()).toEqual({ items: [], complete: false });
     await again.tick();
     expect(again.asks()).toMatchObject({ complete: true, items: [{ why: "merge not detected" }] });
+  });
+
+  test("Undo of his own Close puts it back on the list as it was; proven meanwhile, it closes by itself ten minutes later", async () => {
+    const r = await setup();
+    const request = unproven(r);
+    r.wait(ASK_QUIET_MS);
+    await r.finish.tick();
+    const before = r.finish.asks();
+    expect(before.items).toHaveLength(1);
+    const { batch } = r.finish.handle({ ids: [request.id], by: BY });
+    r.wait(60_000);
+    await r.finish.tick();
+    expect(r.finish.asks().items).toEqual([]);
+    r.finish.handle({ batch, undo: true, by: BY });
+    await r.finish.tick();
+    expect(r.finish.asks()).toEqual(before);
+    expect(code(() => r.finish.handle({ batch, undo: true, by: BY }))).toBe("conflict");
+    r.s.git.merged = async () => true;
+    r.wait(FINISH_QUIET_MS - 1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    r.wait(FINISH_CHECK_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+
+  test("a finished one he closed and took back does not close under his hand", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.wait(FINISH_QUIET_MS);
+    const { batch } = r.finish.handle({ ids: [request.id], by: BY });
+    r.finish.handle({ batch, undo: true, by: BY });
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+  });
+
+  test("his Close and his Undo wait as a note for the chat's next turn and start none, even while it is idle", async () => {
+    const r = await setup();
+    const a = unproven(r);
+    const { batch } = r.finish.handle({ ids: [a.id], by: BY });
+    r.finish.handle({ batch, undo: true, by: BY });
+    await Bun.sleep(0);
+    expect(r.reg.held.map((n) => [n.id, n.text.includes("tidy the page")])).toEqual([[MID, true], [MID, true]]);
+    expect([r.reg.notes, r.reg.sent]).toEqual([[], []]); // a worker note goes out as a turn when the chat is idle
   });
 
   test("Close all: closes what still waits, skips what runs again, and the second dashboard hears it is done", async () => {

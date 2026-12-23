@@ -81,7 +81,9 @@ export function InfoFacts({ info, root, onCopyPath, onChanged }: { info: FileInf
         </Row>
         <Row label="Changed">{when(info.modified)}</Row>
         <Row label="Kind">{info.type === "dir" ? "Folder" : info.type === "symlink" ? "Link" : "File"}</Row>
-        {info.git && <Row label="Git">{info.git}</Row>}
+        {(info.git || info.lastCommit) && (
+          <Row label="Git">{info.git}{info.lastCommit && <span className="block text-muted-foreground">{`Last changed by ${info.lastCommit.author}, ${when(info.lastCommit.at)}`}</span>}</Row>
+        )}
         {info.target !== null && <Row label="Points to"><span className="font-mono">{info.target}</span></Row>}
         <Row label="Path"><span className="font-mono">{info.path || "."}</span> <button type="button" aria-label="Copy path" onClick={onCopyPath} className={`inline-flex size-6 items-center justify-center rounded align-middle text-muted-foreground hover:bg-accent max-sm:size-11 ${FOCUS}`}><Copy aria-hidden className="size-3.5" /></button></Row>
       </dl>
