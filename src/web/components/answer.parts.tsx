@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import { ChevronRight, CircleStop, Eye, Flag, ShieldAlert } from "lucide-react";
+import { Fragment, type ReactNode } from "react";
+import { ChevronRight, CircleStop, ClipboardCheck, Eye, Flag, ShieldAlert } from "lucide-react";
+import type { EvidencePart } from "@/lib/answer.evidence.ts";
 import { stopWords } from "@/lib/answer.facts.ts";
 
 // The small lines around an answer: its result above, one thing to look at and what else there is below. Each stays away when
@@ -25,6 +26,15 @@ export const ResultLine = ({ text }: { text: string }) => (
 /** Under a risky answer: the one reason to look at it. */
 export const LookLine = ({ reason }: { reason: string }) => (
   <p className="flex items-center gap-1.5 text-sm text-tone-warning-fg"><Eye aria-hidden className="size-3.5 shrink-0" /><span className="font-medium">Look at this one: </span><span>{reason}</span></p>
+);
+
+/** Under an answer that says it is done: what backs it. Nothing recorded, nothing said. */
+export const EvidenceLine = ({ parts }: { parts: readonly EvidencePart[] }) => (
+  <p aria-label="Evidence" className="flex items-start gap-1.5 text-xs text-muted-foreground"><ClipboardCheck aria-hidden className="mt-px size-3.5 shrink-0" />
+    <span className="min-w-0 [overflow-wrap:anywhere]">Backed by: {parts.map((p, i) => (
+      <Fragment key={i}>{i > 0 && " · "}{p.href ? <a href={p.href} target="_blank" rel="noreferrer" className="rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:leading-[2.75rem]">{p.text}</a> : p.text}</Fragment>
+    ))}</span>
+  </p>
 );
 
 /** What an answer did for good without asking; a click opens the commands behind it. */

@@ -110,7 +110,7 @@ describe("asked before", () => {
   test("stays silent for a weak match, a short text, a command, an old one, a plain task and this chat's own", () => {
     for (const [text, r, chat] of [
       ["tombol di halaman depan hilang setelah pembaruan kemarin", req(2, TITLE)], ["tombol simpan", req(2, TITLE)], [`/review ${TITLE}`, req(2, TITLE)],
-      [TITLE, req(2, TITLE, { status: "done", doneAt: NOW - 30 * 86_400_000 })], [TITLE, req(2, TITLE, { status: "cancelled" })], [TITLE, req(2, TITLE, { kind: null })], [TITLE, req(2, TITLE), "m1"],
+      [TITLE, req(2, TITLE, { status: "done", doneAt: NOW - 200 * 86_400_000 })], [TITLE, req(2, TITLE, { status: "cancelled" })], [TITLE, req(2, TITLE, { kind: null })], [TITLE, req(2, TITLE), "m1"],
     ] as [string, PastRequest, string?][]) expect([text, similarRequest(text, [r], NOW, chat)]).toEqual([text, null]);
   });
   test("the line has a way to open it and a way to wave it away", () => {

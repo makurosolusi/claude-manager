@@ -179,7 +179,7 @@ describe("widget order and titles", () => {
   test("what waits on the owner first, what happened while he was away, then the queue, what runs, what comes next, people, and the rest", () => {
     expect([...DOCK_CARD_IDS]).toEqual(["needs", "since", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
-    expect(DOCK_CARD_TITLES.files).toBe("Images");
+    expect(DOCK_CARD_TITLES.files).toBe("Results"); // pictures, and the pages and documents a turn made
   });
   test("the dock renders Work above Working now, with the titles from the registry", () => {
     const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };

@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
-import { similarRequest, type PastRequest } from "@/lib/request.similar.ts";
-import { fetchTasks } from "@/lib/tasks.client.ts";
+import { UsualLine, useUsual } from "@/components/request.usual.tsx";
+import { usePrivacy } from "@/lib/privacy.ts";
+import { howItWent, similarRequest, type PastRequest } from "@/lib/request.similar.ts";
+import { fetchTask, fetchTasks } from "@/lib/tasks.client.ts";
+import { taskText } from "@/lib/workspace.team.ts";
 import { taskRef } from "../../tasks/tasks.types.ts";
 
 /** Looked for once he pauses, not at every key. */
@@ -15,10 +18,11 @@ const READ_MAX = 200;
 const dismissed = new Set<number>();
 let requests: { at: number; list: Promise<PastRequest[]> } | null = null;
 
-/** The newest requests, read at most once a minute and only while he writes. */
-function recentRequests(now: number): Promise<PastRequest[]> {
+/** The newest requests and the newest finished ones, read at most once a minute and only while he writes. */
+function pastRequests(now: number): Promise<PastRequest[]> {
   if (!requests || now - requests.at > FRESH_MS) {
-    const list = fetchTasks({ docs: "hide", limit: READ_MAX }).then((p) => p.items as PastRequest[]);
+    const page = (status?: string) => fetchTasks({ docs: "hide", limit: READ_MAX, status }).then((p) => p.items as PastRequest[]);
+    const list = Promise.all([page(), page("done")]).then(([all, done]) => [...new Map([...all, ...done].map((r) => [r.id, r])).values()]);
     requests = { at: now, list };
     list.catch(() => { requests = null; }); // asked again at his next pause
   }
@@ -33,9 +37,22 @@ export class Draft {
 }
 export const useDraftText = (): Draft => useMemo(() => new Draft(), []);
 
-/** One quiet line above the message box when what he writes was asked before. Open shows that request beside the chat, so his text stays. */
-export function SimilarRequest({ draft }: { draft: Draft }) {
+/**
+ * One quiet line above the message box while he writes: the request that says the same, with how it went when it is finished, else what this
+ * kind of work usually takes. Open shows that request beside the chat, so his text stays.
+ */
+export function PastWork({ draft, project }: { draft: Draft; project: string | undefined }) {
   const [hit, setHit] = useState<PastRequest | null>(null);
+  const [went, setWent] = useState<{ id: number; words: string | null } | null>(null);
+  const usual = useUsual(draft, project);
+  const hidePaths = usePrivacy();
+  const finished = hit?.status === "done" ? hit.id : null;
+  useEffect(() => {
+    if (finished === null) return;
+    let live = true;
+    fetchTask(finished).then((d) => { if (live) setWent({ id: finished, words: howItWent(d) }); }, (e: unknown) => console.warn(`how request ${finished} went was not read`, e));
+    return () => { live = false; };
+  }, [finished]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let asked = 0;
@@ -44,7 +61,7 @@ export function SimilarRequest({ draft }: { draft: Draft }) {
       const n = ++asked;
       if (!text.trim()) { setHit(null); return; }
       timer = setTimeout(() => {
-        recentRequests(Date.now()).then(
+        pastRequests(Date.now()).then(
           (list) => { if (n === asked) setHit(similarRequest(text, list.filter((r) => !dismissed.has(r.id)), Date.now(), parseHash(location.hash).params.get("chat") ?? undefined)); },
           (e: unknown) => console.warn("similar requests not read", e),
         );
@@ -52,15 +69,17 @@ export function SimilarRequest({ draft }: { draft: Draft }) {
     });
     return () => { off(); clearTimeout(timer); asked++; };
   }, [draft]);
-  if (!hit) return null;
+  if (!hit) return usual && <UsualLine line={usual} />;
   const { params } = parseHash(location.hash);
   const href = hashHref("/workspace", { root: params.get("root") ?? undefined, chat: params.get("chat") ?? undefined, tasks: "1", scope: "all", task: taskRef(hit.id) });
-  return <SimilarLine request={hit} href={href} onDismiss={() => { dismissed.add(hit.id); setHit(null); }} />;
+  return <SimilarLine request={hit} went={went?.id === hit.id && went.words ? taskText(went.words, hidePaths) : null} href={href} onDismiss={() => { dismissed.add(hit.id); setHit(null); }} />;
 }
 
-export const SimilarLine = ({ request, href, onDismiss }: { request: Pick<PastRequest, "title">; href: string; onDismiss: () => void }) => (
-  <p role="status" className="flex min-w-0 items-center gap-1 px-2 text-xs text-muted-foreground">
-    <span className="flex-none">Looks like:</span><span className="min-w-0 truncate" title={request.title}>{request.title}</span><span aria-hidden>·</span>
+export const SimilarLine = ({ request, went, href, onDismiss }: { request: Pick<PastRequest, "title">; went?: string | null; href: string; onDismiss: () => void }) => (
+  // On a phone how it went stands on a line of its own, under the title.
+  <p role="status" className="flex min-w-0 items-center gap-1 px-2 text-xs text-muted-foreground max-sm:flex-wrap">
+    <span className="flex-none">Looks like:</span><span className="min-w-0 truncate max-sm:flex-1" title={request.title}>{request.title}</span>
+    {went && <><span aria-hidden className="max-sm:hidden">·</span><span className="max-w-[60%] flex-none truncate max-sm:order-last max-sm:max-w-full max-sm:basis-full" title={went}>{went}</span></>}<span aria-hidden>·</span>
     <a href={href} className={`inline-flex flex-none items-center rounded font-medium text-foreground underline-offset-2 hover:underline max-sm:min-h-11 max-sm:px-2 ${FOCUS}`}>Open</a>
     <button type="button" aria-label="Dismiss" onClick={onDismiss} className={`inline-flex size-6 flex-none items-center justify-center rounded hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-3.5" /></button>
   </p>

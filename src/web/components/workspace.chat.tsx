@@ -11,7 +11,9 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
 import type { Approval } from "../../host/approvals.ts";
-import { LookLine, ResultLine, RiskFold, StoppedLine } from "@/components/answer.parts.tsx";
+import { EvidenceLine, LookLine, ResultLine, RiskFold, StoppedLine } from "@/components/answer.parts.tsx";
+import type { CheckedReport } from "../../server/checked.api.ts";
+import { evidenceOf } from "@/lib/answer.evidence.ts";
 import { riskLine } from "@/lib/answer.risk.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
@@ -86,6 +88,8 @@ export interface Crew extends CardContext {
   roster?: readonly string[];
   /** The Work board's closing card of the last turn; shown under the last finished reply. */
   card?: Card | null;
+  /** The helpers' reports that were checked. */
+  checked?: readonly CheckedReport[];
   /** The model the chat runs on. */
   model?: string;
   /** The manager's state while the last reply is live (its face reacts). */
@@ -272,7 +276,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           m, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
           calls, tools, liveRuns.extra.get(m.id), failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
-          risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk,
+          risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
         ];
         return keep(m.id, from, () => {
         const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
@@ -280,6 +284,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
         // Deleted files are said once: by the risk line when it knows them.
         const look = end ? lookReason(calls, risk?.deletes ? undefined : changed) : null;
+        const proof = end && !failedId && !look && moodOf(reply) !== "stopped" ? evidenceOf(text, calls, turnWorkers, crew.checked) : [];
         const refill = !!onRefill && mayHaveChanged(changed, calls);
         return (
           <Fragment key={m.id}>
@@ -308,6 +313,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 )))}
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
                 {answeredLines(answeredAt.get(m.id))}
+                {proof.length > 0 && <EvidenceLine parts={proof} />}
                 {look && <LookLine reason={look} />}
                 {risk && <RiskFold text={risk.text} list={risk.list.map((c) => taskText(c, crew.hidePaths))} />}
                 {(recap.length > 0 || (end && card)) && (

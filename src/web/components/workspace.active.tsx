@@ -21,8 +21,7 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { CENTRAL_AGENT_HINT, CENTRAL_NAME, isCentralRow, replyPlaceholder } from "@/lib/central.ts";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
-import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
-import { UsualRequest } from "@/components/request.usual.tsx";
+import { PastWork, useDraftText } from "@/components/request.similar.tsx";
 import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
@@ -34,7 +33,10 @@ import { WorkBoard } from "@/components/work.board.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
-import { useRunningWidgetShown } from "@/lib/dock.running.ts";
+import { useWidgetShown } from "@/lib/dock.running.ts";
+import { madeFiles } from "@/lib/made.files.ts";
+import { useCheckedReports } from "@/lib/answer.evidence.ts";
+import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { CHAT_COLUMN, READING_LINES, useChatDock } from "@/lib/workspace.layout.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
@@ -160,8 +162,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const place = dock.docked ? "side" as const : "sheet" as const;
   const showWorker = (task: string | null) => { if (task && dock.drawerOpen) dock.close(); setOpenWorker(task); };
   const overviewShown = dock.docked && dock.open && !viewing;
-  const runningShown = useRunningWidgetShown(overviewShown);
+  const runningShown = useWidgetShown("now", overviewShown);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
+  const ended = (s.view.workerViews ?? []).filter((w) => w.endedAt).length;
+  const checked = useCheckedReports(id, ended > 0, `${s.view.footers.length}:${ended}`);
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
   const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
   const requests = inbox.requests.filter((r) => r.managerId === id);
@@ -238,7 +242,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
-    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: showWorker, card: board.board?.card ?? null,
+    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: showWorker, card: board.board?.card ?? null, checked,
     logFor,
   };
   const runMood = idleShell ? "waiting" : activity.mood;
@@ -252,7 +256,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     run: { speaker, live, waiting: waiting > 0, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: () => { if (dock.drawerOpen) dock.close(); },
-    files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },
+    files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); },
+      made: madeFiles(changes.entries, id), onOpenFile: (path: string) => { if (dock.drawerOpen) dock.close(); onOpenFile?.(path); } },
   };
   const sideView = panelWorker
     ? <WorkerPanel place={place} managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />
@@ -305,8 +310,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
-          <SimilarRequest draft={draft} />
-          <UsualRequest draft={draft} project={root?.id} />
+          <NextStepLine chat={id} draft={draft} board={board.board} live={live} overview={overviewShown} quiet={!canSend || empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { ask(text); focusComposer(); }} />
+          <PastWork draft={draft} project={root?.id} />
           {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
           <ComposerFold fold={fold}><WorkspaceComposer
             onDraft={draft.type}

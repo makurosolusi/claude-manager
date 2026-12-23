@@ -1,5 +1,5 @@
-import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
+import { Results } from "@/components/workspace.dock.images.tsx";
 import type { DockData } from "@/components/workspace.dock.tsx";
 import { BrowserPanel } from "@/components/workspace.dock.browser.tsx";
 import { ComingPanel } from "@/components/workspace.dock.coming.tsx";
@@ -33,6 +33,6 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
     case "telegram": return <TelegramPanel />;
     case "notes": return <NotesPanel onOpen={leave(openNotesPanel)} />;
     case "needs": case "since": return null; // no Expand button on these cards
-    case "files": return data.files ? <ChatAttachments managerId={data.files.managerId} refresh={data.files.refresh} onLocate={data.files.onLocate} prefs={files} /> : null;
+    case "files": return data.files ? <Results files={data.files} prefs={files} /> : null;
   }
 }

@@ -1,0 +1,1 @@
+**"Done" shows what backs it.** Under an answer that says the work is done, one short line names what was really recorded: tests that passed, a picture, a pull request, or a helper's report that was checked. With nothing recorded it says nothing. [Open Workspace](#/workspace)

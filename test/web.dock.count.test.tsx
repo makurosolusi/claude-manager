@@ -114,7 +114,13 @@ describe("each card counts the rows of its list", () => {
     expect(browserMeta(here, 0, count)).toBe("open");
     expect(browserCount([])).toBeUndefined();
   });
-  test("Images: every picture of this chat, with a plus while there are older ones", () => {
+  test("Results: with files it made, both count", () => {
+    const page = { managerId: "m1", n: 2, more: false };
+    expect(mark(imagesCount(page, "m1", 3))).toEqual(["5", ", 5 results"]);
+    expect(mark(imagesCount(page, "m2", 1))).toEqual(["1", ", 1 result"]);
+    expect(mark(imagesCount({ ...page, more: true }, "m1", 1))).toEqual(["3+", ", 3 or more results"]);
+  });
+  test("Results: every picture of this chat, with a plus while there are older ones", () => {
     const page = { managerId: "m1", n: 24, more: false };
     expect(mark(imagesCount(page, "m1"))).toEqual(["24", ", 24 pictures"]);
     expect(mark(imagesCount({ ...page, more: true }, "m1"))).toEqual(["24+", ", 24 or more pictures"]);

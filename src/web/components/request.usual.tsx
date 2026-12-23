@@ -5,8 +5,8 @@ import { usualFor, usualLine } from "@/lib/request.usual.ts";
 /** Looked for once he pauses, not at every key. */
 const PAUSE_MS = 600;
 
-/** One quiet line above the message box while he writes a big piece of work: what that kind usually takes in this project. */
-export function UsualRequest({ draft, project }: { draft: Draft; project: string | undefined }) {
+/** What the big piece of work he writes now usually takes in this project, or null. */
+export function useUsual(draft: Draft, project: string | undefined): string | null {
   const [line, setLine] = useState<string | null>(null);
   useEffect(() => {
     if (!project) return;
@@ -22,5 +22,9 @@ export function UsualRequest({ draft, project }: { draft: Draft; project: string
     });
     return () => { off(); clearTimeout(timer); asked++; setLine(null); };
   }, [draft, project]);
-  return line && <p role="status" title="Measured from finished requests of this kind in this project" className="px-2 text-xs text-muted-foreground">{line}</p>;
+  return line;
 }
+
+export const UsualLine = ({ line }: { line: string }) => (
+  <p role="status" title="Measured from finished requests of this kind in this project" className="px-2 text-xs text-muted-foreground">{line}</p>
+);

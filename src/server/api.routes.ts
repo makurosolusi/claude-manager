@@ -66,6 +66,7 @@ import { notesModule } from "./notes.api.ts";
 import { recordingsModule } from "./recordings.api.ts";
 import { searchModule } from "./search.api.ts";
 import { boardModule } from "./board.api.ts";
+import { checkedModule } from "./checked.api.ts";
 import { browserModule } from "./browser.api.ts";
 import { shellsApiModule } from "./shells.api.ts";
 import { remindersModule } from "./reminders.api.ts";
@@ -141,7 +142,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   jobsModule, // /api/jobs (own prefix, no overlap)
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   needsModule, // /api/needs[/answer|undo|snooze|finish] (own prefix, no overlap)
-  sinceModule, // /api/since[/now|/seen] (own prefix, no overlap)
+  sinceModule, // /api/since[/now|/seen|/summary] (own prefix, no overlap)
   habitsModule, // /api/habits[/rules|/act] (own prefix, no overlap)
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
   searchModule, // /api/search and /api/search/last (exact paths, read-only)
@@ -206,6 +207,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   selfWorkModule, // before the managers module: exact path /api/managers/self-work
   terminalModule, // before the managers module: /api/managers/:id/terminal{,/workers/:agentId/log}
   boardModule, // before the managers module: exact path /api/managers/:id/board
+  checkedModule, // same: /api/managers/:id/checked
   shellsApiModule, // before the managers module: /api/managers/:id/shells{,/:taskId/tail|stop}
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   globalBrainModule, // before the brain module, whose /api/brain/ prefix would swallow /api/brain/_global
