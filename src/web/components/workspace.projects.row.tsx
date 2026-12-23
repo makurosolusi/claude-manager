@@ -137,13 +137,15 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const line = useRef<HTMLSpanElement>(null);
   const still = useStill(busyManagers(managers).map((m) => m.chat.id), () => line.current?.closest("[data-projects-tree]"));
   const busy = still.flatMap((chat) => managers.find((m) => m.chat.id === chat) ?? []);
-  const shown = allBusy ? busy : busy.slice(0, MANAGERS_SHOWN);
+  // Folded with one manager of its own at work: the row names it, so a line below would show it twice.
+  const solo = !chatsOpen && busy.length === 1 && busy[0]!.root === id ? busy[0] : undefined;
+  const shown = solo ? [] : allBusy ? busy : busy.slice(0, MANAGERS_SHOWN);
   const more = busy.length - MANAGERS_SHOWN;
   // While its chats show below, the row repeats neither their manager nor their words: only chats not on screen speak through it.
   const onScreen = new Set(chatsOpen ? [...shown.map((m) => m.chat), ...shownChats].map((c) => c.id) : []);
   const states = chatsOpen ? familyOf(node).flatMap((n) => n.chats).filter((c) => !onScreen.has(c.id)).map((c) => c.state) : statesOf(node);
-  const said = projectWords(states);
-  const last = busy.length || chatsOpen ? undefined : lastManager(everyone);
+  const said = solo && states.filter(markOf).length === 1 ? chatWords(solo.chat.state) : projectWords(states);
+  const last = chatsOpen ? undefined : solo ?? (busy.length ? undefined : lastManager(everyone));
   const indent = worktree ? "pl-11" : "pl-5";
   const kids = busy.length + node.worktrees.length + chats.length > 0 ? (
     <ul role="group" className="flex flex-col pb-0.5">
