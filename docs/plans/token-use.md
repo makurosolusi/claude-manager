@@ -32,4 +32,16 @@ Causes 2 to 4 overlap, so they don't add up: together the manager would have cos
 | g | The manager reads the risky parts of a change, not every line, and asks for shorter output | rule now |
 | h | One figure on the Overview: cost per finished request, and what made it jump | later |
 
+## Never again, in any project
+
+The owner, 2026-12-23: make sure it does not happen again, it could be fatal in other projects. A rule in a prompt did not hold, so the app holds it:
+
+1. **Every way a chat starts has the limits.** Host chats, terminal managers, jobs, Central, the CLI's own start: window 200k and the cache lifetime come from one function, and a test lists every place that starts Claude and fails when one goes around it. A new model with a bigger window changes nothing.
+2. **The expensive model needs a reason.** The hook that checks a brief refuses `model: opus` for a coder, tester, writer or debugger without a line `Why opus: <reason>` (at least 15 characters) and says what to do: leave the model out. Architect and reviewer stay free. It works in every project, for every manager.
+3. **A helper stops growing.** Past 150k tokens of context it is told once: commit what is done, report the rest as open. Past 250k its next tool call other than commit, test and report is refused with the same text. The manager sees it as a normal, partial report.
+4. **The app notices by itself.** Every ten minutes the host compares each project's last hour with its own usual hour (median of the last seven days, at least 20 busy hours) and looks for the four known causes: average context, cache rewritten after pauses, one kind of attachment sent again, share of the expensive model. At three times the usual, or a context average over 250k, it acts: routing for new helpers goes to the saver setting for that project for the rest of the day, and the manager gets one line with the cause and the numbers. The owner reads one calm line in the Overview with the saving, and Undo. Nothing is stopped, and he is asked nothing.
+5. **It stays proven.** A test replays a made-up day (pauses, 400 finished tasks, a model with a 1M window, a helper of 80 calls) through the real settings and fails when the cost passes a fixed ceiling.
+
+Order: 1, 2 and 3 first (they stop the known causes), then 4, then 5.
+
 Expected: the manager's part down by about 70 percent, coders by more than half. Measure on the first full day after the install, per finished request, not per day.
