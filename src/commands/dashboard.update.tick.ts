@@ -1,6 +1,11 @@
 import pkg from "../../package.json" with { type: "json" };
 import { loadConfig } from "../config/config.store.ts";
 import { busyChats } from "../host/host.busy.ts";
+import { hostCall, HostDownError } from "../host/host.client.ts";
+import type { RecActiveResult } from "../notes/notes.rec.types.ts";
+import { RESTART_EXIT_CODE } from "../service/service.units.ts";
+import { pendingDashboardUpdate } from "../server/dashboard.update.ts";
+import { HOLD_MS, isHeld } from "../server/dashboard.update.hold.ts";
 import { shells } from "../server/workspace.shells.ts";
 import { type AutoDecision, type AutoFacts, type AutoMarker, decideAutoUpdate, readMarker, writeMarker } from "../update/update.auto.ts";
 import { probeUrlFor, realRunDeps, startUpdateRun, updateInstallable } from "../update/update.run.ts";
@@ -69,6 +74,57 @@ export async function updateTick(d: UpdateTickDeps): Promise<AutoDecision | null
   }
 }
 
+/** How often a dashboard that install left running looks for a moment to restart itself. */
+export const RESTART_CHECK_MS = 60_000;
+
+export interface RestartTickDeps {
+  /** Install updated this dashboard's binary and left it running (open terminals). */
+  pending: () => boolean;
+  uptimeMs: () => number;
+  openTerminals: () => number;
+  /** An open tab said a restart would cut something (server/dashboard.update.hold.ts). */
+  held: () => boolean;
+  recording: () => Promise<boolean>;
+  restart: () => void;
+  log: (line: string) => void;
+}
+
+/** Restarts for a waiting update when nothing would be cut; returns whether it did. Never throws. */
+export async function restartTick(d: RestartTickDeps): Promise<boolean> {
+  try {
+    const unused = () => d.openTerminals() === 0 && !d.held();
+    // A dashboard that just started has not heard from its tabs yet: they get HOLD_MS to speak up.
+    if (!d.pending() || d.uptimeMs() < HOLD_MS || !unused() || (await d.recording())) return false;
+    if (!unused()) return false; // a terminal or a tab came while the recording was asked about
+    d.log("auto-update: nothing in use; restarting the dashboard on the new version");
+    d.restart();
+    return true;
+  } catch (err) {
+    d.log(`auto-update: dashboard restart check failed: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+/** A note recording that runs or is paused. A host that is down records nothing. */
+async function recordingActive(): Promise<boolean> {
+  try {
+    return (await hostCall<RecActiveResult>({ verb: "notes.rec.active", args: {} })).active !== null;
+  } catch (err) {
+    if (err instanceof HostDownError) return false;
+    throw err;
+  }
+}
+
+const RESTART_DEPS: RestartTickDeps = {
+  pending: () => pendingDashboardUpdate() !== null,
+  uptimeMs: () => process.uptime() * 1000,
+  openTerminals: () => shells.openCount(),
+  held: () => isHeld(),
+  recording: recordingActive,
+  restart: () => process.exit(RESTART_EXIT_CODE), // supervised only: the service starts it again (as service.api.ts does)
+  log: (line) => console.log(line),
+};
+
 /** The real tick for a dashboard; null in read-only mode or when not supervised (nothing could restart it). */
 export function startUpdateLoop(readOnly: boolean, supervised: boolean, bind: string | undefined, port: number): (() => void) | null {
   if (readOnly || !supervised) return null;
@@ -94,7 +150,11 @@ export function startUpdateLoop(readOnly: boolean, supervised: boolean, bind: st
     timer.unref();
   }, UPDATE_FIRST_MS);
   first.unref();
+  // Also with autoUpdate off: an update the owner installed himself is finished the same way.
+  const restarts = setInterval(() => void restartTick(RESTART_DEPS), RESTART_CHECK_MS);
+  restarts.unref();
   return () => {
+    clearInterval(restarts);
     clearTimeout(first);
     if (timer) clearInterval(timer);
   };

@@ -188,7 +188,7 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 
 ### Restarting the engine
 
-`claude-manager host restart` (or Restart engine in the dashboard's System card) takes a few seconds. Running chats, their workers and background commands keep going: the new engine takes them over where the old one stopped. A terminal chat gets up to 60 s to go quiet, then it is cut and resumed with a note. The System card shows "Restarting…", then the result, for example "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0". Work lost above 0 is always shown. `install` and `update` restart the engine the same way, and the dashboard service too, unless terminals are open in the dashboard: then it shows "Update ready" with a Restart dashboard button for when they are done.
+`claude-manager host restart` (or Restart engine in the dashboard's System card) takes a few seconds. Running chats, their workers and background commands keep going: the new engine takes them over where the old one stopped. A terminal chat gets up to 60 s to go quiet, then it is cut and resumed with a note. The System card shows "Restarting…", then the result, for example "Restarted in 2.4 s · 5 kept running · 1 resumed · work lost 0". Work lost above 0 is always shown. `install` and `update` restart the engine the same way, and the dashboard service too, unless terminals are open in the dashboard: then the dashboard restarts by itself once they are closed and nothing else is in use (a voice conversation, a recording, an upload, text being typed).
 
 ## Dashboard
 

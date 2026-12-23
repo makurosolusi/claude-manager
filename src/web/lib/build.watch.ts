@@ -139,6 +139,9 @@ let watch: BuildWatch | null = null;
 let starts = 0;
 let stopAll: (() => void) | null = null;
 
+/** The same safe moment for code outside React (the card that holds back the dashboard's own restart). */
+export const tabSafe = (): boolean => watch?.safe() ?? true;
+
 /** Starts the shared watcher (once per page) and wires polling, focus, hiding and activity; returns the stop function. */
 function start(w: BuildWatch): () => void {
   const env = w.env;

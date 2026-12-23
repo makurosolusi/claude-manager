@@ -5,8 +5,9 @@ import { ensureHostDir, hostDir } from "../host/host.paths.ts";
 import { restartServiceIfInstalled } from "../service/service.manager.ts";
 
 // Install's deferred dashboard restart (manager decision 2): with workspace terminals open in the dashboard, install
-// restarts the host (lossless) but leaves the dashboard service running, and writes this marker. The dashboard shows
-// "Update ready" until it restarts; a marker older than the dashboard process is already served and means nothing.
+// restarts the host (lossless) but leaves the dashboard service running, and writes this marker. The dashboard restarts
+// itself when nothing is in use (commands/dashboard.update.tick.ts); a marker older than the dashboard process is already
+// served and means nothing.
 
 /** What install left for the dashboard: when, and its host restart line. */
 export interface DashboardUpdate { at: string; hostLine: string | null }
@@ -70,7 +71,7 @@ const REAL: DashboardRestartDeps = { openShells: liveOpenShells, restart: () => 
 
 /**
  * Install's dashboard step: restart the dashboard service at once, unless the owner has terminals open in it (a restart
- * would close them). Then it marks the update as ready and the owner restarts from the dashboard when they are done.
+ * would close them). Then it marks the update as ready and the dashboard restarts itself when they are done.
  */
 export async function restartDashboardOrDefer(hostLine: string | null, d: DashboardRestartDeps = REAL): Promise<{ serviceRestarted: boolean; openShells: number | null }> {
   const openShells = await d.openShells();

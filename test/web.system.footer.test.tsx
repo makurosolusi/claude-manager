@@ -181,7 +181,7 @@ describe("footer rendering", () => {
   test("a deferred dashboard update is a calm card with a Restart dashboard button; the confirm counts the terminals", () => {
     let clicked = 0;
     const html = renderToStaticMarkup(createElement(UpdateReady, { hostLine: "Restarted in 1.0 s · 2 kept running · 0 resumed · work lost 0", busy: false, onRestart: () => void clicked++ }));
-    expect(html).toContain("Update ready: restart the dashboard when your open terminals are done");
+    expect(html).toContain("Updates by itself when your terminals are done");
     expect(html).toContain("2 kept running");
     expect(html).toMatch(/<button[^>]*>Restart dashboard<\/button>/);
     expect(dashboardShellsText(1)).toBe("1 open terminal in the dashboard will close.");
