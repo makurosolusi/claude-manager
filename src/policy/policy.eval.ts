@@ -150,6 +150,9 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   if (!main && togglesSleep(input)) {
     return { decision: "deny", row, cap: null, rule: "worker:sleep", reason: "claude-manager: only your manager's own session turns sleep mode on or off. Stop this step and report it to your manager." };
   }
+  if (!main && tool === "mcp__cm__owner_question") { // refused, never asked: an ask would put the worker's question before the owner after all
+    return { decision: "deny", row, cap: null, rule: "worker:owner-question", reason: "claude-manager: only your manager puts questions to the owner. Stop this step and report the question to your manager." };
+  }
   if (!main && sendsToOwner(input)) return workerChannelDeny(row); // screenshots and texts: the main manager session only
   if (usesOwnerChannel(input, { photo: main })) {
     // Agents and workers alike, every protection level (H2, H3). A worker's file write whose heredoc body only mentions the channel

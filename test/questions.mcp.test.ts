@@ -1,0 +1,60 @@
+import { describe, expect, test } from "bun:test";
+import { HostCallError } from "../src/host/host.client.ts";
+import type { HostCall } from "../src/host/host.types.ts";
+import type { OwnerQuestion } from "../src/needs/needs.types.ts";
+import { MESSAGE_DENY } from "../src/policy/message.lock.ts";
+import { MANAGER_PROMPT } from "../src/roles/prompts/manager.prompt.ts";
+import { requestTools } from "../src/tasks/tasks.mcp.ts";
+
+const q = (o: Partial<OwnerQuestion> = {}) => ({ id: 12, text: "Boleh saya rilis?", options: [], recommend: null, state: "open", answer: null, passed: 0, ...o }) as OwnerQuestion;
+
+function setup(handle: (r: HostCall) => unknown) {
+  const calls: HostCall[] = [];
+  const tool = requestTools({ managerId: "m1", call: async (r) => { calls.push(r); return handle(r); } }).find((t) => t.name === "owner_question");
+  return { calls, run: async (a: Record<string, unknown>) => { const r = await tool?.handler(a); return { error: r?.isError === true, text: r?.content[0]?.text ?? "" }; } };
+}
+
+describe("owner_question", () => {
+  test("ask files it as this manager and says to say it once", async () => {
+    const { calls, run } = setup(() => ({ question: q(), existing: false }));
+    const r = await run({ action: "ask", question: " Boleh saya rilis? ", recommend: "ya", options: ["Ya", "Tidak"], task: 7 });
+    expect(r.error).toBe(false);
+    expect(r.text).toContain("Q-12");
+    expect(r.text).toContain("once");
+    expect(calls).toEqual([{ verb: "questions.ask", args: { managerId: "m1", question: "Boleh saya rilis?", recommend: "ya", options: ["Ya", "Tidak"], taskId: 7 } }]);
+  });
+
+  test("a question that is there already is named, with his answer when he gave one", async () => {
+    expect((await setup(() => ({ question: q(), existing: true })).run({ action: "ask", question: "Rilis?" })).text).toContain('already open as Q-12 "Boleh saya rilis?"');
+    expect((await setup(() => ({ question: q({ state: "answered", answer: "yes" }), existing: true })).run({ action: "ask", question: "Rilis?" })).text).toContain("answered: yes");
+  });
+
+  test("close needs a number and a reason; list shows what is open", async () => {
+    const { calls, run } = setup((r) => (r.verb === "questions.list" ? { items: [q({ recommend: "ya", passed: 1 })] } : { question: q({ state: "closed" }) }));
+    expect((await run({ action: "close", id: 12 })).error).toBe(true);
+    expect((await run({ action: "close", why: "x" })).error).toBe(true);
+    expect(calls).toEqual([]);
+    expect((await run({ action: "close", id: 12, why: "he said yes" })).text).toBe("Closed Q-12.");
+    expect(calls).toEqual([{ verb: "questions.close", args: { managerId: "m1", id: 12, why: "he said yes" } }]);
+    expect((await run({ action: "list" })).text).toContain('Q-12 "Boleh saya rilis?"');
+    expect((await setup(() => ({ items: [] })).run({ action: "list" })).text).toBe("No open questions.");
+  });
+
+  test("bad fields never reach the host; a refusal and a stopped host are tool errors", async () => {
+    const { calls, run } = setup(() => ({}));
+    for (const a of [{}, { action: "answer", id: 12 }, { action: "ask" }, { action: "ask", question: "x", options: "a" }, { action: "ask", question: "x", task: 1.5 }]) expect([a, (await run(a)).error]).toEqual([a, true]);
+    expect(calls).toEqual([]);
+    expect(await setup(() => { throw new HostCallError("10 questions are open", 409); }).run({ action: "ask", question: "x" })).toEqual({ error: true, text: "owner_question failed: 10 questions are open" });
+    expect((await setup(() => { throw new Error("ECONNREFUSED"); }).run({ action: "ask", question: "x" })).text).toContain("not reachable");
+  });
+
+  test("is shut in a message turn", () => {
+    expect(MESSAGE_DENY.some((d) => "mcp__cm__owner_question".startsWith(d.slice(0, -1)))).toBe(true);
+  });
+});
+
+test("the manager prompt: file once, say once, never list again, an answer settles that question only", () => {
+  expect(MANAGER_PROMPT).toContain("file it once with `owner_question`");
+  expect(MANAGER_PROMPT).toContain("Never list open questions again");
+  expect(MANAGER_PROMPT).toContain("`Owner answered Q-n` settles that question only");
+});

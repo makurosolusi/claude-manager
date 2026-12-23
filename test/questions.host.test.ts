@@ -1,0 +1,457 @@
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { alertsPending, drainAlerts } from "../src/alerts/alerts.queue.ts";
+import { appDir } from "../src/app.paths.ts";
+import { CliError } from "../src/cli.error.ts";
+import type { NeedsVerbs, OwnerQuestion } from "../src/needs/needs.types.ts";
+import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
+import { detectOrder } from "../src/policy/policy.orders.detect.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { startQuestions } from "../src/tasks/questions.host.ts";
+import { upsertTask } from "../src/tasks/tasks.store.ts";
+import type { TaskStatus } from "../src/tasks/tasks.types.ts";
+import { MID } from "./tasks.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// Questions to the owner (docs/plans/improve-backbone.md §2): stored, shown once, answered once, never a permission.
+useTempHome();
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+const OTHER = "22222222-3333-4444-5555-666666666666";
+const OWNER = "owner:loopback";
+const PHONE = "telegram:42";
+const PROJECT = "-tmp-proj";
+
+interface Sent { id: string; text: string; uuid: string }
+let clock = 0;
+let db: Database;
+let sent: Sent[] = [];
+let notes: { id: string; text: string }[] = [];
+let logs: string[] = [];
+let asked: OwnerQuestion[] = [];
+let changed: string[][] = [];
+let timers: { fn: () => void; ms: number }[] = [];
+let managers: { id: string; projectKey: string; unattended?: boolean }[] = [];
+let inMessage = false;
+let paused = false;
+let send: (s: Sent) => Promise<void>;
+let h: ReturnType<typeof boot>;
+
+/** One host life on the same database: a second call is the host after a restart. */
+function boot() {
+  const s = startQuestions({
+    db, log: (l) => logs.push(l), budgetPaused: () => paused, now: () => clock, later: (fn, ms) => void timers.push({ fn, ms }),
+    onAsked: (q) => void asked.push(q), onChanged: (ids) => void changed.push(ids),
+    reg: { list: () => managers, inMessageTurn: () => inMessage, workerControl: (id: string) => ({ note: async (text: string) => void notes.push({ id, text }) }),
+      send: (id: string, text: string, uuid: string) => send({ id, text, uuid }) },
+  });
+  type V = "questions.ask" | "questions.list" | "questions.close" | "questions.answer" | "questions.undo";
+  const call = <K extends V>(v: K, a: NeedsVerbs[K]["args"]) => (s.handlers[v] as unknown as (x: unknown) => NeedsVerbs[K]["result"])(a);
+  const ask = (question: string, o: Partial<NeedsVerbs["questions.ask"]["args"]> = {}) => call("questions.ask", { managerId: MID, question, ...o }).question;
+  const answer = (id: number, text = "yes", by = OWNER) => call("questions.answer", { answers: [{ id, answer: text }], by }).items[0]!;
+  const type = (text: string, o: { managerId?: string; uuid?: string; channel?: "web" | "telegram" | "backfill" } = {}) =>
+    s.typed({ managerId: MID, uuid: crypto.randomUUID(), channel: "web", ...o, text });
+  return { ...s, call, ask, answer, type };
+}
+const row = (id: number) => db.query<{ state: string; answer: string | null; by: string | null; why: string | null; passed: number; delivery_uuid: string | null; delivered_at: number | null }, [number]>("SELECT * FROM owner_questions WHERE id = ?").get(id)!;
+const fails = (fn: () => unknown): Pick<CliError, "reason" | "message"> => {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof CliError) return err;
+    throw err;
+  }
+  throw new Error("expected a CliError");
+};
+const newTask = (status: TaskStatus = "todo", project = PROJECT) => upsertTask(db, { project, cwd: "/tmp/proj", managerId: MID, scope: project, title: "release the page", source: "owner", status }, OWNER, 1).task.id;
+
+beforeEach(() => {
+  const d = mkdtempSync(join(tmpdir(), "questions-"));
+  dirs.push(d);
+  db = openTasksDb(join(d, "tasks.db"));
+  clock = 1_000_000;
+  [sent, notes, logs, asked, changed, timers, inMessage, paused] = [[], [], [], [], [], [], false, false];
+  managers = [{ id: MID, projectKey: PROJECT }, { id: OTHER, projectKey: "-tmp-other" }];
+  send = async (s) => void sent.push(s);
+  h = boot();
+});
+
+describe("filing", () => {
+  test("stores the question with its advice, options and task, and tells the host once", () => {
+    const taskId = newTask();
+    const q = h.ask("Boleh saya rilis versi 3.32?", { recommend: "ya", options: ["Ya", "Tidak"], taskId });
+    expect(q).toMatchObject({ managerId: MID, project: PROJECT, taskId, text: "Boleh saya rilis versi 3.32?", recommend: "ya", options: ["Ya", "Tidak"], source: "tool", state: "open", passed: 0, askedAt: clock, delivered: false });
+    expect(asked).toEqual([q]);
+    expect(changed).toEqual([[MID]]);
+    expect(h.call("questions.list", { managerId: MID }).items).toEqual([q]);
+    expect(h.call("questions.list", { managerId: OTHER }).items).toEqual([]);
+  });
+
+  test("the same question again returns the open one; so does one whose answer is on its way", () => {
+    const q = h.ask("Boleh saya hapus arsip lama?");
+    expect(h.call("questions.ask", { managerId: MID, question: "Mau saya hapus arsip lama sekarang?" })).toEqual({ question: q, existing: true });
+    h.answer(q.id);
+    expect(h.call("questions.ask", { managerId: MID, question: "Boleh saya hapus arsip lama?" })).toMatchObject({ existing: true, question: { id: q.id, state: "answered" } });
+    expect(asked).toHaveLength(1);
+    expect(h.call("questions.ask", { managerId: OTHER, question: "Boleh saya hapus arsip lama?" }).existing).toBe(false);
+  });
+
+  test("limits: 300, 80, four options of 60, ten open per chat", () => {
+    expect(fails(() => h.ask("x".repeat(301))).message).toContain("300");
+    expect(fails(() => h.ask("  ‮ ")).reason).toBe("invalid");
+    expect(fails(() => h.ask("Boleh?", { recommend: "y".repeat(81) })).message).toContain("80");
+    expect(fails(() => h.ask("Pilih?", { options: ["a", "b", "c", "d", "e"] })).message).toContain("4");
+    expect(fails(() => h.ask("Pilih?", { options: ["a".repeat(61)] })).message).toContain("60");
+    expect(fails(() => h.ask("Pilih?", { options: ["Ya", "ya."] })).message).toContain("same");
+    const words = ["domain", "warna", "logo", "harga", "bahasa", "tanggal", "ikon", "tema", "nama", "server"];
+    for (const w of words) h.ask(`Pilih ${w}?`);
+    expect(fails(() => h.ask("Pilih penerbit?")).reason).toBe("conflict");
+  });
+
+  test("a task of another project or a finished one is refused", () => {
+    expect(fails(() => h.ask("Rilis?", { taskId: 999 })).reason).toBe("not_found");
+    expect(fails(() => h.ask("Rilis?", { taskId: newTask("todo", "-tmp-other") })).reason).toBe("not_found");
+    expect(fails(() => h.ask("Rilis?", { taskId: newTask("done") })).reason).toBe("conflict");
+  });
+
+  test("the text is data: no secret, markdown, control or direction mark is stored", () => {
+    const token = `ghp_${"a1B2".repeat(8)}`;
+    const q = h.ask(`**Pakai**\n token ${token.slice(0, 9)}​${token.slice(9)} ‮untuk [rilis](https://x.test)\u0007?`, { recommend: "`ya`", options: ["**Ya**", token] });
+    expect(q).toMatchObject({ text: "Pakai token *** untuk rilis?", recommend: "ya", options: ["Ya", "***"] });
+    expect(h.answer(q.id, `pakai ${token}\nsaja`).answer).toBe("pakai *** saja");
+  });
+
+  test("a message turn, an unattended session and an unknown chat store nothing", () => {
+    inMessage = true;
+    expect(fails(() => h.ask("Boleh saya rilis?")).reason).toBe("conflict");
+    expect(h.fileProse(MID, [{ text: "Boleh saya rilis?" }])).toEqual([]);
+    inMessage = false;
+    managers[0]!.unattended = true;
+    expect(fails(() => h.ask("Boleh saya rilis?")).reason).toBe("conflict");
+    expect(h.fileProse(MID, [{ text: "Boleh saya rilis?" }])).toEqual([]);
+    expect(fails(() => h.ask("Boleh saya rilis?", { managerId: "nope" })).reason).toBe("not_found");
+    expect(h.fileProse("nope", [{ text: "Boleh saya rilis?" }])).toEqual([]);
+    expect(db.query("SELECT COUNT(*) AS n FROM owner_questions").get()).toEqual({ n: 0 });
+    expect(alertsPending(MID)).toBe(false);
+  });
+});
+
+describe("answering once", () => {
+  test("two channels at once: the first wins, the second is told", () => {
+    const q = h.ask("Boleh saya hapus arsip lama?");
+    expect(h.answer(q.id, "yes")).toMatchObject({ state: "answered", answer: "yes", by: OWNER, delivered: false });
+    expect(fails(() => h.answer(q.id, "no", PHONE))).toMatchObject({ reason: "conflict", message: expect.stringContaining("already answered") });
+    expect(row(q.id)).toMatchObject({ answer: "yes", by: OWNER });
+    expect(h.type("tidak")).toBeNull();
+    expect(row(q.id).answer).toBe("yes");
+  });
+
+  test("a batch answers what is still open; it is a 409 only when nothing was", () => {
+    const [a, b] = [h.ask("Boleh saya hapus arsip?"), h.ask("Boleh saya rilis versi 3.32?")];
+    h.answer(a.id, "no", PHONE);
+    const both = [{ id: a.id, answer: "yes" }, { id: b.id, answer: "yes" }];
+    expect(h.call("questions.answer", { answers: both, by: OWNER }).items.map((q) => q.id)).toEqual([b.id]);
+    expect(row(a.id).answer).toBe("no");
+    expect(fails(() => h.call("questions.answer", { answers: both, by: OWNER })).reason).toBe("conflict");
+  });
+
+  test("a bad batch writes nothing", () => {
+    const q = h.ask("Boleh saya hapus arsip?");
+    for (const answers of [[], [{ id: q.id, answer: "yes" }, { id: 99, answer: "yes" }], [{ id: q.id, answer: "yes" }, { id: q.id, answer: "no" }], [{ id: q.id, answer: "  " }]]) {
+      fails(() => h.call("questions.answer", { answers, by: OWNER }));
+    }
+    expect(row(q.id).state).toBe("open");
+  });
+
+  test("only the owner answers", () => {
+    const q = h.ask("Boleh saya hapus arsip?");
+    for (const by of [`manager:${MID}`, "worker:a1", "host", "owner:", "owner:a b", "telegram:x", ""]) {
+      expect([by, fails(() => h.answer(q.id, "yes", by)).reason]).toEqual([by, "invalid"]);
+      expect([by, fails(() => h.call("questions.undo", { ids: [q.id], by })).reason]).toEqual([by, "invalid"]);
+    }
+    expect(row(q.id).state).toBe("open");
+  });
+
+  test("the manager closes its own question with a reason; that is never the owner's answer", () => {
+    const q = h.ask("Boleh saya hapus arsip?");
+    expect(fails(() => h.call("questions.close", { managerId: OTHER, id: q.id, why: "x" })).reason).toBe("not_found");
+    expect(fails(() => h.call("questions.close", { managerId: MID, id: q.id, why: " " })).reason).toBe("invalid");
+    expect(h.call("questions.close", { managerId: MID, id: q.id, why: "he said it in the chat" }).question).toMatchObject({ state: "closed", answer: null, by: `manager:${MID}`, why: "closed by the manager: he said it in the chat" });
+    expect(fails(() => h.answer(q.id)).message).toContain("closed");
+    const b = h.ask("Boleh saya rilis?");
+    h.answer(b.id);
+    expect(fails(() => h.call("questions.close", { managerId: MID, id: b.id, why: "late" })).reason).toBe("conflict");
+  });
+});
+
+describe("Undo and delivery", () => {
+  test("nothing is sent inside 5 s and Undo opens it again; the timer is set for the end", async () => {
+    const q = h.ask("Boleh saya hapus arsip?");
+    h.answer(q.id, "yes");
+    expect(timers).toHaveLength(1);
+    expect(timers[0]!.ms).toBeGreaterThanOrEqual(5000);
+    clock += 4999;
+    await h.tick();
+    expect(sent).toEqual([]);
+    expect(h.call("questions.undo", { ids: [q.id], by: OWNER }).items[0]).toMatchObject({ state: "open", answer: null, by: null, closedAt: null });
+    clock += 60_000;
+    await h.tick();
+    expect(sent).toEqual([]);
+    expect(h.answer(q.id, "no", PHONE).answer).toBe("no");
+  });
+
+  test("after 5 s one turn carries all answers of the chat, and Undo is refused", async () => {
+    const [a, b, c] = [h.ask("Boleh saya hapus arsip?"), h.ask("Warna apa untuk tombol?"), h.ask("Boleh saya rilis?", { managerId: OTHER })];
+    h.answer(a.id, "yes");
+    clock += 3000;
+    h.answer(b.id, "biru");
+    h.answer(c.id, "no");
+    clock += 3000; // the first is 6 s old, the second still has its Undo: neither goes yet
+    await h.tick();
+    expect(sent).toEqual([]);
+    clock += 2000;
+    await h.tick();
+    expect(sent.map((s) => s.id).sort()).toEqual([MID, OTHER]);
+    const mine = sent.find((s) => s.id === MID)!.text;
+    expect(mine).toContain(`Q-${a.id} "Boleh saya hapus arsip?": yes`);
+    expect(mine).toContain(`Q-${b.id} "Warna apa untuk tombol?": biru`);
+    expect(fails(() => h.call("questions.undo", { ids: [a.id], by: OWNER })).reason).toBe("conflict");
+    expect(h.call("questions.list", { managerId: MID }).items).toEqual([]);
+    expect(row(a.id).delivered_at).toBe(clock);
+    await h.tick();
+    expect(sent).toHaveLength(2);
+  });
+
+  test("a host restart inside the 5 s: Undo still works, and the answer still goes, once", async () => {
+    const [a, b] = [h.ask("Boleh saya hapus arsip?"), h.ask("Boleh saya rilis?")];
+    h.answer(a.id);
+    h.answer(b.id);
+    clock += 2000;
+    h = boot();
+    await h.tick();
+    expect(sent).toEqual([]);
+    h.call("questions.undo", { ids: [b.id], by: OWNER });
+    clock += 5000;
+    await h.tick();
+    await h.tick();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain(`Q-${a.id}`);
+    expect(sent[0]!.text).not.toContain(`Q-${b.id}`);
+  });
+
+  test("a failed send is tried again under the same uuid, also after a restart; a later answer gets its own", async () => {
+    const tries: string[] = [];
+    send = async (s) => { tries.push(s.uuid); throw new Error("at the cap"); };
+    const a = h.ask("Boleh saya hapus arsip?");
+    h.answer(a.id);
+    clock += 5000;
+    await h.tick();
+    await h.tick();
+    expect(logs).toHaveLength(1); // the same failure is one line
+    expect(logs[0]).not.toContain("arsip");
+    expect(row(a.id).delivered_at).toBeNull();
+    const b = h.ask("Boleh saya rilis?");
+    h.answer(b.id);
+    clock += 5000;
+    h = boot();
+    send = async (s) => void sent.push(s);
+    await h.tick();
+    expect(new Set(tries).size).toBe(1);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.uuid).toBe(tries[0]!);
+    expect(sent[1]!.uuid).not.toBe(tries[0]!);
+    expect(sent[0]!.text).not.toContain(`Q-${b.id}`);
+  });
+
+  test("two ticks at once send once, and a slow chat does not hold up another", async () => {
+    let release = () => {};
+    send = (s) => { sent.push(s); return s.id === MID ? new Promise<void>((r) => { release = r; }) : Promise.resolve(); };
+    const a = h.ask("Boleh saya hapus arsip?");
+    h.answer(a.id);
+    clock += 5000;
+    const first = h.tick();
+    void h.tick();
+    const b = h.ask("Boleh saya rilis?", { managerId: OTHER });
+    h.answer(b.id);
+    clock += 5000;
+    await h.tick();
+    expect(sent.map((s) => s.id)).toEqual([MID, OTHER]);
+    release();
+    await first;
+    expect(row(a.id).delivered_at).toBe(clock);
+  });
+
+  test("with the budget paused the answer waits as a note and wakes nobody", async () => {
+    paused = true;
+    const q = h.ask("Boleh saya hapus arsip?");
+    h.answer(q.id, "yes");
+    clock += 5000;
+    await h.tick();
+    expect(sent).toEqual([]);
+    expect(notes).toEqual([{ id: MID, text: expect.stringContaining(`Q-${q.id}`) }]);
+    expect(row(q.id).delivered_at).toBe(clock);
+  });
+});
+
+describe("a typed answer", () => {
+  test("ya with no open question does nothing", () => expect(h.type("ya")).toBeNull());
+
+  test("ya with one open question answers it, delivered at once and never sent again", async () => {
+    const q = h.ask("Boleh saya hapus arsip?");
+    expect(h.type("Ya")).toMatchObject({ id: q.id, state: "answered", answer: "Ya", by: "owner:web", delivered: true });
+    clock += 60_000;
+    await h.tick();
+    expect(sent).toEqual([]);
+    expect(fails(() => h.call("questions.undo", { ids: [q.id], by: OWNER })).reason).toBe("conflict");
+    expect(fails(() => h.answer(q.id, "no", PHONE)).reason).toBe("conflict");
+  });
+
+  test("ya with two open questions answers neither, and later neither", () => {
+    const [a, b] = [h.ask("Boleh saya hapus arsip?"), h.ask("Boleh saya rilis?")];
+    expect(h.type("ya")).toBeNull();
+    expect(h.type("ya semua")).toBeNull();
+    expect([row(a.id), row(b.id)]).toMatchObject([{ state: "open", passed: 2 }, { state: "open", passed: 2 }]);
+    h.call("questions.close", { managerId: MID, id: a.id, why: "asked in one line" });
+    expect(h.type("ya")).toBeNull();
+    expect(row(b.id).state).toBe("open");
+  });
+
+  test("ya after another message answers nothing; a question asked after that message is answered", () => {
+    const q = h.ask("Boleh saya hapus arsip?");
+    h.type("berapa besarnya?");
+    expect(h.type("ya")).toBeNull();
+    expect(row(q.id)).toMatchObject({ state: "open", passed: 2 });
+    h.call("questions.close", { managerId: MID, id: q.id, why: "x" });
+    const b = h.ask("Boleh saya rilis?");
+    expect(h.type("ya", { channel: "telegram" })).toMatchObject({ id: b.id, by: "owner:telegram" });
+  });
+
+  test("ya semua with one open question is a yes", () => {
+    const q = h.ask("Warna apa untuk tombol?", { recommend: "biru" });
+    expect(h.type("ya semua")).toMatchObject({ id: q.id, answer: "biru" });
+  });
+
+  test("another chat, a backfilled message and a resent one answer nothing", () => {
+    const q = h.ask("Boleh saya hapus arsip?");
+    expect(h.type("ya", { managerId: OTHER })).toBeNull();
+    expect(h.type("ya", { channel: "backfill" })).toBeNull();
+    expect(row(q.id)).toMatchObject({ state: "open", passed: 0 });
+    expect(h.type("ya", { uuid: "u-1" })?.id).toBe(q.id);
+    const b = h.ask("Boleh saya rilis?");
+    expect(h.type("ya", { uuid: "u-1" })).toBeNull();
+    h = boot();
+    expect(h.type("ya", { uuid: "u-1" })).toBeNull();
+    expect(row(b.id)).toMatchObject({ state: "open", passed: 0 });
+  });
+
+  test("a broken database never fails the message", () => {
+    h.ask("Boleh saya hapus arsip?");
+    db.run("DROP TABLE owner_questions");
+    expect(h.type("ya")).toBeNull();
+    expect(h.fileProse(MID, [{ text: "Boleh saya rilis?" }])).toEqual([]);
+    expect(logs).toHaveLength(2);
+  });
+});
+
+describe("questions found in a reply", () => {
+  test("are stored, not announced, and the manager is told once to file them", () => {
+    const got = h.fileProse(MID, [{ text: "**Boleh** saya hapus arsip?", recommend: "ya" }, { text: "Rilis versi 3.32" }, { text: "" }, { nope: 1 }]);
+    expect(got).toMatchObject([{ text: "Boleh saya hapus arsip?", recommend: "ya", source: "prose", state: "open" }, { text: "Rilis versi 3.32", recommend: null }]);
+    expect(asked).toEqual([]);
+    expect(changed).toEqual([[MID]]);
+    expect(drainAlerts(MID).join("\n").match(/File questions with owner_question/g)).toHaveLength(1);
+  });
+
+  test("one that is open already, or was closed in the last 24 h, is dropped without a word", () => {
+    const q = h.ask("Boleh saya hapus arsip lama?");
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus arsip lama itu?" }])).toEqual([]);
+    h.answer(q.id);
+    clock += 23 * 3_600_000;
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus arsip lama?" }])).toEqual([]);
+    expect(alertsPending(MID)).toBe(false);
+    clock += 2 * 3_600_000;
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus arsip lama?" }])).toHaveLength(1);
+  });
+
+  test("go away with his next message; a filed one stays", () => {
+    const [p] = h.fileProse(MID, [{ text: "Boleh saya hapus arsip?" }]);
+    const q = h.ask("Boleh saya rilis?");
+    expect(h.type("coba lihat halaman Tasks")).toBeNull();
+    expect(row(p!.id)).toMatchObject({ state: "closed", answer: null, by: "host" });
+    expect(row(q.id)).toMatchObject({ state: "open", passed: 1 });
+  });
+
+  test("a plain ya answers the only one", () => {
+    const [p] = h.fileProse(MID, [{ text: "Boleh saya hapus arsip?" }]);
+    expect(h.type("ya")).toMatchObject({ id: p!.id, answer: "ya" });
+  });
+
+  test("never more than ten open, nor more than five a reply", () => {
+    const ask = (w: string) => ({ text: `Pilih ${w}` });
+    expect(h.fileProse(MID, ["domain", "warna", "logo", "harga", "bahasa", "tanggal"].map(ask))).toHaveLength(5);
+    expect(h.fileProse(MID, ["ikon", "tema", "nama", "server", "tanggal"].map(ask))).toHaveLength(5);
+    expect(h.fileProse(MID, [ask("penerbit")])).toEqual([]);
+  });
+});
+
+describe("going away", () => {
+  test("a finished task or a removed chat closes its questions; an answered one stays answered", async () => {
+    const [t1, t2] = [newTask(), newTask("in_progress")];
+    const [a, b, c] = [h.ask("Boleh saya hapus arsip?", { taskId: t1 }), h.ask("Boleh saya rilis?", { taskId: t2 }), h.ask("Pilih domain?", { managerId: OTHER })];
+    db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [t1]);
+    managers = managers.filter((m) => m.id !== OTHER);
+    changed = [];
+    await h.tick();
+    expect(row(a.id)).toMatchObject({ state: "closed", by: "host", answer: null });
+    expect(row(b.id).state).toBe("open");
+    expect(row(c.id)).toMatchObject({ state: "closed", by: "host" });
+    expect(changed.flat().sort()).toEqual([MID, OTHER]);
+    changed = [];
+    await h.tick();
+    expect(changed).toEqual([]);
+  });
+
+  test("an answer for a chat that is gone says so instead of being lost", () => {
+    const q = h.ask("Boleh saya rilis?", { managerId: OTHER });
+    managers = managers.filter((m) => m.id !== OTHER);
+    expect(fails(() => h.answer(q.id)).message).toContain("chat was removed");
+  });
+});
+
+describe("safety", () => {
+  test("an answer 'push now' is no order: marked as the app's, says so, and nothing is recorded", async () => {
+    const q = h.ask("Boleh saya push ke main?");
+    h.answer(q.id, "push now");
+    clock += 5000;
+    await h.tick();
+    const { text } = sent[0]!;
+    expect(text.startsWith(`${APP_MARK} Owner answered Q-${q.id} "Boleh saya push ke main?": push now.`)).toBe(true);
+    expect(text).toContain("not a permission or an order to push, deploy or release");
+    expect(detectOrder(text)).toEqual([]);
+    expect(detectOrder("push now")).toEqual(["push"]); // the same words typed by him would be one
+    expect(existsSync(join(appDir(), "orders"))).toBe(false);
+  });
+
+  test("the turn attaches no file: an at sign in a question is spelled out", async () => {
+    const q = h.ask("Boleh saya kirim @/etc/hosts?");
+    h.answer(q.id);
+    clock += 5000;
+    await h.tick();
+    expect(sent[0]!.text).not.toContain("@");
+  });
+});
+
+test("without a tasks database every verb is 503 and the rest does nothing", async () => {
+  const off = startQuestions({ db: null, log: () => undefined, budgetPaused: () => false, reg: { list: () => managers, inMessageTurn: () => false, workerControl: () => ({ note: async () => undefined }), send: async () => undefined } });
+  for (const v of ["questions.ask", "questions.list", "questions.close", "questions.answer", "questions.undo"] as const) {
+    let err: unknown;
+    try { (off.handlers[v] as unknown as (a: object) => unknown)({}); } catch (e) { err = e; }
+    expect(err).toMatchObject({ exitCode: 503, reason: "server" });
+  }
+  expect(off.typed({ managerId: MID, uuid: "u", text: "ya", channel: "web" })).toBeNull();
+  expect(off.fileProse(MID, [{ text: "Boleh saya rilis?" }])).toEqual([]);
+  await off.tick();
+});

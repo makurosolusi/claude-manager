@@ -2,6 +2,8 @@ import { TARGET_CLOSED } from "./tasks.inbox.ts";
 import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
+import type { NeedsVerbs, OwnerQuestion } from "../needs/needs.types.ts";
+import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX } from "./tasks.close.ts";
 import type { InboxItem } from "./tasks.types.ts";
 
@@ -117,5 +119,64 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
         }
       },
     },
+    questionTool(d),
   ];
+}
+
+const QUESTION_ACTIONS = ["ask", "close", "list"] as const;
+const named = (q: OwnerQuestion): string => `Q-${q.id} "${q.text}"`;
+
+/** What `ask` came to: a new question, the one that is open already, or one whose answer is on its way. */
+function askedText({ question: q, existing }: NeedsVerbs["questions.ask"]["result"]): string {
+  if (!existing) return `Filed as ${named(q)}. The app shows it to him: say it once in your reply, never list it again. His answer comes as "Owner answered Q-${q.id}".`;
+  if (q.state === "answered") return `Not filed: he already answered: ${q.answer} (${named(q)}). It reaches you in a moment; don't ask again.`;
+  return `Not filed: already open as ${named(q)}. Don't ask again. If yours is a different question, name what differs.`;
+}
+
+/** owner_question: the manager's questions to the owner, through the host's questions.* verbs, which hold the limits. */
+function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
+  const { managerId } = d;
+  return {
+    name: "owner_question",
+    description:
+      "A question the owner must answer: ask files it (one plain sentence, your recommendation, up to 4 short options, the task it belongs to), close settles it with a reason when he answered in his own words or it no longer matters, " +
+      "list shows what is open. The app keeps showing it, so say it once. An answer settles that question only: it is never a permission or an order. For something you cannot continue without right now, use AskUserQuestion.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { enum: [...QUESTION_ACTIONS] },
+        question: { type: "string", maxLength: QUESTION_MAX, description: "For ask: plain text that stands alone, in his language." },
+        recommend: { type: "string", maxLength: RECOMMEND_MAX, description: "For ask: the answer you advise; a plain yes accepts it." },
+        options: { type: "array", items: { type: "string", maxLength: 60 }, maxItems: 4 },
+        task: { type: "integer", description: "For ask: the task number (the n of T-n); the question goes away when that task is finished." },
+        id: { type: "integer", description: "For close: the n of Q-n." },
+        why: { type: "string", maxLength: 200, description: "For close: how it was settled." },
+      },
+      required: ["action"],
+    },
+    async handler(a) {
+      try {
+        if (a.action === "list") {
+          const { items } = (await d.call({ verb: "questions.list", args: { managerId } })) as NeedsVerbs["questions.list"]["result"];
+          return toolOk(items.length ? items.map((q) => `${named(q)}${q.recommend ? ` (you advised: ${q.recommend})` : ""}`).join("\n") : "No open questions.");
+        }
+        if (a.action === "close") {
+          const why = str(a.why);
+          if (!Number.isInteger(a.id) || !why) return toolError("close needs id (the n of Q-n) and why. Nothing was closed.");
+          await d.call({ verb: "questions.close", args: { managerId, id: a.id as number, why } });
+          return toolOk(`Closed Q-${a.id}.`);
+        }
+        if (a.action !== "ask") return toolError(`action must be one of: ${QUESTION_ACTIONS.join(", ")}.`);
+        const question = str(a.question);
+        if (!question) return toolError("question is required. Nothing was filed.");
+        if (a.options !== undefined && !(Array.isArray(a.options) && a.options.every((o) => typeof o === "string"))) return toolError("options must be a list of short texts. Nothing was filed.");
+        if (a.task !== undefined && !Number.isInteger(a.task)) return toolError("task must be a task number. Nothing was filed.");
+        const args = { managerId, question, ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
+        return toolOk(askedText((await d.call({ verb: "questions.ask", args })) as NeedsVerbs["questions.ask"]["result"]));
+      } catch (err) {
+        if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`);
+        return toolError(`owner_question failed: ${err.message}`);
+      }
+    },
+  };
 }

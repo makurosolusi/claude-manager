@@ -4,6 +4,7 @@ import { appendAlert, drainAlerts } from "../alerts/alerts.queue.ts";
 import { readOwned } from "../host/host.owned.ts";
 import { beatKey, hasBeat, validBeatId } from "../policy/heartbeat.ts";
 import type { HookInput } from "../policy/policy.types.ts";
+import { asksIn } from "../tasks/questions.detect.ts";
 import { parseStatus } from "../verify/verify.claims.ts";
 import { runningBriefs, stopGate, traceEvents } from "../verify/verify.gate.ts";
 import { saveReport, verifyDir, writeManagerMeta, writeRecord } from "../verify/verify.store.ts";
@@ -104,7 +105,7 @@ async function stop(input: Input, env: Env, main: string | undefined): Promise<s
     }
     if (g.block) return JSON.stringify({ decision: "block", reason: g.block });
   }
-  await closeBoard(key, input);
+  await closeBoard(key, input, asksIn(str(input.last_assistant_message)));
   nudgeVoice(key, input);
   return "";
 }
