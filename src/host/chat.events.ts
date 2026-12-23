@@ -95,6 +95,8 @@ export type UiEvent =
       garbled?: number;
       /** Who interrupted this turn, set by the host (manager.spawn.ts `applyEvent`) when it or the owner did. */
       cut?: CutBy;
+      /** The host's own turn (`MapState.quiet`) ended: nobody is told. */
+      quiet?: true;
     }
   /** Account rate-limit reading (`rate_limit_event`), host-side and UI-only: never persisted with account info. */
   | RateLimitEvent;
@@ -116,6 +118,12 @@ export interface MapState {
   sent?: Record<string, EventImage[]>;
   /** The parts of turns written and not echoed yet, by uuid (turn.parts.store.ts). */
   parts?: Record<string, TurnParts>;
+  /** Tokens the conversation held at the last turn's end (its last API call, or what a compaction left); unset while unknown. */
+  tokens?: number;
+  /** The command uuid of the turn that started last. */
+  turn?: string;
+  /** The turn the host wrote for itself last (host.condense.ts); `on` until its result came. Here, so a host restart in the middle still knows it. */
+  quiet?: { uuid: string; on: boolean };
 }
 
 export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });
@@ -158,8 +166,11 @@ function mapSystem(m: Json, st: MapState): UiEvent | null {
         ...(typeof m.claude_code_version === "string" && m.claude_code_version ? { claudeVersion: m.claude_code_version } : {}),
       };
     }
-    case "compact_boundary":
-      return mapCompactBoundary(m, st);
+    case "compact_boundary": {
+      const e = mapCompactBoundary(m, st);
+      st.tokens = st.compact?.postTokens;
+      return e;
+    }
     case "api_retry":
     case "api_error": {
       // api_error nests the cause: { status, error: { type } }; api_retry has { error_status, error: "code" }.
@@ -181,11 +192,34 @@ function mapSystem(m: Json, st: MapState): UiEvent | null {
   }
 }
 
+/** The input tokens of one API call; 0 without a usage. */
+const inputTokens = (u: Json | undefined): number => num(u?.input_tokens) + num(u?.cache_read_input_tokens) + num(u?.cache_creation_input_tokens);
+
+/** What Claude Code says in the host's own turn is for nobody. */
+const SAID: ReadonlySet<UiEvent["type"]> = new Set(["message", "delta", "notice", "tool_result", "retry", "denied"]);
+
+/** `e` as the chat may see it while the host's own turn is open: its command and answers are left out, its end is marked. Another turn still queued ahead of it passes as it is. */
+function duringQuiet(e: UiEvent, st: MapState, uuid: string): UiEvent | null {
+  if (e.type === "user") return e.uuid === uuid ? null : e;
+  if (e.type === "turn_end") {
+    if (e.userMessageUuid ? e.userMessageUuid !== uuid : st.turn !== undefined && st.turn !== uuid) return e;
+    st.quiet = { uuid, on: false };
+    return { ...e, quiet: true };
+  }
+  return st.turn === uuid && SAID.has(e.type) ? null : e;
+}
+
 /**
  * Maps one parsed stdout line. Returns null for lines with nothing to show; unknown types bump `st.unknown`.
  * Never throws on odd input.
  */
 export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | null {
+  const e = mapAny(m, st);
+  if (e?.type === "lifecycle" && e.state === "started") st.turn = e.commandUuid;
+  return e && st.quiet?.on ? duringQuiet(e, st, st.quiet.uuid) : e;
+}
+
+function mapAny(m: unknown, st: MapState): UiEvent | null {
   if (!m || typeof m !== "object" || Array.isArray(m)) {
     st.unknown++;
     return null;
@@ -199,6 +233,7 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
     return e;
   }
   if (typeof j.parent_tool_use_id === "string" && j.parent_tool_use_id) return mapWorker(j);
+  if (j.type === "conversation_reset") st.tokens = undefined;
   if (isKnownSilent(j)) return null;
   switch (j.type) {
     case "system": {
@@ -225,6 +260,8 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
       return mapUser(j, st);
     case "result": {
       const contextPct = contextPctOf(j, st.model, st.compact?.postTokens, st.lastCall);
+      const calls = j.usage?.iterations;
+      st.tokens = inputTokens((Array.isArray(calls) && calls.at(-1)) || st.lastCall) || st.tokens; // never `usage` itself: it sums every call of the turn
       st.compact = undefined;
       st.lastCall = undefined;
       const models = turnModelsOf(j);

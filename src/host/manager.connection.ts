@@ -9,7 +9,7 @@ import type { UiEvent } from "./chat.events.ts";
 import { avoidWithoutVision, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import type { Env, ConnectionsPort } from "./connections.port.ts";
 import type { ManagerRecord, ManagerStatus, TurnError } from "./host.types.ts";
-import { TerminalLedger } from "./manager.terminal.ledger.ts";
+import { RegistryCondense } from "./host.condense.ts";
 import type { LiveChild as Live, ModLaunch, TermLive } from "./manager.types.ts";
 
 // The registry layer for the owner's Claude connections. A child gets its connection in its env at spawn and keeps it
@@ -42,7 +42,7 @@ export function noConnectionMessage(waitUntil: string | null): string {
     : "no Claude connection is usable (all rejected); replace a token in Settings › Claude › Connections";
 }
 
-export abstract class RegistryConnection extends TerminalLedger {
+export abstract class RegistryConnection extends RegistryCondense {
   /** Unset = the base env as is (tests without connections). The host wires the owner's list in (`useConnections`). */
   protected connections: ConnectionsPort | null = null;
   /** Managers whose turns carried images: their spawns prefer a connection that can read them (plan §12.3). */

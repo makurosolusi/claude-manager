@@ -58,9 +58,11 @@ async function finish({ reg, log }: NextDeps, old: ManagerRecord, id: string, ta
 /**
  * At start, before anything is sent: a hand-over the last host died in. The new chat was told (it works, or has a conversation): it is
  * finished. It was not: requests and questions go back, and the new chat goes.
+ * From here on the registry also has the task store at hand, for the chats' memory (host.condense.ts).
  */
 export async function settleHandOvers(d: NextDeps): Promise<void> {
   const { reg, db, log } = d;
+  reg.useDesk({ db });
   for (const fresh of reg.list().filter((m) => m.takesOver)) {
     try {
       const old = reg.list().find((m) => m.id === fresh.takesOver);

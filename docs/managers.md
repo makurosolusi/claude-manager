@@ -284,6 +284,8 @@ Claude Code compacts a long session by itself; nobody has to do anything. Right 
 
 The carry-over takes at most 6,500 characters, less when the feature map, the identity and the foundation need the room; the brain notes give way to it. Long messages are cut inline, and requests that don't fit are listed by number. The whole text, secrets masked, is in `~/.claude-manager/brain/<project>/_carry/<session id>.md`: one file per chat, the newest 20 per project are kept. The goal, notes and pending verifications follow after it as far as there is room. `mcp__cm__status` reports the current context percentage.
 
+A chat condenses near 400,000 tokens ([configuration.md](configuration.md#connections-several-tokens-with-failover)). The host also does it in a quiet moment: a chat over 250,000 tokens where nothing happened for 20 minutes (10 for a Workspace chat, right before it pauses), while the prompt cache is still warm. It sends Claude Code's `/compact` as a turn of its own that shows as nobody's message and wakes no notification, sound or unread mark. It never does so while a turn, worker, shell or approval is open, an answer of yours is on its way, or the spending limit holds the chat; a message you send at that moment goes first. A failed try is made once more after another quiet spell. Turning off compaction or `idleCompaction` in Claude Code turns this off too.
+
 ## Self-work meter
 
 The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" per manager. A "Doing the work itself" badge appears when the manager does more than it delegates. The Abilities tab ends with the same line.
