@@ -106,7 +106,7 @@ describe("the owner away from this computer", () => {
     expect(getContact(mine.db, otherId)?.blocked).toBe(true);
   });
 
-  test("a paired device reads and chats, but invite, join, block, unblock, unlink and hide are phone_not_allowed", async () => {
+  test("a paired device reads and chats; what changes who is linked or shared is phone_not_allowed", async () => { // what it may: peers.api.phone.test.ts
     const { otherId } = await linkedPair();
     const { code } = await pairCode();
     const paired = await pair(code, "Phone", "192.168.1.30");
@@ -116,9 +116,9 @@ describe("the owner away from this computer", () => {
     expect((await lan("GET", "/api/peers")).status).toBe(200);
     expect((await lan("GET", "/api/peers/threads")).status).toBe(200);
     expect((await lan("POST", "/api/peers/refresh")).status).not.toBe(403);
-    for (const verb of ["invite", "join", "block", "unblock", "unlink", "hide", "accept", "perms", "cancel"]) {
+    for (const verb of ["join", "unlink", "hide", "accept", "perms"]) {
       const r = await lan("POST", `/api/peers/${verb}`, { device: otherId, link: "x", projects: [], invite: "x", call: true });
-      expect(r).toMatchObject({ status: 403, body: { code: "phone_not_allowed", error: "Inviting and unlinking work on your computer for now." } });
+      expect(r).toMatchObject({ status: 403, body: { code: "phone_not_allowed", error: "This works on your computer." } });
     }
     expect(getContact(mine.db, otherId)).toMatchObject({ blocked: false });
   });
@@ -344,7 +344,7 @@ describe("friends' messages in review", () => {
     expect((await call(req("GET", "/api/peers/audit?before=x", undefined, T))).status).toBe(400);
   });
 
-  test("writes are refused for agents and phones; a phone may read; GET on a verb route is 404", async () => {
+  test("writes are refused for agents; a phone reads but may not redirect, pass on as a message or change the settings; GET on a verb route is 404", async () => {
     const { otherId } = await linkedPair();
     arrive(mine.db, otherId, "MSG0000000000001", "x/y");
     const id = itemId(otherId, "MSG0000000000001");
@@ -357,7 +357,7 @@ describe("friends' messages in review", () => {
     const cookie = `${DEVICE_COOKIE}=${paired.token}`;
     const lan = (method: string, path: string, body?: unknown) => call(req(method, path, body, { host: `${LAN}:${PORT}`, origin: `http://${LAN}:${PORT}`, cookie, ...(method === "GET" ? T : {}) }), LAN_SESSION, LAN);
     expect((await lan("GET", "/api/peers/review")).status).toBe(200);
-    for (const [m, verb] of [["POST", "forward"], ["POST", "message"], ["POST", "redirect"], ["POST", "reject"], ["POST", "reject-block"], ["PATCH", "message-settings"]] as const) {
+    for (const [m, verb] of [["POST", "message"], ["POST", "redirect"], ["PATCH", "message-settings"]] as const) {
       expect(await lan(m, `/api/peers/${verb}`, { id, to: "a/b", talk: false })).toMatchObject({ status: 403, body: { code: "phone_not_allowed" } });
     }
     expect(mine.db.query("SELECT state FROM review").get()).toEqual({ state: "waiting" });

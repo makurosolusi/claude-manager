@@ -12,32 +12,20 @@ import { PeoplePreview, usePicked } from "@/components/people.preview.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { copyText } from "@/lib/copy.text.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { useNow } from "@/lib/now.ts";
-import { phoneHint, setBlocked } from "@/lib/peers.client.ts";
+import { setBlocked } from "@/lib/peers.client.ts";
 import { useAboveKeyboard, useChatScroll } from "@/lib/people.scroll.ts";
 import type { PeopleStore } from "@/lib/people.store.ts";
 import { chatDays, rowKey, type ShownMessage } from "@/lib/people.text.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
 import { BLOCK_BODY, canOpen, chatName, closedLine, deleteBothText, exportName, exportText, joinedText, noFiles, offlineLine, ONLY_YOU, readyLine, troubleText, unreadLine } from "@/lib/people.words.ts";
-import { useDashboardPlace } from "@/lib/remote.only.ts";
 import type { BoxRect } from "@/lib/tooltip.place.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 const FLASH_MS = 1_500;
 const NO_MESSAGES: readonly ShownMessage[] = [];
-
-/** Copies text; browsers give the clipboard only to secure pages, so a phone on plain http takes the old way. */
-async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard) return navigator.clipboard.writeText(text);
-  const area = Object.assign(document.createElement("textarea"), { value: text });
-  area.style.cssText = "position:fixed;opacity:0";
-  document.body.append(area);
-  area.select();
-  const ok = document.execCommand("copy");
-  area.remove();
-  if (!ok) throw new Error("this browser does not allow it here");
-}
 
 export interface MenuFor { canReply: boolean; canReach: boolean; onReply: () => void; onCopy: () => void; onDownload: () => void; onRetry: () => void; onDelete: (both: boolean) => void }
 /** What can be done with a message: only what works for it. */
@@ -92,7 +80,6 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
   const [menu, setMenu] = useState<{ m: ShownMessage; anchor: BoxRect } | null>(null);
   const [deleting, setDeleting] = useState<{ m: ShownMessage; both: boolean } | null>(null);
   const [blocking, setBlocking] = useState(false);
-  const phone = phoneHint(useDashboardPlace());
   const [error, setError] = useState<string | null>(null);
   const [goal, setGoal] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -202,7 +189,7 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
                 <ul className="flex flex-col">
                   {day.rows.flatMap(({ msg: { id, msg }, tight, tail }) => [
                     msg.seq === lineSeq && <li key="unread" className="my-2 bg-background/70 py-1.5 text-center text-xs font-medium text-foreground">{unreadLine(scroll.line!.count)}</li>,
-                    msg.kind === "joined" ?<JoinedRow key={id} message={msg} name={name} stop={stopKey === id} onHello={fresh ? () => section?.querySelector("textarea")?.focus() : undefined} onBlock={fresh && !phone ? () => setBlocking(true) : undefined} />
+                    msg.kind === "joined" ?<JoinedRow key={id} message={msg} name={name} stop={stopKey === id} onHello={fresh ? () => section?.querySelector("textarea")?.focus() : undefined} onBlock={fresh ? () => setBlocking(true) : undefined} />
                       : <PeopleBubble key={id} message={msg} name={name} tight={tight} tail={tail} flash={flash === id} stop={stopKey === id} acts={acts} />,
                     msg.late && <li key={`${id}-late`} className="px-3 pt-0.5 text-xs text-muted-foreground">Arrived late</li>,
                   ])}
@@ -223,8 +210,8 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
       {waits && <Notice tone={chat.ready === "waiting" || chat.ready === "ready" ? "neutral" : "warning"}>{waits}</Notice>}
       {closed ? (
         <div className="flex flex-wrap items-center justify-center gap-x-2 border-t bg-muted pb-[env(safe-area-inset-bottom)]">
-          <Notice>{closed}{chat.link === "blocked" && phone && ` ${phone}`}</Notice>
-          {chat.link === "blocked" && !phone && <Button type="button" size="sm" variant="outline" className="my-1.5" onClick={() => block(false)}>Unblock</Button>}
+          <Notice>{closed}</Notice>
+          {chat.link === "blocked" && <Button type="button" size="sm" variant="outline" className="my-1.5" onClick={() => block(false)}>Unblock</Button>}
         </div>
       ) : (
         <PeopleComposer device={device} name={name} reply={reply} onCancelReply={() => setReply(null)} onSend={(text) => send([{ text }])} onFiles={(f) => files.add(f)} onPick={pick} noFiles={noFiles(chat, name)} />

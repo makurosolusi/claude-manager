@@ -24,6 +24,7 @@ export function MeDetail({ me, manageHint, run, onCall, onClose }: { me: PeerMe;
         </section>
         <section aria-label="Hidden projects" className="flex flex-col gap-1">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Hidden from every linked device</h3>
+          {manageHint && me.projects.length > 0 && <p className="text-sm text-muted-foreground">Change this on your computer.</p>}
           {me.projects.length === 0 && <p className="text-sm text-muted-foreground">No projects with managers yet.</p>}
           {me.projects.map((p) => (
             <label key={p.project} title={manageHint} className="flex min-h-11 items-center gap-3 text-sm sm:min-h-9">

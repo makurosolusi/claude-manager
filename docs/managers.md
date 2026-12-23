@@ -106,7 +106,12 @@ Loopback needs no pairing. If you reach the dashboard through a VPN or proxy nam
   - **What they can see** (folded). "See my projects" lets the device list your managers. Under it, which of your projects it may see and message: all by default. Untick a project to keep it from that device. A project you hide from everyone (on this device's panel) stays hidden.
   - **Managers.** The device's managers with **Call**.
   - **Danger zone.** **Block** stops everything from the device. **Unlink** removes it after a confirm, and it needs a new invite to link again.
-- **On a paired phone** you can read and chat. Inviting, joining, Accept, Decline, Cancel, **Turn on**, the project ticks, Block and Unlink are off for now, with the tooltip "Inviting and unlinking work on your computer for now."
+- **On a paired phone** you can read and chat, and do three things more:
+  - **invite a friend** (**Connect someone**, with **Copy invite**, and **Share invite** where the phone's browser offers it) and **Cancel** that invite. It is always a plain friend's invite with the usual rights: a phone can't invite another device of yours or give more rights;
+  - **Block** and **Unblock**;
+  - answer a friend's request with **Do it**, **No**, or **Block**.
+
+  Everything else works on your computer: joining with a code, Accept, Decline, Unlink, muting, the project ticks, **Turn on**, and giving a request to another manager. The audit in Settings › Messages has a line for each invite, block and answer from a phone, with the phone's name. Whoever holds your unlocked phone can do these things too: unpair a lost phone (`claude-manager devices revoke <id>`) and it is refused at once.
 
 Everything another device sends (names, project and manager names, messages) is shown as plain text, never as HTML. The same actions are on the command line: `claude-manager peers invite|join|accept|allow|cancel|block|unlink`.
 

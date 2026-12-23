@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Share2 } from "lucide-react";
 import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { copyText } from "@/lib/copy.text.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { clock, contactLine, findCode, JoinRefused, joinWithLink, type PeerContact } from "@/lib/peers.client.ts";
 
@@ -17,11 +18,20 @@ export function InviteQr({ link, mine = false }: { link: string; mine?: boolean 
   const [note, setNote] = useState<string | null>(null);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(tellSentence({ link, mine }));
+      await copyText(tellSentence({ link, mine }));
       setNote(mine ? "Copied. Paste it on the other computer." : "Copied. Send it to them in any chat.");
     } catch (e) {
       console.warn(`invite: copy failed: ${msg(e)}`);
       setNote("This browser did not copy it. Select the code and copy it yourself.");
+    }
+  };
+  const share = async () => {
+    try {
+      await navigator.share({ text: tellSentence({ link, mine }) });
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return; // closed without picking anyone
+      console.warn(`invite: share failed: ${msg(e)}`);
+      setNote("This browser did not share it. Copy it instead.");
     }
   };
   return (
@@ -31,6 +41,8 @@ export function InviteQr({ link, mine = false }: { link: string; mine?: boolean 
       </svg>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <Button className="min-h-11 w-full sm:w-auto sm:self-start" onClick={() => void copy()}>{note?.startsWith("Copied") ? <Check aria-hidden /> : <Copy aria-hidden />}Copy invite</Button>
+        {/* The phone's own share sheet; browsers have it on secure pages only. */}
+        {typeof navigator.share === "function" && <Button variant="outline" className="min-h-11 w-full sm:w-auto sm:self-start" onClick={() => void share()}><Share2 aria-hidden />Share invite</Button>}
         <p role="status" className="text-sm text-muted-foreground empty:hidden">{note}</p>
         <code className="text-xs break-all text-muted-foreground select-all">{link}</code>
       </div>

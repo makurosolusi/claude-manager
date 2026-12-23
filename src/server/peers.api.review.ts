@@ -14,8 +14,8 @@ import type { Identity } from "../peers/peers.types.ts";
 import { fail, trim } from "./policy.api.ts";
 import { maskDeep, maskPaths } from "./privacy.state.ts";
 
-// The friend-message review queue under /api/peers (peers.api.ts checks who may call; the writes are MANAGE_VERBS: this computer and
-// the owner's tunnel, never a phone or an agent). The same functions run behind `claude-manager peers review | forward | ...`.
+// The friend-message review queue under /api/peers (peers.api.ts checks who may call; of the writes a paired
+// phone has forward, reject and reject-block, an agent none). The same functions run behind `claude-manager peers review | forward | ...`.
 //   GET   /api/peers/review?state=waiting   { items, settings, untrusted }   (overdue items first become "expired"); an item, like a message
 //         of a thread, says with why? and goesAt? (ms) what keeps it from its manager and until when (peers.pace.ts WaitWhy)
 //   POST  /api/peers/{forward,message,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }

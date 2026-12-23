@@ -4,6 +4,7 @@ import { ContactOff } from "@/components/messages.off.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { contactOff, turnOn } from "@/lib/inbox.thread.view.ts";
 import { fetchReview, type MessageSettings } from "@/lib/messages.client.ts";
@@ -23,7 +24,7 @@ export interface ContactDetailProps {
   /** Projects this device hides from everyone (shown, but not tickable). */
   hidden: string[];
   now: number;
-  /** Set on a paired phone: every change is off, with this as the tooltip. */
+  /** Set on a paired phone: says what works there; every change but Block and Unblock is off. */
   manageHint?: string;
   run: RunChange;
   onCall: (m: PeerManager) => void;
@@ -67,6 +68,7 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
   return (
     <SidePanel open title={c.name} description={description} onClose={onClose}>
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {manageHint && <p className="border-b px-4 py-3 text-sm text-muted-foreground sm:px-6">{manageHint}</p>}
         {pending && (
           <Section title="Request">
             <p className="text-sm text-muted-foreground">This device joined with your invite. What it sends is kept unopened until you accept.</p>
@@ -100,9 +102,10 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
             : <PeerProjects projects={c.projects} onCall={pending ? undefined : onCall} />}
         </Section>
         <Section title="Danger zone">
+          {!c.blocked && <p className="text-sm text-muted-foreground">Block: nothing they write reaches you, and their waiting messages are turned away. You can unblock them later.</p>}
           <div className="flex flex-wrap gap-2">
-            <ManageButton size="sm" variant="outline" hint={manageHint}
-              onClick={() => void run(c.blocked ? "unblock this device" : "block this device", () => setBlocked(c.deviceId, !c.blocked))}>{c.blocked ? "Unblock" : "Block"}</ManageButton>
+            <Button size="sm" variant="outline"
+              onClick={() => void run(c.blocked ? "unblock this device" : "block this device", () => setBlocked(c.deviceId, !c.blocked))}>{c.blocked ? "Unblock" : "Block"}</Button>
             {confirm
               ? <>
                 <ManageButton size="sm" variant="destructive" hint={manageHint} onClick={() => void run("unlink this device", () => unlinkDevice(c.deviceId)).then(closeIf(onClose))}>Unlink for sure</ManageButton>

@@ -6,7 +6,8 @@ import { whyFailed } from "./workspace.files.ts";
 
 // What the Inbox conversation says and does, apart from drawing it. Names and texts come from other devices.
 
-export const PHONE_DECIDE_HINT = "This works on your computer for now. On this phone you can read and write.";
+/** In place of the line's button on a paired phone, which may not change what is let through. */
+export const PHONE_LINE_HINT = "This works on your computer.";
 /** Machine messages in a row after which a conversation stops (server: peers.chat.types.ts AUTO_TURN_LIMIT). */
 export const LOOP_STOP = 40;
 export const HIDDEN_NOTE= "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
@@ -196,12 +197,11 @@ export function outcomeText(review: Pick<MessageReview, "state">, manager: strin
 }
 
 export type Act = (action: ReviewAction, id: string, to?: string) => Promise<{ delivered: boolean }>;
-export interface Decision { action: ReviewAction; id: string; to?: string; manager: string; /** A paired phone, which may not decide yet. */ phone: boolean }
+export interface Decision { action: ReviewAction; id: string; to?: string; manager: string }
 const VERB: Record<ReviewAction, string> = { message: "let it in", forward: "say yes", redirect: "give it to that manager", reject: "say no", "reject-block": "block them" };
 
 /** Runs one decision (the server tells the friend about a No). Returns what the owner should read: null when all went as the card will show it. */
 export async function decide(act: Act, d: Decision): Promise<string | null> {
-  if (d.phone) return PHONE_DECIDE_HINT;
   let delivered: boolean;
   try {
     ({ delivered } = await act(d.action, d.id, d.to));
