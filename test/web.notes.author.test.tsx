@@ -54,7 +54,7 @@ describe("note authors on the page", () => {
   test("choosing a kind drops a writer of another kind and keeps one of its own", () => {
     const sent: unknown[] = [];
     // NoteAuthorOptions reads the managers' names with a hook, so it is called through a render; the buttons are found in its element tree.
-    const Probe = () => { const el = NoteAuthorOptions({ by: null, author: "manager:abc", authors: [], onChange: (p) => sent.push(p) }); click(el, "Workers"); click(el, "Managers"); return el; };
+    const Probe = () => { const el = NoteAuthorOptions({ by: null, author: "manager:abc", authors: [], onChange: (p) => sent.push(p) }); click(el, "Helpers"); click(el, "Managers"); return el; };
     renderToStaticMarkup(createElement(Probe));
     expect(sent).toEqual([{ by: "workers", author: null }, { by: "managers", author: "manager:abc" }]);
   });

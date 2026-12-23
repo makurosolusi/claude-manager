@@ -41,7 +41,7 @@ describe("the filter popover", () => {
     expect(out).toContain('aria-label="Filter, 2 on"');
     expect(out).toContain('<option value="global">Global (7)</option>');
     expect(out).toContain('<option value="/Users/me/Projects/shop" selected="">shop (5)</option>');
-    expect(text(group(out, "Written by"))).toBe("Anyone Me 8 Managers 4 Workers 0");
+    expect(text(group(out, "Written by"))).toBe("Anyone Me 8 Managers 4 Helpers 0");
     expect(text(group(out, "Tag"))).toBe("#work 5 #home 1");
     expect(group(out, "Tag")).toMatch(/aria-pressed="true"[^>]*><span[^>]*>#work/);
     expect(group(out, "Group by")).toMatch(/aria-pressed="true"[^>]*>Tag</);

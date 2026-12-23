@@ -1,7 +1,19 @@
 // Pure view helpers of background shells: the chip's text and tone, matching a board row to a shell, and the jump to the tool row.
 import type { ShellInfo, ShellState } from "../../host/shells.types.ts";
+import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
+
+const SAY = words(
+  {
+    hours: (h: number, mm: string) => `${h}h ${mm}m`, left: (span: string) => ` · ~${span} left`, ended: (at: string) => `ended ${at}`,
+    declared: "declared in the command", class: "typical for this kind of command", history: "from earlier runs",
+  },
+  {
+    hours: (h, mm) => `${h} jam ${mm} mnt`, left: (span) => ` · ~${span} lagi`, ended: (at) => `selesai ${at}`,
+    declared: "disebut di perintahnya", class: "lazim untuk perintah seperti ini", history: "dari yang sebelumnya",
+  },
+);
 
 /** DOM id of a tool row, so the drawer can scroll to the call that started the shell. */
 export const toolAnchor = (toolUseId: string): string => `tool-${toolUseId}`;
@@ -9,7 +21,7 @@ export const toolAnchor = (toolUseId: string): string => `tool-${toolUseId}`;
 /** "24m", "40s", "1h 05m". */
 export const fmtShellSpan = (ms: number): string => {
   const h = Math.floor(ms / 3_600_000);
-  return h >= 1 ? `${h}h ${String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, "0")}m` : fmtDuration(ms);
+  return h >= 1 ? SAY().hours(h, String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, "0")) : fmtDuration(ms);
 };
 const span = fmtShellSpan;
 
@@ -20,12 +32,12 @@ const span = fmtShellSpan;
 export function chipText(info: ShellInfo | undefined, now: number): string | null {
   if (!info) return null;
   const p = info.progress;
-  if (p) return `${p.done}/${p.total}${p.etaMs !== undefined ? ` · ~${span(p.etaMs)} left` : ""}`;
+  if (p) return `${p.done}/${p.total}${p.etaMs !== undefined ? SAY().left(span(p.etaMs)) : ""}`;
   return info.expectedMs ? `${span(now - info.startedAt)} / ~${span(info.expectedMs)}` : null;
 }
 
 /** "ended 2:41 PM": the time the host found the command gone, in the viewer's locale. */
-export const endedText = (endedAt: number, locale?: string): string => `ended ${new Date(endedAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
+export const endedText = (endedAt: number, locale?: string): string => SAY().ended(new Date(endedAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" }));
 
 const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/;
 const SUBCOMMAND = /^[A-Za-z][\w:-]*$/;
@@ -72,6 +84,6 @@ export async function jumpToTool(toolUseId: string): Promise<boolean> {
 /** "10m (declared in the command)", or null when no expected time is known. */
 export function expectedText(info: ShellInfo): string | null {
   if (!info.expectedMs) return null;
-  const how = { declared: "declared in the command", class: "typical for this kind of command", history: "from earlier runs" }[info.expectSource ?? "class"];
+  const how = SAY()[info.expectSource ?? "class"];
   return `${span(info.expectedMs)} (${how})`;
 }
