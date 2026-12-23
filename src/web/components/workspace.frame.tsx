@@ -5,6 +5,7 @@ import type { ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatHeadContext, EditableTitle, FOCUS, IconButton, NO_CHAT_HEAD, type ChatHead } from "@/components/workspace.header.tsx";
 import { HeaderTools } from "@/components/workspace.header.more.tsx";
+import { PhoneButtons, type PhoneNeeds } from "@/components/workspace.phone.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { SleepStrip } from "@/components/sleep.strip.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
@@ -50,10 +51,12 @@ interface Props {
   tasks?: { node: ReactNode; docked: boolean };
   /** The Undo line of what the header's menu just did, under the chat. */
   notice?: ReactNode;
+  /** On a phone: whether the list of what waits stands over the chat, and its switch. */
+  needs?: PhoneNeeds;
 }
 
 /** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
-export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHref, open, setOpen, children, panel, tasks, notice }: Props) {
+export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHref, open, setOpen, children, panel, tasks, notice, needs }: Props) {
   const wide = useWide();
   const [railShown, toggleRail] = useRailPref();
   const [editing, setEditing] = useState(false);
@@ -89,26 +92,27 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
       {shown && (
         <div className={`fixed inset-0 ${Z.overlay}`}>
           <button type="button" aria-label="Close chats" tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
-          <aside ref={drawer} role="dialog" aria-modal="true" aria-label="Chats" className="relative h-full w-80 max-w-[85vw] border-r bg-background shadow-lg">
+          <aside ref={drawer} role="dialog" aria-modal="true" aria-label="Projects and chats" className="relative h-full w-80 max-w-[85vw] border-r bg-background shadow-lg">
             {rail(close)}
             <button type="button" aria-label="Close chats" onClick={() => { close(); button.current?.focus(); }} className={`absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><X aria-hidden className="size-4" /></button>
           </aside>
         </div>
       )}
-      <div id={CHAT_COLUMN_ID} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div id={CHAT_COLUMN_ID} role="region" aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:pt-[env(safe-area-inset-top)]">
         {/* Two zones that never overlap: the title takes all the room the few buttons beside it leave (truncated, clipped); those are always
-            whole. On a phone that is only More (workspace.header.more.tsx), so the title has the row. */}
-        <header className="@container flex h-12 flex-none items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
+            whole. On a phone the same bar stands at the bottom, where a thumb reaches it: one bar, so it takes no height from the chat. */}
+        <header className="@container flex h-12 flex-none items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)] max-sm:order-last max-sm:border-t max-sm:border-b-0 max-sm:pt-0 sm:px-3">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {wide
               ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
-              : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /><NeedsBadge className="absolute top-0.5 right-0.5" /></button>}
+              : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" />{/* A phone has the number on its bell. */}<NeedsBadge className="absolute top-0.5 right-0.5 max-sm:hidden" /></button>}
             <div className="flex min-w-0 items-center gap-1 px-1 overflow-hidden">
               {project && <span className="hidden max-w-48 flex-none truncate text-sm text-muted-foreground lg:inline">{project}</span>}
               {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}
               <EditableTitle title={shownTitle.current} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
           </div>
+          <div className="-mr-2 flex flex-none items-center sm:hidden"><PhoneButtons needs={needs} newChatHref={newChatHref} onNew={() => { if (needs?.shown) needs.toggle(); }} /></div>
           <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
         </header>
         <SleepStrip />

@@ -43,7 +43,7 @@ export function ResizableRail({ className, children }: { className?: string; chi
   };
   return (
     // The compact chats rail (52 px) beside the 52 px projects strip is 104 px; the width eases over 150 ms once the saved state is read, and not at all for reduced motion.
-    <aside ref={box} style={{ "--rail-w": `${width}px` } as CSSProperties}
+    <aside ref={box} aria-label="Projects and chats" style={{ "--rail-w": `${width}px` } as CSSProperties}
       className={`group/rail relative w-(--rail-w) flex-none border-r bg-card/40 has-[[data-rail-compact]]:w-26 has-[[data-rail-ready]]:motion-safe:transition-[width] has-[[data-rail-ready]]:motion-safe:duration-150 ${dragging ? "motion-safe:transition-none!" : ""} ${className ?? ""}`}>
       {children}
       <div

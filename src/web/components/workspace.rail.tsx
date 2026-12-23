@@ -32,6 +32,8 @@ import { usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { rowTitle } from "@/lib/workspace.title.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
+import { usePhone } from "@/lib/phone.use.ts";
+import { LatestChats, latestChats } from "@/components/workspace.rail.latest.tsx";
 import { TasksToggle } from "@/components/tasks.toggle.tsx";
 import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
 import { CompactChats, CompactToggle } from "@/components/workspace.rail.compact.tsx";
@@ -82,11 +84,20 @@ export function WorkspaceRail(p: Props) {
   const panel = useChatsPanel();
   const [archived, setArchived] = useState(false);
   useEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
-  return (
+  const phone = usePhone();
+  const pane = (
     <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={titleOf} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged}
       compactChats={<CompactChats project={root && { name: root.name, path: root.path_display }} newChatHref={workspaceHref(root?.id)} archived={archived} onNavigate={onNavigate} auth={auth} onSignIn={onSignIn} onArchived={() => setArchived(true)} />}>
       {(view) => <ChatsNav {...p} view={view} panel={panel} archived={archived} setArchived={setArchived} />}
     </ProjectsPane>
+  );
+  if (!phone) return pane;
+  // The phone's drawer: his latest chats first, then the pane at its full use; a low screen scrolls the two as one.
+  return (
+    <div className="flex h-full flex-col overflow-y-auto">
+      <LatestChats chats={latestChats(recents.all ?? recents.live, p.roots, p.chatId)} titleOf={titleOf} hrefOf={workspaceHref} onNavigate={onNavigate} />
+      <div className="min-h-[44rem] flex-1">{pane}</div>
+    </div>
   );
 }
 

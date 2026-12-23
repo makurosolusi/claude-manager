@@ -81,9 +81,10 @@ test("on a phone the chat's own header says how much waits on him", async () => 
     doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear: () => {} },
   });
   await new Promise((r) => setImmediate(r));
-  const html = renderToStaticMarkup(<WorkspaceFrame rail={() => null} title="Halaman laporan" newChatHref="#/workspace" open={false} setOpen={() => undefined}>chat</WorkspaceFrame>);
+  const html = renderToStaticMarkup(<WorkspaceFrame rail={() => null} title="Halaman laporan" newChatHref="#/workspace" open={false} setOpen={() => undefined} needs={{ shown: false, toggle: () => undefined }}>chat</WorkspaceFrame>);
   expect(html).toContain('aria-label="Chats"'); // the narrow header
-  expect(html.includes("3 waiting for you")).toBe(true);
+  expect(html).toMatch(/<header.*data-phone-needs=""[^>]*aria-label="Needs you: 3".*>3<\/span>.*<\/header>/s); // the bell in the phone's bar
+  expect(html).toMatch(/aria-label="3 waiting for you" class="[^"]*max-sm:hidden/); // one number on a phone: the menu button's is for wider screens
 });
 
 test("a question he put off no longer marks its chat as waiting on him", () => {

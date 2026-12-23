@@ -9,6 +9,7 @@ import { LIVE_LIMIT, LIVE_WINDOW_MIN, type ApiError, type DashboardMeta, type Li
 import { sessionGroupsResponse, sessionsResponse } from "./sessions.api.ts";
 import { sessionsSummaryResponse } from "./sessions.summary.api.ts";
 import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
+import { webappResponse } from "./webapp.ts";
 import { MONACO_PREFIX, serveMonaco } from "./monaco.assets.ts";
 import { NOTES_EDITOR_PREFIX, serveNotesEditor } from "./notes.editor.assets.ts";
 import { serveVad, VAD_PREFIX } from "./vad.assets.ts";
@@ -100,6 +101,8 @@ function guard(req: Request, url: URL, port: number, hosts?: readonly string[]):
 export function handleApi(req: Request, db: Database, port = DEFAULT_DASHBOARD_PORT, meta: MetaProvider = NO_META, hosts?: readonly string[]): Response | undefined {
   const url = new URL(req.url);
   if (FAVICON_PATHS.includes(url.pathname)) return faviconResponse();
+  const webapp = webappResponse(url.pathname);
+  if (webapp) return webapp;
   if (url.pathname === XTERM_PATH) return guard(req, url, port, hosts) ?? xtermResponse(); // a library file: no device gate, Host check only
   if (url.pathname !== "/api" &&!url.pathname.startsWith("/api/")) return undefined;
   const denied = guard(req, url, port, hosts);
