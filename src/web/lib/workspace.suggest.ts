@@ -1,3 +1,4 @@
+import { dismissedKeys } from "@/lib/dismissed.ts";
 import type { ShellHint, ShellInfo } from "@/lib/workspace.shells.ts";
 import type { Detect, PreviewInfo } from "@/lib/workspace.preview.ts";
 
@@ -60,16 +61,5 @@ export function suggest({ detect, previews, shells, hints }: SuggestInputs): Sug
   return out;
 }
 
-const dismissKey = (root: string) => `cm.ws.suggest.dismissed.${root}`;
-/** Keys the owner dismissed in this tab's session for `root`. */
-export function readDismissed(root: string): Set<string> {
-  if (typeof sessionStorage === "undefined") return new Set();
-  try { return new Set(JSON.parse(sessionStorage.getItem(dismissKey(root)) ?? "[]") as string[]); }
-  catch { return new Set(); /* an unreadable list means nothing is dismissed yet */ }
-}
-/** Remembers that `key` was dismissed for `root` (this session only). */
-export function dismiss(root: string, key: string): void {
-  if (typeof sessionStorage === "undefined") return;
-  try { sessionStorage.setItem(dismissKey(root), JSON.stringify([...readDismissed(root), key])); }
-  catch (e) { console.warn(`could not remember a dismissed suggestion: ${(e as Error).message}`); }
-}
+/** The suggestions he dismissed in one project. */
+export const dismissedSuggestions = (root: string) => dismissedKeys("tab", `cm.ws.suggest.dismissed.${root}`);

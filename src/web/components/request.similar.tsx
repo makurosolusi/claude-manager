@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { dismissedKeys } from "@/lib/dismissed.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { UsualLine, useUsual } from "@/components/request.usual.tsx";
 import { usePrivacy } from "@/lib/privacy.ts";
@@ -14,8 +15,8 @@ const PAUSE_MS = 600;
 /** The list of requests is read again after this long. */
 const FRESH_MS = 60_000;
 const READ_MAX = 200;
-/** Requests he waved away, until the page is loaded again. */
-const dismissed = new Set<number>();
+/** Requests he waved away, by id. */
+const dismissed = dismissedKeys("page", "similar-request");
 let requests: { at: number; list: Promise<PastRequest[]> } | null = null;
 
 /** The newest requests and the newest finished ones, read at most once a minute and only while he writes. */
@@ -62,7 +63,7 @@ export function PastWork({ draft, project }: { draft: Draft; project: string | u
       if (!text.trim()) { setHit(null); return; }
       timer = setTimeout(() => {
         pastRequests(Date.now()).then(
-          (list) => { if (n === asked) setHit(similarRequest(text, list.filter((r) => !dismissed.has(r.id)), Date.now(), parseHash(location.hash).params.get("chat") ?? undefined)); },
+          (list) => { const gone = dismissed.all(); if (n === asked) setHit(similarRequest(text, list.filter((r) => !gone.has(String(r.id))),Date.now(), parseHash(location.hash).params.get("chat") ?? undefined)); },
           (e: unknown) => console.warn("similar requests not read", e),
         );
       }, PAUSE_MS);
@@ -72,7 +73,7 @@ export function PastWork({ draft, project }: { draft: Draft; project: string | u
   if (!hit) return usual && <UsualLine line={usual} />;
   const { params } = parseHash(location.hash);
   const href = hashHref("/workspace", { root: params.get("root") ?? undefined, chat: params.get("chat") ?? undefined, tasks: "1", scope: "all", task: taskRef(hit.id) });
-  return <SimilarLine request={hit} went={went?.id === hit.id && went.words ? taskText(went.words, hidePaths) : null} href={href} onDismiss={() => { dismissed.add(hit.id); setHit(null); }} />;
+  return <SimilarLine request={hit} went={went?.id === hit.id && went.words ? taskText(went.words, hidePaths) : null} href={href} onDismiss={() => { dismissed.add(String(hit.id)); setHit(null); }} />;
 }
 
 export const SimilarLine = ({ request, went, href, onDismiss }: { request: Pick<PastRequest, "title">; went?: string | null; href: string; onDismiss: () => void }) => (
