@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
@@ -7,28 +7,34 @@ import { words } from "../../lang/lang.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { FULL_PICTURE, Z } from "@/lib/layers.ts";
 import { lightboxAct, shownIndex, stepIndex } from "@/lib/lightbox.keys.ts";
+import { doubleZoom, pinch, readZoom, settle, wheelFactor, ZOOM, zoomAbout, type Point, type View } from "@/lib/lightbox.zoom.ts";
 
 /** One image the lightbox can show. */
-export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string; /** A remote http(s) address to show instead of the stored attachment `key` names. */ src?: string }
+export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string; /** A remote http(s) address to show instead of the stored attachment `key` names. */ src?: string; /** Its address lives only as long as the viewer, so there is no "Open original". */ noOriginal?: boolean }
 
 const SAY = words(
   {
     copied: "Copied", noCopy: (why: string) => `Could not copy: ${why}`, viewer: (label: string) => `Image viewer: ${label}`, of: (at: number, all: number) => ` · ${at} of ${all}`,
     out: "Zoom out", level: "Zoom level", in: "Zoom in", fit: "Fit to screen", download: "Download", copy: "Copy image", original: "Open original in a new tab", close: "Close", prev: "Previous image", next: "Next image",
+    enlarge: (name: string) => `Enlarge ${name}`,
   },
   {
     copied: "Tersalin", noCopy: (why) => `Tidak bisa menyalin: ${why}`, viewer: (label) => `Penampil gambar: ${label}`, of: (at, all) => ` · ${fmtInt(at)} dari ${fmtInt(all)}`,
     out: "Perkecil", level: "Tingkat zoom", in: "Perbesar", fit: "Pas di layar", download: "Unduh", copy: "Salin gambar", original: "Buka aslinya di tab baru", close: "Tutup", prev: "Gambar sebelumnya", next: "Gambar berikutnya",
+    enlarge: (name) => `Perbesar ${name}`,
   },
 );
 
-const ZOOM ={ min: 1, max: 8, step: 1.5, double: 2.5 } as const;
+/** The name of a button that opens a picture in the viewer. */
+export const enlargeLabel = (name: string): string => SAY().enlarge(name);
+/** A pointer that moved further than this (px) was a drag, not a click on the backdrop. */
+const CLICK_SLOP_PX = 8;
 /** How long a status note ("Copied") stays, in ms. */
 const NOTE_MS = 2000;
 const BTN = "inline-flex size-9 items-center justify-center rounded-md text-white/90 outline-hidden hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-white disabled:opacity-40 max-sm:size-11";
 /** The viewer's toolbar button look (an icon button on the dark bar), for the buttons a caller adds with `actions`. */
 export const LIGHTBOX_BTN = BTN;
-const clampZoom = (z: number) => Math.min(ZOOM.max, Math.max(ZOOM.min, z));
+const FIT: View = { zoom: 1, x: 0, y: 0 };
 
 /** Copies the image to the clipboard; browsers take PNG only, so another type is drawn to a canvas first. */
 async function copyImage(url: string): Promise<void> {
@@ -52,7 +58,7 @@ interface LightboxProps {
   embedded?: boolean;
 }
 
-/** Full-screen viewer: zoom (buttons, wheel, double-click, + / - / 0), pan by dragging, previous/next (arrows), download, copy, open original; Esc closes. */
+/** Full-screen viewer: zoom (buttons, wheel, pinch, double-click, + / - / 0), pan by dragging, previous/next (arrows), download, copy, open original; Esc closes. */
 export function Lightbox({ images, start, onClose, actions, embedded = false }: LightboxProps) {
   const ids = images.map((i) => i.id ?? i.key);
   // The shown image is tracked by its id, so a list that grows, shrinks or reorders never moves the viewer to another image.
@@ -62,17 +68,43 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   useEffect(() => {
     if (index === null) { onClose(); return; }
     lastIndex.current = index;
-    if (ids[index] !== shown) { setShown(ids[index]!); setZoom(1); setPan({ x: 0, y: 0 }); setFailed(false); }
+    if (ids[index] !== shown) { setShown(ids[index]!); setView(FIT); setFailed(false); }
   });
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [view, setView] = useState<View>(FIT);
+  const { zoom } = view;
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const drag = useRef<{ x: number; y: number } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const pointers = useRef(new Map<number, Point>());
+  const press = useRef({ backdrop: false, moved: 0 });
   const closeRef = useRef<HTMLButtonElement>(null);
   const image = images[index ?? 0];
-  const go = (d: number) => { if (index !== null) setShown(ids[stepIndex(index, d, images.length)]!); setZoom(1); setPan({ x: 0, y: 0 }); setFailed(false); };
-  const zoomTo = (z: number) => { const next = clampZoom(z); setZoom(next); if (next === 1) setPan({ x: 0, y: 0 }); };
+  const go = (d: number) => { if (index !== null) setShown(ids[stepIndex(index, d, images.length)]!); setView(FIT); setFailed(false); };
+  /** The picture's fitted size, the room around it and where that room's centre is, as laid out now. */
+  const measure = () => {
+    const stage = stageRef.current;
+    const img = imgRef.current;
+    const r = stage?.getBoundingClientRect?.();
+    return {
+      pic: { w: img?.offsetWidth ?? 0, h: img?.offsetHeight ?? 0 }, box: { w: stage?.clientWidth ?? 0, h: stage?.clientHeight ?? 0 },
+      natural: { w: img?.naturalWidth ?? 0, h: img?.naturalHeight ?? 0 }, centre: { x: r ? r.left + r.width / 2 : 0, y: r ? r.top + r.height / 2 : 0 },
+    };
+  };
+  /** Zooms by a factor, toward the screen point `at` (else the middle). */
+  const zoomBy = (factor: number, at?: Point) => {
+    const m = measure();
+    setView((v) => zoomAbout(v, v.zoom * factor, at ? at.x - m.centre.x : 0, at ? at.y - m.centre.y : 0, m.pic, m.box));
+  };
+  const fit = () => setView(FIT);
+  // The first step up from a fitted tall picture is its full width, with its top showing.
+  const zoomIn = () => {
+    const m = measure();
+    const read = readZoom(m.natural, m.pic, m.box);
+    if (zoom === 1 && read > ZOOM.step) setView(settle({ zoom: read, x: 0, y: Infinity }, m.pic, m.box));
+    else zoomBy(ZOOM.step);
+  };
+  const zoomOut = () => zoomBy(1 / ZOOM.step);
   const say = (text: string) => { setNote(text); setTimeout(() => setNote(null), NOTE_MS); };
 
   useEffect(() => {
@@ -88,9 +120,9 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
     if (act === "close") onClose();
     else if (act === "prev") go(-1);
     else if (act === "next") go(1);
-    else if (act === "zoomIn") zoomTo(zoom * ZOOM.step);
-    else if (act === "zoomOut") zoomTo(zoom / ZOOM.step);
-    else zoomTo(1);
+    else if (act === "zoomIn") zoomIn();
+    else if (act === "zoomOut") zoomOut();
+    else fit();
     return true;
   };
   useEffect(() => {
@@ -101,9 +133,40 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   // Embedded: the key stops here, so the layer around it (it closes on Esc) never sees the Esc that closed the viewer.
   const onLayerKey = (e: ReactKeyboardEvent) => { if (handleKey(e)) e.stopPropagation(); };
 
-  const onWheel = (e: ReactWheelEvent) => zoomTo(zoom * (e.deltaY < 0 ? ZOOM.step : 1 / ZOOM.step));
-  const onDown = (e: ReactPointerEvent) => { if (zoom > 1) { drag.current = { x: e.clientX - pan.x, y: e.clientY - pan.y }; e.currentTarget.setPointerCapture(e.pointerId); } };
-  const onMove = (e: ReactPointerEvent) => { if (drag.current) setPan({ x: e.clientX - drag.current.x, y: e.clientY - drag.current.y }); };
+  // A native listener: React's wheel listener is passive, so it cannot stop the browser from zooming the whole page on a trackpad pinch.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); zoomBy(wheelFactor(e.deltaY, e.ctrlKey), { x: e.clientX, y: e.clientY }); };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  });
+
+  // The stage captures the pointer, so clicks and double clicks land on it: where the press started says what was meant.
+  const onDown = (e: ReactPointerEvent) => {
+    if ((e.target as Element).closest("button")) return;
+    if (pointers.current.size === 0) press.current = { backdrop: e.target === e.currentTarget, moved: 0 };
+    else press.current.backdrop = false;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: ReactPointerEvent) => {
+    const last = pointers.current.get(e.pointerId);
+    if (!last) return;
+    const before = [...pointers.current.values()];
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const after = [...pointers.current.values()];
+    press.current.moved += Math.hypot(e.clientX - last.x, e.clientY - last.y);
+    const m = measure();
+    setView((v) => pinch(v, before, after, m.centre, m.pic, m.box));
+  };
+  const onUp = (e: ReactPointerEvent) => { pointers.current.delete(e.pointerId); };
+  const onDouble = (e: ReactMouseEvent) => {
+    if (press.current.backdrop || (e.target as Element).closest("button")) return;
+    if (zoom > 1) { fit(); return; }
+    const m = measure();
+    zoomBy(doubleZoom(readZoom(m.natural, m.pic, m.box)), { x: e.clientX, y: e.clientY });
+  };
   // Every hook is above: an emptied list renders nothing while the effect closes the viewer.
   if (!image || index === null) return null;
   const url = image.src ?? attachmentUrl(image.key);
@@ -111,26 +174,26 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   const copy = () => copyImage(url).then(() => say(t.copied), (e: unknown) => say(t.noCopy((e as Error).message)));
   const many = images.length > 1;
 
-  const view = (
+  const layer = (
     <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: "flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white" } : { role: "dialog", "aria-modal": true, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white` })} aria-label={t.viewer(image.label)}>
       <div className="flex flex-wrap items-center gap-1 p-2">
         {/* On a phone the name goes under the buttons, so all of them, Close last, fit one row; a worded button may stand beside it there. */}
         <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-1/2" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && t.of(index + 1, images.length)}</p>
         {actions?.(image, index)}
-        <button type="button" className={BTN} aria-label={t.out}onClick={() => zoomTo(zoom / ZOOM.step)} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>
+        <button type="button" className={BTN} aria-label={t.out}onClick={zoomOut} disabled={zoom <= ZOOM.min}><Minus aria-hidden className="size-4" /></button>
         <span className="w-12 text-center text-xs tabular-nums max-sm:hidden" aria-label={t.level}>{Math.round(zoom * 100)}%</span>
-        <button type="button" className={BTN} aria-label={t.in}onClick={() => zoomTo(zoom * ZOOM.step)} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
-        <button type="button" className={BTN} aria-label={t.fit} onClick={() => zoomTo(1)}><RotateCcw aria-hidden className="size-4" /></button>
+        <button type="button" className={BTN} aria-label={t.in}onClick={zoomIn} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
+        <button type="button" className={BTN} aria-label={t.fit} onClick={fit}><RotateCcw aria-hidden className="size-4" /></button>
         <a className={BTN} href={url} download={image.label} aria-label={t.download}><Download aria-hidden className="size-4" /></a>
         <button type="button" className={BTN} aria-label={t.copy} onClick={copy}><Copy aria-hidden className="size-4" /></button>
-        <a className={BTN} href={url} target="_blank" rel="noopener noreferrer" aria-label={t.original}><ExternalLink aria-hidden className="size-4" /></a>
+        {!image.noOriginal && <a className={BTN} href={url} target="_blank" rel="noopener noreferrer" aria-label={t.original}><ExternalLink aria-hidden className="size-4" /></a>}
         <button ref={closeRef} type="button" className={BTN} aria-label={t.close}onClick={onClose}><X aria-hidden className="size-5" /></button>
       </div>
-      <div className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden" onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => (drag.current = null)}
-        onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={stageRef} className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+        onDoubleClick={onDouble} onClick={(e) => e.target === e.currentTarget && press.current.backdrop && press.current.moved < CLICK_SLOP_PX && onClose()}>
         {failed ? <ImagePlaceholder label={image.label} why={loadFailed()}className="size-64 border-white/30 bg-white/5 text-white/80" /> : (
-          <img key={image.key} src={url} alt={image.label} draggable={false} referrerPolicy={image.src ? "no-referrer" : undefined} onError={() => setFailed(true)} onDoubleClick={() => zoomTo(zoom > 1 ? 1 : ZOOM.double)}
-            style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+          <img ref={imgRef} key={image.key} src={url} alt={image.label} draggable={false} referrerPolicy={image.src ? "no-referrer" : undefined} onError={() => setFailed(true)}
+            style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${zoom})` }}
             className={`max-h-full max-w-full object-contain select-none ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`} />
         )}
         {many && <button type="button" className={`${BTN} absolute left-2`} aria-label={t.prev}onClick={() => go(-1)}><ChevronLeft aria-hidden className="size-6" /></button>}
@@ -139,5 +202,22 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
       {note && <p role="status" className="pb-3 text-center text-sm">{note}</p>}
     </div>
   );
-  return embedded ? view : createPortal(view, document.body);
+  return embedded ? layer : createPortal(layer, document.body);
+}
+
+/** A picture already in memory. */
+export interface BlobPicture { key: string; blob: Blob; label: string; size?: number }
+
+/**
+ * The viewer over pictures held in memory. It makes its own addresses, so it keeps working when the preview that loaded a picture
+ * drops its address; they are freed when the viewer closes. `pictures` must keep its identity between renders (useMemo).
+ */
+export function BlobLightbox({ pictures, start, onClose }: { pictures: readonly BlobPicture[]; start: string; onClose: () => void }) {
+  const [images, setImages] = useState<readonly LightboxImage[]>([]);
+  useEffect(() => {
+    const made = pictures.map(({ key, blob, label, size }) => ({ key, label, size, mime: blob.type, noOriginal: true, src: URL.createObjectURL(blob) }));
+    setImages(made);
+    return () => made.forEach((i) => URL.revokeObjectURL(i.src));
+  }, [pictures]);
+  return images.length ? <Lightbox images={images} start={Math.max(0, images.findIndex((i) => i.key === start))} onClose={onClose} /> : null;
 }

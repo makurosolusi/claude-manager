@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { fmtBytes } from "@/components/chat.images.tsx";
+import { BlobLightbox } from "@/components/chat.lightbox.tsx";
+import { PictureButton } from "@/components/picture.button.tsx";
+import { cn } from "@/lib/cn.ts";
 import { fetchServed, type FileInfo } from "@/lib/chat.paths.lookup.ts";
 
 const SAY = words(
@@ -25,7 +28,10 @@ export function firstLines(text: string, max: number, more: boolean): { text: st
 /** True when the file is too big for its kind's preview. */
 export const tooBig = (info: FileInfo): boolean => info.preview !== null && info.preview !== "text" && info.preview !== "markdown" && info.size > PREVIEW_MAX_BYTES[info.preview];
 
-type Loaded = { kind: "url"; url: string } | { kind: "text"; text: string; cut: boolean } | { kind: "error"; why: string } | null;
+/** A picture this much taller than wide (a screenshot of a phone or a whole page) shows its top, cut off. */
+const TALL_RATIO = 1.3;
+
+type Loaded = { kind: "url"; url: string; blob: Blob } | { kind: "text"; text: string; cut: boolean } | { kind: "error"; why: string } | null;
 
 /** True once the element has scrolled near the screen (or at once where there is no IntersectionObserver). */
 function useNearScreen<T extends Element>(): [React.RefObject<T | null>, boolean] {
@@ -52,7 +58,7 @@ function useLoaded(info: FileInfo, enabled: boolean): Loaded {
     fetchServed(info.real, text ? TEXT_PREVIEW_BYTES : undefined).then(async (blob) => {
       if (!live) return;
       if (text) setLoaded({ kind: "text", ...firstLines(await blob.text(), TEXT_PREVIEW_LINES, info.size > TEXT_PREVIEW_BYTES) });
-      else setLoaded({ kind: "url", url: (url = URL.createObjectURL(blob)) });
+      else setLoaded({ kind: "url", url: (url = URL.createObjectURL(blob)), blob });
     }, (err: unknown) => { if (live) setLoaded({ kind: "error", why: (err as Error).message }); });
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [info, enabled]);
@@ -62,10 +68,25 @@ function useLoaded(info: FileInfo, enabled: boolean): Loaded {
 const name = (info: FileInfo) => info.real.split(/[\\/]/).pop() ?? info.real;
 const NOTE = "px-3 py-6 text-center text-xs text-muted-foreground";
 
-function Body({ info, loaded }: { info: FileInfo; loaded: Loaded }) {
+/** One height for a picture's box, loading or loaded, so nothing below it jumps. */
+const PICTURE_H = "h-64";
+
+/** The picture in its box: whole and never stretched, except a tall one, which shows its top across the card. */
+function Picture({ url, name, onOpen }: { url: string; name: string; onOpen?: () => void }) {
+  const [tallWidth, setTallWidth] = useState<number | null>(null);
+  const img = (
+    <img src={url} alt={name} style={tallWidth === null ? undefined : { width: tallWidth }}
+      onLoad={(e) => { const i = e.currentTarget; setTallWidth(i.naturalHeight > i.naturalWidth * TALL_RATIO && i.naturalHeight > i.parentElement!.clientHeight ? i.naturalWidth : null); }}
+      className={tallWidth === null ? "max-h-full max-w-full object-contain" : "h-full max-w-full object-cover object-top"} />
+  );
+  return onOpen ? <PictureButton name={name} onOpen={onOpen} className={cn(PICTURE_H, "w-full")}>{img}</PictureButton> : <div className={cn(PICTURE_H, "flex items-center justify-center")}>{img}</div>;
+}
+
+function Body({ info, loaded, onOpen }: { info: FileInfo; loaded: Loaded; onOpen?: () => void }) {
   if (tooBig(info)) return <p className={NOTE}>{SAY().tooLarge(fmtBytes(info.size))}</p>;
-  if (!loaded) return <p className={NOTE} aria-busy="true">{SAY().loading}</p>;
-  if (loaded.kind === "error") return <p role="alert" className={NOTE}>{SAY().failed(loaded.why)}</p>;
+  const note = info.preview === "image" ? cn(NOTE, PICTURE_H, "flex items-center justify-center") : NOTE;
+  if (!loaded) return <p className={note} aria-busy="true">{SAY().loading}</p>;
+  if (loaded.kind === "error") return <p role="alert" className={note}>{SAY().failed(loaded.why)}</p>;
   if (loaded.kind === "text") {
     return (
       <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">{loaded.text}{loaded.cut ? "\n…" : ""}</pre>
@@ -73,7 +94,7 @@ function Body({ info, loaded }: { info: FileInfo; loaded: Loaded }) {
   }
   const n = name(info);
   switch (info.preview) {
-    case "image": return <img src={loaded.url} alt={n} className="max-h-60 max-w-full object-contain" />;
+    case "image": return <Picture url={loaded.url} name={n} onOpen={onOpen} />;
     case "pdf": return <iframe src={loaded.url} title={n} className="h-64 w-full" />;
     case "audio": return <audio controls preload="metadata" src={loaded.url} aria-label={n} className="w-full" />;
     default: return <video controls preload="metadata" src={loaded.url} aria-label={n} className="max-h-72 w-full" />;
@@ -81,21 +102,41 @@ function Body({ info, loaded }: { info: FileInfo; loaded: Loaded }) {
 }
 
 /** One file's preview: a card that loads when it scrolls near (pdf in a viewer, audio and video with controls, text as its first lines, images). */
-export function PathPreview({ info }: { info: FileInfo }) {
+export function PathPreview({ info, load = false, onPicture, onOpen }: {
+  info: FileInfo;
+  /** Load now, near the screen or not (the viewer wants it). */
+  load?: boolean;
+  /** A picture's bytes, once loaded. */
+  onPicture?: (real: string, blob: Blob) => void;
+  /** Set to make a picture open in the viewer. */
+  onOpen?: () => void;
+}) {
   const [ref, near] = useNearScreen<HTMLElement>();
-  const loaded = useLoaded(info, near);
+  const loaded = useLoaded(info, near || load);
+  useEffect(() => { if (info.preview === "image" && loaded?.kind === "url") onPicture?.(info.real, loaded.blob); }, [loaded]);
   return (
     <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md border bg-muted/30 whitespace-normal sm:max-w-xl">
       <figcaption className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
         <span className="truncate font-mono" title={info.real}>{name(info)}</span><span className="shrink-0">{fmtBytes(info.size)}</span>
       </figcaption>
-      <Body info={info} loaded={loaded} />
+      <Body info={info} loaded={loaded} onOpen={onOpen} />
     </figure>
   );
 }
 
-/** The previews under a message (the caller keeps it to a few). */
+/** The previews under a message (the caller keeps it to a few). Its pictures open in one viewer that steps through them. */
 export function PathPreviews({ infos }: { infos: readonly FileInfo[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [blobs, setBlobs] = useState<ReadonlyMap<string, Blob>>(new Map());
+  const keep = useCallback((real: string, blob: Blob) => setBlobs((m) => (m.get(real) === blob ? m : new Map(m).set(real, blob))), []);
+  // The caller makes a new list on every render; the viewer's pictures change only with the files themselves.
+  const files = infos.map((i) => i.real).join("\n");
+  const pictures = useMemo(() => infos.flatMap((i) => { const blob = blobs.get(i.real); return blob ? [{ key: i.real, blob, label: name(i), size: i.size }] : []; }), [files, blobs]);
   if (!infos.length) return null;
-  return <div className="mt-2 flex flex-col gap-2">{infos.map((i) => <PathPreview key={i.real} info={i} />)}</div>;
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      {infos.map((i) => <PathPreview key={i.real} info={i} load={open !== null && i.preview === "image"} onPicture={keep} onOpen={i.preview === "image" ? () => setOpen(i.real) : undefined} />)}
+      {open !== null && <BlobLightbox pictures={pictures} start={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
 }
