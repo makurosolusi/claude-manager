@@ -8,9 +8,34 @@ import { asOf } from "@/lib/workspace.dock.read.ts";
 import type { DockFacts } from "@/lib/workspace.dock.rule.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 
+/** The number beside a card's title, and what it counts. */
+export interface CardCount { n: number; one: string; many: string; /** There are more than `n`, not known how many. */ more?: boolean; /** They wait for the owner. */ warn?: boolean }
+const COUNT_MAX = 999;
+
+/** Nothing at zero: never "0". */
+export const cardCount = (n: number, one: string, many: string, how: Pick<CardCount, "more" | "warn"> = {}): CardCount | undefined => (n > 0 ? { n, one, many, ...how } : undefined);
+
+/** A part of the closed line: without its number when the title says that number already. */
+export const countedWords = (n: number, words: string, count?: CardCount): string => (count && n === count.n && !count.more && n <= COUNT_MAX ? words : `${n} ${words}`);
+
+/** The number as seen; a screen reader hears what it counts. */
+export function CountMark({ count }: { count?: CardCount }) {
+  if (!count) return null;
+  const { n, one, many, more, warn } = count;
+  const over = n > COUNT_MAX;
+  return (
+    <span className={cn("shrink-0 text-sm tabular-nums", warn ? "font-semibold text-tone-warning-fg" : "text-muted-foreground")}>
+      <span aria-hidden>{over ? `${COUNT_MAX}+` : `${n}${more ? "+" : ""}`}</span>
+      <span className="sr-only">, {over ? `more than ${COUNT_MAX} ${many}` : `${n}${more ? " or more" : ""} ${n === 1 && !more ? one : many}`}</span>
+    </span>
+  );
+}
+
 /** What a widget hands to the column: what it knows (the rule decides whether it shows), its closed line and its body. */
 export interface CardView {
   facts: DockFacts;
+  /** Beside the title, open or closed. */
+  count?: CardCount;
   /** One line beside the title while the card is closed. */
   meta?: string;
   /** Beside the title, open or closed (the faces of Working now). */
@@ -44,8 +69,8 @@ function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
 }
 
 /** One collapsible dock card: a `<details>` whose title row shows a one-line summary while closed; the open state is the owner's, remembered. */
-export function DockCard({ id, title, meta, head, collapsed, onToggle, onExpand, reorder, children }: {
-  id: DockCardId; title: string; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+export function DockCard({ id, title, count, meta, head, collapsed, onToggle, onExpand, reorder, children }: {
+  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
   /** Enlarges the card into the expanded layer (the header's Expand button). */ onExpand?: () => void;
   children: ReactNode;
@@ -58,6 +83,7 @@ export function DockCard({ id, title, meta, head, collapsed, onToggle, onExpand,
       <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pr-11 pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 max-sm:pr-14 [&::-webkit-details-marker]:hidden", reorder && onExpand && "pr-[4.5rem] max-sm:pr-24", FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
         <span className="shrink-0 text-sm font-medium">{title}</span>
+        <CountMark count={count} />
         {head}
         {meta && <span title={meta} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{meta}</span>}
       </summary>

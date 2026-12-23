@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import type { SinceItem, SinceList, SinceView, Span } from "../../since/since.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
-import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
@@ -27,8 +27,10 @@ export function awayWords(s: Span, now: number): string {
   return `${day}${clockAt(s.from)} to ${clockAt(s.to)}`;
 }
 
+export const sinceCount = (v: SinceView | null) => cardCount(v ? v.finished.count + v.stuck.count : 0, "task finished or stuck", "tasks finished or stuck");
+
 /** The closed card: "4 finished · 1 stuck or failed". */
-export const sinceMeta = (v: SinceView): string => [v.finished.count && `${v.finished.count} finished`, v.stuck.count && `${v.stuck.count} stuck or failed`].filter(Boolean).join(" · ");
+export const sinceMeta = (v: SinceView, count?: CardCount): string => [v.finished.count && countedWords(v.finished.count, "finished", count), v.stuck.count && countedWords(v.stuck.count, "stuck or failed", count)].filter(Boolean).join(" · ");
 
 /** "About $4.20 spent" when a part has no price yet or work still runs. */
 const costWords = (c: NonNullable<SinceView["cost"]>): string => `${c.about ? "About " : ""}${fmtUsd(c.usd)} spent`;
@@ -144,9 +146,11 @@ export function useSinceCard(on: boolean, readOnly: boolean): CardView {
   useEffect(() => (shows ? onWork(() => void read.reload()) : undefined), [shows, read.reload]);
   const view = [reading ?? read.data].find((v) => v && v.span.from !== done) ?? null;
   const facts = { content: view !== null, fail: read.fail, okAt: read.okAt };
+  const count = read.fail ? undefined : sinceCount(view);
   return {
     facts,
-    meta: view ? sinceMeta(view) : "Nothing new",
+    count,
+    meta: view ? sinceMeta(view, count) : "Nothing new",
     body: (
       <>
         <StaleNote what="what happened since you left" facts={facts} onRetry={() => void read.reload()} />

@@ -121,8 +121,8 @@ describe("Working now: other projects (W19)", () => {
   test("work there never brings the card up in a quiet chat; somebody who waits for him does", () => {
     const working = rows.filter((r) => !r.waits);
     expect(nowCard(quiet, undefined, working).facts.content).toBe(false);
-    expect(nowCard(quiet, undefined, rows)).toMatchObject({ facts: { content: true }, meta: "1 waits for you" });
-    expect(nowCard({ ...quiet, live: true, mood: "planning" }, undefined, working)).toMatchObject({ facts: { content: true }, meta: "1 working" });
+    expect(nowCard(quiet, undefined, rows)).toMatchObject({ facts: { content: true }, count: { n: 1, warn: true }, meta: "waits for you" });
+    expect(nowCard({ ...quiet, live: true, mood: "planning" }, undefined, working)).toMatchObject({ facts: { content: true }, count: { n: 1 }, meta: "working" });
   });
 });
 

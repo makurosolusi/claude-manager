@@ -5,6 +5,7 @@ import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
+import { cardCount, countedWords, type CardCount } from "@/components/workspace.dock.cards.tsx";
 import { type DoneRow, loadWorkPart, saveWorkPart, useDoneTasks, WORK_PARTS, type WorkPart } from "@/components/workspace.dock.work.tabs.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -28,11 +29,13 @@ export function workSummary(board: Pick<Board, "steps">) {
   return { next, check, stuck, doing, done, waiting: next.length + check.length + stuck.length };
 }
 
-/** The one line of the card, and its summary while closed: "21 waiting for the team · 2 in progress". */
-export function workMeta(board: Board | null): string {
+export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, "task waiting for the team", "tasks waiting for the team");
+
+/** The one line of the card ("21 waiting for the team · 2 in progress"), and its summary while closed, beside `count`. */
+export function workMeta(board: Board | null, count?: CardCount): string {
   if (!board) return "";
   const w = workSummary(board);
-  return [w.waiting && `${w.waiting} waiting for the team`, w.doing.length && `${w.doing.length} in progress`].filter(Boolean).join(" · ") || "Nothing queued";
+  return [w.waiting && countedWords(w.waiting, "waiting for the team", count),w.doing.length && `${w.doing.length} in progress`].filter(Boolean).join(" · ") || "Nothing queued";
 }
 
 const TONE_ICON = { warning: AlertTriangle, danger: Ban } as const;

@@ -1,7 +1,7 @@
 import { Send } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
-import { StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { ShowMore } from "@/components/show.more.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
@@ -46,8 +46,10 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
 export const unsent = (page: TgHistoryPage | null, now: number): ChatMsg[] =>
   (page ? chatRows(page) : []).filter((m) => m.status === "dropped" && now - Date.parse(m.at) < UNSENT_MS).reverse();
 
-/** "1 message could not be sent". */
-export const unsentText = (n: number): string => `${n} ${n === 1 ? "message" : "messages"} could not be sent`;
+export const telegramCount = (failed: readonly ChatMsg[]) => cardCount(failed.length, "message not sent", "messages not sent");
+
+/** "1 message could not be sent"; beside `count`, only "could not be sent". */
+export const unsentText = (n: number, count?: CardCount): string => (n === count?.n ? "could not be sent" : `${n} ${n === 1 ? "message" : "messages"} could not be sent`);
 
 /** The messages that could not be sent, and the conversation one click away. */
 export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
@@ -67,10 +69,12 @@ export function useTelegramCard(on: boolean, kept: boolean): CardView {
   const { data: page, fail, okAt, reload } = useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS });
   const failed = unsent(page, useNow());
   const facts = { loading: on && !page && !fail, fail, okAt };
-  if (!kept) return { facts: { ...facts, content: failed.length > 0 }, meta: failed.length ? unsentText(failed.length) : "", body: failed.length ? <UnsentView rows={failed} /> : <StaleNote what="Telegram" facts={facts} onRetry={() => void reload()} /> };
+  const count = fail ? undefined : telegramCount(failed);
+  if (!kept) return { facts: { ...facts, content: failed.length > 0 }, count, meta: failed.length ? unsentText(failed.length, count) : "", body: failed.length ? <UnsentView rows={failed} /> : <StaleNote what="Telegram" facts={facts} onRetry={() => void reload()} /> };
   return {
     facts: { ...facts, content: !!page?.linked && chatRows(page).length > 0 },
-    meta: failed.length ? unsentText(failed.length) : widgetMeta(page) || "No messages",
+    count,
+    meta: failed.length ? unsentText(failed.length, count) : widgetMeta(page) || "No messages",
     body: <TelegramWidgetView page={page} error={fail && !fail.offline ? fail.message : null} onRetry={() => void reload()} />,
   };
 }

@@ -50,6 +50,7 @@ test("bell, sidebar, tab title, Tasks and Overview say the same number, whatever
   expect(text(html(TasksView, tasks))).toContain("Needs you (3)");
   const over = dock({ board });
   expect(over).toContain("Needs you 3");
+  expect(html(ChatDock, { docked: true, ...quiet })).toContain(">, 3 things waiting for you<");
   for (const i of three) expect(over).toContain(i.title);
   const working = [{ id: "m1", status: "needs_you", createdAt: "", lastEventAt: null }] as unknown as ManagerRow[];
   const tab = tabStatus(tabState(getNeeds(), working, 2));
