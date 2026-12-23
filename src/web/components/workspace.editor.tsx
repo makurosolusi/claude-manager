@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { BlobLightbox } from "@/components/chat.lightbox.tsx";
+import { PictureButton } from "@/components/picture.button.tsx";
 import { AtSign, ChevronRight, Download, FileQuestion, LoaderCircle, Save, TriangleAlert } from "lucide-react";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -84,7 +86,7 @@ const SAY = words(
 
 type Loaded =
   | { kind: "text"; text: string; etag: string }
-  | { kind: "image"; url: string }
+  | { kind: "image"; url: string; blob: Blob }
   | { kind: "message"; icon: "unknown" | "warn"; title: string; body: string };
 
 /** Loads one project file the way the editor shows it: text, an image preview, or a reason it cannot be opened here. */
@@ -97,7 +99,7 @@ function useFile(root: string, path: string): Loaded | undefined {
     if (!path) return;
     const show = (l: Loaded) => { if (alive) setFile(l); };
     (IMAGE_EXT.test(path)
-      ? fetchRaw(root, path).then((b) => { url = URL.createObjectURL(b); show({ kind: "image", url }); })
+      ? fetchRaw(root, path).then((b) => { url = URL.createObjectURL(b); show({ kind: "image", url, blob: b }); })
       : readText(root, path).then((f) => show({ kind: "text", text: f.text, etag: f.etag }))
     ).catch((e: unknown) => {
       if (e instanceof FilesError && e.code === "binary") show({ kind: "message", icon: "unknown", title: SAY().notText, body: SAY().notTextBody });
@@ -230,6 +232,8 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
   const [note, setNote] = useState<string | null>(null);
   const file = useFile(root, path);
   const downloads = useDownloading(root, setNote);
+  const [zoomed, setZoomed] = useState(false);
+  const pictures = useMemo(() => (file?.kind === "image" ? [{ key: path, blob: file.blob, label: baseName(path), size: file.blob.size }] : []), [file]);
   const t = SAY();
   if (!file) return <><Bar path={path}>{null}</Bar><Skeleton label={t.opening(baseName(path))} rows={10} /></>;
   const downloading = downloads.busy.has(path);
@@ -251,7 +255,10 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
       {note && <Banner tone="danger">{note}</Banner>}
       {file.kind === "image" ? (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-6">
-          <img src={file.url} alt={t.previewOf(baseName(path))} className="max-h-full max-w-full rounded-md object-contain shadow-sm" />
+          <PictureButton name={baseName(path)} onOpen={() => setZoomed(true)} className="size-full min-h-0">
+            <img src={file.url} alt={t.previewOf(baseName(path))} className="max-h-full max-w-full rounded-md object-contain shadow-sm" />
+          </PictureButton>
+          {zoomed && <BlobLightbox pictures={pictures} start={path} onClose={() => setZoomed(false)} />}
         </div>
       ) : (
         <Empty title={file.title} body={file.body} icon={file.icon} extra={<Button size="sm" variant="outline" onClick={download} disabled={downloading}>{downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}{downloading ? t.downloading : t.download}</Button>} />
