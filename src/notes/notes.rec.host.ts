@@ -1,12 +1,13 @@
 import { CliError } from "../cli.error.ts";
 import { type Config, loadConfigSync } from "../config/config.store.ts";
 import {
-  activeRecording, appendPart, assertCanStart, deleteAudio, finishRecording, finishStale, isActive, listBriefs, readRecording, secondsOf, setPaused,
+  activeRecording, appendPart, assertCanStart, deleteAudio, finishRecording, finishStale, fixSegment, isActive, listBriefs, readRecording, secondsOf, setPaused,
   startRecording, sweepStagedParts, updateRecording, type AfterEnd, type FreeBytes, type NextOf,
 } from "./notes.rec.store.ts";
 import {
-  REC_RETRY_EVERY_MS, REC_TRASH_KEEP_MS, type RecActive, type RecBrief, type RecErrorCode, type Recording, type RecordingVerbs, type RecPrice, type RecStateResult, type RecSummary, type RecWhy,
+  REC_RETRY_EVERY_MS, REC_TRASH_KEEP_MS, type RecActive, type RecBrief, type RecErrorCode, type Recording, type RecordingVerbs, type RecPrice, type RecSource, type RecStateResult, type RecSummary, type RecWhy,
 } from "./notes.rec.types.ts";
+import { taskLine } from "./notes.rec.lines.ts";
 import { GLOBAL_PROJECT, NOTE_TITLE_MAX, type Note } from "./notes.types.ts";
 
 // The recording verbs of the host, and what happens after Stop: text, then the summary into the note (docs/plans/record-to-note.md).
@@ -91,7 +92,7 @@ export function summaryBlock(s: RecSummary): string {
   return [
     section(HEADING, discussed.length ? discussed : ["No main points were found."]),
     section("## Decisions", s.decisions.map((x) => `- ${oneLine(x)}`)),
-    section("## Action items", s.tasks.map((t) => `- [ ] ${oneLine(t.text)}${t.who ? ` (${oneLine(t.who)})` : ""}`)),
+    section("## Action items", s.tasks.map((t) => `- [ ] ${oneLine(taskLine(t))}`)),
   ].filter(Boolean).join("\n\n");
 }
 
@@ -186,10 +187,11 @@ export function startRecordings(d: RecHostDeps): RecHost {
     if (stopped()) return;
     const note = d.notes.find(rec.note);
     if (!note) return; // trashed meanwhile: written again when it is back
-    const done = (state: "done" | "failed", why: RecWhy | null, usd: number | null) => updateRecording(rec.note, ["summarising"], (r) => {
+    /** `sources` only with a new block in the note: after a failure the old one still stands there. */
+    const done = (state: "done" | "failed", why: RecWhy | null, usd: number | null, sources?: RecSource[]) => updateRecording(rec.note, ["summarising"], (r) => {
       r.state = "ready";
       r.why = why;
-      r.summary = { ...r.summary, state, usd };
+      r.summary = { ...r.summary, state, usd, ...(sources ? { sources } : {}) };
     });
     if (!("summary" in result)) return void done("failed", "tooLong" in result ? "too-long" : null, rec.summary.usd);
     const block = summaryBlock(result.summary);
@@ -199,7 +201,7 @@ export function startRecordings(d: RecHostDeps): RecHost {
       const title = oneLine(result.summary.title).slice(0, NOTE_TITLE_MAX);
       const isOurs = note.title === recordingTitle(new Date(rec.startedAt));
       d.notes.save(rec.note, { body: placeBlock(note.body, block, rec.summary.hash), ...(title && isOurs ? { title } : {}) });
-      done("done", null, result.usd);
+      done("done", null, result.usd, result.summary.sources);
     } catch (err) {
       updateRecording(rec.note, ["summarising"], (r) => { r.summary.hash = rec.summary.hash; });
       done("failed", null, result.usd);
@@ -345,6 +347,7 @@ export function startRecordings(d: RecHostDeps): RecHost {
       return { active: rec && activeView(rec), price: now };
     },
     "notes.rec.retry": retry,
+    "notes.rec.fix": (a) => ({ ok: true, n: a?.n, fixed: fixSegment(a?.note, a?.n, a?.text).fixed ?? null }),
     "notes.rec.drop": (a) => ({ ok: true, freed: deleteAudio(a?.note) }),
   };
 

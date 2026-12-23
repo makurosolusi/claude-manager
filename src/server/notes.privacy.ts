@@ -9,7 +9,7 @@ const FORBIDDEN = 403;
 /** The note fields that hold what the owner wrote (the rest is ids, hashes and times, which the mask would damage). */
 const TEXT_KEYS = new Set(["title", "body", "text", "path", "tags", "tag", "excerpt"]);
 /** Left out altogether: what the owner said aloud is hidden, not masked. */
-const HIDDEN_KEY = "spoken";
+const HIDDEN_KEYS: ReadonlySet<string> = new Set(["spoken", "heard"]);
 export const PRIVACY_WRITE_REFUSED = "Notes are read-only in privacy mode: turn it off to edit titles, text and tags.";
 
 const mask = (s: string) => maskText(s, { prose: true }).text;
@@ -19,7 +19,7 @@ export function maskNotes<T>(value: T, key = ""): T {
   if (!isPrivacy()) return value;
   if (typeof value === "string") return (TEXT_KEYS.has(key) ? mask(value) : value) as T;
   if (Array.isArray(value)) return value.map((v) => maskNotes(v, key)) as T;
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([k]) => k !== HIDDEN_KEY).map(([k, v]) => [k, maskNotes(v, k)])) as T;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([k]) => !HIDDEN_KEYS.has(k)).map(([k, v]) => [k, maskNotes(v, k)])) as T;
   return value;
 }
 

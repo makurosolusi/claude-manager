@@ -5,6 +5,7 @@ import type { HostHandlers } from "../host/host.socket.ts";
 import { TASKS_TICK_MS } from "../tasks/tasks.types.ts";
 import { storeStaged, sweepStaging } from "./notes.assets.ts";
 import { cleanAuthor } from "./notes.author.ts";
+import { searchHeard } from "./notes.heard.ts";
 import { dropNote, kindOf, locate, openNotesIndex, putNote, queryNotes, refresh, type NotesIndex } from "./notes.index.ts";
 import { decisionToBrain, itemToTask, notesWithItems, promoteNote, summaryOf, syncNote } from "./notes.links.ts";
 import { NOTE_ID_RE, projectOf } from "./notes.paths.ts";
@@ -12,7 +13,7 @@ import { startRecordings, type RecSteps } from "./notes.rec.host.ts";
 import { hasRecording } from "./notes.rec.store.ts";
 import { REC_VERBS } from "./notes.rec.types.ts";
 import { createNote, projectsOnDisk, readNote, restoreNote, restoreVersion, saveNote, statOf, trashedIn, trashNote, trashOf, versionsOf, type Loc } from "./notes.store.ts";
-import { NOTES_PAGE_DEFAULT, type Note, type NoteMeta, type NotesVerbs } from "./notes.types.ts";
+import { NOTES_PAGE_DEFAULT, type Note, type NoteHeard, type NoteMeta, type NotesVerbs } from "./notes.types.ts";
 import { addSpoken, readSpoken, voiceIds } from "./notes.voice.ts";
 
 // The notes verbs of the host, the only writer of note files. The index (notes.db) follows every write at once and the files that
@@ -135,8 +136,9 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
       }
       fresh();
       const k = kindIds();
-      const page = queryNotes(ix, args, k);
-      return { ...page, items: decorate(page.items, k) };
+      const heard = args.spoken && args.q ? searchHeard(args.q, d.log) : new Map<string, NoteHeard>();
+      const page = queryNotes(ix, args, k, [...heard.keys()]);
+      return { ...page, items: decorate(page.items, k).map((n) => (heard.has(n.id) ? { ...n, heard: heard.get(n.id)! } : n)) };
     },
     "notes.get": (a) => {
       const { note } = read(a?.id);

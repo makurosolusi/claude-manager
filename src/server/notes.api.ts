@@ -10,6 +10,7 @@ import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy, deviceOf } from "./devices.store.ts";
 import { checkAsset, maskNotes, PRIVACY_WRITE_REFUSED, refusesMaskedWrite } from "./notes.privacy.ts";
+import { isPrivacy } from "./privacy.state.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 import { cwdOf, fail, isObject, str } from "./tasks.api.write.ts";
 import { hostFailure, projectParam } from "./tasks.api.ts";
@@ -133,6 +134,9 @@ export const RECORDED_NOTICE = "This note is the recording of a conversation. It
 const SPOKEN_REFUSED = "Only the owner's own spoken words are kept as a note's original text.";
 const isAgent = (req: Request | undefined): boolean => req !== undefined && callerOfRequest(req)?.agent === true;
 
+/** Whether a search also looks into what was said. Decided here alone: an agent's search must answer the same whether its words were spoken or not. */
+const mayHear = (req: Request | undefined): boolean => req !== undefined && !isAgent(req) && !isPrivacy();
+
 /** What an agent reads: never the spoken passages; a recorded note marked as untrusted with a notice, its list row without the start of its text. */
 function forAgent(r: unknown): unknown {
   const { note, items } = (r ?? {}) as { note?: Note; items?: NoteMeta[] };
@@ -190,7 +194,8 @@ export function makeNotesModule(call: NotesHostCaller): ApiModule {
       const denied = checkRead(req, session);
       if (denied) return denied;
       const plan = readPlan(path, url.searchParams);
-      return plan instanceof Response ? plan : send(call, plan, req);
+      if (plan instanceof Response) return plan;
+      return send(call, plan.verb === "notes.list" && mayHear(req) ? { ...plan, args: { ...(plan.args as object), spoken: true } } : plan, req);
     },
     async write(req, _db, pathname, session, port) {
       const path = clean(pathname);

@@ -27,6 +27,11 @@ export const NOTE_KINDS = ["recording", "voice", "text"] as const;
 export type NoteKind = (typeof NOTE_KINDS)[number];
 /** One passage the owner spoke into a note, kept unchanged. `at`: epoch ms. */
 export interface SpokenPassage { at: number; text: string }
+/**
+ * Where a search found its words in what was said. `n`: of a recording the segment (RecSegment.n), of a voice note the passage
+ * (1 = the first of `Note.spoken`). `text`: a short plain piece around the first hit, to be escaped like any text.
+ */
+export interface NoteHeard { in: "recording" | "voice"; n: number; text: string }
 
 /** What the list and search return; the body is not, only its start as `excerpt`. Times are ISO strings. */
 export interface NoteMeta {
@@ -48,6 +53,8 @@ export interface NoteMeta {
   /** Set when the note has a recording; read from its rec.json, never stored in the note or the index. */
   recording?: RecBrief;
   kind?: NoteKind;
+  /** Set on a list row whose spoken text matches `q`; only the owner gets it, and never in privacy mode. */
+  heard?: NoteHeard;
 }
 export interface Note extends NoteMeta {
   body: string;
@@ -76,8 +83,11 @@ export interface NoteFacets {
   projects: { project: string; count: number }[];
 }
 
-/** `by`: the kind of writer; `author`: one writer (the actor part of createdBy, e.g. `manager:abc`). */
-export interface NotesListArgs { project?: string; tag?: string; pinned?: boolean; q?: string; by?: NoteAuthorKind; author?: string; trashed?: boolean; limit?: number; offset?: number; kind?: NoteKind }
+/**
+ * `by`: the kind of writer; `author`: one writer (the actor part of createdBy, e.g. `manager:abc`). `spoken`: `q` also searches what was
+ * said; the server sets it for the owner outside privacy mode and never takes it from the request.
+ */
+export interface NotesListArgs { project?: string; tag?: string; pinned?: boolean; q?: string; by?: NoteAuthorKind; author?: string; trashed?: boolean; limit?: number; offset?: number; kind?: NoteKind; spoken?: boolean }
 
 /** The notes verbs of the host (the only writer of note files). 404 unknown note, 409 stale etag, 400 bad input. */
 export interface NotesVerbs {
