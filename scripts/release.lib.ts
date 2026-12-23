@@ -90,12 +90,13 @@ export function bumpPackageJson(text: string, v: string): string {
   return text.replace(/^( {2}"version": )"[^"]*"/m, `$1"${v}"`);
 }
 
-/** Failed test names from a `gh run view --log-failed` dump (bun prints `(fail) <name> [12.3ms]`). */
+/** Failed test names from a job's log (bun prints `(fail) <name> [12.3ms]`). */
 export function failedTestNames(log: string): string[] {
   const names = new Set<string>();
-  for (const line of log.replace(/\x1b\[[0-9;]*m/g, "").split("\n")) {
-    // Only the line's own status marker counts, after the optional `job\tstep\ttimestamp ` prefix: test names may quote "(fail)".
-    const m = /^(?:[^\t]*\t[^\t]*\t\S+Z )?\s*\(fail\) (.+?)(?: \[[\d.]+m?s\])?\s*$/.exec(line);
+  for (const line of log.replace(/\x1b\[[0-9;]*m|﻿/g, "").split("\n")) {
+    // Only the line's own status marker counts, after the optional `timestamp ` (job log API) or `job\tstep\ttimestamp `
+    // (`gh run view --log`) prefix: test names may quote "(fail)".
+    const m = /^(?:(?:[^\t]*\t[^\t]*\t)?\S+Z )?\s*\(fail\) (.+?)(?: \[[\d.]+m?s\])?\s*$/.exec(line);
     if (m) names.add(m[1]!);
   }
   return [...names];

@@ -3,9 +3,10 @@
 // Every command has a hard timeout; each step prints one line with its elapsed time and any failure exits non-zero.
 // Verification reads the release through the API and SHA256SUMS only: binaries are never downloaded.
 import {
-  bumpChangelog, bumpPackageJson, classifyFailures, failedTestNames, foldFragments, foldProblem, parseSemver, semverGreater, unreleasedBody,
+  bumpChangelog, bumpPackageJson, classifyFailures, foldFragments, foldProblem, parseSemver, semverGreater, unreleasedBody,
   verifyAssets, type ReleaseAsset,
 } from "./release.lib";
+import { ciReport, readCiFailures } from "./release.ci";
 import { buildFeedbackBinaries } from "./release.feedback.build";
 import { runPreflight } from "./release.preflight";
 import { runSetup } from "./ci.setup";
@@ -19,20 +20,21 @@ const WATCH_MS = 15 * MIN;
 const SCAN_MS = 5 * MIN;
 const SUMS_CURL_S = 20;
 const RUN_LOOKUP_MS = 3 * MIN;
-const TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>";
+const TRAILER = "Co-Authored-By: Claude Code <noreply@anthropic.com>";
 const STEPS = ["preconditions", "branch-and-bump", "secret-scan", "preflight", "ci-gate", "merge-push-tag", "release-workflow", "verify", "cleanup", "feedback-binaries"] as const;
 
-async function sh(cmd: string[], timeoutMs: number, opts: { input?: string; okCodes?: number[] } = {}): Promise<string> {
+async function sh(cmd: string[], timeoutMs: number, opts: { input?: string } = {}): Promise<string> {
   const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: opts.input ? new Blob([opts.input]) : "ignore", timeout: timeoutMs, killSignal: "SIGKILL" });
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   const label = cmd.slice(0, 3).join(" ");
   if (p.signalCode) throw new Error(`\`${label}\` timed out after ${Math.round(timeoutMs / 1000)}s`);
-  if (!(opts.okCodes ?? [0]).includes(p.exitCode ?? -1)) throw new Error(`\`${label}\` exited ${p.exitCode}: ${(err || out).trim().slice(-600)}`);
+  if (p.exitCode !== 0) throw new Error(`\`${label}\` exited ${p.exitCode}: ${(err || out).trim().slice(-600)}`);
   return out;
 }
 const git = (args: string[], ms = GIT_MS) => sh(["git", ...args], ms).then((s) => s.trim());
 const gh = (args: string[], ms = API_MS) => sh(["gh", ...args], ms).then((s) => s.trim());
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ciLog = (args: string[]) => gh(args, API_MS * 2); // a whole job log is several MB
 
 /** Waits for a workflow run of this exact sha to appear, then returns its id. */
 async function findRun(workflow: string, branch: string, event: string, sha: string): Promise<string> {
@@ -106,14 +108,10 @@ async function ciGate({ branch }: Ctx) {
   let id = await findRun("ci.yml", branch, "workflow_dispatch", sha);
   for (let attempt = 0; ; attempt++) {
     if ((await watchRun(id)) && (await checkJobsPassed(id))) return;
-    const log = await sh(["gh", "run", "view", id, "--log-failed"], API_MS * 2, { okCodes: [0, 1] });
-    const names = failedTestNames(log);
-    const { rerun, unknown } = classifyFailures(names);
-    if (!rerun || attempt > 0) {
-      const shown = names.length ? names.map((n) => `  (fail) ${n}`).join("\n") : "  (no failed test names found; see the run log)";
-      throw new Error(`CI failed on run ${id}${unknown.length || !names.length ? "" : " again after one rerun"}:\n${shown}`);
-    }
-    console.log(`    flake rerun: ${names.length} known flaky test(s) failed in run ${id}`);
+    const found = await readCiFailures(id, ciLog);
+    const flakesOnly = classifyFailures(found.names).rerun && !found.unnamed.length;
+    if (!flakesOnly || attempt > 0) throw new Error(`CI failed on run ${id}${flakesOnly ? " again after one rerun" : ""}:\n${ciReport(found)}`);
+    console.log(`    flake rerun: ${found.names.length} known flaky test(s) failed in run ${id}`);
     await gh(["run", "rerun", id, "--failed"]);
     await sleep(10_000);
   }
@@ -130,7 +128,7 @@ async function mergePushTag({ branch, tag }: Ctx) {
 async function releaseWorkflow({ tag }: Ctx) {
   const sha = await git(["rev-list", "-n", "1", tag]);
   const id = await findRun("release.yml", tag, "push", sha);
-  if (!(await watchRun(id))) throw new Error(`release.yml run ${id} failed: gh run view ${id} --log-failed`);
+  if (!(await watchRun(id))) throw new Error(`release.yml run ${id} failed:\n${ciReport(await readCiFailures(id, ciLog))}`);
 }
 
 async function verify({ tag }: Ctx) {

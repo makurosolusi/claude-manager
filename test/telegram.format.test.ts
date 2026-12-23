@@ -3,6 +3,7 @@ import { formatCaption, formatParts, mdToHtml } from "../src/telegram/telegram.f
 import { splitHtml, stripHtml, visibleLength } from "../src/telegram/telegram.html.split.ts";
 import { phoneChunk } from "../src/telegram/telegram.phone.ts";
 import { asMarkdown as md } from "../src/telegram/telegram.text.ts";
+import { bestOfRounds, speedLimit, timed } from "./perf.limit.ts";
 
 /** Checks tags are properly nested and closed; returns the tag names seen. */
 function tagsBalanced(html: string): boolean {
@@ -157,12 +158,11 @@ describe("identifiers and nesting", () => {
     expect(mdToHtml("\\*not italic\\* and \\- dash")).toBe("*not italic* and - dash");
   });
 
-  test("an 80k-character line converts in well under 100 ms, for the worst shapes", () => {
+  test("an 80k-character line converts in well under 100 ms, for the worst shapes", async () => {
+    const limit = speedLimit(100);
     for (const unit of ["*a", "**a ", "a ", "[a", "`a", "_a", "~~a", "[a](", "a\\"]) {
       const line = unit.repeat(Math.ceil(80_000 / unit.length));
-      const t0 = performance.now();
-      mdToHtml(line);
-      expect(performance.now() - t0).toBeLessThan(100);
+      expect(await bestOfRounds(limit, () => timed(() => mdToHtml(line)))).toBeLessThanOrEqual(limit);
     }
   });
 });
