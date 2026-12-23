@@ -16,12 +16,15 @@ export const DUE_PRESETS: TimePreset[] = [
 ];
 export const PICK = "pick";
 
-/** Snooze choices: "This evening" only while the evening is still ahead. */
+/** The main snooze choice, and where "Move all to tomorrow" puts them. */
+export const TOMORROW_MORNING: TimePreset = { id: "tomorrow", label: "Tomorrow morning", phrase: "tomorrow 9:00" };
+export const ONE_HOUR: TimePreset = { id: "hour", label: "1 hour", phrase: "in 1h" };
+
+/** Snooze choices, the main one first: "This evening" only while the evening is still ahead. */
 export function snoozePresets(now: Date = new Date()): TimePreset[] {
   return [
-    { id: "hour", label: "1 hour", phrase: "in 1h" },
+    TOMORROW_MORNING, ONE_HOUR,
     ...(now.getHours() < 17 ? [{ id: "evening", label: "This evening", phrase: "tonight" }] : []),
-    { id: "tomorrow", label: "Tomorrow", phrase: "tomorrow 9:00" },
     { id: "week", label: "Next week", phrase: "next week" },
   ];
 }

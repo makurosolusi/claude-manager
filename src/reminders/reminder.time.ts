@@ -177,7 +177,7 @@ function repeatOf(words: readonly string[], now: Date): QuickAdd | null | undefi
     if (!text || (!other && !clocked && CLOCK_LEFT.test(text))) return null;
     const day = shortForm(timeWords(`besok ${daily}${clock}`) ?? {}, now)?.slice("tomorrow ".length);
     const due = hourly ? tryDue("in 1h", now) : weekly ? tryDue(`${p}${clock}`, now) : day ? tryDue(day, now) : null;
-    return due && { text, due: null, phrase: `${phrase}${clock}`, repeat: { every: hourly ? "hourly" : weekly ? "weekly" : "daily", due } };
+    return !due ? null : { text, due: null, phrase: `${phrase}${clock}`, repeat: { every: hourly ? "hourly" : weekly ? "weekly" : "daily", due } };
   }
   return undefined;
 }

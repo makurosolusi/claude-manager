@@ -29,7 +29,7 @@ export async function eachReminder(rs: readonly Reminder[], write: (r: Reminder)
   return { done, failed, error: why.length ? `${why.length} of ${rs.length} failed: ${why.join("; ")}` : null };
 }
 
-/** Undo of "done": open again at the same time, so a reminder that already fired does not fire twice. */
+/** Undo of "done" or of a snooze: open again at the time `r` had, so a reminder that already fired does not fire twice. */
 export const reopenReminder = (r: Reminder) => writeReminder("PATCH", item(r), { status: "open", at: r.due });
 export const completeReminder = (r: Reminder) => writeReminder("PATCH", item(r), { status: "done" });
 export const snoozeReminderTo = (r: Reminder, at: string) => writeReminder("POST", `${item(r)}/snooze`, { at });
@@ -61,13 +61,13 @@ export function useReminderActions(refresh: () => void) {
   return {
     busy, problem, toast,
     closeToast,
-    /** A toast without a write (e.g. "Copied"). */
-    notify: (text: string) => setToast({ text }),
+    /** A toast without a write here ("Copied"), or for one made elsewhere, with its Undo. */
+    notify: (text: string, undo?: () => void) => setToast({ text, undo }),
     /** Shows a failure that did not come from a write here. */
     report: (what: string, e: unknown) => setProblem(couldnt(what, e instanceof Error ? e.message : String(e))),
     complete: (rs: readonly Reminder[]) => run(rs.length === 1 ? "mark the reminder done" : "mark the reminders done", rs, completeReminder, (ok) => ({ text: title(ok, "Done"), undo: () => void reopen(ok) })),
     reopen,
-    snooze: (rs: readonly Reminder[], at: string, label: string) => run(rs.length === 1 ? "snooze the reminder" : "snooze the reminders", rs, (r) => snoozeReminderTo(r, at), (ok) => ({ text: `${title(ok, "Snoozed")} · until ${label}` })),
+    snooze: (rs: readonly Reminder[], at: string, label: string) => run(rs.length === 1 ? "snooze the reminder" : "snooze the reminders", rs, (r) => snoozeReminderTo(r, at), (ok) => ({ text: `${title(ok, "Snoozed")} · until ${label}`, undo: () => void run("undo the snooze", ok, reopenReminder, (back) => ({ text: title(back, "Back as before") })) })),
     remove: (rs: readonly Reminder[]) => run(rs.length === 1 ? "delete the reminder" : "delete the reminders", rs, deleteReminder, (ok) => ({ text: title(ok, "Deleted") })),
   };
 }

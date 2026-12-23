@@ -44,6 +44,7 @@ describe("reminders list render", () => {
     expect(html).toContain("Mark done: text r3");
     expect(html).toContain("Snooze: text r1");
     expect(html.indexOf("text r3")).toBeLessThan(html.indexOf("text r1"));
+    expect(html).not.toContain("Global"); // one for every project says nothing about it
   });
   test("an overdue row offers Done and Snooze 1h as words; an upcoming one keeps the icons", () => {
     const html = renderToStaticMarkup(<RemindersFloatList due={[rem("r3", "2026-12-19T08:00:00Z")]} upcoming={[rem("r1", "2026-12-20T09:00:00Z")]} now={NOW} busy={false} onDone={noop} onSnooze={noop} onExample={noop} />);

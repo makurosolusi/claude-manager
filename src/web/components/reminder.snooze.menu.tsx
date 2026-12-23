@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { fromLocalInput, presetDue, snoozePresets, toLocalInput } from "@/lib/reminder.form.model.ts";
+import { fromLocalInput, presetDue, snoozePresets, toLocalInput, TOMORROW_MORNING } from "@/lib/reminder.form.model.ts";
 import { dueChip } from "@/lib/reminders.view.ts";
 
 export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
@@ -13,7 +13,7 @@ export const snoozeLabel = (at: string, now: number) => dueChip({ due: at, statu
 
 type Trigger = (t: { popoverTarget: string; "aria-expanded": boolean }) => ReactNode;
 
-/** Snooze menu: 1 hour, This evening, Tomorrow, Next week, or Pick… a date and time. `onPick` gets the ISO time and its label. */
+/** Snooze menu: Tomorrow morning (the main choice), 1 hour, This evening, Next week, or Pick… a date and time. `onPick` gets the ISO time and its label. */
 export function SnoozeMenu({ trigger, onPick, label = "Snooze until" }: { trigger: Trigger; onPick: (at: string, label: string) => void; label?: string }) {
   const [picking, setPicking] = useState(false);
   const [when, setWhen] = useState("");
@@ -39,7 +39,7 @@ export function SnoozeMenu({ trigger, onPick, label = "Snooze until" }: { trigge
           {snoozePresets(now).map((p) => {
             const at = presetDue(p, now);
             return (
-              <button key={p.id} type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => pick(at))}>
+              <button key={p.id} type="button" role="menuitem" className={p === TOMORROW_MORNING ? `${MENU_ITEM} font-medium` : MENU_ITEM} onClick={(e) => closeMenu(e, () => pick(at))}>
                 <span className="flex-1">{p.label}</span>
                 <span className="text-xs text-muted-foreground tabular-nums">{snoozeLabel(at, now.getTime())}</span>
               </button>

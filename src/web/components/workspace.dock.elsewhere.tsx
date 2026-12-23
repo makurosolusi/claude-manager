@@ -1,0 +1,78 @@
+import { useEffect } from "react";
+import { ChevronRight } from "lucide-react";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import { closeDrawer } from "@/components/workspace.dock.contacts.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { plural } from "@/lib/format.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
+import { listManagers } from "@/lib/managers.client.ts";
+import { projectLabel } from "@/lib/managers.list.ts";
+import { onWork } from "@/lib/needs.store.ts";
+import { isRunning } from "@/lib/presence.menu.ts";
+import { useDockRead } from "@/lib/workspace.dock.read.ts";
+
+/** A manager at work, or waiting for the owner, in another project. */
+export interface ElsewhereRow { id: string; call: string; project: string; waits: boolean; helpers: number }
+
+/** Read again this often while the tab is visible; a change of work is seen at once. */
+const ELSEWHERE_POLL_MS = 30_000;
+/** Project names in the closed line; the rest are counted. */
+const NAMES_MAX = 2;
+
+/** Who works or waits in other projects than the one of `chat`, those who wait first. Without the chat's own row nobody is "elsewhere". */
+export function elsewhereOf(managers: readonly ManagerRow[], chat: string | undefined, now: number): ElsewhereRow[] {
+  const own = managers.find((m) => m.id === chat)?.projectKey;
+  if (!own) return [];
+  return managers.filter((m) => m.projectKey !== own && !m.closing)
+    .map((m) => ({ m, waits: m.status === "needs_you" }))
+    .filter(({ m, waits }) => waits || isRunning(m, now))
+    .map(({ m, waits }) => ({ id: m.id, call: callNameOf(m), project: projectLabel(m.cwd, null).name, waits, helpers: m.workers ?? 0 }))
+    .sort((a, b) => Number(b.waits) - Number(a.waits) || a.project.localeCompare(b.project) || a.call.localeCompare(b.call));
+}
+
+/** "2 more in toko-online and blog"; more projects than fit are counted: "4 more in blog, toko-online and 2 others". */
+export function elsewhereLine(rows: readonly ElsewhereRow[]): string {
+  const names = [...new Set(rows.map((r) => r.project))];
+  const left = names.length - NAMES_MAX;
+  const where = left > 0 ? `${names.slice(0, NAMES_MAX).join(", ")} and ${plural(left, "other")}` : names.join(" and ");
+  return `${rows.length} more in ${where}`;
+}
+
+/** The managers of other projects, for the Working now card. A list that cannot be read now shows nobody: old news is not "working now". */
+export function useElsewhere(on: boolean, chat: string | undefined): ElsewhereRow[] {
+  const read = useDockRead(listManagers, { on: on && !!chat, ms: ELSEWHERE_POLL_MS });
+  useEffect(() => (on && chat ? onWork(() => void read.reload()) : undefined), [on, chat, read.reload]);
+  return read.fail || !read.data ? [] : elsewhereOf(read.data.managers, chat, Date.now());
+}
+
+const DOING = "is working";
+const WAITS = "waits for you";
+
+/** One closed line for the other projects; opened it says who and where, each a link to that chat. */
+export function Elsewhere({ rows }: { rows: readonly ElsewhereRow[] }) {
+  if (!rows.length) return null;
+  const waiting = rows.filter((r) => r.waits).length;
+  const line = elsewhereLine(rows);
+  return (
+    <details className="group/elsewhere min-w-0">
+      <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
+        <ChevronRight aria-hidden className="size-3 shrink-0 group-open/elsewhere:rotate-90 motion-safe:transition-transform" />
+        <span title={line} className="min-w-0 truncate">{line}</span>
+        {waiting > 0 && <span className={cn("ml-auto shrink-0", TONE_CLASSES.warning.text)}>{waiting} {waiting === 1 ? WAITS : "wait for you"}</span>}
+      </summary>
+      <ul aria-label="Working in other projects" className="flex min-w-0 flex-col pl-4">
+        {rows.map((r) => (
+          <li key={r.id} className="min-w-0">
+            <a href={hashHref("/workspace", { chat: r.id })} onClick={closeDrawer} className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-sm text-sm hover:underline max-sm:min-h-11", FOCUS)}>
+              <span className="min-w-0 truncate">{r.call} · {r.project}</span>
+              <span className={cn("ml-auto shrink-0 text-xs", r.waits ? TONE_CLASSES.warning.text : "text-muted-foreground")}>{r.waits ? WAITS : r.helpers ? plural(r.helpers, "helper") : DOING}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
