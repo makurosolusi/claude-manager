@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { Shield, Shrink } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
+import { EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
+import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
+import { alreadyAnswered } from "@/lib/approval.summary.ts";
 import { AnsweredLine, ApprovalReadOnlyHint, BTN, GONE_TEXT, settledText, useAnswer } from "@/components/approval.parts.tsx";
 import { CodeBlock } from "@/components/claude.md.preview.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -18,7 +21,7 @@ export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Re
 const DENY_FIRST_WORDS = "Denied automatically if nobody answers";
 const deadlineText = (d: string): string => (d.startsWith("within") ? `${DENY_FIRST_WORDS} ${d}` : "The owner may answer first");
 
-/** A worker's request to run something: the command, the reason, and Allow/Deny inline until someone answers. */
+/** A worker's request to run something: what it does in a sentence, the reason, and its two buttons inline until someone answers. */
 export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: ApprovalCtx; at: string | null }) {
   const ap = msg.approval!;
   const mode = useWriteMode();
@@ -26,12 +29,14 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   const names = ctx?.deviceNames ?? {};
   const live = ctx?.approvals?.find((a) => a.id === ap.id);
   const [done, setDone] = useState<{ text: string; at?: string } | null>(null);
-  const { busy, error, send } = useAnswer((e) => (setDone({ text: e.serverMessage }), true));
+  const { busy, error, send } = useAnswer((e) => (setDone({ text: alreadyAnswered(e.serverMessage, names) }), true));
   const answer = (decision: "allow" | "deny") => send(() => answerApproval(ap.id, { decision }), (a) => setDone({ text: settledText(a, names), at: a.answeredAt }));
   const settled = done ?? (live && live.status !== "pending" ? { text: settledText(live, names), at: live.answeredAt } : null);
   const gone = !settled && ctx?.approvals !== undefined && !live;
   const reason = typeof live?.input.description === "string" ? live.input.description : null;
   const pending = !settled && !gone && live?.status === "pending" && live.kind === "tool";
+  // From the request itself, never from the message, whose command may be cut.
+  const words = pending ? actionWords(live) : null;
   return (
     <article id={needAnchor(`approval:${ap.id}`)} aria-label={`Approval request for ${ap.worker}`} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
       <header className="flex flex-wrap items-center gap-2 text-sm">
@@ -39,18 +44,24 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
         <span className="min-w-0 break-words">Worker <strong className="font-medium">{ap.worker}</strong> wants to run</span>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label="Copy command" /></span>
       </header>
-      <CodeBlock code={ap.command || ap.tool} lang={ap.tool === "Bash" ? "bash" : ap.tool} />
+      {words ? (
+        <>
+          <h3 className="text-base leading-snug font-medium [overflow-wrap:anywhere]">{words.title}</h3>
+          <RequestDetails warning={warningOf(words)} details={requestDetails(live!.input)} shown={words.neutral} />
+        </>
+      ) : <CodeBlock code={ap.command || ap.tool} lang={ap.tool === "Bash" ? "bash" : ap.tool} />}
       {reason && <p className="text-sm text-muted-foreground">{reason}</p>}
       {settled && <AnsweredLine {...settled} />}
       {gone && <AnsweredLine text={GONE_TEXT} />}
-      {pending && !readOnly && (
+      {words && !readOnly && (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" disabled={busy} className={BTN} onClick={() => answer("allow")}>Allow</Button>
-          <Button size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer("deny")}>Deny</Button>
+          <PressButton label={words.allow} twice={words.twice} disabled={busy} onPress={() => answer("allow")} />
+          <Button size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer("deny")}>{words.deny}</Button>
         </div>
       )}
       {pending && readOnly && <ApprovalReadOnlyHint />}
-      {!settled && !gone && ap.deadline && <p className="text-xs text-muted-foreground">{deadlineText(ap.deadline)}</p>}
+      {pending && live.expiresAt ? <EndsLine expiresAt={live.expiresAt} what="Refused by itself" />
+        : !settled && !gone && ap.deadline && <p className="text-xs text-muted-foreground">{deadlineText(ap.deadline)}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </article>
   );

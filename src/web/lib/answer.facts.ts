@@ -11,27 +11,30 @@ import type { Mood } from "./workspace.turn.ts";
 /** Answers at least this long (characters) open with their result. */
 export const LONG_ANSWER = 1_200;
 
-/** "Done · 2 unreleased changes · 1 decision waits for you", above a long answer; null when the page does not know how it ended. */
+/** "Done · 1 decision waits for you", above a long answer; null when the page does not know how it ended. */
 export function resultLine(card: Card | null | undefined, mood: Mood | undefined): string | null {
   if (mood === "stopped") return "Stopped before the end";
   if (mood === "failed") return "Ended with an error";
   if (!card) return null;
-  const debt = [...card.debt, ...(card.internalDebt ?? [])];
+  // Only `card.debt`: the rest of the debt is the manager's own (`internalDebt`, board.types.ts).
   const asks = card.debt.filter((d) => d.kind === "question").length;
+  const team = card.openBy ? card.openBy.next.length + card.openBy.check.length + card.openBy.stuck.length : card.open;
   return [
-    card.state === "open" ? (card.open ? `Not finished: ${plural(card.open, "task")} still open` : "Not finished") : "Done",
-    // The board's own count for the project: it knows what is not out yet, never that something is installed.
-    (debt.find((d) => d.kind === "unreleased") ?? debt.find((d) => d.kind === "unpushed"))?.text ?? "",
+    card.state !== "open" ? "Done" : team ? `${plural(team, "task")} ${team === 1 ? "waits" : "wait"} for the team` : "",
     asks ? `${plural(asks, "decision")} ${asks === 1 ? "waits" : "wait"} for you` : "",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(" · ") || null;
 }
 
-/** The one reason to look at a result: an unchecked risky report, then skipped checks, then deleted files; null when nothing stands out. */
-export function lookReason(card: Card | null | undefined, entry: ReplyEntry | undefined): string | null {
-  const debt = [...(card?.debt ?? []), ...(card?.internalDebt ?? [])];
-  if (debt.some((d) => d.verify && (d.verify.risk === "high" || d.verify.issue))) return "a helper's risky report has not been checked";
-  const skipped = debt.find((d) => d.kind === "skipped");
-  if (skipped) return skipped.text;
+const CHECK_COMMAND = /\b(?:bun|npm|pnpm|yarn)(?: run)? test\b|\btsc\b/;
+/** The answer's last test run (or type check) ended with an error code; one that was stopped or refused says nothing about the work. */
+function checkFailed(calls: readonly ToolCall[]): boolean {
+  const last = calls.findLast((c) => c.name === "Bash" && CHECK_COMMAND.test(String((c.input as { command?: unknown } | null)?.command ?? "")));
+  return last?.status === "error" && /^Exit code [1-9]/.test(last.preview ?? "");
+}
+
+/** The one reason to look at a result: its last check failed, else it deleted files; null when nothing stands out. */
+export function lookReason(calls: readonly ToolCall[], entry: ReplyEntry | undefined): string | null {
+  if (checkFailed(calls)) return "its last check failed";
   const gone = entry?.state === "done" ? entry.files.filter((f) => f.status === "deleted").length : 0;
   return gone ? `it deleted ${plural(gone, "file")}` : null;
 }

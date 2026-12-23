@@ -8,6 +8,7 @@ import { useTaskHref } from "@/components/work.board.tsx";
 import { type DoneRow, loadWorkPart, saveWorkPart, useDoneTasks, WORK_PARTS, type WorkPart } from "@/components/workspace.dock.work.tabs.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { taskWhy } from "@/lib/host.words.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { finishedIds } from "@/lib/overview.suggest.ts";
 import { ago } from "@/lib/reminders.view.ts";
@@ -43,7 +44,7 @@ interface Row { key: string; step: Step; reason: string; tone?: keyof typeof TON
 function checkRow(s: Step, his: boolean): Row {
   const name = who(s.owner);
   const said = name ? `${name} finished` : "Finished";
-  if (his) return { key: s.id, step: s, tone: "warning", reason: `${said}. Check it.` };
+  if (his) return { key: s.id, step: s, tone: "warning", reason: `${said}. See if the result is what you asked for.` }; // the row opens the task, where the result is
   // The ticker's flag on a Review task that did not close for hours (merge not detected, unverified, …).
   return { key: s.id, step: s, reason: s.why?.startsWith(`${STUCK_WHY}:`) ? `${said}. ${s.why}.` : `${said}. The manager checks it.` };
 }
@@ -101,7 +102,7 @@ export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => v
   const rows: Record<WorkPart, Row[]> = {
     next: w.next.map((s) => ({ key: s.id, step: s, reason: s.owner ? `Up next for ${who(s.owner)}` : "Up next" })),
     check: w.check.map((s) => checkRow(s, his.has(s.id))),
-    stuck: w.stuck.map((s) => ({ key: s.id, step: s, tone: "danger", reason: s.why ? `Stuck: ${s.why}` : "Stuck. Open to see why." })),
+    stuck: w.stuck.map((s) => ({ key: s.id, step: s, tone: "danger", reason: s.why ? `Stuck: ${taskWhy(s.why)}` : "Stuck. Open to see why." })),
     doing: w.doing.map((s) => ({ key: s.id, step: s, live: true, reason: s.owner ? `${who(s.owner)} is working on it` : "Someone is working on it" })),
     done: done.map((d) => ({ key: d.id, step: { id: d.id, text: d.title, state: "done" }, reason: endedLine(d, now) })),
   };

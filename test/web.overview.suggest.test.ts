@@ -47,9 +47,15 @@ describe("questions", () => {
 describe("approvals", () => {
   test("shows what it is about; a grouped card answers every key by itself, and nothing offers always", () => {
     const row = needRow(item("approval", ["approval:a", "approval:b"]), x({ approvals: [ap("a"), ap("b"), ap("c")] }));
-    expect(row.what).toBe("git push");
-    expect(row.buttons).toEqual([{ label: "Allow all 2", act: { kind: "approve", ids: ["a", "b"], allow: true } }, { label: "Deny all 2", act: { kind: "approve", ids: ["a", "b"], allow: false } }]);
+    expect(row).toMatchObject({ title: "Send commits to the shared repository", details: "git push", warning: "This cannot be undone.", shown: false });
+    expect(row.buttons).toEqual([{ label: "Send all 2", twice: true, act: { kind: "approve", ids: ["a", "b"], allow: true } }, { label: "Don't send any", act: { kind: "approve", ids: ["a", "b"], allow: false } }]);
     expect(JSON.stringify(row)).not.toMatch(/always/i);
+  });
+  test("a command the rules do not know stays neutral, shown, with Allow and Deny; a calm one asks once", () => {
+    const of = (command: string) => needRow(item("approval", ["approval:a"]), x({ approvals: [ap("a", { input: { command } })] }));
+    expect(of("frobnicate")).toMatchObject({ title: "Run a command", details: "frobnicate", shown: true, buttons: [{ label: "Allow" }, { label: "Deny" }] });
+    expect(of("bun install").buttons.map((b) => [b.label, !!b.twice])).toEqual([["Install", false], ["Don't install", false]]);
+    expect(of("bun install").warning).toBeUndefined();
   });
   test("one whose details are not read yet, or answered by now, cannot be approved unseen", () => {
     expect(labels(item("approval", ["approval:a"]))).toEqual([]);

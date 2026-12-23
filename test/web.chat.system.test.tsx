@@ -144,9 +144,11 @@ describe("SystemMessage", () => {
   });
   test("an approval: pending has Allow and Deny; read-only does not", () => {
     const pending = html(notice(), { ctx: { approvals: [approval()], readOnly: false } });
-    expect(pending).toContain("Allow");
-    expect(pending).toContain("Deny");
-    expect(pending).toContain("rm -rf dist");
+    expect(pending).toContain(">Delete the folder dist</h3>");
+    expect(pending).toMatch(/<button[^>]*aria-label="Delete"/);
+    expect(pending.match(/data-twice="true"/g)).toHaveLength(1);
+    expect(pending.replaceAll("&#x27;", "'")).toContain(">Don't delete</button>");
+    expect(pending).toMatch(/<details(?![^>]* open="")[^>]*>.*rm -rf dist/s);
     expect(pending).toContain("Clean the build");
     const ro = html(notice(), { ctx: { approvals: [approval()], readOnly: true } });
     expect(ro).not.toContain(">Allow<");

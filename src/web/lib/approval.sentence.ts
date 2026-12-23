@@ -1,5 +1,5 @@
 import type { Approval } from "../../host/approvals.ts";
-import { commandWords, filesWords, isSecretPath, SCRIPT_FILE, scriptFile, type Act, type Said } from "./approval.rules.ts";
+import { commandWords, filesWords, isSecretPath, movedBy, SCRIPT_FILE, scriptFile, type Act, type Around, type Said } from "./approval.rules.ts";
 import { parseShell, type Step, type Word } from "./approval.shell.ts";
 
 // The approval card's sentence, by fixed rules (no model): what a tool call or command does, the words on its two buttons, and
@@ -34,7 +34,7 @@ interface Read { said: Said; admin: boolean }
 const unknown: Read = { said: null, admin: false };
 
 /** What one step does: prefixes (`FOO=1`, `sudo`, `timeout 5`) are taken off, and `sh -c "…"` is read as the script it runs. */
-function readStep(step: Step, before: Step | undefined, github: boolean, depth: number): Read[] {
+function readStep(step: Step, before: Step | undefined, near: Omit<Around, "piped">, depth: number): Read[] {
   let rest: Word[] = step.words;
   let admin = false;
   let odd = false; // set up in a way the rules do not know: only what is final anyway keeps its words
@@ -60,7 +60,7 @@ function readStep(step: Step, before: Step | undefined, github: boolean, depth: 
     const [flag, inner] = args;
     if (flag && /^-[a-z]*c$/.test(flag.text)) {
       const steps = inner && !inner.dynamic && depth < NEST_MAX ? parseShell(inner.text) : null;
-      return steps ? steps.flatMap((s, i) => readStep(s, steps[i - 1], github, depth + 1)).map((r) => ({ said: odd ? done(r.said)[0]!.said : r.said, admin: admin || r.admin })) : done(null);
+      return steps ? steps.flatMap((s, i) => readStep(s, steps[i - 1], { ...near, moved: movedBy(steps.slice(0, i), near.moved) }, depth + 1)).map((r) => ({ said: odd ? done(r.said)[0]!.said : r.said, admin: admin || r.admin })) : done(null);
     }
     if (step.piped && (!flag || flag.text === "-s") && /^(curl|wget)$/.test(before?.words[0]?.text ?? "")) {
       return done({ say: "Run a script from the internet", verb: "Run", rank: 84, final: true });
@@ -68,18 +68,18 @@ function readStep(step: Step, before: Step | undefined, github: boolean, depth: 
     return done(flag && !flag.text.startsWith("-") ? scriptFile(flag) : null);
   }
   if (name.includes("/")) return done(SCRIPT_FILE.test(name) ? scriptFile(head) : null);
-  return done(commandWords(name, args, { piped: step.piped, github }));
+  return done(commandWords(name, args, { ...near, piped: step.piped }));
 }
 
 function shellWords(command: string): ActionWords {
   const steps = parseShell(command);
-  const plain = (as: boolean) => neutral(as ? "Run a command as administrator" : "Run a command", as || MAYBE_FINAL.test(command));
+  const plain = (as: boolean) => neutral(as ? "Run a command as administrator" : "Run a command", as || MAYBE_FINAL.test(command) || steps?.some((s) => s.words[0]?.dynamic) === true); // a variable as the program could be anything
   if (!steps?.length) return plain(false);
   const github = steps.some((s) => s.words[0]?.text === "gh");
   const read = steps.flatMap((s, i): Read[] => {
     const files = s.writes.filter((w) => w.text !== "/dev/null");
     const saves: Read[] = !files.length ? [] : files.some((w) => w.text.startsWith("/dev/")) ? [unknown] : [{ said: { say: `Write ${filesWords(files)}`, verb: "Write", rank: 32, final: false }, admin: false }];
-    return [...(s.words.length ? readStep(s, steps[i - 1], github, 0) : []), ...saves];
+    return [...(s.words.length ? readStep(s, steps[i - 1], { github, moved: movedBy(steps.slice(0, i)) }, 0) : []), ...saves];
   });
   const as = read.some((r) => r.admin);
   const known = read.flatMap((r) => (r.said && r.said !== "silent" ? [{ ...r.said, say: r.admin ?`${r.said.say} as administrator` : r.said.say }] : []));
@@ -128,7 +128,14 @@ function toolWords(tool: string, input: Record<string, unknown>): ActionWords {
 export const actionWords = (a: Pick<Approval, "tool" | "input">): ActionWords =>
   a.tool === "Bash" ? shellWords(str(a.input.command)) : toolWords(a.tool, a.input);
 
-const DETAIL_KEYS = ["command", "file_path", "path", "notebook_path", "url", "pattern", "query"];
+/** Said above the buttons of what asks twice. */
+export const warningOf = (w: ActionWords): string | undefined => (!w.twice ? undefined : w.neutral ? "This may not be undoable." : "This cannot be undone.");
+
+/** The two buttons of `n` equal requests answered together: "Publish all 3", "Don't publish any". */
+export const groupLabels = (w: ActionWords, n: number): { allow: string; deny: string } =>
+  n < 2 ? w : { allow: `${w.allow} all ${n}`, deny: w.deny === "Deny" ? `Deny all ${n}` : `${w.deny} any` };
+
+const DETAIL_KEYS =["command", "file_path", "path", "notebook_path", "url", "pattern", "query"];
 /** Everything the request asks for, uncut: the command (or file, or address) first, then each other field on its own lines. */
 export function requestDetails(input: Record<string, unknown>): string {
   const main = DETAIL_KEYS.find((k) => str(input[k]).trim());

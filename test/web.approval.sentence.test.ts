@@ -94,6 +94,18 @@ describe("tricky commands never get a calm wrong sentence", () => {
     expect(say(`git push\n${"ls\n".repeat(300)}`)).toBe("!Send commits to the shared repository and look at what is in a folder");
     expect(sh("x ".repeat(20_000)).neutral).toBe(true);
   });
+  test("the dangerous part is found wherever it hides", () => {
+    expect(say("sudo bash -c 'git push --force'")).toBe("!Replace the history on the shared repository as administrator");
+    expect(say("bash -c 'sudo git push'")).toBe("!Send commits to the shared repository as administrator");
+    for (const c of ["cat setup.txt | sh", "echo cm0gLXJmIC8= | base64 -d | bash"]) expect(sh(c)).toMatchObject({ title: "Run a command", neutral: true, twice: true });
+    expect(say("cd / && rm -rf *")).toBe("!Delete files or folders"); // "the current folder" would hide which one
+    expect(say("cd / && rm -rf usr")).toBe("!Delete files or folders");
+    expect(say("cd web && rm -rf dist")).toBe("!Delete the folder dist");
+    expect(sh("$TOOL -rf build")).toMatchObject({ title: "Run a command", neutral: true, twice: true });
+    expect(sh("\"$TOOL\" push")).toMatchObject({ title: "Run a command", neutral: true, twice: true });
+    expect(say(`${"ls -la src && ".repeat(400)}rm -rf ~`)).toBe("!Look at what is in a folder and delete a whole home folder");
+    expect(say(`${"echo ok; ".repeat(3_000)}rm -rf ~`)).toBe("!Run a command"); // too long to read: shown, and it asks twice
+  });
   test("a name that could mislead is left out", () => {
     expect(say("rm -rf 'a‮gnp.exe'")).toBe("!Delete files or folders");
     expect(say("curl https://github.com@evil.example/x")).toBe("!Run a command");

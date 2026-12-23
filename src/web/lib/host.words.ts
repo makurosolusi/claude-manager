@@ -15,5 +15,14 @@ export function cutWords(message: string): string | null {
   return by === undefined ? null : CUT_WORDS.find(([re]) => re.test(by))?.[1] ?? "Stopped by claude-manager, not by you";
 }
 
+/** Why a task stands still, in plain words, when the host wrote it for itself (`track` in src/tasks/tasks.sync.ts); any other reason as it is. */
+const TASK_WHY: Record<string, string> = {
+  // The host writes this for every stop of its own: a silent or looping helper, and one cut off by a restart.
+  "stopped by the watchdog": "claude-manager stopped the helper, which hung or was cut off",
+  "watchdog escalated": "The helper seems to hang",
+  "worker failed": "The helper ended with an error",
+};
+export const taskWhy = (why: string): string => TASK_WHY[why] ?? why;
+
 /** The host gave up starting itself for a while (src/host/host.ensure.ts). */
 export const isStartCap = (cause: string): boolean => cause.includes("host restart cap reached");

@@ -42,7 +42,11 @@ describe("under an answer", () => {
   test("C5: a long answer opens with its result and what waits; a short one, or an unknown result, says nothing", () => {
     const debt = [{ kind: "question" as const, text: "waits on you: Bash" }];
     const h = thread(view(talk(LONG)), {}, { card: card({ state: "done-debt", debt, internalDebt: [{ kind: "unreleased", text: "2 unreleased changes" }] }) });
-    expect(text(h)).toContain("Done · 2 unreleased changes · 1 decision waits for you");
+    expect(text(h)).toContain("|Done · 1 decision waits for you|");
+    expect(h).not.toContain("unreleased"); // the rest of the debt is the manager's (board.types.ts, internalDebt)
+    const openBy = { next: [{ id: "T-1", text: "a" }], check: [{ id: "T-2", text: "b" }], stuck: [] };
+    expect(text(thread(view(talk(LONG)), {}, { card: card({ openBy }) }))).toContain("|2 tasks wait for the team|");
+    expect(thread(view(talk(LONG)), {}, { card: card({ open: 0, openBy: undefined }) })).not.toContain('aria-label="Result"');
     expect(h.indexOf('aria-label="Result"')).toBeLessThan(h.indexOf("A long answer."));
     expect(thread(view(talk()), {}, { card: card() })).not.toContain('aria-label="Result"');
     expect(thread(view(talk(LONG)))).not.toContain('aria-label="Result"');
@@ -72,8 +76,11 @@ describe("under an answer", () => {
   test("C16: a risky result says why, one reason, from facts; otherwise nothing", () => {
     const gone = [entry({ files: [file("a.ts", "deleted"), file("b.ts", "deleted")] })];
     expect(text(thread(view(talk()), {}, { entries: gone }))).toContain("Look at this one: |it deleted 2 files");
-    const skipped = card({ internalDebt: [{ kind: "skipped", text: "4 skipped tests" }] });
-    expect(text(thread(view(talk()), {}, { card: skipped, entries: gone }))).toContain("Look at this one: |4 skipped tests");
+    const inside = card({ internalDebt: [{ kind: "skipped", text: "4 skipped tests" }, { kind: "unverified", text: "x", verify: { who: "coder", model: "opus", risk: "high", reasons: [], verified: 0, claims: 1 } }] });
+    expect(thread(view(talk()), {}, { card: inside })).not.toContain("Look at this one");
+    const ran = (...status: ("done" | "error")[]) => thread(view([msg("u1", "user", "do it"), msg("a1", "assistant", "ok", { toolIds: status.map((_, i) => `t${i}`) })], status.map((s, i) => call(`t${i}`, "Bash", { command: "bun test a.test.ts" }, { status: s, preview: s === "error" ? "Exit code 1\n(fail)" : "ok" }))), {}, { entries: gone });
+    expect(text(ran("done", "error"))).toContain("Look at this one: |its last check failed");
+    expect(text(ran("error", "done"))).toContain("Look at this one: |it deleted 2 files");
     expect(thread(view(talk()), {}, { card: card(), entries: [entry()] })).not.toContain("Look at this one");
   });
 });

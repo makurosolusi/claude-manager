@@ -7,7 +7,22 @@ import { claudeHref } from "@/lib/claude.params.ts";
 import { cn } from "@/lib/cn.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 
-interface PressProps extends Pick<ComponentProps<typeof Button>, "variant" | "disabled" | "title"> { label: string; /** It cannot be undone: the first press only asks for the second. */ twice: boolean; onPress: () => void }
+/** What a request asks for, under the sentence that names it: whether it can be undone, and the whole of it under Details. */
+export function RequestDetails({ warning, details, shown }: { warning?: string; details: string; /** Open, because the sentence does not say what it does. */ shown?: boolean }) {
+  return (
+    <>
+      {warning && <p className="text-xs text-tone-warning-fg">{warning}</p>}
+      {details && (
+        <details open={shown} className="min-w-0 text-xs">
+          <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:py-3.5">Details</summary>
+          <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted/50 px-3 py-2 font-mono break-all whitespace-pre-wrap">{details}</pre>
+        </details>
+      )}
+    </>
+  );
+}
+
+interface PressProps extends Pick<ComponentProps<typeof Button>, "variant" | "disabled" | "title" | "size" | "className"> { label: string; /** It cannot be undone: the first press only asks for the second. */ twice: boolean; onPress: () => void }
 
 const AGAIN = "Press again";
 /** Both labels take their room at once, so the refuse button beside it never moves under his finger. */
@@ -16,7 +31,7 @@ const TwoLabels = ({ first, again, armed }: { first: string; again: string; arme
 );
 
 /** An answer button. One that cannot be undone turns into "Press again" at the same place, and forgets the first press after a while. */
-export function PressButton({ label, twice, onPress, variant, ...rest }: PressProps) {
+export function PressButton({ label, twice, onPress, variant, size = "sm", className = BTN, ...rest }: PressProps) {
   const [armedAt, setArmedAt] = useState<number | null>(null);
   useEffect(() => {
     if (armedAt === null) return;
@@ -32,7 +47,7 @@ export function PressButton({ label, twice, onPress, variant, ...rest }: PressPr
     else if (does === "go") { setArmedAt(null); onPress(); }
   };
   return (
-    <Button size="sm" {...rest} variant={armed ? "destructive" : variant} data-twice={twice || undefined} aria-label={armed ? `Press again: ${label}` : label} aria-live={twice ? "polite" : undefined}className={BTN} onClick={press} onBlur={armed ? () => setArmedAt(null) : undefined}>
+    <Button type="button" size={size} {...rest} variant={armed ? "destructive" : variant} data-twice={twice || undefined} aria-label={armed ? `Press again: ${label}` : label} aria-live={twice ? "polite" : undefined} className={className} onClick={press} onBlur={armed ? () => setArmedAt(null) : undefined}>
       {twice ? <TwoLabels first={label} again={AGAIN} armed={armed} /> : label}
     </Button>
   );

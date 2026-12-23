@@ -7,8 +7,14 @@ import type { Word } from "./approval.shell.ts";
 export interface Act { say: string; verb: string; rank: number; final: boolean }
 /** An act; `silent` (nothing worth a word: `cd`, `echo`); null = not known. */
 export type Said = Act | "silent" | null;
-/** The steps around it. `github`: another step uses GitHub's own tool. */
-export interface Around { piped: boolean; github: boolean }
+/** The steps around it. `github`: another step uses GitHub's own tool. `moved`: a step before it changed the folder; `far`: to one whose name must not be hidden, or not known. */
+export interface Around { piped: boolean; github: boolean; moved?: "near" | "far" }
+
+/** Where the `cd`s among `steps` lead, after what came before. */
+export function movedBy(steps: readonly { words: readonly Word[] }[], before?: Around["moved"]): Around["moved"] {
+  return steps.filter((s) => s.words[0]?.text === "cd").reduce<Around["moved"]>((_, { words: [, to] }) =>
+    !to || to.dynamic || to.glob || /^(-|~\/?|\/[^/]*\/?)$|(^|\/)\.\.(\/|$)/.test(to.text) ? "far" : "near", before);
+}
 
 const act = (say: string, verb: string, rank: number, final = false): Act => ({ say, verb, rank, final });
 const look = (say: string): Act => act(say, "Allow", 5);
@@ -48,7 +54,7 @@ function readFiles(ws: readonly Word[]): Act {
 }
 
 /** Deleting for good (`rm`). Places that hold more than their name says are named in full. */
-function removes(ws: readonly Word[]): Act {
+function removes(ws: readonly Word[], moved: Around["moved"]): Act {
   const targets = argsOf(ws);
   const gone = (what: string) => act(`Delete ${what}`, "Delete", 80, true);
   if (targets.length !== 1) return gone(targets.length && targets.every((w) => !w.dynamic && !w.glob) ? `${targets.length} files or folders` : "files or folders");
@@ -56,8 +62,8 @@ function removes(ws: readonly Word[]): Act {
   const path = t.text.replace(/(.)\/+$/, "$1");
   if (path === "/" || path === "/*") return gone("everything on this computer");
   if (/^(~|\$HOME|\$\{HOME\}|\/Users\/[^/]+|\/home\/[^/]+)(\/\*)?$/.test(path)) return gone("a whole home folder");
-  if (/^(\.|\.\/\*|\*|\$PWD|\$\{PWD\})$/.test(path)) return gone("everything in the current folder");
-  const name = nameOf(t);
+  if (/^(\.|\.\/\*|\*|\$PWD|\$\{PWD\})$/.test(path)) return gone(moved ? "files or folders" : "everything in the current folder");
+  const name = moved === "far" && !path.startsWith("/") ? null : nameOf(t); // "usr" after "cd /" is not a folder of the project
   if (!name) return gone("files or folders");
   if (/^\/[^/]+$/.test(path)) return gone(`the folder ${path}`); // "/etc": the short name would hide where it is
   return gone(has(flagsOf(ws), "r", "--recursive") || has(flagsOf(ws), "R") ? (/.\.[A-Za-z0-9]+$/.test(name) ? name : `the folder ${name}`) : `the file ${name}`);
@@ -214,7 +220,7 @@ export function commandWords(name: string, args: readonly Word[], near: Around):
       return flags.includes("-delete") ? act("Delete every file it finds", "Delete", 81, true) : look("Search the files");
     case "git": return git(args, near);
     case "gh": return gh(args);
-    case "rm": return names.length ? removes(args) : null;
+    case "rm": return names.length ? removes(args, near.moved) : null;
     case "rmdir": return act("Remove empty folders", "Remove", 20);
     case "trash": return names.length ? act("Move files to the trash", "Move", 30) : null;
     case "xargs": return names[0]?.text === "rm" ? act("Delete every file it finds", "Delete", 81, true) : null;

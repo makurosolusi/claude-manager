@@ -3,7 +3,8 @@ import type { NeedItem, NeedKind, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { acceptAnswer, typedAnswer } from "../../tasks/questions.detect.ts";
-import { PLAN_IN_CHAT, planOf, questionsOf, riskOf, summarizeInput, type AskQuestion } from "./approval.summary.ts";
+import { actionWords, groupLabels, requestDetails, warningOf } from "./approval.sentence.ts";
+import { PLAN_IN_CHAT, planOf, questionsOf, riskOf, type AskQuestion } from "./approval.summary.ts";
 import { BUDGET_ROUTE } from "./budget.model.ts";
 import { hashHref } from "./hash.route.ts";
 import type { NeedsState, OwnerAnswer } from "./needs.store.ts";
@@ -20,15 +21,21 @@ export type NeedAct =
   | { kind: "run"; job: string }
   | { kind: "resume"; chat: string }
   | { kind: "close"; ids: number[] };
-export interface NeedButton { label: string; act: NeedAct; /** The manager recommends this answer. */ best?: boolean }
+export interface NeedButton { label: string; act: NeedAct; /** The manager recommends this answer. */ best?: boolean; /** It cannot be undone: it takes two presses. */ twice?: boolean }
 export interface NeedRow {
   item: NeedItem;
+  /** What an approval does, in a sentence, in place of the host's own title. */
+  title?: string;
+  /** Everything an approval asks for, under Details; `shown`: open, because the title does not say what it does. */
+  details?: string;
+  shown?: boolean;
+  warning?: string;
   buttons: NeedButton[];
   /** The question his own words can answer; `open`: the field shows at once, because no button says it all. */
   field?: { id: number; open: boolean };
   /** A question a chat stands still for, answered with its own form. */
   ask?: { approval: string; questions: AskQuestion[] };
-  /** Exactly what an approval is about. */
+  /** The text of a plan or a policy change. */
   what?: string;
   /** Where it can be seen; `jump`: in the chat itself, at the question. */
   link?: { label: string; href: string; jump?: boolean };
@@ -79,8 +86,13 @@ function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedR
     const plan = planOf(a);
     return plan === PLAN_IN_CHAT ? { item, buttons: [], link } : { item, what: plan, buttons: [{ label: "Approve plan", act: act(true) }, { label: "Keep planning", act: act(false, KEEP_PLANNING) }], link };
   }
-  const n = all.length > 1 ? ` all ${all.length}` : "";
-  return { item, what: summarizeInput(a.input), buttons: [{ label: `Allow${n}`, act: act(true) }, { label: `Deny${n}`, act: act(false) }], link };
+  // The host groups equal requests only (needs.build.ts), so the words of one are the words of all.
+  const words = actionWords(a);
+  const { allow, deny } = groupLabels(words, all.length);
+  return {
+    item, title: words.title, details: requestDetails(a.input), shown: words.neutral, warning: warningOf(words),
+    buttons: [{ label: allow, act: act(true), ...(words.twice ? { twice: true } : {}) }, { label: deny, act: act(false) }], link,
+  };
 }
 
 /** The row of one item: its buttons and where it can be seen. */

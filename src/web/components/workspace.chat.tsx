@@ -212,7 +212,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const card = isLast ? crew.card : null;
         const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
-        const look = end ? lookReason(card, changed) : null;
+        const look = end ? lookReason(calls, changed) : null;
         const refill = !!onRefill && mayHaveChanged(changed, calls);
         return (
           <li key={m.id} id={messageAnchor(m.id)} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>

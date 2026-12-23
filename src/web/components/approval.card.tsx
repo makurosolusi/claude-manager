@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
-import { AlwaysUndoLine, EndsLine, PressButton } from "@/components/approval.actions.tsx";
+import { AlwaysUndoLine, EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -8,7 +8,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { alwaysChoice, alwaysLabel, alwaysUndo } from "@/lib/approval.always.ts";
-import { actionWords, requestDetails } from "@/lib/approval.sentence.ts";
+import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
 import { alreadyAnswered, PLAN_IN_CHAT, planOf, questionsOf, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
@@ -52,9 +52,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
     onAnswered?.(a);
   });
   const plan = approval.kind === "plan";
-  const words = approval.kind === "tool" ? actionWords(approval) : null;
-  const details = words && requestDetails(approval.input);
-  return (
+  const words = approval.kind === "tool" ? actionWords(approval) : null;  return (
     <article id={needAnchor(`approval:${approval.id}`)} aria-label={`${approval.tool} approval`} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone="warning" icon={toolIcon(approval.tool)}>{approval.kind === "question" ? "Question" : plan ? "Plan" : approval.tool}</ToneBadge>
@@ -62,13 +60,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} /></span>
       </header>
       {words && <h3 className="text-base leading-snug font-medium [overflow-wrap:anywhere]">{words.title}</h3>}
-      {words?.twice && <p className="text-xs text-tone-warning-fg">{words.neutral ? "This may not be undoable." : "This cannot be undone."}</p>}
-      {details && (
-        <details open={words.neutral} className="text-xs">
-          <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:py-3.5">Details</summary>
-          <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted/50 px-3 py-2 font-mono break-all whitespace-pre-wrap">{details}</pre>
-        </details>
-      )}
+      {words && <RequestDetails warning={warningOf(words)} details={requestDetails(approval.input)} shown={words.neutral} />}
       {plan && (planOf(approval) === PLAN_IN_CHAT && planId
         ? <PlanLink planId={planId} />
         : <pre className="max-h-72 overflow-auto rounded-md bg-muted/50 px-3 py-2 font-sans text-sm whitespace-pre-wrap">{planOf(approval) || "(empty plan)"}</pre>)}
