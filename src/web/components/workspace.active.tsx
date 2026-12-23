@@ -35,6 +35,7 @@ import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
 import { useWidgetShown } from "@/lib/dock.running.ts";
+import { useCheckedReports } from "@/lib/answer.evidence.ts";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { CHAT_COLUMN, READING_LINES, useChatDock } from "@/lib/workspace.layout.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
@@ -163,6 +164,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const overviewShown = dock.docked && dock.open && !viewing;
   const runningShown = useWidgetShown("now", overviewShown);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
+  const ended = (s.view.workerViews ?? []).filter((w) => w.endedAt).length;
+  const checked = useCheckedReports(id, ended > 0, `${s.view.footers.length}:${ended}`);
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
   const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
   const requests = inbox.requests.filter((r) => r.managerId === id);
@@ -239,7 +242,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
-    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: showWorker, card: board.board?.card ?? null,
+    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: showWorker, card: board.board?.card ?? null, checked,
     logFor,
   };
   const runMood = idleShell ? "waiting" : activity.mood;
