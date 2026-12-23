@@ -25,6 +25,7 @@ const DONE: readonly string[] = ["components/workspace.recents.parts.tsx",
   "components/workspace.tree.clip.ts", "components/workspace.tree.create.tsx", "components/workspace.tree.menu.tsx", "components/workspace.tree.ops.tsx", "components/workspace.tree.search.tsx",
   "components/workspace.tree.select.tsx", "lib/workspace.browser.ts", "lib/workspace.files.menu.ts", "lib/workspace.files.view.ts", "lib/workspace.fs.ts", "lib/workspace.monaco.load.ts",
   "lib/workspace.panel.notices.ts", "lib/workspace.panel.ts", "lib/workspace.panel.use.ts", "lib/workspace.tree.ignored.ts", "lib/workspace.tree.ts",
+  "components/manager.session.health.tsx", "components/needs.badge.tsx", "components/needs.peek.tsx", "lib/host.say.ts", "lib/host.words.ts",
 ];
 /** Shown the same in both languages: names of products and keys. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",

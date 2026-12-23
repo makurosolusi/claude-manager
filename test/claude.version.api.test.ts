@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { basename } from "node:path";
 import { openDb } from "../src/db/db.schema.ts";
-import type { Warning } from "../src/host/health.ts";
+import { health, type Warning } from "../src/host/health.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import type { SshResult } from "../src/nodes/nodes.ssh.ts";
 import { markActor } from "../src/server/access.guard.ts";
@@ -60,6 +62,42 @@ describe("Claude Code warnings per viewer", () => {
     setPrivacy(true);
     try {
       expect(withHealthLinks([w], true)[0]!.message).toContain("~/.local/bin/claude");
+    } finally {
+      setPrivacy(false);
+    }
+  });
+
+  test("no warning whose facts may name a path sends one, nor the name of the home folder, to another device or in privacy mode", () => {
+    const own = process.env.HOME!;
+    const path = `${own}/.local/bin/claude`;
+    const base = { now: 0, transcriptExists: true, vaultCopy: true, cleanupPeriodDays: 30, transcriptMtimeMs: null, contextPct: null, resumeBroken: false, brainFailure: null, claudeVersion: "9.0.0", managedBlocking: [], crashMaxResumes: 3 };
+    const rec = (o: object) => ({ id: "s1", transcriptPath: null, exit: null, restarts: [], pid: null, mode: "chat", conn: null, ...o }) as unknown as ManagerRecord;
+    const claude = { path, checkedAt: null, readError: null, installs: [] };
+    const sent = [
+      ...health(rec({ exit: { code: 1, signal: null, at: "x", reason: "startup-failed", detail: `spawn ${path} ENOENT, see https://example.com/help/a` } }), { ...base, brainFailure: `cannot write ${own}/brain.json` }),
+      ...health(rec({ note: "n", unread: { his: 1, said: `read ${own}/notes.md and /compact` } }), base),
+      ...health(rec({}), { ...base, claude: { ...claude, readError: `${path} --version timed out in ${own}` } }),
+      ...health(rec({}), { ...base, claude: { ...claude, installs: [{ path: `${own}/claude`, method: "native", version: "9.0.0", wins: true }, { path, method: "native", version: "9.0.1", wins: false }] } }),
+    ];
+    expect(sent.map((w) => w.code)).toEqual(["startup-failed", "brain-failing", "message-unsent", "claude-version-unknown", "claude-shadowed"]);
+    for (const w of sent) expect([w.code, JSON.stringify(w.facts ?? {}).includes(own)]).toEqual([w.code, true]); // there is something to hide
+    expect(withHealthLinks(sent, true).map((w) => [w.message, w.facts])).toEqual(sent.map((w) => [w.message, w.facts])); // this computer, no privacy: as they are
+    const clean = (local: boolean) => {
+      const out = withHealthLinks(sent, local);
+      const json = JSON.stringify(out);
+      expect(json).not.toContain(own);
+      expect(json).not.toContain(basename(own));
+      expect(json).not.toMatch(/(?<![\w.~:/#])\/(?:[^\s/()"]+\/)+/);
+      return out;
+    };
+    const far = clean(false);
+    expect(far[0]).toMatchObject({ message: "Startup failed: spawn claude ENOENT, see https://example.com/help/a", facts: { detail: "spawn claude ENOENT, see https://example.com/help/a" } });
+    expect(far[2]!.facts).toMatchObject({ said: "read notes.md and /compact" });
+    expect(far[4]!.facts).toMatchObject({ used: "claude", usedDir: "~", newer: "claude", newerDir: "bin" });
+    setPrivacy(true);
+    try {
+      expect(clean(true)[4]!.facts).toMatchObject({ used: "~/claude", newer: "~/.local/bin/claude", newerDir: "~/.local/bin" });
+      clean(false);
     } finally {
       setPrivacy(false);
     }

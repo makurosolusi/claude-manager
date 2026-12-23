@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { HostCallError, HostDownError, type hostSubscribe } from "../src/host/host.client.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
+import { buildNeeds } from "../src/needs/needs.build.ts";
+import type { NeedsView } from "../src/needs/needs.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { hostDownOk } from "../src/server/api.routes.ts";
 import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
@@ -97,6 +99,24 @@ describe("answers", () => {
     expect(shown.items[0]!.options[0]).toBe("~/client/logo.png");
     await post("answer", { answers: [{ id: 3, answer: shown.items[0]!.options[0] }, { id: 4, answer: "no" }] });
     expect(sent.at(-1)!.args).toMatchObject({ answers: [{ id: 3, answer: path }, { id: 4, answer: "no" }] });
+  });
+
+  test("privacy mode masks the facts behind a text as it masks the text", async () => {
+    const path = `${home.home}/client/run.sh`;
+    const view = buildNeeds({
+      approvals: [], requests: [], questions: [], parked: [], friends: [], closed: [], partial: [],
+      browsers: [{ id: "b", managerId: null, name: "Max's browser", agent: "Max", why: `upload ${path}`, at: 1 }],
+      chats: [{ id: "m1", resumes: false, view: { state: "failed", reason: "crash", since: 1, workers: 0, asks: 0, detail: `crash: ${path} not found` } }],
+      jobs: [{ id: "j", runId: "r", subject: `run ${path}`, timeout: false, managerId: null, at: 1 }], finished: [{ id: 1, key: "finished:1:1", managerId: null, project: "p", title: "t", moved: 1, why: "unverified" }],
+    }, new Map(), 2);
+    expect(view.items.map((i) => JSON.stringify(i.say?.facts).includes(path))).toEqual([true, true, true, false]);
+    setPrivacy(true);
+    const shown = (await (await mod(() => view).get()).json()) as NeedsView;
+    expect(JSON.stringify(shown)).not.toContain(home.home);
+    expect(shown.items.map((i) => i.say)).toEqual([
+      { code: "browser", facts: { agent: "Max", why: "upload ~/client/run.sh" } }, { code: "chat-stopped", facts: { exit: "crash: ~/client/run.sh not found" } },
+      { code: "job-failed", facts: { job: "run ~/client/run.sh" } }, { code: "finished", facts: { why: "unverified" } },
+    ]);
   });
 });
 

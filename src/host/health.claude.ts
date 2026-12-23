@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import { shadowFix } from "../claude/claude.installs.ts";
 import { CLAUDE_TESTED_FLOOR, versionBelow, versionRule } from "../claude/claude.versions.ts";
 import type { ClaudeInstallFact } from "./health.context.ts";
@@ -30,21 +31,27 @@ export function claudeHealth(rec: ManagerRecord, ctx: HealthContext, platform: s
   const where = { claude: { path: c?.path ?? null, checkedAt: c?.checkedAt ?? null } };
   const v = ctx.claudeVersion;
   if (c?.readError) {
-    return [{ code: "claude-version-unknown", severity: "warn", message: `Could not read the Claude Code version: ${c.readError}`, primaryAction: act("Re-check", CLAUDE_RECHECK_VERB), ...where }];
+    return [{ code: "claude-version-unknown", severity: "warn", message: `Could not read the Claude Code version: ${c.readError}`, facts: { why: c.readError }, primaryAction: act("Re-check", CLAUDE_RECHECK_VERB), ...where }];
   }
   const out: Warning[] = [];
   const rule = versionRule(v, platform);
   if (v !== null && rule) {
     const message = rule.level === "error" ? `Claude Code ${v} is too old: ${rule.why}. Update it to keep working.` : `Claude Code ${v} is older than the tested ${CLAUDE_TESTED_FLOOR}: ${rule.why}. Work goes on.`;
-    out.push({ code: "claude-outdated", severity: rule.level, message, primaryAction: act("Update Claude Code", "claude.update"), ...where });
+    out.push({ code: "claude-outdated", severity: rule.level, message, facts: { version: v, tested: CLAUDE_TESTED_FLOOR, broken: rule.level === "error", below: rule.below /* which rule: the page has its reason */ }, primaryAction: act("Update Claude Code", "claude.update"), ...where });
   }
   const winner = c?.installs.find((i) => i.wins);
   const newer = winner?.version ? c!.installs.filter((i) => !i.wins && i.version && versionBelow(winner.version!, i.version)).sort((a, b) => (versionBelow(a.version!, b.version!) ? 1 : -1))[0] : undefined;
   if (winner && newer) {
-    out.push({ code: "claude-shadowed", severity: "warn", message: `Chats run ${winner.path} (${winner.version}), but ${newer.path} is newer (${newer.version}). ${shadowFix(winner, newer)}`, primaryAction: act("Open Claude settings", CLAUDE_PAGE_VERB), ...where });
+    const fix = shadowFix(winner, newer);
+    const facts = {
+      used: winner.path, usedVersion: winner.version, usedDir: dirname(winner.path), newer: newer.path, newerVersion: newer.version, newerDir: dirname(newer.path),
+      /** The command that takes the older one away; null: its file is removed by hand. */
+      uninstall: winner.method === "npm" || winner.method === "brew" ? /, or (\S+ uninstall [^,]+),/.exec(fix)?.[1] ?? null : null,
+    };
+    out.push({ code: "claude-shadowed", severity: "warn", message: `Chats run ${winner.path} (${winner.version}), but ${newer.path} is newer (${newer.version}). ${fix}`, facts, primaryAction: act("Open Claude settings", CLAUDE_PAGE_VERB), ...where });
   }
   if (childOld(rec, v)) {
-    out.push({ code: "claude-child-old", severity: "info", message: `This chat still runs Claude Code ${rec.claudeVersion}; ${v} is installed. It restarts on ${v} by itself when idle.`, primaryAction: act("Restart this chat", RESTART_VERB), ...where });
+    out.push({ code: "claude-child-old", severity: "info", message: `This chat still runs Claude Code ${rec.claudeVersion}; ${v} is installed. It restarts on ${v} by itself when idle.`, facts: { runs: rec.claudeVersion ?? null, installed: v }, primaryAction: act("Restart this chat", RESTART_VERB), ...where });
   }
   return out;
 }

@@ -3,6 +3,14 @@ import type { Task } from "../tasks/tasks.types.ts";
 
 export type NeedKind = "approval" | "question" | "browser" | "crash" | "budget" | "friend" | "job" | "finished";
 
+/**
+ * What a text of the host is about, as plain data: names, counts, times, a title. Never a secret or a sentence of the host. Pages and
+ * hosts of different ages meet, so a code keeps its facts for good: other facts need another code.
+ */
+export type SayFacts = Record<string, string | number | boolean | null>;
+/** The code of a text and its facts, with which the page says it in its own language (src/web/lib/host.say.ts). */
+export interface Say { code: string; facts: SayFacts }
+
 /** One thing that waits on the owner. */
 export interface NeedItem {
   key: string;
@@ -14,6 +22,8 @@ export interface NeedItem {
   taskId: number | null;
   title: string;
   detail?: string;
+  /** The host's own words in `title` and `detail`. Absent when both are somebody else's, and from a host older than the page. */
+  say?: Say;
   tone: "warning" | "danger";
   options?: string[];
   recommend?: string;
@@ -31,7 +41,7 @@ export interface NeedsView {
   /** How many are snoozed. */
   later: number;
   /** Those by name, the one that is back soonest first. Absent from a host older than the page. */
-  laterItems?: { keys: string[]; title: string; until: number }[];
+  laterItems?: { keys: string[]; title: string; say?: Say; until: number }[];
   /** Sources that could not be read: with any here, a count of 0 is not "all clear". */
   partial: NeedKind[];
   /** Requests closed by themselves, for Undo. */
