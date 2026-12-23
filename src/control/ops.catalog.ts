@@ -99,6 +99,10 @@ const PEOPLE_CHAT = "owner only, dashboard only: private messages between people
 const IMAGE_DELETE ="dashboard only: the owner deletes stored chat images; the route refuses agent callers";
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
+  { method: "POST", path: "/api/needs/answer", reason: CONSENT },
+  { method: "POST", path: "/api/needs/undo", reason: CONSENT },
+  { method: "POST", path: "/api/needs/snooze", reason: CONSENT },
+  { method: "POST", path: "/api/needs/finish", reason: CONSENT },
   { method: "POST", path: "/api/peers/open", reason: "dashboard only: the owner's Call in Inbox › People opens a thread as a person; a manager opens one with its peer_open tool, and no command can tell which manager runs it" },
   { method: "POST", path: "/api/remotes/_test", reason: "dashboard only: the add-remote wizard's ssh check before saving; on a terminal, remotes add --ssh runs the same nodes status check over ssh before it saves the node" },
   { method: "POST", path: "/api/tasks", reason: "dashboard only: the owner adds a task on the Tasks page and it reaches the manager as a note; a manager files the owner's requests with request_file or `app change tasks.file`, and its own tasks go through TaskCreate, which the host mirrors" },

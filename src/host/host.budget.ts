@@ -169,6 +169,11 @@ export class HostBudget {
     this.d.onEvent({ type: "budget", state });
   }
 
+  /** Marks what no push says: a pause of yesterday ended at midnight, or while the host was down. */
+  refresh(): void {
+    for (const m of this.d.reg.list()) this.markLifted(m, !this.paused(m.id));
+  }
+
   /** A manager the budget stopped says so only while the budget still pauses it. It stays suspended: the owner's send or Resume wakes it. */
   private markLifted(m: ManagerRecord, lifted: boolean): void {
     if (m.exit?.reason !== "budget" || !!m.exit.lifted === lifted) return;
@@ -288,8 +293,8 @@ export function checkState(v: unknown): BudgetState {
   return v as unknown as BudgetState;
 }
 
-/** "Paused by budget" for a manager the budget stopped, until the pause is lifted; its action opens the budget page (override or limits). */
-export function budgetHealth(rec: ManagerRecord): Warning[] {
-  if (rec.exit?.reason !== "budget" || rec.exit.lifted) return [];
+/** "Paused by budget" for a manager the budget stopped, while it is `paused` now (`HostBudget.paused`); its action opens the budget page (override or limits). */
+export function budgetHealth(rec: ManagerRecord, paused: boolean): Warning[] {
+  if (rec.exit?.reason !== "budget" || !paused) return [];
   return [{ code: "budget-paused", severity: "warn", message: "Paused by budget", primaryAction: { label: "Open budget", verb: BUDGET_PAGE_VERB, args: {} } }];
 }

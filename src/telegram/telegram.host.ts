@@ -233,7 +233,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
     push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
-    inQuiet: (t) => inQuietHours(settings(), new Date(t)), sleeping: d.sleeping, followState, log: d.log,
+    inQuiet: (t) => inQuietHours(settings(), new Date(t)), sleeping: d.sleeping, target, redact, followState, log: d.log,
   });
   const fastLane = createFastLane({ target, call, nameOf, doing: (id) => relay.doing(id), queued: () => relay.pending().length, now, log: d.log });
   const photos = createPhotos({
@@ -250,7 +250,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
     track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, voiceWords: d.voiceWords, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
-    onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), now, log: d.log,
+    onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), redact, now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote, record: (m) => (ownerAt = now(), svc.history?.received(m)),
     listen: (m) => listenVoice(m, { api: () => api, transcribe: hear, log: d.log }), spoken: (id, text) => recordSpoken(id, text, d.log),
   });
@@ -273,6 +273,14 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   }
   const ready = useToken().catch((err: unknown) => d.log(`telegram: start failed: ${msg(err)}`));
   void ready.then(() => recoverPending({ pending, relay, managers: () => d.reg.list(), now, log: d.log })).catch((err: unknown) => d.log(`telegram: pending replies not recovered: ${msg(err)}`));
+  /** Filed questions still open that never went out: one held in quiet hours or sleep lived only in the memory of the host before. */
+  const sendMissedQuestions = async (): Promise<void> => {
+    if (!looping || !owner()) return;
+    for (const m of d.reg.list()) {
+      for (const question of (await call("questions.list", { managerId: m.id })).items) if (!svc.store.sent(`question:${question.id}`)) notifier.onEvent({ type: "question", managerId: m.id, question });
+    }
+  };
+  void ready.then(sendMissedQuestions).catch((err: unknown) => d.log(`telegram: open questions not sent again: ${msg(err)}`));
 
   const summary = (): string => {
     const ms = d.reg.list().filter((m) => m.mode === "chat" && !m.unattended);

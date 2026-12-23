@@ -119,6 +119,10 @@ export function createFeeds(opts: FeedOptions = {}) {
     voiceSeen.add(id);
     if (voiceSeen.size > VOICE_SEEN_MAX) voiceSeen.delete(voiceSeen.values().next().value!);
     if (event.type === "drive") return drive.deliver(event);
+    toOwnerTabs(event);
+  }
+
+  function toOwnerTabs(event: Parameters<typeof send>[1]) {
     for (const ws of o.voiceTo()) if (ws.data.hello) send(ws, event);
   }
 
@@ -127,6 +131,7 @@ export function createFeeds(opts: FeedOptions = {}) {
     const onEvent = (event: HostEvent) => {
       if (feed.gen !== gen) return;
       if (isAnnounced(event)) return announce(event);
+      if (event.type === "work") return; // every tab gets it once, from the host-wide feed
       if (event.type === "snapshot") [feed.synced, feed.delay] = [true, o.minMs];
       // Health is masked per client: another device sees Claude Code binaries by file name only.
       const frameFor = (local: boolean): ServerFrame => (event.type === "health" ? { ...event, health: withHealthLinks(event.health, local) } : event);
@@ -179,6 +184,8 @@ export function createFeeds(opts: FeedOptions = {}) {
   function connectGlobal(g: NonNullable<typeof global>) {
     const lost = () => {
       if (global !== g || g.retry) return;
+      // The host went away (told once, not at every retry): pages read again and see it.
+      if (g.delay === o.minMs) toOwnerTabs({ type: "work", id: crypto.randomUUID(), managerIds: [] });
       g.stop?.();
       g.stop = null;
       g.retry = setTimeout(() => { g.retry = null; if (global === g) connectGlobal(g); }, g.delay * (1 + Math.random() * RESUBSCRIBE_JITTER));
@@ -186,7 +193,8 @@ export function createFeeds(opts: FeedOptions = {}) {
     };
     g.stop = o.subscribe(GLOBAL_FEED, (event) => {
       g.delay = o.minMs;
-      if (isAnnounced(event)) announce(event);
+      if (event.type === "work") toOwnerTabs(event);
+      else if (isAnnounced(event)) announce(event);
     }, { onError: (err) => (err instanceof HostCallError ? console.warn(`dashboard: host-wide events: ${err.message}`) : lost()), onClose: lost });
   }
 
