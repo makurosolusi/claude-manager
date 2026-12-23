@@ -159,10 +159,12 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
   };
 }
 
+/** What a write really does: `reject` with `block: true` is `reject-block`. */
+export const verbDone = (verb: string, body: Record<string, unknown>): string => (verb === "reject" && body.block === true ? "reject-block" : verb);
+
 export async function reviewWrite(ctx: ChatCtx, db: Database, verb: string, body: Record<string, unknown>): Promise<Response> {
   if (verb === "message-settings") return Response.json(changeSettings(db, body));
-  const block = verb === "reject-block" || (verb === "reject" && body.block === true);
   const ref = parseReviewId(db, str(body.id)); // a CliError becomes a plain answer in withPeers
-  const r = await reviewAct(ctx, db, (block ? "reject-block" : verb) as ReviewVerb, ref, str(body.to));
+  const r = await reviewAct(ctx, db, verbDone(verb, body) as ReviewVerb, ref, str(body.to));
   return Response.json({ ...r, item: itemOf(db, r.item, new Map(listContacts(db).map((c) => [c.deviceId, c.name]))) });
 }

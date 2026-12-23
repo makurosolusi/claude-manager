@@ -39,6 +39,9 @@ export const listOpenInvites = (db: Database): { id: string; trust: Trust; expir
   (db.query("SELECT id, trust, expires_at FROM invites WHERE used_at IS NULL AND expires_at > ? ORDER BY expires_at DESC").all(Date.now()) as { id: string; trust: Trust; expires_at: number }[])
     .map((r) => ({ id: r.id, trust: r.trust, expiresAt: r.expires_at }));
 
+/** Whom invite `id` was made for, also once it is over; null when there is none. */
+export const inviteTrust = (db: Database, id: string): Trust | null => (db.query("SELECT trust FROM invites WHERE id = ?").get(id) as { trust: Trust } | null)?.trust ?? null;
+
 /** True while this device has an unused, unexpired invite out (the host then polls for the joiner's answer). */
 export const hasOpenInvite = (db: Database): boolean =>
   db.query("SELECT 1 FROM invites WHERE used_at IS NULL AND expires_at > ?").get(Date.now()) !== null;

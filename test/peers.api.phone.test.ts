@@ -121,6 +121,9 @@ describe("invite", () => {
     expect(await send("cancel", { invite: own })).toMatchObject({ status: 403, body: { code: "phone_not_allowed" } });
     expect(listOpenInvites(mine.db)).toHaveLength(1);
     expect((await send("cancel", { invite: "nope" })).status).toBe(404);
+    mine.db.query("UPDATE invites SET expires_at = 1").run(); // over, but still his own to take away
+    expect(await send("cancel", { invite: own })).toMatchObject({ status: 403, body: { code: "phone_not_allowed" } });
+    expect(mine.db.query("SELECT id FROM invites").all()).toEqual([{ id: own }]);
   });
 });
 
@@ -135,6 +138,30 @@ describe("block", () => {
     expect(byPhone()).toMatchObject([
       { actor: "owner", action: "phone-unblock", device: friendId, detail: `by ${phoneId} ${PHONE}` }, { actor: "owner", action: "phone-block", device: friendId },
     ]);
+  });
+});
+
+describe("his own devices", () => {
+  test("a phone neither blocks nor unblocks one, however it is named; answering stays possible", async () => {
+    const id = arrive();
+    mine.db.query("UPDATE contacts SET trust = 'mine'").run();
+    const no = { status: 403, body: { code: "phone_not_allowed", error: "This is one of your own devices. Block or unblock it on your computer." } };
+    for (const device of [friendId, friendId.toLowerCase(), friendId.slice(0, 8), getContact(mine.db, friendId)!.name]) {
+      for (const verb of ["block", "unblock"]) expect([verb, device, await send(verb, { device })]).toMatchObject([verb, device, no]);
+    }
+    expect(await send("reject-block", { id })).toMatchObject(no);
+    expect(await send("reject", { id, block: true })).toMatchObject(no);
+    expect([getContact(mine.db, friendId)?.blocked, state(), byPhone()]).toEqual([false, "waiting", []]);
+    mine.db.query("UPDATE contacts SET blocked = 1").run(); // blocked on the computer: it stays so
+    expect(await send("unblock", { device: friendId })).toMatchObject(no);
+    expect(getContact(mine.db, friendId)?.blocked).toBe(true);
+    mine.db.query("UPDATE contacts SET blocked = 0").run();
+    expect((await send("reject", { id })).status).toBe(200);
+  });
+
+  test("the computer itself still may", async () => {
+    mine.db.query("UPDATE contacts SET trust = 'mine'").run();
+    expect((await call(req("POST", "/api/peers/block", { device: friendId }))).status).toBe(200);
   });
 });
 
@@ -169,6 +196,12 @@ describe("answering a request", () => {
     expect((await send("reject-block", { id: b })).status).toBe(200);
     expect(getContact(mine.db, friendId)?.blocked).toBe(true);
     expect(byPhone().map((e) => e.action)).toEqual(["phone-reject-block", "phone-reject"]);
+  });
+
+  test("a No that also blocks is recorded as one, whichever way it is asked for", async () => {
+    expect((await send("reject", { id: arrive(), block: true })).status).toBe(200);
+    expect(getContact(mine.db, friendId)?.blocked).toBe(true);
+    expect(byPhone()).toMatchObject([{ action: "phone-reject-block", device: friendId, msg: MSG }]);
   });
 
   test("the block stands and is recorded also when the relay refuses it", async () => {
