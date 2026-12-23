@@ -86,7 +86,8 @@ describe("the other kinds", () => {
   test("finished requests: one Close for the card, Show has each by name", () => {
     const row = needRow(item("finished", ["finished:4:11", "finished:9:12", "finished:10:13"], { title: "3 requests look finished", detail: "Pay\nShip\n+1 more" }), x());
     expect(row.buttons).toEqual([{ label: "Close 3", act: { kind: "close", ids: [4, 9, 10] } }]);
-    expect(row.tasks).toEqual([{ id: 4, title: "Pay" }, { id: 9, title: "Ship" }, { id: 10, title: "T-10" }]);
+    expect(row.tasks).toEqual([{ id: 4, title: "Pay" }, { id: 9, title: "Ship" }]);
+    expect(row.unnamed).toBe(1); // the host's card names only the first few
     expect(needRow(item("finished", ["finished:4:11"], { title: "Pay", detail: "quiet for a day" }), x()).tasks).toEqual([{ id: 4, title: "Pay" }]);
   });
 });
@@ -97,6 +98,7 @@ test("yes to all takes the recommendations and plain yes or no, and says how man
   const items = [q(1, "Which colour?", { options: ["Blue", "Green"], recommend: "Blue" }), q(2, "May I start?"), q(3, "Which size?", { options: ["S", "L"] }), q(4, "May I test?", { managerId: "m2" }), item("job", ["job:j:r"])];
   expect(acceptAll(view(items))).toEqual({ answers: [{ id: 1, answer: "Blue", question: "Which colour?" }, { id: 2, answer: "yes", question: "May I start?" }, { id: 4, answer: "yes", question: "May I test?" }], left: 1 });
   expect(acceptAll(view(items), "m2").answers.map((a) => a.id)).toEqual([4]);
+  expect(acceptAll(view([q(9, "May I push?", { detail: "Your answer does not allow a push." })])).answers[0]!.note).toBe("Your answer does not allow a push."); // the host's word stays under it
   expect(acceptAll(null)).toEqual({ answers: [], left: 0 });
 });
 

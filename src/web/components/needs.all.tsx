@@ -13,7 +13,7 @@ export function AcceptAllList({ all, busy, onSend, onCancel }: { all: AcceptAll;
   return (
     <section aria-label="Yes to all" className="flex min-w-0 flex-col gap-2 rounded-md border bg-background p-2.5">
       <ul className="flex max-h-60 min-w-0 flex-col gap-1.5 overflow-y-auto">
-        {all.answers.map((a) => <li key={a.id} className="min-w-0 text-xs [overflow-wrap:anywhere]"><span className="text-muted-foreground">{a.question}</span> <strong className="font-medium">{a.answer}</strong></li>)}
+        {all.answers.map((a) => <li key={a.id} className="min-w-0 text-xs [overflow-wrap:anywhere]"><span className="text-muted-foreground">{a.question}</span> <strong className="font-medium">{a.answer}</strong>{a.note && <span className="block text-muted-foreground">{a.note}</span>}</li>)}
       </ul>
       {all.left > 0 && <p className="text-xs text-muted-foreground">{all.left === 1 ? "1 question has no recommendation and stays open." : `${all.left} questions have no recommendation and stay open.`}</p>}
       <div className="flex flex-wrap gap-1.5">
@@ -43,7 +43,7 @@ export function AcceptAllOf({ chat, open, onClose }: { chat: string; open: boole
   return (
     <>
       {open && <AcceptAllList all={all} busy={!all.answers.length} onCancel={() => onClose(false)} onSend={() => { actions.answerAll(all.answers); onClose(true); }} />}
-      {actions.toasts}
+      {actions.said}
     </>
   );
 }

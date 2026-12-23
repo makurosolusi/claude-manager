@@ -130,7 +130,7 @@ async function write<T>(action: "answer" | "undo" | "snooze" | "finish", body: o
 
 export interface OwnerAnswer { id: number; answer: string }
 /** Sends his answers; the ones another device settled first are missing from `items`. The manager gets them after UNDO_ANSWER_MS. */
-export const answerQuestions = (answers: readonly OwnerAnswer[]) => write<{ items: OwnerQuestion[] }>("answer", { answers });
+export const answerQuestions = (answers: readonly OwnerAnswer[]) => write<{ items: OwnerQuestion[] }>("answer", { answers: answers.map(({ id, answer }) => ({ id, answer })) });
 export const undoAnswers = (ids: readonly number[]) => write<{ items: OwnerQuestion[] }>("undo", { ids });
 /** Puts keys off until tonight or tomorrow, dismisses them until they change, or (null) brings them back; `until` is when they return. */
 export const putOff = (keys: readonly string[], until: "tonight" | "tomorrow" | "dismiss" | null) => write<{ until: number | null }>("snooze", { keys, until });

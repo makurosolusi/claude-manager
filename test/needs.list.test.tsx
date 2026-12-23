@@ -16,7 +16,7 @@ import type { NeedRow } from "../src/web/lib/overview.suggest.ts";
 const NOW = new Date(2026, 11, 23, 14, 2).getTime();
 const item = (kind: NeedKind, keys: string[], over: Partial<NeedItem> = {}): NeedItem =>
   ({ key: keys[0]!, keys, kind, at: NOW - 2 * 3_600_000, managerId: "m1", taskId: null, title: "May I start?", tone: "warning", canSnooze: false, ...over });
-const actions: NeedsActions = { busy: new Set(), act: () => {}, answerAll: () => {}, later: () => {}, back: () => {}, undoClosed: () => {}, toasts: null };
+const actions: NeedsActions = { busy: new Set(), act: () => {}, answerAll: () => {}, later: () => {}, back: () => {}, undoClosed: () => {}, said: [] };
 const html = (row: NeedRow, over: Partial<NeedRowProps> = {}) => renderToStaticMarkup(createElement(NeedRowView, { row, who: "Checkout", now: NOW, readOnly: false, actions, requests: [], ...over }));
 const text = (s: string) => s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const question: NeedRow = {

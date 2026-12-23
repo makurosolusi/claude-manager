@@ -34,6 +34,8 @@ export interface NeedRow {
   link?: { label: string; href: string; jump?: boolean };
   /** The finished requests behind a grouped card, for Show. */
   tasks?: { id: number; title: string }[];
+  /** Requests the host's card counts but does not name. */
+  unnamed?: number;
 }
 
 export interface RowInputs {
@@ -107,9 +109,10 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
     }
     case "finished": {
       const ids = idsOf(item, "finished").map((k) => Number(stem(k)));
-      const titles = item.detail?.split("\n") ?? [];
-      const tasks = ids.map((id, n) => ({ id, title: ids.length === 1 ? item.title : n < titles.length && !titles[n]!.startsWith("+") ? titles[n]! : `T-${id}` }));
-      return { item, buttons: [{ label: ids.length > 1 ? `Close ${ids.length}` : "Close", act: { kind: "close", ids } }], tasks };
+      // The card's detail names the first few, one per line in the order of the keys; the rest are a number.
+      const titles = ids.length === 1 ? [item.title] : (item.detail?.split("\n") ?? []).filter((t) => !/^\+\d+ more$/.test(t));
+      const tasks = titles.slice(0, ids.length).map((title, n) => ({ id: ids[n]!, title }));
+      return { item, buttons: [{ label: ids.length > 1 ? `Close ${ids.length}` : "Close", act: { kind: "close", ids } }], tasks, unnamed: ids.length - tasks.length };
     }
   }
 }
@@ -117,14 +120,14 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
 /** The ids ("T-12") of the finished requests that wait for his look. */
 export const finishedIds = (view: NeedsView | null): Set<string> => new Set((view?.items ?? []).filter((i) => i.kind === "finished").flatMap((i) => idsOf(i, "finished").map((k) => `T-${stem(k)}`)));
 
-export interface AcceptAll { answers: (OwnerAnswer & { question: string })[]; /** Questions with nothing to say yes to; they stay open. */ left: number }
+export interface AcceptAll { answers: (OwnerAnswer & { question: string; /** The host's word under it: an answer is no permission. */ note?: string })[]; /** Questions with nothing to say yes to; they stay open. */ left: number }
 /** What "yes to all" answers, of one chat or of all of them: the rule of the host's "ya semua". */
 export function acceptAll(view: NeedsView | null, chat?: string): AcceptAll {
   const questions = (view?.items ?? []).filter((i) => i.kind === "question" && (!chat || i.managerId === chat));
   const answers = questions.flatMap((i) => {
     const [id] = idsOf(i, "question").map(Number);
     const answer = id ? acceptAnswer({ text: i.title, recommend: i.recommend ?? null, options: i.options ?? [] }) : null;
-    return id && answer ? [{ id, answer, question: i.title }] : [];
+    return id && answer ? [{ id, answer, question: i.title, ...(i.detail ? { note: i.detail } : {}) }] : [];
   });
   return { answers, left: questions.length - answers.length };
 }

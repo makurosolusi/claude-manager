@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { NeedItem } from "../../needs/needs.types.ts";
+import { NoticeBar } from "@/components/notice.bar.tsx";
 import { answerAll } from "@/components/policy.request.group.tsx";
-import { Toast, type ToastAction } from "@/components/toaster.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { plural } from "@/lib/format.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
@@ -75,18 +75,23 @@ export interface NeedsActions {
   /** Brings back what was put off. */
   back: (keys: readonly string[]) => void;
   undoClosed: (batch: string) => void;
-  /** The results of the last actions, with Undo; render it where it outlives the row. */
-  toasts: ReactNode;
+  /** What the last actions did, with Undo, one line each; render it above the list, where it outlives the row and covers nothing. */
+  said: ReactNode[];
 }
 
 interface Said extends Done { id: number; failed?: boolean }
 
-/** One toast; its own component, so its timer keeps running while others come and go. */
-function SaidToast({ said, onGone, onFail }: { said: Said; onGone: (id: number) => void; onFail: (text: string) => void }) {
+/** One line, "Answered: Yes · Undo"; its own component, so its timer keeps running while others come and go. */
+function SaidLine({ said, onGone, onFail }: { said: Said; onGone: (id: number) => void; onFail: (text: string) => void }) {
   const [close] = useState(() => () => onGone(said.id));
-  const undo = said.undo;
-  const action: ToastAction | undefined = undo && { label: "Undo", onClick: () => void undo().catch((e: unknown) => onFail(couldnt("undo it", whyOf(e)))) };
-  return <Toast tone={said.failed ? "danger" : "success"} onClose={close} action={action} autoDismissMs={said.undoMs}>{said.text}</Toast>;
+  const { undo } = said;
+  const takeBack = () => { close(); void undo!().catch((e: unknown) => onFail(couldnt("undo it", whyOf(e)))); };
+  return (
+    <NoticeBar tone={said.failed ? "danger" : "success"} onClose={close} autoDismissMs={said.undoMs}>
+      <span className="[overflow-wrap:anywhere]">{said.text}</span>
+      {undo && <> · <button type="button" onClick={takeBack} className="rounded-sm font-medium underline underline-offset-2 focus-ring max-sm:-my-3 max-sm:min-h-11 max-sm:min-w-11">Undo</button></>}
+    </NoticeBar>
+  );
 }
 
 let ids = 0;
@@ -122,6 +127,6 @@ export function useNeedsActions(): NeedsActions {
       return { text: `Back ${backAt(r.until)}`, undo };
     }),
     undoClosed: (batch) => void go([batch], "undo it", async () => { await undoFinished(batch); return null; }),
-    toasts: said.map((s) => <SaidToast key={s.id} said={s} onGone={gone} onFail={fail} />),
+    said: said.map((s) => <SaidLine key={s.id} said={s} onGone={gone} onFail={fail} />),
   };
 }

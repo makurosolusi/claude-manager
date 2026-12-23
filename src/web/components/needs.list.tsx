@@ -104,14 +104,14 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
     meta: count > 0 && !needs.fresh ? `as of ${clockAt(view!.at)}` : "",
     body: (
       <>
+        {actions.said}
         {line}
         {!readOnly && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
         {count > 0 && <NeedRows items={view!.items} chat={chat} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} first={SHOW_MORE_WIDGET} />}
         {foot}
       </>
     ),
-    calm: (line || (view && (view.later > 0 || view.closed.length > 0))) && <div className="flex min-w-0 flex-col gap-1 px-1">{line}{foot}</div>,
-    toast: actions.toasts,
+    calm: (line || actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0))) && <div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div>,
   };
 }
 
@@ -131,17 +131,19 @@ export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false }
   const now = useNow();
   const items = (needs.view?.items ?? []).filter((i) => !skipApprovals || i.kind !== "approval");
   const note = needsNote(needs);
-  if (!items.length && (limit != null || skipApprovals)) return actions.toasts;
+  if (!items.length && (limit != null || skipApprovals)) return actions.said;
   return (
     <section aria-label="Needs you" className="flex flex-col gap-2">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">{skipApprovals ? "Also waiting" : "Needs you"} {!skipApprovals && needs.count > 0 && <span className="text-muted-foreground tabular-nums">{needs.count}</span>}
-        {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {needs.count}</a>}
-      </h2>
+      {skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">Also waiting</h2> : (
+        <h2 className="flex items-center gap-2 text-sm font-semibold">Needs you {needs.count > 0 && <span className="text-muted-foreground tabular-nums">{needs.count}</span>}
+          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {needs.count}</a>}
+        </h2>
+      )}
+      {actions.said}
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
       {!readOnly && !skipApprovals && <AcceptAllButton all={acceptAll(needs.view)} actions={actions} />}
       {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedRows items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} first={SHOW_MORE_PANEL} /></div>}
       <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} now={now} />
-      {actions.toasts}
     </section>
   );
 }

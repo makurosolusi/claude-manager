@@ -13,6 +13,7 @@ import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import type { NeedRow } from "@/lib/overview.suggest.ts";
 import { refreshNeeds } from "@/lib/needs.store.ts";
 import { ago } from "@/lib/reminders.view.ts";
+import { useTasksLink } from "@/lib/tasks.link.ts";
 import { cn } from "@/lib/cn.ts";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
@@ -78,6 +79,7 @@ function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number
 export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave }: NeedRowProps) {
   const { item, link, field, tasks } = row;
   const taskHref = useTaskHref();
+  const tasksLink = useTasksLink();
   const [writing, setWriting] = useState(false);
   const [showing, setShowing] = useState(false);
   const busy = item.keys.some((k) => actions.busy.has(k));
@@ -90,7 +92,8 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
     onLeave?.();
   };
   const go = link && <a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={`${link.label}: ${item.title}`}>{link.label}</a>;
-  const detail = tasks && tasks.length > 1 ? undefined : row.what ? undefined : item.detail;
+  const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={item.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
+  const detail = row.what || (tasks && tasks.length > 1) ? undefined : item.detail;
   return (
     <li className="flex min-w-0 items-start gap-2 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>
       <LiveDot tone={item.tone} label={item.tone === "danger" ? "Problem" : "Needs you"} pulse={false} className="mt-1.5" />
@@ -100,6 +103,7 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
         {detail && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{detail}</p>}
         {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
+        {!row.buttons.length && own}
         {!readOnly && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {row.buttons.map((b) => (
@@ -114,10 +118,11 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
             <LaterButtons item={item} now={now} busy={busy} onPick={(until) => actions.later(item, until)} />
           </div>
         )}
-        {!readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={item.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />}
+        {row.buttons.length > 0 && own}
         {tasks && tasks.length > 1 && (showing || readOnly) && (
           <ul aria-label="Finished requests" className="flex min-w-0 flex-col">
             {tasks.map((t) => <li key={t.id} className="min-w-0"><a href={taskHref(`T-${t.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{t.title}</a></li>)}
+            {!!row.unnamed && <li><a href={tasksLink({ status: "todo,in_progress,review" })} onClick={onLeave} className="block py-1 text-xs text-muted-foreground hover:underline focus-ring max-sm:min-h-11">{row.unnamed} more on Tasks</a></li>}
           </ul>
         )}
       </div>
