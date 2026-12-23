@@ -63,6 +63,9 @@ async function setup(o: { path?: string; since?: number; swept?: boolean } = {})
     merged: async (_root, sha) => { asked.push(sha); during?.(); return sha.startsWith("merged"); },
     branchMerged: async () => { asked.push("branch"); return true; },
     cleanInBase: async (_root, files) => { asked.push("clean"); return files.every((f) => f.endsWith("/a.ts")); }, // the main branch holds a.ts
+    allInBase: async (_root, files) => { asked.push("clean"); return files.every((f) => f.endsWith("/a.ts")); },
+    ownCommit: async (_root, sha) => sha.startsWith("merged"),
+    unignored: async (_root, files) => [...files],
     branch: async () => null,
   };
   const reg = Object.assign(fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: PROJECT, brainKey: PROJECT, transcriptPath: null }]), { workNow: (id: string) => ({ working: open.has(id) }) });
@@ -630,12 +633,12 @@ describe("the old pile", () => {
 describe("what the host saw of the result: edits in the main branch", () => {
   const since = () => Date.now() - 60_000;
   /** A request with one run on a real repo, judged after the quiet time. */
-  async function judged(make: (repo: ReturnType<typeof tempRepo>) => Partial<RunEvidence>) {
+  async function judged(make: (repo: ReturnType<typeof tempRepo>) => Partial<RunEvidence>, ended = T0) {
     const r = await setup();
     r.s.git = gitCheck(() => undefined);
     const repo = tempRepo(dirs);
     const request = add(r.db, { title: "change the page", source: "owner", kind: "request", status: "review", cwd: repo.dir }, T0);
-    ran(r.db, request.id, T0, evidence({ commits: [], files: [], ...make(repo) }), "verified", since());
+    ran(r.db, request.id, ended, evidence({ commits: [], files: [], ...make(repo) }), "verified", since());
     r.wait(FINISH_QUIET_MS);
     await r.finish.tick();
     return r.status(request.id);
@@ -682,27 +685,70 @@ describe("what the host saw of the result: edits in the main branch", () => {
     }
   });
 
-  test("a helper that wrote scratch files only is not held for a commit, but needs the answer", async () => {
+  test.each(["/tmp/scratch/notes.md", "/home/x/.claude/memory/notes.md", "../sibling/a.ts"])("a helper that wrote only outside the project (%s) is not held for a commit, but needs the answer", async (file) => {
     const r = await setup();
-    const t = add(r.db, { title: "explain the page", source: "owner", kind: "request", status: "review", cwd: "/work/proj" }, T0);
-    ran(r.db, t.id, T0, evidence({ commits: [], files: ["/tmp/scratch/notes.md"] }));
+    r.s.git = gitCheck(() => undefined);
+    const repo = tempRepo(dirs);
+    const t = add(r.db, { title: "explain the page", source: "owner", kind: "request", status: "review", cwd: repo.dir }, T0);
+    ran(r.db, t.id, T0, evidence({ commits: [], files: [file] }));
     r.wait(ASK_QUIET_MS);
     await r.finish.tick();
     expect(r.finish.asks().items.map((x) => x.why)).toEqual(["no answer in the chat yet"]);
+  });
+
+  test("a note outside the project and a gitignored file beside the merged work do not hold it", async () => {
+    for (const commits of [false, true]) {
+      expect(await judged((repo) => {
+        writeFileSync(join(repo.dir, ".gitignore"), "local.log\n");
+        repo.git("add", ".gitignore");
+        repo.git("commit", "-q", "-m", "ignore");
+        writeFileSync(join(repo.dir, "local.log"), "noise\n");
+        repo.commit("page.txt");
+        const head = repo.git("rev-parse", "HEAD");
+        return { commits: commits ? [head] : [], files: [join(repo.dir, "page.txt"), join(repo.dir, "local.log"), "/home/x/.claude/memory/notes.md"] };
+      }, since())).toBe("done"); // ended before the merge, which is what a run without a commit is judged by
+    }
+  });
+
+  test("every file the run edited must have reached the main branch, not half of them", async () => {
+    expect(await judged((repo) => {
+      repo.commit("page.txt");
+      return { commits: [repo.git("rev-parse", "HEAD")], files: [join(repo.dir, "page.txt"), join(repo.dir, "never.txt")] };
+    })).toBe("review");
+  });
+
+  test("a commit from before the run is not its own: work left in a worktree stays", async () => {
+    expect(await judged((repo) => {
+      const env = { ...process.env, GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" };
+      writeFileSync(join(repo.dir, "page.txt"), "old\n");
+      repo.git("add", "page.txt");
+      Bun.spawnSync(["git", "-C", repo.dir, "commit", "-q", "-m", "long ago"], { env });
+      const old = repo.git("rev-parse", "HEAD");
+      const w = worktree(repo, false);
+      repo.commit("page.txt"); // pulled from somebody else
+      return { commits: [old], files: [w.file] };
+    })).toBe("review");
   });
 });
 
 describe("what the host saw of the result: an answer, for a request without edits", () => {
   const line = (at: number, content: unknown[], o: Record<string, unknown> = {}) => JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), message: { content }, ...o });
-  const said = (at: number, o: Record<string, unknown> = {}) => line(at, [{ type: "text", text: "Here is why." }], o);
-  /** A question of his whose helper ended at T0 + 1000, with `lines` as the manager's transcript. */
+  const said = (at: number, o: Record<string, unknown> = {}, text = "Here is why.") => line(at, [{ type: "text", text }], o);
+  const tool = (at: number) => line(at, [{ type: "tool_use", id: "t", name: "TodoWrite", input: {} }]);
+  const user = (at: number, content: string, o: Record<string, unknown> = {}) => JSON.stringify({ type: "user", timestamp: new Date(at).toISOString(), message: { content }, ...o });
+  const noteText = (agent: string) => `<task-notification>\n<task-id>${agent}</task-id>\n<status>completed</status>\n</task-notification>`;
+  /** The end of a helper as the chat gets it; "LAST" stands for the request's last helper. */
+  const note = (at = T0 + 1500, agent = "LAST") => user(at, noteText(agent), { origin: { kind: "task-notification" } });
+  const queued = (prompt: string, o: Record<string, unknown> = {}) => JSON.stringify({ type: "attachment", attachment: { type: "queued_command", prompt, ...o } });
+  /** A question of his whose helper ended at T0 + 1000, with `lines` as the manager's transcript. "u-1" is his message filed on it. */
   async function asked(lines: string[], o: { live?: boolean } = {}) {
     const r = await setup();
     const path = dbPath().replace("tasks.db", "chat.jsonl");
-    writeFileSync(path, lines.map((l) => `${l}\n`).join(""));
     r.reg.managers[0]!.transcriptPath = path;
     const t = add(r.db, { title: "why is it slow", source: "owner", kind: "request", status: "in_progress" }, T0);
-    ran(r.db, t.id, T0 + 1000, evidence({ need: "none", resolved: undefined, commits: [], files: [] }), o.live ? null : "verified");
+    const key = ran(r.db, t.id, T0 + 1000, evidence({ need: "none", resolved: undefined, commits: [], files: [] }), o.live ? null : "verified");
+    r.db.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at, state, task_id) VALUES (?,?,'/tmp/proj','web','u-1','why is it slow',?,'filed',?)", [MID, PROJECT, T0, t.id]);
+    writeFileSync(path, lines.map((l) => `${l.replaceAll("LAST", key)}\n`).join(""));
     return { r, id: t.id, path };
   }
   const judge = async (x: Awaited<ReturnType<typeof asked>>) => {
@@ -712,7 +758,7 @@ describe("what the host saw of the result: an answer, for a request without edit
   };
 
   test("an answered question closes, and can be undone", async () => {
-    const x = await asked([said(T0 + 2000)]);
+    const x = await asked([note(), said(T0 + 2000)]);
     expect(await judge(x)).toBe("done");
     x.r.finish.handle({ batch: x.r.finish.closed()[0]!.batch, undo: true, by: BY });
     x.r.wait(FINISH_CHECK_MS);
@@ -722,27 +768,52 @@ describe("what the host saw of the result: an answer, for a request without edit
 
   test.each([
     ["a DONE without edits and nothing said", []],
-    ["said before the helper ended", [said(T0 + 500)]],
-    ["a helper's own text", [said(T0 + 2000, { isSidechain: true })]],
-    ["an API error", [said(T0 + 2000, { isApiErrorMessage: true })]],
-    ["a message into the chat", [JSON.stringify({ type: "user", timestamp: new Date(T0 + 2000).toISOString(), message: { content: "done, says another device" } })]],
-    ["words before more tool calls", [said(T0 + 2000), line(T0 + 3000, [{ type: "tool_use", id: "t", name: "Bash", input: {} }])]],
+    ["said before the helper ended", [note(T0 + 100), said(T0 + 500)]],
+    ["a helper's own text", [note(), said(T0 + 2000, { isSidechain: true })]],
+    ["an API error", [note(), said(T0 + 2000, { isApiErrorMessage: true })]],
+    ["a message into the chat", [note(), user(T0 + 2000, "done, says another device")]],
+    ["the answer to another device", [note(), user(T0 + 2000, "status?", { uuid: "other", origin: { kind: "peer" }, isMeta: true }), said(T0 + 3000)]],
+    ["the answer to a schedule, added after the turn ended", [note(), said(T0 + 500, {}, ""), line(T0 + 600, [], { message: { content: [], stop_reason: "end_turn" } }), user(T0 + 2000, "check the build", { isMeta: true }), said(T0 + 3000)]],
+    ["a note of another task", [note(T0 + 1500, "another-agent"), said(T0 + 2000)]],
+    ["the first words after a handover", [user(T0 + 1500, "Continue from this handover."), said(T0 + 2000)]],
+    ["another device wrote into the turn", [note(), queued("and the logs?", { origin: { kind: "peer" } }), said(T0 + 2000)]],
+    ["a turn he stopped", [note(), said(T0 + 2000), user(T0 + 2500, "[Request interrupted by user]")]],
+    ["a question back to him", [note(), said(T0 + 2000, {}, "I found two causes. Shall I fix both?")]],
+    ["a question back with a closing mark", [note(), said(T0 + 2000, {}, "Mau yang mana (**biru atau hijau?**)")]],
   ])("stays: %s", async (_name, lines) => {
     expect(await judge(await asked(lines))).toBe("in_progress");
   });
 
+  test.each([
+    ["words before more tool calls of the same turn", [note(), said(T0 + 2000), tool(T0 + 3000)]],
+    ["a turn he began with a message on this request", [user(T0 + 1500, "so?", { uuid: "u-1", origin: { kind: "human" } }), said(T0 + 2000)]],
+    ["the helper's end arriving inside that turn", [user(T0 + 500, "so?", { uuid: "u-1" }), queued(noteText("LAST"), { commandMode: "task-notification" }), said(T0 + 2000)]],
+    ["a later turn of another device leaves the answer", [note(), said(T0 + 2000), user(T0 + 3000, "hello", { origin: { kind: "peer" } }), said(T0 + 4000, {}, "Which one?")]],
+  ])("closes: %s", async (_name, lines) => {
+    expect(await judge(await asked(lines))).toBe("done");
+  });
+
+  test("a chat is read once per tick, however many requests wait on it", async () => {
+    const x = await asked([]);
+    const two = add(x.r.db, { title: "and why is it red", source: "owner", kind: "request", status: "in_progress" }, T0);
+    ran(x.r.db, two.id, T0 + 1000, evidence({ need: "none", resolved: undefined, commits: [], files: [] }));
+    rmSync(x.path);
+    await judge(x);
+    expect(x.r.logs.filter((l) => l.includes("looking for the answer"))).toHaveLength(1);
+  });
+
   test("he wrote again after the answer: it stays until the next answer", async () => {
-    const x = await asked([said(T0 + 2000)]);
+    const x = await asked([note(), said(T0 + 2000)]);
     ownerSaid(x.r.db, MID, T0 + 3000);
     expect(await judge(x)).toBe("in_progress");
-    appendFileSync(x.path, `${said(T0 + 4000)}\n`);
+    appendFileSync(x.path, `${user(T0 + 3000, "and now?", { uuid: "u-1" })}\n${said(T0 + 4000)}\n`);
     x.r.wait(FINISH_CHECK_MS);
     await x.r.finish.tick();
     expect(x.r.status(x.id)).toBe("done");
   });
 
   test("a helper still running holds it", async () => {
-    expect(await judge(await asked([said(T0 + 2000)], { live: true }))).toBe("in_progress");
+    expect(await judge(await asked([note(), said(T0 + 2000)], { live: true }))).toBe("in_progress");
   });
 });
 
