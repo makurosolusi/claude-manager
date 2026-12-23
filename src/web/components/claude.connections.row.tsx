@@ -6,7 +6,7 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { expiryText, hostOf, HELP, lastCallText, stateChip, usedByText } from "@/lib/claude.connection.ts";
+import { deadHelp, expiryText, hostOf, HELP, lastCallText, stateChip, usedByText } from "@/lib/claude.connection.ts";
 
 /** Drag state the card owns: which row is dragged and which edge of which row it is over. */
 export interface RowDrag {
@@ -91,7 +91,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
           )}
         </p>
       )}
-      {e.health.status === "dead" && <p role="note" className="text-xs text-tone-danger-fg">The token was refused. Replace it here; it stays red until you do.</p>}
+      {e.health.status === "dead" && <p role="note" className="text-xs text-tone-danger-fg">{deadHelp(e)}</p>}
       {testNote && <p role={testNote.ok ? "status" : "alert"} className={cn("text-xs", testNote.ok ? "text-tone-success-fg" : "text-tone-danger-fg")}>{testNote.text}</p>}
       {canWrite && (
         <div className="flex flex-wrap gap-1.5">

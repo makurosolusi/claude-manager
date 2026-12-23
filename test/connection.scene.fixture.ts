@@ -18,7 +18,7 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
   const recs: ManagerRecord[] = Array.from({ length: n }, (_, i) => ({
     id: `m${i}`, cwd: "/p", projectKey: "k", brainKey: "k", agent: "manager", mode: o.mode ?? "chat", pinned: true, status: "working", transcriptPath: "/t",
     createdAt: "x", lastEventAt: null, pid: 100 + i, exit: null, restarts: [],
-    conn: { id: "a", name: "A", fp: port.fp(port.entries[0]!), source: o.source ?? "list", at: "x" },
+    conn: { id: port.entries[0]!.id, name: port.entries[0]!.name, fp: port.fp(port.entries[0]!), source: o.source ?? "list", at: "x" },
   }));
   const calls: string[] = [];
   const turns = new Map<string, { ok: boolean; error?: TurnError }>();
@@ -34,7 +34,8 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
     return new Promise<void>((res) => pending.push(() => {
       inFlight--;
       const r = recs.find((m) => m.id === id)!;
-      Object.assign(r, { pid: 1, exit: null, conn: { ...r.conn!, id: port.pick(new Date(clock.t)).entry?.id ?? null } });
+      const e = port.pick(new Date(clock.t)).entry;
+      Object.assign(r, { pid: 1, exit: null, conn: { ...r.conn!, id: e?.id ?? null, ...(e ? { name: e.name, fp: port.fp(e) } : {}) } });
       res();
     }));
   };

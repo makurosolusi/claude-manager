@@ -95,6 +95,16 @@ describe("connection row", () => {
     expect(stateChip(entry({ health: { status: "exhausted", until: "2026-12-12T18:30:00Z", reason: "server" } }), false)).toEqual({ tone: "warning", text: "Claude servers failing; retrying by itself" });
   });
 
+  test("no balance left: the row says so, when it failed, and that a top-up is enough", () => {
+    const at = "2026-12-23T09:38:29Z";
+    const e = entry({ health: { status: "dead", until: null, reason: "billing" }, lastOk: "2026-12-23T09:35:00Z", lastError: { class: "billing", at } });
+    expect(stateChip(e, false)).toEqual({ tone: "danger", text: "No balance left" });
+    const out = row(e);
+    expect(out).toContain(`Last real call: failed (no balance) at ${clock(at)}`);
+    expect(out).toContain("Top up the balance; it is checked again by itself.");
+    expect(out).not.toContain("Replace it here");
+  });
+
   test("states: exhausted until HH:MM, expired-rejected with the fix hint, OK", () => {
     const until = "2026-12-12T18:30:00Z";
     expect(stateChip(entry({ health: { status: "exhausted", until, reason: "rate_limit" } }), false)).toEqual({ tone: "warning", text: `Exhausted until ${clock(until)}` });

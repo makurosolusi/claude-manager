@@ -23,6 +23,7 @@ const TOOL_NAME_MAX = 64;
 const HASH_HEX = 8;
 const DOCUMENT_OMITTED = "[document omitted]";
 const IMAGE_OMITTED = "[image omitted]";
+const IMAGE_UNSEEN = "[picture left out: this connection cannot see pictures]";
 const IMAGE_MOVED = "[image in the next user message]";
 /** Thinking budgets below these map to `low` and `medium` reasoning effort; anything larger is `high`. */
 const LOW_EFFORT_BELOW = 4_000;
@@ -90,6 +91,19 @@ function imagePart(b: Extract<AnthropicBlock, { type: "image" }>): OpenAIContent
   if (s?.type === "base64") return { type: "image_url", image_url: { url: `data:${s.media_type};base64,${s.data}` } };
   if (s?.type === "url") return { type: "image_url", image_url: { url: s.url } };
   return null;
+}
+
+/** `messages` with every picture replaced by a line that says so (for a provider that refuses them), or null when there is none. */
+export function withoutImages(messages: AnthropicInMessage[]): AnthropicInMessage[] | null {
+  let found = false;
+  const strip = (content: string | AnthropicBlock[] | undefined) => typeof content === "string" || !Array.isArray(content) ? content : content.map((b): AnthropicBlock => {
+    if (b.type === "tool_result") return { ...b, content: strip(b.content) } as AnthropicBlock;
+    if (b.type !== "image") return b;
+    found = true;
+    return { type: "text", text: IMAGE_UNSEEN };
+  });
+  const out = messages.map((m) => ({ ...m, content: strip(m.content) }) as AnthropicInMessage);
+  return found ? out : null;
 }
 
 /**

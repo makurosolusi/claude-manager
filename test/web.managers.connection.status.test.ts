@@ -19,7 +19,7 @@ test("while the host switches and reruns it says Switching connection", () => {
 });
 
 test("error line and connection label carry names and fingerprints, never a token", () => {
-  expect(errorLine(err)).toMatch(/^Sign-in failed: The token was rejected at \d{1,2}:\d{2}/);
+  expect(errorLine(err)).toMatch(/^\d{1,2}:\d{2}(\s?[AP]M)? · Sign-in failed: The token was rejected$/);
   expect(connLabel({ id: "a", name: "Proxy A", fp: "…7890·1a2b3c4d", source: "list", at: "x" })).toBe("Proxy A …7890·1a2b3c4d");
   expect(connLabel({ id: null, name: null, fp: null, source: "login", at: "x" })).toBeNull();
   expect(connLabel(undefined)).toBeNull();

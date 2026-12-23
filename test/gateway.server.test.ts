@@ -275,6 +275,35 @@ describe("upstream call", () => {
     expect(w.seen.every((s) => !("output_config" in s.body) && !("thinking" in s.body))).toBe(true);
   });
 
+  describe("a chat with pictures on a provider that takes none", () => {
+    const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "xx" } };
+    const history = { messages: [
+      { role: "user", content: [image, { type: "text", text: "what is this?" }] },
+      { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Read", input: {} }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [image] }, { type: "text", text: "go on" }] },
+    ] };
+    const hasImage = (body: Record<string, unknown>) => JSON.stringify(body).includes("image_url");
+
+    test.each([400, 404, 422])("refused with %d naming images: sent once more without them, and the model is told", async (status) => {
+      const w = world((body) => (hasImage(body) ? Response.json({ error: { message: "This model does not support image input" } }, { status }) : chat("ok")));
+      expect((await w.call(ask(history))).status).toBe(200);
+      expect(w.seen.map((s) => hasImage(s.body))).toEqual([true, false]);
+      const sent = JSON.stringify(w.seen[1]!.body);
+      expect(sent.match(/picture left out: this connection cannot see pictures/g)).toHaveLength(2);
+      expect(sent).toContain("what is this?");
+    });
+
+    test("another refusal, or no picture in the chat, is not sent again", async () => {
+      const other = world(() => Response.json({ error: { message: "bad tool schema" } }, { status: 400 }));
+      expect((await other.call(ask(history))).status).toBe(400);
+      expect(other.seen).toHaveLength(1);
+      resetGateway();
+      const none = world(() => Response.json({ error: { message: "This model does not support image input" } }, { status: 400 }));
+      expect((await none.call(ask())).status).toBe(400);
+      expect(none.seen).toHaveLength(1);
+    });
+  });
+
   test("both fallbacks in one call: max_tokens first, then without reasoning_effort", async () => {
     const w = world((body) =>
       "max_completion_tokens" in body ? Response.json({ error: { message: "Unsupported parameter: max_completion_tokens" } }, { status: 400 })

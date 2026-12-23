@@ -9,7 +9,8 @@ import { outageDue, outageWorkersNote } from "./workers.outage.ts";
 import { RunningFileSync } from "./workers.running.ts";
 import { ShellTracker } from "./workers.shells.ts";
 import { sizeOf, sizeWarnings, trackEdit } from "./workers.size.ts";
-import { carriedRec, fresh, idOf, stopTarget, supersedes, workerResult, type Rec, type WorkersSaved } from "./workers.rec.ts";
+import { REFUSED_STATUSES } from "./connection.failure.ts";
+import { carriedRec, fresh, idOf, refusedEnd, stopTarget, supersedes, workerResult, type Rec, type WorkersSaved } from "./workers.rec.ts";
 export { WORKER_RESULT_MAX, workerResult } from "./workers.rec.ts";
 import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, writeWorkersJson, type WorkersFile } from "./workers.unsafe.ts";
@@ -93,8 +94,8 @@ export class WorkerRegistry {
       const r = this.recs.get(ev.toolUseId);
       if (!r) return;
       r.agentId ??= AGENT_ID_TEXT.exec(ev.preview)?.[1] ?? null;
-      if (ev.isError) this.finish(r, "failed");
-      else if (!r.background && !LAUNCHED.test(ev.preview)) this.finish(r, "completed");
+      if (ev.isError) this.ended(r, "failed", ev.preview);
+      else if (!r.background && !LAUNCHED.test(ev.preview)) this.ended(r, "completed");
       if (FINAL.has(r.status) && (ev.isError || !r.background)) r.result = workerResult(ev.preview) ?? r.result;
     } else if (ev.type === "task") {
       const r = (ev.toolUseId && this.recs.get(ev.toolUseId)) || this.lookup(ev.taskId) || (ev.agentId ? this.lookup(ev.agentId) : null);
@@ -113,7 +114,7 @@ export class WorkerRegistry {
       r.activeAt = this.o.now();
       // The stop_task ack confirms nothing (spike W-F2); this event, about 1 ms later, does.
       if (ev.status === "stopped" && r.status === "stopping") this.finish(r, r.stopTo ?? "stopped");
-      else if (ev.status === "completed" || ev.status === "failed" || ev.status === "stopped") this.finish(r, ev.status);
+      else if (ev.status === "completed" || ev.status === "failed" || ev.status === "stopped") this.ended(r, ev.status, ev.summary);
       // A run that reported nothing repeats its description as the summary.
       if (ev.status && FINAL.has(r.status) && ev.summary && ev.summary !== r.description) r.result ??= workerResult(ev.summary);
     } else if (ev.type === "worker") {
@@ -127,6 +128,7 @@ export class WorkerRegistry {
       const r = this.recs.get(ev.parentToolUseId) ?? (ev.agentId ? this.lookup(ev.agentId) : null);
       if (!r) return this.sync("a nested worker event");
       r.activeAt = this.o.now();
+      r.refused = ev.apiStatus !== undefined && REFUSED_STATUSES.has(ev.apiStatus);
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       for (const t of ev.toolUses ?? []) {
         r.lastTool = t.name;
@@ -303,6 +305,15 @@ export class WorkerRegistry {
     Object.assign(r, { status, openBash: null, stopTo: null, lastNote: null, ...(FINAL.has(status) ? { endedAt: this.nowIso() } : {}) });
     this.timeouts.disarm(r.toolUseId);
     return true;
+  }
+
+  /**
+   * The CLI says `r` ended. One the connection ended (no balance, a limit, a refused token) did not do its work: it counts
+   * as stopped by the host, like every worker an outage stops, so the resume note names it and it can be resumed.
+   */
+  private ended(r: Rec, status: WorkerStatus, summary?: string): void {
+    const refused = r.status === "running" && refusedEnd(r, status, summary);
+    if (this.finish(r, refused ? "stopped" : status) && refused) r.by = "host";
   }
 
   private nowIso(): string { return new Date(this.o.now()).toISOString(); }

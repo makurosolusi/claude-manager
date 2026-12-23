@@ -11,15 +11,21 @@ const err = (o: Partial<TurnError> = {}): TurnError => ({ class: "overloaded", m
 
 describe("TurnErrorLine", () => {
   test("shows the cause and the next step, with a Details toggle holding the raw text and a copy button", () => {
-    const html = renderToStaticMarkup(<TurnErrorLine error={err({ next: "owner", retry: { at: "2026-12-15T12:01:00Z", outcome: "failed" } })} conn="Default" />);
-    expect(html).toContain("Error (overloaded): Claude&#x27;s servers were overloaded");
+    const html = renderToStaticMarkup(<TurnErrorLine error={err({ next: "owner", retry: { at: "2026-12-15T12:01:00Z", outcome: "failed" }, conn: "deepseek" })} conn="Default" />);
+    expect(html).toMatch(/>\d{1,2}:\d{2}(\s?[AP]M)? · Error \(overloaded\): Claude&#x27;s servers were overloaded/); // the time comes first: it is when it failed, not when to send again
     expect(html).toMatch(/retried at \d{1,2}:\d{2}(\s?[AP]M)?, retry failed/);
-    expect(html).toContain("(connection Default)");
+    expect(html).toContain("(connection deepseek)"); // the one the turn failed on, not the chat's current one
+    expect(html).not.toContain("Default");
     expect(html).toContain('role="alert"');
     expect(html).toMatch(/<details[^>]*><summary[^>]*>Details<\/summary>/);
     expect(html).toContain('data-testid="turn-error-raw"');
     expect(html).toContain("API Error: 529");
     expect(html).toContain('aria-label="Copy the error details"');
+  });
+
+  test("a failure recorded without its connection names none; one its words already name is not named twice", () => {
+    expect(renderToStaticMarkup(<TurnErrorLine error={err()} conn="Default" />)).not.toContain("connection");
+    expect(renderToStaticMarkup(<TurnErrorLine error={err({ class: "billing", message: "The balance of deepseek is empty.", conn: "deepseek" })} />)).not.toContain("(connection");
   });
 
   test("a retry that went through, or an ignorable failure, is a muted status line", () => {

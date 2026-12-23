@@ -26,8 +26,10 @@ function CopyRaw({ text }: { text: string }) {
 /**
  * The chat's line for a failed last turn: the cause and what happens next (red when the owner has to act, muted when it
  * is ignorable or the automatic retry runs or went through), and a Details toggle with the raw, redacted error to copy.
+ * It names the connection the turn failed on (`error.conn`), unless its words already do, or none when that was not
+ * recorded. `conn`, the chat's connection now, is still passed by workspace.active.tsx and not used: it may be another one.
  */
-export function TurnErrorLine({ error, conn }: { error: TurnError; conn?: string | null }) {
+export function TurnErrorLine({ error }: { error: TurnError; conn?: string | null }) {
   if (error.retrying) return <p role="status" className="text-sm text-muted-foreground">Switching connection…</p>;
   const cut = cutWords(error.message);
   const calm = calmError(error);
@@ -35,7 +37,7 @@ export function TurnErrorLine({ error, conn }: { error: TurnError; conn?: string
   return (
     <div className="flex flex-col gap-1">
       <p role={calm ? "status" : "alert"} className={calm ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>
-        {cut ? <>{cut} · {fmtTime(error.at)}</> : <>{errorLine(error)}{conn ? ` (connection ${conn})` : ""}</>}
+        {cut ? <>{cut} · {fmtTime(error.at)}</> : <>{errorLine(error)}{error.conn && !error.message.includes(error.conn) ? ` (connection ${error.conn})` : ""}</>}
       </p>
       {raw && (
         <details className="text-xs">

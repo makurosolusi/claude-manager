@@ -1,5 +1,6 @@
 import { maskText } from "../claude/secret.mask.ts";
 import type { ToolUse } from "./chat.events.ts";
+import { REFUSED_STATUSES } from "./connection.failure.ts";
 import type { ShellsSaved } from "./workers.shells.ts";
 import type { WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WORKER_PROMPT_MAX_BYTES, capBytes } from "./workers.carry.ts";
@@ -34,7 +35,14 @@ export interface Rec {
   outside?: string[]; // files it edited that no Own glob covers
   edits?: Record<string, number>; // files it edited lately, as it named them, with the time (ms)
   noted?: boolean; // the outage note already named it
+  refused?: boolean; // its last line was an API failure of the connection (no balance, limit, refused token)
 }
+
+/** Claude Code's words for a background worker an API failure ended ("Agent "x" failed: API Error: 402 ..."), at the end of a failed task. */
+const API_FAILED = /^(?:Agent .*failed: )?API Error: (\d{3})\b/;
+/** True when the connection, not the work, ended this worker: its last line said so, or the failed task's summary does. */
+export const refusedEnd = (r: Pick<Rec, "refused">, status: WorkerStatus, summary = ""): boolean =>
+  !!r.refused || (status === "failed" && REFUSED_STATUSES.has(Number(API_FAILED.exec(summary)?.[1])));
 
 export const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
 export const fresh = (now: number) => ({ openBash: null, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null, callId: null, endedAt: null, result: null, parent: null, name: "" });

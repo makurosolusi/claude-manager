@@ -179,7 +179,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
     later("the return to a higher connection", returnUp(port, reg, entry, { notify: o.notify, log: o.log, announce: announceReturn }));
     later("the vision check", refreshCaps(port, capsStore, { log: o.log }));
   };
-  const recheck = new ConnectionRecheck({ port, probe, onOk, ownerKept: () => guarded("the owner-pick check", true, () => ownerKept(port.pick(new Date()).entry)), log: o.log });
+  const recheck = new ConnectionRecheck({ port, probe, onOk, parked: () => failover.waiting > 0, ownerKept: () => guarded("the owner-pick check", true, () => ownerKept(port.pick(new Date()).entry)), log: o.log });
   return {
     onEvent: (e) => failover.onEvent(e),
     health: (rec) => guarded(`health of manager ${rec.id}`, [], () => connectionHealth(rec, connectionFacts(port, rec, new Date(), hostEnvIgnored(env, port)))),

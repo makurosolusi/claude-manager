@@ -6,12 +6,17 @@ import type { UiEvent } from "./chat.events.ts";
 // left to Claude Code's own retries and never count here.
 
 const HTTP_UNAUTHORIZED = 401;
+/** The account behind the token has no balance left; a proxy or provider may send no error code with it. */
+const HTTP_PAYMENT = 402;
 const HTTP_FORBIDDEN = 403;
 const HTTP_TOO_MANY = 429;
 /** Error codes of `api_retry` / `api_error` and of an assistant message's `error`. */
 const REJECTED_CODES = new Set(["authentication_failed", "authentication_error", "permission_error", "oauth_token_revoked"]);
 const BILLING_CODES = new Set(["billing_error"]);
 const RATE_CODES = new Set(["rate_limit", "rate_limit_error"]);
+
+/** HTTP statuses that say the connection refused the request (the ones `failureOf` acts on). */
+export const REFUSED_STATUSES: ReadonlySet<number> = new Set([HTTP_UNAUTHORIZED, HTTP_PAYMENT, HTTP_FORBIDDEN, HTTP_TOO_MANY]);
 
 /** Claude Code's own retries of a 429 on the same connection (with its backoff) that never mark it: transient first. */
 export const RATE_RETRIES_BEFORE_MARK = 1;
@@ -31,10 +36,10 @@ export interface SeenFailure { failure: ConnFailure; cause: ConnSwitchCause }
 
 /** What the event says about the connection, or null (not a connection failure). `resetsAt` = the latest `rate_limit` reading. */
 export function failureOf(ev: UiEvent, resetsAt?: string): SeenFailure | null {
-  const status = ev.type === "retry" ? ev.status : undefined;
-  const code = (ev.type === "retry" ? ev.error : ev.type === "message" ? ev.error : undefined) ?? "";
+  if (ev.type !== "retry" && ev.type !== "message") return null;
+  const { status, error: code = "" } = ev;
   if (status === undefined && !code) return null;
-  if (BILLING_CODES.has(code)) return { failure: { kind: "billing" }, cause: "billing" };
+  if (status === HTTP_PAYMENT || BILLING_CODES.has(code)) return { failure: { kind: "billing" }, cause: "billing" };
   if (status === HTTP_FORBIDDEN) return { failure: { kind: "rejected" }, cause: "403" };
   if (status === HTTP_UNAUTHORIZED || REJECTED_CODES.has(code)) return { failure: { kind: "rejected" }, cause: "401" };
   if (status === HTTP_TOO_MANY || RATE_CODES.has(code)) {
