@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import type { WidgetState } from "@/lib/workspace.dock.rule.ts";
 import { DOCK_CARD_TITLES, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 
 /** What Customize widgets lists and changes: the widgets this chat can show, in order, and which of them are hidden. */
@@ -11,6 +12,8 @@ export interface CustomizeProps {
   hidden: readonly DockItemId[];
   /** The cards the owner turned on or moved: they stay when they have nothing to say. */
   kept: readonly DockCardId[];
+  /** What each ticked card does now, as the column draws it; absent while that is not known. */
+  states?: Partial<Record<DockCardId, WidgetState>>;
   onShow: (id: DockItemId, on: boolean) => void;
   onMove: (id: DockCardId, delta: -1 | 1) => void;
   onReset: () => void;
@@ -53,13 +56,32 @@ export function OverviewHeader({ titled = true, line, news = 0, onNews, ...p }: 
   );
 }
 
-/** The open panel: a Show checkbox and Up/Down per widget, Reset to default and Done. */
-export function CustomizePanel({ id, widgets, hidden, kept, onShow, onMove, onReset, changed, onClose }: CustomizeProps & { id: string; onClose: () => void }) {
+const STATE_WORDS: Record<WidgetState, string> = { shown: "shown", soon: "shown soon", empty: "empty now" };
+
+/** "7 shown, 3 empty now, 1 off"; a part with nothing in it is left out. */
+function widgetsLine(cards: readonly DockCardId[], hidden: readonly DockItemId[], states: NonNullable<CustomizeProps["states"]>): string {
+  const off = cards.filter((c) => hidden.includes(c)).length;
+  const on = cards.filter((c) => !hidden.includes(c)).map((c) => states[c]);
+  const empty = on.filter((s) => s === "empty").length;
+  const shown = on.filter((s) => s === "shown" || s === "soon").length;
+  return [shown && `${shown} shown`, empty && `${empty} empty now`, off && `${off} off`].filter(Boolean).join(", ");
+}
+
+/** The open panel: what is on screen, then a Show checkbox and Up/Down per widget, Reset to default and Done. */
+export function CustomizePanel({ id, widgets, hidden, kept, states = {}, onShow, onMove, onReset, changed, onClose }: CustomizeProps & { id: string; onClose: () => void }) {
   const cards = widgets.filter((w): w is DockCardId => w !== "session");
+  /** The one word after a title. */
+  const word = (w: DockItemId): string | undefined => {
+    if (w === "session") return "line above";
+    if (hidden.includes(w)) return undefined;
+    if (kept.includes(w)) return "always shown";
+    return states[w] && STATE_WORDS[states[w]];
+  };
   return (
     <section id={id} aria-label="Customize widgets" className="flex flex-col gap-2 rounded-lg border bg-card p-3"
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
-      <p className="text-xs text-muted-foreground">A widget shows when it has something to say. One you turn on or move yourself always stays.</p>
+      <p className="text-xs font-medium tabular-nums" data-widgets="">{widgetsLine(cards, hidden, states)}</p>
+      <p className="text-xs text-muted-foreground">Empty ones hide, unless you turned them on or moved them.</p>
       <ul className="flex flex-col gap-1">
         {widgets.map((w) => {
           const title = DOCK_CARD_TITLES[w];
@@ -68,7 +90,7 @@ export function CustomizePanel({ id, widgets, hidden, kept, onShow, onMove, onRe
               <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm max-sm:min-h-11">
                 <input type="checkbox" className={cn("size-4 shrink-0", FOCUS)} checked={!hidden.includes(w)} onChange={(e) => onShow(w, e.target.checked)} />
                 {title}
-                {w !== "session" && kept.includes(w) && !hidden.includes(w) && <span className="text-xs text-muted-foreground">always</span>}
+                {word(w) && <span className="text-xs text-muted-foreground">{word(w)}</span>}
               </label>
               {w !== "session" && (
                 <>

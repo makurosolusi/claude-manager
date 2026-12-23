@@ -23,7 +23,7 @@ import { useFilesPrefs } from "@/lib/files.view.ts";
 import { OverviewHeader } from "@/components/workspace.dock.customize.tsx";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
-import { placeOf, serverGone } from "@/lib/workspace.dock.rule.ts";
+import { placeOf, serverGone, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
 import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { useNowHints } from "@/lib/workspace.now.hints.ts";
@@ -137,9 +137,10 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     });
   };
   const closed = (id: DockCardId) => (place(id) === "card" ? collapsed.includes(id) : !peeked.includes(id));
+  const states = Object.fromEntries(visible.map((id) => [id, widgetState(shown.includes(id), waiting.includes(id), cards[id].facts.loading)]));
   return (
     <>
-      <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} kept={kept} titled={docked}
+      <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} kept={kept} states={states} titled={docked}
         line={!hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />}
         news={waiting.length} onNews={join}
         onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />

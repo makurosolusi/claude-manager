@@ -112,8 +112,8 @@ describe("Customize widgets panel", () => {
     expect(out).toContain('aria-label="Customize widgets"');
     expect(out.match(/type="checkbox"/g)?.length).toBe(4);
     expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Working now/);
-    expect(out).not.toContain(">always<");
-    expect(panel({ kept: ["browser"] })).toMatch(/\/>Browser<span[^>]*>always</);
+    expect(out).not.toContain(">always shown<");
+    expect(panel({ kept: ["browser"] })).toMatch(/\/>Browser<span[^>]*>always shown</);
     expect(out).not.toContain("Move This chat");
     expect(out).toMatch(/<input type="checkbox"[^>]*\/>This chat/);
     expect(out).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>This chat/);

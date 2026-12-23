@@ -26,6 +26,13 @@ export function placeOf(f: DockFacts, kept: boolean): DockPlace {
   return kept || f.line ? "line" : "none";
 }
 
+/** What a ticked card does now: on screen, joining when he looks away, or hidden with nothing to say. */
+export type WidgetState = "shown" | "soon" | "empty";
+
+/** Nothing is said while a card that is not on screen is still being read. */
+export const widgetState = (drawn: boolean, waiting: boolean, loading?: boolean): WidgetState | undefined =>
+  drawn ? "shown" : waiting ? "soon" : loading ? undefined : "empty";
+
 /**
  * The cards on screen. While `held` (he points at the column or has the focus in it) nothing joins and nothing leaves: `waiting` are
  * the ones that join when he looks away. A card he kept joins at once: he just asked for it. An empty column has nothing to push away.
