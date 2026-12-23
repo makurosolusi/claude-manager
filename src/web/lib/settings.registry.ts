@@ -157,7 +157,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("protection", "managerApprovalGraceMin", "Manager answer window", "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1 to 10).", ["grace", "timeout", "sleep"], ADV),
   cfg("protection", "logDetail", "Log detail", "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome).", ["audit", "logs", "record", "command"], ADV),
 
-  { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, subagent routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },
+  { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, whether cut work goes on by itself, subagent routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard", "go on", "pause", "midnight"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.goOn.afterAdd", "smart.goOn.newDay", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },
 
   { id: "models", section: "models", label: "Tier models", help: "The model behind each tier, kept on the newest unless you pin one.", keywords: ["tier", "opus", "sonnet", "haiku", "model", "newest", "latest", "pin", "think", "work", "basic", "hierarchy"], store: "config", scope: "machine", gate: "write", covers: TIER_ORDER.filter((t) => t !== "other").map((t) => `tiers.${t}`),
     spots: [

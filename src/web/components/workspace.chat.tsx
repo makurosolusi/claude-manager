@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
+import { QueuedLine } from "@/components/workspace.queue.tsx";
+import { retryNote } from "@/lib/claude.retry.ts";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { Card } from "../../board/board.types.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
@@ -105,6 +106,8 @@ interface Props {
   /** Sends a failed message again under its own key, or takes it back into the message box; absent where nothing can be sent. */
   onRetryPending?: (key: string) => void;
   onEditPending?: (key: string) => void;
+  /** Asks for a waiting message back (`change`: into the message box); absent where nothing can be sent. */
+  onTakeBack?: (key: string, change: boolean) => void;
   /** Answered approval cards and restart rows, after the messages. */
   after?: ReactNode;
   /** A turn is in flight (the page decides: a chat whose child died is not running, whatever its last event said). */
@@ -130,7 +133,7 @@ interface Props {
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
@@ -316,7 +319,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {onEditPending && !p.unconfirmed && <button type="button" className={PENDING_ACT} onClick={() => onEditPending(p.key)}>Edit</button>}
                 <button type="button" className={PENDING_ACT} onClick={() => onDismissPending(p.key)}>Dismiss</button>
               </span>
-            ) : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
+            ) : <QueuedLine message={p} running={running} name={speakerName(crew.speaker)} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
           </p>
         </li>
       ))}

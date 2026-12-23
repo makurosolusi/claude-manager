@@ -25,6 +25,7 @@ import { hostProjects } from "./host.projects.ts";
 import type { ClaudeRun } from "./claude.update.ts";
 import { afterClaudeCheck, HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
+import { goOnAfterPause } from "./budget.go.on.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
@@ -69,6 +70,8 @@ import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
 import { createBurst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
+import { uncapture } from "../tasks/tasks.inbox.ts";
+import { reopenAnsweredBy } from "../tasks/questions.store.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { NEEDS_TICK_MS, startNeeds, type Needs } from "../needs/needs.host.ts";
@@ -272,15 +275,19 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const notice = (code: string, message: string, action?: PrimaryAction) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
   const conn = (conns = wireConnections(reg, { log, notice, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   const withdraw = (code: string) => void dismiss({ code });
+  const goOn = goOnAfterPause({ reg, log, db: () => tasksDb, settings: () => smartSettings(loadConfigSync()).settings.goOn, paused: (id) => budget?.paused(id) ?? false });
+  let tasksDb: ReturnType<typeof startTasks>["db"] = null; // opened below; until then no request counts as open
   budget = new HostBudget({ reg, log, onEvent: (e) => (subscribers.emit(e), needs?.changed([])), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
     notice, withdraw, onPause: (rec) => pushHealth(rec),
+    onLift: (rec, pressedAt) => void goOn(rec, pressedAt),
   });
   budget.writeMod();
   nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), onOwnerText: (a) => void questions?.typed(a), onChanged: (ids) => needs?.changed(ids), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
+  tasksDb = tasks.db;
   const notes = startNotes({ log, tasks: tasks.db, recordings: { ...recordingSteps({ claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, log }), onRecording: () => void voice?.explicit?.stopReply() } });
   const asked = (questions = startQuestions({ db: tasks.db, reg, budgetPaused: (id) => budget?.paused(id) ?? false, shownOnTelegram: (id) => tg?.questionShown(id) ?? false, log, onAsked: (q) => onEvent({ type: "question", managerId: q.managerId, question: q }), onChanged: (ids) => needs?.changed(ids) }));
   const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => (tg?.onCard(id, card), voice?.onCard(id, card)), onAsks: (id, asks) => void asked.fileProse(id, asks) });
@@ -329,6 +336,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
     ...(tasks.db ? { taskAnchor: (id: string) => anchorFor(tasks.db!, id, reg.workNow(id).working) } : {}), ...(handOver ? { goOn: (id: string) => goOnInNew(handOver, id) } : {}),
+    ...(tasks.db ? { unfile: (id: string, uuid: string) => {
+      try {
+        uncapture(tasks.db!, id, uuid);
+        reopenAnsweredBy(tasks.db!, id, uuid);
+        needs?.changed([id]);
+      } catch (err) {
+        log(`tasks: the message ${uuid} manager ${id} never read stays in the inbox: ${msg(err)}`);
+      }
+    } } : {}),
     board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log, voiceOwner: (id, text, dictated) => void replies?.ownerText(id, text, "web", dictated),
   });

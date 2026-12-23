@@ -141,7 +141,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   }
 
   /** The stored images of earlier turns for a resend under `uuid` (`again`: that very turn goes out once more); a store failure is logged and the turn goes without them. */
-  private resent(rec: ManagerRecord, fromUuids: readonly string[], uuid: string, again?: { earlier: number }): ImageBlock[] | undefined {
+  protected resent(rec: ManagerRecord, fromUuids: readonly string[], uuid: string, again?: { earlier: number }): ImageBlock[] | undefined {
     try {
       return resendImages(fromUuids, { uuid, managerId: rec.id, sessionId: rec.sessionId ?? rec.id, ...(again ? { again } : {}) }, this.log);
     } catch (err) {

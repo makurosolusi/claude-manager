@@ -12,7 +12,7 @@ const LINK = "inline-flex min-h-8 items-center rounded-md border bg-background p
 
 /**
  * The one message of a chat the spending limit stopped: why, and the button that ends it (the budget page's own "+$5 today"). Once the
- * limit holds it no more, "Go on" for work that was cut: nothing resumes by itself.
+ * limit holds it no more, "Go on" for work that was cut and did not go on by itself (host/budget.go.on.ts).
  */
 export function BudgetStrip({ manager: m, smart, readOnly, busy, onGoOn }: {
   manager: Pick<ManagerRecord, "id" | "status" | "exit" | "lastError">; smart: Pick<SessionSmart, "budget" | "extraTodayUsd">; readOnly: boolean; busy: boolean; onGoOn: () => void;

@@ -19,15 +19,22 @@ export class ControlChannel {
   /** `race` resolves with "exited" once the child is gone, or "timeout" after `ms`. */
   constructor(private readonly write: (m: Json) => void, private readonly race: Race) {}
 
-  /** Sends one control_request; resolves with its response, "exited" or "timeout". A failed write throws. */
-  async request(name: string, request: Json, ms: number): Promise<Json | "exited" | "timeout"> {
+  /**
+   * Sends one control_request; resolves with its response, "exited" or "timeout". A failed write throws. `late` gets a response that
+   * comes after the timeout, for a request whose answer still matters then.
+   */
+  async request(name: string, request: Json, ms: number, late?: (response: Json) => void): Promise<Json | "exited" | "timeout"> {
     const id = `cm-${name}-${++this.seq}`;
     const acked = new Promise<Json>((r) => this.acks.set(id, r));
+    let waits = false;
     try {
       this.write({ type: "control_request", request_id: id, request });
-      return await this.race(acked, ms);
+      const got = await this.race(acked, ms);
+      waits = got === "timeout" && !!late;
+      if (waits) void acked.then((r) => (this.acks.delete(id), late!(r)));
+      return got;
     } finally {
-      this.acks.delete(id);
+      if (!waits) this.acks.delete(id);
     }
   }
 

@@ -27,6 +27,10 @@ export function budgetStopText(state: BudgetState | undefined, managerId: string
   };
 }
 
+/** It started again by itself after the pause; the host forgets the time at his next message. */
+export const wentOnLine = (at: number | undefined): string | null =>
+  at ? `Went on at ${new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}, after the spending limit.` : null;
+
 /** The limit holds a cut chat no more; `extraUsd` = what he added for today. */
 export const budgetFreeText = (extraUsd: number): string =>
   `${extraUsd > 0 ? `${fmtUsd(extraUsd)} more for today, until midnight.` : "The spending limit no longer holds this chat."} Claude was stopped in the middle of its work.`;

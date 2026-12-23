@@ -14,6 +14,7 @@ test("defaults: auto routing, plan guard on, $20/day budget off (notify only)", 
     routing: "auto", planGuard: true,
     budget: { enabled: false, dailyUsd: 20, perManager: {} },
     budgetOverride: { date: "", extraUsd: 0 },
+    goOn: { afterAdd: true, newDay: false },
   });
   expect("weeklyUsd" in settings.budget).toBe(false);
   expect(smartDefaults().budget.perManager).not.toBe(smartDefaults().budget.perManager); // no shared mutable default
@@ -29,6 +30,7 @@ test("valid values pass through", () => {
     routing: "saver", planGuard: false,
     budget: { enabled: false, dailyUsd: 12.5, weeklyUsd: 60, perManager: { m1: { dailyUsd: 3 }, m2: { weeklyUsd: 10 } } },
     budgetOverride: { date: "2026-11-29", extraUsd: 10 },
+    goOn: { afterAdd: false, newDay: true },
   };
   const { settings, warnings } = run(smart);
   expect(warnings).toEqual([]);

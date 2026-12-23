@@ -1,0 +1,1 @@
+**Work goes on after a spending pause.** Press "+$5 for today" and a chat the limit cut in the middle of your request goes on by itself; you can switch it on for midnight too. [Open Budget](#/settings/budget)

@@ -30,7 +30,8 @@
 | `smart.budget.dailyUsd` | `20` | Daily limit for all managers together, in USD. |
 | `smart.budget.weeklyUsd` | none | Optional limit over the 7 local days ending today. |
 | `smart.budget.perManager` | none | Per-manager `dailyUsd` / `weeklyUsd`. They pause only while the budget is on. |
-| `smart.budgetOverride` | `{ date: "", extraUsd: 0 }` | The "+$5 today" stack: local date and extra USD. Set by the button or `budget add`; resets at midnight. |
+| `smart.budgetOverride` | `{ date: "", extraUsd: 0 }` | The "+$5 today" stack: local date and extra USD. Set by the button or `budget add`; resets at midnight. `pressedAt` is set only by your own button press. |
+| `smart.goOn` | `{ afterAdd: true, newDay: false }` | Whether a chat a limit cut in the middle of an open request goes on by itself, once, within 12 hours: after your own "+$5 today" press, or at midnight. |
 | `hostMaxManagers` | from the machine | Managers the host runs at once (1-16). Absent = half the cores (2 to 8), at most one per 2 GB of RAM; at the cap the oldest quiet manager is suspended to make room (the start result says which); only when every manager is busy is the start refused (409). |
 | `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. None = the system notifier. |
 | `autopilot` | `true` | Managers recover by themselves and clean up after agents. |

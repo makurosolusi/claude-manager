@@ -91,6 +91,8 @@ export interface DispatchDeps extends ContinueDeps {
   board?: { summary(id: string): BoardSummary | undefined };
   /** `recover { how: "next" }` (chat.next.ts); unset without a task database. */
   goOn?: (id: string) => Promise<ManagerRecord>;
+  /** Forgets a message the owner took back: its request nobody filed yet, and the question it answered. Must not throw. */
+  unfile?: (managerId: string, uuid: string) => void;
   /** The request "Don't ask" for one task is given for; unset without a task database (it is refused then). */
   taskAnchor?: (id: string) => ModeAnchor;
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
@@ -213,6 +215,13 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (ownerArg(a)) d.voiceOwner?.(id, text, a.dictated === true);
       const images = imageIds?.length ? (rowsFor([uuid]).get(uuid) ?? []).map(refOfRow) : [];
       return { accepted: true, ...(images.length ? { images } : {}) };
+    },
+    // The dashboard refuses an agent's call; the registry takes back only the owner's own words.
+    takeBack: async (args) => {
+      const [id, uuid] = [str(args, "managerId"), str(args, "uuid")];
+      const takenBack = await reg.takeBack(id, uuid);
+      if (takenBack) d.unfile?.(id, uuid);
+      return { takenBack };
     },
     // Every caller of the verb is the owner's own action: the dashboard button, Telegram, Ctrl-C in `run`.
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId"), { by: "owner" }), { accepted: true }),

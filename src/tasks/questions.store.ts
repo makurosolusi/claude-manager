@@ -88,6 +88,10 @@ export const answerQuestion = (db: Database, id: number, answer: string, by: str
 export const reopenQuestion = (db: Database, id: number): OwnerQuestion | null =>
   change(db, "state = 'open', answer = NULL, by = NULL, closed_at = NULL WHERE id = ? AND state = 'answered' AND delivery_uuid IS NULL", id)[0] ?? null;
 
+/** Opens again the questions his message `uuid` in chat `managerId` answered: he took it back before the manager read it. */
+export const reopenAnsweredBy = (db: Database, managerId: string, uuid: string): OwnerQuestion[] =>
+  change(db, "state = 'open', answer = NULL, by = NULL, closed_at = NULL, delivery_uuid = NULL, delivered_at = NULL WHERE state = 'answered' AND delivery_uuid = ? AND manager_id = ?", uuid, managerId);
+
 /** Closes an open question without an answer of his. */
 export const closeQuestion = (db: Database, id: number, by: string, why: string, now: number): OwnerQuestion | null =>
   change(db, "state = 'closed', by = ?, why = ?, closed_at = ? WHERE id = ? AND state = 'open'", by, why, now, id)[0] ?? null;

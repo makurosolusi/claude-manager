@@ -25,6 +25,7 @@ import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, w
 import type { LiveChild as Live, ModLaunch, RegistryDeps } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { nameSession } from "./session.name.ts";
+import { noteWaiting } from "./manager.takeback.ts";
 import { spawnMode } from "./task.mode.ts";
 import { loadCarried } from "./workers.carry.ts";
 import { writeUnsafeFile } from "./workers.registry.ts";
@@ -277,6 +278,7 @@ export abstract class RegistryCore extends RegistryBase {
       this.guard(rec.id, "recording the parts of a turn", () => recordParts(rec.sessionId ?? rec.id, uuid, parts));
     }
     live.child.send(body, uuid, images);
+    noteWaiting(live, uuid, text, app, parts, tail);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
     this.checkpoint(rec.id, live);

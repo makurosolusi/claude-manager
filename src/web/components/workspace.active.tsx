@@ -41,8 +41,10 @@ import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, Rec
 import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
 import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
+import { SideQuestion } from "@/components/workspace.side.question.tsx";
+import { useSideQuestion } from "@/lib/side.question.ts";
 import { SilentLine } from "@/components/workspace.silent.tsx";
-import { stoppedByBudget } from "@/lib/budget.stop.ts";
+import { stoppedByBudget, wentOnLine } from "@/lib/budget.stop.ts";
 import { useNow } from "@/lib/now.ts";
 import { useRunsOut } from "@/lib/usage.speed.ts";
 import { useSilentCheck } from "@/lib/workspace.silent.ts";
@@ -68,6 +70,7 @@ import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { agentKeyOf, classifyProblem, pausedNote, pausedResumable, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
+import { uuidFor, useUnsent, type Unsent } from "@/lib/workspace.unsent.ts";
 import { modeBackLine } from "@/lib/workspace.task.mode.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
@@ -103,14 +106,19 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const hidePaths = usePrivacy();
   const attach = useAttachments(root?.id);
   // Nothing runs that could take a message: it goes back into the box, and the bar over the box says why.
-  const out = useWorkspaceSend(id, (key) => { refreshInbox(); editPending(key); });
-  /** A failed message goes back into the box, in front of anything typed since, with its pictures and their numbers. */
-  function editPending(key: string): void {
+  const out = useWorkspaceSend(id, (key) => { refreshInbox(); const back = editPending(key); if (back) setUnsent(back); });
+  const [unsent, setUnsent] = useUnsent(id);
+  const side = useSideQuestion(id);
+  /** A message that was not sent, or was taken back, goes into the box again, in front of anything typed since, with its pictures and their numbers. */
+  function editPending(key: string): Unsent | null {
     const back = out.take(key);
-    if (!back) return;
+    if (!back) return null;
     const before = attach.restore(back.images);
-    setFill((f) => ({ text: shiftMarks(back.text, back.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+    const text = shiftMarks(back.text, back.images.length, before);
+    setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+    return { uuid: back.uuid, text };
   }
+  const takeBack = (key: string, change: boolean) => void out.back(key).then((gone) => { if (gone && change) editPending(key); else focusComposer(); });
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;
@@ -167,6 +175,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const [placed, setPlaced] = useState(false);
   useEffect(() => { if (shown && !act.earlier.loading) setPlaced(true); }, [shown, act.earlier.loading]);
   useChatPlace(id, scroll, { ready: placed, answer: answer.mark, unread: answer.unread, loadEarlier: act.loadEarlier });
+  // The message he thought unsent did arrive (the service died after it took it): nothing is left to send.
+  const arrived = !!unsent && [...s.view.chat.messages, ...act.earlier.items].some((x) => x.id === unsent.uuid);
+  useEffect(() => { if (arrived) { setUnsent(null); attach.clear(); setFill((f) => ({ text: "", n: (f?.n ?? 0) + 1 })); } }, [arrived]);
   const locator = useChatLocate(act.loadEarlier, shown && !act.earlier.loading);
 
   const waiting = s.approvals.filter((a) => a.status === "pending").length + requests.filter((r) => r.status === "pending").length;
@@ -185,7 +196,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   if (s.load.state === "error") return <ProblemCard problem="other" detail={s.load.message} onRetry={s.reload} />;
   const m = s.manager!;
   const { chat } = s.view;
-  const sending = out.pending.some((x) => !x.error && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
+  const sending = out.pending.some((x) => !x.error && x.back !== "done" && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
   const turnRuns = !crashed && !stoppedByBudget(m) && chat.turn === "running"; // a dead child answers nothing: no stuck Working/Stop
@@ -269,7 +280,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
           {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread fates={board.board?.fates} newAt={newAt} crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={turnRuns} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
+            : <ChatThread fates={board.board?.fates} newAt={newAt} crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={turnRuns} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} onTakeBack={canSend ? takeBack : undefined} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>
@@ -283,7 +294,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
           {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
           <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
-          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modeNote} wentOn={wentOnLine(m.wentOnAt)} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           {m.mode === "chat" && <NearlyFull manager={m} usedPct={chat.contextPct} root={root?.id} working={live || waiting > 0} readOnly={readOnly} />}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
@@ -291,12 +302,15 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <SubtitleBar box={scroll.ref} managerId={id} />
           <SimilarRequest draft={draft} />
           <UsualRequest draft={draft} project={root?.id} />
+          {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
           <ComposerFold fold={fold}><WorkspaceComposer
             onDraft={draft.type}
             managerId={id}
             draftKey={chatDraftKey(id)}
             allowQuestion
-            onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated, landed); }}
+            onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated, landed, uuidFor(unsent, t)); }}
+            onAside={readOnly || side.running ? undefined : side.ask}
+            unsent={unsent ? { ready: host === "up" && shown && !act.earlier.loading, gone: () => setUnsent(null) } : undefined}
             onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated, landed); }}
             working={working}
             waiting={waiting > 0}

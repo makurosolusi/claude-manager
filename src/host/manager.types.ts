@@ -168,6 +168,8 @@ export interface LiveChild {
   sent: boolean;
   /** The first turn written to this child (before brain injection); a start that dies on a missing transcript hands it to the fresh one. */
   first?: UnansweredTurn;
+  /** The owner's own messages written while another turn ran, by uuid: what he may take back (manager.takeback.ts). */
+  waits?: Map<string, string>;
   /** This child's workers, fed by every chat event; disposed when the child exits. */
   workers: WorkerRegistry;
   /** The message turn it runs now (manager.message.ts). */

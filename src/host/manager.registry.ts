@@ -9,6 +9,7 @@ import { appendNote, type TurnFrom } from "./manager.delivery.ts";
 import { setCallName } from "./manager.animals.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
+import { waitingText, withdrawWords } from "./manager.takeback.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistryLend } from "./manager.lend.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
@@ -99,6 +100,7 @@ export class ManagerRegistry extends RegistryLend {
     const senderLine = senderLogLine(id, uuid, text); if (senderLine) this.log(senderLine);
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
+    if (o.ownerTry) delete rec.wentOnAt; // he is here again: the line did its work
     try {
       await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true, o.same === true);
     } catch (err) {
@@ -107,10 +109,57 @@ export class ManagerRegistry extends RegistryLend {
     }
   }
 
+  /** Messages taken back, so asking again (an answer that got lost) says the same. The oldest drop out past SEND_LEDGER_MAX. */
+  private readonly takenBack = new Set<string>();
+
+  /**
+   * Takes back the owner's message `uuid` while it waits behind a running turn. True only once Claude Code said it dropped it; false
+   * leaves it as it is (read, or no clear answer). A "yes" that comes too late sends the message again, since he was told it stays.
+   */
+  async takeBack(id: string, uuid: string): Promise<boolean> {
+    this.get(id);
+    const key = `${id}:${uuid}`;
+    return this.locks.withWriter(id, async () => {
+      if (this.takenBack.has(key)) return true;
+      const rec = this.get(id), live = this.live.get(id);
+      const text = live && !live.message ? waitingText(live, uuid) : null;
+      if (!live || text === null) return false;
+      const late = () => {
+        this.log(`manager ${id}: Claude Code dropped message ${uuid} after the wait; sending it again`);
+        const again = crypto.randomUUID();
+        this.deliver(id, again, text, "owner", this.resent(rec, [uuid], again, { earlier: 0 }), true)
+          .catch((err: unknown) => this.log(`manager ${id}: sending message ${uuid} again failed: ${msg(err)}`));
+      };
+      if (!(await live.child.cancelMessage(uuid, late))) return false;
+      live.waits?.delete(uuid);
+      this.takenBack.add(key);
+      if (this.takenBack.size > SEND_LEDGER_MAX) this.takenBack.delete(this.takenBack.values().next().value!);
+      this.guard(id, "dropping the pictures of a message taken back", () => dropRows(uuid));
+      this.guard(id, "withdrawing the words of a message taken back", () => withdrawWords(id, rec.sessionId ?? id, text));
+      this.log(`manager ${id}: message ${uuid} taken back before it was read`);
+      return true;
+    });
+  }
+
   /** Sends the pending note alone as a turn (the automatic crash resume); no-op when none is pending. */
   async sendNote(id: string, uuid: string): Promise<void> {
     this.get(id);
     await this.deliver(id, uuid, null);
+  }
+
+  /**
+   * Sends the note of the budget cut at `cutAt` as a turn, so the chat goes on by itself (budget.go.on.ts). The cut is marked first: a try
+   * that fails is not made again. Nothing happens when the chat moved on since (a send, a Resume, his Stop).
+   */
+  async goOn(id: string, cutAt: string): Promise<void> {
+    const rec = this.get(id);
+    if (rec.pid !== null || rec.exit?.at !== cutAt || rec.exit.reason !== "budget" || rec.exit.wentOn) return;
+    this.recordExit(id, { exit: { ...rec.exit, wentOn: true } });
+    const uuid = crypto.randomUUID();
+    await this.sendNote(id, uuid);
+    if (this.live.get(id)?.first?.uuid !== uuid) return; // his own message got there first and took the note along
+    rec.wentOnAt = this.now().getTime();
+    this.setStatus(rec, rec.status, true);
   }
 
   /** Restores (vault) and resumes a manager without a child; no-op when it has one. `restored`: the caller already did. */
