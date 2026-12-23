@@ -69,6 +69,9 @@ const ACTION_TEXT: Record<string, string> = {
   forward: "Let through", redirect: "Redirected", reject: "Rejected", "reject-block": "Rejected and blocked", expire: "Expired", settings: "Changed settings", mute: "Changed a mute",
   "arrive-waiting": "Arrived, waits for review", "arrive-forwarded": "Arrived, let through by a rule", "arrive-rejected": "Arrived, turned away",
   "arrive-limited": "Arrived too fast, held back",
+  // Written beside the decision when it came from a paired phone; the detail names the phone.
+  "phone-forward": "Said Do it on a phone", "phone-reject": "Said No on a phone", "phone-reject-block": "Said No and blocked on a phone",
+  "phone-block": "Blocked on a phone", "phone-unblock": "Unblocked on a phone", "phone-invite": "Made an invite on a phone", "phone-cancel": "Cancelled an invite on a phone",
 };
 /** The audit action in plain words; unknown codes show as they are. */
 export const actionText = (a: string): string => ACTION_TEXT[a] ?? a;

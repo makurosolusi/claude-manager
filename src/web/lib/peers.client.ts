@@ -175,9 +175,9 @@ export function deviceLine(c: PeerContact, now: number): string {
 /** "2 projects", "1 project", "" for none. */
 export const projectCount = (n: number): string => (n === 0 ? "" : `${n} project${n === 1 ? "" : "s"}`);
 
-/** Why the invite, join, block, unlink and hide buttons are off on a paired phone (shown as their tooltip). */
-export const PHONE_MANAGE_HINT = "Inviting and unlinking work on your computer for now.";
-/** That reason when the page is open on a paired phone; undefined where changes are allowed. */
+/** What a paired phone may change about people, and so why joining, Accept, Unlink, muting and what others see are off there (server: PHONE_VERBS). */
+export const PHONE_MANAGE_HINT = "On your phone you can invite a friend and block. The rest works on your computer.";
+/** That line when the page is open on a paired phone; undefined where everything is allowed. */
 export const phoneHint = (place: { local: boolean | null; tunnel: boolean }): string | undefined => (place.local === false && !place.tunnel ? PHONE_MANAGE_HINT : undefined);
 
 /** Why an accepted contact shows no managers yet (the host asks for them by itself); null once its list is here. */

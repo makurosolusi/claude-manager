@@ -16,9 +16,8 @@ import { notifyChat } from "@/lib/peer.system.ts";
 import { looking } from "@/lib/people.scroll.ts";
 import { sendKey } from "@/lib/people.store.ts";
 import { chatFrame, peopleChatChanged, peopleStore, usePeopleChat } from "@/lib/people.use.ts";
-import { phoneHint, setBlocked } from "@/lib/peers.client.ts";
+import { setBlocked } from "@/lib/peers.client.ts";
 import { BLOCK_BODY, chatName, joinedText, lastLine, listTime, unreadLine } from "@/lib/people.words.ts";
-import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { audioUnlocked } from "@/lib/voice.browser.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -76,7 +75,7 @@ const TAP = "min-h-11 sm:min-h-8";
 export interface PeopleCardViewProps {
   card: PeopleCard; showText: boolean; now: number; replying: boolean; draft: string; busy: boolean; done: boolean; error: string | null;
   onReply: () => void; onDraft: (text: string) => void; onSend: () => void; onOpen: () => void; onClose: () => void;
-  /** Someone who just joined can be blocked from the card; absent on a paired phone, which may not. */ onBlock?: () => void;
+  /** Someone who just joined can be blocked from the card. */ onBlock: () => void;
 }
 
 export function PeopleCardView(p: PeopleCardViewProps) {
@@ -100,7 +99,7 @@ export function PeopleCardView(p: PeopleCardViewProps) {
       {joined ? (
         <div className="flex gap-2">
           <Button type="button" size="sm" className={TAP} onClick={p.onOpen}>Say hello</Button>
-          {p.onBlock && <Button type="button" size="sm" variant="ghost" className={cn(TAP, "text-tone-danger-fg")} disabled={p.busy} onClick={p.onBlock}>Block</Button>}
+          <Button type="button" size="sm" variant="ghost" className={cn(TAP, "text-tone-danger-fg")} disabled={p.busy} onClick={p.onBlock}>Block</Button>
         </div>
       ) : p.done ? <p role="status" className="text-muted-foreground">Sent.</p> : (
         <>
@@ -147,7 +146,6 @@ export function PeopleNotice({ card, showText, order, hidden, replying, onReply,
   close.current = () => onClose(card);
   useEffect(() => { setDone(false); setError(null); }, [card.seq]);
   const [blocking, setBlocking] = useState(false);
-  const phone = phoneHint(useDashboardPlace());
   const waits = held || replying || hidden || busy || blocking;
   useEffect(() => {
     if (done) { const t = setTimeout(() => close.current(), DONE_MS); return () => clearTimeout(t); }
@@ -191,7 +189,7 @@ export function PeopleNotice({ card, showText, order, hidden, replying, onReply,
     <div className={cn("w-full", hidden && "hidden")} style={{ order }} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
       onKeyDown={(e) => { if (e.key === "Escape" && !blocking) { e.preventDefault(); e.stopPropagation(); onClose(card); } }}>
       <PeopleCardView card={card} showText={showText} now={Date.now()} replying={replying} draft={draft} busy={busy} done={done} error={error} onReply={onReply}
-        onDraft={(text) => { key.current = null; write(text); }} onSend={() => void send()} onOpen={() => { openPeopleChat(device); onClose(card); }} onClose={() => onClose(card)} onBlock={phone ? undefined : () => setBlocking(true)} />
+        onDraft={(text) => { key.current = null; write(text); }} onSend={() => void send()} onOpen={() => { openPeopleChat(device); onClose(card); }} onClose={() => onClose(card)} onBlock={() => setBlocking(true)} />
       <ConfirmDialog open={blocking} destructive title={`Block ${chatName(card.chat)}?`} confirmLabel="Block" body={BLOCK_BODY} onCancel={() => setBlocking(false)} onConfirm={() => void block()} />
     </div>
   );

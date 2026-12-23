@@ -12,7 +12,7 @@ import {
 import { fileLine } from "../src/web/components/peers.chat.file.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import {
-  decide, findManager, mustRead, oneAtATime, outcomeText, PHONE_DECIDE_HINT, revealHidden, stateLine, switchesOff, type Act, type LineFacts, type WaitingItem,
+  decide, findManager, mustRead, oneAtATime, outcomeText, PHONE_LINE_HINT,revealHidden, stateLine, switchesOff, type Act, type LineFacts, type WaitingItem,
 } from "../src/web/lib/inbox.thread.view.ts";
 import type { MessageReview, MessageSettings, ReviewItem } from "../src/web/lib/messages.client.ts";
 import type { PeerContact } from "../src/web/lib/peers.client.ts";
@@ -42,7 +42,7 @@ const meta = (over: { contact?: Partial<PeerContact>; settings?: Partial<Message
   settings: { ...settings, ...over.settings }, waiting: over.waiting ?? [],
 });
 const body = (messages: ThreadMessageView[], over: Partial<ThreadBodyProps> = {}) => html(createElement(ThreadBody, {
-  data: data(messages), meta: meta(), now: NOW, busy: null, notes: {}, redirected: {}, older: false, onOlder: () => {}, onDecide: () => {}, onLine: () => {}, ...over,
+  data: data(messages), meta: meta(), now: NOW, phone: false, busy: null, notes: {}, redirected: {}, older: false, onOlder: () => {}, onDecide: () => {}, onLine: () => {}, ...over,
 }));
 const header = (over: { meta?: ThreadMeta; data?: ThreadData; phone?: boolean } = {}) => html(createElement(ThreadHeader, {
   data: over.data ?? data([msg()]), meta: over.meta ?? meta(), now: NOW, phone: over.phone ?? false, busy: false, onBack: () => {}, onMute: () => {}, onNewTopic: () => {}, onBlock: () => {},
@@ -159,7 +159,7 @@ describe("Do it covers what he saw", () => {
 
 describe("deciding", () => {
   const refuse = (message: string): Act => async () => { throw new ApiWriteError("POST", "/api/peers/forward", 409, message, "conflict"); };
-  const d = { action: "forward" as const, id: "THEM:1", manager: "Baru", phone: false };
+  const d = { action: "forward" as const, id: "THEM:1", manager: "Baru" };
   test("Do it and No are one call each: the server tells the friend about a No, so the page doesn't say it again", async () => {
     const calls: string[] = [];
     const act: Act = async (a, id, to) => { calls.push(`${a} ${id} ${to ?? ""}`.trim()); return { delivered: true }; };
@@ -167,13 +167,11 @@ describe("deciding", () => {
     expect(await decide(act, { ...d, action: "reject" })).toBeNull();
     expect(calls).toEqual(["forward THEM:1", "reject THEM:1"]);
   });
-  test("a paired phone calls nothing and reads why, only once he tries", async () => {
-    let calls = 0;
-    const act: Act = async () => { calls++; return { delivered: true }; };
-    expect(await decide(act, { ...d, phone: true })).toBe(PHONE_DECIDE_HINT);
-    expect(calls).toBe(0);
-    expect(body([msg({ review: review() })])).not.toContain(PHONE_DECIDE_HINT);
-    expect(card({ note: PHONE_DECIDE_HINT })).toContain(PHONE_DECIDE_HINT);
+  test("on a paired phone Do it, No and Block work; giving it to another manager is not offered", () => {
+    const out = body([msg({ review: review() })], { phone: true });
+    for (const label of ["Do it", "No", "Block"]) expect([label, out.includes(`>${label}</button>`), disabled(out, label)]).toEqual([label, true, false]);
+    expect(out).not.toContain("Another manager");
+    expect(body([msg({ review: review() })])).toContain("Another manager");
   });
   test("decided, expired, not running and failures are said in plain words", async () => {
     expect(await decide(refuse("ABCD/1 was already forwarded"), d)).toBe("This was already decided.");
@@ -289,7 +287,13 @@ describe("the one line that says what is going on", () => {
     expect(out).toContain("All messages are stopped.");
     expect(out).toContain(">Resume</button>");
     expect(out).not.toContain("Turn on");
-    expect(body([msg()], { meta: meta({ settings: { stopAll: true } }), notes: { [LINE]: PHONE_DECIDE_HINT } })).toContain(PHONE_DECIDE_HINT);
+    expect(body([msg()], { meta: meta({ settings: { stopAll: true } }), notes: { [LINE]: "Couldn't resume" } })).toContain("Couldn&#x27;t resume");
+  });
+  test("on a paired phone the line says where its button works instead of offering it", () => {
+    const out = body([msg()], { meta: meta({ settings: { stopAll: true } }), phone: true });
+    expect(out).toContain("All messages are stopped.");
+    expect(out).toContain(PHONE_LINE_HINT);
+    expect(out).not.toContain(">Resume</button>");
   });
   test("a word this version doesn't know shows the plain line", () => {
     expect(stateLine(facts({ message: { review: plain, desk: null, why: "moon" } }))).toEqual(stateLine(facts({ message: { review: plain, desk: null } })));
@@ -305,7 +309,7 @@ describe("conversation", () => {
     for (const text of ['aria-label="Back to the list"', "Mute Rusa", "New topic", "Block"]) expect(out).toContain(text);
     for (const s of OLD_WORDS) expect(out).not.toContain(s);
     expect(out).toMatch(/<button[^>]*class="[^"]*md:hidden[^"]*"[^>]*aria-label="Back to the list"/); // the list is beside it on a wide screen
-    expect(disabled(header({ phone: true }), "Block")).toBe(true);
+    expect(disabled(header({ phone: true }), "Block")).toBe(false); // a paired phone may block
   });
   test("automatic reply tag, delivery ticks with labels, and the request under its message", () => {
     const out = body([

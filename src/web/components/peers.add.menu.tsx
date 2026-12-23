@@ -1,4 +1,4 @@
-import { ManageButton } from "@/components/peers.contact.card.tsx";
+import { Button } from "@/components/ui/button.tsx";
 
 /** How a computer is connected: an invite for one of the owner's devices, an invite for a friend, or the form for a code. */
 export type AddKind = "mine" | "friend" | "join";
@@ -10,11 +10,12 @@ export const CONNECT_CHOICES: readonly { kind: AddKind; label: string }[] = [
   { kind: "mine", label: "Another computer of mine" },
 ];
 
-export function ConnectChoices({ onPick, manageHint }: { onPick: (kind: AddKind) => void; manageHint?: string }) {
+/** `phone`: a paired phone, which may only invite a friend. */
+export function ConnectChoices({ onPick, phone }: { onPick: (kind: AddKind) => void; phone: boolean }) {
   return (
     <div role="group" aria-label="Connect a computer" className="flex flex-wrap gap-2">
-      {CONNECT_CHOICES.map((c, i) => (
-        <ManageButton key={c.kind} size="sm" variant={i === 0 ? "default" : "outline"} className="min-h-11" hint={manageHint} onClick={() => onPick(c.kind)}>{c.label}</ManageButton>
+      {CONNECT_CHOICES.filter((c) => !phone || c.kind === "friend").map((c, i) => (
+        <Button key={c.kind} size="sm" variant={i === 0 ? "default" : "outline"} className="min-h-11" onClick={() => onPick(c.kind)}>{c.label}</Button>
       ))}
     </div>
   );

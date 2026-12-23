@@ -68,6 +68,8 @@ export interface InboxRequestProps {
   /** The manager the message was written to, or given to; null when not known here. */
   manager: ThreadManager | null;
   choices: { handle: string; label: string }[];
+  /** A paired phone: it answers and blocks, but gives nothing to another manager. */
+  phone?: boolean;
   busy: boolean;
   /** What went wrong, or what to know, after the last decision here. */
   note?: string | null;
@@ -112,7 +114,7 @@ export function InboxRequest(p: InboxRequestProps) {
         )}>
           <div className="flex flex-col gap-1 p-2">
             {/* Another manager's yes covers the same words, so they are shown first. */}
-            <Button type="button" variant="ghost" className={`justify-start ${TAP}`} disabled={p.busy || p.text === null || !choices.length} aria-expanded={picking} onClick={(e) => { hideMenu(e.currentTarget); setOpened(true); setPicking(true); }}>Another manager…</Button>
+            {!p.phone && <Button type="button" variant="ghost" className={`justify-start ${TAP}`} disabled={p.busy || p.text === null || !choices.length} aria-expanded={picking} onClick={(e) => { hideMenu(e.currentTarget); setOpened(true); setPicking(true); }}>Another manager…</Button>}
             <Button type="button" variant="ghost" className={`justify-start text-tone-danger-fg ${TAP}`} disabled={p.busy} onClick={(e) => { hideMenu(e.currentTarget); setConfirming(true); }}>Block</Button>
           </div>
         </Popover>

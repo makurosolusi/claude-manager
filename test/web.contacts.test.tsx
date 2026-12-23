@@ -5,6 +5,7 @@ import { ContactDetail } from "../src/web/components/peers.contact.detail.tsx";
 import { InviteQr } from "../src/web/components/peers.invite.tsx";
 import { PendingInvites, QR_GONE_HINT } from "../src/web/components/peers.invite.list.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { copyText } from "../src/web/lib/copy.text.ts";
 import {
   clock, groupContacts, linkingLabel, mainManager, PHONE_MANAGE_HINT, projectPatch, setPerms, sharesProject, splitInvites, toggleProject,
   type PeerContact, type PeerInvite, type PeersOverview,
@@ -106,6 +107,32 @@ describe("invites", () => {
     expect(html).not.toContain("#/");
     expect(html).not.toContain("join link");
   });
+
+  /** Replaces globals for one check and puts them back, removing the ones that were not there. */
+  const withGlobals = async (fake: Record<string, unknown>, check: () => unknown) => {
+    const was = Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const);
+    for (const [k, value] of Object.entries(fake)) Object.defineProperty(globalThis, k, { configurable: true, value });
+    try { await check(); } finally {
+      for (const [k, d] of was) if (d) Object.defineProperty(globalThis, k, d); else Reflect.deleteProperty(globalThis, k);
+    }
+  };
+
+  test("Share invite is there where the browser can share, and only there", async () => {
+    const html = () => renderToStaticMarkup(<InviteQr link="cm-link:x" />);
+    await withGlobals({ navigator: { share: async () => {} } }, () => expect(html()).toContain("Share invite"));
+    await withGlobals({ navigator: {} }, () => expect(html()).not.toContain("Share invite"));
+  });
+
+  test("copying works on a phone over plain http too, from inside the open panel", async () => {
+    const log: string[] = [];
+    const area = { style: { cssText: "" }, value: "", select: () => log.push(`select ${area.value}`), remove: () => log.push("remove") };
+    const at = (name: string) => ({ append: () => log.push(`in ${name}`) });
+    const page = (open: unknown[], ok: boolean) => ({ createElement: () => area, querySelectorAll: () => open, body: at("page"), execCommand: (c: string) => { log.push(c); return ok; } });
+    await withGlobals({ navigator: {}, document: page([at("panel")], true) }, () => copyText("code"));
+    expect(log.splice(0)).toEqual(["in panel", "select code", "copy", "remove"]);
+    await withGlobals({ navigator: {}, document: page([], false) }, () => expect(copyText("code")).rejects.toThrow("does not allow it"));
+    expect(log).toEqual(["in page", "select code", "copy", "remove"]);
+  });
 });
 
 describe("linking label", () => {
@@ -173,14 +200,20 @@ describe("paired phone", () => {
   const disabledWithHint = (html: string, label: string) =>
     expect(html).toMatch(new RegExp(`title="${PHONE_MANAGE_HINT}"[^>]*><button[^>]*disabled=""[^>]*>${label}`));
 
-  test("the ways to connect, Accept, Decline and Cancel are off with the hint", () => {
-    const html = people({ contacts: [rina], invites: [invite({})] }, PHONE_MANAGE_HINT);
-    for (const l of ["Connect someone", "I have a code", "Another computer of mine", "Accept", "Decline", "Cancel"]) disabledWithHint(html, l);
+  const on = (html: string, label: string) => expect(html).toMatch(new RegExp(`<button(?![^>]*disabled="")[^>]*>${label}</button>`));
+
+  test("inviting a friend, Cancel and Unblock work; the other ways to connect are not offered; Accept and Decline are off with the hint", () => {
+    const html = people({ contacts: [rina, contact({ blocked: true })], invites: [invite({})] }, PHONE_MANAGE_HINT);
+    for (const l of ["Connect someone", "Cancel", "Unblock"]) on(html, l);
+    for (const l of ["I have a code", "Another computer of mine"]) expect(html).not.toContain(l);
+    for (const l of ["Accept", "Decline"]) disabledWithHint(html, l);
   });
 
-  test("the detail panel's ticks, Block and Unlink are off", () => {
+  test("in the detail panel Block works and says what it does; the ticks and Unlink are off, and it says why", () => {
     const html = renderToStaticMarkup(<ContactDetail contact={budi} myProjects={["cm-feedback"]} hidden={[]} now={NOW} manageHint={PHONE_MANAGE_HINT} run={async () => true} onCall={noop} onClose={noop} />);
-    disabledWithHint(html, "Block");
+    on(html, "Block");
+    expect(html).toContain("You can unblock them later.");
+    expect(html).toContain(`>${PHONE_MANAGE_HINT}<`);
     disabledWithHint(html, "Unlink");
     expect(html.match(/<input type="checkbox"[^>]*disabled=""/g)?.length).toBe(2);
   });

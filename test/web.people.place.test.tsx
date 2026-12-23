@@ -88,7 +88,7 @@ describe("a new message", () => {
     expect(freshChats([chat({ unread: 2, last: said("b", 400, { seq: 8 }) })], [chat({ unread: 1, last: said("a", 1000, { seq: 7 }) })])).toEqual([]); // the newer one was deleted
   });
   const card: PeopleCard = { chat: chat({ unread: 3, last: said("see you <i>there</i>") }), seq: 1 };
-  const view = (showText: boolean, o = {}) => renderToStaticMarkup(h(PeopleCardView, { card, showText, now: NOW, replying: false, draft: "", busy: false, done: false, error: null, onReply() {}, onDraft() {}, onSend() {}, onOpen() {}, onClose() {}, ...o }));
+  const view = (showText: boolean, o = {}) => renderToStaticMarkup(h(PeopleCardView, { card, showText, now: NOW, replying: false, draft: "", busy: false, done: false, error: null, onReply() {}, onDraft() {}, onSend() {}, onOpen() {}, onClose() {}, onBlock() {}, ...o }));
   test("the card says who, shows plain text only when allowed, and is private", () => {
     const out = view(true);
     expect(out).toContain('data-drive="private"');
@@ -102,13 +102,12 @@ describe("a new message", () => {
   test("someone joined: the card says it once, with Say hello and Block, whether or not texts show", () => {
     const joined: PeopleCard = { chat: chat({ unread: 1, last: said("Nabila", NOW, { kind: "joined" }) }), seq: 1 };
     for (const show of [true, false]) {
-      const out = view(show, { card: joined, onBlock() {} });
+      const out = view(show, { card: joined });
       expect(out).toContain("Nabila joined with your code.");
       expect(out).toContain(">Say hello<");
       expect(out).toContain(">Block<");
       for (const gone of ["New message from", ">Reply<", ">Open<", "text is hidden"]) expect(out).not.toContain(gone);
     }
-    expect(view(true, { card: joined })).not.toContain(">Block<"); // a paired phone may not
     expect(freshChats([], [joined.chat])).toHaveLength(1);
   });
   test("people's and managers' cards share one stack: newest on top, three at most, one per person", () => {

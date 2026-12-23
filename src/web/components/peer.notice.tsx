@@ -10,7 +10,6 @@ import { loadDetails } from "@/lib/peer.details.ts";
 import { addKeys, CLOSED_KEY, usePopupCards, type PeerMessage, type PopupCard } from "@/lib/peer.notice.ts";
 import { askPermission, getPrefs, INSECURE_LINE, notifySystem, usePermission, usePrefs, type Permission } from "@/lib/peer.system.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
-import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { refreshCounts } from "@/lib/use.nav.live.ts";
 
 /** How many cards are on screen; older ones wait under "N more in Inbox". */
@@ -95,7 +94,6 @@ export function PeerNotices() {
   const prefs = usePrefs();
   const permission = usePermission();
   const privacy = usePrivacy();
-  const phone = useDashboardPlace();
   const [replying, setReplying] = useState<string | null>(null);
   const showText = prefs.text && privacy === false;
   const hideRef = useRef(showText);
@@ -144,7 +142,7 @@ export function PeerNotices() {
         );
       })}
       {cards.map((c) => (
-        <MessagePopup key={c.thread} card={{ ...c, seq: rankOf.get(c.thread)! }} showText={showText} phone={phone.local === false && !phone.tunnel} hidden={!visible.has(c.thread)}
+        <MessagePopup key={c.thread} card={{ ...c, seq: rankOf.get(c.thread)! }} showText={showText} hidden={!visible.has(c.thread)}
           replying={replying === c.thread} offer={c.thread === top.thread ? offer : null} onReply={() => setReplying((t) => (t === c.thread ? null : c.thread))}
           onClose={(card) => { setReplying((t) => (t === card.thread ? null : t)); close(card); }} />
       ))}
