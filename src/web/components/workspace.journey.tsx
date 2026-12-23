@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Circle, CircleAlert, CircleCheck, CirclePause, LoaderCircle, ScanSearch, X, type LucideIcon } from "lucide-react";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
 import { JourneyTimeline } from "@/components/workspace.journey.timeline.tsx";
@@ -30,8 +30,13 @@ const END_SLACK_PX = 2;
  * The owner's live request as a journey, above the chat: one slim line (title, state word, "2 of 5 done") that opens to the steps,
  * the measured time left and what waits on him. Closed by default; × hides it for this chat until a new request starts there
  * (`chatId`). Text is masked in privacy mode (the host does not). Nothing live, nothing drawn.
+ * `folded` (he scrolled up to read): one thin line, until the pointer, the keyboard focus or a tap brings the card back.
+ * `team` (phones): how many work, in place of the state word, and the team under the steps; `onShown` says whether the card is there to hold it.
  */
-export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen = false }: { journeys: readonly Journey[] | undefined; hidePaths: boolean | undefined; onAnswer?: () => void; chatId?: string; defaultOpen?: boolean }) {
+export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen = false, folded = false, team, onShown }: {
+  journeys: readonly Journey[] | undefined; hidePaths: boolean | undefined; onAnswer?: () => void; chatId?: string; defaultOpen?: boolean;
+  folded?: boolean; team?: { word: string; node: ReactNode }; onShown?: (shown: boolean) => void;
+}) {
   const list = orderJourneys(journeys);
   const [open, setOpen] = useState(defaultOpen);
   const [dismissedAt, setDismissedAt] = useState(() => (chatId ? readDismissed(chatId) : 0));
@@ -43,8 +48,20 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
   const [more, setMore] = useState(false);
   const j = list[Math.min(pick, list.length - 1)];
   const checkMore = () => { const el = body.current; setMore(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > END_SLACK_PX); };
-  useEffect(checkMore, [open, j, allEvents]);
-  if (!j || isDismissed(list, dismissedAt)) return null;
+  const box = useRef<HTMLElement>(null);
+  const [peek, setPeek] = useState(false);
+  const thin = folded && !peek;
+  useEffect(checkMore, [open, thin, j, allEvents]);
+  // A tap opens the folded card and has no "leave": the next press anywhere else ends the look.
+  useEffect(() => {
+    if (!peek) return;
+    const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setPeek(false); };
+    document.addEventListener("pointerdown", off);
+    return () => document.removeEventListener("pointerdown", off);
+  }, [peek]);
+  const shown = !!j && !isDismissed(list, dismissedAt);
+  useEffect(() => { onShown?.(shown); return () => onShown?.(false); }, [onShown, shown]);
+  if (!j || !shown) return null;
   const mask = (t: string) => taskText(t, hidePaths);
   const eta = timeText(j);
   const tone = JOURNEY_TONE[j.state];
@@ -57,24 +74,30 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
     setDismissedAt(newest);
   };
   return (
-    <section aria-label="Your request" className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", open && MAX_H)}>
+    <section ref={box} aria-label="Your request" data-folded={thin || undefined} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", open && !thin && MAX_H)}
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") setPeek(true); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setPeek(false); }}
+      onFocus={(e) => { if (e.target.matches(":focus-visible")) setPeek(true); }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPeek(false); }}>
       <div className="flex min-w-0 items-center">
-        <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((o) => !o)}
-          className={cn("flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 text-left hover:bg-surface-hover max-sm:min-h-11", FOCUS, "focus-visible:-outline-offset-2")}>
-          <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
+        <button type="button" aria-expanded={open && !thin} aria-controls={bodyId} onClick={() => (thin ? setPeek(true) : setOpen((o) => !o))}
+          className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", thin ? "min-h-6" : "min-h-9 py-1 max-sm:min-h-11", FOCUS, "focus-visible:-outline-offset-2")}>
+          <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && !thin && "rotate-90")} />
           <LiveDot tone={tone} pulse={j.state === "working"} label={JOURNEY_WORD[j.state]} />
-          <span className="min-w-0 flex-1 truncate text-sm">{mask(j.title)}</span>
-          <ToneBadge tone={waiting ? "warning" : tone} className="shrink-0">{waiting ? JOURNEY_WORD.waiting : JOURNEY_WORD[j.state]}</ToneBadge>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">{stepsText(j)}</span>
+          <span className={cn("min-w-0 flex-1 truncate", thin ? "text-xs text-muted-foreground" : "text-sm")}>{mask(j.title)}</span>
+          {!thin && (
+            <>
+              <ToneBadge tone={waiting ? "warning" : tone} className="shrink-0">{waiting ? JOURNEY_WORD.waiting : team && j.state === "working" ? team.word : JOURNEY_WORD[j.state]}</ToneBadge>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">{stepsText(j)}</span>
+            </>
+          )}
         </button>
-        {chatId && (
+        {chatId && !thin && (
           <button type="button" aria-label="Hide for this chat" title="Hide for this chat (back when a new request starts)" onClick={dismiss}
             className={cn("inline-flex size-9 shrink-0 cursor-pointer items-center justify-center text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11", FOCUS, "focus-visible:-outline-offset-2")}>
             <X aria-hidden className="size-4" />
           </button>
         )}
       </div>
-      <div ref={body} id={bodyId} hidden={!open} aria-live="polite" onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={body} id={bodyId} hidden={!open || thin} aria-live="polite" onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 px-3 py-3">
           <p className={cn("flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground", !eta && "sm:hidden")}>
             <span className="sm:hidden">{stepsText(j)}</span>
@@ -107,6 +130,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
               );
             })}
           </ol>
+          {team?.node}
           <JourneyTimeline events={j.events} now={now} hidePaths={hidePaths} all={allEvents} onToggleAll={() => setAllEvents((a) => !a)} />
           {others.length > 0 && (
             <div className="flex flex-wrap gap-1.5">

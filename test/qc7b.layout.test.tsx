@@ -27,11 +27,9 @@ test("Tasks toolbar segments are at least 44 px wide on touch", async () => {
   expect(/const seg = [^\n]*/.exec(src)?.[0]).toMatch(/max-sm:min-w-11/);
 });
 
-test("the Workspace header icon zone scrolls inside the header so nothing is clipped at 280 px", async () => {
+test("the Workspace header's buttons never shrink or scroll, so More is whole at 280 px; the title gives way", async () => {
   const src = await read("src/web/components/workspace.frame.tsx");
-  const header = /<header className="([^"]*)"/.exec(src)?.[1] ?? "";
-  expect(header).toMatch(/minmax\(0,auto\)/);
-  expect(header).not.toMatch(/overflow-hidden/);
-  expect(src).toMatch(/<ScrollFade\b[^>]*>[\s\S]*data-header-group="layout"[\s\S]*<\/ScrollFade>/);
-  expect(await read("src/web/components/ui/scroll.fade.tsx")).toMatch(/min-w-0[^`]*overflow-x-auto/);
+  expect(/<header className="([^"]*)"/.exec(src)?.[1]).not.toMatch(/overflow-/);
+  expect(src).toMatch(/<div className="flex min-w-0 flex-1 [^"]*overflow-hidden">/);
+  expect(await read("src/web/components/workspace.header.more.tsx")).toMatch(/<div className="relative flex flex-none /);
 });

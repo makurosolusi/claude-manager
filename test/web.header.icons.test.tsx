@@ -1,4 +1,4 @@
-// T-507: the Workspace header's right-hand icons: group order, badge rules and their words.
+// T-507: the Workspace header's badges: their rules and words (what the header holds: web.header.more.test.tsx).
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -13,46 +13,6 @@ const frame = () => renderToStaticMarkup(createElement(WorkspaceFrame, {
   rail: () => null, title: "Chat", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, minimize: () => {},
   panel: { node: null, open: true, toggle: () => {} }, children: createElement("main", null, "chat"),
 }));
-
-describe("header order and grouping", () => {
-  test("status, my tools, sleep, layout, left to right", () => {
-    const html = frame();
-    const groups = [...html.matchAll(/data-header-group="(\w+)"/g)].map((m) => m[1]);
-    expect(groups).toEqual(["status", "tools", "sleep", "layout"]);
-  });
-  test("tools hold Chat, Notes, Reminders, Jobs in that order; layout holds collapse, side panel, more", () => {
-    const html = frame();
-    const at = (s: string) => html.indexOf(s);
-    expect(at('id="chat-float-toggle"')).toBeGreaterThan(at('data-header-group="tools"'));
-    expect(at('id="chat-float-toggle"')).toBeLessThan(at('id="notes-float-toggle"'));
-    expect(at('id="notes-float-toggle"')).toBeLessThan(at('id="reminders-float-toggle"'));
-    expect(at('id="reminders-float-toggle"')).toBeLessThan(at('id="jobs-float-toggle"'));
-    expect(at('id="jobs-float-toggle"')).toBeLessThan(at('data-header-group="sleep"'));
-    const layout = at('data-header-group="layout"');
-    expect(layout).toBeLessThan(at('aria-label="Minimize chat"'));
-    expect(at('aria-label="Minimize chat"')).toBeLessThan(at('aria-label="Hide files"'));
-    expect(at('aria-label="Hide files"')).toBeLessThan(at('aria-label="More"'));
-  });
-  test("groups after the first draw a divider and hide when empty; the row's buttons grow to 36 px from sm", () => {
-    const html = frame();
-    expect(html.match(/data-header-group="tools" class="([^"]*)"/)?.[1]).toContain("before:w-px");
-    expect(html.match(/data-header-group="status" class="([^"]*)"/)?.[1]).not.toContain("before:w-px");
-    expect(html.match(/data-header-group="sleep" class="([^"]*)"/)?.[1]).toContain("empty:hidden");
-    expect(html).toContain("sm:[--spacing-hit:2.25rem]");
-  });
-  test("the row that scrolls sideways leaves room above its buttons, so no badge is cut; on phones the badge moves into the button", () => {
-    const html = frame();
-    const row = html.match(/<div class="([^"]*overflow-x-auto[^"]*)"[^>]*><div class="([^"]*)"><div role="group" aria-label="Status"/)!;
-    for (const c of ["py-0.5", "-my-0.5", "sm:py-1.5", "sm:-my-1.5"]) expect(row[1]!.split(" ")).toContain(c);
-    expect(row[2]).toContain("max-sm:[&amp;_[data-badge]]:top-0.5");
-    expect(html.match(/<button[^>]*id="chat-float-toggle"[^>]*>/)![0]).not.toContain("data-badge"); // no offset of its own
-  });
-  test("the open side panel's trigger is pressed; the keyboard shortcuts stay", () => {
-    const html = frame();
-    expect(html).toMatch(/aria-label="Hide files"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Hide files"/);
-    for (const k of ["C", "N", "R", "J"]) expect(html).toContain(`aria-keyshortcuts="Alt+Shift+${k}"`);
-  });
-});
 
 describe("badge rules", () => {
   test("Reminders: every open one, amber when any is due, nothing with none open", () => {

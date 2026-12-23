@@ -1,8 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Ellipsis, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { createContext, useRef } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -11,17 +8,18 @@ export const FOCUS = "focus-ring";
 /** An icon button of the shared `size-hit` (32 px, larger where a row sets `--spacing-hit`; 44 px on phones) with hover and pressed states. */
 export const ICON_BTN = `inline-flex size-hit flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg max-sm:size-touch ${FOCUS}`;
 export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-8";
-/** DOM id of the header's action group (before Files and More): the live chat puts its Activity button there. */
-export const HEADER_ACTIONS_SLOT_ID = "workspace-header-actions";
-/** DOM id of the More menu's extra-items spot: the live chat adds its Work board item. */
-export const HEADER_MENU_SLOT_ID = "workspace-header-menu";
-
-/** Renders a chat's header items into the frame header's `target`: the page draws the header before the chat (and its data) exists. */
-export function HeaderSlot({ children, target = HEADER_ACTIONS_SLOT_ID }: { children: ReactNode; target?: string }) {
-  const [el, setEl] = useState<HTMLElement | null>(null);
-  useEffect(() => setEl(document.getElementById(target)), [target]);
-  return el ? createPortal(children, el) : null;
+/** What a live chat tells the page header, which is drawn before the chat and its data exist. */
+export interface ChatHead {
+  /** It works. */
+  live: boolean;
+  /** A title to show in place of one that says nothing. */
+  title: string | null;
+  /** The Overview beside the chat (a drawer when not `docked`), and the Work board: entries in More. */
+  overview?: { open: boolean; docked: boolean; toggle: () => void };
+  openBoard?: () => void;
 }
+export const NO_CHAT_HEAD: ChatHead = { live: false, title: null };
+export const ChatHeadContext = createContext<(head: ChatHead) => void>(() => {});
 
 /** Longest chat name the host accepts. */
 export const TITLE_MAX = 60;
@@ -43,8 +41,9 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
   if (editing) {
     const done = (el: HTMLInputElement, save: boolean) => {
       setEditing(false);
-      const name = el.value.trim().slice(0, TITLE_MAX);
-      if (save && name && name !== title) onRename(name);
+      const name = el.value.trim();
+      // Untouched means untouched, also for a shown title longer than a name may be.
+      if (save && name && name !== title.trim()) onRename(name.slice(0, TITLE_MAX));
     };
     return (
       <input
@@ -63,28 +62,6 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
     <h1 className={cn("min-w-0", className)}>
       <Tooltip side="bottom" content={title} className="max-w-full"><button type="button" ref={(b) => { if (b && back.current) { back.current = false; b.focus(); } }} aria-label={`Rename chat: ${title}`} onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button></Tooltip>
     </h1>
-  );
-}
-
-/** Header "More" menu: Rename, the technical view, Delete (asks first) and the live chat's Work board item. */
-export function ChatMenu({ details, onRename, onDelete }: { details?: string; onRename?: () => void; onDelete?: () => void }) {
-  const [asking, setAsking] = useState(false);
-  return (
-    <>
-      <Popover align="end" label="Chat actions" trigger={(p) => (
-        <Tooltip side="bottom" content="More">
-          <button type="button" aria-haspopup="menu" aria-label="More" {...p} className={ICON_BTN}><Ellipsis aria-hidden className="size-4" /></button>
-        </Tooltip>
-      )}>
-        <div role="menu" aria-label="Chat actions" className="py-1">
-          <div id={HEADER_MENU_SLOT_ID} className="empty:hidden" />
-          {onRename && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}><Pencil aria-hidden className="size-4 text-muted-foreground" />Rename</button>}
-          {details && <a role="menuitem" href={details} className={MENU_ITEM}><ExternalLink aria-hidden className="size-4 text-muted-foreground" />Open technical view</a>}
-          {onDelete && <button type="button" role="menuitem" className={`${MENU_ITEM} text-tone-danger-fg`} onClick={(e) => closeMenu(e, () => setAsking(true))}><Trash2 aria-hidden className="size-4" />Delete</button>}
-        </div>
-      </Popover>
-      {onDelete && <DeleteChatDialog open={asking} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }} />}
-    </>
   );
 }
 

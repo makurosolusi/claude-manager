@@ -5,6 +5,7 @@ import { LinkImages } from "@/components/chat.link.images.tsx";
 import { PathedText } from "@/components/chat.path.tsx";
 import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { PathPreviews } from "@/components/chat.preview.tsx";
+import { CodeScroll } from "@/components/code.scroll.tsx";
 import { imageUrls, linkify } from "@/lib/chat.links.ts";
 import { PathContext, useFileInfos } from "@/lib/chat.paths.context.ts";
 import { previewFiles, splitPaths } from "@/lib/chat.paths.ts";
@@ -22,19 +23,21 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     );
   return (
     <div className="my-2 min-w-0 overflow-hidden rounded-md border bg-muted/50">
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-        <span className="truncate font-mono">{lang || "code"}</span>
-        <button
-          type="button"
-          onClick={copy}
-          className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-        >
-          {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
       {/* Long lines scroll inside the block, never the page. */}
-      <pre className="overflow-x-auto px-3 py-2 font-mono text-xs leading-relaxed"><code>{code}</code></pre>
+      <CodeScroll code={code} className="px-3 py-2 leading-relaxed" tools={(wrap) => (
+        <div className="flex items-center gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
+          <span className="mr-auto truncate font-mono">{lang || "code"}</span>
+          {wrap}
+          <button
+            type="button"
+            onClick={copy}
+            className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+      )} />
     </div>
   );
 }

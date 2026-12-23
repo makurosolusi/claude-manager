@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
-import { ChatMenu, EditableTitle } from "../src/web/components/workspace.header.tsx";
+import { EditableTitle } from "../src/web/components/workspace.header.tsx";
 import { UserBubble } from "../src/web/components/workspace.message.tsx";
 import { CHAT_COLUMN, DOCK_CARDS_KEY, DOCK_KEY, DOCK_MIN_AREA, dockFits, dockVisible, readCollapsed, readDockPref, watchWidth, writeCollapsed, writeDockPref } from "../src/web/lib/workspace.layout.ts";
 
@@ -130,10 +130,5 @@ describe("column and top bar", () => {
       expect(out).toContain('role="tooltip"');
       expect(out.split(t).length).toBeGreaterThan(2);
     }
-  });
-  test("More menu has a spot for the Work board item and no Files item (the header button stays at every width)", () => {
-    const out = renderToStaticMarkup(createElement(ChatMenu, {}));
-    expect(out).toContain('id="workspace-header-menu"');
-    expect(out).not.toContain("Show files");
   });
 });
