@@ -65,6 +65,8 @@ export interface TelegramSettings {
   screenshotDefaults: boolean;
   /** Every reminder with a time goes to the chat when due (off: only those made in a Telegram conversation). */
   reminders: boolean;
+  /** One summary in the morning, on days with something to say. */
+  morning: boolean;
 }
 
 /** Epoch-ms clock, injected so tests control time. */

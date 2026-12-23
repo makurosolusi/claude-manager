@@ -1,0 +1,1 @@
+**A morning summary on Telegram.** At 07:30, one message says what finished overnight, what waits for you, the cost and today's plan, in your language. Days with nothing to say stay silent, and it waits for quiet hours and sleep mode. [Open Notifications](#/settings/notifications)

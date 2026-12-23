@@ -1,0 +1,162 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import type { SinceItem, SinceList, SinceView, Span } from "../../since/since.types.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { useTaskHref } from "@/components/work.board.tsx";
+import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { getJson } from "@/lib/api.client.ts";
+import { cn } from "@/lib/cn.ts";
+import { fmtUsd } from "@/lib/format.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { call } from "@/lib/managers.client.ts";
+import { onWork } from "@/lib/needs.store.ts";
+import { clockAt, useDockRead } from "@/lib/workspace.dock.read.ts";
+
+const SINCE_PATH = "/api/since";
+const SINCE_POLL_MS = 60_000;
+/** On screen for this long, with a sign of him: he has seen it. */
+export const SEEN_AFTER_MS = 20_000;
+const SIGNS = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
+
+const dayStart = (ms: number, days = 0) => { const t = new Date(ms); return new Date(t.getFullYear(), t.getMonth(), t.getDate() - days).getTime(); };
+
+/** "22:10 to 23:05", "Yesterday 22:10 to 07:45", "Fri 18 Dec 18:00 to 07:45". */
+export function awayWords(s: Span, now: number): string {
+  const day = s.from >= dayStart(now) ? "" : s.from >= dayStart(now, 1) ? "Yesterday " : `${new Date(s.from).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "")} `;
+  return `${day}${clockAt(s.from)} to ${clockAt(s.to)}`;
+}
+
+/** The closed card: "4 finished · 1 stuck or failed". */
+export const sinceMeta = (v: SinceView): string => [v.finished.count && `${v.finished.count} finished`, v.stuck.count && `${v.stuck.count} stuck or failed`].filter(Boolean).join(" · ");
+
+/** "About $4.20 spent" when a part has no price yet or work still runs. */
+const costWords = (c: NonNullable<SinceView["cost"]>): string => `${c.about ? "About " : ""}${fmtUsd(c.usd)} spent`;
+const newNeedsWords = (n: number): string => `${n} new in Needs you`;
+
+const ROW = "flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm text-sm max-sm:min-h-11";
+
+/** One line that opens to what it counts. */
+function Line({ head, names, onOpen, children }: { head: string; names?: string; onOpen: (open: boolean) => void; children: ReactNode }) {
+  return (
+    <details className="group/line min-w-0" onToggle={(e) => onOpen(e.currentTarget.open)}>
+      <summary className={cn(ROW, "cursor-pointer list-none hover:bg-accent/50 [&::-webkit-details-marker]:hidden", FOCUS)}>
+        <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground group-open/line:rotate-90 motion-safe:transition-transform" />
+        <span className="shrink-0 font-medium tabular-nums">{head}</span>
+        {names && <span title={names} className="min-w-0 truncate text-muted-foreground group-open/line:hidden">{names}</span>}
+      </summary>
+      <ul className="flex min-w-0 flex-col pl-4">{children}</ul>
+    </details>
+  );
+}
+
+function Tasks({ list }: { list: SinceList }) {
+  const href = useTaskHref();
+  const left = list.count - list.items.length;
+  return (
+    <>
+      {list.items.map((t: SinceItem) => (
+        <li key={t.taskId} className="min-w-0">
+          <a href={href(`T-${t.taskId}`)} title={t.title} className={cn(ROW, "hover:underline", FOCUS)}>
+            <span className="min-w-0 flex-1 truncate">{t.title}</span>
+            <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{t.project}</span>
+          </a>
+        </li>
+      ))}
+      {left > 0 && <li><a href={hashHref("/tasks")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{left} more on the Tasks page</a></li>}
+    </>
+  );
+}
+
+const namesOf = (l: SinceList) => l.items.map((i) => i.title).join(", ");
+
+/** When, with how much is new in Needs you, then at most three lines: finished, stuck or failed, and the cost. */
+export function SinceLines({ view: v, now, onOpen }: { view: SinceView; now: number; onOpen: (line: string, open: boolean) => void }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${newNeedsWords(v.newNeeds)}`}</p>
+      {v.finished.count > 0 && <Line head={`${v.finished.count} finished`} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} /></Line>}
+      {v.stuck.count > 0 && <Line head={`${v.stuck.count} stuck or failed`} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} /></Line>}
+      {v.cost && (
+        <Line head={costWords(v.cost)} onOpen={(o) => onOpen("cost", o)}>
+          {v.cost.items.map((c) => <li key={c.project} className={ROW}><span className="min-w-0 flex-1 truncate">{c.project}</span><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtUsd(c.usd)}</span></li>)}
+          <li><a href={hashHref("/analytics")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>Open Usage</a></li>
+        </Line>
+      )}
+    </div>
+  );
+}
+
+/** Calls `onSeen` once the element was on screen for SEEN_AFTER_MS in all, counted from his first sign on this page: a screen nobody looks at has not shown it. */
+function useSeenOnScreen(onSeen: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const seen = useRef(onSeen);
+  seen.current = onSeen;
+  useEffect(() => {
+    let there = false, onScreen = false, spent = 0, since = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      if (since) spent += Date.now() - since;
+      since = there && onScreen && document.visibilityState === "visible" ? Date.now() : 0;
+      if (since) timer = setTimeout(() => { stop(); seen.current(); }, Math.max(0, SEEN_AFTER_MS - spent));
+    };
+    const sign = () => { there = true; SIGNS.forEach((s) => removeEventListener(s, sign)); update(); };
+    const io = new IntersectionObserver((es) => { onScreen = es.at(-1)!.isIntersecting; update(); });
+    const stop = () => { clearTimeout(timer); io.disconnect(); SIGNS.forEach((s) => removeEventListener(s, sign)); document.removeEventListener("visibilitychange", update); };
+    SIGNS.forEach((s) => addEventListener(s, sign, { passive: true }));
+    document.addEventListener("visibilitychange", update);
+    if (ref.current) io.observe(ref.current);
+    return stop;
+  }, []);
+  return ref;
+}
+
+/** The card of one absence. `onSeen`: he has seen it. `onDone`: and he does not read it any more, so it may go. */
+function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: () => void; onDone: () => void }) {
+  const [seen, setSeen] = useState(false);
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const [over, setOver] = useState(false);
+  const see = () => { if (!seen) { setSeen(true); onSeen(); } };
+  const ref = useSeenOnScreen(see);
+  const reading = open.length > 0 || over;
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => { if (seen && !reading) done.current(); }, [seen, reading]);
+  const toggle = (line: string, on: boolean) => { setOpen((o) => (on ? [...o, line] : o.filter((l) => l !== line))); if (on) see(); };
+  return (
+    <div ref={ref} className="flex min-w-0 flex-col gap-1" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onFocus={() => setOver(true)} onBlur={() => setOver(false)}>
+      <SinceLines view={view} now={Date.now()} onOpen={toggle} />
+      <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>Got it</Button>
+    </div>
+  );
+}
+
+const readSince = () => getJson<{ view?: SinceView | null }>(SINCE_PATH).then((r) => r.view ?? null);
+
+/** What happened while he was away. The host keeps one absence for all his devices, so what he saw on one is gone on the others. A page that may not write cannot say he saw it, and shows none. */
+export function useSinceCard(on: boolean, readOnly: boolean): CardView {
+  const read = useDockRead(readSince, { on: on && !readOnly, ms: SINCE_POLL_MS });
+  /** The one he has seen and still reads: the host does not give it any more. */
+  const [reading, setReading] = useState<SinceView | null>(null);
+  const [done, setDone] = useState<number | null>(null);
+  const shows = !!read.data;
+  useEffect(() => (shows ? onWork(() => void read.reload()) : undefined), [shows, read.reload]);
+  const view = [reading ?? read.data].find((v) => v && v.span.from !== done) ?? null;
+  const facts = { content: view !== null, fail: read.fail, okAt: read.okAt };
+  return {
+    facts,
+    meta: view ? sinceMeta(view) : "Nothing new",
+    body: (
+      <>
+        <StaleNote what="what happened since you left" facts={facts} onRetry={() => void read.reload()} />
+        {view ? (
+          <SinceBody key={view.span.from} view={view} onDone={() => { setDone(view.span.from); setReading(null); }} onSeen={() => {
+            setReading(view);
+            call("POST", `${SINCE_PATH}/seen`, { from: view.span.from }).then(() => read.reload(), () => { setReading(null); setDone(null); }); // not told: it stays, and is told again
+          }} />
+        ) : <NothingNow>Nothing new since you were last here.</NothingNow>}
+      </>
+    ),
+  };
+}

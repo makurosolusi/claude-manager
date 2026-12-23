@@ -76,7 +76,17 @@ export interface TelegramNotifier {
   onBrowserNeedsYou(note: NeedsYouNote): void;
   /** A friend's message needs the owner (a request, an answer, or no automatic reply): one notice per message, held for the digest in quiet hours and sleep mode. */
   onMessageWaiting(m: MessageNotice): void;
+  /** The one summary of the morning (since/since.host.ts writes it). */
+  morning: MorningGate;
 }
+
+/** Whether the morning summary may go out now, and its send. `wait`: quiet hours or sleep mode. It is a summary like the others, with a switch of its own. */
+export interface MorningGate {
+  state(): "off" | "wait" | "go";
+  /** True once `day` ("2026-12-23") has its message, also when that was before a restart. */
+  send(text: string, day: string): boolean;
+}
+export const morningKey = (day: string): string => `morning:${day}`;
 
 /** A friend's message that needs the owner. `from` is this device's label for the sender, `text` the friend's own words. */
 export interface MessageNotice { id: string; from: string; to: string; text: string; kind?: "request" | "answer" | "unanswered" }
@@ -201,7 +211,14 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     send("summary", null, { text: `${who} ${verb}${end}.${why}`, urgent: manager, dedupe: `sleep:${s.id}` });
   }
 
+  const morningState = (): ReturnType<MorningGate["state"]> => {
+    const s = d.settings();
+    if (!s.enabled || !s.morning) return "off";
+    return d.inQuiet(d.now()) || d.sleeping?.() ? "wait" : "go";
+  };
+
   return {
+    morning: { state: morningState, send: (text, day) => morningState() === "go" && d.push({ kind: "summary", text, urgent: false, dedupe: morningKey(day) }) },
     onEvent(e) {
       if (e.type === "approval") return onApproval(e.approval as Approval);
       if (e.type === "inbox") {

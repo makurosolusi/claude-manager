@@ -11,6 +11,7 @@ import { useImagesCard, type ImagesData } from "@/components/workspace.dock.imag
 import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
 import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
 import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
+import { useSinceCard } from "@/components/workspace.dock.since.tsx";
 import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
 import { useNeedsCard } from "@/components/needs.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
@@ -25,6 +26,7 @@ import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import { placeOf, serverGone } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
 import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { useNowHints } from "@/lib/workspace.now.hints.ts";
 import type { SessionData } from "@/lib/workspace.session.numbers.ts";
 
 /** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
@@ -64,7 +66,8 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readon
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
     work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, meta: workMeta(board), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
     needs,
-    now: nowCard(run, team, useElsewhere(!off("now"), run.managerId)),
+    since: useSinceCard(!off("since"), run.readOnly === true),
+    now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, useElsewhere(!off("now"), run.managerId)),
     coming,
     people: usePeopleCard(!off("people")),
     browser: useBrowserCard(!off("browser"), run.managerId),
@@ -147,7 +150,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {loading && !shown.length && <p role="status" className="px-1 text-xs text-muted-foreground">Loading…</p>}
       {shown.map((id) => (
         <DockCard key={id} id={id} title={TITLES[id]} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
-          onExpand={docked && id !== "needs" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
+          onExpand={docked && id !== "needs" && id !== "since" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
       ))}
       {visible.includes("coming") && !shown.includes("coming") && !gone && !loading && remind}
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
