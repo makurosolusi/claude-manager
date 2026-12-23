@@ -37,7 +37,7 @@ function setup(records: Partial<ManagerRecord>[], now = () => NOW) {
   const told: string[] = [];
   const budget = new HostBudget({
     reg, log: () => undefined, onEvent: (e) => void events.push(e), writeModState: (s) => void mods.push(s),
-    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }), now, onPause: (rec) => void told.push(`${rec.id}:${budgetHealth(rec).length}`),
+    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }), now, onPause: (rec) => void told.push(`${rec.id}:${budgetHealth(rec, budget.paused(rec.id)).length}`),
   });
   return { recs, calls, events, mods, budget, busy, told };
 }
@@ -297,7 +297,22 @@ test("checkState rejects a malformed perManager entry", () => {
 describe("'Paused by budget' ends with the pause (X14)", () => {
   const exit = { code: 0, signal: null, at: AT, reason: "budget" as const };
   const stopped = () => setup([{ id: "a", pid: null, status: "suspended", exit }, { id: "b", pid: null, status: "suspended", exit: { ...exit, reason: "owner" } }]);
-  const shows = (s: ReturnType<typeof setup>) => budgetHealth(s.recs[0]!).length === 1;
+  const shows = (s: ReturnType<typeof setup>) => budgetHealth(s.recs[0]!, s.budget.paused("a")).length === 1;
+
+  test("a new day ends it without a push: the health at once, the record at the next refresh, once", () => {
+    let now = NOW;
+    const recs = stopped().recs;
+    const s = setup(recs, () => now);
+    s.budget.apply(state("paused", {}, 20, 20));
+    expect(shows(s)).toBe(true);
+    now = new Date(NOW.getTime() + 24 * 3_600_000);
+    expect(shows(s)).toBe(false);
+    expect(s.recs[0]!.exit?.lifted).toBeUndefined();
+    s.budget.refresh();
+    s.budget.refresh();
+    expect(s.recs[0]!.exit?.lifted).toBe(true);
+    expect(s.told).toEqual(["a:0"]);
+  });
 
   test("raised or switched off: it goes at once, pages are told, and the chat stays suspended until the owner acts", async () => {
     for (const lifted of [state("ok", {}, 20, 50), state("ok", {}, 20, 0)]) { // raised; off (sent as limit 0)
@@ -332,9 +347,10 @@ describe("'Paused by budget' ends with the pause (X14)", () => {
 
 test("budgetHealth: 'Paused by budget' with the budget page action, only for a budget exit", () => {
   const exit = { code: 0, signal: null, at: "x", reason: "budget" as const };
-  expect(budgetHealth({ exit } as ManagerRecord)).toEqual([
+  expect(budgetHealth({ exit } as ManagerRecord, false)).toEqual([]);
+  expect(budgetHealth({ exit } as ManagerRecord, true)).toEqual([
     { code: "budget-paused", severity: "warn", message: "Paused by budget", primaryAction: { label: "Open budget", verb: "budget.page", args: {} } },
   ]);
-  expect(budgetHealth({ exit: { ...exit, reason: "owner" } } as ManagerRecord)).toEqual([]);
-  expect(withHealthLinks(budgetHealth({ exit } as ManagerRecord))[0]).toMatchObject({ link: { href: "#/settings/budget" } });
+  expect(budgetHealth({ exit: { ...exit, reason: "owner" } } as ManagerRecord, true)).toEqual([]);
+  expect(withHealthLinks(budgetHealth({ exit } as ManagerRecord, true))[0]).toMatchObject({ link: { href: "#/settings/budget" } });
 });

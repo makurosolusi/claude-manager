@@ -69,7 +69,10 @@ import { createBurst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
-import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost } from "../telegram/telegram.host.ts";
+import { NEEDS_TICK_MS, startNeeds, type Needs } from "../needs/needs.host.ts";
+import { startQuestions, type Questions } from "../tasks/questions.host.ts";
+import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost, type TelegramHostDeps } from "../telegram/telegram.host.ts";
+import { markTick } from "./host.lag.ts";
 import { recordingSteps, startRepliesFor, startVoiceFor, type StartVoiceFor } from "./host.voice.ts";
 import { showVerbs } from "./host.show.ts"; import { centralVerbs } from "./central.ts";
 import type { VoiceHost } from "../voice/voice.host.ts";
@@ -117,6 +120,8 @@ export interface ManagerHostOptions {
   handoffHooks?: (() => Promise<void>)[];
   /** test-only: the voice's token read and engine. */
   voice?: Pick<StartVoiceFor, "token" | "start">;
+  /** test-only: a fake Telegram (services, Bot API, settings). */
+  telegram?: Partial<TelegramHostDeps>;
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -183,8 +188,19 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   let budget: HostBudget | undefined, conns: ConnectionWiring | undefined, tg: TelegramHost | undefined, nodes: NodesHost | undefined, voice: VoiceHost | undefined, replies: ReturnType<typeof startRepliesFor>;
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
+  // The "Needs you" list and the stored questions start after the tasks; events before that change nothing they show.
+  let needs: Needs | undefined, questions: Questions | undefined, tasksTick: (() => Promise<void>) | undefined;
+  const hearWork = (e: HostEvent) => {
+    if (e.type === "approval" || e.type === "resolved" || e.type === "status" || e.type === "question") needs?.changed(e.managerId ? [e.managerId] : []);
+    if (e.type === "inbox") needs?.changed([]);
+    const ev = e.type === "ev" ? (e.ev as UiEvent) : null;
+    if (e.type !== "ev" || !(ev?.type === "turn_end" || (ev?.type === "task" && ev.status))) return;
+    needs?.changed([e.managerId]);
+    void tasksTick?.(); // a turn or a worker ended: its tasks move now, not at the next tick
+  };
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
+    hearWork(e);
     // A message turn (manager.message.ts) shows in the chat and counts for the budget; nothing remembers it, resends it, reads it aloud or calls the owner for it.
     if (e.type === "ev" && registry?.inMessageTurn(e.managerId)) {
       budget?.onEvent(e);
@@ -204,7 +220,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const claude = new HostClaudeVersion({ facts, claudeBin, read: o.claudeVersion, run: o.claudeRun, installs: o.claudeInstalls ?? (o.claudeVersion && (() => [])), refreshMs: o.claudeVersionRefreshMs, log,
     onChange: afterClaudeCheck({ list: () => registry?.list() ?? [], push: (m) => pushHealth(m), restart: (id, note) => registry!.restartWhenIdle(id, note), version: () => facts.claudeVersion, log }) });
   claude.start();
-  const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec), ...(conns?.health(rec) ?? [])];
+  const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec, budget?.paused(rec.id) ?? false), ...(conns?.health(rec) ?? [])];
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
 
   const restore = (id: string) => {
@@ -252,7 +268,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const notice = (code: string, message: string, action?: PrimaryAction) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
   const conn = (conns = wireConnections(reg, { log, notice, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   const withdraw = (code: string) => void dismiss({ code });
-  budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
+  budget = new HostBudget({ reg, log, onEvent: (e) => (subscribers.emit(e), needs?.changed([])), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
     notice, withdraw, onPause: (rec) => pushHealth(rec),
   });
@@ -260,9 +276,12 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });
   const remotes = startRemotes({ log, notice, withdraw });
   const feedback = withPeers(startFeedback({ log }), { log, ...hostChat(reg, (id) => budget?.paused(id) ?? false) });
-  const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
+  const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), onOwnerText: (a) => void questions?.typed(a), onChanged: (ids) => needs?.changed(ids), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
   const notes = startNotes({ log, tasks: tasks.db, recordings: { ...recordingSteps({ claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, log }), onRecording: () => void voice?.explicit?.stopReply() } });
-  const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => (tg?.onCard(id, card), voice?.onCard(id, card)) });
+  const asked = (questions = startQuestions({ db: tasks.db, reg, budgetPaused: (id) => budget?.paused(id) ?? false, log, onAsked: (q) => onEvent({ type: "question", managerId: q.managerId, question: q }), onChanged: (ids) => needs?.changed(ids) }));
+  const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => (tg?.onCard(id, card), voice?.onCard(id, card)), onAsks: (id, asks) => void asked.fileProse(id, asks) });
+  const list = (needs = startNeeds({ db: tasks.db, managers: () => reg.list(), approvals: () => approvals.pending(), state: (id) => board.state(id), finish: tasks.finish, emit: (e) => subscribers.emit(e), log }));
+  tasksTick = tasks.tick;
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is
@@ -350,8 +369,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     log, ...hostChat(reg, paused), claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, model: () => loadConfigSync().tiers.basic,
     firstUse: () => notice("friend-auto-replies", "Messages from friends and your other computers now reach your managers. A manager can only answer them; work needs your yes. Stop all messages in Settings › Messages, or mute or block one friend in Inbox › People."),
   });
-  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
-    osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });
+  tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers, ...asked.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
+    osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)), ...o.telegram });
   // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
   voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg, sleeping, recording: notes.isRecording, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });
   replies = startRepliesFor({ voice: () => voice, list: () => reg.list(), sleeping, recording: notes.isRecording, emit: (e) => subscribers.emit(e), log, ...(o.voice?.token ? { token: o.voice.token } : {}) });
@@ -360,8 +379,12 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const sleepNotice = sleepNotifier({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused, log });
   const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
+  // Not awaited, also at boot: answers a stop left undelivered go out now, and the first list is read.
+  const needsTick = () => (markTick("needs"), budget?.refresh(), void asked.tick(), void list.tick());
+  timers.push(setInterval(needsTick, NEEDS_TICK_MS));
+  needsTick();
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...tabs.verb(voice?.handlers), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...tabs.verb(voice?.handlers), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
@@ -374,7 +397,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();
-      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
+      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); list.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();

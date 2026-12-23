@@ -112,6 +112,10 @@ export function applyEvent(
     rec.ownerStopHeld = stopped || undefined;
     moved = true;
   }
+  if (e.type === "turn_end" && !live.message && rec.hostStopHeld) {
+    delete rec.hostStopHeld;
+    moved = true;
+  }
   if (e.type === "meta" && e.claudeVersion) rec.claudeVersion = e.claudeVersion;
   if (e.type === "meta" && e.sessionId && e.sessionId !== (rec.sessionId ?? rec.id)) {
     // `/clear` (or a resume under another id) starts a new Claude session: resume and the transcript follow it, the record id stays.

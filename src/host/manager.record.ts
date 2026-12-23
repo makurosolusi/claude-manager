@@ -18,6 +18,8 @@ export type ExitReason =
   | "connection" // stopped to move to another Claude connection after a real failure; never a crash
   /** A restart of the session (connection, agent or mode switch) that starts the child again at once; never the owner's stop. */
   | "restart"
+  /** A quiet chat the host put to sleep when it shut down. Nothing starts it but a message or the owner. */
+  | "host-stop"
   /** The host interrupted a running turn (send-now, a host rule) and the child ended: not the owner's doing. */
   | "cut";
 
@@ -111,6 +113,8 @@ export interface ManagerRecord {
   afterMessage?: boolean;
   /** The owner stopped its last real turn: Drive holds until another real turn ends. A message turn leaves it as it was. */
   ownerStopHeld?: boolean;
+  /** A message turn woke it after a host shutdown (`host-stop`): Drive holds until a real turn ends, as after his stop, but he did not stop it. */
+  hostStopHeld?: true;
   lastError?: TurnError;
   /** Claude Code version of the current (or last) chat child, from its init; a host update reaches it only by a restart. */
   claudeVersion?: string;

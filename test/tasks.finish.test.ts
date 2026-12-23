@@ -11,7 +11,8 @@ import {
 } from "../src/tasks/tasks.finish.ts";
 import { gitCheck, type GitCheck } from "../src/tasks/tasks.git.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
-import { addHistory, applyStep, endRun, getTask, listHistory, runsOf, updateFields, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
+import { addHistory, applyStep, endRun, getTask, listHistory, listTasks, runsOf, setOrigin, updateFields, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
+import { createPromises } from "../src/telegram/telegram.promises.ts";
 import type { SyncCtx } from "../src/tasks/tasks.sync.ts";
 import type { RunEvidence, RunOutcome, Task, TaskStatus } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID, tempRepo } from "./tasks.fixture.ts";
@@ -444,6 +445,37 @@ describe("the old pile", () => {
     for (let i = 0; i < 3; i++) await r.finish.tick();
     expect(good.map((g) => r.status(g.id))).toEqual(good.map(() => "in_progress"));
     expect(sweeps(r.db)).toBe(1);
+  });
+
+  test("tells nobody on Telegram; a request that closes later the normal way does, also one he took back from the pass", async () => {
+    const r = await setup({ swept: false });
+    const origin = { channel: "telegram" as const, chatRef: "the-chat" };
+    const old = finished(r.db, T0, "old work").request;
+    setOrigin(r.db, old.id, origin);
+    const told: string[] = [];
+    const seen = new Set<string>();
+    const call = async (verb: string, a: { id: number }) => (verb === "tasks.get" ? { history: listHistory(r.db, a.id).items } : { items: listTasks(r.db, { status: ["done"] }).items });
+    const promises = createPromises({
+      call: call as never, push: () => undefined, followUp: (_m, text, _d, keys) => void (told.push(text), keys.forEach((k) => seen.add(k))), follow: { seen: (_m, k) => seen.has(k), sent: () => undefined },
+      reminded: { seen: () => true, add: () => undefined } as never, remindAll: () => false, chatRef: () => "the-chat", now: r.now, reminders: async () => [],
+    });
+    await r.finish.tick();
+    expect(r.status(old.id)).toBe("done");
+    await promises.tick();
+    expect(told).toEqual([]);
+
+    const fresh = finished(r.db, r.now(), "new work").request;
+    setOrigin(r.db, fresh.id, origin);
+    r.wait(FINISH_CHECK_MS);
+    await r.finish.tick();
+    await promises.tick();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("new work");
+
+    r.finish.handle({ batch: r.finish.closed().find((c) => c.tasks[0]!.id === old.id)!.batch, undo: true, by: BY });
+    move(r.db, old.id, "done", BY, r.now());
+    await promises.tick();
+    expect(told[1]).toContain("old work");
   });
   const sweepsOr0 = (db: Database) => (db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_sweeps'").get() ? sweeps(db) : 0);
 });

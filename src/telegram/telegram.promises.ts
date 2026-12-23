@@ -1,6 +1,7 @@
 import type { HostArgs, HostResult, HostVerb } from "../host/host.types.ts";
 import { listReminders } from "../reminders/reminder.store.ts";
 import { NEXT_SESSION, REMINDER_TEXT_MAX, type Reminder } from "../reminders/reminder.types.ts";
+import { sweptRef } from "../tasks/tasks.finish.ts";
 import { OPEN_STATUSES, taskRef, type Task } from "../tasks/tasks.types.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
 import { STATUS_HEAD } from "./telegram.label.ts";
@@ -75,6 +76,8 @@ const listed = (items: string[], sep: string) => `${items.slice(0, LIST_ITEMS).j
 export function createPromises(d: PromiseDeps): TelegramPromises {
   const reminders = d.reminders ?? (async () => (await listReminders({ limit: READ_MAX })).items);
   const tasks = async (a: HostArgs<"tasks.list">): Promise<Task[]> => (await d.call("tasks.list", { limit: READ_MAX, ...a })).items;
+  /** Closed by the one-time pass over old requests: old work, so no news. */
+  const swept = async (id: number): Promise<boolean> => sweptRef((await d.call("tasks.get", { id })).history.find((h) => h.kind === "status")?.ref ?? null);
 
   return {
     async statusNote(managerId) {
@@ -111,7 +114,9 @@ export function createPromises(d: PromiseDeps): TelegramPromises {
         d.reminded.add(key);
         d.push({ kind: "other", urgent: true, text: reminderText(r), dedupe: `reminder:${key}` });
       }
-      const done = (await tasks({ status: ["done"] })).filter((t) => t.managerId && t.doneAt && t.doneAt >= since && ours(t.origin, ref) && !d.follow.seen(t.managerId, `task:${t.id}`));
+      const unseen = (await tasks({ status: ["done"] })).filter((t) => t.managerId && t.doneAt && t.doneAt >= since && ours(t.origin, ref) && !d.follow.seen(t.managerId, `task:${t.id}`));
+      const done: Task[] = [];
+      for (const t of unseen) if (!(await swept(t.id))) done.push(t);
       // One notice per manager: each manager's follow-up rate applies to its own notice (telegram.followup.gate.ts).
       for (const mgr of new Set(done.map((t) => t.managerId!))) {
         const mine = done.filter((t) => t.managerId === mgr);

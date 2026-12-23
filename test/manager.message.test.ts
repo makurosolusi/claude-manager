@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { chatState, factsOfRow } from "../src/board/work.state.ts";
 import { CrashResumer, markHostRestarts } from "../src/host/crash.resume.ts";
 import { DriveWake } from "../src/host/drive.wake.ts";
-import type { HostState } from "../src/host/host.types.ts";
+import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
+import { SuspendWatch } from "../src/host/suspend.watch.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
@@ -191,6 +195,54 @@ test("Drive goes on after a message turn with the same open tasks, and its text 
   expect(sent[0]).toContain("a message from another device arrived");
   expect(sent[0]).toContain("open task");
 }, 15_000);
+
+describe("a chat a host shutdown put to sleep", () => {
+  const facts = (rec: ManagerRecord) => chatState(factsOfRow(rec as ManagerRow));
+  const drive = (reg: ManagerRegistry, id: string, sent: string[]) => new DriveWake({
+    registry: { list: () => [{ ...one(reg, id), lastEventAt: "2020-01-01T00:00:00Z" }], waitingOn: () => null, status: (x: string) => reg.status(x), send: async (_: string, t: string) => void sent.push(t) } as never,
+    resumer: { wake: async () => true }, log: () => undefined, autopilot: () => true, driveOn: () => true, record: (async () => undefined) as never,
+    db: { query: () => ({ all: () => [{ id: 1, extId: null, title: "open task", status: "todo", assignee: null, updatedAt: 1 }] }) } as never,
+  });
+
+  test("is asleep, not stopped by the owner; one he stopped himself before stays his", async () => {
+    const s = await manager();
+    await s.reg.send(s.id, "work", "u-20", "owner");
+    await s.turnEnd("u-20");
+    const his = await s.reg.start({ cwd: projectIn(home.home, "his") });
+    await s.reg.stop(his.id);
+    await s.reg.stopAll();
+    expect(one(s.reg, s.id)).toMatchObject({ status: "suspended", exit: { reason: "host-stop" } });
+    expect(facts(one(s.reg, s.id))).toMatchObject({ state: "paused", reason: "asleep" });
+    expect(managerStatus(one(s.reg, s.id), Date.now()).reason).not.toContain("by you");
+    expect(facts(one(s.reg, his.id))).toMatchObject({ state: "paused", reason: "stopped" });
+  }, 15_000);
+
+  test("starts nothing after the restart: no resume, no alert, and Drive holds until the next real turn, also past a message turn", async () => {
+    const s = await manager();
+    await s.reg.send(s.id, "work", "u-21", "owner");
+    await s.turnEnd("u-21");
+    s.reg.pin(s.id, true);
+    await s.reg.stopAll();
+    const next = setup({ bin: join(import.meta.dir, "fixtures", "fake-claude-turns.ts"), state: { version: 1, managers: [one(s.reg, s.id)], pins: {} } as unknown as HostState });
+    Object.assign(next.env, s.env);
+    markHostRestarts(next.reg);
+    const sent: string[] = [], alerts: string[] = [];
+    const watch = new SuspendWatch({ list: () => next.reg.list(), openTasks: () => 1, alert: (m) => void alerts.push(m.id), now: () => Date.now() + 86_400_000 });
+    expect(watch.tick()).toEqual([]);
+    await drive(next.reg, s.id, sent).tick();
+    expect([sent, alerts, next.children]).toEqual([[], [], []]);
+    expect(one(next.reg, s.id).resumeAt).toBeUndefined();
+
+    expect(await next.reg.messageTurn(s.id, { text: "hello", thread: THREAD, msgs: MSGS })).toBe("answered");
+    await drive(next.reg, s.id, sent).tick();
+    expect(sent).toEqual([]);
+    expect(facts(one(next.reg, s.id))).toMatchObject({ state: "idle", reason: "ready" }); // and it does not say he stopped it
+    await next.reg.send(s.id, "go on", "u-22", "owner");
+    await next.turnEnd("u-22");
+    await drive(next.reg, s.id, sent).tick();
+    expect(sent).toHaveLength(1);
+  }, 15_000);
+});
 
 test("an owner's stop holds Drive past every message turn after it, until his next words", async () => {
   const s = await manager();

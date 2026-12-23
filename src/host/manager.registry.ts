@@ -271,12 +271,12 @@ export class ManagerRegistry extends RegistryMessage {
     return { ...rec };
   }
 
-  /** Host shutdown: refuses new spawns, then stops every child; a chat that was busy (`busyChats`) is recorded as `host-restart` (it was cut mid-work), a quiet one as `owner`. They load as `suspended` next time. Always settles. */
+  /** Host shutdown: refuses new spawns, then stops every child; a chat that was busy (`busyChats`) is recorded as `host-restart` (it was cut mid-work), a quiet one as `host-stop` (one without a child keeps its record, so the owner's own stop stays his). They load as `suspended` next time. Always settles. */
   async stopAll(): Promise<void> {
     this.closing = true;
     const busy = new Set(this.busyChats().map((c) => c.id).filter((id) => !this.inMessageTurn(id))); // judged before any stop changes the picture
     const ids = this.state.managers.map((m) => m.id); // every record: a spawn in flight holds its lock, so its stop waits
-    const done = await Promise.allSettled(ids.map((id) => this.locks.withWriter(id, () => this.stopLocked(id, busy.has(id) ? "host-restart" : "owner"))));
+    const done = await Promise.allSettled(ids.map((id) => this.locks.withWriter(id, () => this.stopLocked(id, busy.has(id) ? "host-restart" : "host-stop"))));
     done.forEach((r, i) => r.status === "rejected" && this.log(`stopping manager ${ids[i]} at shutdown failed: ${msg(r.reason)}`));
     for (const id of ids) this.saveWorkers(id);
   }
