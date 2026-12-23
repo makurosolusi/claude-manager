@@ -45,6 +45,17 @@ describe("openSession", () => {
     expect(verbs.findIndex((v) => v.includes("open"))).toBeLessThan(verbs.findIndex((v) => v.includes("stream disable")));
   });
 
+  test("an agent's browser launches muted; the owner's own and a headed one keep their sound", async () => {
+    const launchArgs = async (o: Parameters<typeof open>[0]) => {
+      const { id } = await open(o);
+      const argv = rig.fake.calls().find((c) => c.argv.includes("open") && c.argv.includes(id))!.argv;
+      return argv[argv.indexOf("--args") + 1]!.split("\n");
+    };
+    expect(await launchArgs({ profile: "a" })).toContain("--mute-audio");
+    expect(await launchArgs({ profile: "b", owner: { by: "test", login: false } })).not.toContain("--mute-audio");
+    expect(await launchArgs({ profile: "c", headed: true })).not.toContain("--mute-audio");
+  });
+
   test("a stream already turned off by someone else is no failure: the open succeeds", async () => {
     const strict = strictDisable(rig.deps.run);
     rig.deps.run = async (argv, stdin) => {

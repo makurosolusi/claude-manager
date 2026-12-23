@@ -1,6 +1,6 @@
 # Browser
 
-Agents can open a real Chrome with a saved login, and you watch every one of them on the **Browser** page (`#/browser`): a live tile per browser, click one to enlarge it, **Take over** to use it yourself and **Hand back** when you are done. Several agents can browse at once.
+Agents can open a real Chrome with a saved login, and you watch every one of them on the **Browser** page (`#/browser`): a live tile per browser, click one to enlarge it, **Take over** to use it yourself and **Hand back** when you are done. Several agents can browse at once. A browser an agent opens without a window is muted and stays muted when you take it over; one you start yourself keeps its sound.
 
 It runs on [agent-browser](https://github.com/vercel-labs/agent-browser), pinned to one version and installed by claude-manager itself into `browser/bin/` (checked against a SHA-256 digest; no npm, no global install). The first `browser open` installs it.
 

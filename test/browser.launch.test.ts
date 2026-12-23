@@ -20,6 +20,7 @@ describe("buildLaunchArgs", () => {
       "--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
       "--window-size=1440,900",
       "--screen-info={0,0 1440x900 workAreaTop=25}",
+      "--mute-audio",
     ]);
     expect(HEADLESS_SCREEN).toBe("--screen-info={0,0 1440x900 workAreaTop=25}");
     expect(argv.slice(-4)).toEqual(["--profile", "/p/admin", "--session", "b-abc-1"]);
@@ -35,10 +36,14 @@ describe("buildLaunchArgs", () => {
     expect(argv).toContain("--headed");
     expect(argsOf(argv)).toEqual([AUTOMATION_FLAG]);
   });
+  test("the owner's own browser keeps its sound; an agent's is muted even without a found Chrome", () => {
+    expect(argsOf(buildLaunchArgs({ ...base, startedBy: "owner" }))).not.toContain("--mute-audio");
+    expect(argsOf(buildLaunchArgs({ ...base, chrome: null }))).toContain("--mute-audio");
+  });
   test("no Chrome: no executable path or UA, stealth off", () => {
     const argv = buildLaunchArgs({ ...base, chrome: null });
     expect(argv).not.toContain("--executable-path");
-    expect(argsOf(argv)).toEqual([AUTOMATION_FLAG]);
+    expect(argsOf(argv)).toEqual([AUTOMATION_FLAG, "--mute-audio"]);
     expect(stealthOf(null)).toBe("off");
     expect(stealthOf(chrome)).toBe("on");
   });
