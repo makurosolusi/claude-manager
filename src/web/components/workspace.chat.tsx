@@ -11,47 +11,42 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
 import type { Approval } from "../../host/approvals.ts";
-import { EvidenceLine, LookLine, ResultLine, RiskFold, StoppedLine } from "@/components/answer.parts.tsx";
+import { StoppedLine } from "@/components/answer.parts.tsx";
+import { AnswerBody } from "@/components/workspace.answer.tsx";
 import type { CheckedReport } from "../../server/checked.api.ts";
 import { evidenceOf } from "@/lib/answer.evidence.ts";
 import { riskLine } from "@/lib/answer.risk.ts";
+import { answerParts, earlierParts } from "@/lib/answer.shape.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
 import { replyEntry } from "@/lib/workspace.changes.ts";
 import { PeerLines } from "@/components/chat.peer.tsx";
-import { ToolGroup } from "@/components/chat.tool.group.tsx";
 import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
 import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.notify.ts";
-import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
+import type { CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
-import { Prose, ThoughtRow, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
+import { Prose, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
 import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
 import { pictureTrail } from "@/lib/picture.trail.ts";
-import { WorkCard } from "@/components/work.card.tsx";
-import { PlanCard } from "@/components/workspace.plan.tsx";
-import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { titleText } from "../../control/message.mark.ts";
 import { MESSAGE_ATTR } from "@/lib/chat.keys.ts";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { isForManager } from "@/lib/chat.system.ts";
 import { BLOCKED_PREFIX, blockedReason, messagesById, type ChatState } from "@/lib/managers.model.ts";
-import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
-import { delegationOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
+import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
 
 const PENDING_ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
-
-const allIds =(ids: string[], extra?: string[]) => (extra ? [...ids, ...extra] : ids);
 
 /** Enough of his message to know it by in a screen reader's list of headings. */
 const HEAD_CHARS = 60;
@@ -155,7 +150,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const askLatest = useCallback((text: string) => now.current.onAsk?.(text), []);
   const openLatest = useCallback((task: string) => now.current.onOpenWorker?.(task), []);
   const onAsk = crew.onAsk && askLatest;
-  const ctx = { ...crew, onOpenWorker: crew.onOpenWorker && openLatest, notes: notes.byCard, manager: speakerName(crew.speaker) };
+  const ctx = { ...crew, onAsk, onOpenWorker: crew.onOpenWorker && openLatest, notes: notes.byCard, manager: speakerName(crew.speaker) };
   /** A machine-written user turn: a peer's collapsed line, its loose event line, or nothing. */
   const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : parsePeer(m.text) && <PeerLines text={m.text} workers={view.workerViews} />; };
   const streaming = Object.entries(chat.streaming);
@@ -173,18 +168,21 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   // Tool-only messages fold into the call group before them, so five calls read as one block, not five rows with gaps.
   const liveRuns = useMemo(() => toolRuns(chat.messages, { lastOfReply: new Set(replies.flatMap((r) => r.ids.slice(-1))), thoughts }), [chat.messages, replies, thoughts]);
   const olderRuns = useMemo(() => toolRuns(older), [older]);
-  const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, t] as const)), [older]);
-  const shownPending = pending.filter((p) => !(p.uuid && byId.has(p.uuid)));
+  /** The earlier steps; the transcript keeps no result of them, so each reads as done. */
+  const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: "done" as const } }] as const)), [older]);
+  /** The earlier messages a reply starts in. */
+  const olderStarts = useMemo(() => new Set(repliesOf(older).flatMap((r) => r.ids.slice(0, 1))), [older]);
+  const shownPending = pending.filter((p) => !(p.uuid && (byId.has(p.uuid) || older.some((m) => m.id === p.uuid))));
   const sentImages = new Map(pending.flatMap((p) => (p.uuid && p.images ? [[p.uuid, p.images] as const] : [])));
   const imagesOf = (m: { id: string; images?: readonly AttachmentRef[] }) => withSentNames(m.images, sentImages.get(m.id));
   /** What a picture mark in a reply opens: the owner's pictures sent before it. */
-  const pictures = useMemo(() => pictureTrail([...older, ...chat.messages.map((m) => ({ id: m.id, role: m.role, images: imagesOf(m) }))]), [older, chat.messages, pending]);
+  const pictures = useMemo(() => pictureTrail([...older, ...chat.messages].map((m) => ({ id: m.id, role: m.role, images: imagesOf(m) }))), [older, chat.messages, pending]);
   const words = (text: string) => <PictureText text={text}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</PictureText>;
   // One sign while it works: the running step, else the "Working…" line below. The face only says how a turn ended.
   const moodOf = (r: unknown) => (r === lastReply && !running && (crew.mood === "done" || crew.mood === "stopped" || crew.mood === "failed") ? crew.mood : undefined);
   const stepRuns = !!lastReply && callsOf(lastReply, chat).some((t) => t.status === "running");
   const { at: answeredAt, rest: answeredLoose } = placeAnswered(answered, chat, liveRuns.folded);
-  const answeredLines = (list: readonly Approval[] | undefined) => list?.map((a) => <AnsweredLine key={a.id} text={settledText(a, sys?.deviceNames ?? {})} at={a.answeredAt} />);
+  const answeredWords = (list: readonly Approval[] | undefined) => list?.map((a) => ({ id: a.id, text: settledText(a, sys?.deviceNames ?? {}), at: a.answeredAt }));
   const footerAt = useMemo(() => Map.groupBy(view.footers, (f) => f.afterId), [view.footers]);
   /** The ends of the turns a reply was made in, in order. */
   const footersOf = (ids: readonly string[]) => ids.flatMap((id) => footerAt.get(id) ?? []);
@@ -206,9 +204,18 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf];
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
-  const answers = <MessageHead words={speakerName(crew.speaker)} />;
-  /** Who spoke last among the earlier rows: a reply of several rows gets one heading. */
-  let before: string | null = null;
+  /** The row of message `id`; `head`: it starts a message, which has a heading. `last`: the end of the last reply. */
+  const row = (key: string, id: string, head: string | false, body: ReactNode, last?: boolean) => (
+    <Fragment key={key}>
+      {id === newAt && <NewLine />}
+      <li id={messageAnchor(id)} {...(head && { [MESSAGE_ATTR]: "" })} data-last={last || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
+        {head && <MessageHead words={head} />}
+        {body}
+      </li>
+    </Fragment>
+  );
+  /** What he wrote, and what became of it. */
+  const his = (m: { id: string; images?: readonly AttachmentRef[] }, text: string) => <div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text}>{words}</SentText></UserBubble>{fate(m.id)}</div>;
   return (
     <ol className="flex flex-col gap-6" aria-label="Conversation" data-select-source="chat">
       {hasTranscript && earlier.before !== null && (
@@ -222,32 +229,17 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         </li>
       )}
       {older.map((m) => {
+        const key = `t:${m.id}`;
         if (isForManager(m)) return null;
-        if (m.role === "user" && isStopMark(m.text)) return <li key={`t:${m.id}`} className={ROW}><StoppedLine /></li>;
-        if (m.role === "user" && !m.own && isInjected(m.text)) return keep(`t:${m.id}`, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; });
+        if (m.role === "user" && isStopMark(m.text)) return <li key={key} className={ROW}><StoppedLine /></li>;
+        if (m.role === "user" && !m.own && isInjected(m.text)) return keep(key, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={key} className={ROW}>{row}</li>; });
         if (olderRuns.folded.has(m.id)) return null;
-        if (m.role === "user" && isHostNote(m)) return keep(`t:${m.id}`, [m, sysParts], () => <li key={`t:${m.id}`} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>);
-        const steps = [...(m.steps ?? []), ...(olderRuns.extra.get(m.id) ?? []).flatMap((id) => olderSteps.get(id) ?? [])];
-        const others = m.tools.length - (m.agents?.length ?? 0);
-        const starts = m.role === "user" || before !== m.role;
-        before = m.role;
-        const from = [m, m.id === newAt, starts, m.role === "user" ? hisOf(m.id) : [steps, pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths], m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(`t:${m.id}`, from, () => (
-          <Fragment key={`t:${m.id}`}>
-          {m.id === newAt && <NewLine />}
-          <li id={m.role === "user" ? messageAnchor(m.id) : undefined} {...(starts && { [MESSAGE_ATTR]: "" })} className={`${ROW} scroll-mt-4`}>
-            {starts && (m.role === "user" ? <MessageHead words={yourWords(m.text)} /> : answers)}
-            {m.role === "user" ? <><UserBubble images={m.images} owner={m.id}><SentText text={m.text || "(prompt text not stored)"}>{words}</SentText></UserBubble>{fate(m.id)}</> : (
-              <div className="flex flex-col gap-2">
-                {m.text && <PictureContext.Provider value={pictures.at.get(m.id)!}><Prose text={m.text} /></PictureContext.Provider>}
-                {steps.length ? <ToolGroup hidePaths={crew.hidePaths} tools={steps.map((t) => ({ ...t, status: "done" as const }))} />
-                  : others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
-                {m.agents?.map((a) => earlierCards.get(a.id)).filter((c) => !!c).map((c) => <DelegatedCard key={c.call.id} call={c.call} worker={c.worker} steps={view.workers.find((g) => g.parentToolUseId === c.call.id)} ctx={ctx} />)}
-              </div>
-            )}
-          </li>
-          </Fragment>
-        ));
+        if (m.role === "user" && isHostNote(m)) return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>);
+        if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || "(prompt text not stored)")));
+        const extra = olderRuns.extra.get(m.id);
+        const starts = olderStarts.has(m.id);
+        const from = [m, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />));
       })}
       {chat.messages.map((m) => {
         if (isForManager(m)) return null;
@@ -266,7 +258,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
         const risk = end ? riskLine(calls, answered) : null;
         const own = m.role === "user" && !isHostNote(m);
-        const tools = toolsOf(allIds(m.toolIds, liveRuns.extra.get(m.id)));
+        const tools = toolsOf([...m.toolIds, ...(liveRuns.extra.get(m.id) ?? [])]);
         const model = end ? byId.get(end.ids.at(-1)!)?.model ?? crew.model : undefined;
         const again = end === lastReply && retryText ? retryText : undefined;
         const cutBy = m.role === "notice" ? footerAt.get(m.id)?.[0]?.cutBy : undefined;
@@ -286,55 +278,27 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const look = end ? lookReason(calls, risk?.deletes ? undefined : changed) : null;
         const proof = end && !failedId && !look && moodOf(reply) !== "stopped" ? evidenceOf(text, calls, turnWorkers, crew.checked) : [];
         const refill = !!onRefill && mayHaveChanged(changed, calls);
-        return (
-          <Fragment key={m.id}>
-          {m.id === newAt && <NewLine />}
-          <li id={messageAnchor(m.id)} {...((own || first) && { [MESSAGE_ATTR]: "" })} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
-            {own ? <MessageHead words={yourWords(m.text)} /> : first && answers}
-            {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
+        const bots = botNamesOf(calls);
+        const ms = spanOf(foot.ms, turnWorkers);
+        return row(m.id, m.id, own ? yourWords(m.text) : first && speakerName(crew.speaker), (
+            m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
               <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} reason={blocked} />
             ) : m.role === "notice" && isStopMark(m.text) ? (
               <StoppedLine by={cutBy} />
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
-            ) : m.role === "user" ? (
-              <div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={m.text}>{words}</SentText></UserBubble>{fate(m.id)}</div>
-            ) : (
-              <>
-                {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
-                {result && <ResultLine text={result} />}
-                {plan && <PlanCard items={plan} speaker={crew.speaker} working={working} pool={crew.pool} />}
-                {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
-                {replySegments(m).map((seg, i, all) => (seg.kind === "text" ? <PictureContext.Provider key={i} value={pictures.at.get(m.id)!}><Prose text={seg.text} /></PictureContext.Provider> : (
-                  <Fragment key={i}>
-                    <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => !delegationOf(t))} />
-                    <DelegatedCards calls={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={ctx} />
-                  </Fragment>
-                )))}
-                {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
-                {answeredLines(answeredAt.get(m.id))}
-                {proof.length > 0 && <EvidenceLine parts={proof} />}
-                {look && <LookLine reason={look} />}
-                {risk && <RiskFold text={risk.text} list={risk.list.map((c) => taskText(c, crew.hidePaths))} />}
-                {(recap.length > 0 || (end && card)) && (
-                  <div className="flex flex-wrap items-center gap-x-4">
-                    {end && card && <WorkCard fold card={card} onAsk={onAsk} summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}
-                    {recap.length > 0 && <TeamRecap items={recap} onOpen={ctx.onOpenWorker} />}
-                  </div>
-                )}
-                {/* One footer under a whole reply, not under each of its messages. */}
-                {end && (
-                  <ReplyFooter
-                    model={model} ms={spanOf(foot.ms, turnWorkers)} costUsd={foot.costUsd}
-                    tools={toolTally(calls)} copyText={text || undefined} refill={refill} onRetry={again ? () => (refill ? onRefill! : onRetry!)(again) : undefined}
-                    bots={crew.roster ?? []} pool={crew.pool} onAsk={onAsk} changes={footer && end.user ? footer(end.user) : undefined}
-                  />
-                )}
-              </>
-            )}
-          </li>
-          </Fragment>
-        );
+            ) : m.role === "user" ? his(m, m.text) : (
+              <AnswerBody crew={ctx} groups={view.workers} answer={{
+                parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
+                pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
+                opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
+                ends: end && {
+                  proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
+                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill! : onRetry!)(again) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
+                },
+              }} />
+            )
+          ), end !== undefined && end === lastReply);
         });
       })}
       {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} /></li>}
@@ -345,7 +309,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       ))}
       {running && streaming.length === 0 && !stepRuns && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
       {chat.retry && <li><SystemRow text={retryNote(chat.retry, connection)} /></li>}
-      {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredLines(answeredLoose)}{after}</li>}
+      {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>
           <UserBubble images={p.images}><PictureText text={p.text}>{(t) => <MentionText text={t} known={crew.known} />}</PictureText></UserBubble>

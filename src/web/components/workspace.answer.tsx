@@ -1,0 +1,81 @@
+import type { ComponentProps } from "react";
+import type { Card } from "../../board/board.types.ts";
+import { AnsweredLine } from "@/components/approval.parts.tsx";
+import { EvidenceLine, LookLine, ResultLine, RiskFold } from "@/components/answer.parts.tsx";
+import { PictureContext } from "@/components/chat.picture.mark.tsx";
+import { ToolGroup } from "@/components/chat.tool.group.tsx";
+import type { WorkerGroup } from "@/components/manager.session.model.tsx";
+import { WorkCard } from "@/components/work.card.tsx";
+import type { Crew } from "@/components/workspace.chat.tsx";
+import { DelegatedCards } from "@/components/workspace.delegation.tsx";
+import { Prose, ThoughtRow } from "@/components/workspace.message.tsx";
+import { PlanCard } from "@/components/workspace.plan.tsx";
+import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
+import { SpeakerLine } from "@/components/workspace.speaker.tsx";
+import type { EvidencePart } from "@/lib/answer.evidence.ts";
+import type { RiskLine } from "@/lib/answer.risk.ts";
+import type { AnswerPart } from "@/lib/answer.shape.ts";
+import type { Pictures } from "@/lib/picture.trail.ts";
+import type { PlanItem } from "@/lib/workspace.plan.ts";
+import { taskText } from "@/lib/workspace.team.ts";
+import type { Mood, RecapItem } from "@/lib/workspace.turn.ts";
+
+/**
+ * One message of an answer, live or from the transcript. What a side does not know is left out: a transcript has no thoughts, no results
+ * of its steps, no approvals, and nothing of how a turn went, so an earlier message has only its parts and pictures.
+ */
+export interface Answer {
+  parts: readonly AnswerPart[];
+  /** What a picture mark in the text opens. */
+  pictures: Pictures;
+  thought?: { ms: number; text: string };
+  /** The call that ended the work. */
+  failedId?: string;
+  error?: string;
+  /** Approvals answered at this step, in words. */
+  answered?: readonly { id: string; text: string; at?: string }[];
+  /** The first message of a reply: who answers, the plan, and what a long answer brought. */
+  opens?: { bots: readonly string[]; mood?: Mood; plan: PlanItem[] | null; working: ReadonlySet<string>; result: string | null };
+  /** The last message of a finished reply. */
+  ends?: {
+    proof: readonly EvidencePart[]; look: string | null; risk: RiskLine | null; recap: readonly RecapItem[]; card?: Card | null; summary: string;
+    foot: Omit<ComponentProps<typeof ReplyFooter>, "bots" | "pool" | "onAsk">;
+  };
+}
+
+/** Draws an answer message. It reads nothing but what it is given: all of it that can change must be in the row's `from` list (draw.kept.ts). */
+export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: Crew; groups: WorkerGroup[] }) {
+  const { opens, ends } = a;
+  return (
+    <>
+      {opens && <SpeakerLine speaker={crew.speaker} bots={opens.bots} pool={crew.pool} mood={opens.mood} />}
+      {opens?.result && <ResultLine text={opens.result} />}
+      {opens?.plan && <PlanCard items={opens.plan} speaker={crew.speaker} working={opens.working} pool={crew.pool} />}
+      {a.thought && <ThoughtRow {...a.thought} />}
+      {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}><Prose text={p.text} /></PictureContext.Provider>
+        : p.kind === "count" ? <p key={i} className="text-sm text-muted-foreground">Used {p.tools} {p.tools === 1 ? "tool" : "tools"}</p>
+        : <Calls key={i} part={p} failedId={a.failedId} crew={crew} groups={groups} />))}
+      {a.error && <p role="alert" className="text-sm text-tone-danger-fg">{a.error}</p>}
+      {a.answered?.map((x) => <AnsweredLine key={x.id} text={x.text} at={x.at} />)}
+      {ends && ends.proof.length > 0 && <EvidenceLine parts={ends.proof} />}
+      {ends?.look && <LookLine reason={ends.look} />}
+      {ends?.risk && <RiskFold text={ends.risk.text} list={ends.risk.list.map((c) => taskText(c, crew.hidePaths))} />}
+      {ends && (ends.recap.length > 0 || ends.card) && (
+        <div className="flex flex-wrap items-center gap-x-4">
+          {ends.card && <WorkCard fold card={ends.card} onAsk={crew.onAsk} summary={ends.summary} />}
+          {ends.recap.length > 0 && <TeamRecap items={ends.recap} onOpen={crew.onOpenWorker} />}
+        </div>
+      )}
+      {/* One footer under a whole reply, not under each of its messages. */}
+      {ends && <ReplyFooter {...ends.foot} bots={crew.roster ?? []} pool={crew.pool} onAsk={crew.onAsk} />}
+    </>
+  );
+}
+
+/** The calls made at one point: the steps as one line, then a card for each hand-off. */
+const Calls = ({ part, failedId, crew, groups }: { part: Extract<AnswerPart, { kind: "calls" }>; failedId?: string; crew: Crew; groups: WorkerGroup[] }) => (
+  <>
+    <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={part.steps} />
+    <DelegatedCards handoffs={part.handoffs} groups={groups} ctx={crew} />
+  </>
+);

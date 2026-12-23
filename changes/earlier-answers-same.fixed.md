@@ -1,0 +1,1 @@
+**Earlier messages behave like new ones.** A search result in an older answer opens at that answer, your pictures keep their names, and a message that already arrived is not shown a second time as on its way.

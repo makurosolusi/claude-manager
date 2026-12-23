@@ -11,6 +11,7 @@ import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
 import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
+import type { Handoff } from "@/lib/answer.shape.ts";
 import { fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
@@ -134,12 +135,12 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
   );
 }
 
-/** The delegation cards of one reply, matched to the host's workers by the Agent call id. */
-export function DelegatedCards({ calls, workers, groups, ctx }: { calls: ToolCall[]; workers: WorkerView[] | null; groups: WorkerGroup[]; ctx?: CardContext }) {
-  if (calls.length === 0) return null;
+/** The delegation cards of one reply. */
+export function DelegatedCards({ handoffs, groups, ctx }: { handoffs: readonly Handoff[]; groups: WorkerGroup[]; ctx?: CardContext }) {
+  if (handoffs.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
-      {calls.map((c) => <DelegatedCard key={c.id} call={c} worker={workers?.find((w) => w.toolUseId === c.id)} steps={groups.find((g) => g.parentToolUseId === c.id)} ctx={ctx} />)}
+      {handoffs.map(({ call, worker }) => <DelegatedCard key={call.id} call={call} worker={worker} steps={groups.find((g) => g.parentToolUseId === call.id)} ctx={ctx} />)}
     </div>
   );
 }

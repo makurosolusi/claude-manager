@@ -15,8 +15,8 @@ const HOST_NOTE = "[claude-manager]";
 /** One reply: the owner message that started it (null before the first) and its assistant message ids, in order. */
 export interface Reply { user: string | null; ids: string[] }
 
-/** The chat cut into replies at each owner message (host notes do not start a reply). */
-export function repliesOf(messages: ChatState["messages"]): Reply[] {
+/** The chat cut into replies at each owner message (host notes do not start a reply); live messages or transcript items. */
+export function repliesOf(messages: readonly { id: string; role: string; text: string; own?: true }[]): Reply[] {
   const out: Reply[] = [];
   let cur: Reply | null = null;
   for (const m of messages) {
