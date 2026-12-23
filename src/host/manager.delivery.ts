@@ -4,7 +4,7 @@ import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { HOST_RESTART_NOTE } from "./crash.recovery.ts";
 import { markForgotten } from "./host.forgotten.ts";
-import { busyError, isBusy } from "./start.line.ts";
+import { busyError, isBusy, NotWritten } from "./start.line.ts";
 import { within } from "./chat.lines.ts";
 import type { CutBy, ManagerRecord } from "./host.types.ts";
 import { checkCwd, checkCwdShape, checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
@@ -93,8 +93,23 @@ export abstract class RegistryDelivery extends TerminalChildren {
       const turn = rec.line?.[0];
       if (!turn) return;
       const images = turn.images ? this.resent(rec, [turn.uuid], turn.uuid, { earlier: 0 }) : undefined;
-      await this.deliverLocked(id, turn.uuid, turn.text, "owner", images, true, false);
-      this.line.leave(rec, turn.uuid);
+      let taken = false;
+      // Out of the line and on disk before the child gets it, so a restart never sends it a second time.
+      const take = () => {
+        taken = this.line.leave(rec, turn.uuid);
+        if (taken) this.persistNow(id);
+        return taken;
+      };
+      try {
+        await this.deliverLocked(id, turn.uuid, turn.text, "owner", images, true, false, take);
+      } catch (err) {
+        if (!taken) throw err;
+        this.line.putBack(rec, turn);
+        this.persistNow(id);
+        this.log(`manager ${id}: writing its waiting message ${turn.uuid} failed, it waits again: ${msg(err)}`);
+        throw new NotWritten(`manager ${id}: message ${turn.uuid} was not written`, { cause: err });
+      }
+      this.line.leave(rec, turn.uuid); // a terminal that held it in its note
     });
   }
 
@@ -110,10 +125,11 @@ export abstract class RegistryDelivery extends TerminalChildren {
   /** Before a turn: the mode lent for the owner's task is only for his own words and what follows from them (`his`; manager.lend.ts). */
   protected async beforeWork(_rec: ManagerRecord, _his: boolean): Promise<void> {}
 
-  protected async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean): Promise<void> {
+  /** `take`: called right before the write, for a message that leaves the line; false = it is no longer there, nothing is written. */
+  protected async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean, take?: () => boolean): Promise<void> {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
     if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
-    if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry);
+    if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry, take);
     this.noteCut(rec);
     const withNote = !!rec.note && rec.note !== text;
     const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
@@ -125,9 +141,10 @@ export abstract class RegistryDelivery extends TerminalChildren {
     let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
     // The child was already running on a connection that can't read images while another can: restart on that one.
     if (images?.length && this.connStale(rec)) live = (await this.restartVision(rec)) ?? live;
+    await this.d.beforeTurn?.(rec, uuid);
+    if (take && !take()) return; // no await from here to the write
     // The note's unread turns had images: they go first, as they came before this turn.
     const carried = this.takeNote(rec, uuid);
-    await this.d.beforeTurn?.(rec, uuid);
     this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); // persists through the status change
     if (from === "owner" && text) this.titleFromPrompt(rec, text);
   }
@@ -150,7 +167,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * input or the dialog, so it is kept in `rec.note` (like a note) and sent on release or the next ledger `stop`. The
    * note is cleared only once its paste reached the PTY (`noteFlushed`); a note already in the hold queue isn't repeated.
    */
-  private async deliverTerminal(rec: ManagerRecord, text: string | null, from: TurnFrom, ownerTry: boolean): Promise<void> {
+  private async deliverTerminal(rec: ManagerRecord, text: string | null, from: TurnFrom, ownerTry: boolean, take?: () => boolean): Promise<void> {
     if (!rec.note && !text) return;
     const t = await this.asOwner(ownerTry, rec.id, () => this.ensureTerminal(rec));
     if (this.typingBlocked(rec.id, t)) {
@@ -166,7 +183,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     const note = rec.note && rec.note !== text && rec.note !== t.queuedNote ? rec.note : null;
     const turn = turnOf(rec, note, text, from);
     t.held = false;
-    if (!turn) return;
+    if (!turn || (take && !take())) return;
     if (turn.app) this.recordApp(rec, sanitizePaste(turn.body));
     this.paste(rec, t, turn.body);
     if (!note) return;
@@ -314,7 +331,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     const mayWait = !!prompt && ownerTry; // his own words wait in line instead of being refused
     let release: (() => void) | null = null;
     try {
-      if (this.line.waiting().length) throw busyError(this.d.settings.hostMaxManagers); // those in line go first
+      if (this.line.ready().length) throw busyError(this.d.settings.hostMaxManagers); // those in line go first
       release = await this.reserve();
     } catch (err) {
       if (!mayWait || !isBusy(err)) throw err;

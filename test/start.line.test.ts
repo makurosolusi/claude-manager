@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { CliError } from "../src/cli.error.ts";
+import { ChatProcess } from "../src/host/chat.process.ts";
 import type { HostState } from "../src/host/host.types.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
@@ -15,9 +16,9 @@ const BUSY = ["bun", "-e", "process.stdin.on('data', () => {}); setInterval(() =
 const his = { ownerTry: true };
 
 /** One place, taken by `a`; `b`, `c`, `d` are asleep. */
-async function onePlace() {
+async function onePlace(o: Parameters<typeof setup>[0] = {}) {
   let saved: HostState | undefined;
-  const s = setup({ settings: { hostMaxManagers: 1 }, childCmd: BUSY, save: (st) => (saved = structuredClone(st)) });
+  const s = setup({ settings: { hostMaxManagers: 1 }, childCmd: BUSY, save: (st) => (saved = structuredClone(st)), ...o });
   const ids: string[] = [];
   for (const p of ["b", "c", "d", "a"]) {
     const m = await s.reg.start({ cwd: project(p) });
@@ -82,6 +83,61 @@ describe("the line for a free place", () => {
     await expect(s.reg.start({ cwd: project("job"), separate: true, unattended: true })).rejects.toThrow("cap reached");
     await s.until(() => (one(s.reg, s.b).line ? undefined : true), "b started");
     expect(one(s.reg, s.b).status).toBe("working");
+  });
+
+  test("a spending pause makes it wait, not fail, and lets others pass", async () => {
+    const paused = new Set<string>();
+    const s = await onePlace({ paused: (id) => paused.has(id) });
+    await send(s, s.b, "u-b");
+    await send(s, s.c, "u-c");
+    paused.add(s.b);
+    await s.reg.stop(s.a);
+    await s.until(() => (one(s.reg, s.c).line ? undefined : true), "c started");
+    expect(one(s.reg, s.b)).toMatchObject({ pid: null, line: [{ uuid: "u-b" }] });
+    expect(one(s.reg, s.b).note).toBeUndefined();
+    await s.reg.stop(s.c);
+    await Bun.sleep(50);
+    expect(one(s.reg, s.b).pid).toBeNull();
+    paused.clear();
+    await s.reg.reapTick();
+    await s.until(() => (one(s.reg, s.b).line ? undefined : true), "b started");
+  });
+
+  test("it leaves the saved line before it is written to the child, and returns when the write fails", async () => {
+    const s = await onePlace();
+    await send(s, s.b, "u-b");
+    const real = ChatProcess.prototype.send;
+    const savedAtWrite: HostState[] = [];
+    let fail = true;
+    const spy = spyOn(ChatProcess.prototype, "send").mockImplementation(function (this: ChatProcess, ...args) {
+      savedAtWrite.push(structuredClone(s.state()));
+      if (fail) throw new Error("pipe closed");
+      return real.apply(this, args);
+    });
+    const savedLine = (st: HostState) => st.managers.find((m) => m.id === s.b)!.line;
+    try {
+      await s.reg.stop(s.a);
+      await s.until(() => (savedAtWrite.length ? true : undefined), "a write");
+      await Bun.sleep(20);
+      expect(savedLine(savedAtWrite[0]!)).toBeUndefined();
+      expect(savedLine(s.state())).toMatchObject([{ uuid: "u-b" }]);
+      expect(one(s.reg, s.b).note).toBeUndefined();
+      fail = false;
+      await s.reg.reapTick();
+      await s.until(() => (one(s.reg, s.b).line ? undefined : true), "b sent");
+      expect(savedAtWrite.map(savedLine)).toEqual([undefined, undefined]);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // A host that dies right after the write reads this state: nothing is left to send a second time.
+    const next = setup({ settings: { hostMaxManagers: 1 }, childCmd: BUSY, state: savedAtWrite[1]! });
+    await next.reg.reattachAll();
+    await Bun.sleep(50);
+    expect(next.cmds).toHaveLength(0);
+    // The child never read it: the unread recovery keeps it when that child ends.
+    await s.reg.stop(s.b);
+    expect(one(s.reg, s.b).unread?.uuids).toContain("u-b");
   });
 
   test("a new chat with his prompt is accepted and waits", async () => {

@@ -25,6 +25,8 @@ export interface Opts {
   timeouts?: Partial<ChatTimeouts>;
   keepPromptText?: () => boolean;
   firstTurn?: (rec: ManagerRecord, text: string) => string;
+  /** The host's spending pause, as the wiring passes it. */
+  paused?: (id: string) => boolean;
 }
 
 export function setup(o: Opts = {}) {
@@ -38,6 +40,7 @@ export function setup(o: Opts = {}) {
   const reg = new ManagerRegistry({
     claudeBin: ["bun", o.bin ?? FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
     settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: o.save ?? (() => undefined),
+    ...(o.paused ? { budget: { remainingUsd: () => null, paused: o.paused } } : {}),
     state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null), ...(o.keepPromptText ? { keepPromptText: o.keepPromptText } : {}), ...(o.firstTurn ? { firstTurn: o.firstTurn } : {}),
     restore: async (id) => {
       order.push(`restore ${id}`);

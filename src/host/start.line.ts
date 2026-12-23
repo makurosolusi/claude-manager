@@ -17,12 +17,17 @@ export interface LineDeps {
   /** The record changed: save it and push it to the pages. */
   changed: (rec: ManagerRecord) => void;
   closing: () => boolean;
+  /** The spending pause holds this chat: its message stays in line until the pause ends. */
+  paused: (id: string) => boolean;
 }
 
 export const busyError = (max: number) =>
   new CliError(`manager cap reached (${max}) and every manager is busy. Wait for one to finish, or stop one`, 1, "conflict", MANAGERS_BUSY);
 
 export const isBusy = (err: unknown): boolean => err instanceof CliError && err.code === MANAGERS_BUSY;
+
+/** Writing a waiting message to its child failed: it is back in its place and the next pump tries again. */
+export class NotWritten extends Error {}
 
 export class StartLine {
   private running = false;
@@ -59,6 +64,18 @@ export class StartLine {
     return true;
   }
 
+  /** Those in line that may start now: the spending pause holds the others without holding up the rest. */
+  ready(): ManagerRecord[] {
+    return this.waiting().filter((m) => !this.d.paused(m.id));
+  }
+
+  /** `turn` goes back to the head of its chat's messages, with the order it had. */
+  putBack(rec: ManagerRecord, turn: Waiting): void {
+    (rec.line ??= []).unshift(turn);
+    this.d.changed(rec);
+    this.renumber();
+  }
+
   /** Tells each waiting chat how many are before it. */
   renumber(): void {
     this.waiting().forEach((rec, before) => {
@@ -83,12 +100,12 @@ export class StartLine {
     try {
       do {
         this.again = false;
-        for (let head = this.waiting()[0]; head && !this.d.closing(); head = this.waiting()[0]) {
+        for (let head = this.ready()[0]; head && !this.d.closing(); head = this.ready()[0]) {
           const turn = head.line![0]!;
           try {
             await this.d.start(head.id);
           } catch (err) {
-            if (isBusy(err) || this.d.closing()) break;
+            if (isBusy(err) || err instanceof NotWritten || this.d.closing()) break;
             this.leave(head, turn.uuid);
             this.d.failed(head, turn, err);
           }

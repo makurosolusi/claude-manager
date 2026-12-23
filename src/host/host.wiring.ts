@@ -276,7 +276,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const reg = (registry = new ManagerRegistry({
     permissionMode, settingsMode: (rec) => settingsMode(rec.cwd), claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
     firstTurn: (rec, text) => brain.firstTurn(rec, text), beforeTurn: (rec, uuid) => tracker.beforeTurn(rec, uuid), addDirs: (rec) => brain.addDirs(rec),
-    budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
+    budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null, paused: (id) => budget?.paused(id) ?? false }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
   for (const m of reg.list()) if (unsentCount(m)) unsent.add(m.id);

@@ -63,6 +63,7 @@ export abstract class RegistryCore extends RegistryBase {
     },
     changed: (rec) => this.setStatus(rec, rec.status, true),
     closing: () => this.closing,
+    paused: (id) => this.d.budget?.paused?.(id) ?? false,
   });
 
   constructor(d: RegistryDeps) {

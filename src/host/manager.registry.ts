@@ -111,7 +111,7 @@ export class ManagerRegistry extends RegistryLend {
     };
     try {
       // A chat without a place never passes those already in line; his message joins them.
-      if (!this.live.has(id) && !this.terms.has(id) && this.line.waiting().length) {
+      if (!this.live.has(id) && !this.terms.has(id) && (rec.line || this.line.ready().length)) {
         if (!his) throw busyError(this.d.settings.hostMaxManagers);
         return join();
       }
