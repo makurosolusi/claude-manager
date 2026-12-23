@@ -1,6 +1,7 @@
 import { BOARD_CLOSE_TIMEOUT_MS } from "../board/board.types.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { TraceEvent } from "../supervise/worker.trace.ts";
+import type { Ask } from "../tasks/questions.detect.ts";
 import { extractClaims, parseStatus } from "../verify/verify.claims.ts";
 import { labelOf, masked, maskChecks } from "../verify/verify.label.ts";
 import { checkClaims, filesOf } from "../verify/verify.match.ts";
@@ -63,9 +64,10 @@ export function trackOutcomes(r: ReportRecord, brief: string): void {
  */
 const DID_NOT_ANSWER = /did not answer/;
 
-export async function closeBoard(key: string, input: { background_tasks?: unknown }): Promise<void> {
+/** `asks`: the questions the reply left for the owner; the host stores the new ones. */
+export async function closeBoard(key: string, input: { background_tasks?: unknown }, asks: Ask[] = []): Promise<void> {
   try {
-    await hostCall({ verb: "board.close", args: { managerId: key, backgroundTasks: input.background_tasks } }, { timeoutMs: BOARD_CLOSE_TIMEOUT_MS });
+    await hostCall({ verb: "board.close", args: { managerId: key, backgroundTasks: input.background_tasks, ...(asks.length ? { asks } : {}) } }, { timeoutMs: BOARD_CLOSE_TIMEOUT_MS });
   } catch (err) {
     // A stopped host is normal; a host that did not answer in time is not, and says so (HostDownError, "did not answer").
     if ((err instanceof HostDownError && !DID_NOT_ANSWER.test(err.message)) || (err instanceof HostCallError && err.status === 404)) return;

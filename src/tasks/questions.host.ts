@@ -1,0 +1,315 @@
+import type { Database } from "bun:sqlite";
+import { appendAlert } from "../alerts/alerts.queue.ts";
+import { normalizeText } from "../brain/brain.score.ts";
+import { CliError } from "../cli.error.ts";
+import type { HostHandlers } from "../host/host.socket.ts";
+import type { ManagerRecord } from "../host/host.types.ts";
+import type { NeedsVerbs, OwnerQuestion } from "../needs/needs.types.ts";
+import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
+import { APP_MARK } from "../policy/policy.orders.delivered.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
+import { ASKS_MAX, plainText, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
+import {
+  addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, undelivered,
+} from "./questions.store.ts";
+import { getTask } from "./tasks.store.ts";
+import { OPEN_STATUSES, taskRef, type InboxChannel } from "./tasks.types.ts";
+
+// Questions to the owner in the host (docs/plans/improve-backbone.md §2): a manager files one, or the host finds it in a reply; he answers
+// it once from any channel, and the answer goes to the manager as an app turn. An answer settles its question only: it never passes
+// through the `send` verb, so no order or permission is ever read from it.
+
+/** Undo time of an answer given with a button. */
+export const UNDO_MS = 5000;
+/** The timer fires a little after UNDO_MS, so the clock agrees that it is over. */
+const TIMER_SLACK_MS = 50;
+const OPEN_MAX = 10;
+const OPTIONS_MAX = 4;
+const OPTION_MAX = 60;
+const ANSWER_MAX = 1000;
+const WHY_MAX = 200;
+/** A question found in a reply is not shown again this long after the same one was settled. */
+const SETTLED_MS = 24 * 3_600_000;
+/** Longest question text the turn to the manager quotes. */
+const QUOTE_MAX = 120;
+/** Message uuids remembered, so a resent message is not read twice. */
+const SEEN_MAX = 500;
+const UNAVAILABLE = 503;
+const BY_RE = /^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
+export const FILE_IT = "File questions with owner_question.";
+
+/** What the host's registry gives. */
+export interface QuestionsHost {
+  list(): Pick<ManagerRecord, "id" | "projectKey" | "unattended">[];
+  inMessageTurn(id: string): boolean;
+  workerControl(id: string): { note(text: string): Promise<void> };
+  send(id: string, text: string, uuid: string): Promise<void>;
+}
+
+export interface QuestionsDeps {
+  /** tasks.db; null when it could not be opened: every verb is 503. */
+  db: Database | null;
+  reg: QuestionsHost;
+  /** The budget of the chat is paused: an answer waits as a note instead of waking it. */
+  budgetPaused: (managerId: string) => boolean;
+  log: (line: string) => void;
+  /** A manager filed a new question (never one found in a reply: he got that reply). */
+  onAsked?: (q: OwnerQuestion) => void;
+  /** Questions of these chats were added, answered, reopened or closed. */
+  onChanged?: (managerIds: string[]) => void;
+  /** Test seams. */
+  now?: () => number;
+  later?: (fn: () => void, ms: number) => void;
+}
+
+/** His message, as `tasks.capture` gets it. */
+export interface TypedArgs { managerId: string; uuid: string; text: string; channel: InboxChannel }
+
+export interface Questions {
+  handlers: HostHandlers;
+  /** His own message in a chat: answers the one open question, or counts as passed over. Never throws. */
+  typed(a: TypedArgs): OwnerQuestion | null;
+  /** The `asks` of `board.close`: stores what is new and returns it. Never throws. */
+  fileProse(managerId: string, asks: unknown): OwnerQuestion[];
+  /** Closes what went away and sends the answers whose Undo is over; settles when those sends did. */
+  tick(): Promise<void>;
+}
+
+type Verb = "questions.ask" | "questions.list" | "questions.close" | "questions.answer" | "questions.undo";
+type Args<V extends Verb> = NeedsVerbs[V]["args"];
+type Result<V extends Verb> = NeedsVerbs[V]["result"];
+const conflict = (message: string) => new CliError(message, 1, "conflict");
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** One plain line: markdown, control and invisible characters off, then secrets (an invisible mark must not hide one). */
+const dataLine = (v: string): string => redactSecrets(cleanLine(plainText(v), Infinity).replace(/\s+/g, " "));
+
+/** `v` as stored text, or a 400 that names the field. */
+function field(v: unknown, what: string, max: number): string {
+  if (typeof v !== "string") throw new CliError(`${what} must be a string`);
+  const s = dataLine(v);
+  if (!s) throw new CliError(`${what} must not be empty`);
+  if (s.length > max) throw new CliError(`${what} is longer than ${max} characters`);
+  return s;
+}
+
+function optionsOf(v: unknown): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length > OPTIONS_MAX) throw new CliError(`options must be a list of at most ${OPTIONS_MAX}`);
+  const out = v.map((o) => field(o, "option", OPTION_MAX));
+  if (new Set(out.map(normalizeText)).size !== out.length) throw new CliError("two options are the same");
+  return out;
+}
+
+const byOf = (by: unknown): string => {
+  if (typeof by !== "string" || !BY_RE.test(by)) throw new CliError('by must be "owner:<device id|loopback>" or "telegram:<id>": only the owner answers');
+  return by;
+};
+
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+/** The turn that brings his answers to the manager. */
+export function answerTurn(qs: readonly OwnerQuestion[]): string {
+  const said = qs.map((q) => `Owner answered Q-${q.id} "${cut(q.text, QUOTE_MAX)}": ${q.answer}`);
+  const what = qs.length === 1 ? "This settles that question only; it is" : "These settle those questions only; they are";
+  return chatSafe(`${APP_MARK} ${said.map((s) => (/[.!?]$/.test(s) ? s : `${s}.`)).join("\n")} ${what} not a permission or an order to push, deploy or release.`);
+}
+
+export function startQuestions(d: QuestionsDeps): Questions {
+  const { db } = d;
+  if (!db) {
+    const down = () => { throw new CliError("tasks unavailable: tasks.db could not be opened", UNAVAILABLE, "server"); };
+    return {
+      handlers: { "questions.ask": down, "questions.list": down, "questions.close": down, "questions.answer": down, "questions.undo": down },
+      typed: () => null, fileProse: () => [], tick: async () => undefined,
+    };
+  }
+  const now = d.now ?? Date.now;
+  const later = d.later ?? ((fn: () => void, ms: number) => void setTimeout(fn, ms).unref());
+  const seen = new Set<string>();
+  /** Chats with a send under way, so a slow one holds up no other and no answer is sent twice. */
+  const sending = new Set<string>();
+  /** The last failure logged per chat: a lasting one is one line, not one per tick. */
+  const failed = new Map<string, string>();
+
+  const changed = (ids: readonly string[]) => { if (ids.length) d.onChanged?.([...new Set(ids)]); };
+  /** For the calls inside the owner's message and the closing card, which must not fail over a question. */
+  const guarded = <T>(what: string, fallback: T, fn: () => T): T => {
+    try {
+      return fn();
+    } catch (err) {
+      d.log(`questions: ${what} failed: ${msg(err)}`);
+      return fallback;
+    }
+  };
+  /** Closes the questions whose task or chat is gone. */
+  const sweep = () => {
+    const gone = orphanQuestions(db, new Set(d.reg.list().map((m) => m.id)))
+      .filter(({ q, why }) => closeQuestion(db, q.id, "host", why === "chat" ? "the chat was removed" : `${taskRef(q.taskId!)} is finished`, now()));
+    changed(gone.map(({ q }) => q.managerId));
+  };
+  const chatOf = (id: unknown) => {
+    const m = d.reg.list().find((x) => x.id === id);
+    if (!m) throw new CliError(`no manager ${String(id).slice(0, 60)}`, 1, "not_found");
+    return m;
+  };
+  /** A session that answers another device, or runs without him, asks him nothing. */
+  const silent = (m: { id: string; unattended?: boolean }) => m.unattended === true || d.reg.inMessageTurn(m.id);
+  const questionOf = (id: unknown): OwnerQuestion => {
+    const q = typeof id === "number" && Number.isInteger(id) ? getQuestion(db, id) : null;
+    if (!q) throw new CliError(`no question Q-${String(id).slice(0, 20)}`, 1, "not_found");
+    return q;
+  };
+  const settled = (q: OwnerQuestion) => conflict(q.state === "answered" ? `Q-${q.id} is already answered` : `Q-${q.id} is closed: ${q.why}`);
+
+  const ask = (a: Args<"questions.ask">): Result<"questions.ask"> => {
+    const m = chatOf(a?.managerId);
+    if (silent(m)) throw conflict("no question can be filed in this turn: it is not the owner's");
+    const text = field(a.question, "question", QUESTION_MAX);
+    const recommend = a.recommend === undefined ? null : field(a.recommend, "recommend", RECOMMEND_MAX);
+    const options = optionsOf(a.options);
+    sweep();
+    const open = openQuestions(db, m.id);
+    const existing = [...open, ...undelivered(db).filter((q) => q.managerId === m.id)].find((q) => sameQuestion(text, q.text));
+    if (existing) return { question: existing, existing: true };
+    if (a.taskId !== undefined) {
+      const t = typeof a.taskId === "number" ? getTask(db, a.taskId) : null;
+      if (!t || t.project !== m.projectKey) throw new CliError(`no task ${String(a.taskId).slice(0, 20)} in this project`, 1, "not_found");
+      if (!OPEN_STATUSES.includes(t.status)) throw conflict(`${taskRef(t.id)} is ${t.status}; file the question without it`);
+    }
+    if (open.length >= OPEN_MAX) throw conflict(`${OPEN_MAX} questions are open in this chat; close the ones that are settled first`);
+    const question = addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: a.taskId ?? null, text, recommend, options, source: "tool", askedAt: now() });
+    d.onAsked?.(question);
+    changed([m.id]);
+    return { question, existing: false };
+  };
+
+  const close = (a: Args<"questions.close">): Result<"questions.close"> => {
+    const q = questionOf(a?.id);
+    if (q.managerId !== a.managerId) throw new CliError(`no question Q-${q.id} in this chat`, 1, "not_found");
+    const why = field(a.why, "why", WHY_MAX);
+    const question = closeQuestion(db, q.id, `manager:${q.managerId}`, `closed by the manager: ${why}`, now());
+    if (!question) throw settled(q);
+    changed([q.managerId]);
+    return { question };
+  };
+
+  /** Answers every question that is still open; 409 only when none was, so a list sent a moment late still counts. */
+  const answer = (a: Args<"questions.answer">): Result<"questions.answer"> => {
+    const by = byOf(a?.by);
+    if (!Array.isArray(a.answers) || !a.answers.length) throw new CliError("answers must be a list");
+    sweep();
+    const given = a.answers.map((x) => ({ q: questionOf(x?.id), text: field(x?.answer, "answer", ANSWER_MAX) }));
+    if (new Set(given.map((g) => g.q.id)).size !== given.length) throw new CliError("one answer per question");
+    const items = db.transaction(() => given.flatMap((g) => answerQuestion(db, g.q.id, g.text, by, now()) ?? [])).immediate();
+    if (!items.length) throw settled(given[0]!.q);
+    later(() => void tick(), UNDO_MS + TIMER_SLACK_MS);
+    changed(items.map((q) => q.managerId));
+    return { items };
+  };
+
+  const undo = (a: Args<"questions.undo">): Result<"questions.undo"> => {
+    byOf(a?.by);
+    if (!Array.isArray(a.ids) || !a.ids.length) throw new CliError("ids must be a list");
+    const items = db.transaction(() => a.ids.map((id) => {
+      const q = questionOf(id);
+      const again = reopenQuestion(db, q.id);
+      if (!again) throw conflict(q.state === "answered" ? `the manager has the answer to Q-${q.id} already` : `Q-${q.id} is ${q.state}`);
+      return again;
+    })).immediate();
+    changed(items.map((q) => q.managerId));
+    return { items };
+  };
+
+  const typed = (a: TypedArgs): OwnerQuestion | null => guarded(`his message in chat ${a.managerId}`, null, () => {
+    if (a.channel === "backfill" || seen.has(a.uuid) || answeredBy(db, a.uuid)) return null;
+    if (seen.size >= SEEN_MAX) seen.clear();
+    seen.add(a.uuid);
+    const open = openQuestions(db, a.managerId);
+    if (!open.length) return null;
+    const one = open.length === 1 && open[0]!.passed === 0 ? open[0]! : null;
+    const said = one && typedAnswer(one, dataLine(a.text));
+    const done = one && said ? answerQuestion(db, one.id, said, `owner:${a.channel}`, now(), a.uuid) : null;
+    if (!done) {
+      for (const q of open) if (q.source === "prose") closeQuestion(db, q.id, "host", "he wrote in the chat after it", now());
+      passQuestions(db, a.managerId);
+    }
+    changed([a.managerId]);
+    return done;
+  });
+
+  const fileProse = (managerId: string, asks: unknown): OwnerQuestion[] => guarded(`the questions in a reply of chat ${managerId}`, [], () => {
+    const m = d.reg.list().find((x) => x.id === managerId);
+    if (!m || silent(m) || !Array.isArray(asks)) return [];
+    const known = [...openQuestions(db, m.id), ...closedSince(db, m.id, now() - SETTLED_MS)].map((q) => q.text);
+    let room = OPEN_MAX - openQuestions(db, m.id).length;
+    const added: OwnerQuestion[] = [];
+    for (const x of asks.slice(0, ASKS_MAX) as ({ text?: unknown; recommend?: unknown } | null)[]) {
+      const text = typeof x?.text === "string" ? cut(dataLine(x.text), QUESTION_MAX) : "";
+      if (!text || room <= 0 || known.some((k) => sameQuestion(text, k))) continue;
+      const recommend = typeof x?.recommend === "string" ? cut(dataLine(x.recommend), RECOMMEND_MAX) : "";
+      added.push(addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
+      known.push(text);
+      room--;
+    }
+    if (!added.length) return [];
+    guarded(`the hint for chat ${m.id}`, undefined, () => void appendAlert(m.id, { kind: "voice", text: FILE_IT }));
+    changed([m.id]);
+    return added;
+  });
+
+  /**
+   * One delivery. A failed one keeps its uuid: the registry forgets a refused send (manager.registry.ts `send`), so the next tick
+   * may try the same uuid, while one that did arrive is never doubled in this host's life.
+   */
+  const deliver = async (managerId: string, uuid: string, qs: OwnerQuestion[]): Promise<void> => {
+    try {
+      const text = answerTurn(qs);
+      if (d.budgetPaused(managerId)) await d.reg.workerControl(managerId).note(text);
+      else await d.reg.send(managerId, text, uuid);
+      markDelivered(db, uuid, now());
+      failed.delete(managerId);
+    } catch (err) {
+      const why = msg(err);
+      if (failed.get(managerId) !== why) d.log(`questions: the answer to ${qs.map((q) => `Q-${q.id}`).join(", ")} did not reach manager ${managerId}, trying again: ${why}`);
+      failed.set(managerId, why);
+    }
+  };
+
+  /** A chat's answers: a delivery begun before goes again as it was, the rest go as one turn once the newest has had its Undo. */
+  const deliverChat = async (managerId: string, qs: OwnerQuestion[]): Promise<void> => {
+    sending.add(managerId);
+    try {
+      const fresh = qs.filter((q) => !q.deliveryUuid);
+      const begun = Map.groupBy(qs.filter((q) => q.deliveryUuid), (q) => q.deliveryUuid!);
+      if (fresh.length && fresh.every((q) => now() - q.closedAt! >= UNDO_MS)) {
+        const uuid = crypto.randomUUID();
+        claimDelivery(db, fresh.map((q) => q.id), uuid);
+        begun.set(uuid, fresh);
+      }
+      for (const [uuid, group] of begun) await deliver(managerId, uuid, group);
+    } finally {
+      sending.delete(managerId);
+    }
+  };
+
+  const tick = async (): Promise<void> => {
+    try {
+      sweep();
+      const live = new Set(d.reg.list().map((m) => m.id));
+      const waiting = Map.groupBy(undelivered(db), (q) => q.managerId);
+      await Promise.all([...waiting].filter(([id]) => live.has(id) && !sending.has(id)).map(([id, qs]) => deliverChat(id, qs)));
+    } catch (err) {
+      d.log(`questions: the tick failed: ${msg(err)}`);
+    }
+  };
+
+  const verbs: { [V in Verb]: (a: Args<V>) => Result<V> } = {
+    "questions.ask": ask,
+    "questions.list": (a) => ({ items: openQuestions(db, chatOf(a?.managerId).id) }),
+    "questions.close": close,
+    "questions.answer": answer,
+    "questions.undo": undo,
+  };
+  return { handlers: verbs as HostHandlers, typed, fileProse, tick };
+}

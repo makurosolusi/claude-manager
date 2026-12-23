@@ -20,7 +20,7 @@ describe("hook verify-stop: board.close", () => {
   let e: ReturnType<typeof hookEnv>;
   let short = "";
   let server: ReturnType<typeof serveHost> | null = null;
-  let calls: { managerId: string; backgroundTasks?: unknown }[] = [];
+  let calls: { managerId: string; backgroundTasks?: unknown; asks?: unknown }[] = [];
   afterEach(() => {
     server?.stop();
     server = null;
@@ -57,6 +57,13 @@ describe("hook verify-stop: board.close", () => {
     const r = await stop("Done.", tasks);
     expect(r).toMatchObject({ stdout: "", stderr: "", code: 0 });
     expect(calls).toEqual([{ managerId: HOST, backgroundTasks: tasks }]);
+  });
+
+  test("a question left in the reply travels in the same call, blocks nothing and prints nothing", async () => {
+    await setup();
+    const r = await stop("Selesai.\n\nBoleh saya hapus arsip lama? Saran saya: ya.");
+    expect(r).toMatchObject({ stdout: "", stderr: "", code: 0 });
+    expect(calls).toEqual([{ managerId: HOST, backgroundTasks: [], asks: [{ text: "Boleh saya hapus arsip lama?", recommend: "ya" }] }]);
   });
 
   test("a block from the gate skips the close; once the report is reviewed the close happens", async () => {
