@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readSession, removeSession, updateSession } from "../src/browser/browser.registry.ts";
+import { readSession, readSessions, removeSession, updateSession } from "../src/browser/browser.registry.ts";
 import { IDLE_CLOSE_MS } from "../src/browser/browser.reap.ts";
-import { openSession } from "../src/browser/browser.session.ts";
+import { execVerb, openSession } from "../src/browser/browser.session.ts";
 import type { BrowserDeps } from "../src/browser/browser.deps.ts";
 import type { BrokerOptions } from "../src/server/browser.broker.ts";
+import { OPEN_WAIT_MS } from "../src/server/browser.upstream.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
 import { caller, makeRig, type Rig } from "./browser/session.deps";
 import { cleanups, client, start, until } from "./managers.term.fixture.ts";
@@ -95,6 +96,100 @@ test("a thumb gets at most one frame a second, the stage every frame; bandwidth 
   const perFrame = Math.ceil(FRAME_BYTES / 3) * 4; // base64
   expect(bytes(st) / secs).toBeLessThan(perFrame * FPS * 1.3);
   expect(bytes(th) / secs).toBeLessThan(perFrame * 1.6);
+});
+
+/** An open held at its own `stream disable`, a hub whose agent-browser calls are recorded, and a viewer already subscribed. */
+async function viewerDuringOpen(disable: (argv: string[]) => ReturnType<BrowserDeps["run"]>, ageMs = 0) {
+  const run = rig.deps.run;
+  const gate = Promise.withResolvers<void>();
+  let held = false;
+  rig.deps.run = async (argv, stdin) => {
+    if (!argv.includes("disable")) return run(argv, stdin);
+    held = true;
+    await gate.promise;
+    return disable(argv);
+  };
+  const broker: string[] = [];
+  const port = hub({}, { ...rig.deps, run: async (argv, stdin) => (argv.includes("stream") && broker.push(argv.slice(2).join(" ")), run(argv, stdin)) });
+  const opening = open();
+  opening.catch(() => {}); // the caller awaits it after `release`
+  await until(() => held);
+  const id = readSessions()[0]!.id;
+  if (ageMs) startedAgo(id, ageMs);
+  const c = await client(port);
+  c.send({ type: "bsub", id, mode: "thumb" });
+  await Bun.sleep(300);
+  return { id, c, broker, opening, release: () => gate.resolve() };
+}
+
+test("a viewer during an open does not touch the stream before the open ends, then gets its picture", async () => {
+  const v = await viewerDuringOpen((argv) => rig.fake.run(argv));
+  expect(v.broker).toEqual([]);
+  v.release();
+  await v.opening;
+  await v.c.wait("bframe");
+  expect(v.broker).toEqual(["stream enable", "stream status --json"]);
+  expect(rig.fake.session(v.id)!.streamPort).not.toBeNull();
+});
+
+test("an open undone while a viewer waits ends the view once and never touches the stream", async () => {
+  const v = await viewerDuringOpen(async () => ({ code: 1, out: "", err: "✗ boom\n" }));
+  v.release();
+  await expect(v.opening).rejects.toThrow(/boom/);
+  const [error] = await v.c.wait("berror");
+  expect(error).toMatchObject({ id: v.id, error: expect.stringContaining("was closed") });
+  await Bun.sleep(400);
+  expect(of(v.c.frames, "berror").length).toBe(1);
+  expect(v.broker).toEqual([]);
+});
+
+/** Moves the session's own open back in time: the record openSession wrote, as if `ms` had passed since. */
+const startedAgo = (id: string, ms: number) => updateSession(id, (r) => void Object.assign(r, { createdAt: Date.now() - ms, acting: Date.now() - ms, lastAction: "open" }));
+
+test("an open running for longer than a minute still holds the viewer back", async () => {
+  const v = await viewerDuringOpen((argv) => rig.fake.run(argv), 90_000);
+  expect(v.broker).toEqual([]);
+  v.release();
+  await v.opening;
+  await v.c.wait("bframe");
+  expect(of(v.c.frames, "berror")).toEqual([]);
+});
+
+test("an open older than any open can be is taken as crashed: one attempt, then the plain error", async () => {
+  const s = await open();
+  startedAgo(s.id, OPEN_WAIT_MS + 1000);
+  const broker: string[] = [];
+  const run: BrowserDeps["run"] = async (argv) => (broker.push(argv.slice(2).join(" ")), { code: 1, out: "", err: "✗ no daemon\n" });
+  const c = await client(hub({}, { ...rig.deps, run }));
+  c.send({ type: "bsub", id: s.id, mode: "thumb" });
+  const [error] = await c.wait("berror");
+  expect(error).toMatchObject({ id: s.id, status: 502, error: expect.stringContaining("no daemon") });
+  await Bun.sleep(300);
+  expect([of(c.frames, "berror").length, broker]).toEqual([1, ["stream enable"]]);
+});
+
+test("the first verb after an open does not make a new viewer wait", async () => {
+  const s = await open();
+  const run = rig.deps.run;
+  const gate = Promise.withResolvers<void>();
+  let held = false;
+  rig.deps.run = async (argv, stdin) => {
+    if (argv.includes("click")) {
+      held = true;
+      await gate.promise;
+    }
+    return run(argv, stdin);
+  };
+  const c = await client(hub());
+  const click = execVerb(s.id, ["click", "#slow"], caller(), rig.deps);
+  await until(() => held);
+  try {
+    c.send({ type: "bsub", id: s.id, mode: "thumb" });
+    await c.wait("bframe");
+  } finally {
+    gate.resolve();
+    await click;
+  }
 });
 
 test("switching a viewer between thumb and stage keeps the one upstream (opening and closing the stage)", async () => {

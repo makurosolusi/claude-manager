@@ -6,7 +6,7 @@ import { readSession, readSessions, updateSession } from "../src/browser/browser
 import { AUTO_CLOSE_IDLE_MS, closeById, closeMine, execVerb, openSession, SESSION_MEM_BYTES, sessionCap } from "../src/browser/browser.session.ts";
 import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { start, type PageServer } from "./browser/page.server";
-import { caller, makeRig, type Rig } from "./browser/session.deps";
+import { caller, makeRig, strictDisable, type Rig } from "./browser/session.deps";
 
 let rig: Rig;
 let site: PageServer;
@@ -43,6 +43,36 @@ describe("openSession", () => {
     expect(s.profile).toContain("admin");
     const verbs = rig.fake.calls().map((c) => c.argv.filter((a) => !a.startsWith("--")).slice(-2).join(" "));
     expect(verbs.findIndex((v) => v.includes("open"))).toBeLessThan(verbs.findIndex((v) => v.includes("stream disable")));
+  });
+
+  test("a stream already turned off by someone else is no failure: the open succeeds", async () => {
+    const strict = strictDisable(rig.deps.run);
+    rig.deps.run = async (argv, stdin) => {
+      const r = await strict(argv, stdin);
+      if (argv.includes("open")) await strict(["--session", argv[argv.indexOf("--session") + 1]!, "stream", "disable"]);
+      return r;
+    };
+    const rec = await open();
+    expect(readSession(rec.id)).toMatchObject({ id: rec.id, acting: null });
+    expect(rig.released).toEqual([]);
+  });
+
+  test("a stream that stays on after a failed disable undoes the open with that error", async () => {
+    const run = rig.deps.run;
+    rig.deps.run = async (argv, stdin) => (argv.includes("disable") ? { code: 1, out: "", err: "✗ boom\n" } : run(argv, stdin));
+    await expect(open()).rejects.toThrow("could not turn off the live stream of b-abcdef12-1: ✗ boom");
+    expect(readSessions()).toEqual([]);
+    expect(rig.released).toEqual(["b-abcdef12-1"]);
+  });
+
+  test("a failed disable with an unreadable stream status still fails", async () => {
+    const run = rig.deps.run;
+    rig.deps.run = async (argv, stdin) => {
+      if (argv.includes("disable")) return { code: 1, out: "", err: "✗ boom\n" };
+      return argv.includes("status") ? { code: 0, out: "not json", err: "" } : run(argv, stdin);
+    };
+    await expect(open()).rejects.toThrow(/could not turn off the live stream .*boom/);
+    expect(readSessions()).toEqual([]);
   });
 
   test("agent name falls back to the manager agent, then to agent; a busy profile's clone and warning are kept", async () => {

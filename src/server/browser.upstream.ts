@@ -1,7 +1,7 @@
 import { hostPath } from "../browser/browser.audit.ts";
-import { ACTING_STALE_MS } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { readSession, updateSession } from "../browser/browser.registry.ts";
+import { RUNNER_TIMEOUT_MS } from "../browser/browser.runner.ts";
 import { isSeenId } from "../browser/browser.seen.ts";
 import { BLANK_URL } from "../browser/browser.session.ts";
 import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
@@ -65,17 +65,23 @@ export function savePage(id: string, s: PageState): void {
 /** How often a viewer of a session still being opened checks whether the open is done. */
 const OPEN_POLL_MS = 100;
 
-/** True while the session's own open runs (browser.session.ts keeps `acting` set through its launch and `stream disable`); a crashed open counts as done after ACTING_STALE_MS. */
+/** Longest an open can take: the runner's limit for each agent-browser call it makes (launch, dashboard check, stream disable, status). */
+export const OPEN_WAIT_MS = 4 * RUNNER_TIMEOUT_MS;
+
+/**
+ * True while the session's own open runs: openSession writes one time to `createdAt` and `acting` and clears `acting`
+ * when done (a later verb stamps its own time). A crashed open counts as done after OPEN_WAIT_MS.
+ */
 function opening(id: string): boolean {
   if (isSeenId(id)) return false; // a detected browser has no session file and no open of ours
   const r = readSession(id);
   if (!r) throw new Error(`browser session ${id} was closed`);
-  return r.lastAction === "open" && !!r.acting && Date.now() - r.acting < ACTING_STALE_MS;
+  return r.lastAction === "open" && r.acting === r.createdAt && Date.now() - r.createdAt < OPEN_WAIT_MS;
 }
 
-/** Resolves once the session's own open is done; throws if the session went away meanwhile. */
-async function opened(id: string): Promise<void> {
-  while (opening(id)) await Bun.sleep(OPEN_POLL_MS);
+/** Waits while the session's own open runs; returns early once nobody watches or the session is gone. */
+async function opened(id: string, feed: Feed): Promise<void> {
+  while (feed.viewers.size && readSession(id) && opening(id)) await Bun.sleep(OPEN_POLL_MS);
 }
 
 export interface UpstreamHooks {
@@ -156,27 +162,22 @@ export function createUpstreams(h: UpstreamHooks) {
     for (;;) {
       if (feed.viewers.size > 0 && !feed.upstream) {
         setState(id, feed, { stream: "connecting" });
-        // While the session's own open runs, its `stream disable` may land after our enable (acceptance bug A): a
-        // failure or an end then is not final; wait for the open to finish and connect again (enable is idempotent).
-        const early = opening(id);
-        const fps = upstreamFps(feed.viewers.values());
-        let up: Upstream;
-        try {
-          up = await openUpstream(id, h.deps().run, {
-            frame: (f) => feed.upstream === up && onFrame(id, feed, f),
-            state: (s) => feed.upstream === up && setState(id, feed, s),
-            ended: (why) => {
-              if (feed.upstream !== up) return;
-              feed.upstream = null;
-              if (early) return void sync(id, feed);
-              endViews(id, feed, BAD_GATEWAY, `live view ended: ${why}`);
-            },
-          }, { maxFps: fps });
-        } catch (err) {
-          if (!early) throw err;
-          await opened(id);
+        // While the session's own open runs, leave its stream alone: the open turns it off, which would end our view,
+        // and our commands would run against its launch. Then look again: the viewers or the session may be gone.
+        if (opening(id)) {
+          await opened(id, feed);
           continue;
         }
+        const fps = upstreamFps(feed.viewers.values());
+        const up: Upstream = await openUpstream(id, h.deps().run, {
+          frame: (f) => feed.upstream === up && onFrame(id, feed, f),
+          state: (s) => feed.upstream === up && setState(id, feed, s),
+          ended: (why) => {
+            if (feed.upstream !== up) return;
+            feed.upstream = null;
+            endViews(id, feed, BAD_GATEWAY, `live view ended: ${why}`);
+          },
+        }, { maxFps: fps });
         [feed.upstream, feed.fps] = [up, fps];
         setState(id, feed, { stream: "live" });
         retune(feed);
