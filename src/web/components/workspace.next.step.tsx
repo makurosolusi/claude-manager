@@ -13,6 +13,7 @@ import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { nextStep, type NextStep } from "@/lib/next.step.ts";
 import { useInbox } from "@/lib/use.managers.ts";
+import { words } from "../../lang/lang.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
 /** Steps he waved away. */
@@ -32,6 +33,11 @@ interface Props {
   onWrite: (text: string) => void;
 }
 
+const SAY = words(
+  { group: "Next step", more: (n: number) => ` and ${n} more`, puts: "Puts the words in the message box. You send them.", dismiss: "Dismiss" },
+  { group: "Langkah berikutnya", more: (n) => ` dan ${n} lagi`, puts: "Menaruh kalimatnya di kotak pesan. Anda yang mengirim.", dismiss: "Tutup" },
+);
+
 /** At most one line over the message box: the one next step, while the box is empty. */
 export function NextStepLine({ chat, draft, board, live, overview, quiet, hidePaths, onWrite }: Props) {
   const needs = useNeeds();
@@ -50,14 +56,15 @@ export function NextStepLine({ chat, draft, board, live, overview, quiet, hidePa
 
 export function StepLine({ step: s, onWrite, onDismiss }: { step: NextStep; onWrite: (text: string) => void; onDismiss: () => void }) {
   const { act } = s;
+  const t = SAY();
   return (
-    <div role="group" aria-label="Next step" className="flex min-w-0 items-center gap-1.5 px-2 text-xs text-muted-foreground">
-      <p className="min-w-0 flex-1 truncate" title={s.title}>{s.head} <span className="text-foreground">{s.title}</span>{s.more > 0 && ` and ${s.more} more`}</p>
+    <div role="group" aria-label={t.group}className="flex min-w-0 items-center gap-1.5 px-2 text-xs text-muted-foreground">
+      <p className="min-w-0 flex-1 truncate" title={s.title}>{s.head} <span className="text-foreground">{s.title}</span>{s.more > 0 && t.more(s.more)}</p>
       {act.kind === "write"
-        ? <Button type="button" size="xs" variant="outline" className="flex-none max-sm:h-11" title="Puts the words in the message box. You send them." onClick={() => onWrite(act.text)}>{s.label}</Button>
+        ? <Button type="button" size="xs" variant="outline" className="flex-none max-sm:h-11" title={t.puts}onClick={() => onWrite(act.text)}>{s.label}</Button>
         : <a href={act.href} aria-label={`${s.label}: ${s.title}`} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "flex-none max-sm:h-11")}
             onClick={(e) => { if (!act.jump) return; if (chatIsOpen(location.hash, act.jump.managerId)) e.preventDefault(); jumpToNeed(act.jump); }}>{s.label}</a>}
-      <button type="button" aria-label="Dismiss" onClick={onDismiss} className={`inline-flex size-6 flex-none items-center justify-center rounded hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-3.5" /></button>
+      <button type="button" aria-label={t.dismiss}onClick={onDismiss} className={`inline-flex size-6 flex-none items-center justify-center rounded hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-3.5" /></button>
     </div>
   );
 }

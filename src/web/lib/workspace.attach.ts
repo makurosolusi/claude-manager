@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { withoutPicture } from "../../attachments/picture.marks.ts";
+import { words } from "../../lang/lang.ts";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import type { DraftImage } from "./chat.draft.ts";
@@ -45,17 +46,30 @@ export function revokePreviews(items: readonly Pick<Attachment, "preview" | "ori
   for (const a of items) for (const url of [a.preview, a.original?.preview]) if (url) URL.revokeObjectURL(url);
 }
 
-export const isImage = (f: Pick<File, "type">): boolean => IMAGE_TYPES.includes(f.type);
+const SAY = words(
+  {
+    empty: (name: string) => `${name} is empty.`, tooMany: (n: number) => `You can add up to ${n} images to one message.`, over: (name: string, mb: number) => `${name} is over ${mb} MB.`,
+    notReached: "The upload did not reach the dashboard.", failed: (status: number) => `Upload failed (${status}).`, pasted: "pasted image",
+    expired: "Image expired, paste it again", drawing: (why: string) => `Your drawing was not saved, so the picture is as it was. ${why}`,
+  },
+  {
+    empty: (name) => `${name} kosong.`, tooMany: (n) => `Paling banyak ${n} gambar dalam satu pesan.`, over: (name, mb) => `${name} lebih dari ${mb} MB.`,
+    notReached: "Unggahan tidak sampai ke dashboard.", failed: (status) => `Gagal mengunggah (${status}).`, pasted: "gambar tempelan",
+    expired: "Gambar sudah kedaluwarsa, tempel lagi", drawing: (why) => `Coretan tidak tersimpan, jadi gambarnya tetap seperti semula. ${why}`,
+  },
+);
+
+export const isImage =(f: Pick<File, "type">): boolean => IMAGE_TYPES.includes(f.type);
 
 /** Why `file` cannot be attached (given the images already on the message), or null. Wording is for the owner. */
 export function validateAttachment(file: Pick<File, "name" | "type" | "size">, imagesSoFar: number): string | null {
-  if (file.size === 0) return `${file.name} is empty.`;
+  if (file.size === 0) return SAY().empty(file.name);
   if (isImage(file)) {
     if (file.size > IMAGE_MAX_BYTES) return imageTooLargeText(file.name, file.size);
-    if (imagesSoFar >= IMAGES_PER_MESSAGE) return `You can add up to ${IMAGES_PER_MESSAGE} images to one message.`;
+    if (imagesSoFar >= IMAGES_PER_MESSAGE) return SAY().tooMany(IMAGES_PER_MESSAGE);
     return null;
   }
-  return file.size > FILE_MAX_BYTES ? `${file.name} is over ${FILE_MAX_BYTES / MB} MB.` : null;
+  return file.size > FILE_MAX_BYTES ? SAY().over(file.name, FILE_MAX_BYTES / MB) : null;
 }
 
 /** The message text with the saved files named, so Claude knows where to look. */
@@ -87,12 +101,12 @@ export function uploadFile(file: File, target: UploadTarget, token: string, onPr
     xhr.setRequestHeader("X-CM-Token", token);
     xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
-    xhr.onerror = () => reject(new Error("The upload did not reach the dashboard."));
+    xhr.onerror = () => reject(new Error(SAY().notReached));
     xhr.onload = () => {
       let body: { id?: string; path?: string; error?: string } = {};
       try { body = JSON.parse(xhr.responseText); } catch { /* a non-JSON body (proxy error page): the status line below says enough */ }
       if (xhr.status >= 200 && xhr.status < 300 && (body.id || body.path)) resolve({ ...(body.id ? { id: body.id } : {}), ...(body.path ? { path: body.path } : {}) });
-      else reject(new Error(body.error ?? `Upload failed (${xhr.status}).`));
+      else reject(new Error(body.error ?? SAY().failed(xhr.status)));
     };
     xhr.send(file);
   });
@@ -138,15 +152,16 @@ export async function makeThumb(file: Blob): Promise<string | undefined> {
   } catch { return undefined; }
 }
 
-/** What an expired draft image's chip says. */
+
+/** What an expired draft image's chip says, in English. */
 export const EXPIRED_IMAGE_NOTICE = "Image expired, paste it again";
 
 /** `items` plus the given staged images as image chips (one already there, by id, is not added twice). An `expired` one comes back as a failed chip that says so and blocks Send until removed; the saved preview is the chip's picture. */
 export function restoredItems(items: readonly Attachment[], images: readonly DraftImage[], nextKey: () => string): Attachment[] {
   const fresh = images.filter((im) => !items.some((a) => a.id === im.id || a.expiredId === im.id));
   return [...items, ...fresh.map((im): Attachment => {
-    const base = { key: nextKey(), name: im.name || "pasted image", image: true, progress: 100, ...(im.thumb ? { thumb: im.thumb, preview: im.thumb } : {}) };
-    return im.expired ? { ...base, status: "error", error: EXPIRED_IMAGE_NOTICE, expiredId: im.id } : { ...base, status: "done", id: im.id };
+    const base = { key: nextKey(), name: im.name || SAY().pasted,image: true, progress: 100, ...(im.thumb ? { thumb: im.thumb, preview: im.thumb } : {}) };
+    return im.expired ? { ...base, status: "error", error: SAY().expired, expiredId: im.id } : { ...base, status: "done", id: im.id };
   })];
 }
 
@@ -174,7 +189,7 @@ export function useAttachments(rootId: string | undefined) {
       const key = `a${++count.current}`;
       if (isImage(file)) numbers.push(++images);
       const preview = isImage(file) ? URL.createObjectURL(file) : undefined; // outside the updater: StrictMode runs updaters twice
-      update((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview, file } : {}) }]);
+      update((l) => [...l, { key, name: file.name || SAY().pasted, image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview, file } : {}) }]);
       if (isImage(file)) void makeThumb(file).then((thumb) => thumb && patch(key, { thumb }));
       taken.push({ key, file });
     }
@@ -215,7 +230,7 @@ export function useAttachments(rootId: string | undefined) {
     } catch (e) {
       if (!live.current.some((x) => x.key === key && x.file === file)) return;
       undoDraw(key);
-      setNotice(`Your drawing was not saved, so the picture is as it was. ${(e as Error).message}`);
+      setNotice(SAY().drawing((e as Error).message));
     }
   };
 

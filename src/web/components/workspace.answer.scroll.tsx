@@ -4,6 +4,7 @@ import { messageAnchor } from "@/components/approval.parts.tsx";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { isHostNote, olderThanLive } from "@/components/manager.session.model.tsx";
 import { isStopMark } from "@/lib/answer.facts.ts";
+import { words } from "../../lang/lang.ts";
 import { answerFor, firstUnread, READ_AFTER_MS, readAnswer, saveAnswerRead } from "@/lib/chat.read.ts";
 import type { ChatState } from "@/lib/managers.model.ts";
 import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
@@ -49,19 +50,21 @@ export function useAnswerScroll(chatId: string, chat: ChatState, earlier: readon
   return { scroll, standing: scroll.reading && !scroll.atBottom && scroll.unseen === 0, newAt: news.current.id, answer: { mark: mark ?? null, unread: fresh } };
 }
 
+const SAY = words({ new: "New", end: "Jump to end", endKey: "Jump to end (End)" }, { new: "Baru", end: "Ke akhir", endKey: "Ke akhir (End)" });
+
 /** The thin line before what he has not read yet. Its row has no id: it moves, so his reading place (chat.place.ts) must not hang on it. */
 export const NewLine = () => (
   <li>
     <div id={NEW_ID} className="flex items-center gap-3 text-xs font-medium text-tone-info-fg">
-      <span aria-hidden className="h-px flex-1 bg-tone-info-border" />New<span aria-hidden className="h-px flex-1 bg-tone-info-border" />
+      <span aria-hidden className="h-px flex-1 bg-tone-info-border" />{SAY().new}<span aria-hidden className="h-px flex-1 bg-tone-info-border" />
     </div>
   </li>
 );
 
 /** "Jump to end", while the view stands at the first line of a new long answer. */
 export const JumpToEnd = ({ onJump }: { onJump: () => void }) => (
-  <button type="button" onClick={onJump} title="Jump to end (End)"
+  <button type="button" onClick={onJump} title={SAY().endKey}
     className="absolute right-4 bottom-3 inline-flex h-9 items-center gap-1.5 rounded-full border bg-background px-3 text-sm shadow-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
-    <ArrowDown aria-hidden className="size-4" />Jump to end
+    <ArrowDown aria-hidden className="size-4" />{SAY().end}
   </button>
 );
