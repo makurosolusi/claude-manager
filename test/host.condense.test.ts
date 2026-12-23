@@ -13,6 +13,7 @@ import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import { isForManager } from "../src/web/lib/chat.system.ts";
+import { applySnapshot } from "../src/web/lib/managers.model.ts";
 import { memPort } from "./connection.port.fixture.ts";
 import { MIN, projectIn, regs, setup } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -374,6 +375,21 @@ describe("the check after a condensing", () => {
     const at = new Date(Date.now() - ageMs);
     utimesSync(path, at, at);
   };
+
+  test("the chat page hears that it runs, and how many open things came along, also when it opens later", async () => {
+    const s = await chat({ compact: "fail,ok" });
+    request(s, "Build the export");
+    question(s, "Blue or green?");
+    await s.say("BIG");
+    const rows = () => s.evs().flatMap((e) => (e.type === "system" ? [[e.kind, e.carried]] : []));
+    await s.later(20);
+    await s.rest();
+    expect(rows().map((r) => r[0])).toEqual(["compacting", "compact-failed", "compact-failed"]); // Claude Code's own line and the host's
+    await s.later(20);
+    await s.rest();
+    expect(rows().slice(3)).toEqual([["compacting", undefined], ["compact", undefined], ["compact", 2], ["compact", undefined]]);
+    expect(applySnapshot(s.children[0]!.ring.snapshot()).messages.at(-1)).toMatchObject({ system: "compact", text: "Context compacted · 2", summary: expect.stringContaining("Summary: x") });
+  }, 15_000);
 
   test("a dropped request and question go along with the next turn, once, and the page shows only his words", async () => {
     const s = await chat();

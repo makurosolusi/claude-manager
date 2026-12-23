@@ -7,7 +7,7 @@ import { redactSecrets } from "../policy/secret.redact.ts";
 import { answerUnderway, openWorkOf } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
-import type { UiEvent } from "./chat.events.ts";
+import { COMPACT_FAILED, type UiEvent } from "./chat.events.ts";
 import type { HostEvent, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import type { LastTurn } from "./manager.connection.ts";
 import { requeueTurns } from "./manager.reattach.ts";
@@ -74,6 +74,8 @@ export interface CondenseHooks {
   turnEnded(id: string, ok: boolean): void;
   /** The conversation was refused as too long; what the turn was about is kept (`sendKept`). */
   tooLong(id: string): void;
+  /** How many open requests and questions the chat has: all of them come along, in the carry-over or with its next turn. */
+  openThings(id: string): number;
   /** What the carry-over after the condensing at `at` (ms) left out, as a note for the chat's next turn; null when it holds everything. */
   leftOut(id: string, at: number): string | null;
 }
@@ -208,12 +210,23 @@ export abstract class RegistryCondense extends TerminalLedger {
           this.persist();
         }
         const job = this.condensing.get(id);
+        if (job && !job.ok) this.tellChat(id, COMPACT_FAILED, out);
         job?.settle(job.ok);
       } else this.hooks?.turnEnded(id, !ev.isError);
     }
     if (ours) return;
     this.follow(id, ev);
     out(e);
+    if (ev.type !== "system" || ev.kind !== "compact" || ev.summary) return;
+    let carried = 0;
+    this.guard(id, "counting what it carried over", () => { carried = this.hooks?.openThings(id) ?? 0; });
+    if (carried) this.tellChat(id, { ...ev, carried }, out);
+  }
+
+  /** An event of the host's own for the chat page, also for one that opens later. */
+  private tellChat(id: string, ev: UiEvent, out: (e: HostEvent) => void): void {
+    this.live.get(id)?.child.ring.push(ev);
+    out({ type: "ev", managerId: id, ev });
   }
 
   /** What the running turn is about and whether it did anything, so a refused one is sent again only when nothing of it happened. */
@@ -436,14 +449,22 @@ export class Condenser implements CondenseHooks {
     this.d.reg.noteTurn(id, { ok: false, error: { class: "context", message, at: new Date(this.now()).toISOString(), next, retry: null } });
   }
 
+  private openWork(id: string): { ref: string; text: string }[] {
+    const desk = this.d.reg.condenseDesk();
+    if (!desk) return [];
+    const { requests, questions } = openWorkOf(desk.db, id);
+    return [...requests.map((r) => ({ ref: taskRef(r.id), text: r.title })), ...questions.map((q) => ({ ref: `Q-${q.id}`, text: q.text }))];
+  }
+
+  openThings(id: string): number {
+    return this.openWork(id).length;
+  }
+
   leftOut(id: string, at: number): string | null {
     const { reg, log } = this.d;
-    const desk = reg.condenseDesk();
     const m = reg.list().find((x) => x.id === id);
-    if (!desk || !m) return null;
-    const { requests, questions } = openWorkOf(desk.db, id);
-    const open = [...requests.map((r) => ({ ref: taskRef(r.id), text: r.title })), ...questions.map((q) => ({ ref: `Q-${q.id}`, text: q.text }))];
-    if (!open.length) return null;
+    const open = this.openWork(id);
+    if (!m || !open.length) return null;
     const carried = carriedRefs(carryPath(m.projectKey, m.sessionId ?? id), at);
     const missing = open.filter((o) => !carried.has(o.ref));
     if (!missing.length) return null;

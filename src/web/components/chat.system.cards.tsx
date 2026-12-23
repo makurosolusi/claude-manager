@@ -82,7 +82,7 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
 
 /**
  * "Memory tidied · 2m ago", one quiet line of its own; a click opens the summary. Never merged with a message.
- * `carried` (open things taken along) and `running` wait for the host to report them: nothing shows without them.
+ * `carried`: how many open things came along, when the host counted any; `running`: it goes on right now.
  */
 export function CompactedDivider({ at, summary, carried, running }: { at: string | null; summary?: string; carried?: number; running?: boolean }) {
   const t = SAY();

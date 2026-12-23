@@ -114,7 +114,7 @@ export function SystemMessage(p: { text: string; role: "user" | "notice"; system
   const time = isoOf(p.at);
   const msg = classifySystemMessage(p.text, { role: p.role, system: p.system, at: time, nameOf: p.ctx?.nameOf });
   if (!msg) return <p role="note" className="mx-auto max-w-full px-2 text-center text-xs break-words text-muted-foreground">{p.text}</p>;
-  if (msg.kind === "compacted") return <CompactedDivider at={time} summary={p.summary} />;
+  if (msg.kind === "compacted") return <CompactedDivider at={time} summary={p.summary} carried={msg.carried} running={msg.running} />;
   if (msg.kind === "approval") return <ApprovalRequestCard msg={msg} ctx={p.ctx} at={time} />;
   return <MessageCard msg={msg} />;
 }

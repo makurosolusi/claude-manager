@@ -164,6 +164,7 @@ function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }>
  * a call that never got its result stops running. The same object when nothing was open.
  */
 export function endTurn(s: ChatState): ChatState {
+  s = withoutCompacting(s);
   const cut = Object.entries(s.streaming).filter(([id, x]) => x.text && !s.messages.some((m) => m.id === id));
   const open = Object.values(s.tools).filter((t) => t.status === "running");
   if (s.turn === "idle" && !s.pending.length && !s.retry && !Object.keys(s.streaming).length && !open.length) return s;
@@ -174,20 +175,27 @@ export function endTurn(s: ChatState): ChatState {
   };
 }
 
+/** The chat without its "tidying memory" row: that is over, however it ended. The same object when there is none. */
+const withoutCompacting = (s: ChatState): ChatState => (s.messages.some((m) => m.system === "compacting") ? { ...s, messages: s.messages.filter((m) => m.system !== "compacting") } : s);
+
 /**
  * A host `system` event (`restored`, `restarted`, `host-restart`) becomes a centered notice row tagged with its kind.
  * ponytail: the host's UiEvent union has no `system` member yet, so it is read loosely; replays are only dropped when the event has an `id`.
  */
 function applySystem(s: ChatState, ev: WireEvent): ChatState {
-  const sys = ev as unknown as { type: string; kind?: string; text?: string; summary?: string };
+  const sys = ev as unknown as { type: string; kind?: string; text?: string; summary?: string; carried?: number };
+  if (sys.type === "system" && sys.kind === "compact-failed") return withoutCompacting(s);
   const text = sys.text || SYSTEM_FALLBACK[sys.kind ?? ""];
   if (sys.type !== "system" || !text) return s;
-  // `/compact` sends the boundary and then the summary line, both `compact`: one row, which keeps the summary (the second event carries it).
+  // `/compact` sends the boundary and then the summary line, both `compact`: one row, which keeps the summary (the second event carries it)
+  // and how many open things came along (the host's own event). It takes the place of the "running" row.
   const last = s.messages.at(-1);
   if (sys.kind === "compact" && last?.system === "compact") {
-    if (!sys.summary || last.summary) return s;
-    return { ...s, messages: [...s.messages.slice(0, -1), { ...last, summary: sys.summary }] };
+    if ((!sys.summary || last.summary) && !sys.carried) return s;
+    return { ...s, messages: [...s.messages.slice(0, -1), { ...last, ...(sys.carried ? { text: `${text} · ${sys.carried}` } : {}), ...(sys.summary && !last.summary ? { summary: sys.summary } : {}) }] };
   }
+  if (sys.kind === "compacting" && s.messages.some((m) => m.system === "compacting")) return s;
+  if (sys.kind === "compact") s = withoutCompacting(s);
   // A restore or restart means the child that owned the open turns is gone; the new one says so when it starts a turn.
   if (sys.kind === "restored" || sys.kind === "restarted" || sys.kind === "host-restart") s = endTurn(s);
   return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system", ...atOf(ev.at), ...(sys.summary ? { summary: sys.summary } : {}) }] });
@@ -226,7 +234,7 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [], ...atOf(ev.at) }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max, status: ev.status ?? null, error: ev.error } };
     case "lifecycle": return applyLifecycle(s, ev);
-    case "turn_end": return cap(mark({ ...applyTurnEnd(s, ev), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
+    case "turn_end": return cap(mark({ ...applyTurnEnd(withoutCompacting(s), ev), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
     case "rate_limit": return { ...s, rateLimit: ev };
     default: return applySystem(s, ev); // system rows; meta, worker are ignored
   }

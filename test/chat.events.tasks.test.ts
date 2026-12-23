@@ -105,6 +105,7 @@ describe("mapLine: /compact (real 2.1.332 capture, PLAN/13 §2.4)", () => {
     const evs = await fixtureEvents("compact");
     const compact = evs.filter((e) => e.type === "system");
     expect(compact).toEqual([
+      { type: "system", kind: "compacting", text: "Compacting" },
       { type: "system", kind: "compact", text: COMPACT_TEXT },
       { type: "system", kind: "compact", text: COMPACT_TEXT, summary: expect.stringContaining("This session is being continued") },
     ]);

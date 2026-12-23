@@ -121,6 +121,17 @@ describe("chat reducer on real captures (PLAN/13)", () => {
     expect(s.messages.map((m) => [m.system ?? m.role, m.text, m.summary])).toEqual([["compact", "Context compacted", "the summary"], ["user", cli, undefined]]);
   });
 
+  test("a compaction is one row: running, then done with what came along; a failed or cut one leaves nothing", () => {
+    const sys = (kind: string, o: object = {}) => ({ type: "system", kind, text: kind === "compact-failed" ? "" : "Context compacted", at: 5, ...o }) as WireEvent;
+    const rows = (s: ReturnType<typeof emptyChat>) => s.messages.map((m) => [m.system, m.text, m.summary]);
+    const running = applyEvent(applyEvent(emptyChat(), sys("compacting")), sys("compacting"));
+    expect(rows(running).map((r) => r[0])).toEqual(["compacting"]);
+    const done = [sys("compact"), sys("compact", { carried: 12 }), sys("compact", { summary: "the summary" })].reduce(applyEvent, running);
+    expect(rows(done)).toEqual([["compact", "Context compacted · 12", "the summary"]]);
+    expect(rows(applyEvent(running, sys("compact-failed")))).toEqual([]);
+    expect(rows(applyEvent(running, { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null } as WireEvent))).toEqual([]);
+  });
+
   test("events carry their time onto messages and tool calls", () => {
     let s = applyEvent(emptyChat(), { type: "message", msgId: "m1", text: "", toolUses: [{ id: "t1", name: "Bash", input: {} }], at: 1000 } as WireEvent);
     s = applyEvent(s, { type: "tool_result", toolUseId: "t1", isError: false, preview: "ok", at: 4000 } as WireEvent);

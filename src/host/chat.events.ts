@@ -74,9 +74,10 @@ export type UiEvent =
   /**
    * Chat notes. `restored`/`restarted`/`host-restart`/`brain` are made by the host (a vault restore, a crash, a host
    * restart, a checkpoint that changed the brain: "Brain updated · N changes", `switched` a division switch); `compact` maps `system/compact_boundary`
-   * and the synthetic summary line after it, which also carries a capped `summary` preview.
+   * and the synthetic summary line after it, which also carries a capped `summary` preview; a third one is the host's own, with how many
+   * open things the chat `carried` along (host.condense.ts). `compacting` maps the `system/status` line at its start, `compact-failed` its failure.
    */
-  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compact" | "switched"; text: string; summary?: string }
+  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compacting" | "compact" | "compact-failed" | "switched"; text: string; summary?: string; carried?: number }
   | {
       type: "turn_end";
       subtype: string;
@@ -126,7 +127,10 @@ export interface MapState {
   quiet?: { uuid: string; on: boolean };
 }
 
-export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });
+/** A compaction ended without condensing anything: its "running" line goes. */
+export const COMPACT_FAILED: Extract<UiEvent, { type: "system" }> = { type: "system", kind: "compact-failed", text: "" };
+
+export const newMapState =(): MapState => ({ msgId: "", unknown: 0 });
 
 /** The event as clients may see it: a worker's tool inputs and the base64 of images are dropped. Pure. */
 export function publicEvent(ev: UiEvent): UiEvent {
@@ -233,6 +237,8 @@ function mapAny(m: unknown, st: MapState): UiEvent | null {
     return e;
   }
   if (typeof j.parent_tool_use_id === "string" && j.parent_tool_use_id) return mapWorker(j);
+  if (j.type === "system" && j.subtype === "status" && j.status === "compacting") return { type: "system", kind: "compacting", text: "Compacting" };
+  if (j.type === "system" && j.subtype === "status" && typeof j.compact_result === "string" && j.compact_result !== "success") return COMPACT_FAILED;
   if (j.type === "conversation_reset") st.tokens = undefined;
   if (isKnownSilent(j)) return null;
   switch (j.type) {
