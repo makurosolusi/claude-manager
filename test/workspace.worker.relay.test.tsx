@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { WorkerRelay } from "../src/web/components/workspace.worker.relay.tsx";
-import { relayBlock, relayText, TERMINAL_RELAY_NOTE } from "../src/web/lib/workspace.relay.ts";
+import { relayBlock, relayText, terminalRelayNote } from "../src/web/lib/workspace.relay.ts";
 
 // "Message <bot>": the owner's words reach one running worker through the chat's manager (SendMessage), as a normal turn.
 
@@ -19,12 +19,12 @@ describe("worker relay", () => {
   test("queued like the composer: a manager mid-turn never blocks it (the session reads it when the turn ends)", () => {
     // relayBlock takes no turn state on purpose: the send goes the composer's way, which the session queues mid-turn.
     expect(relayBlock(W, { terminal: false, readOnly: false })).toBeNull();
-    expect(relayBlock({ ...W, status: "completed" }, { terminal: false, readOnly: false })).toBe("The worker is not running.");
+    expect(relayBlock({ ...W, status: "completed" }, { terminal: false, readOnly: false })).toBe("The helper is not running.");
     expect(relayBlock({ ...W, agentId: null }, { terminal: false, readOnly: false })).toContain("no agent id");
   });
 
   test("a terminal-held session disables the box with where to message instead", () => {
-    expect(relayBlock(W, { terminal: true, readOnly: false })).toBe(TERMINAL_RELAY_NOTE);
+    expect(relayBlock(W, { terminal: true, readOnly: false })).toBe(terminalRelayNote());
     const off = renderToStaticMarkup(<WorkerRelay managerId="m1" manager="Max" worker={W} nick="Cody" terminal readOnly={false} />);
     expect(off).toContain("select it in the agents panel");
     expect(off).toMatch(/<textarea[^>]*disabled=""/);

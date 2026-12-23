@@ -43,5 +43,5 @@ export function waitingText(w: WaitingOn | null | undefined, now: number): strin
   if (w.kind === "timer") return `Waiting for ${w.label} in ${fmtDuration(Date.parse(w.due) - now)}`;
   const shown = w.workers.slice(0, SHOWN).map((x) => `${x.name} (${elapsed(x.startedAt, now)})`);
   const more = w.workers.length - SHOWN;
-  return `Waiting on ${plural(w.workers.length, "worker")}: ${shown.join(", ")}${more > 0 ? ` +${more}` : ""}`;
+  return `Waiting on ${plural(w.workers.length, "helper")}: ${shown.join(", ")}${more > 0 ? ` +${more}` : ""}`;
 }

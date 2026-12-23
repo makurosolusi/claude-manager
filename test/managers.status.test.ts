@@ -138,7 +138,7 @@ describe("workers, terminal and attention", () => {
   });
   test("terminal status vocabulary", () => {
     expect(["busy", "waiting", "idle", "unknown"].map((s) => terminalRowStatus({ status: s as never, workers: 0 }).label)).toEqual(["Working", "Needs you", "Idle", "Idle"]);
-    expect(terminalRowStatus({ status: "idle", workers: 2 }).label).toBe("Waiting for 2 workers");
+    expect(terminalRowStatus({ status: "idle", workers: 2 }).label).toBe("Waiting for 2 helpers");
   });
 
   const other = (id: string, kind: "manager" | "session", stalledWorkers = 0) => ({ sessionId: id, title: null, cwd: "/x/p", source: "live", alive: true, status: "busy", agentId: null, lastTs: null, continueOptions: ["fork"], mainAgent: null, kind, workers: 0, stalledWorkers }) as never;
@@ -157,7 +157,7 @@ describe("workers, terminal and attention", () => {
   });
   test("a host manager's stalled workers join the count and link to that manager", () => {
     const items = attentionItems(clear, [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [other("t", "manager", 1), other("p", "session", 5)]);
-    expect(items.map((i) => i.text)).toEqual(["3 stalled workers"]);
+    expect(items.map((i) => i.text)).toEqual(["3 stalled helpers"]);
     expect(items[0]!.href).toBe("#/sessions/t");
     expect(attentionItems(clear, [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [])[0]!.href).toBe("#/managers/h");
   });

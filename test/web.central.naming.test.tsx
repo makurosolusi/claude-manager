@@ -48,8 +48,9 @@ test("Options names Central's fixed role with its reason, not the Plain Claude s
 
 test("Central's empty chat offers owner questions across projects, not the project starters", () => {
   const html = renderToStaticMarkup(<Starters central onPick={() => {}} />);
-  expect(CENTRAL_STARTERS.map((s) => s.label)).toEqual(["Summarise all projects", "What should we focus on this week?", "Let's think through a strategy"]);
-  for (const s of CENTRAL_STARTERS) expect(html).toContain(s.label.replace("'", "&#x27;"));
+  const starters = Object.values(CENTRAL_STARTERS());
+  expect(starters.map((s) => s.label)).toEqual(["Summarise all projects", "What should we focus on this week?", "Let's think through a strategy"]);
+  for (const s of starters)expect(html).toContain(s.label.replace("'", "&#x27;"));
   for (const s of STARTERS) expect(html).not.toContain(s.label);
   const project = renderToStaticMarkup(<Starters onPick={() => {}} />);
   expect(project).toContain("Explain this project");

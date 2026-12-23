@@ -24,7 +24,7 @@ export function Greeting() {
 
 /** Three compact starters, the project ones or Central's (`central`): a click puts the prompt in the composer so it can be edited before sending. */
 export function Starters({ onPick, central = false }: { onPick: (prompt: string) => void; central?: boolean }) {
-  const items = central ? CENTRAL_STARTERS : STARTERS;
+  const items = central ? Object.values(CENTRAL_STARTERS()) : STARTERS;
   const icons = central ? CENTRAL_ICONS : STARTER_ICONS;
   return (
     <div role="group" aria-label={SAY().ways} className="flex flex-wrap justify-center gap-2">

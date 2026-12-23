@@ -42,9 +42,9 @@ describe("waitingOnOf", () => {
 describe("waitingText", () => {
   test("lists workers with elapsed time, capped at three", () => {
     const w: WaitingOn = { kind: "workers", workers: [{ name: "coder", role: "coder", task: "", startedAt: ago(12) }, { name: "reviewer", role: "reviewer", task: "", startedAt: ago(3) }] };
-    expect(waitingText(w, NOW)).toBe("Waiting on 2 workers: coder (12m), reviewer (3m)");
+    expect(waitingText(w, NOW)).toBe("Waiting on 2 helpers: coder (12m), reviewer (3m)");
     const many: WaitingOn = { kind: "workers", workers: ["a", "b", "c", "d"].map((n) => ({ name: n, role: n, task: "", startedAt: ago(1) })) };
-    expect(waitingText(many, NOW)).toBe("Waiting on 4 workers: a (1m), b (1m), c (1m) +1");
+    expect(waitingText(many, NOW)).toBe("Waiting on 4 helpers: a (1m), b (1m), c (1m) +1");
   });
   test("owner, timer and unknown", () => {
     expect(waitingText({ kind: "owner", what: "tool", tool: "Bash", since: ago(4) }, NOW)).toBe("Waiting on your approval (Bash, 4m)");
@@ -57,13 +57,13 @@ describe("where it shows", () => {
   const rec = { status: "waiting" as const, exit: null, lastEventAt: ago(5), createdAt: ago(60) };
   const waitingOn: WaitingOn = { kind: "workers", workers: [{ name: "coder", role: "coder", task: "", startedAt: ago(12) }] };
   test("the dashboard status says what it waits on", () => {
-    expect(managerStatus({ ...rec, waitingOn }, NOW, 1)).toMatchObject({ label: "Waiting for 1 worker", reason: "Waiting on 1 worker: coder (12m)" });
+    expect(managerStatus({ ...rec, waitingOn }, NOW, 1)).toMatchObject({ label: "Waiting for 1 helper", reason: "Waiting on 1 helper: coder (12m)" });
     expect(managerStatus(rec, NOW)).toMatchObject({ label: "Idle" });
   });
   test("managers list and show print it", () => {
     const m = { id: "4b0cf840-1111", agent: "manager", status: "waiting", mode: "chat", cwd: "/work/app", waitingOn };
-    expect(managersListText({ managers: [m] }, NOW)).toBe("4b0cf840  manager  waiting  chat  /work/app  Waiting on 1 worker: coder (12m)");
-    expect(managersShowText({ manager: m }, NOW).split("\n")[0]).toBe("Waiting on 1 worker: coder (12m)");
+    expect(managersListText({ managers: [m] }, NOW)).toBe("4b0cf840  manager  waiting  chat  /work/app  Waiting on 1 helper: coder (12m)");
+    expect(managersShowText({ manager: m }, NOW).split("\n")[0]).toBe("Waiting on 1 helper: coder (12m)");
     expect(managersShowText({ manager: { ...m, waitingOn: null } }, NOW)).not.toContain("Waiting on");
   });
 });
@@ -72,7 +72,7 @@ test("a list with and without the waiting column prints in either order", () => 
   const w: WaitingOn = { kind: "workers", workers: [{ name: "coder", role: "coder", task: "", startedAt: ago(2) }] };
   const a = { id: "aaaaaaaa-1", agent: "manager", status: "waiting", mode: "chat", cwd: "/w/a", waitingOn: w };
   const b = { id: "bbbbbbbb-2", agent: "manager", status: "working", mode: "chat", cwd: "/w/b" };
-  const withIt = "aaaaaaaa  manager  waiting  chat  /w/a  Waiting on 1 worker: coder (2m)";
+  const withIt = "aaaaaaaa  manager  waiting  chat  /w/a  Waiting on 1 helper: coder (2m)";
   expect(managersListText({ managers: [a, b] }, NOW)).toBe(`${withIt}\nbbbbbbbb  manager  working  chat  /w/b`);
   expect(managersListText({ managers: [b, a] }, NOW)).toBe(`bbbbbbbb  manager  working  chat  /w/b\n${withIt}`);
 });

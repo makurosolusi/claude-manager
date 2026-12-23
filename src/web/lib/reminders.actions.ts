@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { couldnt } from "./error.copy.ts";
+import { couldnt, COULDNT } from "./error.copy.ts";
 import { fmtInt, plural } from "./format.ts";
 import { words } from "../../lang/lang.ts";
 import { REMINDERS_PATH, writeReminder, type Reminder } from "./reminders.client.ts";
@@ -20,7 +20,7 @@ const SAY = words(
   {
     one: (verb, text) => `${verb}: ${text}`, many: (n, verb) => `${fmtInt(n)} pengingat ${verb.toLowerCase()}`,
     failed: (n, of, why) => `${fmtInt(n)} dari ${fmtInt(of)} gagal: ${why}`, reopened: "Dibuka lagi", done: "Selesai", snoozed: "Ditunda", back: "Kembali seperti semula", deleted: "Dihapus",
-    until: (what, label) => `${what} · sampai ${label}`, couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+    until: (what, label) => `${what} · sampai ${label}`, couldnt: (what, why) => COULDNT("id")(what, why),
     reopen: () => "membuka lagi pengingat", complete: () => "menandai pengingat selesai",
     snooze: () => "menunda pengingat", remove: () => "menghapus pengingat", undoSnooze: "membatalkan penundaan",
   },

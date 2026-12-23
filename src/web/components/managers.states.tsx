@@ -44,7 +44,7 @@ export function ReconnectBanner() {
 
 /** No manager yet: Max's face, one line and New manager. */
 export function EmptyManagers({ canWrite, onNew }: { canWrite: boolean; onNew: () => void }) {
-  return <EmptyState bot="manager" title="No managers yet" line="Start one to plan work and hand it to workers." action={canWrite ? { label: "New manager", onClick: onNew } : undefined} />;
+  return <EmptyState bot="manager" title="No managers yet" line="Start one to plan work and hand it to helpers." action={canWrite ? { label: "New manager", onClick: onNew } : undefined} />;
 }
 
 /** Read-only: no buttons, only the way to start a manager from a terminal. */

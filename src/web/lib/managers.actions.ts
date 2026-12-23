@@ -41,5 +41,5 @@ export const STOP_TITLE = "Stop this manager?";
 export const STOP_LABEL = "Stop manager";
 export const stopBody = (workers: number): string =>
   workers > 0
-    ? `The current turn ends and its ${workers} running ${workers === 1 ? "worker stops" : "workers stop"}. You can resume it later.`
+    ? `The current turn ends and its ${workers} running ${workers === 1 ? "helper stops" : "helpers stop"}. You can resume it later.`
     : "The current turn ends. You can resume it later.";

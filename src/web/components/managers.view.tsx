@@ -93,7 +93,7 @@ export function ManagersView(p: ManagersViewState) {
       <PageHeader
         title="Managers"
         icon={Bot}
-        description="Managers plan work and hand it to workers. Your main Claude session is one too."
+        description="Managers plan work and hand it to helpers. Your main Claude session is one too."
         actions={<>{p.settings}{canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />New manager</Button>}</>}
         tabs={<ViewSwitch active="managers" />}
       />

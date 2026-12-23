@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import { centralOf } from "../../host/central.rules.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { hashHref } from "./hash.route.ts";
@@ -43,8 +44,15 @@ export const replyPlaceholder = (central: boolean, name: string): string => (cen
 export const CENTRAL_AGENT_HINT = "Central is one fixed agent across all projects, so there is no other agent to switch to";
 
 /** Empty-state starters of Central's chat: the owner's cross-project questions. A click fills the composer, it never sends. */
-export const CENTRAL_STARTERS = [
-  { label: "Summarise all projects", prompt: "Summarise where every project stands right now: progress, blockers and what needs me." },
-  { label: "What should we focus on this week?", prompt: "Looking at every project, what should we focus on this week, and why?" },
-  { label: "Let's think through a strategy", prompt: "Let's think through a strategy together. Ask me what I am aiming for first." },
-] as const;
+export const CENTRAL_STARTERS = words(
+  {
+    summarise: { label: "Summarise all projects", prompt: "Summarise where every project stands right now: progress, blockers and what needs me." },
+    focus: { label: "What should we focus on this week?", prompt: "Looking at every project, what should we focus on this week, and why?" },
+    strategy: { label: "Let's think through a strategy", prompt: "Let's think through a strategy together. Ask me what I am aiming for first." },
+  },
+  {
+    summarise: { label: "Rangkum semua proyek", prompt: "Rangkum posisi setiap proyek saat ini: kemajuan, yang terblokir, dan apa yang perlu saya lakukan." },
+    focus: { label: "Apa fokus kita minggu ini?", prompt: "Lihat semua proyek: apa yang sebaiknya jadi fokus kita minggu ini, dan mengapa?" },
+    strategy: { label: "Susun strategi bersama", prompt: "Mari susun strategi bersama. Tanyakan dulu apa yang ingin saya capai." },
+  },
+);

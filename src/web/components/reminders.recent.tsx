@@ -2,7 +2,7 @@ import { Bell, BellRing, Check } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { NOW_TICK_MS, SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { QUICK_EXAMPLES, QUICK_EXAMPLES_EN, type TimePreset } from "@/lib/reminder.form.model.ts";
@@ -18,7 +18,7 @@ const SAY = words(
   },
   {
     quick: "Waktu cepat", nothing: "Belum ada yang perlu diingat", line: "Tambahkan pengingat di atas. Saat jatuh tempo ia muncul di sini dan, kalau Anda mau, di ponsel lewat Telegram.",
-    earlier: "Hari ini sebelumnya", done: "Selesai", due: "Jatuh tempo", at: "pukul", load: (why) => `Tidak bisa memuat pengingat hari ini. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+    earlier: "Hari ini sebelumnya", done: "Selesai", due: "Jatuh tempo", at: "pukul", load: (why) => COULDNT("id")("memuat pengingat hari ini", why),
   },
 );
 const CHIP ="focus-ring inline-flex items-center rounded-full border bg-background px-3 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground min-h-7 max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)";

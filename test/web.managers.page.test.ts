@@ -104,7 +104,7 @@ describe("managers page", () => {
     const html = view({ live: live(list([rec("alpha"), rec("beta", { pinned: true, status: "working" })]), { summaries: { beta: { costUsd: 0, workers: 2 } } }), spent: { beta: { level: "ok", spentTodayUsd: 0.42 } } });
     expect(html).toContain("2 running");
     expect(html).toContain("est. $0.42 today ·");
-    expect(html).toContain("Managers plan work and hand it to workers. Your main Claude session is one too.");
+    expect(html).toContain("Managers plan work and hand it to helpers. Your main Claude session is one too.");
     expect(html).toContain("Running now");
     expect(html.indexOf('href="#/managers/beta"')).toBeLessThan(html.indexOf('href="#/managers/alpha"')); // working before idle
     expect(html).toContain("<table");
@@ -135,7 +135,7 @@ describe("managers page", () => {
     const html = view({}, list([rec("alpha")], [{ ...outside({ kind: "manager" }), stalledWorkers: 2 } as OutsideSession]));
     expect(html).not.toContain("Nothing needs you");
     expect(html).toContain("Checking what waits on you…");
-    expect(html).toContain("2 stalled workers");
+    expect(html).toContain("2 stalled helpers");
   });
 
   test("each session appears once, and plain sessions stay off the Managers tab", () => {
@@ -193,7 +193,7 @@ describe("managers page", () => {
     expect(forget).toContain("Forget manager");
     const stop = renderToStaticMarkup(createElement(RowDialogs, { ...props, asking: { kind: "stop", m, workers: 3 } }));
     expect(stop).toContain("Stop this manager?");
-    expect(stop).toContain("The current turn ends and its 3 running workers stop. You can resume it later.");
+    expect(stop).toContain("The current turn ends and its 3 running helpers stop. You can resume it later.");
     expect(stop).toContain("Stop manager");
   });
 
@@ -243,7 +243,7 @@ describe("managers page", () => {
   test("empty state offers New manager", () => {
     const html = view();
     expect(html).toContain("No managers yet");
-    expect(html).toContain("Start one to plan work and hand it to workers.");
+    expect(html).toContain("Start one to plan work and hand it to helpers.");
     expect(html).toContain("New manager");
   });
 

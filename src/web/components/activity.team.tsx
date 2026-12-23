@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { MoreChip, WorkerPopover } from "@/components/activity.chips.tsx";
@@ -18,7 +18,7 @@ import { taskText } from "@/lib/workspace.team.ts";
 import type { Mood, Outcome } from "@/lib/workspace.turn.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 
-const SAY = words({ region: "Team activity", everyone: "Everyone on this team" }, { region: "Kegiatan tim", everyone: "Semua anggota tim ini" });
+const SAY = words({ region: "Team activity", everyone: "Everyone on this team", helpers: "Helpers" }, { region: "Kegiatan tim", everyone: "Semua anggota tim ini", helpers: "Pembantu" });
 
 export interface TeamStripProps {
   speaker: Speaker;
@@ -83,7 +83,7 @@ function FullTeamStrip(p: TeamStripProps) {
         )}
       </div>
       {shown.length > 0 && (
-        <ul ref={setGrid} aria-label={currentLang() === "id" ? "Pembantu" : "Workers"}style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHIP_MIN_PX}px), 1fr))`, gap: CHIP_GAP_PX }} className="grid min-w-0 items-center">
+        <ul ref={setGrid} aria-label={SAY().helpers} style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHIP_MIN_PX}px), 1fr))`, gap: CHIP_GAP_PX }} className="grid min-w-0 items-center">
           {shown.map((c) => <li key={c.taskId} className="min-w-0"><WorkerPopover chip={c} onOpenWorker={p.onOpenWorker} /></li>)}
           {hidden.length > 0 && <li className="min-w-0"><MoreChip count={hidden.length} expanded={open} controls={listId} onClick={() => setOpen(true)} /></li>}
         </ul>

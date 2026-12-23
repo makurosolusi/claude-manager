@@ -3,7 +3,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { Elapsed } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { plainTaskTitle } from "@/lib/worker.title.ts";
 import { fmtSpan, stepWords } from "@/lib/workspace.turn.ts";
@@ -13,10 +13,12 @@ const SAY = words(
   {
     state: { running: "Working", done: "Done", failed: "Failed", blocked: "Blocked", stopped: "Stopped" },
     who: "Who", stateLabel: "State", lastStep: "Last step", started: "Started", live: "Open live view", more: (n: number) => `+${n} more`,
+    moreHelpers: (n: number) => `${n} more helpers`,
   },
   {
     state: { running: "Bekerja", done: "Selesai", failed: "Gagal", blocked: "Terblokir", stopped: "Dihentikan" },
     who: "Siapa", stateLabel: "Status", lastStep: "Langkah terakhir", started: "Mulai", live: "Buka tampilan langsung", more: (n) => `+${fmtInt(n)} lagi`,
+    moreHelpers: (n) => `${fmtInt(n)} pembantu lagi`,
   },
 );
 
@@ -84,7 +86,7 @@ export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?
 /** The "+N more" chip: opens the full team list (the strip's Team list) with the workers that did not fit. */
 export function MoreChip({ count, expanded, controls, onClick }: { count: number; expanded: boolean; controls: string; onClick: () => void }) {
   return (
-    <button type="button" aria-label={currentLang() === "id" ? `${fmtInt(count)} pembantu lagi` : `${count} more workers`}aria-expanded={expanded} aria-controls={controls} onClick={onClick}
+    <button type="button" aria-label={SAY().moreHelpers(count)} aria-expanded={expanded} aria-controls={controls} onClick={onClick}
       className={cn("flex min-h-8 w-full items-center justify-center rounded-full border bg-background px-2.5 text-xs font-medium aria-expanded:bg-accent max-sm:min-h-11", CHIP_CLICKABLE)}>{SAY().more(count)}</button>
   );
 }

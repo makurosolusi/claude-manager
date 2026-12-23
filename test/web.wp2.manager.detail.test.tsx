@@ -52,8 +52,8 @@ describe("team tab", () => {
   });
   test("no workers yet is the shared empty state", () => {
     const h = renderToStaticMarkup(<LiveWorkers managerId="m1" workers={[]} readOnly />);
-    expect(h).toContain("No workers yet");
-    expect(h).toContain('role="group" aria-label="No workers yet"');
+    expect(h).toContain("No helpers yet");
+    expect(h).toContain('role="group" aria-label="No helpers yet"');
   });
 });
 

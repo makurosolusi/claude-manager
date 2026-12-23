@@ -4,7 +4,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { WorkerRow, isBad, resultText, stopAllText } from "@/components/manager.session.worker.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { callThenRefresh, refreshWorkers } from "@/components/manager.session.worker.sync.ts";
 import { stopAllWorkers, workerAction, workerErrorText, type WorkerResult, type WorkerVerb } from "@/lib/workers.client.ts";
@@ -13,13 +13,17 @@ import type { WorkerView } from "../../host/workers.types.ts";
 type Notes = Record<string, { text: string; bad: boolean }>;
 
 const SAY = words(
-  { skipped: "In a git operation, skipped unless forced:", force: "Force", done: "Done" },
-  { skipped: "Sedang dalam operasi git, dilewati kecuali dipaksa:", force: "Paksa", done: "Selesai" },
+  {
+    skipped: "In a git operation, skipped unless forced:", force: "Force", done: "Done",
+    title: "Stop all helpers?", all: "Stop all helpers", stopping: (n: number) => `${plural(n, "running helper")} will be stopped.`, running: (n: number) => plural(n, "running helper"),
+    none: "No helpers yet", line: "They show here, live, when the manager hands out work.",
+  },
+  {
+    skipped: "Sedang dalam operasi git, dilewati kecuali dipaksa:", force: "Paksa", done: "Selesai",
+    title: "Hentikan semua pembantu?", all: "Hentikan semua pembantu", stopping: (n) => `${fmtInt(n)} pembantu yang berjalan akan dihentikan.`, running: (n) => `${fmtInt(n)} pembantu berjalan`,
+    none: "Belum ada pembantu", line: "Pembantu muncul di sini, langsung, saat manager membagikan pekerjaan.",
+  },
 );
-// Outside the table: these say "worker", which the word list allows no table (F10).
-const workerWords = () => (currentLang() === "id"
-  ? { title: "Hentikan semua pembantu?", all: "Hentikan semua pembantu", stopping: (n: number) => `${fmtInt(n)} pembantu yang berjalan akan dihentikan.`, running: (n: number) => `${fmtInt(n)} pembantu berjalan`, none: "Belum ada pembantu", line: "Pembantu muncul di sini, langsung, saat manager membagikan pekerjaan." }
-  : { title: "Stop all workers?", all: "Stop all workers", stopping: (n: number) => `${plural(n, "running worker")} will be stopped.`, running: (n: number) => plural(n, "running worker"), none: "No workers yet", line: "They show here, live, when the manager hands out work." });
 
 /** Stop-all confirm: counts the running workers, names the unsafe ones (skipped unless "Force" is ticked). */
 export function StopAllDialog({ workers, busy, onConfirm, onCancel }: { workers: WorkerView[]; busy: boolean; onConfirm: (force: boolean) => void; onCancel: () => void }) {
@@ -31,11 +35,11 @@ export function StopAllDialog({ workers, busy, onConfirm, onCancel }: { workers:
       open
       destructive
       busy={busy}
-      title={workerWords().title}
-      confirmLabel={workerWords().all}
+      title={SAY().title}
+      confirmLabel={SAY().all}
       body={
         <>
-          <p>{workerWords().stopping(running.length)}</p>
+          <p>{SAY().stopping(running.length)}</p>
           {unsafe.length > 0 && (
             <>
               <p className="mt-2">{SAY().skipped}</p>
@@ -91,13 +95,13 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers, onMessage
     );
   };
 
-  if (list.length === 0) return <EmptyState icon={Users} title={workerWords().none} line={workerWords().line} size="compact" />;
+  if (list.length === 0) return <EmptyState icon={Users} title={SAY().none} line={SAY().line} size="compact" />;
   return (
     <>
       {!readOnly && (
         <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
-          <span className="text-xs text-muted-foreground">{workerWords().running(running.length)}</span>
-          <Button size="sm" variant="outline" disabled={busy || running.length === 0} onClick={() => setStopAll(true)} className="max-sm:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{workerWords().all}</Button>
+          <span className="text-xs text-muted-foreground">{SAY().running(running.length)}</span>
+          <Button size="sm" variant="outline" disabled={busy || running.length === 0} onClick={() => setStopAll(true)} className="max-sm:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{SAY().all}</Button>
         </div>
       )}
       {head && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{head}</p>}

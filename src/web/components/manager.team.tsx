@@ -78,7 +78,7 @@ export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, 
         <StatusPill status={status} />
       </div>
       <Roster roster={f.team?.roster ?? []} busy={busyByRole(workerViews)} lead={callNameOf(m, f.nickname)} />
-      <section aria-label="Workers" className="flex flex-col">
+      <section aria-label="Helpers"className="flex flex-col">
         {workerViews
           ? <LiveWorkers managerId={m.id} workers={workerViews} readOnly={readOnly} onWorkers={onWorkers} onMessage={onPrefill && ((w) => onPrefill(viaManagerText(w)))} />
           : <WorkersList workers={workers} tools={tools} />}

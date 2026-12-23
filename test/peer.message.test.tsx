@@ -84,7 +84,7 @@ describe("peer messages", () => {
       expect(html.replace(/title="[^"]*"/g, "")).not.toContain(ID);
       expect(html).not.toContain("bg-secondary");
     }
-    expect(thread([user(FULL)])).toContain("A worker wrote to the manager");
+    expect(thread([user(FULL)])).toContain("A helper wrote to the manager");
     expect(thread([user(CROSS)])).toContain("release-room wrote to the manager");
     expect(thread([user(`<cross-session-message from="uds:/tmp/a.sock">hi</cross-session-message>`)])).toContain("Another session wrote to the manager");
   });

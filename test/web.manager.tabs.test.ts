@@ -198,8 +198,8 @@ describe("Abilities text", () => {
 
   test("delegation only while the manager decides", () => {
     const say = (protect: string, a: unknown = authority) => lines("What it may grant", { policy: { protect, rows: [] }, authority: a });
-    expect(say("manager")).toEqual(["It may grant its workers: Edit files. Each grant lasts up to 30 min."]);
-    expect(say("manager", { delegation: { caps: [], maxTtlMin: 30 } })).toEqual(["It may not grant its workers anything."]);
+    expect(say("manager")).toEqual(["It may grant its helpers: Edit files. Each grant lasts up to 30 min."]);
+    expect(say("manager", { delegation: { caps: [], maxTtlMin: 30 } })).toEqual(["It may not grant its helpers anything."]);
     for (const m of ["off", "ask"]) expect(say(m)).toEqual(["It is not asked to grant permissions in this protection mode."]);
   });
 
@@ -209,8 +209,8 @@ describe("Abilities text", () => {
     expect(lines("Budget", { budget: { settings: { enabled: false } } })).toEqual(["The budget is off."]);
     const state = { level: "ok", spentTodayUsd: 8, limitTodayUsd: 10, perManager: { [ID]: { level: "ok", spentTodayUsd: 2 } }, at: "" };
     expect(lines("Budget", { budget: { settings: { enabled: true }, state } })).toEqual(["All managers spent est. $8.00 of $10.00 today.", "This manager spent est. $2.00 today."]);
-    expect(lines("Team", { workers: [worker(), worker({ status: "failed" })] })).toEqual(["2 workers: 1 running, 0 paused, 1 ended."]);
-    expect(lines("Team", { workers: [] })).toEqual(["It has no workers yet."]);
+    expect(lines("Team", { workers: [worker(), worker({ status: "failed" })] })).toEqual(["2 helpers: 1 running, 0 paused, 1 ended."]);
+    expect(lines("Team", { workers: [] })).toEqual(["It has no helpers yet."]);
     for (const t of ["Protection", "What it may grant", "Budget", "Team"]) expect(lines(t, {})).toEqual(["—"]);
   });
 });

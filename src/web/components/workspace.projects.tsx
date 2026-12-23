@@ -25,7 +25,7 @@ import { nextWaiting, waitingChats, waitingHref } from "@/lib/chat.next.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { getNeeds } from "@/lib/needs.store.ts";
 import { forgetRoute } from "@/lib/workspace.sidebar.forget.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
 import { chatHint } from "@/lib/workspace.sidebar.words.ts";
 import { addGroup, deleteGroup, hideRows, markSeen, markUnread, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, takeBackGroup, togglePinChat, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
@@ -41,6 +41,20 @@ import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    newGroup: "New group", region: "Projects", empty: "No projects yet", noMatch: (q: string) => `No project matches “${q}”.`, noFiltered: "No project matches the filters.",
+    deleted: (name: string, n: number) => `Deleted “${name}”. ${plural(n, "project")} moved to Ungrouped.`, removed: (name: string) => `Removed “${name}” from the Workspace. Its folder is untouched.`,
+    took: (n: number) => `Took ${plural(n, "project")} off the list. Their folders are untouched.`,
+  },
+  {
+    newGroup: "Grup baru", region: "Proyek", empty: "Belum ada proyek", noMatch: (q) => `Tidak ada proyek yang cocok dengan “${q}”.`, noFiltered: "Tidak ada proyek yang cocok dengan filter.",
+    deleted: (name, n) => `“${name}” dihapus. ${fmtInt(n)} proyek dipindah ke Tanpa grup.`, removed: (name) => `“${name}” dikeluarkan dari Workspace. Foldernya tidak disentuh.`,
+    took: (n) => `${fmtInt(n)} proyek dikeluarkan dari daftar. Foldernya tidak disentuh.`,
+  },
+);
 
 // The Workspace projects pane (PLAN/workspace.projects-sidebar): header, project search, the grouped tree; collapsed, an
 // icon strip beside the chats. Groups, order, pins and unread live on the server; the collapsed and folded state, sort
@@ -157,7 +171,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
 
   const fresh = useRef<{ id: string; back: Edit } | null>(null); // a group just made, still waiting for its first name
   const newGroup = (projects: string[] = []) => {
-    const g = { id: newGroupId(), name: "New group", color: nextColor(doc) };
+    const g = { id: newGroupId(), name: SAY().newGroup, color: nextColor(doc) };
     fresh.current = { id: g.id, back: takeBackGroup(g.id, Object.fromEntries(Object.entries(doc.member).filter(([p]) => projects.includes(p)))) };
     apply(addGroup(g, projects));
     setPrefs((p) => ({ ...p, folded: p.folded.filter((k) => k !== g.id) }));
@@ -172,7 +186,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     const members = Object.entries(doc.member).filter(([, id]) => id === g.id).map(([p]) => p);
     const at = doc.groups.findIndex((x) => x.id === g.id);
     apply(deleteGroup(g.id));
-    setUndo({ text: `Deleted “${g.name}”. ${plural(members.length, "project")} moved to Ungrouped.`, edit: restoreGroup(g, at, members) });
+    setUndo({ text: SAY().deleted(g.name, members.length), edit: restoreGroup(g, at, members) });
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(groupTreeId(""))}"]`)?.focus());
   };
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), UNDO_MS); return () => clearTimeout(t); }, [undo]);
@@ -186,7 +200,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     const route = forgetRoute(model.flat, id, { root: root?.id, chat: chatId });
     if (route) location.hash = route.away;
     const back = route && (() => { if (location.hash === route.away) location.hash = route.back; }); // not when the owner went elsewhere since
-    setUndo({ text: `Removed “${node.root.name}” from the Workspace. Its folder is untouched.`, edit: restoreProjects([id]), then: back || undefined });
+    setUndo({ text: SAY().removed(node.root.name), edit: restoreProjects([id]), then: back || undefined });
   };
 
   // Leftover projects: one offer a month. It is dated when it first shows, so it goes by itself after a day without an answer.
@@ -197,7 +211,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const tidy = () => {
     answered();
     apply(removeProjects(spare));
-    setUndo({ text: `Took ${plural(spare.length, "project")} off the list. Their folders are untouched.`, edit: restoreProjects(spare) });
+    setUndo({ text: SAY().took(spare.length), edit: restoreProjects(spare) });
   };
 
   const homeOf = (chat: string) => chatHome(model, chat);
@@ -227,7 +241,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   return (
     <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full flex-col">
       {mounted && <LiveStatus onStatus={onStatus} />}
-      <section ref={tree} aria-label="Projects" style={chats?.open && wide && chats.height !== null ? { height: chats.height } : undefined}
+      <section ref={tree} aria-label={SAY().region} style={chats?.open && wide && chats.height !== null ? { height: chats.height } : undefined}
         className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[50%] flex-none max-sm:max-h-[42%]"}`}>
         <ProjectsHeader attention={model.attention} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
@@ -247,7 +261,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           )}
           {offering && <TidyOffer count={spare.length} onHide={tidy} onLater={answered} />}
           {model.groups.length === 0 && model.temp.length === 0 && (
-            <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : q.trim() ? `No project matches “${q.trim()}”.` : "No project matches the filters."}</p>
+            <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? SAY().empty : q.trim() ? SAY().noMatch(q.trim()) : SAY().noFiltered}</p>
           )}
           {(error || undo) && <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} />}
         </div>

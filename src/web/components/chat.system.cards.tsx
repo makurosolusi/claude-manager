@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Shield, Shrink } from "lucide-react";
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
@@ -22,17 +22,17 @@ export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Re
 const SAY = words(
   {
     auto: (deadline: string) => `Denied automatically if nobody answers ${deadline}`, ownerFirst: "The owner may answer first",
-    region: (helper: string) => `Approval request for ${helper}`, approval: "Approval request", wants: "wants to run", copyCommand: "Copy command", refused: "Refused by itself",
+    region: (helper: string) => `Approval request for ${helper}`, approval: "Approval request", helper: "Helper", wants: "wants to run", copyCommand: "Copy command", refused: "Refused by itself",
     compacted: "Context compacted", summary: "View summary",
   },
   {
     auto: (deadline) => `Ditolak otomatis jika tidak ada yang menjawab ${deadline}`, ownerFirst: "Pemilik bisa menjawab lebih dulu",
-    region: (helper) => `Permintaan persetujuan untuk ${helper}`, approval: "Permintaan persetujuan", wants: "ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
+    region: (helper) => `Permintaan persetujuan untuk ${helper}`, approval: "Permintaan persetujuan", helper: "Pembantu", wants:"ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
     compacted: "Ingatan dipadatkan", summary: "Lihat ringkasan",
   },
 );
 
-/** A worker's request to run something: what it does in a sentence, the reason, and its two buttons inline until someone answers. */
+/** A helper's request to run something: what it does in a sentence, the reason, and its two buttons inline until someone answers. */
 export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: ApprovalCtx; at: string | null }) {
   const t = SAY();
   const ap = msg.approval!;
@@ -53,8 +53,7 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
     <article id={needAnchor(`approval:${ap.id}`)} aria-label={t.region(ap.worker)} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
       <header className="flex flex-wrap items-center gap-2 text-sm">
         <ToneBadge tone="warning" icon={Shield}>{t.approval}</ToneBadge>
-        {/* Outside the table: English still says "Worker", which the word list allows no table (F10). */}
-        <span className="min-w-0 break-words">{currentLang() === "id" ? "Pembantu" : "Worker"} <strong className="font-medium">{ap.worker}</strong> {t.wants}</span>
+        <span className="min-w-0 break-words">{t.helper} <strong className="font-medium">{ap.worker}</strong> {t.wants}</span>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label={t.copyCommand} /></span>
       </header>
       {words ? (

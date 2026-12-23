@@ -1,21 +1,24 @@
 import { Bot } from "lucide-react";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 
 /** Worker label from its Agent/Task call: the sub-agent type and the description the manager gave it. */
 function labelOf(call: ToolCall | undefined): { name: string; detail: string } {
   const input = (call?.input && typeof call.input === "object" ? call.input : {}) as Record<string, unknown>;
-  const name = typeof input.subagent_type === "string" ? input.subagent_type : call?.name ?? "worker";
+  const name = typeof input.subagent_type === "string" ? input.subagent_type : call?.name ?? SAY().helper;
   return { name, detail: typeof input.description === "string" ? input.description : "" };
 }
 
-const SAY = words({ failed: "failed", done: "done", working: "working", events: (n: number) => plural(n, "event") }, { failed: "gagal", done: "selesai", working: "bekerja", events: (n) => `${fmtInt(n)} peristiwa` });
+const SAY = words(
+  { helper: "helper", failed: "failed", done: "done", working: "working", events: (n: number) => plural(n, "event"), none: "No helpers in this session yet. Helpers show here when the manager delegates." },
+  { helper: "pembantu", failed: "gagal", done: "selesai", working: "bekerja", events: (n) => `${fmtInt(n)} peristiwa`, none: "Belum ada pembantu di sesi ini. Pembantu muncul di sini saat manager mendelegasikan pekerjaan." },
+);
 
 /** For an older host that lists no workers: activity grouped per Agent/Task call, with its event count and whether it has returned. */
 export function WorkersList({ workers, tools }: { workers: WorkerGroup[]; tools: Record<string, ToolCall> }) {
-  if (workers.length === 0) return <p className="p-4 text-sm text-muted-foreground">{currentLang() === "id" ? "Belum ada pembantu di sesi ini. Pembantu muncul di sini saat manager mendelegasikan pekerjaan." : "No workers in this session yet. Workers show here when the manager delegates."}</p>;
+  if (workers.length === 0) return <p className="p-4 text-sm text-muted-foreground">{SAY().none}</p>;
   return (
     <ul className="flex flex-col divide-y">
       {workers.map((w) => {

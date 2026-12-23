@@ -10,17 +10,18 @@ export const MESSAGE_MAX = 32 * 1024;
 const MAX_HEIGHT_PX = 200;
 
 /** Helper chips: they only insert `text` into the box (`tip` says so on hover); the owner edits and sends. */
-export const TEMPLATES = [
-  { label: "Delegate a task", tip: "Inserts \"Delegate this to a worker:\" so you can finish the sentence.", text: "Delegate this to a worker: " },
-  { label: "Ask for a status update", tip: "Inserts a question: what is done, in progress and blocked.", text: "Status? What is done, what is in progress, and what is blocked?" },
-  { label: "Wrap up and report", tip: "Inserts a request to finish the current step, summarize what changed and list what is left for you.", text: "Wrap up: finish the current step, summarize what changed, and list anything left for me." },
-] as const;
-// The Indonesian chips; the English ones say "worker", which the word list allows no table (F10).
-const TEMPLATES_ID: readonly { label: string; tip: string; text: string }[] = [
-  { label: "Delegasikan tugas", tip: "Menyisipkan \"Delegasikan ini ke pembantu:\" agar Anda bisa melanjutkan kalimatnya.", text: "Delegasikan ini ke pembantu: " },
-  { label: "Minta kabar status", tip: "Menyisipkan pertanyaan: apa yang selesai, sedang dikerjakan, dan terblokir.", text: "Status? Apa yang sudah selesai, apa yang sedang dikerjakan, dan apa yang terblokir?" },
-  { label: "Rampungkan dan laporkan", tip: "Menyisipkan permintaan untuk menyelesaikan langkah saat ini, merangkum yang berubah, dan menyebut sisa untuk Anda.", text: "Rampungkan: selesaikan langkah saat ini, rangkum apa yang berubah, dan sebutkan sisa yang perlu saya kerjakan." },
-];
+export const TEMPLATES = words(
+  {
+    delegate: { label: "Delegate a task", tip: "Inserts \"Delegate this to a helper:\" so you can finish the sentence.", text: "Delegate this to a helper: " },
+    status: { label: "Ask for a status update", tip: "Inserts a question: what is done, in progress and blocked.", text: "Status? What is done, what is in progress, and what is blocked?" },
+    wrapUp: { label: "Wrap up and report", tip: "Inserts a request to finish the current step, summarize what changed and list what is left for you.", text: "Wrap up: finish the current step, summarize what changed, and list anything left for me." },
+  },
+  {
+    delegate: { label: "Delegasikan tugas", tip: "Menyisipkan \"Delegasikan ini ke pembantu:\" agar Anda bisa melanjutkan kalimatnya.", text: "Delegasikan ini ke pembantu: " },
+    status: { label: "Minta kabar status", tip: "Menyisipkan pertanyaan: apa yang selesai, sedang dikerjakan, dan terblokir.", text: "Status? Apa yang sudah selesai, apa yang sedang dikerjakan, dan apa yang terblokir?" },
+    wrapUp: { label: "Rampungkan dan laporkan", tip: "Menyisipkan permintaan untuk menyelesaikan langkah saat ini, merangkum yang berubah, dan menyebut sisa untuk Anda.", text: "Rampungkan: selesaikan langkah saat ini, rangkum apa yang berubah, dan sebutkan sisa yang perlu saya kerjakan." },
+  },
+);
 
 const SAY = words(
   { region: "Message templates", sending: "sending…", box: "Message the manager", send: "Send", long: (max: string) => `Message is too long (max ${max} characters).` },
@@ -76,7 +77,7 @@ export function Composer({ onSend, sending, fill, switching }: Props) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label={say.region}>
-        {(currentLang() === "id" ? TEMPLATES_ID : TEMPLATES).map((t) => (
+        {Object.values(TEMPLATES()).map((t) => (
           <Button key={t.label} type="button" size="xs" variant="outline" className="rounded-full" title={t.tip} onClick={() => insert(t.text)}>{t.label}</Button>
         ))}
         {sending && <span role="status" className="ml-auto self-center text-xs whitespace-nowrap text-muted-foreground">{say.sending}</span>}

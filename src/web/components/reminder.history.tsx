@@ -2,14 +2,14 @@ import { type ReactNode, useState } from "react";
 import { ReminderModal } from "@/components/reminder.modal.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { describeChange, REMINDER_HISTORY_PATH, whoLabel, type HistoryLine, type ReminderHistory } from "@/lib/reminders.client.ts";
 
 const SAY = words(
   { none: "No reminder changes yet.", by: "by", older: "load older changes", load: "load the history", loading: "Loading…", more: "Load more", of: (id: string) => `History of ${id}`, history: "History", close: "Close", couldnt: (what: string, why: string) => couldnt(what, why) },
-  { none: "Belum ada perubahan pengingat.", by: "oleh", older: "memuat perubahan lama", load: "memuat riwayat", loading: "Memuat…", more: "Muat lagi", of: (id) => `Riwayat ${id}`, history: "Riwayat", close: "Tutup", couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.` },
+  { none: "Belum ada perubahan pengingat.", by: "oleh", older: "memuat perubahan lama", load: "memuat riwayat", loading: "Memuat…", more: "Muat lagi", of: (id) => `Riwayat ${id}`, history: "Riwayat", close: "Tutup", couldnt: (what, why) => COULDNT("id")(what, why) },
 );
 
 /** One reminder change: what happened, to which reminder, when and by whom. */

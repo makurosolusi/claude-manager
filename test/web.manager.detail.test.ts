@@ -41,8 +41,8 @@ const session = (m: Partial<ManagerRecord>, earlierBefore: number | null | undef
 describe("new manager with no transcript", () => {
   test("an empty chat shows the empty state and example prompts, and no dead Load earlier", () => {
     const html = session({ transcriptPath: null });
-    expect(html).toContain("No messages yet. Tell the manager what you want done; it plans the work and sends it to workers.");
-    for (const p of EXAMPLE_PROMPTS) expect(html).toContain(p);
+    expect(html).toContain("No messages yet. Tell the manager what you want done; it plans the work and sends it to helpers.");
+    for (const p of Object.values(EXAMPLE_PROMPTS()))expect(html).toContain(p);
     expect(html).not.toContain("Load earlier");
   });
 
@@ -64,9 +64,10 @@ describe("new manager with no transcript", () => {
   });
 
   test("suggestion chips say what they insert", () => {
-    expect(TEMPLATES.map((t) => t.label)).toEqual(["Delegate a task", "Ask for a status update", "Wrap up and report"]);
+    const templates = Object.values(TEMPLATES());
+    expect(templates.map((t) => t.label)).toEqual(["Delegate a task", "Ask for a status update", "Wrap up and report"]);
     const html = renderToStaticMarkup(createElement(Composer, { onSend: noop, sending: false }));
-    for (const t of TEMPLATES) expect(html).toContain(`title="${t.tip.replaceAll('"', "&quot;")}"`);
+    for (const t of templates)expect(html).toContain(`title="${t.tip.replaceAll('"', "&quot;")}"`);
   });
 });
 
@@ -175,7 +176,7 @@ describe("Abilities tab", () => {
     const work = { edit: 12, shell: 3, read: 4, dispatch: 1, other: 0 };
     const html = view({ policy: { protect: "manager", rows: [] }, authority: authority(), work });
     expect(html).toContain("Let the manager decide.");
-    expect(html).toContain("It may grant its workers: Edit files, Run tests, Use git (local). Each grant lasts up to 90 min.");
+    expect(html).toContain("It may grant its helpers: Edit files, Run tests, Use git (local). Each grant lasts up to 90 min.");
     expect(html).toContain("Change in Protection settings");
     expect(html).toContain("Own work: 12 edits");
     expect(view({ policy: { protect: "off", rows: [] }, authority: authority() })).not.toContain("It may grant");
@@ -231,7 +232,7 @@ describe("workers and Live sessions", () => {
     expect(others([outside()], false)).not.toContain("<button");
     expect(others([outside()], false)).not.toContain("Copy to a new manager");
     const html = others([outside({ stalledWorkers: 2 })]);
-    expect(html).toContain("2 workers stalled");
+    expect(html).toContain("2 helpers stalled");
     expect(html).not.toContain("Its manager was told");
   });
 
