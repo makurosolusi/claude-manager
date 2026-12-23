@@ -1,8 +1,18 @@
+import { currentLang, words } from "../../lang/lang.ts";
 import type { SessionRow } from "../../server/dashboard.types.ts";
+import { fmtDuration } from "./format.ts";
 
-const weekdayMonthDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
-const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-const weekdayMonthDayYear =new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const formats = (locale: string) => ({
+  weekdayMonthDay: new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }),
+  monthDay: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }),
+  weekdayMonthDayYear: new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", year: "numeric" }),
+});
+const DATES = { en: formats("en-US"), id: formats("id-ID") };
+
+const SAY = words(
+  { today: "Today", yesterday: "Yesterday", none: "None", noActivity: "No activity", under: "<1m" },
+  { today: "Hari ini", yesterday: "Kemarin", none: "Kosong", noActivity: "Tidak ada kegiatan", under: "<1 mnt" },
+);
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -23,11 +33,13 @@ export function dayKey(iso: string | null | undefined): string {
 
 /** Header label of a local day: "Today", "Yesterday", else "Fri, Nov 21" (year only when it is not the current one); `short` drops the weekday and shortens the year ("Nov 21", "Nov 21 '25") for phones. */
 export function dayLabel(key: string, now: number, short = false): string {
-  if (key === NO_DAY) return short ? "None" : "No activity";
+  const t = SAY();
+  if (key === NO_DAY) return short ? t.none : t.noActivity;
   const today = new Date(now);
-  if (key === keyOf(today)) return "Today";
+  if (key === keyOf(today)) return t.today;
   // Calendar arithmetic (not -24h) so a DST shift never skips or repeats a day.
-  if (key === keyOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))) return "Yesterday";
+  if (key === keyOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1))) return t.yesterday;
+  const { weekdayMonthDay, monthDay, weekdayMonthDayYear } = DATES[currentLang()];
   const [y, m, d] = key.split("-").map(Number) as [number, number, number];
   const date = new Date(y, m - 1, d);
   const thisYear = y === today.getFullYear();
@@ -41,13 +53,15 @@ export function fmtSpan(first: string | null | undefined, last: string | null | 
   const b = Date.parse(last ?? "");
   if (Number.isNaN(a) || Number.isNaN(b)) return "—";
   const ms = Math.max(0, b - a);
-  if (ms < MIN) return "<1m";
+  if (ms < MIN) return SAY().under;
   const mins = Math.floor(ms / MIN) % MINUTES_PER_HOUR;
   const hours = Math.floor(ms / HOUR) % HOURS_PER_DAY;
   const days = Math.floor(ms / DAY);
-  if (days) return hours ? `${days}d ${hours}h` : `${days}d`;
-  if (hours) return mins ? `${hours}h ${mins}m` : `${hours}h`;
-  return `${mins}m`;
+  // One unit of fmtDuration each, so the units read the same as everywhere else.
+  const two = (big: number, small: number) => (small ? `${fmtDuration(big)} ${fmtDuration(small)}` : fmtDuration(big));
+  if (days) return two(days * DAY, hours * HOUR);
+  if (hours) return two(hours * HOUR, mins * MIN);
+  return fmtDuration(mins * MIN);
 }
 
 /** `short`: the phone label (see dayLabel). */

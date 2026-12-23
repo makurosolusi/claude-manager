@@ -6,11 +6,12 @@ import { SwitchAnyway } from "../src/web/components/manager.session.switch.tsx";
 import { SessionHeader } from "../src/web/components/manager.session.header.tsx";
 import { holderText, TerminalBar } from "../src/web/components/manager.terminal.view.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { HANDOFF_WAIT_BODY, REASON_APPROVALS, REASON_WORKING } from "../src/web/lib/handoff.ts";
+import { handoffWords } from "../src/web/lib/handoff.ts";
 import {
   emptyTerm, hasKeyboard, heldByOtherTab, holderBy, INPUT_CHUNK_BYTES, inputChunks, otherTabText, reduceTerm, setMode, shouldResubscribe, type TermInput, type TermState,
 } from "../src/web/lib/managers.term.ts";
 
+const { waitBody: HANDOFF_WAIT_BODY, approvals: REASON_APPROVALS, working: REASON_WORKING } = handoffWords();
 const run = (...frames: TermInput[]): TermState => frames.reduce(reduceTerm, emptyTerm());
 const snapshot = (keyboard: string | null = null): TermInput => ({ type: "pty.snapshot", cols: 100, rows: 30, keyboard });
 const noop = () => {};

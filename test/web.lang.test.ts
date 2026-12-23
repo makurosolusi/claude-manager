@@ -268,6 +268,7 @@ const DONE: readonly string[] = [
   "lib/approval.sentence.ts",
   "lib/approval.shell.ts",
   "lib/approval.summary.ts",
+  "lib/brain.model.ts",
   "lib/chat.draft.saver.ts",
   "lib/chat.draft.use.ts",
   "lib/chat.keys.ts",
@@ -284,8 +285,10 @@ const DONE: readonly string[] = [
   "lib/chat.search.client.ts",
   "lib/chat.system.ts",
   "lib/chat.tool.line.ts",
+  "lib/decisions.client.ts",
   "lib/dock.running.ts",
   "lib/files.undo.ts",
+  "lib/handoff.ts",
   "lib/health.action.ts",
   "lib/host.say.ts",
   "lib/host.words.ts",
@@ -307,6 +310,7 @@ const DONE: readonly string[] = [
   "lib/reminders.recent.ts",
   "lib/reminders.view.ts",
   "lib/requests.facets.ts",
+  "lib/sessions.day.ts",
   "lib/stand.still.ts",
   "lib/tasks.activity.ts",
   "lib/tasks.analytics.ts",
@@ -314,6 +318,7 @@ const DONE: readonly string[] = [
   "lib/tasks.inbox.ts",
   "lib/tasks.signals.ts",
   "lib/tasks.view.ts",
+  "lib/telegram.history.client.ts",
   "lib/workspace.agent.ts",
   "lib/workspace.autosave.ts",
   "lib/workspace.background.ts",
@@ -369,7 +374,7 @@ const DONE: readonly string[] = [
 ];
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
-  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "claude-manager run", "claude auth login"]);
+  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "claude-manager run", "claude auth login", "claude --resume 9"]);
 const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));

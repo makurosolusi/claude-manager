@@ -9,9 +9,11 @@ import { ResumeCommandDialog } from "../src/web/components/handoff.menu.tsx";
 import { TerminalCard } from "../src/web/components/handoff.card.tsx";
 import { SessionMenu } from "../src/web/components/manager.session.menu.tsx";
 import { RowMenu } from "../src/web/components/managers.row.menu.tsx";
-import { createHandoff, gateFor, REASON_APPROVALS, REASON_UNTRUSTED, REASON_WORKING, resumeCommand, stateOf, switchingPlaceholder, type HandoffState, type Phase } from "../src/web/lib/handoff.ts";
+import { createHandoff, gateFor, handoffWords, resumeCommand, stateOf, switchingPlaceholder, type HandoffState, type Phase } from "../src/web/lib/handoff.ts";
 import { ManagersApiError, whyOf } from "../src/web/lib/managers.client.ts";
 import type { RowCtl } from "../src/web/lib/managers.row.use.ts";
+
+const { approvals: REASON_APPROVALS, untrusted: REASON_UNTRUSTED, working: REASON_WORKING } = handoffWords();
 
 // test-only fixtures
 const ID = "22222222-2222-4222-8222-222222222222";
