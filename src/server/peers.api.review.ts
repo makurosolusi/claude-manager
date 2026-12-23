@@ -7,7 +7,7 @@ import { auditPage, changeSettings, parseReviewId, REVIEW_STATES, reviewAct, rev
 import { getReview, type DeskState, type ReviewRow, type ReviewState } from "../peers/peers.review.ts";
 import { settingsView } from "../peers/peers.settings.ts";
 import { isAuto, type ChatCtx, type ChatMsg, type LocalManager } from "../peers/peers.chat.types.ts";
-import { allEntries, deviceOfHandle } from "../peers/peers.directory.ts";
+import { allEntries, deviceOfHandle, managerHandle } from "../peers/peers.directory.ts";
 import { labelTail } from "../peers/peers.handle.ts";
 import type { Identity } from "../peers/peers.types.ts";
 import { fail, trim } from "./policy.api.ts";
@@ -17,7 +17,7 @@ import { maskDeep, maskPaths } from "./privacy.state.ts";
 // the owner's tunnel, never a phone or an agent). The same functions run behind `claude-manager peers review | forward | ...`.
 //   GET   /api/peers/review?state=waiting   { items, settings, untrusted }   (overdue items first become "expired")
 //   POST  /api/peers/{forward,message,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }
-//         forward: yes, the manager does it; message: the manager only reads and answers it, nothing is decided
+//         forward: yes, the manager does it; message: the manager only reads and answers it (Central only reads), nothing is decided
 //   GET | PATCH /api/peers/message-settings   { talk, direct, stopAll, expiryDays } or { talk, device | manager }   -> the settings + devicesOff
 //   GET   /api/peers/audit?before=<seq>      { entries }   (ids and reason codes, never message text)
 //   GET   /api/peers/search?q=<text>         { hits }      (at most 50, newest first; the text is other devices' words)
@@ -88,6 +88,8 @@ const newestMsg = (db: Database, threadId: string, where = "", ...args: string[]
 export function inboxView(db: Database, me: Identity, managers: readonly LocalManager[]) {
   const contacts = new Map(listContacts(db).map((c) => [c.deviceId, c]));
   const entries = new Map(allEntries(db, me, managers).map((e) => [e.handle, e]));
+  /** Written to Central, which reads messages and does not answer them (#326). */
+  const reads = (r: ReviewRow): boolean => managers.some((m) => m.central && managerHandle(me.deviceId, m.label) === r.target);
 
   function person(handle: string): PeerPerson {
     const id = deviceOfHandle(handle);
@@ -113,12 +115,16 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
     return new Set(rows.filter((r) => contacts.get(r.from_device)?.blocked === false).map((r) => key(r.from_device, r.msg_id)));
   }
 
-  /** "running" while an answer is queued or being written, by the manager ("manager" once it is done) or the reply desk; else how it went for that message. */
+  /**
+   * "running" while an answer is queued or being written, by the manager ("manager" once it is done) or the reply desk, and
+   * "manager-running" when Central is to read it or reads it now; else how it went for that message.
+   */
   function deskOf(r: ReviewRow | null): DeskState | null {
     if (!r) return null;
-    if (r.desk === "manager-running") return "running";
+    const busy = reads(r) ? "manager-running" : "running";
+    if (r.desk === "manager-running") return busy;
     const queued = db.query("SELECT 1 FROM work WHERE kind IN ('desk', 'talk', 'reply') AND done = 0 AND from_device = ? AND msg_id = ?").get(r.fromDevice, r.msgId);
-    return queued ? "running" : r.desk;
+    return queued ? busy : r.desk;
   }
 
   return {
@@ -143,7 +149,7 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
           id: reviewId(r), state: r.state === "waiting" && r.expiresAt <= Date.now() ? "expired" as const : r.state, ask: r.ask === null ? null : cut(r.ask, ASK_MAX),
           expiresAt: r.expiresAt, ...(open.has(key(r.fromDevice, r.msgId)) ? { answer: true as const } : {}),
         };
-        return { who: person(m.from.handle), auto: m.auto === true, review, desk: deskOf(r) };
+        return { who: person(m.from.handle), auto: m.auto === true, review, desk: deskOf(r), ...(r && reads(r) ? { reads: true as const } : {}) };
       };
     },
   };

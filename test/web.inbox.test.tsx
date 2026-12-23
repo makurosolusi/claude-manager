@@ -143,12 +143,12 @@ describe("loadConversations", () => {
   });
 
   test("an answer on its way to the manager doesn't need the owner; an older one that failed still does", async () => {
-    const running = (id: string, n: number) => thread(id, { waiting: n, desk: "running" }); // the server counts an answer until the manager has it
+    const running = (id: string, n: number, desk: "running" | "manager-running" = "running") => thread(id, { waiting: n, desk }); // the server counts an answer until the manager has it
     const direct = (id: string, desk: ReviewItem["desk"]) => waiting(id, NOW, { state: "direct", desk });
     answer((u) => u.includes("/api/telegram/") ? Response.json(tg())
-      : u.includes("state=direct") ? Response.json({ items: [direct("QUEUED", null), direct("OLDER", "failed"), direct("OLDER", null)], settings: {} })
+      : u.includes("state=direct") ? Response.json({ items: [direct("QUEUED", null), direct("CENTRAL", null), direct("OLDER", "failed"), direct("OLDER", null)], settings: {} })
       : u.includes("/review") ? Response.json({ items: [waiting("BOTH", NOW)], settings: {} })
-      : Response.json({ threads: [running("QUEUED", 1), running("OLDER", 2), running("BOTH", 1)] }));
+      : Response.json({ threads: [running("QUEUED", 1), running("CENTRAL", 1, "manager-running"), running("OLDER", 2), running("BOTH", 1)] }));
     const { conversations } = await loadConversations();
     expect(conversations.filter(needsYou).map((c) => [c.id, c.waiting]).sort()).toEqual([["t:BOTH", 1], ["t:OLDER", 1]]);
     expect(await loadNeeds()).toBe(2);

@@ -46,7 +46,7 @@ export interface PeerThread {
   kind?: ThreadKind; people?: PeerPerson[]; last?: PeerLast | null;
   /** How many messages wait for the owner's yes or one tap. */ waiting?: number; desk?: DeskState | null;
 }
-export interface PeerMessage { id: string; at: number; mine: boolean; text: string; read: boolean; label: string; who?: PeerPerson; auto?: boolean; review?: MessageReview | null; desk?: DeskState | null }
+export interface PeerMessage { id: string; at: number; mine: boolean; text: string; read: boolean; label: string; who?: PeerPerson; auto?: boolean; review?: MessageReview | null; desk?: DeskState | null; /** Written to Central, which reads messages and does not answer them. */ reads?: true }
 export interface PeerThreadView { thread: { id: string; title: string; paused: boolean; members: { handle: string; label: string }[] }; messages: PeerMessage[] }
 
 /** The store has no etag, so If-Match is the wildcard the header check needs (as in nodes.client). */

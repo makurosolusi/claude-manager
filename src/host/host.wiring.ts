@@ -337,7 +337,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   };
   const offArrival = onReviewArrival(arrivalNotices({
     ...noticeRules,
-    telegram: (a) => tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text, ...(a.kind && a.kind !== "handled" ? { kind: a.kind } : {}) }),
+    telegram: (a) => tg?.onMessageWaiting({ id: `${a.fromDevice}:${a.msgId}`, from: a.from, to: a.to, text: a.text, ...(a.kind && a.kind !== "handled" && a.kind !== "read" ? { kind: a.kind } : {}) }),
   }));
   // The private chat between people: the same rules, never Telegram, and no sound while the owner records or talks with a manager.
   const people = peopleNotices({ ...noticeRules, busy: async () => notes.isRecording() || Object.values((await replies?.state())?.web ?? {}).some((m) => m.on && Date.now() - m.at < FRESH_MS) });

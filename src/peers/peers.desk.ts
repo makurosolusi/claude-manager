@@ -104,7 +104,7 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
   };
   try {
     const before = gate(ctx, db, me, first, "desk");
-    if (!before.ok) return before.owner ? holdAll(db, me.deviceId, mine, before.held ?? null) : off(before);
+    if (!before.ok) return before.owner ? holdAll(db, me.deviceId, mine, null) : off(before);
     const m = before.manager;
     const name = cleanLine(m.call || m.name || labelTail(m.label), FACT_CHARS);
     const r = await oneshot({

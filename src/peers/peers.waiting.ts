@@ -92,7 +92,7 @@ export function giveWaiting(ctx: ChatCtx, db: Database, me: Identity, now = Date
     const contact = getContact(db, r.from_device);
     if (!contact || !isDirect(settings, contact)) { setHeld(db, me.deviceId, r, null); continue; }
     const g = gate(ctx, db, me, { ...r, seq: 0, kind: "desk" }, "manager");
-    if (!g.ok) { setHeld(db, me.deviceId, r, g.held ?? null); continue; }
+    if (!g.ok) { setHeld(db, me.deviceId, r, null); continue; }
     if (r.held === "unable" && !mayRetry(db, r.target, g.manager, now)) continue;
     const key = `${r.from_device} ${r.thread_id} ${r.target}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
