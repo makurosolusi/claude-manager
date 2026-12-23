@@ -7,6 +7,8 @@ import type { CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing }
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
 import { voiceOnWords, type Listened } from "./telegram.listen.ts";
 import type { ProfileScreens } from "./telegram.profile.ts";
+import { allNotice, answerPressed, isYesToAll, redactShapes, type Redact } from "./telegram.questions.ts";
+import { clipText } from "./telegram.text.ts";
 import type { OutItem, TgApi, TgCallbackQuery, TgMessage, TgUpdate } from "./telegram.types.ts";
 export { AFK_NOTE, AFK_PHOTO_HINT, FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
 
@@ -24,6 +26,8 @@ const TASKS_SHOWN = 10;
 /** Characters of a voice transcript echoed back as "Heard: …". */
 const HEARD_SHOWN = 300;
 const MINUTE_MS = 60_000;
+/** Bot API limit of the short text shown on a button press. */
+const TOAST_MAX = 200;
 /** Longest a voice note may take to be heard, all speech providers together. */
 export const LISTEN_TOTAL_MS = 90_000;
 
@@ -99,6 +103,8 @@ export interface InboundDeps {
   afkNote?: () => string | null;
   /** Keeps an owner message in the conversation history (masked there). */
   record?: (m: TgMessage) => void;
+  /** Masks secrets in an answered question's message, which is changed directly, not through the outbox. Default: the known secret shapes. */
+  redact?: Redact;
   now: () => number;
   log: (line: string) => void;
 }
@@ -150,9 +156,18 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     }
   }
 
+  /** "Ya semua" with two or more open questions: shows them with a Confirm instead of sending the text; false = it goes on as a message. */
+  async function offerAll(managerId: string): Promise<boolean> {
+    const open = await d.call("questions.list", { managerId }).then((r) => r.items, (err: unknown) => (d.log(`telegram: open questions of ${managerId} not read: ${msg(err)}`), []));
+    if (open.length < 2) return false;
+    d.push(allNotice(managerId, open, { nameOf: d.nameOf, issue: d.callbacks.issue }, ORDER_TTL_MS));
+    return true;
+  }
+
   async function onText(text: string, forwarded: boolean, by: string): Promise<void> {
     const target = d.target();
     if (!target) return say("No manager chat is open on this machine. Start one in the dashboard.");
+    if (!forwarded && isYesToAll(text) && (await offerAll(target))) return;
     // Only his own words switch voice replies; a forwarded message is someone else's.
     const voiceLine = forwarded ? null : d.voiceWords?.(target, text);
     if (voiceLine) say(voiceLine);
@@ -289,6 +304,23 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       case "photo.send":
       case "photo.discard":
         return d.photoAnswer ? d.photoAnswer(g, by) : "Screenshots are not available on this host.";
+      case "question.answer":
+      case "question.all":
+        return answerPressed(g, by, d.call);
+    }
+  }
+
+  /** Turns a question's message into its outcome, without buttons; a new message only when that fails. */
+  async function settleQuestion(q: TgCallbackQuery, text: string, g: CallbackGrant): Promise<void> {
+    const api = d.api();
+    if (!api) return say(text);
+    const safe = (d.redact ?? redactShapes)(text);
+    await api.call("answerCallbackQuery", { callback_query_id: q.id, text: clipText(safe, TOAST_MAX) }).catch((err: unknown) => d.log(`telegram: answering button press failed: ${msg(err)}`));
+    try {
+      await api.call("editMessageText", { chat_id: g.chatId, message_id: g.messageId, text: [q.message?.text, safe].filter(Boolean).join("\n\n"), reply_markup: { inline_keyboard: [] } });
+    } catch (err) {
+      d.log(`telegram: changing the message of a question failed: ${msg(err)}`);
+      say(text);
     }
   }
 
@@ -316,6 +348,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       d.log(`telegram: button ${g.action} for ${g.target} failed: ${msg(err)}`);
       text = err instanceof CliError ? `Not done: ${err.message}` : "Not done: an error occurred; see the dashboard.";
     }
+    if (g.action === "question.answer" || g.action === "question.all") return settleQuestion(q, text, g);
     await answerButton(q, text, g);
     say(text);
   }

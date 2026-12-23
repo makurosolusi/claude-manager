@@ -90,9 +90,9 @@ export interface TelegramPairing {
 export type CallbackAction =
   | "approval.allow" | "approval.deny" | "policy.approve" | "policy.deny"
   | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel" | "photo.send" | "photo.discard"
-  | "profile.approve" | "profile.reject";
+  | "profile.approve" | "profile.reject" | "question.answer" | "question.all";
 
-/** A redeemed button press. `target` = the approval, request or order id the action applies to. */
+/** A redeemed button press. `target` = the approval, request or order id the action applies to (questions: telegram.questions.ts). */
 export interface CallbackGrant {
   nonce: string;
   action: CallbackAction;

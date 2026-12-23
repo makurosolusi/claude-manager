@@ -5,9 +5,11 @@ import { maskPaths } from "../server/privacy.state.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { SLEEP_NO_END, SLEEP_NO_END_TEXT, SLEEP_REASON_MAX } from "../policy/policy.sleep.constants.ts";
 import { byManager, type SleepEvent } from "../policy/sleep.events.ts";
+import type { OwnerQuestion } from "../needs/needs.types.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
 import { createFollowUps, type FollowUpDeps, type FollowUpItem } from "./telegram.followup.gate.ts";
+import { questionNotice, redactShapes, type Redact } from "./telegram.questions.ts";
 import { senderHeader, senderPrefix } from "./telegram.sender.ts";
 import { MD_MARK } from "./telegram.text.ts";
 import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
@@ -46,6 +48,10 @@ export interface NotifyDeps {
   /** Owner sleep mode is on: friends' message notices wait for the digest. Default: never. */
   sleeping?: () => boolean;
   now: () => number;
+  /** The chat his messages go to, for a question he answers in his own words. Default: the chat that asks. */
+  target?: () => string | null;
+  /** Masks secrets on question buttons (the outbox masks texts only). Default: the known secret shapes, without the vault values. */
+  redact?: Redact;
   /** Persistence and thread checks of autonomous follow-ups (telegram.followup.gate.ts). Default (tests): in memory, always followed. */
   followState?: Pick<FollowUpDeps, "chatRef" | "load" | "save" | "active" | "onSent">;
   /** Default: no log. */
@@ -99,6 +105,8 @@ const failedExit = (m: ManagerRecord) => !!m.exit && ["crash", "crash-loop", "st
 export function createNotifier(d: NotifyDeps): TelegramNotifier {
   const held: string[] = [];
   let heldDropped = 0;
+  /** Filed questions held in quiet hours or sleep: they go whole afterwards, as a digest line has no buttons. */
+  let heldAsks: OwnerQuestion[] = [];
   let wasQuiet = false;
   /** Something was held while the owner slept: the digest says so. */
   let heldAsleep = false;
@@ -152,6 +160,13 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     send("approvals", a.managerId, { text, buttons: [[btn("Allow once", "approval.allow"), btn("Deny", "approval.deny")]], urgent: true, dedupe: `approval:${a.id}` });
   }
 
+  /** A question filed with `owner_question`; one found in a reply is not sent, he got that reply. */
+  function onQuestion(q: OwnerQuestion): void {
+    if (q.source !== "tool" || !wanted("questions", q.managerId)) return; // no button nonces for nothing
+    if (d.inQuiet(d.now()) || d.sleeping?.()) return void heldAsks.push(q);
+    send("questions", q.managerId, questionNotice(q, { nameOf: d.nameOf, issue: d.issue, redact: d.redact ?? redactShapes, target: d.target }));
+  }
+
   /** Sleep mode changed: told once per event id. A manager's change is urgent (quiet hours do not hold it), the owner's own is a summary line. */
   function onSleep(s: SleepEvent): void {
     // The timer ended it: nobody changed it, so no "You".
@@ -173,6 +188,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         inbox = e.count;
         return;
       }
+      if (e.type === "question") return onQuestion(e.question);
       if (e.type === "sleep") return onSleep(e.event);
       // A manager the watchdog found still suspended with open tasks (suspend.watch.ts): once per suspend.
       const still = e.type === "status" && e.status === "suspended" ? e.manager.exit?.stillOpen : undefined;
@@ -245,7 +261,12 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         held.length = 0;
         heldDropped = 0;
       }
-      if (!quiet) heldAsleep = false;
+      if (!quiet) {
+        const asks = heldAsks; // in memory only, like the digest
+        heldAsks = [];
+        asks.forEach(onQuestion);
+        heldAsleep = false;
+      }
       wasQuiet = quiet;
       const every = d.settings().summaryEveryMin;
       // Periodic summaries go out only while AFK is on: off by default, the dashboard shows the same.

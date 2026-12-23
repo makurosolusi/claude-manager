@@ -1,0 +1,1 @@
+**Answer a manager's question with one tap on Telegram.** A question a manager files for you arrives with its answers as buttons, the recommended one marked. Write "ya semua" or "yes to all" when several are open: you see each recommended answer and confirm them together. [Open Notifications](#/settings/notifications)

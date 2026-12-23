@@ -110,7 +110,8 @@ export interface TgMessage {
 export interface TgCallbackQuery {
   id: string;
   from: TgUser;
-  message?: { message_id: number; chat: TgChat };
+  /** `text` = the message as it was sent (masked); absent on one Telegram no longer gives access to. */
+  message?: { message_id: number; chat: TgChat; text?: string };
   data?: string;
 }
 
