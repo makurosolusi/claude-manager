@@ -235,7 +235,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
-          <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
+          <PinnedCards {...cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, compact: runningShown ? "alert" : "slim" }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />

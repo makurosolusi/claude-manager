@@ -1,0 +1,49 @@
+import { useEffect, useState, type ComponentProps } from "react";
+import { BTN } from "@/components/approval.parts.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import type { AlwaysUndo } from "@/lib/approval.always.ts";
+import { ARM_UNTIL_MS, endsIn, pressTwice } from "@/lib/approval.sentence.ts";
+import { claudeHref } from "@/lib/claude.params.ts";
+import { cn } from "@/lib/cn.ts";
+import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+
+interface PressProps extends Pick<ComponentProps<typeof Button>, "variant" | "disabled" | "title"> { label: string; /** It cannot be undone: the first press only asks for the second. */ twice: boolean; onPress: () => void }
+
+/** An answer button. One that cannot be undone turns into "Press again" at the same place, and forgets the first press after a while. */
+export function PressButton({ label, twice, onPress, variant, ...rest }: PressProps) {
+  const [armedAt, setArmedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (armedAt === null) return;
+    const t = setTimeout(() => setArmedAt(null), ARM_UNTIL_MS);
+    return () => clearTimeout(t);
+  }, [armedAt]);
+  const armed = armedAt !== null;
+  const press = () => {
+    if (!twice) return onPress();
+    const now = Date.now();
+    const does = pressTwice(armedAt, now);
+    if (does === "arm") setArmedAt(now);
+    else if (does === "go") { setArmedAt(null); onPress(); }
+  };
+  return (
+    <Button size="sm" {...rest} variant={armed ? "destructive" : variant} data-twice={twice || undefined} aria-live={twice ? "polite" : undefined} className={BTN} onClick={press} onBlur={armed ? () => setArmedAt(null) : undefined}>
+      {armed ? `Press again: ${label}` : label}
+    </Button>
+  );
+}
+
+/** "Refused by itself in 12 min", from the approval's own expiry; nothing without one. */
+export function EndsLine({ expiresAt, what }: { expiresAt: string | null; what: string }) {
+  const when = endsIn(expiresAt, useNow(SECOND_TICK_MS));
+  return when && <p className="text-xs text-muted-foreground">{what} {when}</p>;
+}
+
+/** Where an "Always allow" is taken back: a link to the list that holds it, or that it ends with the chat. */
+export function AlwaysUndoLine({ undo, cwd }: { undo: AlwaysUndo; cwd?: string }) {
+  if (undo.list === null) return <p className="text-xs text-muted-foreground">Ends with this chat.</p>;
+  return (
+    <a href={claudeHref("settings", undo.project ? cwd : undefined, undo.list)} className={cn("inline-flex w-fit items-center rounded-sm text-xs text-muted-foreground underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11")}>
+      Take it back in Settings{undo.project && !cwd ? " (pick this project there)" : ""}
+    </a>
+  );
+}
