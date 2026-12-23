@@ -301,6 +301,24 @@ export class ManagerRegistry extends RegistryLend {
     return { ...rec };
   }
 
+  /** Links a chat and the one it goes on in (chat.next.ts); null takes the link back. Persisted and pushed. 404. */
+  linkChats(id: string, next: string | null): void {
+    const old = this.get(id);
+    const fresh = next === null ? null : this.get(next);
+    if (fresh) fresh.continuedFrom = { session: old.sessionId ?? old.id, ...(old.name ?? old.title ? { title: old.name ?? old.title } : {}) };
+    if (fresh) old.continuedIn = fresh.id;
+    else delete old.continuedIn;
+    for (const r of fresh ? [old, fresh] : [old]) this.setStatus(r, r.status, true);
+  }
+
+  /** What waited for the chat's next turn went to the chat it goes on in: it is not read a second time here. */
+  noteTaken(id: string): void {
+    const rec = this.get(id);
+    delete rec.note;
+    delete rec.ownerNote;
+    this.persist();
+  }
+
   /** T-854: makes `id` the host's only Central (flag and pin; any other record loses the flag), persisted and pushed. 404. */
   async markCentral(id: string): Promise<ManagerRecord> {
     this.get(id);

@@ -18,7 +18,7 @@ import { privateApproval, privateRecord } from "./privacy.state.ts";
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z-]+))?$/;
 const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "callname", "permission-mode"] as const;
 const READ_SUBS = ["transcript", "messages"];
-const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
+const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain", "next"];
 export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, forbidden: 403, notFound: 404 } as const;
 
 export const trim = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -161,6 +161,7 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
   const how = body.how as RecoverHow;
   if (!RECOVER_HOW.includes(how)) throw new CliError(`how: use one of ${RECOVER_HOW.join(", ")}`);
   if (body.note !== undefined && typeof body.note !== "boolean") throw new CliError("note: expected true or false");
+  if (how === "next" && !owner) return fail(HTTP.forbidden, "Only the owner moves a chat's requests to a new chat");
   return Response.json(await callRecord({ verb: "recover", args: { managerId, how, note: body.note as boolean | undefined } }), { status: HTTP.created });
 }
 

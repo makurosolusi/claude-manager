@@ -68,6 +68,10 @@ export interface ManagerRecord {
   resumeAt?: string;
   /** Session a `continue { mode: "fork" }` branched from. */
   forkedFrom?: string;
+  /** The chat this one goes on from (chat.next.ts): its Claude session and title. */
+  continuedFrom?: { session: string; title?: string };
+  /** The chat that goes on with this one's work. */
+  continuedIn?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
   note?: string;
   /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */

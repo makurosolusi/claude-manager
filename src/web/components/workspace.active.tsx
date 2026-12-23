@@ -27,6 +27,7 @@ import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
 import { UndoDeleteToast } from "@/components/chat.attachments.delete.tsx";
+import { GoesOnFrom, LeftToast, NearlyFull } from "@/components/workspace.next.chat.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
@@ -254,6 +255,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <div className="relative flex min-h-0 flex-1 flex-col">
       <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
+          {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread fates={board.board?.fates} newAt={newAt} crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={turnRuns} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
@@ -269,6 +271,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
           <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
           <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          {m.mode === "chat" && <NearlyFull manager={m} usedPct={chat.contextPct} root={root?.id} working={live || waiting > 0} readOnly={readOnly} />}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
@@ -303,6 +306,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     </div>
     {dock.docked && dock.open && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
     <UndoDeleteToast />
+    <LeftToast chat={id} />
     <SidePanel open={dock.drawerOpen} title="Overview" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
     {dock.board && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
     </div>

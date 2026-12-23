@@ -65,9 +65,10 @@ export type PolicyRequestReply = { status: "filed"; id: string; message: string 
 
 /**
  * `recover` modes. `new` = a fresh manager in the same cwd, pinned in place; `brain` = the same, whose first turn is a
- * takeover turn (brain summary, open tasks, last vault messages).
+ * takeover turn (brain summary, open tasks, last vault messages). `next` = a full chat goes on in a new one, which takes its open
+ * requests, questions and unread messages along (chat.next.ts); 409 while it works.
  */
-export type RecoverHow = "vault" | "resume" | "new" | "brain";
+export type RecoverHow = "vault" | "resume" | "new" | "brain" | "next";
 
 type Empty = Record<string, never>;
 type ById = { managerId: string };
