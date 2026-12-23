@@ -7,6 +7,7 @@ import { listManagers } from "./managers.client.ts";
 import { fetchPeers, managerName, presenceText, unlistedLine,type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "./peers.client.ts";
 import { onPeerDirectory } from "./use.managers.ts";
 import { NO_FILES, type FileRows } from "./workspace.mention.files.ts";
+import { words } from "../../lang/lang.ts";
 
 /** How long the list of managers is kept before it is read again. */
 const PEERS_CACHE_MS = 30_000;
@@ -29,11 +30,19 @@ export interface DeviceSection extends DeviceHead { waiting: string | null; proj
 
 /** Rows a project shows before a query is typed. */
 export const GROUP_MAX = 5;
-/** This computer's section is named by this, not by its host name. */
-const THIS_COMPUTER = "This computer";
-
-const NOT_ANSWERED = "has not answered yet";
-const waitingFor = (c: PeerContact): string | null => (c.heard === false && !c.blocked && c.state !== "pending" ? NOT_ANSWERED : unlistedLine(c));
+const SAY = words(
+  {
+    thisComputer: "This computer", notAnswered: "has not answered yet", mine: "Your device", friend: "Friend",
+    noManagers: "Couldn't read the managers.", noFiles: "Couldn't search the project's files.", searching: "Searching…",
+    typeName: "Type part of a name to find a file too", nothing: "Nothing by that name", noneYet: "No managers to mention yet",
+  },
+  {
+    thisComputer: "Komputer ini", notAnswered: "belum menjawab", mine: "Perangkat Anda", friend: "Teman",
+    noManagers: "Daftar manager tidak terbaca.", noFiles: "Tidak bisa mencari file proyek.", searching: "Mencari…",
+    typeName: "Ketik sebagian nama untuk mencari file juga", nothing: "Tidak ada dengan nama itu", noneYet: "Belum ada manager untuk disebut",
+  },
+);
+const waitingFor = (c: PeerContact): string | null => (c.heard === false && !c.blocked && c.state !== "pending" ? SAY().notAnswered : unlistedLine(c));
 
 const working = (m: Pick<PeerManager, "status">): number => (m.status === "working" ? 0 : 1);
 
@@ -51,11 +60,11 @@ export function managerChoices(o: PeersOverview, ownLabel?: string, now = Date.n
     .filter((p) => p.managers.length > 0)
     .sort((a, b) => projectRank(a) - projectRank(b));
   const projectRank = (p: PeerProject) => (p.project === chatProject ? 0 : p.managers.some((m) => m.status === "working") ? 1 : 2);
-  const me: DeviceHead = { key: o.me.deviceId, device: THIS_COMPUTER, face: shown(o.me.name), trust: null, presence: null, online: true };
+  const me: DeviceHead = { key: o.me.deviceId, device: SAY().thisComputer, face: shown(o.me.name), trust: null, presence: null, online: true };
   const devices = [
     { head: me, projects: running(o.me.projects.filter((p) => !mine(p))), why: null, rank: 1 },
     ...o.contacts.filter((c) => !c.blocked && c.state !== "pending").map((c) => {
-      const head: DeviceHead = { key: c.deviceId, device: shown(c.name), face: shown(c.name), trust: c.trust === "mine" ? "Your device" : "Friend", presence: presenceText(c, now), online: c.online };
+      const head: DeviceHead = { key: c.deviceId, device: shown(c.name), face: shown(c.name), trust: c.trust === "mine" ? SAY().mine : SAY().friend, presence: presenceText(c, now), online: c.online };
       const projects = running(c.projects);
       return { head, projects, why: waitingFor(c), rank: projects.some((p) => p.project === chatProject) ? 0 : c.online ? 1 : 2 };
     }),
@@ -94,10 +103,11 @@ function sections(all: readonly ManagerChoice[], max: number): DeviceSection[] {
 
 /** The lines under the rows: what could not be read or is on its way, and an answer when there is no row. */
 function atLines(peers: "ok" | "wait" | "failed", groups: number, query: string, files: FileRows): string[] {
-  const lines = [...(peers === "failed" ? ["Couldn't read the managers."] : []), ...(files.failed ? ["Couldn't search the project's files."] : [])];
-  if (peers === "wait" || (files.busy && !files.items.length)) lines.push("Searching…");
-  else if (!query && files.offered) lines.push("Type part of a name to find a file too");
-  else if (!lines.length && !groups && !files.items.length) lines.push(query ? "Nothing by that name" : "No managers to mention yet");
+  const t = SAY();
+  const lines = [...(peers === "failed" ? [t.noManagers] : []), ...(files.failed ? [t.noFiles] : [])];
+  if (peers === "wait" || (files.busy && !files.items.length)) lines.push(t.searching);
+  else if (!query && files.offered) lines.push(t.typeName);
+  else if (!lines.length && !groups && !files.items.length) lines.push(query ? t.nothing : t.noneYet);
   return lines;
 }
 

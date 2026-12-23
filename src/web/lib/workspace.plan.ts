@@ -2,8 +2,15 @@ import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { ToolCall } from "./managers.model.ts";
 import { personaFor } from "./workspace.persona.ts";
 import { delegationOf } from "./workspace.team.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 
 // The manager's plan as a checklist, from its own to-do tools (TodoWrite, or TaskCreate/TaskUpdate). Pure.
+
+const SAY = words(
+  { untitled: (id: string) => `Task ${id}`, progress: (done: number, total: number) => `${done} of ${total} done` },
+  { untitled: (id) => `Tugas ${id}`, progress: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} selesai` },
+);
 
 export type PlanStatus = "pending" | "in_progress" | "completed";
 /** One step of the plan; `owner` is the bot it went to (undefined: the manager keeps it). */
@@ -40,7 +47,7 @@ function taskList(calls: readonly ToolCall[]): PlanItem[] | null {
     const i = rec(c.input);
     if (c.name === "TaskCreate") {
       const id = String(++created);
-      items.set(id, { id, text: str(i.subject) || str(i.description) || `Task ${id}`, status: "pending" });
+      items.set(id, { id, text: str(i.subject) || str(i.description) || SAY().untitled(id), status: "pending" });
     } else if (c.name === "TaskUpdate") {
       const id = str(i.taskId);
       const cur = items.get(id);
@@ -52,7 +59,7 @@ function taskList(calls: readonly ToolCall[]): PlanItem[] | null {
   return [...items.values()];
 }
 
-const words = (s: string) => s.toLowerCase();
+const lowered = (s: string) => s.toLowerCase();
 
 /**
  * Who a step went to: the owner the manager set, else a bot whose task matches the step's text, else a bot named in it
@@ -60,9 +67,9 @@ const words = (s: string) => s.toLowerCase();
  */
 export function ownerOf(item: Pick<PlanItem, "text" | "owner">, calls: readonly ToolCall[], pool: readonly PoolAgent[] = []): string | undefined {
   if (item.owner) return item.owner;
-  const text = words(item.text);
+  const text = lowered(item.text);
   const handed = calls.flatMap((c) => delegationOf(c) ?? []);
-  const byTask = handed.find((d) => d.task && (words(d.task).includes(text) || text.includes(words(d.task))));
+  const byTask = handed.find((d) => d.task && (lowered(d.task).includes(text) || text.includes(lowered(d.task))));
   if (byTask) return byTask.bot;
   const named = (n: string) => new RegExp(`\\b${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(text);
   return handed.find((d) => named(d.bot) || named(personaFor(d.bot, pool).nickname))?.bot;
@@ -76,4 +83,4 @@ export function planOf(calls: readonly ToolCall[], pool: readonly PoolAgent[] = 
 }
 
 /** "2 of 5 done". */
-export const planProgress = (items: readonly PlanItem[]): string => `${items.filter((i) => i.status === "completed").length} of ${items.length} done`;
+export const planProgress = (items: readonly PlanItem[]): string => SAY().progress(items.filter((i) => i.status === "completed").length, items.length);

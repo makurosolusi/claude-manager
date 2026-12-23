@@ -129,10 +129,14 @@ const pad = (n: number) => String(n).padStart(2, "0");
 /** A span to the second: "12s", "4m 12s", "1h 05m". */
 export function fmtSpan(ms: number): string {
   const s = Math.floor(Math.max(0, ms) / 1000);
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${pad(s % 60)}s`;
-  return `${Math.floor(s / 3600)}h ${pad(Math.floor((s % 3600) / 60))}m`;
+  if (s < 60) return SPAN().secs(s);
+  if (s < 3600) return SPAN().mins(Math.floor(s / 60), pad(s % 60));
+  return SPAN().hours(Math.floor(s / 3600), pad(Math.floor((s % 3600) / 60)));
 }
+const SPAN = words(
+  { secs: (s: number) => `${s}s`, mins: (m: number, s: string) => `${m}m ${s}s`, hours: (h: number, m: string) => `${h}h ${m}m` },
+  { secs: (s) => `${s} dtk`, mins: (m, s) => `${m} mnt ${s} dtk`, hours: (h, m) => `${fmtInt(h)} jam ${m} mnt` },
+);
 
 /** "3 bots · 4m 12s · $0.38" once a turn ends; parts the host did not report are left out. */
 export function summaryOf(bots: number, ms: number | undefined, costUsd: number | undefined): string {

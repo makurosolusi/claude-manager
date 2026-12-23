@@ -1,4 +1,5 @@
 // Upload limits the Workspace page and the server share (the web bundle cannot import the server module, which uses node:fs).
+import { words } from "./lang/lang.ts";
 
 /** Largest file saved into a project folder. */
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -12,8 +13,12 @@ export const MAX_IMAGE_BYTES = Math.floor((5 * 1024 * 1024 * 3) / 4);
 export const MAX_TOOL_IMAGE_BYTES = Math.floor((10 * 1024 * 1024 * 3) / 4);
 const MIB = 1024 * 1024;
 const mb = (bytes: number): string => `${Number((bytes / MIB).toFixed(2))} MB`;
-/** "X is 6.2 MB; chat images can be at most 3.75 MB (the model's limit)." */
-export const imageTooLargeText = (name: string, bytes: number): string =>
-  `${name} is ${(bytes / MIB).toFixed(1)} MB; chat images can be at most ${mb(MAX_IMAGE_BYTES)} (the model's limit).`;
+const comma = (s: string): string => s.replace(".", ",");
+const SAY = words(
+  { tooLarge: (name: string, size: string, max: string) => `${name} is ${size} MB; chat images can be at most ${max} (the model's limit).` },
+  { tooLarge: (name, size, max) => `${name} berukuran ${comma(size)} MB; gambar di chat paling besar ${comma(max)} (batas model).` },
+);
+/** "X is 6.2 MB; chat images can be at most 3.75 MB (the model's limit)." The host never sets a language, so it reads English there. */
+export const imageTooLargeText = (name: string, bytes: number): string => SAY().tooLarge(name, (bytes / MIB).toFixed(1), mb(MAX_IMAGE_BYTES));
 /** Most images on one message. */
 export const MAX_ATTACHMENTS = 10;

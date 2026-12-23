@@ -4,9 +4,10 @@ import { ManagersApiError, NotConfirmedError, sendUntilLanded, takeBack, whyOf }
 import type { DraftImage } from "./chat.draft.ts";
 import { takeFocusLine } from "./companion.focus.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
+import { words } from "../../lang/lang.ts";
 
 /** In place of the server's words, which name a socket path. */
-const HOST_OFF = "Claude is not running.";
+const SAY = words({ hostOff: "Claude is not running." }, { hostOff: "Claude tidak berjalan." });
 
 /** A sent image as the composer had it: its staged id and its name, enough to put it back. */
 export type SentImage = DraftImage;
@@ -45,7 +46,7 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void) 
       // Unconfirmed: keep the uuid so the message drops out of the list once the host echoes it.
       if (e instanceof NotConfirmedError) { patch(key, { uuid, error: whyOf(e), unconfirmed: true }); return true; } // true: the saved draft goes too, or it would come back and be sent a second time
       const off = e instanceof ManagersApiError && e.startHost;
-      patch(key, { error: off ? HOST_OFF : whyOf(e) });
+      patch(key, { error: off ? SAY().hostOff : whyOf(e) });
       if (off) hostOff.current?.(key);
       return false;
     });
