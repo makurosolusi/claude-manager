@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { userInfo } from "node:os";
 import { CliError } from "../cli.error.ts";
-import { saveContact, type Contact } from "./peers.contacts.ts";
+import { getContact, saveContact, type Contact } from "./peers.contacts.ts";
+import { newMessageId } from "../people/people.crypto.ts";
 import { deviceIdOf, sign, verify } from "./peers.crypto.ts";
 import { forgetSync } from "./peers.directory.ts";
 import { clearUnheard, markUnheard } from "./peers.early.ts";
@@ -97,8 +98,27 @@ export async function acceptJoined(db: Database, myId: string, from: string, fro
   if ((await deviceIdOf(dev.signPub)) !== dev.id || !(await verify(dev.signPub, joinedText(inv.id, myId, dev.id), str(c.sig)))) return { ok: false, reason: "the joiner's signature does not verify" };
   if (!(await deviceKeysValid(dev))) return { ok: false, reason: "the joiner's keys do not verify" };
   const contact: Contact = { deviceId: dev.id, name: cleanDeviceName(dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust: inv.trust, blocked: false, lastSeen: null, state: "active", perms: null, via: null };
-  saveContact(db, contact);
-  clearUnheard(db, contact.deviceId); // left from an earlier link the other way round
-  db.query("UPDATE invites SET used_at = ? WHERE id = ?").run(Date.now(), inv.id);
-  return { ok: true, contact };
+  const used = db.transaction(() => {
+    if (!db.query("UPDATE invites SET used_at = ? WHERE id = ? AND used_at IS NULL").run(Date.now(), inv.id).changes) return false;
+    saveContact(db, contact);
+    clearUnheard(db, contact.deviceId); // left from an earlier link the other way round
+    if (contact.trust === "contact") db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(`${JOINED_PREFIX}${contact.deviceId}`, newMessageId());
+    return true;
+  }).immediate();
+  return used ? { ok: true, contact } : { ok: false, reason: "no open invite for this answer" };
+}
+
+/**
+ * Stored together with a new friend and removed once the owner's chat has the row that says so: a write that fails, or a host that ends
+ * in between, must not leave a contact he never heard of. The value is that row's id, so it is written once.
+ */
+const JOINED_PREFIX = "joined:";
+
+/** Hands every new friend the owner has not heard of to `say`; one it answers false for is tried again next time. */
+export function announceJoined(db: Database, say: (c: Contact, id: string) => boolean): void {
+  for (const { key, value } of db.query("SELECT key, value FROM meta WHERE key >= ? AND key < ?").all(JOINED_PREFIX, `${JOINED_PREFIX}~`) as { key: string; value: string }[]) {
+    const c = getContact(db, key.slice(JOINED_PREFIX.length));
+    if (c && !c.blocked && !say(c, value)) continue;
+    db.query("DELETE FROM meta WHERE key = ? AND value = ?").run(key, value);
+  }
 }

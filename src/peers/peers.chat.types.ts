@@ -19,6 +19,10 @@ export const HOUR_TURNS = 30;
 export const HOUR_GAP_MS = 5 * 60_000;
 /** Turns one device may cause in 24 hours; the rest goes in later. */
 export const DAY_TURNS = 100;
+/** Turns a device has left today, at least, once the owner writes to it or lets it go on: he never writes into a dead conversation, and each time costs at most this many. */
+export const OWNER_TURNS = 20;
+/** Messages of one device that are queued for a manager or the desk at once; the rest waits outside the queue, so a flood is not looked at every round. */
+export const OPEN_WORK_MAX = 50;
 /** Messages one device may send in an hour, unless its contact has its own number; the relay takes no more either. The rest goes in later. */
 export const REVIEW_RATE_PER_HOUR = 300;
 /** Conversations one other device may start in an hour (the rest goes in later), and one manager of this device. */

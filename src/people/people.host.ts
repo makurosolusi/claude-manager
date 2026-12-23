@@ -42,8 +42,8 @@ export function onPeopleChange(fn: (c: PeopleChange) => void): () => void {
 export interface PeopleInbox {
   /** One `v: 2` envelope of a linked, unblocked contact. Never throws: what can't be taken is logged without content and dropped. */
   receive(c: Contact, env: Envelope): Promise<void>;
-  /** This contact joined with the owner's code just now: shown in their chat like a new message. Never throws. */
-  joined(c: Contact): void;
+  /** This contact joined with the owner's code: shown in their chat like a new message, once per `id`. False when that could not be stored; never throws. */
+  joined(c: Contact, id: string): boolean;
   /** The inbox was read once: old keys and messages may be pruned now. */
   polled(): void;
 }
@@ -59,7 +59,7 @@ const codeOf = (err: unknown): string => (err instanceof Error ? err.message : S
 
 export function createPeople(ctx: PeopleCtx): People {
   const dir = ctxDir(ctx), clock = ctx.now ?? Date.now, log = (line: string) => ctx.log?.(line);
-  const memory = newReceiveMemory(), sending = newSendState(), resumed = new Set<string>();
+  const memory = newReceiveMemory(), sending = newSendState(), resumed = new Set<string>(), unnoted = new Set<string>();
   let readAt: number | null = null, prunedAt = -Infinity;
   const tell = (c: PeopleChange) => {
     for (const fn of [ctx.onChange, ...(ctx.onChange ? [] : listeners)]) {
@@ -88,19 +88,21 @@ export function createPeople(ctx: PeopleCtx): People {
     }
   }
 
-  function joined(c: Contact): void {
+  function joined(c: Contact, id: string): boolean {
     try {
       const db = openPeopleDb(dir, log);
       try {
         noteName(db, c.deviceId, c.name);
-        storeJoined(db, c.deviceId, c.name, clock());
-        tell({ message: true, muted: isMuted(db, c.deviceId) });
+        if (storeJoined(db, c.deviceId, c.name, clock(), id)) tell({ message: true, muted: isMuted(db, c.deviceId) });
         people.wake(0); // our keys go out now, so they can write at once
+        return true;
       } finally {
         db.close();
       }
     } catch (err) {
-      log(`people chat: a join was not noted: ${codeOf(err)}`);
+      if (!unnoted.has(id)) log(`people chat: a join was not noted, tried again: ${codeOf(err)}`); // once, not every round
+      unnoted.add(id);
+      return false;
     }
   }
 

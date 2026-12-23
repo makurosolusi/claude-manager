@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { writeAudit, type AuditActor } from "./peers.audit.ts";
+import { KEEP_MS } from "./peers.chat.types.ts";
 import { setBlocked } from "./peers.contacts.ts";
 import type { Perms } from "./peers.perms.ts";
 
@@ -98,6 +99,9 @@ export function ownerSentTo(r: ReviewRow | null): string | null {
 export const listReview = (db: Database, state: ReviewState = "waiting"): ReviewRow[] =>
   (db.query("SELECT * FROM review WHERE state = ? ORDER BY at, msg_id").all(state) as Row[]).map(toRow);
 
+/** What waits for the owner ends after his days; what waits only for room (`limited`) goes in by itself, so it stays as long as its text is kept. */
+const expiresAt = (db: Database, now: number, limited = false): number => now + (limited ? KEEP_MS : messageSettings(db).expiryDays * DAY_MS);
+
 /** `perms` is the sender's stored grants; none of them lets a message past review (`autoForward` is ignored). `desk` is set when it is known on arrival that no automatic reply will be tried. */
 export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean; desk?: DeskState }
 
@@ -112,7 +116,7 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
     const t = db.query("SELECT rejected_at FROM threads WHERE id = ?").get(a.thread) as { rejected_at: number | null } | null;
     const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null });
     const over = d.state === "waiting";
-    const expires = now + messageSettings(db).expiryDays * DAY_MS;
+    const expires = expiresAt(db, now, over);
     // decided_at is also what pruning counts from, so a direct message has it too; only the owner's own decision lets one through (ownerSentTo).
     db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by, desk, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(a.from, a.id, a.thread, a.target, d.state, now, expires, now, d.by, d.state === "direct" ? a.desk ?? null : null, over ? "limit" : null);
@@ -123,10 +127,10 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
   })();
 }
 
-/** Gives a message of the owner's own device a review row (friends' messages have one from their arrival), so how it went and what its sender asks for can be kept. */
-export function admit(db: Database, a: Pick<Arrival, "from" | "id" | "thread" | "target">, now = Date.now()): void {
-  db.query("INSERT OR IGNORE INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by) VALUES (?, ?, ?, ?, 'direct', ?, ?, ?, 'system')")
-    .run(a.from, a.id, a.thread, a.target, now, now + messageSettings(db).expiryDays * DAY_MS, now);
+/** Gives a message of the owner's own device a review row (friends' messages have one from their arrival), so how it went and what its sender asks for can be kept. `limited`: its device has too much queued, so it waits for room. */
+export function admit(db: Database, a: Pick<Arrival, "from" | "id" | "thread" | "target">, now = Date.now(), limited = false): void {
+  db.query("INSERT OR IGNORE INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'system', ?)")
+    .run(a.from, a.id, a.thread, a.target, limited ? "waiting" : "direct", now, expiresAt(db, now, limited), now, limited ? "limit" : null);
 }
 
 /** Moves an item to the state `action` leads to, with the audit row; null when the item is missing or already decided. */

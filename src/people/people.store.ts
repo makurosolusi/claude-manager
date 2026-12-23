@@ -126,9 +126,9 @@ export function storeIncoming(db: Database, device: string, m: { id: string; opk
   }).immediate();
 }
 
-/** Notes that this contact joined with the owner's code, as an unread row of their chat. It is no message of theirs: `told` is final, so no receipt goes out. */
-export const storeJoined = (db: Database, device: string, name: string, now: number): void =>
-  void db.query("INSERT INTO messages (device, mine, id, at, arrived, kind, text, told) VALUES (?, 0, ?, ?, ?, 'joined', ?, 'read')").run(device, newMessageId(), now, now, cleanDeviceName(name));
+/** Notes that this contact joined with the owner's code, as an unread row of their chat. It is no message of theirs: `told` is final, so no receipt goes out. False when the row `id` is there already. */
+export const storeJoined = (db: Database, device: string, name: string, now: number, id: string): boolean =>
+  db.query("INSERT OR IGNORE INTO messages (device, mine, id, at, arrived, kind, text, told) VALUES (?, 0, ?, ?, ?, 'joined', ?, 'read')").run(device, id, now, now, cleanDeviceName(name)).changes === 1;
 
 /** Opens and stores a content frame from a linked, unblocked contact. Throws a PeopleCryptoError when it is not authentic; no key is used up then. */
 export async function receiveContent(db: Database, me: Identity, from: PeerKeys, env: Envelope, now: number, o: IncomingPlace = {}): Promise<Received> {

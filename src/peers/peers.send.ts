@@ -75,10 +75,19 @@ export async function exchangeReceipts(ctx: PeersCtx, db: Database): Promise<voi
   }
 }
 
+/** What waited too long leaves the outbox, and a message of a conversation is marked failed: it is not "Waiting to send" any more. */
+function dropExpired(db: Database, now: number): void {
+  db.transaction(() => {
+    db.query(`UPDATE delivery SET state = 'failed', at = ?1, reason = ?3 WHERE state = 'queued'
+      AND EXISTS (SELECT 1 FROM outbox o WHERE o.id = delivery.msg_id AND o.to_device = delivery.to_device AND o.created_at <= ?2)`).run(now, now - OUTBOX_TTL_MS, "not delivered in 14 days");
+    db.query("DELETE FROM outbox WHERE created_at <= ?").run(now - OUTBOX_TTL_MS);
+  }).immediate();
+}
+
 /** Retries the outbox once: what the relay takes (or refuses for good) leaves it, expired messages go, the rest stays. Returns how many were delivered. */
 export async function flushOutbox(ctx: PeersCtx, db: Database): Promise<number> {
   await exchangeReceipts(ctx, db);
-  db.query("DELETE FROM outbox WHERE created_at <= ?").run(Date.now() - OUTBOX_TTL_MS);
+  dropExpired(db, Date.now());
   // A chat message is also stored in `messages` as ours; the join answer and questions are not, and go out to a device that has not answered yet.
   const { deviceId } = await ensureIdentity(ctxDir(ctx));
   const rows = db.query(`SELECT id, to_device, envelope FROM outbox o

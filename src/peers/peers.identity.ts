@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { machineName } from "../host/manager.label.ts";
+import { stripInvisible } from "../nodes/nodes.text.ts";
 import { deviceIdOf, generateKeys, importBoxKey, importSignKey } from "./peers.crypto.ts";
 import { DEVICE_NAME_MAX, IDENTITY_FILE, IDENTITY_VERSION, PEERS_DIR, type Identity, type IdentityFile } from "./peers.types.ts";
 
@@ -11,8 +12,8 @@ import { DEVICE_NAME_MAX, IDENTITY_FILE, IDENTITY_VERSION, PEERS_DIR, type Ident
 export const peersDir = (dir = appDir()): string => join(dir, PEERS_DIR);
 const identityPath = (dir: string): string => join(peersDir(dir), IDENTITY_FILE);
 
-/** A device name as one short line, or "" when nothing is left. */
-export const cleanDeviceName = (s: unknown): string => String(s ?? "").replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim().slice(0, DEVICE_NAME_MAX).trim();
+/** A device name as one short line, or "" when nothing is left. Characters nobody sees go too: a direction mark can make one name read as another. */
+export const cleanDeviceName = (s: unknown): string => stripInvisible(String(s ?? "")).replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim().slice(0, DEVICE_NAME_MAX).trim();
 
 /** Creates the peers folder (0700) and returns it. */
 export function ensurePeersDir(dir = appDir()): string {

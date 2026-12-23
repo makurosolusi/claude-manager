@@ -91,6 +91,8 @@ describe("a friend writes", () => {
     const b = s.send({ text: "two", thread: a.thread });
     const other = s.send({ text: "elsewhere" });
     await s.tick();
+    expect(s.runs).toHaveLength(1); // one a round
+    await s.tick();
     expect(s.runs).toHaveLength(2);
     expect(s.runs[0]!.opts.stdin).toContain('{"from":"them","text":"one"}\n{"from":"them","text":"two"}');
     expect(s.runs[0]!.opts.stdin).not.toContain("elsewhere");
@@ -443,7 +445,7 @@ describe("what leaves this device", () => {
     s.send({ text: "other conversation" });
     const m = s.send({ text: "n0" });
     for (let i = 1; i < 13; i++) s.send({ thread: m.thread, text: `n${i}` });
-    await s.tick();
+    for (let i = 0; i < 2; i++) await s.tick();
     const given = s.runs[1]!.opts.stdin;
     expect(given).toContain("- You answer for: baru\n- Project: web\n- Working on: Fix the login page\n");
     expect(given.split("\n").filter((l) => l.startsWith("{")).map((l) => (JSON.parse(l) as { text: string }).text)).toEqual(Array.from({ length: 12 }, (_, i) => `n${i + 1}`));
@@ -571,7 +573,7 @@ describe("the security review of 2026-12-22", () => {
     expect(s.replies(plain)).toEqual([]);
     // With manager talk stopped the No stands and nothing is sent.
     const held = s.send();
-    await s.tick();
+    for (let i = 0; i < 2; i++) await s.tick();
     saveMessageSettings(s.db, { stopAll: true });
     expect(await reviewAct(s.ctx, s.db, "reject", { device: s.friend.deviceId, msg: held.id })).toMatchObject({ told: false, item: { state: "rejected" } });
     expect(s.replies(held)).toEqual([]);
