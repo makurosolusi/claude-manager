@@ -1,19 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ContactRow, ContactRows, ContactsBody, countsText } from "../src/web/components/workspace.dock.contacts.tsx";
-import type { PeerContact } from "../src/web/lib/peers.client.ts";
+import { ContactRow, ContactRows, ContactsBody } from "../src/web/components/workspace.dock.contacts.tsx";
+import { composeHref } from "../src/web/pages/inbox.page.tsx";
+import type { PeerContact, PeerManager } from "../src/web/lib/peers.client.ts";
 import { DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 
 // test-only fixtures
-const mgr = (handle: string) => ({ handle, address: handle, label: handle, name: null, status: "idle", task: null });
+const mgr = (handle: string, over: Partial<PeerManager> = {}): PeerManager => ({ handle, address: handle, label: handle, name: null, status: "idle", task: null, ...over });
 const contact = (over: Partial<PeerContact> = {}): PeerContact => ({
   deviceId: "d1", tag: "A1B2", name: "budi-mbp", trust: "contact", blocked: false, lastSeen: 1, online: true, state: "active", via: null,
   perms: { directory: true, call: false, projects: null },
   projects: [{ project: "site", managers: [mgr("d1/a"), mgr("d1/b")] }, { project: "api", managers: [mgr("d1/c")] }], ...over,
 });
-const rows = (contacts: PeerContact[], openId: string | null = null) =>
-  renderToStaticMarkup(createElement(ContactRows, { contacts, busy: false, openId, onOpen: () => {}, onAct: () => {} }));
+const rows = (contacts: PeerContact[], openId: string | null = null, mine: { myProjects?: string[]; hidden?: string[] } = {}) =>
+  renderToStaticMarkup(createElement(ContactRows, { contacts, busy: false, openId, onOpen: () => {}, onAct: () => {}, ...mine }));
+const one = (managers: PeerManager[], project = "tracea", over: Partial<PeerContact> = {}) => contact({ projects: [{ project, managers }], ...over });
 
 const realFetch = globalThis.fetch;
 // The fetch stub below must not outlive its test: left in place, a later file in the same process gets a token for the
@@ -24,16 +26,55 @@ describe("Contacts widget", () => {
   test("has its title in the registry", () => {
     expect(DOCK_CARD_TITLES.contacts).toBe("Contacts");
   });
-  test("a row shows name, Friend, counts and Allow messages; a granted one shows Stop messages", () => {
-    const out = rows([contact()]);
+  test("a row shows name, Friend and each manager with its project, without a click", () => {
+    const out = rows([one([mgr("d1/a", { call: "peacock", animal: "peacock" })])]);
     expect(out).toContain("budi-mbp");
     expect(out).toContain("Friend");
+    expect(out).toMatch(/data-animal="peacock".*>Peacock<.*>tracea</s);
+    expect(out).not.toContain("1 project");
+    expect(rows([contact({ projects: [] })])).toContain("No projects shared yet");
+  });
+  test("several managers of one project name the project once", () => {
+    expect(rows([one([mgr("d1/a"), mgr("d1/b")])]).split(">tracea<").length - 1).toBe(1);
+  });
+  test("ended managers are left out beside live ones, and shown as ended when all have ended", () => {
+    const mixed = rows([one([mgr("old", { status: "exited" }), mgr("live")])]);
+    expect(mixed).toContain(">live<");
+    expect(mixed).not.toContain(">old<");
+    const ended = rows([one([mgr("old", { status: "exited" })])]);
+    expect(ended).toContain(">old<");
+    expect(ended).toContain(">ended<");
+  });
+  test("more than 3 managers: the first 3, then a button for the rest", () => {
+    const out = rows([one(["m1", "m2", "m3", "m4", "m5"].map((h) => mgr(h)))]);
+    expect(out).toContain(">m3<");
+    expect(out).not.toContain(">m4<");
+    expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*>2 more</);
+  });
+  test("a manager links to a new message in the Inbox; a blocked or pending contact's does not", () => {
+    const m = [mgr("d1/a b", { call: "peacock" })];
+    const out = rows([one(m)]);
+    expect(out).toContain(`href="${composeHref("all", "d1/a b").replace(/&/g, "&amp;")}"`);
+    expect(out).toContain('aria-label="Write to Peacock, tracea"');
+    for (const over of [{ blocked: true }, { state: "pending" as const }]) {
+      const plain = rows([one(m, "tracea", over)]);
+      expect(plain).toContain(">Peacock<");
+      expect(plain).not.toContain("new=");
+    }
+  });
+  test("names from another device are text, cut with a tooltip", () => {
+    const out = rows([one([mgr("h", { name: "<b>x</b>" })], "<i>p</i>")]);
+    expect(out).not.toContain("<b>x</b>");
+    expect(out).not.toContain("<i>p</i>");
+    expect(out).toMatch(/title="&lt;b&gt;x&lt;\/b&gt;" class="[^"]*truncate/);
+    expect(out).toMatch(/title="&lt;i&gt;p&lt;\/i&gt;" class="[^"]*truncate/);
+  });
+  test("Stop messages and Allow messages sit in the opened row", () => {
+    expect(rows([contact()])).not.toContain("messages<");
+    const out = rows([contact()], "d1");
     expect(out).toContain(">Allow messages<");
-    expect(out).not.toContain("Mine");
-    expect(out).toContain("2 projects · 3 managers");
     expect(out).toContain('aria-label="Allow budi-mbp to message my managers"');
-    expect(rows([contact({ trust: "mine", perms: { directory: true, call: true, projects: null } })])).toMatch(/Your device.*Stop messages/s);
-    expect(countsText({ projects: [] })).toBe("No projects shared yet");
+    expect(rows([contact({ trust: "mine", perms: { directory: true, call: true, projects: null } })], "d1")).toMatch(/Your device.*Stop messages/s);
   });
   test("a request shows Accept and Decline first, and never the project ticks", () => {
     const out = rows([contact(), contact({ deviceId: "d2", name: "ani", state: "pending" })], "d2");
@@ -42,14 +83,17 @@ describe("Contacts widget", () => {
     expect(out).toContain(">Decline<");
     expect(out).not.toContain('type="checkbox"');
   });
-  test("expanding shows one tick per project, ticked unless the grant leaves it out", () => {
-    const out = rows([contact({ perms: { directory: true, call: true, projects: ["site"] } })], "d1");
+  test("the ticks are this device's projects, not the contact's; a hidden one cannot be ticked", () => {
+    const out = rows([contact({ perms: { directory: true, call: true, projects: ["mine-a"] } })], "d1", { myProjects: ["mine-a", "mine-b", "secret"], hidden: ["secret"] });
     expect(out).toContain("Projects budi-mbp may see");
-    expect(out).toMatch(/checked=""[^>]*\/><span[^>]*>site</);
-    expect(out).toMatch(/<input type="checkbox"\/><span[^>]*>api</);
+    expect(out).toMatch(/checked=""[^>]*\/><span[^>]*>mine-a</);
+    expect(out).toMatch(/<input type="checkbox"\/><span[^>]*>mine-b</);
+    expect(out).toMatch(/<input type="checkbox" disabled=""\/><span[^>]*>secret \(hidden from everyone\)</);
+    expect(out).not.toMatch(/>site<\/span><\/label>/);
+    expect(rows([contact()], "d1")).toContain("This device has no projects with managers yet.");
   });
   test("buttons are 44 px targets under sm", () => {
-    expect(rows([contact()])).toContain("max-sm:h-11");
+    expect(rows([contact()], "d1")).toContain("max-sm:h-11");
   });
   test("unticking a project writes deny, not a shorter allow-list; a denied project shows unticked", async () => {
     const sent: unknown[] = [];
@@ -59,7 +103,7 @@ describe("Contacts widget", () => {
       return Response.json({ contact: { perms: {} } });
     }) as unknown as typeof fetch;
     const acts: (() => Promise<unknown>)[] = [];
-    const tree = ContactRow({ contact: contact(), busy: false, open: true, onToggleOpen: () => {}, onAct: (_w, fn) => acts.push(fn) });
+    const tree = ContactRow({ contact: contact(), myProjects: ["site", "api"], busy: false, open: true, onToggleOpen: () => {}, onAct: (_w, fn) => acts.push(fn) });
     const inputs: { props: { checked: boolean; onChange: () => void } }[] = [];
     const walk = (n: unknown): void => {
       if (Array.isArray(n)) return n.forEach(walk);
@@ -73,7 +117,7 @@ describe("Contacts widget", () => {
     inputs[0]!.props.onChange();
     await acts[0]!();
     expect(sent).toEqual([{ device: "d1", deny: ["site"] }]);
-    const denied = renderToStaticMarkup(createElement(ContactRows, { contacts: [contact({ perms: { directory: true, call: false, projects: null, deny: ["site"] } })], busy: false, openId: "d1", onOpen: () => {}, onAct: () => {} }));
+    const denied = rows([contact({ perms: { directory: true, call: false, projects: null, deny: ["site"] } })], "d1", { myProjects: ["site", "api"] });
     expect(denied.match(/checked=""/g)?.length).toBe(1);
   });
   test("the widget lists 5 contacts, then Show more (N left) and See all; the panel lists 20 with no See all", () => {
