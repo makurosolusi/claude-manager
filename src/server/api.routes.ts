@@ -78,6 +78,7 @@ import { soundsModule } from "./sounds.api.ts";
 import { storageModule } from "./storage.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
 import { updateModule } from "./update.api.ts";
+import { updateHoldModule } from "./dashboard.update.hold.ts";
 import { updateRunModule } from "./update.run.api.ts";
 import { rebindModule } from "./dashboard.rebind.api.ts";
 import { terminalModule } from "./terminal.api.ts";
@@ -189,6 +190,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   autopilotModule, // /api/autopilot (exact path)
   configModule, // /api/config (exact path)
   updateModule, // /api/update (exact path, read-only)
+  updateHoldModule, // /api/update/hold (exact path, POST only)
   updateRunModule, // /api/update/run (exact path; POST starts the update, this computer or its ssh tunnel only)
   rebindModule, // /api/dashboard/rebind and /api/dashboard/rebind/confirm (exact paths)
   whatsnewModule, // /api/whatsnew, /api/whatsnew/seen and /api/whatsnew/media/:name (own prefix, no overlap)

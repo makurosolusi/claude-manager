@@ -9,6 +9,9 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { sendJson } from "@/lib/api.write.ts";
+import { tabSafe } from "@/lib/build.watch.ts";
+import { uploadsBusy } from "@/lib/uploads.busy.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
@@ -39,7 +42,7 @@ export const restartViewDelay = (running: boolean, fastUntil: number, now: numbe
 const SAY = words(
   {
     /** The calm card install leaves when it did not restart the dashboard for the owner's open terminals. */
-    updateReady: "Update ready: restart the dashboard when your open terminals are done",restartDash: "Restart dashboard", started: "Engine started", checking: "Checking the sync…",
+    updateReady: "Updates by itself when your terminals are done", restartDash: "Restart dashboard", started: "Engine started", checking: "Checking the sync…",
     noBack: "the engine did not come back", still: (s: number) => `still restarting after ${s}s; check it on Machine`,
     restarted: (lost: number) => `Restarted · work lost ${lost}`, restarting: "Restarting…",
     failed: (action: string, why: string) => `${action} failed: ${why}`,
@@ -52,7 +55,7 @@ const SAY = words(
     shells: (n: number) => (n === 0 ? "No terminals are open in the dashboard." : `${n} open terminal${n === 1 ? "" : "s"} in the dashboard will close.`),
   },
   {
-    updateReady: "Pembaruan siap: mulai ulang dasbor saat terminal Anda yang terbuka sudah selesai", restartDash: "Mulai ulang dasbor", started: "Layanan latar belakang berjalan", checking: "Memeriksa sinkron…",
+    updateReady: "Diperbarui sendiri saat terminal Anda sudah selesai", restartDash: "Mulai ulang dasbor", started: "Layanan latar belakang berjalan", checking: "Memeriksa sinkron…",
     noBack: "layanan latar belakang tidak kembali", still: (s) => `masih dimulai ulang setelah ${fmtInt(s)} dtk; periksa di Mesin`,
     restarted: (lost) => `Dimulai ulang · pekerjaan hilang ${fmtInt(lost)}`, restarting: "Memulai ulang…",
     failed: (action, why) => `${action} gagal: ${why}`,
@@ -125,6 +128,33 @@ function useRestartView(): RestartView | null {
   return view;
 }
 
+/** How often a busy tab renews its hold on the dashboard's own restart (the server's lasts 3 minutes). */
+export const HOLD_BEAT_MS = 60_000;
+/** How often a tab looks whether it became busy or idle. */
+const HOLD_CHECK_MS = 5000;
+
+/** Posts on becoming busy, once a beat while busy, and once on becoming idle. */
+export function holdBeat(post: (busy: boolean) => void, now: () => number = Date.now): (busy: boolean) => void {
+  let sent: number | null = null;
+  return (busy) => {
+    if (busy && (sent === null || now() - sent >= HOLD_BEAT_MS)) { sent = now(); post(true); }
+    else if (!busy && sent !== null) { sent = null; post(false); }
+  };
+}
+
+let holding = false;
+
+/** Tells the dashboard, for as long as the page lives, while a restart would cut something in this tab. */
+function startHolding(): void {
+  if (holding) return;
+  holding = true;
+  const tab = `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`; // randomUUID needs https
+  const beat = holdBeat((busy) => {
+    sendJson("POST", "/api/update/hold", { tab, busy }, "*").catch((e: unknown) => console.warn(`system card: update hold (busy ${busy}) not sent: ${whyOf(e)}`));
+  });
+  setInterval(() => beat(uploadsBusy() || !tabSafe()), HOLD_CHECK_MS);
+}
+
 /**
  * Sidebar and drawer System card: one status for the managers engine and the background sync (dot pulses while healthy),
  * a one-line summary, and a popover with the details, the reason when it is stalled, and the fixes. `rail` = icon only.
@@ -135,6 +165,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   const host = hostState(error, loaded);
   const [restarting, setRestarting] = useState(false);
   const view = useRestartView();
+  useEffect(startHolding, []);
   const health = systemStatus(host, syncState(meta, now), !!meta?.warnings.length);
   const t = SAY();
   const st = restarting || view?.hostRestarting ? { key: "starting" as const, label: t.restarting, tone: "info" as const, live: false } : health;

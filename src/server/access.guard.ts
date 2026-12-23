@@ -61,17 +61,24 @@ export function deviceAddresses(access: Access, addresses = bindAddresses(access
 
 /**
  * Host and Origin allowlists: loopback names always; config `allowedHosts`/`allowedOrigins` for any bind (a local reverse
- * proxy such as Caddy on a loopback bind needs them); a non-loopback bind also adds its own addresses.
+ * proxy such as Caddy on a loopback bind needs them); a non-loopback bind also adds its own addresses. `hosts` and `origins`
+ * are worked out on each read, so a wildcard bind follows the computer to a new network and drops the address it left.
  */
-export function allowlists(cfg: Pick<ManagersSettings, "allowedHosts" | "allowedOrigins">, bind: string, port: number): Access {
-  const hosts = new Set(LOCAL_HOSTS.map((h) => `${h}:${port}`));
+export function allowlists(cfg: Pick<ManagersSettings, "allowedHosts" | "allowedOrigins">, bind: string, port: number, addresses = () => bindAddresses(bind)): Access {
   const proxyHosts: string[] = [];
-  if (!isLoopbackBind(bind)) for (const a of bindAddresses(bind)) hosts.add(`${hostForm(a)}:${port}`);
   // A proxy usually sends its own name without a port (https default), so a bare name matches both ways.
   for (const h of cfg.allowedHosts) proxyHosts.push(...(hasPort(h) ? [h] : [hostForm(h), `${hostForm(h)}:${port}`]));
-  proxyHosts.forEach((h) => hosts.add(h));
-  const origins = [...hosts].flatMap((h) => [`http://${h}`, `https://${h}`]);
-  return { bind, port, hosts: [...hosts], origins: [...new Set([...origins, ...cfg.allowedOrigins])], proxyHosts };
+  const hosts = () => {
+    const own = isLoopbackBind(bind) ? [] : addresses().map((a) => `${hostForm(a)}:${port}`);
+    return [...new Set([...LOCAL_HOSTS.map((h) => `${h}:${port}`), ...own, ...proxyHosts])];
+  };
+  return {
+    bind,
+    port,
+    proxyHosts,
+    get hosts() { return hosts(); },
+    get origins() { return [...new Set([...hosts().flatMap((h) => [`http://${h}`, `https://${h}`]), ...cfg.allowedOrigins])]; },
+  };
 }
 
 /** The Host header (Bun builds req.url from it, so url.host is the fallback when absent). */

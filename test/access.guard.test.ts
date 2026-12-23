@@ -7,6 +7,7 @@ import { addHostLabel, hostLabelsFile } from "../src/nodes/remotes.names.ts";
 import { allowlists, bindAddresses, checkAccess, cookieSecure, isLoopbackRequest, requestInfo } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch, startupLines } from "../src/server/dashboard.serve.ts";
+import { createManagersHub } from "../src/server/managers.ws.ts";
 import { checkWrite, type WriteSession } from "../src/server/write.guard.ts";
 
 // test-only values
@@ -187,6 +188,36 @@ describe("checkAccess through an ssh tunnel on a wildcard bind", () => {
   test("a loopback bind is unchanged", () => {
     expect(checkAccess(req("/api/overview", TUNNEL), "127.0.0.1", local, no)).toBeUndefined();
     expect(checkAccess(req("/api/overview", "evil.example:5757"), PHONE_IP, local, no)).toBeUndefined();
+  });
+});
+
+describe("a wildcard bind after the computer's address changed", () => {
+  const OLD = "192.168.1.20";
+  const NEW = "10.1.2.3";
+  let own = [OLD];
+  const access = allowlists(CFG, "0.0.0.0", PORT, () => own);
+  const hub = createManagersHub({ readOnly: false, token: TOKEN, access }, PORT);
+  afterAll(() => hub.stop());
+  /** "upgraded", or why the socket was refused. */
+  const upgrade = async (host: string) => {
+    const res = hub.upgrade(req("/api/managers/ws", host, { origin: `http://${host}` }), { upgrade: () => true } as unknown as Server<unknown>);
+    return res ? ((await res.json()) as { error: string }).error : "upgraded";
+  };
+
+  test("the new address is accepted and the old one refused, on the page, the API and the socket", async () => {
+    expect(checkAccess(req("/api/overview", `${NEW}:5757`), PHONE_IP, access, yes)!.status).toBe(403);
+    own = [NEW];
+    expect(checkAccess(req("/api/overview", `${NEW}:5757`), PHONE_IP, access, yes)).toBeUndefined();
+    expect(checkAccess(req("/api/overview", `${OLD}:5757`), PHONE_IP, access, yes)!.status).toBe(403);
+    expect(access.origins).toContain(`http://${NEW}:5757`);
+    expect(access.origins).not.toContain(`http://${OLD}:5757`);
+    expect(await upgrade(`${OLD}:5757`)).toBe("forbidden host");
+    expect(await upgrade(`${NEW}:5757`)).toBe("upgraded");
+  });
+
+  test("a foreign Host name is still refused, and nobody is let in unpaired", () => {
+    expect(checkAccess(req("/api/overview", "evil.example:5757"), PHONE_IP, access, yes)!.status).toBe(403);
+    expect(checkAccess(req("/api/overview", `${NEW}:5757`), PHONE_IP, access, no)!.status).toBe(401);
   });
 });
 

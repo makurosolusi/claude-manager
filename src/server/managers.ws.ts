@@ -80,14 +80,16 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     }
   }, opts.revokeCheckMs ?? REVOKE_CHECK_MS);
 
-  const hosts = session.access?.hosts ?? LOCAL_HOSTS.map((h) => `${h}:${port}`);
-  const origins = new Set([...LOCAL_HOSTS.map((h) => `http://${h}:${port}`), ...(session.access?.origins ?? [])]);
+  const local = LOCAL_HOSTS.map((h) => `${h}:${port}`);
+  // Read from `access` on every upgrade: the computer's addresses can change while the dashboard runs.
+  const hostAllowed = (host: string) => (session.access?.hosts ?? local).includes(host);
+  const originAllowed = (origin: string) => local.some((h) => origin === `http://${h}`) || (session.access?.origins.includes(origin) ?? false);
 
   /** Same Host/device rules as the API plus a required allowed Origin; undefined once upgraded. No CORS headers on a refusal. */
   function upgrade(req: Request, server: Server<unknown>): Response | undefined {
-    if (!hosts.includes(hostOf(req)) && !isTunnelRequest(req)) return fail(HTTP.forbidden, "forbidden host"); // a tunnelled page keeps its terminals
+    if (!hostAllowed(hostOf(req)) && !isTunnelRequest(req))return fail(HTTP.forbidden, "forbidden host"); // a tunnelled page keeps its terminals
     const origin = req.headers.get("origin");
-    if (!origin || !(origins.has(origin) || isTunnelOrigin(req, origin))) return fail(HTTP.forbidden, "forbidden origin");
+    if (!origin || !(originAllowed(origin) || isTunnelOrigin(req, origin))) return fail(HTTP.forbidden, "forbidden origin");
     const device = deviceOf(req);
     const { loopback } = requestInfo(req);
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");

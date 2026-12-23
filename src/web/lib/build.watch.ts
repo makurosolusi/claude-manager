@@ -1,18 +1,21 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { buildKey } from "../../whatsnew/whatsnew.types.ts";
+import { loadDraft, type DraftStore } from "./chat.draft.ts";
 import { isConversationOn, isPlainMicBusy } from "./conversation.lock.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { WHATSNEW_IO } from "./whatsnew.client.ts";
 
 // Keeps an open tab on the dashboard's running build. The page remembers the build it loaded with (version + build time
 // from GET /api/whatsnew); when the server later reports another one (a restart with a new web bundle), the tab reloads
-// itself at a safe moment: hidden, or no text field focused and no input for IDLE_MS. Until then a banner offers Reload.
+// itself at a safe moment: hidden, or no input for IDLE_MS and nobody typing (TYPING_MS). Until then a banner offers Reload.
 // At most one automatic reload per build (sessionStorage), so a flapping server can never loop the page.
 
 /** How often a visible tab asks for the server's build; focus and coming back to the tab ask at once too. */
 export const BUILD_POLL_MS = 3 * 60_000;
 /** No key, pointer or input event and no focused text field for this long counts as idle. */
 export const IDLE_MS = 30_000;
+/** A focused text field counts as typing only this long after the last key: a parked cursor is the page's normal state. */
+export const TYPING_MS = 2 * 60_000;
 /** How often a pending reload looks for its safe moment. */
 export const SAFE_CHECK_MS = 5_000;
 /** sessionStorage: the build this tab already reloaded for by itself. */
@@ -30,6 +33,8 @@ export interface BuildEnv {
   voiceBusy?(): boolean;
   /** A text field (input, textarea, contenteditable) has focus. */
   editing(): boolean;
+  /** The focused field holds words a reload would lose (`unsavedText`). */
+  unsavedText?(): boolean;
   now(): number;
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   hash(): string;
@@ -43,6 +48,7 @@ export interface BuildState { loaded: string | null; next: string | null; banner
 export class BuildWatch {
   state: BuildState = { loaded: null, next: null, banner: false };
   private lastActivity: number;
+  private lastKey = -Infinity;
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly env: BuildEnv) { this.lastActivity = env.now(); }
@@ -51,8 +57,11 @@ export class BuildWatch {
   snapshot = (): BuildState => this.state;
   private set(patch: Partial<BuildState>): void { this.state = { ...this.state, ...patch }; this.listeners.forEach((l) => l()); }
 
-  /** Key, pointer or input event: the owner is using the page. */
-  activity(): void { this.lastActivity = this.env.now(); }
+  /** Key, pointer or input event: the owner is using the page; `typed` for a key or input. */
+  activity(typed = false): void {
+    this.lastActivity = this.env.now();
+    if (typed) this.lastKey = this.lastActivity;
+  }
 
   /** Reads the server's build: the first answer is the tab's own; a different later one is a new version. */
   async check(): Promise<void> {
@@ -69,11 +78,14 @@ export class BuildWatch {
     this.trySafe();
   }
 
-  /** Safe: voice is idle, and the tab is hidden or no text field has focus and the page has been idle for IDLE_MS.
+  /** Safe: voice is idle, and the tab is hidden, or the page has been idle for IDLE_MS and nobody is typing in a focused field.
    *  Talking is not keys or pointer, so a busy voice counts as activity: the idle time starts when voice ends. */
   safe(): boolean {
     if (this.env.voiceBusy?.()) { this.lastActivity = this.env.now(); return false; }
-    return this.env.hidden() || (!this.env.editing() && this.env.now() - this.lastActivity >= IDLE_MS);
+    if (this.env.unsavedText?.()) return false; // losing typed words is worse than a late update
+    const now = this.env.now();
+    const typing = this.env.editing() && now - this.lastKey < TYPING_MS;
+    return this.env.hidden() || (!typing && now - this.lastActivity >= IDLE_MS);
   }
 
   /** Reloads for a pending build when it is safe and this tab has not reloaded for that build already; returns whether it did. */
@@ -119,6 +131,29 @@ function isEditing(el: Element | null): boolean {
   return !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image"].includes((el as HTMLInputElement).type);
 }
 
+/** The message box's id (components/workspace.composer.tsx COMPOSER_ID): its draft is always saved. */
+const COMPOSER_ID = "workspace-composer";
+
+/** True when a chat draft (lib/chat.draft.ts) holds exactly `text`: the inbox, people and popup boxes save theirs. */
+function savedAsDraft(text: string, drafts: DraftStore): boolean {
+  for (let i = 0; i < drafts.length; i++) {
+    const key = drafts.key(i);
+    if (key?.startsWith("cm.draft.") && loadDraft(key.slice("cm.draft.".length), Date.now(), drafts)?.text === text) return true;
+  }
+  return false;
+}
+
+/** The focused field has words in it that are kept nowhere. An empty field, a picker, the message box and a saved draft do not. */
+export function unsavedText(el: Element | null, drafts: DraftStore | null): boolean {
+  if (!el || el.tagName === "SELECT" || !isEditing(el) || el.id === COMPOSER_ID) return false;
+  const text = (el as HTMLElement).isContentEditable ? (el.textContent ?? "") : (el as HTMLTextAreaElement).value;
+  return text.trim() !== "" && !(drafts && savedAsDraft(text, drafts));
+}
+
+function local(): DraftStore | null {
+  try { return window.localStorage; } catch { return null; } // blocked storage: no draft is saved, so every word holds
+}
+
 function session(): BuildEnv["storage"] {
   try { return window.sessionStorage; } catch { return null; } // blocked storage: no saved scroll, the guard lives in memory only
 }
@@ -128,6 +163,7 @@ const browserEnv = (): BuildEnv => ({
   hidden: () => document.visibilityState === "hidden",
   voiceBusy: () => isConversationOn() || isPlainMicBusy(),
   editing: () => isEditing(document.activeElement),
+  unsavedText: () => unsavedText(document.activeElement, local()),
   now: Date.now,
   storage: session(),
   hash: () => location.hash,
@@ -139,6 +175,9 @@ let watch: BuildWatch | null = null;
 let starts = 0;
 let stopAll: (() => void) | null = null;
 
+/** The same safe moment for code outside React (the card that holds back the dashboard's own restart). */
+export const tabSafe = (): boolean => watch?.safe() ?? true;
+
 /** Starts the shared watcher (once per page) and wires polling, focus, hiding and activity; returns the stop function. */
 function start(w: BuildWatch): () => void {
   const env = w.env;
@@ -148,7 +187,7 @@ function start(w: BuildWatch): () => void {
   const stopPoll = startVisiblePoll(() => w.check(), BUILD_POLL_MS);
   const onFocus = () => void w.check();
   const onVisibility = () => { if (env.hidden()) w.trySafe(); };
-  const onActivity = () => w.activity();
+  const onActivity = (e: Event) => w.activity(e.type === "keydown" || e.type === "input");
   const timer = setInterval(() => w.trySafe(), SAFE_CHECK_MS);
   window.addEventListener("focus", onFocus);
   document.addEventListener("visibilitychange", onVisibility);

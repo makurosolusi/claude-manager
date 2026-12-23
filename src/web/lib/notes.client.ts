@@ -3,6 +3,7 @@ import type { Note, NoteImage, NotesListArgs, NotesPage, NoteTemplate, NoteVersi
 import type { Task } from "../../tasks/tasks.types.ts";
 import { withQuery } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
+import { whileUploading } from "./uploads.busy.ts";
 import { apiJson, FilesError } from "./workspace.files.ts";
 
 export const NOTES_PATH = "/api/notes";
@@ -44,7 +45,7 @@ export const promoteNote = (id: string, kind: "research" | "plan", cwd: string) 
 /** Uploads a pasted or dropped image (raw bytes) to the note folder of `project`; resolves with the URL to put in the note. */
 export async function uploadNoteImage(file: Blob, project?: string, fetcher: typeof fetch = fetch): Promise<NoteImage> {
   const token = (getSession() ?? (await loadSession())).token;
-  const res = await fetcher(withQuery(`${NOTES_PATH}/assets`, { project }), { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", ...(token ? { "X-CM-Token": token } : {}) }, body: file });
+  const res = await whileUploading(fetcher(withQuery(`${NOTES_PATH}/assets`, { project }), { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", ...(token ? { "X-CM-Token": token } : {}) }, body: file }));
   const body = (await res.json().catch(() => ({}))) as Partial<NoteImage> & { error?: string };
   if (!res.ok || !body.url) throw new Error(body.error ?? `The image was not saved (${res.status} ${res.statusText}).`);
   return body as NoteImage;

@@ -13,7 +13,6 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-d
 /** The code, the address to open and both as a QR code. With several addresses the owner picks the network the other device is on. */
 export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expired: boolean; onCancel: () => void }) {
   const usable = pair.addresses.filter((a) => a.ready);
-  const later = pair.addresses.filter((a) => !a.ready);
   const [picked, setPicked] = useState(usable[0]?.url);
   const address = usable.find((a) => a.url === picked) ?? usable[0];
   const qr = useMemo(() => (address ? qrPath(pairLink(address, pair.code)) : null), [address, pair.code]);
@@ -48,7 +47,6 @@ export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expi
           </div>
         </div>
       )}
-      {later.length > 0 && <p className="text-xs text-tone-warning-fg">{later.map((a) => (a.label === new URL(a.url).hostname ? a.label : `${a.label} (${new URL(a.url).hostname})`)).join(", ")} came up after the dashboard started. Restart the dashboard to use it.</p>}
       <p className="text-xs text-muted-foreground">Over a plain http address the other device can't use its microphone, camera or system notifications: browsers allow those only over https.</p>
       <div className="flex flex-wrap items-center gap-3">
         <p role="status" className="text-sm text-muted-foreground">Waiting for the device…</p>

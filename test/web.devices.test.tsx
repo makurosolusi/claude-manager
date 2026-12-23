@@ -54,12 +54,12 @@ describe("Add a device", () => {
     expect(pairLink(TAIL, "ABCD2345")).toBe("http://100.99.1.2:5757/pair#c=ABCD2345");
   });
 
-  test("several addresses: a labelled choice with the first one picked; one that came up later needs a restart", () => {
+  test("several addresses: a labelled choice with the first one picked; nothing asks for a restart", () => {
     const html = card([TAIL, HOME, { label: "10.0.0.7", url: "http://10.0.0.7:5757", ready: false }]);
     expect(html.match(/type="radio"/g)).toHaveLength(2);
     expect(html).toMatch(/checked=""[^>]*\/><span[^>]*>Tailscale/);
     expect(html).toContain("Home or office network");
-    expect(html).toContain("10.0.0.7 came up after the dashboard started");
+    expect(html).not.toContain("Restart the dashboard");
   });
 
   test("an expired code is not shown any more", () => {
