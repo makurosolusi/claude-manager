@@ -7,12 +7,80 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { ConflictBanner } from "@/components/workspace.editor.conflict.tsx";
-import { UNTRACKED_SAVE_NOTE } from "@/lib/workspace.changes.ts";
+import { untrackedSaveNote } from "@/lib/workspace.changes.ts";
+import { words } from "../../lang/lang.ts";
 import { DELETED_NOTE, useAutosave, type SaveState } from "@/lib/workspace.autosave.ts";
 import { useDownloading } from "@/lib/workspace.downloading.ts";
 import { baseName, fetchRaw, FilesError, IMAGE_EXT, readText, whyFailed } from "@/lib/workspace.files.ts";
 import { loadMonaco } from "@/lib/workspace.monaco.load.ts";
 import type { EditorHandle } from "@/components/workspace.monaco.ts";
+
+const SAY = words(
+  {
+    notText: "This file can't be shown as text",
+    notTextBody: "It isn't a text file. You can download it instead.",
+    tooLarge: "This file is too large to edit here",
+    tooLargeBody: "Files over 2 MB can only be downloaded.",
+    gone: "This file no longer exists",
+    goneBody: "It may have been moved or deleted.",
+    notOpened: "This file could not be opened",
+    macSave: "⌘S",
+    otherSave: "Ctrl+S",
+    hint: "Tab indents · Esc to leave",
+    filePath: "File path",
+    pill: { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Not saved" },
+    editing: (path: string) => `Editing ${path}`,
+    mdView: "Markdown view",
+    edit: "Edit",
+    preview: "Preview",
+    saveState: (state: string) => `Save state: ${state}`,
+    saveNow: "Save now",
+    save: "Save",
+    saved: (note: string) => `Saved. ${note}`,
+    loading: "Loading editor…",
+    retry: "Try again",
+    previewOf: (name: string) => `Preview of ${name}`,
+    opening: (name: string) => `Opening ${name}…`,
+    mention: "Mention in chat",
+    downloading: "Downloading…",
+    download: "Download",
+    noFile: "No file open",
+    pick: "Pick a file in the Files tab to read or edit it here.",
+    openFile: "Open a file",
+  },
+  {
+    notText: "File ini tidak bisa ditampilkan sebagai teks",
+    notTextBody: "Ini bukan file teks. Anda bisa mengunduhnya.",
+    tooLarge: "File ini terlalu besar untuk diedit di sini",
+    tooLargeBody: "File di atas 2 MB hanya bisa diunduh.",
+    gone: "File ini sudah tidak ada",
+    goneBody: "Mungkin sudah dipindah atau dihapus.",
+    notOpened: "File ini tidak bisa dibuka",
+    macSave: "⌘S",
+    otherSave: "Ctrl+S",
+    hint: "Tab untuk indentasi · Esc untuk keluar",
+    filePath: "Lokasi file",
+    pill: { saved: "Tersimpan", unsaved: "Belum disimpan", saving: "Menyimpan…", conflict: "Bentrok", error: "Gagal disimpan" },
+    editing: (path) => `Mengedit ${path}`,
+    mdView: "Tampilan Markdown",
+    edit: "Edit",
+    preview: "Lihat",
+    saveState: (state) => `Status simpan: ${state}`,
+    saveNow: "Simpan sekarang",
+    save: "Simpan",
+    saved: (note) => `Tersimpan. ${note}`,
+    loading: "Memuat editor…",
+    retry: "Coba lagi",
+    previewOf: (name) => `Pratinjau ${name}`,
+    opening: (name) => `Membuka ${name}…`,
+    mention: "Sebut di chat",
+    downloading: "Mengunduh…",
+    download: "Unduh",
+    noFile: "Belum ada file terbuka",
+    pick: "Pilih file di tab File untuk membaca atau mengeditnya di sini.",
+    openFile: "Buka file",
+  },
+);
 
 type Loaded =
   | { kind: "text"; text: string; etag: string }
@@ -32,10 +100,10 @@ function useFile(root: string, path: string): Loaded | undefined {
       ? fetchRaw(root, path).then((b) => { url = URL.createObjectURL(b); show({ kind: "image", url }); })
       : readText(root, path).then((f) => show({ kind: "text", text: f.text, etag: f.etag }))
     ).catch((e: unknown) => {
-      if (e instanceof FilesError && e.code === "binary") show({ kind: "message", icon: "unknown", title: "This file can't be shown as text", body: "It isn't a text file. You can download it instead." });
-      else if (e instanceof FilesError && e.code === "too-large") show({ kind: "message", icon: "unknown", title: "This file is too large to edit here", body: "Files over 2 MB can only be downloaded." });
-      else if (e instanceof FilesError && e.status === 404) show({ kind: "message", icon: "warn", title: "This file no longer exists", body: "It may have been moved or deleted." });
-      else show({ kind: "message", icon: "warn", title: "This file could not be opened", body: whyFailed(e) });
+      if (e instanceof FilesError && e.code === "binary") show({ kind: "message", icon: "unknown", title: SAY().notText, body: SAY().notTextBody });
+      else if (e instanceof FilesError && e.code === "too-large") show({ kind: "message", icon: "unknown", title: SAY().tooLarge, body: SAY().tooLargeBody });
+      else if (e instanceof FilesError && e.status === 404) show({ kind: "message", icon: "warn", title: SAY().gone, body: SAY().goneBody });
+      else show({ kind: "message", icon: "warn", title: SAY().notOpened, body: whyFailed(e) });
     });
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
   }, [root, path]);
@@ -45,9 +113,9 @@ function useFile(root: string, path: string): Loaded | undefined {
 const MARKDOWN = /\.(md|mdx|markdown)$/i;
 /** Prose wraps; code keeps one screen line per source line so line numbers stay put. */
 const WRAPS = /\.(md|mdx|markdown|txt|rst)$/i;
-const SAVE_HINT = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform) ? "⌘S" : "Ctrl+S";
-/** Under the editor: Tab indents (Monaco keeps it), so the way out is Esc (workspace.monaco.ts). */
-export const EDITOR_HINT = "Tab indents · Esc to leave";
+const isMac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
+/** Under the editor: Tab indents (Monaco keeps it), so the way out is Esc (workspace.monaco.ts). The English text; on screen it is `SAY().hint`. */
+export const EDITOR_HINT = SAY("en").hint;
 const SEG ="inline-flex h-6 items-center rounded px-2 text-xs font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-9";
 
 /** The file's folders as a quiet trail and its name with its icon; the full path is the tooltip. */
@@ -55,7 +123,7 @@ function Crumbs({ path }: { path: string }) {
   const parts = path.split("/");
   const name = parts.pop() ?? path;
   return (
-    <nav aria-label="File path" title={path} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[13px] text-muted-foreground">
+    <nav aria-label={SAY().filePath}title={path} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden text-[13px] text-muted-foreground">
       {parts.length > 0 && <span className="flex min-w-0 shrink items-center gap-0.5 truncate">{parts.map((p, i) => <span key={i} className="flex shrink-0 items-center gap-0.5 last:shrink">{p}<ChevronRight aria-hidden className="size-3 shrink-0 opacity-60" /></span>)}</span>}
       <span aria-current="page" className="flex shrink-0 items-center gap-1.5 font-medium text-foreground"><FileIcon name={name} />{name}</span>
     </nav>
@@ -81,7 +149,6 @@ function Banner({ tone, children, actions }: { tone: "warning" | "danger" | "inf
 export interface Reveal { line: number; n: number }
 interface TextProps { reveal?: Reveal; root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; actions: ReactNode; note: string | null; active: boolean }
 
-const PILL: Record<SaveState, string> = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Not saved" };
 
 /** Monaco on one text file: autosave with a visible state, Save now (and Cmd/Ctrl+S), Markdown Edit / Preview, and the Compare / Use disk version / Keep mine choice when the file changes on disk under your edits. */
 function TextEditor({ root, path, initial, onDirty, actions, note, active, reveal }: TextProps) {
@@ -111,7 +178,7 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
     setState("loading");
     loadMonaco().then((m) => {
       if (!alive || !host.current) return;
-      mounted = m.mountEditor(host.current, { value: initial.text, path, ariaLabel: `Editing ${path}`, wordWrap: WRAPS.test(path) });
+      mounted = m.mountEditor(host.current, { value: initial.text, path, ariaLabel: SAY().editing(path), wordWrap: WRAPS.test(path) });
       mounted.onChange((v) => onEdit.current(v));
       mounted.onSave(() => saveNow.current());
       handle.current = mounted;
@@ -119,37 +186,40 @@ function TextEditor({ root, path, initial, onDirty, actions, note, active, revea
     }, (e: unknown) => { if (alive) { setLoadError(whyFailed(e)); setState("failed"); } });
     return () => { alive = false; handle.current = null; mounted?.dispose(); };
   }, [initial, path, attempt]);
+  const t = SAY();
+  const pill: Record<SaveState, string> = t.pill;
+  const saveLabel = auto.deleted ? DELETED_NOTE : pill[save];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Bar path={path}>
         {md && (
-          <div role="group" aria-label="Markdown view" className="mr-1 flex rounded-md bg-muted p-0.5">
-            <button type="button" aria-pressed={preview === null} onClick={() => setPreview(null)} className={`${SEG} ${preview === null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>Edit</button>
-            <button type="button" aria-pressed={preview !== null} disabled={state !== "ready"} onClick={() => setPreview(handle.current?.getValue() ?? initial.text)} className={`${SEG} ${preview !== null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>Preview</button>
+          <div role="group" aria-label={t.mdView} className="mr-1 flex rounded-md bg-muted p-0.5">
+            <button type="button" aria-pressed={preview === null} onClick={() => setPreview(null)} className={`${SEG} ${preview === null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>{t.edit}</button>
+            <button type="button" aria-pressed={preview !== null} disabled={state !== "ready"} onClick={() => setPreview(handle.current?.getValue() ?? initial.text)} className={`${SEG} ${preview !== null ? "bg-tone-info-bg text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>{t.preview}</button>
           </div>
         )}
         {actions}
-        <span role="status" aria-label={`Save state: ${auto.deleted ? DELETED_NOTE : PILL[save]}`} data-save={save} className={`ml-1 text-xs ${save === "conflict" || save === "error" ? "font-medium text-tone-warning-fg" : "text-muted-foreground"}`}>{auto.deleted ? DELETED_NOTE : PILL[save]}</span>
-        <Tooltip side="bottom" content={<>Save now <kbd className="ml-1 text-muted-foreground">{SAVE_HINT}</kbd></>}>
+        <span role="status" aria-label={t.saveState(saveLabel)} data-save={save} className={`ml-1 text-xs ${save === "conflict" || save === "error" ? "font-medium text-tone-warning-fg" : "text-muted-foreground"}`}>{saveLabel}</span>
+        <Tooltip side="bottom" content={<>{t.saveNow} <kbd className="ml-1 text-muted-foreground">{isMac ? t.macSave : t.otherSave}</kbd></>}>
           <Button size="xs" variant={save === "unsaved" || save === "error" ? "default" : "ghost"} disabled={(save !== "unsaved" && save !== "error") || state !== "ready"} onClick={auto.saveNow} className="h-7 max-sm:min-h-11 disabled:opacity-60">
-            {save === "saving" ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}Save
+            {save === "saving" ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{t.save}
           </Button>
         </Tooltip>
       </Bar>
       {save === "conflict" && <ConflictBanner path={path} mine={() => handle.current?.getValue() ?? ""} disk={auto.disk} onUseDisk={auto.takeDisk} onKeepMine={auto.keepMine} />}
       {(error ?? note) && <Banner tone="danger">{error ?? note}</Banner>}
-      {auto.untracked && !error && save !== "conflict" && <Banner tone="info">Saved. {UNTRACKED_SAVE_NOTE}</Banner>}
-      {state === "loading" && <Skeleton label="Loading editor…" rows={10} />}
+      {auto.untracked && !error && save !== "conflict" && <Banner tone="info">{t.saved(untrackedSaveNote())}</Banner>}
+      {state === "loading" && <Skeleton label={t.loading} rows={10} />}
       {state === "failed" && (
         <div role="alert" className="flex flex-col items-start gap-2 p-4 text-sm">
           <p className="text-tone-danger-fg">{loadError}</p>
-          <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+          <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>{t.retry}</Button>
         </div>
       )}
       <div ref={host} hidden={state !== "ready" || preview !== null} className="min-h-0 flex-1" />
-      {state === "ready" && preview === null && <p className="flex-none border-t px-3 py-1 text-xs text-muted-foreground max-sm:hidden">{EDITOR_HINT}</p>}
-      {preview !== null && <article aria-label={`Preview of ${baseName(path)}`} data-select-source="preview" className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
+      {state === "ready" && preview === null && <p className="flex-none border-t px-3 py-1 text-xs text-muted-foreground max-sm:hidden">{t.hint}</p>}
+      {preview !== null && <article aria-label={t.previewOf(baseName(path))} data-select-source="preview" className="min-h-0 flex-1 overflow-auto px-6 py-5 text-sm leading-relaxed break-words [&>*+*]:mt-3 [&_h1]:text-xl [&_h2]:border-b [&_h2]:pb-1 [&_pre]:p-3"><Markdown text={preview} /></article>}
     </div>
   );
 }
@@ -160,13 +230,14 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
   const [note, setNote] = useState<string | null>(null);
   const file = useFile(root, path);
   const downloads = useDownloading(root, setNote);
-  if (!file) return <><Bar path={path}>{null}</Bar><Skeleton label={`Opening ${baseName(path)}…`} rows={10} /></>;
+  const t = SAY();
+  if (!file) return <><Bar path={path}>{null}</Bar><Skeleton label={t.opening(baseName(path))} rows={10} /></>;
   const downloading = downloads.busy.has(path);
   const download = () => { setNote(null); downloads.start(path); };
   const actions = (
     <>
-      <IconButton label="Mention in chat" onClick={() => onMention(path)}><AtSign aria-hidden /></IconButton>
-      <IconButton label={downloading ? "Downloading…" : "Download"} onClick={download} disabled={downloading} aria-busy={downloading || undefined}>
+      <IconButton label={t.mention} onClick={() => onMention(path)}><AtSign aria-hidden /></IconButton>
+      <IconButton label={downloading ? t.downloading : t.download}onClick={download} disabled={downloading} aria-busy={downloading || undefined}>
         {downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}
       </IconButton>
     </>
@@ -180,19 +251,20 @@ export function EditorPane({ root, path, active, reveal, onDirty, onMention }: {
       {note && <Banner tone="danger">{note}</Banner>}
       {file.kind === "image" ? (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px] p-6">
-          <img src={file.url} alt={`Preview of ${baseName(path)}`} className="max-h-full max-w-full rounded-md object-contain shadow-sm" />
+          <img src={file.url} alt={t.previewOf(baseName(path))} className="max-h-full max-w-full rounded-md object-contain shadow-sm" />
         </div>
       ) : (
-        <Empty title={file.title} body={file.body} icon={file.icon} extra={<Button size="sm" variant="outline" onClick={download} disabled={downloading}>{downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}{downloading ? "Downloading…" : "Download"}</Button>} />
+        <Empty title={file.title} body={file.body} icon={file.icon} extra={<Button size="sm" variant="outline" onClick={download} disabled={downloading}>{downloading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}{downloading ? t.downloading : t.download}</Button>} />
       )}
     </div>
   );
 }
 
 /** The Editor tab with nothing open. */
-export const NoFileOpen = ({ onFiles }: { onFiles: () => void }) => (
-  <EmptyState size="compact" icon={FileQuestion} title="No file open" line="Pick a file in the Files tab to read or edit it here." action={{ label: "Open a file", onClick: onFiles }} />
-);
+export const NoFileOpen = ({ onFiles }: { onFiles: () => void }) => {
+  const t = SAY();
+  return <EmptyState size="compact" icon={FileQuestion} title={t.noFile} line={t.pick} action={{ label: t.openFile, onClick: onFiles }} />;
+};
 
 function Empty({ title, body, icon = "unknown", extra }: { title: string; body: string; icon?: "unknown" | "warn"; extra?: ReactNode }) {
   const Icon = icon === "warn" ? TriangleAlert : FileQuestion;

@@ -1,7 +1,13 @@
+import { words } from "../../lang/lang.ts";
 import { IMAGE_EXT, joinPath, parentOf, type TreeItem } from "./workspace.files.ts";
 
 // Pure rules behind the Files panel's context menu: where "new" and "paste" land, which path a copy puts on the clipboard,
 // what can be shown in a browser tab, and what a typed name may be. No React, no requests.
+
+const SAY = words(
+  { empty: "Type a name.", slash: "A name can't contain a slash.", reserved: (name: string) => `"${name}" can't be used as a name.`, git: "\".git\" can't be created here.", bad: "That name can't be used." },
+  { empty: "Ketik sebuah nama.", slash: "Nama tidak boleh berisi garis miring.", reserved: (name) => `"${name}" tidak bisa dipakai sebagai nama.`, git: "\".git\" tidak bisa dibuat di sini.", bad: "Nama itu tidak bisa dipakai." },
+);
 
 const PDF_EXT = /\.pdf$/i;
 const NAME_MAX = 255;
@@ -24,11 +30,11 @@ export const browserTypeOf = (name: string): "pdf" | "image" | null => (PDF_EXT.
 
 /** Why `name` cannot be the name of a new file or folder, or null. The server checks again; this answers before a request. */
 export function nameProblem(name: string): string | null {
-  if (!name.trim()) return "Type a name.";
-  if (/[\\/]/.test(name)) return "A name can't contain a slash.";
-  if (name === "." || name === "..") return `"${name}" can't be used as a name.`;
-  if (name.toLowerCase() === ".git") return "\".git\" can't be created here.";
-  if (name.includes("\0") || name.length > NAME_MAX) return "That name can't be used.";
+  if (!name.trim()) return SAY().empty;
+  if (/[\\/]/.test(name)) return SAY().slash;
+  if (name === "." || name === "..") return SAY().reserved(name);
+  if (name.toLowerCase() === ".git") return SAY().git;
+  if (name.includes("\0") || name.length > NAME_MAX) return SAY().bad;
   return null;
 }
 

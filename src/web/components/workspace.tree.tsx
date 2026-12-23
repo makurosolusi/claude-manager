@@ -24,6 +24,63 @@ import type { Mention } from "@/lib/workspace.mention.ts";
 import { SearchResults } from "@/components/workspace.tree.search.tsx";
 import { mergeHits, parentsOf, useProjectSearch, type SearchHit } from "@/lib/workspace.files.search.ts";
 import { filterRows, flatten, useTreeState, type Row } from "@/lib/workspace.tree.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    uploaded: (path: string) => `Uploaded ${path}`,
+    noCopy: (why: string) => `Could not copy: ${why}`,
+    copiedPath: "Copied path", copiedRelative: "Copied relative path",
+    copiedPaths: (n: number) => `Copied ${n} paths`,
+    noCopyPaths: (why: string) => `Could not copy the paths: ${why}`,
+    filter: "Filter files",
+    actions: "File actions",
+    newFile: "New file", newFolder: "New folder", upload: "Upload", refresh: "Refresh", collapseAll: "Collapse all",
+    dismiss: "Dismiss",
+    loadingFiles: "Loading files…",
+    tree: "Project files",
+    loading: "Loading…",
+    emptyFolder: "Empty folder",
+    more: "Show more",
+    retry: "Retry",
+    outside: "This item points outside the project, so it can't be opened.",
+    actionsFor: (name: string) => `Actions for ${name}`,
+    menu: "Actions",
+    dropChoose: "Drop, then choose the folder",
+    dropInto: (dir: string) => `Drop to upload into ${dir || "the project folder"}`,
+    uploadTo: "Upload to",
+    uploadWhat: (name: string | null, n: number) => `Upload ${name ?? `${n} files`} to:`,
+    root: "Project root",
+    cancel: "Cancel",
+  },
+  {
+    uploaded: (path) => `${path} diunggah`,
+    noCopy: (why) => `Gagal menyalin: ${why}`,
+    copiedPath: "Path disalin", copiedRelative: "Path relatif disalin",
+    copiedPaths: (n) => `${fmtInt(n)} path disalin`,
+    noCopyPaths: (why) => `Gagal menyalin path: ${why}`,
+    filter: "Saring file",
+    actions: "Aksi file",
+    newFile: "File baru", newFolder: "Folder baru", upload: "Unggah", refresh: "Segarkan", collapseAll: "Ciutkan semua",
+    dismiss: "Tutup",
+    loadingFiles: "Memuat file…",
+    tree: "File proyek",
+    loading: "Memuat…",
+    emptyFolder: "Folder kosong",
+    more: "Tampilkan lagi",
+    retry: "Coba lagi",
+    outside: "Item ini mengarah ke luar proyek, jadi tidak bisa dibuka.",
+    actionsFor: (name) => `Aksi untuk ${name}`,
+    menu: "Aksi",
+    dropChoose: "Lepaskan, lalu pilih folder",
+    dropInto: (dir) => `Lepaskan untuk mengunggah ke ${dir || "folder proyek"}`,
+    uploadTo: "Unggah ke",
+    uploadWhat: (name, n) => `Unggah ${name ?? `${fmtInt(n)} file`} ke:`,
+    root: "Folder utama proyek",
+    cancel: "Tidak jadi",
+  },
+);
 
 const FOCUS = "focus-ring-inset";
 const keyOf = (r: Row) => (r.type === "item" ? r.item.path : r.key);
@@ -67,7 +124,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const picker = useRef<HTMLInputElement>(null);
   const dragOut = useMemo(() => makeDragOut(root), [root]);
 
-  const uploads = useUploads(root, (d, path) => { tree.load(d); if (d) tree.expand(d, true); onToast(`Uploaded ${path}`); });
+  const uploads = useUploads(root, (d, path) => { tree.load(d); if (d) tree.expand(d, true); onToast(SAY().uploaded(path)); });
 
   // While filtering, every folder loaded so far is searched at once, open or not.
   const rows = useMemo(() => (query.trim() ? filterRows(flatten(dirs, new Set(Object.keys(dirs)), ignored), query) : treeRows), [query, dirs, treeRows, ignored]);
@@ -98,7 +155,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const create = useInlineCreate({ root, refresh: (d) => tree.load(d), expand: tree.expand, onOpenFile, say: ops.say });
   const clip = useTreeClip({ root, refresh: (d) => tree.load(d), expand: tree.expand, say: ops.say, toast: onToast });
-  const copyText = (text: string, done: string) => navigator.clipboard.writeText(text).then(() => onToast(done), (e: unknown) => ops.say(`Could not copy: ${whyFailed(e)}`));
+  const copyText = (text: string, done: string) => navigator.clipboard.writeText(text).then(() => onToast(done), (e: unknown) => ops.say(SAY().noCopy(whyFailed(e))));
   const reportFailure = (reason: string | null) => { if (reason) ops.say(reason); };
   const focusRow = (key: string) => requestAnimationFrame(() => document.getElementById(`${uid}-${key}`)?.focus());
   /** A closed menu gives focus back to its row, unless its action put focus in a name input or dialog (moving it would cancel New File). */
@@ -122,7 +179,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
     if ((e.metaKey || e.ctrlKey) && (e.code === "KeyC" || e.code === "KeyV") && (!item || item.item.kind !== "blocked")) {
       // Copy Path (⌘⌥C) and Copy Relative Path (⌘⌥⇧C) use e.code: with Option held a Mac's e.key is "ç".
       const copyKey = e.code === "KeyC";
-      if (copyKey && e.altKey && item) { e.preventDefault(); void (e.shiftKey ? copyText(relativePathOf(item.item), "Copied relative path") : copyText(absolutePathOf(root, item.item.path), "Copied path")); return; }
+      if (copyKey && e.altKey && item) { e.preventDefault(); void (e.shiftKey ? copyText(relativePathOf(item.item), SAY().copiedRelative) : copyText(absolutePathOf(root, item.item.path), SAY().copiedPath)); return; }
       if (copyKey && !e.altKey && !e.shiftKey && item) { e.preventDefault(); clip.copy(copyTargets(item.item, sel.selected)); return; }
       if (!copyKey && !e.altKey && !e.shiftKey) { e.preventDefault(); void clip.paste(targetDir); return; }
     }
@@ -198,24 +255,25 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
   /** The name input of a new file or folder, at the top of folder `dir`'s children. */
   const newRow = (dir: string, depth: number) => (create.at?.dir === dir ? <NewItemRow key={`new:${create.at.kind}`} kind={create.at.kind} depth={depth} onSubmit={create.submit} onCancel={() => { create.cancel(); focusRow(dir); }} /> : null);
   const { selected } = sel;
-  const copyPaths = () => navigator.clipboard.writeText(selected.map((i) => i.path).join("\n")).then(() => onToast(`Copied ${selected.length} paths`), (e: unknown) => ops.say(`Could not copy the paths: ${whyFailed(e)}`));
+  const copyPaths = () => navigator.clipboard.writeText(selected.map((i) => i.path).join("\n")).then(() => onToast(SAY().copiedPaths(selected.length)), (e: unknown) => ops.say(SAY().noCopyPaths(whyFailed(e))));
   const loadingRoot = !tree.dirs[""] || (tree.dirs[""].loading && tree.dirs[""].items.length === 0);
+  const t = SAY();
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" onDragEnter={drag} onDragOver={drag} onDragLeave={(e) => { if (hasFiles(e)) { e.stopPropagation(); if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropDir(null); } }} onDrop={drop}>
       <div className="flex h-10 flex-none items-center gap-1 border-b px-2 max-sm:h-14">
         <label className="relative flex min-w-0 flex-1 items-center">
-          <span className="sr-only">Filter files</span>
+          <span className="sr-only">{t.filter}</span>
           <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); } }} placeholder="Filter files" autoComplete="off" spellCheck={false}
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); } }} placeholder={t.filter}autoComplete="off" spellCheck={false}
             className="h-7 w-full min-w-0 rounded-md border border-transparent bg-muted/60 pr-2 pl-7 text-[13px] outline-hidden placeholder:text-muted-foreground focus-visible:border-ring focus-visible:bg-background max-sm:h-11 max-sm:text-base [&::-webkit-search-cancel-button]:hidden" />
         </label>
-        <div role="toolbar" aria-label="File actions" className="flex flex-none items-center">
-          <IconButton label="New file" onClick={() => ops.ask({ kind: "file", dir: targetDir })}><FilePlus aria-hidden /></IconButton>
-          <IconButton label="New folder" onClick={() => ops.ask({ kind: "folder", dir: targetDir })}><FolderPlus aria-hidden /></IconButton>
-          <IconButton label="Upload" onClick={() => picker.current?.click()}><Upload aria-hidden /></IconButton>
-          <IconButton label="Refresh" onClick={tree.refresh}><RefreshCw aria-hidden /></IconButton>
+        <div role="toolbar" aria-label={t.actions} className="flex flex-none items-center">
+          <IconButton label={t.newFile}onClick={() => ops.ask({ kind: "file", dir: targetDir })}><FilePlus aria-hidden /></IconButton>
+          <IconButton label={t.newFolder}onClick={() => ops.ask({ kind: "folder", dir: targetDir })}><FolderPlus aria-hidden /></IconButton>
+          <IconButton label={t.upload} onClick={() => picker.current?.click()}><Upload aria-hidden /></IconButton>
+          <IconButton label={t.refresh}onClick={tree.refresh}><RefreshCw aria-hidden /></IconButton>
           <SortButton items={sortEntries} />
-          <IconButton label="Collapse all" onClick={tree.collapseAll}><ListCollapse aria-hidden /></IconButton>
+          <IconButton label={t.collapseAll}onClick={tree.collapseAll}><ListCollapse aria-hidden /></IconButton>
         </div>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { void uploads.add([...(e.target.files ?? [])], targetDir); e.target.value = ""; }} />
       </div>
@@ -223,10 +281,10 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
         <SelectionBar count={selected.length} onClear={sel.clear} onCopy={() => void copyPaths()} onDelete={() => ops.ask({ kind: "delete", items: selected })}
           onMention={() => { onMentionItems(sel.mentions()); sel.clear(); }} />
       )}
-      {ops.note && <p role="status" className="flex items-start gap-2 border-b bg-tone-info-bg px-3 py-2 text-xs text-tone-info-fg"><span className="flex-1">{ops.note}</span><button type="button" aria-label="Dismiss" onClick={ops.dismissNote} className={`inline-flex size-6 items-center justify-center rounded ${FOCUS} max-sm:size-11`}><X aria-hidden className="size-3.5" /></button></p>}
+      {ops.note && <p role="status" className="flex items-start gap-2 border-b bg-tone-info-bg px-3 py-2 text-xs text-tone-info-fg"><span className="flex-1">{ops.note}</span><button type="button" aria-label={t.dismiss}onClick={ops.dismissNote} className={`inline-flex size-6 items-center justify-center rounded ${FOCUS} max-sm:size-11`}><X aria-hidden className="size-3.5" /></button></p>}
       <UploadList items={uploads.items} onDismiss={uploads.dismiss} />
-      {loadingRoot ? <Skeleton label="Loading files…" rows={8} /> : (
-        <div role="tree" aria-label="Project files" aria-multiselectable onKeyDown={onKey} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-1" data-dir="">
+      {loadingRoot ? <Skeleton label={t.loadingFiles} rows={8} /> : (
+        <div role="tree" aria-label={t.tree}aria-multiselectable onKeyDown={onKey} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-1" data-dir="">
           {newRow("", 0)}
           {rows.map((r) => {
             const key = keyOf(r);
@@ -235,10 +293,10 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
             if (r.type === "status") {
               return (
                 <div key={key} id={`${uid}-${key}`} role="treeitem" aria-level={r.depth + 1} aria-selected={false} data-dir={r.dir} tabIndex={selected ? 0 : -1} onFocus={() => setFocus(key)} onClick={() => { setFocus(key); activate(r); }} style={indent(r.depth + 1)} className={`${base} text-muted-foreground hover:bg-accent/60`}>
-                  {r.kind === "loading" && <span className="h-3 w-24 rounded bg-muted motion-safe:animate-pulse" aria-label="Loading…" />}
-                  {r.kind === "empty" && <span className="italic">Empty folder</span>}
-                  {r.kind === "more" && <span className="text-foreground underline underline-offset-2">Show more</span>}
-                  {r.kind === "error" && <><TriangleAlert aria-hidden className="size-4 shrink-0 text-tone-danger-fg" /><span className="min-w-0 flex-1 truncate text-tone-danger-fg">{r.text}</span><span className="underline">Retry</span></>}
+                  {r.kind === "loading" && <span className="h-3 w-24 rounded bg-muted motion-safe:animate-pulse" aria-label={t.loading} />}
+                  {r.kind === "empty" && <span className="italic">{t.emptyFolder}</span>}
+                  {r.kind === "more" && <span className="text-foreground underline underline-offset-2">{t.more}</span>}
+                  {r.kind === "error" && <><TriangleAlert aria-hidden className="size-4 shrink-0 text-tone-danger-fg" /><span className="min-w-0 flex-1 truncate text-tone-danger-fg">{r.text}</span><span className="underline">{t.retry}</span></>}
                 </div>
               );
             }
@@ -251,7 +309,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 id={`${uid}-${key}`} role="treeitem" aria-level={r.depth + 1}
                 aria-expanded={item.kind === "dir" ? r.expanded : undefined} aria-selected={picked} aria-current={isCurrent || undefined} aria-disabled={!usable || undefined} aria-busy={downloads.busy.has(item.path) || undefined}
                 data-dir={item.kind === "dir" ? item.path : r.parent} tabIndex={selected ? 0 : -1}
-                title={usable ? item.path : "This item points outside the project, so it can't be opened."}
+                title={usable ? item.path : t.outside}
                 onFocus={() => setFocus(key)}
                 {...rowProps(item, () => activate(r), (e: MouseEvent) => openMenu(item, e.clientX, e.clientY))}
                 style={indent(r.depth)}
@@ -264,7 +322,7 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
                 {item.kind === "file" && <SizeCell size={item.size} />}
                 {downloads.busy.has(item.path) && <DownloadingCell estimate={downloads.estimate.get(item.path)} />}
                 {usable && (
-                  <button type="button" tabIndex={-1} aria-label={`Actions for ${item.name}`} aria-haspopup="menu"
+                  <button type="button" tabIndex={-1} aria-label={t.actionsFor(item.name)} aria-haspopup="menu"
                     onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openMenu(item, b.right - 208, b.bottom + 2); }}
                     className={`inline-flex size-6 flex-none items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground max-lg:size-9 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 ${menu?.item.path === item.path ? "[@media(hover:hover)]:opacity-100" : ""}`}>
                     <Ellipsis aria-hidden className="size-4" />
@@ -277,20 +335,20 @@ export function FileTree({ root, current, onOpenFile, onMention, onMentionItems,
           {query.trim() && <SearchResults query={query} hits={farHits} shown={rows.length > 0} busy={found.busy} capped={found.capped} error={found.error} onPick={reveal} />}
         </div>
       )}
-      <ContextMenu at={menu} label={menu ? `Actions for ${menu.item.name}` : "Actions"} items={menu ? menuItems(menu.item) : []} onClose={() => { const p = menu?.item.path; setMenu(null); if (p) refocusRow(p); }} />
+      <ContextMenu at={menu} label={menu ? t.actionsFor(menu.item.name) : t.menu} items={menu ? menuItems(menu.item) : []} onClose={() => { const p = menu?.item.path; setMenu(null); if (p) refocusRow(p); }} />
       <InfoPanel root={root} path={infoPath} onClose={() => setInfoPath(null)} onToast={onToast} />
       {dropDir !== null && (
         <div role="presentation" className="pointer-events-none absolute inset-x-0 bottom-0 top-10 flex items-end justify-center p-4">
-          <p className="rounded-lg border border-dashed border-primary bg-card px-4 py-2 text-[13px] font-medium shadow-md">{dropDir === CHOOSE ? "Drop, then choose the folder" : `Drop to upload into ${dropDir || "the project folder"}`}</p>
+          <p className="rounded-lg border border-dashed border-primary bg-card px-4 py-2 text-[13px] font-medium shadow-md">{dropDir === CHOOSE ? t.dropChoose : t.dropInto(dropDir)}</p>
         </div>
       )}
       {pendingDrop && (
-        <div role="group" aria-label="Upload to" className="flex flex-wrap items-center gap-1.5 border-t bg-card px-3 py-2 text-xs">
-          <span className="font-medium">Upload {pendingDrop.files.length === 1 ? pendingDrop.files[0]!.name : `${pendingDrop.files.length} files`} to:</span>
+        <div role="group" aria-label={t.uploadTo}className="flex flex-wrap items-center gap-1.5 border-t bg-card px-3 py-2 text-xs">
+          <span className="font-medium">{t.uploadWhat(pendingDrop.files.length === 1 ? pendingDrop.files[0]!.name : null, pendingDrop.files.length)}</span>
           {pendingDrop.dirs.map((d) => (
-            <button key={d || "/"} type="button" onClick={() => uploadTo(d)} className={`rounded border px-2 py-1 hover:bg-accent ${FOCUS} max-sm:min-h-11`}>{d || "Project root"}</button>
+            <button key={d || "/"} type="button" onClick={() => uploadTo(d)} className={`rounded border px-2 py-1 hover:bg-accent ${FOCUS} max-sm:min-h-11`}>{d || t.root}</button>
           ))}
-          <button type="button" onClick={() => setPendingDrop(null)} className={`rounded px-2 py-1 text-muted-foreground underline ${FOCUS} max-sm:min-h-11`}>Cancel</button>
+          <button type="button" onClick={() => setPendingDrop(null)} className={`rounded px-2 py-1 text-muted-foreground underline ${FOCUS} max-sm:min-h-11`}>{t.cancel}</button>
         </div>
       )}
       {ops.dialogs}

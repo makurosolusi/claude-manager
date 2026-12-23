@@ -150,10 +150,10 @@ export function mountEditor(el: HTMLElement, opts: { value: string; path: string
 export interface DiffHandle { setSideBySide(on: boolean): void; dispose(): void }
 
 /** Mounts a read-only diff of `before` against `after`, side by side or inline as the owner picked (no automatic switch by width). */
-export function mountDiff(el: HTMLElement, opts: { before: string; after: string; path: string; sideBySide: boolean }): DiffHandle {
+export function mountDiff(el: HTMLElement, opts: { before: string; after: string; path: string; sideBySide: boolean; ariaLabel: string }): DiffHandle {
   const original = modelFor(opts.before, opts.path);
   const modified = modelFor(opts.after, opts.path);
-  const editor = monaco.editor.createDiffEditor(el, { ...BASE_OPTIONS, readOnly: true, originalEditable: false, renderSideBySide: opts.sideBySide, useInlineViewWhenSpaceIsLimited: false, ariaLabel: `Changes in ${opts.path}` });
+  const editor = monaco.editor.createDiffEditor(el, { ...BASE_OPTIONS, readOnly: true, originalEditable: false, renderSideBySide: opts.sideBySide, useInlineViewWhenSpaceIsLimited: false, ariaLabel: opts.ariaLabel });
   editor.setModel({ original, modified });
   const stop = followTheme();
   return {

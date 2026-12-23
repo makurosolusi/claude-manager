@@ -1,7 +1,22 @@
 import { useState } from "react";
 import { topLevel } from "@/components/workspace.tree.ops.tsx";
-import { UNTRACKED_OP_NOTE } from "@/lib/workspace.changes.ts";
+import { untrackedOpNote } from "@/lib/workspace.changes.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { fileOp, parentOf, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
+
+const SAY = words(
+  {
+    failed: (n: number, reasons: string) => `Could not copy ${n === 1 ? "" : `${n} items. `}${reasons}`,
+    here: (n: number) => (n === 1 ? "Copied here" : `Copied ${n} items here`),
+    copied: (n: number) => (n === 1 ? "Copied" : `Copied ${n} items`),
+  },
+  {
+    failed: (n, reasons) => `Gagal menyalin ${n === 1 ? "" : `${fmtInt(n)} item. `}${reasons}`,
+    here: (n) => (n === 1 ? "Disalin ke sini" : `${fmtInt(n)} item disalin ke sini`),
+    copied: (n) => (n === 1 ? "Disalin" : `${fmtInt(n)} item disalin`),
+  },
+);
 
 interface Deps {
   root: string;
@@ -28,13 +43,13 @@ export function useTreeClip({ root, refresh, expand, say, toast }: Deps) {
       }
     }
     if (done) { refresh(dir); expand(dir, true); }
-    if (failed.length) say(`Could not copy ${failed.length === 1 ? "" : `${failed.length} items. `}${failed.join(" ")}`);
-    else say(tracked ? null : UNTRACKED_OP_NOTE);
-    if (done) toast(done === 1 ? "Copied here" : `Copied ${done} items here`);
+    if (failed.length) say(SAY().failed(failed.length, failed.join(" ")));
+    else say(tracked ? null : untrackedOpNote());
+    if (done) toast(SAY().here(done));
   };
   return {
     clip,
-    copy: (items: readonly TreeItem[]) => { const paths = topLevel(items).map((i) => i.path); setClip(paths); toast(paths.length === 1 ? "Copied" : `Copied ${paths.length} items`); },
+    copy: (items: readonly TreeItem[]) => { const paths = topLevel(items).map((i) => i.path); setClip(paths); toast(SAY().copied(paths.length)); },
     paste: (dir: string) => (clip.length ? copyInto(clip, dir) : Promise.resolve()),
     duplicate: (item: TreeItem) => copyInto([item.path], parentOf(item.path)),
   };

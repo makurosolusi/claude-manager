@@ -1,9 +1,15 @@
 import { useState, type KeyboardEvent } from "react";
 import { FilePlus, FolderPlus } from "lucide-react";
 import { reasonOf } from "@/components/workspace.tree.ops.tsx";
-import { UNTRACKED_OP_NOTE } from "@/lib/workspace.changes.ts";
+import { untrackedOpNote } from "@/lib/workspace.changes.ts";
+import { words } from "../../lang/lang.ts";
 import { nameProblem } from "@/lib/workspace.files.menu.ts";
 import { fileOp, joinPath } from "@/lib/workspace.files.ts";
+
+const SAY = words(
+  { newFile: "New file name", newFolder: "New folder name", file: "File name", folder: "Folder name" },
+  { newFile: "Nama file baru", newFolder: "Nama folder baru", file: "Nama file", folder: "Nama folder" },
+);
 
 export type NewKind = "file" | "folder";
 interface Deps {
@@ -25,7 +31,7 @@ export function useInlineCreate({ root, refresh, expand, onOpenFile, say }: Deps
     const path = joinPath(at.dir, name.trim());
     try {
       const r = await fileOp(root, at.kind === "file" ? { op: "create", path, text: "" } : { op: "mkdir", path });
-      if (r.tracked === false) say(UNTRACKED_OP_NOTE);
+      if (r.tracked === false) say(untrackedOpNote());
       refresh(at.dir);
       expand(at.dir, true);
       setAt(null);
@@ -56,9 +62,9 @@ export function NewItemRow({ kind, depth, onSubmit, onCancel }: { kind: NewKind;
     <div role="presentation" style={{ paddingLeft: `${8 + depth * 12 + 18}px` }} className="flex flex-col gap-0.5 pr-2 py-0.5">
       <label className="flex items-center gap-1.5">
         <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="sr-only">{kind === "file" ? "New file name" : "New folder name"}</span>
+        <span className="sr-only">{kind === "file" ? SAY().newFile : SAY().newFolder}</span>
         <input autoFocus value={name} disabled={busy} onChange={(e) => { setName(e.target.value); setError(null); }} onKeyDown={onKey} onBlur={() => { if (!name && !error) onCancel(); }}
-          autoComplete="off" spellCheck={false} aria-invalid={error ? true : undefined} placeholder={kind === "file" ? "File name" : "Folder name"}
+          autoComplete="off" spellCheck={false} aria-invalid={error ? true : undefined} placeholder={kind === "file" ? SAY().file : SAY().folder}
           className="h-6 min-w-0 flex-1 rounded-sm border border-ring bg-background px-1.5 text-[13px] outline-hidden max-lg:h-9 max-lg:text-base" />
       </label>
       {error && <p role="alert" className="pl-5.5 text-xs text-tone-danger-fg">{error}</p>}

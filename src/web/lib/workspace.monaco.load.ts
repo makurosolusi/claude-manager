@@ -1,8 +1,14 @@
 import type * as Monaco from "@/components/workspace.monaco.ts";
+import { words } from "../../lang/lang.ts";
 
 /** The Monaco bundle served by src/server/monaco.assets.ts (MONACO_PREFIX); it is kept out of the dashboard bundle on purpose. */
 const MONACO_JS = "/assets/monaco/workspace.monaco.js";
 const MONACO_CSS = "/assets/monaco/workspace.monaco.css";
+
+const SAY = words(
+  { failed: "The editor could not be loaded. Check your connection and try again." },
+  { failed: "Editor gagal dimuat. Periksa koneksi Anda, lalu coba lagi." },
+);
 
 let loading: Promise<typeof Monaco> | null = null;
 
@@ -17,7 +23,7 @@ export function loadMonaco(): Promise<typeof Monaco> {
     const url: string = MONACO_JS;
     loading = (import(/* @vite-ignore */ url) as Promise<typeof Monaco>).catch((e: unknown) => {
       loading = null;
-      throw new Error("The editor could not be loaded. Check your connection and try again.", { cause: e });
+      throw new Error(SAY().failed, { cause: e });
     });
   }
   return loading;
