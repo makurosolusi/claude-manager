@@ -16,6 +16,8 @@ import type { BootReport, HandoffFile, HandoffSummary } from "./host.handoff.typ
 import { scheduleCheckpoint } from "./manager.checkpoint.ts";
 import { workerBusyMaxMs } from "./manager.worker.busy.ts";
 import { handoffChildren, loadHandoffs, reattachChildren, requeueTurns, type HandoffOptions } from "./manager.reattach.ts";
+import type { TurnTail } from "../managers/turn.parts.ts";
+import { partsOf, recordParts } from "./turn.parts.store.ts";
 import { signalGroup, within } from "./chat.lines.ts";
 import { OUT_FILE_CAP_BYTES } from "./chat.stdio.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
@@ -248,12 +250,12 @@ export abstract class RegistryCore extends RegistryBase {
   private approvalIds = (id: string) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, a.id]));
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
-  protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
+  protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
     if (live.message) throw new CliError(`manager ${rec.id} is answering a message; this turn is not joined with it`, 1, "conflict");
     this.clearStaleLock(rec.id);
     delete rec.afterMessage;
     const earlierImages = images?.filter((b) => b.tag?.earlier).length;
-    if (!live.sent) live.first = { text, app, uuid, ...(earlierImages ? { earlierImages } : {}) };
+    if (!live.sent) live.first = { text, app, uuid, ...(earlierImages ? { earlierImages } : {}), ...(tail ? { tail } : {}) };
     let body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     // Workers the outage stopped (host restart, suspension) ride on the first turn, once each.
     let outage = "";
@@ -268,6 +270,11 @@ export abstract class RegistryCore extends RegistryBase {
     // With pictures the prompt hook sees their labels ahead of the body: both forms are recorded as the app's.
     if (app || body !== text) for (const seen of new Set([body, hookPromptOf(wireContent(body, images ?? []))])) this.recordApp(rec, seen);
     if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));
+    const parts = partsOf(body, text, outage, tail);
+    if (parts) {
+      (live.child.mapState.parts ??= {})[uuid] = parts;
+      this.guard(rec.id, "recording the parts of a turn", () => recordParts(rec.sessionId ?? rec.id, uuid, parts));
+    }
     live.child.send(body, uuid, images);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);

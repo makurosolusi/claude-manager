@@ -55,14 +55,20 @@ describe("the owner's words stay his when an app note rides ahead of them", () =
   const words = "tolong lanjutkan halaman laporan";
   const note = answerTurn([{ id: 4, text: "Boleh saya hapus berkas sementara?", answer: "Yes" } as OwnerQuestion]);
   const sent = `${note}\n\n${words}`;
+  // The text alone cannot say where a note ends, so the host sends the place beside it (turn.parts.ts; chat.turn.parts.test.tsx has the host's side).
+  const { messages } = [
+    { type: "user", uuid: "u1", text: sent, parts: { len: sent.length, at: note.length + 2, his: true } },
+    { type: "message", msgId: "a1", text: "Baik.", toolUses: [] },
+  ].reduce((s, e) => applyEvent(s, e as unknown as WireEvent), emptyChat());
 
   test("they are not the body of a notice card", () => {
-    expect(classifySystemMessage(note, { role: "user" })?.body).toContain("Owner answered Q-4"); // the note alone stays a card
-    expect(classifySystemMessage(sent, { role: "user" })?.body ?? "").not.toContain(words);
+    const [card, own] = messages;
+    expect(classifySystemMessage(card!.text, { role: "user" })?.body).toContain("Owner answered Q-4"); // the note alone stays a card
+    expect(card!.text).not.toContain(words);
+    expect(own).toMatchObject({ id: "u1", text: words, own: true });
   });
 
   test("they start a reply of their own", () => {
-    const messages = [{ id: "u1", role: "user", text: sent, toolIds: [] }, { id: "a1", role: "assistant", text: "Baik.", toolIds: [] }] as ChatState["messages"];
     expect(repliesOf(messages)).toEqual([{ user: "u1", ids: ["a1"] }]);
   });
 });

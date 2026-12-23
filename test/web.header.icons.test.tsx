@@ -44,7 +44,7 @@ describe("desktop triggers", () => {
     const html = frame();
     expect(html).toContain('aria-label="Notes: nothing new"');
     expect(html).toContain('aria-label="Reminders: none open"');
-    expect(html).toContain('aria-label="Jobs: none running"');
+    expect(html).toContain('aria-label="Schedule: none running"');
     expect(html).not.toContain("data-badge=");
   });
   test("Reminders shows the open count, amber when one is due", async () => {
@@ -66,8 +66,8 @@ describe("words", () => {
     expect(remindersWords({ open: 0, due: 0 })).toBe("Reminders: none open");
     expect(notesWords(2)).toBe("Notes: 2 new or changed");
     expect(notesWords(0)).toBe("Notes: nothing new");
-    expect(jobsWords({ running: 1, failed: false })).toBe("Jobs: 1 running");
-    expect(jobsWords({ running: 0, failed: true })).toBe("Jobs: none running, last run failed");
+    expect(jobsWords({ running: 1, failed: false })).toBe("Schedule: 1 running");
+    expect(jobsWords({ running: 0, failed: true })).toBe("Schedule: none running, last run failed");
   });
 });
 

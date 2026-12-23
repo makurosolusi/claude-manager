@@ -7,6 +7,7 @@ import { useApi } from "./api.client.ts";
 import { JOBS_PATH } from "./jobs.client.ts";
 import { inOwnKeys } from "./notes.float.ts";
 import { listNotes } from "./notes.client.ts";
+import { useNeeds } from "./needs.store.ts";
 import { useNow } from "./now.ts";
 import { usePeopleChat } from "./people.use.ts";
 import { REMINDERS_PATH, type ReminderList } from "./reminders.client.ts";
@@ -188,7 +189,8 @@ export function useFloatBadges(version: number): { badges: FloatBadges; jobs: Jo
   const reminders = useApi<ReminderList>(REMINDERS_PATH, { limit: 1 }, tick).data;
   const jobs = useJobsWithRuns(tick);
   const chat = usePeopleChat().unread;
-  const jb = jobsBadge(jobs.jobs.map((j) => jobs.lastRun(j.id)), jobsSeen);
+  const waits = useNeeds().view?.items.some((i) => i.kind === "job") ?? false;
+  const jb = jobsBadge(jobs.jobs.map((j) => jobs.lastRun(j.id)), jobsSeen, waits);
   return {
     badges: { chat, notes: open === "notes" ? 0 : changedSince(notes, notesSeen), due: reminders?.due ?? 0, open: reminders?.counts.open ?? 0, jobs: open === "jobs" ? { running: jb.running, failed: false } : jb },
     jobs, tick,

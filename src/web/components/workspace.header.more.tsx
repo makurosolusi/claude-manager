@@ -24,7 +24,7 @@ import { usePhone } from "@/lib/phone.use.ts";
 import { isAsleep } from "@/lib/policy.status.ts";
 import { WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
 import { useSleep } from "@/lib/sleep.live.ts";
-import { chatWords, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
+import { chatWords, FLOAT_LABEL, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
 import { toggleFloat, useFloatBadges, type FloatBadges } from "@/lib/workspace.floats.use.ts";
 
 export const FILES_NAME = "Files and tools";
@@ -129,7 +129,7 @@ export function MoreMenu({ facts, overview, openBoard, details, onRename, onDele
             {overview && <MoreEntry id="overview" icon={Activity} name="Overview" state={overview.open ? "shown" : "hidden"} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}
             <MoreEntry id="working" icon={Users} name="Working now" state={facts.presence} mark={mark("working")} kbd={WORKING_KEY} popup="dialog" onSelect={() => press(WORKING_ID)} />
             <MoreEntry id="messages" icon={MessagesSquare} name="Messages" state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
-            <MoreEntry id="jobs" icon={Timer} name="Jobs" state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
+            <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
           </Group>
           <Group label="Page">
             {asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name="Sleep mode" state={asleep ? "on" : "off"} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}

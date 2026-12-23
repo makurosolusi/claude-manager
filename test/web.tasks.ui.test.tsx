@@ -36,7 +36,7 @@ test("the board has a column per status, cards with chips, and Cancelled folded"
 
 test("a stop by the watchdog is said in plain words, with the host's own text on hover", () => {
   const html = render(createElement(TasksBoard, { now: NOW, href, items: [item(1, { status: "blocked", why: "stopped by the watchdog" })] }));
-  expect(html).toContain(">claude-manager stopped the helper, which hung or was cut off<");
+  expect(html).toContain(">The app stopped the helper, which hung or was cut off<");
   expect(html).toContain('title="stopped by the watchdog"');
 });
 

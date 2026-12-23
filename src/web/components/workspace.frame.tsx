@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, PanelLeft, X } from "lucide-react";
+import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatHeadContext, EditableTitle, FOCUS, IconButton, NO_CHAT_HEAD, type ChatHead } from "@/components/workspace.header.tsx";
 import { HeaderTools } from "@/components/workspace.header.more.tsx";
@@ -104,7 +105,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {wide
               ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
-              : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /></button>}
+              : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /><NeedsBadge className="absolute top-0.5 right-0.5" /></button>}
             <div className="flex min-w-0 items-center gap-1 px-1 overflow-hidden">
               {project && <span className="hidden max-w-48 flex-none truncate text-sm text-muted-foreground lg:inline">{project}</span>}
               {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}

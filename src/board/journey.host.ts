@@ -41,9 +41,10 @@ function requestsOf(db: Database, managerId: string): Task[] {
   ).all(managerId, ...OPEN_STATUSES, JOURNEYS_SCAN_MAX).map((r) => getTask(db, r.id)!);
 }
 
-/** The manager's open filed questions (`owner_questions`), oldest first. */
-export const openAsks = (db: Database, managerId: string): { taskId: number | null; text: string }[] =>
-  db.query<{ taskId: number | null; text: string }, [string]>("SELECT task_id AS taskId, text FROM owner_questions WHERE state = 'open' AND manager_id = ? ORDER BY asked_at, id").all(managerId);
+/** The manager's open filed questions (`owner_questions`) at `now`, oldest first, less those he put off or dismissed: nothing waits on him for them until they are back. */
+export const openAsks = (db: Database, managerId: string, now: number): { taskId: number | null; text: string }[] =>
+  db.query<{ taskId: number | null; text: string }, [string, number]>(`SELECT task_id AS taskId, text FROM owner_questions q WHERE state = 'open' AND manager_id = ?
+    AND NOT EXISTS (SELECT 1 FROM needs_snooze s WHERE s.key = 'question:' || q.id AND s.until > ?) ORDER BY asked_at, id`).all(managerId, now);
 
 /** The task the owner's last filed message went to: what the chat's open turn works on. */
 const lastFiledTask = (db: Database, managerId: string): number | null =>
@@ -62,7 +63,7 @@ export function buildJourneys(db: Database, managerId: string, now: number, chat
   const shown = requestsOf(db, managerId);
   if (!shown.length) return [];
   const times = roleTimes(db, now);
-  const asks = openAsks(db, managerId);
+  const asks = openAsks(db, managerId, now);
   const currentTask = chat.turnOpen ? lastFiledTask(db, managerId) : null;
   return shown.map((request) => {
     const steps = subtasksOf(db, request.id).slice(0, STEPS_MAX);

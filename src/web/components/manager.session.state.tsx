@@ -4,7 +4,7 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
-import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
+import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 
@@ -89,7 +89,7 @@ export function useManagerSession(id: string): SessionData {
       () => sync.cancel(),
       socket.on("snapshot", (f: Frame) => mine(f) && setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f))),
       socket.on("ev", onEv),
-      socket.on("status", (f: Frame) => mine(f) && setManager(f.manager)),
+      socket.on("status", (f: Frame) => { if (mine(f)) { setManager(f.manager); setView((v) => withStatus(v, f.manager)); } }),
       socket.on("health", (f: Frame) => mine(f) && setHealth(f.health)),
       socket.on("approval", (f: Frame) => mine(f) && setApprovals((a) => upsertApproval(a, f.approval))),
       socket.on("resolved", (f: Frame) => mine(f) && f.kind !== "policy" && setApprovals((a) => resolveApproval(a, f as never, new Date().toISOString()))),

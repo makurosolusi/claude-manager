@@ -134,11 +134,14 @@ describe("jobs badge", () => {
     expect(jobsBadge([run("a", "failed", "2026-12-19T09:10:00Z")], seen).failed).toBe(false);
     expect(jobsBadge([run("a", "skipped", "2026-12-19T09:30:00Z")], seen).failed).toBe(false);
   });
+  test("a failure he dismissed under Needs you marks nothing here either", () => {
+    expect(jobsBadge([run("a", "failed", "2026-12-19T09:30:00Z"), run("b", "running")], seen, false)).toEqual({ running: 1, failed: false });
+  });
   test("a failed run with none running shows a red !; the name says it in words", () => {
     const html = renderToStaticMarkup(<HeaderBadge mark={jobsMark({ running: 0, failed: true })} />);
     expect(html).toContain('data-badge="danger"');
     expect(html).toContain(">!<");
-    expect(jobsWords({ running: 2, failed: true })).toBe("Jobs: 2 running, last run failed");
-    expect(jobsWords({ running: 0, failed: false })).toBe("Jobs: none running");
+    expect(jobsWords({ running: 2, failed: true })).toBe("Schedule: 2 running, last run failed");
+    expect(jobsWords({ running: 0, failed: false })).toBe("Schedule: none running");
   });
 });

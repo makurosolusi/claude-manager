@@ -2,6 +2,7 @@ import type { ConnApi, ConnEntry, ConnSource, ConnStamp } from "../claude/connec
 import { CliError } from "../cli.error.ts";
 import { routed } from "../gateway/gateway.server.ts";
 import { tierOf } from "../gateway/gateway.models.ts";
+import type { TurnTail } from "../managers/turn.parts.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { avoidWithoutVision, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
@@ -21,6 +22,7 @@ export interface LastTurn {
   text: string;
   app: boolean;
   images?: ImageBlock[];
+  tail?: TurnTail;
 }
 
 /** Settings env names that route or sign requests: one of them in a settings file overrides the picked connection. */
@@ -129,9 +131,9 @@ export abstract class RegistryConnection extends TerminalLedger {
   }
 
   /** Remembers the turn for a failover resend, then writes it. */
-  protected override sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
-    this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}) });
-    super.sendLive(rec, live, text, uuid, app, images);
+  protected override sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
+    this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}), ...(tail ? { tail } : {}) });
+    super.sendLive(rec, live, text, uuid, app, images, tail);
   }
 
   /**
@@ -189,7 +191,7 @@ export abstract class RegistryConnection extends TerminalLedger {
       const t = this.lastTurns.get(id);
       if (!t || rec.mode === "terminal") return false;
       const live = await this.ensureLive(rec);
-      this.sendLive(rec, live, t.text, uuid, t.app, t.images);
+      this.sendLive(rec, live, t.text, uuid, t.app, t.images, t.tail);
       return true;
     });
   }

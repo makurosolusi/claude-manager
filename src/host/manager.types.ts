@@ -1,4 +1,5 @@
 import type { ManagersSettings } from "../config/config.managers.ts";
+import type { TurnTail } from "../managers/turn.parts.ts";
 import type { PermissionMode, PolicySnapshot } from "../policy/policy.types.ts";
 import type { Approval, Approvals } from "./approvals.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
@@ -179,6 +180,8 @@ export interface UnansweredTurn {
   uuid?: string;
   /** How many of those images (the first ones) it carried from messages before it. */
   earlierImages?: number;
+  /** Which end of `text` is the message (`turnOf`), for the page only. */
+  tail?: TurnTail;
 }
 
 /** What the child looked like when it ended (crash recovery classifies from it). */

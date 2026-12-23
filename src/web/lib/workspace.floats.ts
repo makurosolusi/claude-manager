@@ -14,7 +14,7 @@ export const FLOAT_AWAY_EVENT = "cm:float-away";
 export interface FloatDetail { name: FloatName }
 export interface FloatState extends FloatDetail { open: boolean }
 /** Each panel's name, as its header writes it. */
-export const FLOAT_LABEL: Record<FloatName, string> = { chat: "Chat", notes: "Notes", reminders: "Reminders", jobs: "Jobs" };
+export const FLOAT_LABEL: Record<FloatName, string> = { chat: "Chat", notes: "Notes", reminders: "Reminders", jobs: "Schedule" };
 /** Said in the new panel. */
 export const putAwayText = (name: FloatName): string => `${FLOAT_LABEL[name]} is put away. Nothing is lost.`;
 
@@ -50,7 +50,7 @@ export const jobsMark = (j: { running: number; failed: boolean }): BadgeMark =>
 export const chatWords = (unread: number): string => `Chat: ${unread > 0 ? `${unread} unread` : "nothing new"}`;
 export const notesWords = (changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
 export const remindersWords = (r: { open: number; due: number }): string => `Reminders: ${r.open > 0 ? `${r.open} open` : "none open"}${r.due > 0 ? `, ${r.due} due` : ""}`;
-export const jobsWords = (j: { running: number; failed: boolean }): string => `Jobs: ${j.running > 0 ? `${j.running} running` : "none running"}${j.failed ? ", last run failed" : ""}`;
+export const jobsWords = (j: { running: number; failed: boolean }): string => `${FLOAT_LABEL.jobs}: ${j.running > 0 ? `${j.running} running` : "none running"}${j.failed ? ", last run failed" : ""}`;
 
 /** When the owner last looked at a panel (ms); on first use it starts now, so old items are not all "new". */
 export function readSeen(key: string, now: number, store?: Pick<Storage, "getItem" | "setItem">): number {
@@ -85,11 +85,11 @@ export function jobsInOrder(rows: readonly JobView[]): JobView[] {
 }
 
 const FAILED: ReadonlySet<JobRun["status"]> = new Set(["failed", "timeout"]);
-/** Jobs badge: how many jobs have a run going now, and whether a run failed after the owner last opened Jobs. */
-export function jobsBadge(lastRuns: readonly (JobRun | undefined)[], seen: number): { running: number; failed: boolean } {
+/** Jobs badge: how many jobs have a run going now, and whether a run failed after the owner last opened Jobs. `waits`: "Needs you" still has a failed job; one he dismissed there is over here too. */
+export function jobsBadge(lastRuns: readonly (JobRun | undefined)[], seen: number, waits = true): { running: number; failed: boolean } {
   const runs = lastRuns.filter((r): r is JobRun => !!r);
   return {
     running: runs.filter((r) => r.status === "running").length,
-    failed: runs.some((r) => FAILED.has(r.status) && Date.parse(r.endedAt ?? r.startedAt) > seen),
+    failed: waits && runs.some((r) => FAILED.has(r.status) && Date.parse(r.endedAt ?? r.startedAt) > seen),
   };
 }

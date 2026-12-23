@@ -5,7 +5,7 @@ import { isNotesShortcut } from "./notes.float.ts";
 import { isWorkingShortcut } from "./presence.menu.ts";
 import { isScreenshotKey } from "./screenshot.keys.ts";
 import { shellShortcut } from "./shell.routes.ts";
-import { isAltShift } from "./workspace.floats.ts";
+import { FLOAT_LABEL, isAltShift } from "./workspace.floats.ts";
 import { isOpenFolderKey } from "./workspace.folders.ts";
 import { tabForAltKey } from "./workspace.panel.ts";
 import { sidebarKey } from "./workspace.sidebar.keys.ts";
@@ -56,7 +56,7 @@ export const TOP_SHORTCUTS: readonly Shortcut[] = [
   { what: "Files and tools", press: cmd("b"), heard: isFilesKey },
   { what: "Notes", press: altShift("n"), heard: isNotesShortcut },
   { what: "Reminders", press: altShift("r"), heard: (e) => isAltShift(e, "R") },
-  { what: "Schedule", press: altShift("j"), heard: (e) => isAltShift(e, "J") },
+  { what: FLOAT_LABEL.jobs, press: altShift("j"), heard: (e) => isAltShift(e, "J") },
   { what: "Messages", press: altShift("c"), heard: (e) => isAltShift(e, "C") },
   { what: "This list", press: plain("?", { shiftKey: true }), heard: (e) => isHelpKey(e, null, false) },
 ];
