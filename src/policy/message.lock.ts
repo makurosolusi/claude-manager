@@ -31,7 +31,7 @@ export function readMessageLock(id: string | null | undefined): LockState {
     const path = id ? pathOf(id) : null;
     if (!path) return null; // not a host manager, or an id the host never writes a file for
     const v = JSON.parse(readFileSync(path, "utf8")) as Partial<MessageLock> | null;
-    return typeof v?.turn === "string" && typeof v.thread === "string" && typeof v.at === "number" && Array.isArray(v.msgs) && v.msgs.every(isRef) && (v.readOnly === undefined || v.readOnly === true) ?(v as MessageLock) : "broken";
+    return typeof v?.turn === "string" && typeof v.thread === "string" && typeof v.at === "number" && Array.isArray(v.msgs) && v.msgs.every(isRef) && (v.readOnly === undefined || v.readOnly === true) ? (v as MessageLock) : "broken";
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : "broken";
   }

@@ -142,7 +142,7 @@ async function giveGroup(ctx: ChatCtx, me: Identity, group: readonly Job[], mana
     }
     const answered = wrote(db, me.deviceId, first.thread_id, first.target, at);
     const asked = jobs.some((j) => fresh.has(j.seq) && getReview(db, j.from_device, j.msg_id)?.state === "waiting");
-    if (out === "answered" || answered || asked) return finish(db, me.deviceId, jobs, "manager", asked ? "handled" : manager.central ? "read" : friend && first.kind !== "talk" ? "handled" : undefined);
+    if (out === "answered" || answered || asked) return finish(db, me.deviceId, jobs, "manager", asked ? "handled" : friend && first.kind !== "talk" ? (manager.central ? "read" : "handled") : undefined);
     if (out === "cut") { // the owner's own message came first: the manager gets this one again once it is idle
       for (const j of jobs) {
         setDesk(db, j.from_device, j.msg_id, null);
@@ -166,8 +166,15 @@ function settle(ctx: ChatCtx, db: Database, me: Identity, running: ReadonlySet<s
     const m = (ctx.managers?.() ?? []).find((x) => managerHandle(me.deviceId, x.label) === r.target);
     if (m && ctx.messaging?.(m.id)) continue; // the restarted host took the turn over: it still runs
     const row = db.query("SELECT rowid AS n FROM messages WHERE from_device = ? AND id = ?").get(r.from_device, r.msg_id) as { n: number } | null;
-    const ok = m?.central || getReview(db, r.from_device, r.msg_id)?.state === "waiting" || (row !== null && wrote(db, me.deviceId, r.thread_id, r.target, row.n));
-    finish(db, me.deviceId, [r], ok ? "manager" : "failed", m?.central ? "read" : ok ? "handled" : "unanswered");
+    const asked = getReview(db, r.from_device, r.msg_id)?.state === "waiting";
+    if (m?.central && !asked) {
+      // As in giveGroup, no notice for one passed on by hand or from an own device: `claim` left both a "talk" row.
+      const talk = db.query("SELECT 1 FROM work WHERE kind = 'talk' AND from_device = ? AND msg_id = ?").get(r.from_device, r.msg_id);
+      finish(db, me.deviceId, [r], "manager", talk ? undefined : "read");
+      continue;
+    }
+    const ok = asked || (row !== null && wrote(db, me.deviceId, r.thread_id, r.target, row.n));
+    finish(db, me.deviceId, [r], ok ? "manager" : "failed", ok ? "handled" : "unanswered");
   }
 }
 
