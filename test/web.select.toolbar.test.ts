@@ -50,12 +50,12 @@ describe("action payloads", () => {
 
 describe("copy on select setting", () => {
   const store = (v: string | null) => ({ getItem: () => v });
-  test("is on by default and when storage is unreadable", () => {
-    expect(readCopyOnSelect(store(null))).toBe(true);
-    expect(readCopyOnSelect({ getItem: () => { throw new Error("blocked"); } })).toBe(true);
+  test("F26: is off by default and when storage is unreadable, so a selection never replaces what he copied", () => {
+    expect(readCopyOnSelect(store(null))).toBe(false);
+    expect(readCopyOnSelect({ getItem: () => { throw new Error("blocked"); } })).toBe(false);
   });
-  test("off only when saved as off; writing round-trips", () => {
-    expect(readCopyOnSelect(store("off"))).toBe(false);
+  test("a stored choice stays as it was, on or off; writing round-trips", () => {
+    expect([readCopyOnSelect(store("on")), readCopyOnSelect(store("off"))]).toEqual([true, false]);
     const data = new Map<string, string>();
     writeCopyOnSelect(false, { setItem: (k, v) => void data.set(k, v) });
     expect(data.get(COPY_ON_SELECT_KEY)).toBe("off");

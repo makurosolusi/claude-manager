@@ -9,6 +9,7 @@ import { PanelSplit } from "@/components/workspace.split.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { takeEscape } from "@/lib/escape.ts";
+import { isFilesKey, isNewChatKey } from "@/lib/shortcuts.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
 
@@ -17,7 +18,6 @@ import { Z } from "@/lib/layers.ts";
 const FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background pr-[var(--notes-dock,0px)] lg:static lg:z-auto lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden`;
 /** localStorage key of the rail's shown/hidden choice. */
 export const RAIL_KEY = "cm-workspace-rail";
-const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;
 
 function useRailPref(): [boolean, () => void] {
   const [shown, setShown] = useState(() => { try { return localStorage.getItem(RAIL_KEY) !== "hidden"; } catch { return true; } });
@@ -76,10 +76,8 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
   const toggle = panel?.toggle;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!isMod(e)) return;
-      const k = e.key.toLowerCase();
-      if (k === "b" && !e.shiftKey && toggle) { e.preventDefault(); toggle(); }
-      else if (k === "o" && e.shiftKey) { e.preventDefault(); location.hash = newChatHref; focusComposer(); }
+      if (isFilesKey(e) && toggle) { e.preventDefault(); toggle(); }
+      else if (isNewChatKey(e)) { e.preventDefault(); location.hash = newChatHref; focusComposer(); }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

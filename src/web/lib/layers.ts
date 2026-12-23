@@ -8,3 +8,7 @@ export const Z = {
   overlay: "z-(--z-overlay)",
   toast: "z-(--z-toast)",
 } as const;
+
+/** On the root of a view where one picture fills the screen (the viewers, the picture editor): the floating robot stays away while one is there. */
+export const FULL_PICTURE = { "data-full-picture": "" } as const;
+export const FULL_PICTURE_SELECTOR = "[data-full-picture]";

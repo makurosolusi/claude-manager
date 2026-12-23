@@ -112,9 +112,7 @@ describe("X17 + X27: the changed-on-disk notice", () => {
     expect(solved).toEqual(["a.ts"]);
   });
   test("leaves the narrow strip of a minimized terminal", () => {
-    const at = (stack: boolean) => renderToStaticMarkup(createElement(PanelToast, { text: "a.ts changed on disk", tone: "warning", stack, onClose: noop }));
-    expect(at(false)).toContain("absolute inset-x-3");
-    expect(at(true)).not.toContain("absolute inset-x-3");
+    expect(renderToStaticMarkup(createElement(PanelToast, { text: "a.ts changed on disk", tone: "warning", onClose: noop }))).not.toContain("absolute");
   });
 });
 

@@ -1,0 +1,1 @@
+**Windows are ready to type in.** Notes, Reminders and Messages open with the cursor in the first field, a new note is stored from its first letter (no more "Empty note"), and a window that makes room for another says it is put away, not lost.

@@ -71,7 +71,8 @@ describe("presence attribution: a worker running in a chat shows Working in that
 
   test("the team popover lists working bots first with their task and time", () => {
     const html = renderToStaticMarkup(<TeamView team={team} bots={botsOf(team, [], [worker()], {})} managerId="m1" workers={[worker()]} readOnly hidePaths={false} />);
-    expect(html.indexOf(">tester<")).toBeLessThan(html.indexOf(">coder<"));
+    expect(html).toContain(">Tess (tester)<");
+    expect(html.indexOf(">Tess (tester)<")).toBeLessThan(html.indexOf(">Cody (coder)<"));
     expect(html).toContain("1 working now");
     expect(html).toContain("QA the landing page · ");
   });

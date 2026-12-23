@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { CircleAlert } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { LimitsSection } from "@/components/job.form.limits.tsx";
-import { agentOptions, projectOptions, WhatSection } from "@/components/job.form.what.tsx";
+import { AdvancedSection, wayOf } from "@/components/job.form.advanced.tsx";
+import { agentOptions, needsWho, projectOptions, WhatSection, WhoSection } from "@/components/job.form.what.tsx";
 import { WhenSection } from "@/components/job.form.when.tsx";
 import { Sheet } from "@/components/job.sheet.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
+import { touchScreen } from "@/lib/first.field.ts";
 import { blockedReason, clearDraft, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type CloseRelay, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
 import { jobAction, JOBS_PATH, runNowDone, writeJob, type JobView } from "@/lib/jobs.client.ts";
@@ -24,7 +25,9 @@ const touchedKey = (k: keyof JobForm): FieldKey => (WHEN_KEYS.includes(k) ? "whe
 /** The element to focus for a field with a problem. */
 const focusId = (k: FieldKey, f: JobForm): string =>
   k === "when" ? (f.preset === "custom" ? "job-cron" : f.preset === "hourly" ? "job-hours" : "job-at") : k === "checkCmd" ? "job-check" : `job-${k}`;
-const LIMIT_KEYS = new Set<FieldKey>(LIMITS.map((l) => l.key));
+/** Fields inside the Advanced fold: it opens for a problem in one of them. */
+export const inAdvanced = (k: FieldKey, f: JobForm): boolean =>
+  LIMITS.some((l) => l.key === k) || k === "checkCmd" || k === "gap" || (k === "when" && f.preset === "custom");
 
 /** The form start: `initial` (from an agent page or an example) over the defaults, else this tab's draft. */
 export const startForm = (initial?: Partial<JobForm>): JobForm => (initial ? { ...EMPTY_FORM, ...initial } : loadDraft() ?? EMPTY_FORM);
@@ -48,7 +51,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
   const [server, setServer] = useState<FieldErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [limitsOpen, setLimitsOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(() => wayOf(f) !== "times"); // a cron line or a loop is there: shown, not hidden
   const [asking, setAsking] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const now = useNow();
@@ -88,7 +91,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
   const showFirst = (e: FieldErrors) => {
     const k = Object.keys(e)[0] as FieldKey | undefined;
     if (!k) return;
-    if (LIMIT_KEYS.has(k)) setLimitsOpen(true);
+    if (inAdvanced(k, f)) setAdvanced(true);
     requestAnimationFrame(() => document.getElementById(focusId(k, f))?.focus());
   };
 
@@ -123,6 +126,8 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
       setBusy(false);
     }
   };
+  // The cursor starts in the text of the job, so typing goes there; not on a touch screen.
+  useEffect(() => { if (!editing && !touchScreen()) document.getElementById("job-brief")?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it opens
   const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); formRef.current?.requestSubmit(); } };
   const reason = blockedReason(all);
 
@@ -130,9 +135,10 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
     <>
       <form ref={formRef} noValidate onSubmit={(e) => void submit(e)} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
-          <WhatSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} submitHint={editing ? "saves your changes" : "creates the job"} editing={!!editing} />
-          <WhenSection f={f} set={set} errors={errors} tz={tz} now={now} editing={!!editing} />
-          <LimitsSection f={f} set={set} errors={errors} open={limitsOpen} onToggle={setLimitsOpen} />
+          <WhatSection f={f} set={set} errors={errors} submitHint={editing ? "saves your changes" : "creates the job"} editing={!!editing} />
+          {needsWho(f) && <WhoSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} />}
+          <WhenSection n={needsWho(f) ? 3 : 2} f={f} set={set} errors={errors} tz={tz} now={now} />
+          <AdvancedSection f={f} set={set} errors={errors} open={advanced} onToggle={setAdvanced} editing={!!editing} />
         </div>
         <footer className="flex shrink-0 flex-col gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
           {failure && <p role="alert" className="flex items-start gap-1.5 text-sm text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{failure}</p>}

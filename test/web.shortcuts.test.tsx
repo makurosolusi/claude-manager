@@ -1,0 +1,63 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { JOBS_SHORTCUT } from "../src/web/components/jobs.float.tsx";
+import { ShortcutsList } from "../src/web/components/shortcuts.sheet.tsx";
+import { mergeItems } from "../src/web/lib/palette.sources.ts";
+import { PAGE_WORDS, SETTING_WORDS } from "../src/web/lib/palette.words.ts";
+import { SECTIONS } from "../src/web/lib/settings.registry.ts";
+import { NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
+import { isHelpKey, keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS } from "../src/web/lib/shortcuts.ts";
+import { notesShortcutLabel } from "../src/web/lib/notes.float.ts";
+import { altShiftLabel } from "../src/web/lib/workspace.floats.ts";
+
+const noop = () => undefined;
+const ALL = [...TOP_SHORTCUTS, ...MORE_SHORTCUTS];
+
+describe("F21: one sheet with the shortcuts", () => {
+  test("every line is a press its own rule answers to, on a Mac and elsewhere, and no two share keys", () => {
+    for (const mac of [true, false]) {
+      expect(ALL.filter((s) => !s.heard(s.press(mac), mac)).map((s) => s.what)).toEqual([]);
+      const keys = ALL.map((s) => keysOf(s, mac).join("+"));
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+  test("the keys read as the buttons write them", () => {
+    const of = (what: string, mac: boolean) => keysOf(ALL.find((s) => s.what === what)!, mac);
+    expect(of("Notes", true).join("")).toBe(notesShortcutLabel(true));
+    expect(of("Notes", false).join("+")).toBe(notesShortcutLabel(false));
+    expect(of("Schedule", false).join("+")).toBe(altShiftLabel("J", false));
+    expect(JOBS_SHORTCUT).toContain("J");
+    expect([of("New chat", true), of("New chat", false), of("This list", true)]).toEqual([["⌘", "⇧", "O"], ["Ctrl", "Shift", "O"], ["?"]]);
+  });
+  test("ten first, all behind one button", () => {
+    const html = renderToStaticMarkup(<ShortcutsList mac all={false} onAll={noop} />);
+    expect(html.match(/<dt/g)).toHaveLength(10);
+    expect(html).toContain("Show all shortcuts");
+    expect(renderToStaticMarkup(<ShortcutsList mac all onAll={noop} />).match(/<dt/g)).toHaveLength(ALL.length);
+  });
+  test("? opens it, but never while typing, under a dialog or with another key held", () => {
+    const e = { key: "?", metaKey: false, ctrlKey: false, altKey: false };
+    const field = { closest: () => ({}) }, page = { closest: () => null };
+    expect(isHelpKey(e, page, false)).toBe(true);
+    expect([isHelpKey(e, field, false), isHelpKey(e, page, true), isHelpKey({ ...e, metaKey: true }, page, false), isHelpKey({ ...e, isComposing: true }, page, false), isHelpKey({ ...e, key: "/" }, page, false)]).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe("F22: the quick search knows Indonesian", () => {
+  const found = (q: string) => mergeItems(q, [], []).map((i) => `${i.group}:${i.label}`);
+  test("each word finds its page or setting", () => {
+    const want: [string, string][] = [["catatan", "Pages:Notes"], ["pengingat", "Pages:Reminders"], ["jadwal", "Pages:Jobs"], ["tugas", "Pages:Tasks"], ["pesan", "Pages:Inbox"], ["suara", "Settings:Sounds"], ["biaya", "Pages:Usage"], ["pengaturan", "Pages:Settings"],
+      ["proyek", "Pages:Projects"], ["perangkat", "Settings:Other devices"], ["tema", "Settings:Theme"], ["ingatan", "Pages:Memory"], ["agen", "Pages:Agents"]];
+    expect(want.filter(([q, row]) => !found(q).includes(row)).map(([q, row]) => `${q} -> ${row}, got ${found(q).join(", ")}`)).toEqual([]);
+    expect(found("suara").filter((r) => r.startsWith("Settings")).length).toBeGreaterThan(1);
+  });
+  test("the first letters are enough", () => { expect(found("catat")).toContain("Pages:Notes"); });
+  test("every page and every settings section has its words", () => {
+    expect([...NAV_PAGES, ...OFF_NAV_PAGES, SETTINGS_NAV].map((p) => p.path).filter((p) => !PAGE_WORDS[p])).toEqual([]);
+    expect(SECTIONS.map((s) => s.id).filter((id) => !SETTING_WORDS[id])).toEqual([]);
+  });
+  test("an English search gains no Indonesian noise", () => {
+    expect(found("mic").filter((r) => r.startsWith("Pages"))).toEqual([]);
+    expect(found("pro").filter((r) => r.startsWith("Pages"))[0]).toBe("Pages:Projects");
+  });
+});

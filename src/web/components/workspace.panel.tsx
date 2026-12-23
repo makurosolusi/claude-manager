@@ -181,7 +181,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
       ))}
       <SuggestStrip items={suggestions.items} onAct={(a, s) => act(a, s.key)} onDismiss={suggestions.dismiss} />
       </div>
-      <PanelToast {...toast} stack={slim} onClose={hideToast} />
+      <PanelToast {...toast} onClose={hideToast} />
       <ConfirmDialog
         open={closing !== null}
         destructive
