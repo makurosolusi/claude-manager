@@ -14,8 +14,7 @@ import { shellOfRow } from "@/lib/shells.view.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { useReturnFocus } from "@/lib/focus.return.ts";
-import { Z } from "@/lib/layers.ts";
-import { Portal } from "@/components/ui/portal.tsx";
+import { SideView, type ViewPlace } from "@/components/workspace.side.view.tsx";
 
 const STATE_LABEL: Record<StepState, { label: string; tone: ToneKey }> = {
   doing: { label: "Doing", tone: "info" }, review: { label: "Review", tone: "warning" }, next: { label: "Next", tone: "neutral" }, blocked: { label: "Blocked", tone: "danger" }, done: { label: "Done", tone: "success" },
@@ -85,10 +84,11 @@ interface Props {
   /** The shells the host lists; a shell row that matches one opens its drawer. */
   shells?: readonly ShellInfo[];
   onOpenShell?: (taskId: string) => void;
+  place?: ViewPlace;
 }
 
-/** The Work board as an overlay on the right: what runs now, the tasks, the debt and the last closing card. It takes focus and closes on Esc. */
-export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenShell }: Props) {
+/** The Work board: what runs now, the tasks, the debt and the last closing card. It takes focus and closes on Esc. */
+export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenShell, place }: Props) {
   const close = useRef<HTMLButtonElement>(null);
   // The latest onClose without re-running the effect (a new function each render would grab the focus again every time).
   const closeNow = useRef(onClose);
@@ -102,8 +102,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
     return () => removeEventListener("keydown", key);
   }, []);
   return (
-    <Portal>
-    <aside data-overlay id={WORK_BOARD_ID} aria-label="Work board" className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(420px,100vw)] flex-col border-l bg-background shadow-xl`}>
+    <SideView place={place} id={WORK_BOARD_ID} label="Work board" overlayWidth="w-[min(420px,100vw)]">
       <header className="flex items-center gap-2 border-b p-3">
         <ListChecks aria-hidden className="size-4 text-muted-foreground" />
         <h2 className="flex-1 text-sm font-semibold">Work board</h2>
@@ -112,8 +111,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
         <BoardBody board={board} loading={loading} error={error} shells={shells} onOpenShell={onOpenShell} />
       </div>
-    </aside>
-    </Portal>
+    </SideView>
   );
 }
 

@@ -22,10 +22,12 @@ import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { CENTRAL_AGENT_HINT, CENTRAL_NAME, isCentralRow, replyPlaceholder } from "@/lib/central.ts";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
+import { UsualRequest } from "@/components/request.usual.tsx";
 import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
 import { UndoDeleteToast } from "@/components/chat.attachments.delete.tsx";
+import { GoesOnFrom, LeftToast, NearlyFull } from "@/components/workspace.next.chat.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
@@ -66,6 +68,7 @@ import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { agentKeyOf, classifyProblem, pausedNote, pausedResumable, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
+import { modeBackLine } from "@/lib/workspace.task.mode.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
 import { speakerName, speakerOf } from "@/lib/workspace.persona.ts";
@@ -142,7 +145,14 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // The board reads on mount, at every turn end and when a worker changes (the closing card and the dock's Work card need it).
   const dock = useChatDock();
   // The docked Overview's Working now card already shows the team: the strip then speaks only for a stuck worker.
-  const runningShown = useRunningWidgetShown(dock.docked && dock.open);
+  // A helper's view or the Work board takes the Overview's place beside the chat (it comes back after), or lies over the conversation:
+  // the message box stays in reach either way.
+  const panelWorker = findWorker(openWorker, s.view.workerViews);
+  const viewing = !!panelWorker || dock.board;
+  const place = dock.docked ? "side" as const : "sheet" as const;
+  const showWorker = (task: string | null) => { if (task && dock.drawerOpen) dock.close(); setOpenWorker(task); };
+  const overviewShown = dock.docked && dock.open && !viewing;
+  const runningShown = useRunningWidgetShown(overviewShown);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
   const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
@@ -212,26 +222,28 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
-    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker, card: board.board?.card ?? null,
+    workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: showWorker, card: board.board?.card ?? null,
     logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
   };
   const runMood = idleShell ? "waiting" : activity.mood;
   const runLabel = idleShell ? "Waiting on a background command" : activity.label;
-  const strip = team && { speaker, live, mood: runMood, label: runLabel, summary, outcome, onOpenWorker: setOpenWorker, team: { workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges } };
+  const strip = team && { speaker, live, mood: runMood, label: runLabel, summary, outcome, onOpenWorker: showWorker, team: { workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges } };
   /** On a phone the request card and the "2 working" line are one bar: the card. */
   const joined = phone && live && !!strip;
   const dockData = {
-    team: team ? { team, bots: botsOf(team, pool, s.view.workerViews, teamData.spend), managerId: id, workers: s.view.workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: setOpenWorker, onJump: jumpToDelegation } : undefined,
+    team: team ? { team, bots: botsOf(team, pool, s.view.workerViews, teamData.spend), managerId: id, workers: s.view.workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: showWorker, onJump: jumpToDelegation } : undefined,
     root: m.cwd, // the chat's own folder: a link without `root` leaves the page on another project
-    run: { speaker, live, waiting: waiting > 0, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
+    run: { speaker, live, waiting: waiting > 0, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: () => { if (dock.drawerOpen) dock.close(); },
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },
   };
-  const panelWorker = findWorker(openWorker, s.view.workerViews);
-  const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
+  const sideView = panelWorker
+    ? <WorkerPanel place={place} managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />
+    : dock.board && <WorkBoard place={place} board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />;
+  const changeMode = (next: Parameters<typeof setPermissionMode>[1], task = false) => {
     setModeError(null);
-    setPermissionMode(id, next).then((r) => { setMode(next); setModeNote(r.applied === "next-start" ? "Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
+    setPermissionMode(id, next, task).then((r) => { if (!task) setMode(next);setModeNote(r.applied === "next-start" && !task ?"Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
   };
   const after = (
     <>
@@ -246,7 +258,6 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <LiveAnnouncer name={speakerName(speaker)} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <ActiveHeaderActions dock={dock} live={live} title={central ? null : taskText(headTitle(m, board.board?.journeys) ?? "", hidePaths) || null} />
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
-      {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />}
       {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
@@ -256,6 +267,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <div className="relative flex min-h-0 flex-1 flex-col">
       <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
+          {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread fates={board.board?.fates} newAt={newAt} crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={turnRuns} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
@@ -263,6 +275,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </ScrollPane>
       {/* In place of ScrollPane's wordless arrow while the view stands on a new answer. */}
       {standing && <JumpToEnd onJump={scroll.jump} />}
+      {place === "sheet" && sideView}
       </div>
       </PathContext.Provider>
       <div className="pb-[env(safe-area-inset-bottom)]">
@@ -270,12 +283,14 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
           {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
           <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
-          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          {m.mode === "chat" && <NearlyFull manager={m} usedPct={chat.contextPct} root={root?.id} working={live || waiting > 0} readOnly={readOnly} />}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
           <SimilarRequest draft={draft} />
+          <UsualRequest draft={draft} project={root?.id} />
           <ComposerFold fold={fold}><WorkspaceComposer
             onDraft={draft.type}
             managerId={id}
@@ -297,15 +312,15 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             options={<ChatOptions agent={m.agent} cwd={m.cwd}
               role={central ? { fixed: CENTRAL_NAME, reason: CENTRAL_AGENT_HINT } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
               model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}
-              mode={{ changed: mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: changeMode }} />}
+              mode={{ changed: mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: changeMode, task: { on: !!m.modeTask, back: m.modeTask?.back, onPick: () => changeMode("bypassPermissions", true) } }} />}
           /></ComposerFold>
         </div>
       </div>
     </div>
-    {dock.docked && dock.open && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
+    {place === "side" && sideView}
+    {overviewShown && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
     <UndoDeleteToast />
-    <SidePanel open={dock.drawerOpen} title="Overview" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
-    {dock.board && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
-    </div>
+    <LeftToast chat={id} />
+    <SidePanel open={dock.drawerOpen} title="Overview" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>    </div>
   );
 }

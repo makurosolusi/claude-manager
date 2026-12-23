@@ -1,4 +1,5 @@
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
+import type { HostSample } from "./tasks.usual.ts";
 
 /** Filters and keyset cursor of `tasks.list`; `agent` matches the assignee name or role, `q` the title. */
 export interface TasksListArgs {
@@ -38,6 +39,8 @@ export interface TasksVerbs {
   "tasks.inbox": { args: { managerId?: string; project?: string; limit?: number }; result: { items: InboxItem[] } };
   /** The tasks filed from these owner messages (at most 200 uuids); a message not filed yet is absent. Read-only. */
   "tasks.byMessage": { args: { uuids: string[] }; result: { items: MessageTask[] } };
+  /** What the finished requests of a project took, for the range of their kind; `costRefs` stay between host and server. Read-only. */
+  "tasks.usual": { args: { project: string }; result: { samples: HostSample[] } };
   /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
   "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null } };
   /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */

@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 // test-only: a stand-in for a stream-json `claude` that acks control requests and ends each user turn by its text:
+// (FAKE_LOG also gets `mode <permission mode>`.)
 //   "HOLD" stays open until an interrupt; "CRASH" exits 1; "ASK <tool>" sends one permission request first; anything else ends well.
 // FAKE_LOG gets one line per thing read: `user <text>`, `flags <deny rule count, or the JSON>`, `perm <tool> <behavior>`, `interrupt`.
 // FAKE_NO_FLAGS=1 refuses apply_flag_settings, as a Claude Code without it does.
@@ -52,6 +53,7 @@ for await (const line of console) {
   } else if (m.type === "control_request") {
     const sub = m.request.subtype;
     if (sub === "apply_flag_settings") log(`flags ${m.request.settings.permissions?.deny?.length ?? JSON.stringify(m.request.settings)}`);
+    if (sub === "set_permission_mode") log(`mode ${m.request.mode}`);
     if (sub === "interrupt") log("interrupt");
     const refused = sub === "apply_flag_settings" && process.env.FAKE_NO_FLAGS === "1";
     out({ type: "control_response", response: refused ? { subtype: "error", request_id: m.request_id, error: "unknown subtype" } : { subtype: "success", request_id: m.request_id, response: {} } });

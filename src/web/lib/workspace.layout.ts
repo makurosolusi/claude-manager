@@ -20,7 +20,7 @@ export const DOCK_KEY = "cm-workspace-work-dock";
 export const DOCK_CARDS_KEY = "cm-workspace-dock-cards";
 /** DOM id of the dock (the status line's `aria-controls`). */
 export const DOCK_ID = "chat-dock";
-/** DOM id of the overlay Work board. */
+/** DOM id of the Work board opened from the chat. */
 export const WORK_BOARD_ID = "work-board";
 /**
  * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins. What needs the
@@ -92,7 +92,7 @@ export function watchWidth(el: Pick<HTMLElement, "clientWidth">, onWidth: (px: n
 
 /**
  * The dock's place: beside the chat when the measured element is wide enough (open/closed remembered), otherwise a drawer
- * that starts closed. `?board=1` opens the overlay Work board, also on a hash change within the same chat.
+ * that starts closed. `?board=1` opens the Work board, also on a hash change within the same chat.
  * Put the returned `layoutRef` on the element: a callback ref, because that element mounts only after the chat has
  * loaded (earlier renders return a skeleton), so a ref object read in a mount effect would measure nothing, once.
  * `focus` is true from an explicit status-line or Activity action until the dock has moved the focus (`focused`); a plain remount never steals it.
@@ -117,7 +117,7 @@ export function useChatDock() {
   const open = dockVisible(fits, pref, drawer);
   return {
     layoutRef, docked: fits, open, drawerOpen: !fits && drawer, focus, focused, board, setBoard,
-    /** Opens the overlay Work board; the drawer steps aside first (a modal dialog would sit over it). */
+    /** Opens the Work board; the drawer steps aside first (a modal dialog would sit over it). */
     openBoard: () => { setDrawer(false); setBoard(true); },
     // Only the docked column jumps to Working now: the phone drawer opens at its top, where what needs the owner is.
     toggle: () => { if (!open && fits) setFocus(true); set(!open); }, close: () => set(false),

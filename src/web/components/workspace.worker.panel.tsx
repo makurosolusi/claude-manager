@@ -20,8 +20,7 @@ import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { childrenOf, useWorkerLog, workerLabel } from "@/lib/workspace.workers.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { useReturnFocus } from "@/lib/focus.return.ts";
-import { Z } from "@/lib/layers.ts";
-import { Portal } from "@/components/ui/portal.tsx";
+import { SideView, type ViewPlace } from "@/components/workspace.side.view.tsx";
 
 interface Props {
   managerId: string;
@@ -39,6 +38,7 @@ interface Props {
   onWorkers?: (list: WorkerView[]) => void;
   /** The chat's manager name: shows "Message <bot>" (sent through it) for a running worker. */
   relayVia?: string;
+  place?: ViewPlace;
 }
 
 const H = "text-xs font-medium tracking-wide text-muted-foreground uppercase";
@@ -60,7 +60,7 @@ export function WorkerStep({ s, hide, failed = false }: { s: SubagentStep; hide?
  * A worker's live view beside the chat: its brief, tool calls with short results, its messages and final report, plus the
  * workers it started. It reloads on the worker's own events and list refetches (no polling); Refresh reads it now.
  */
-export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hidePaths, readOnly, terminal, onClose, onOpenWorker, onWorkers, relayVia }: Props) {
+export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hidePaths, readOnly, terminal, onClose, onOpenWorker, onWorkers, relayVia, place }: Props) {
   const group = groups.find((g) => g.parentToolUseId === w.toolUseId);
   const [manual, setManual] = useState(0);
   const log = useWorkerLog(managerId, w.taskId, `${w.status}:${w.tokens ?? ""}:${w.endedAt ?? ""}:${group?.count ?? ""}:${group?.lastTool ?? ""}:${manual}`, undefined, terminal);
@@ -90,8 +90,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
   // Only a worker that ended as failed has a step that stopped it: its last tool call.
   const lastStep = state === "failed" ? l?.steps.findLast((s) => s.kind === "tool") : undefined;
   return (
-    <Portal>
-    <aside data-overlay aria-label={`${nick}'s live view`} className={`fixed inset-y-0 right-0 ${Z.overlay} flex w-[min(480px,100vw)] flex-col border-l bg-background shadow-xl`}>
+    <SideView place={place} label={`${nick}'s live view`} overlayWidth="w-[min(480px,100vw)]">
       <header className="flex items-start gap-3 border-b p-3">
         <Face role={w.type} size={32} working={state === "working"} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -127,7 +126,6 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
         )}
         {l?.final && state !== "working" && <section className="flex flex-col gap-1"><h3 className={H}>Final report</h3><div className="rounded-md bg-muted/50 p-2 text-sm [&_*]:text-sm"><Prose text={taskText(l.final, hidePaths)} /></div></section>}
       </div>
-    </aside>
-    </Portal>
+    </SideView>
   );
 }

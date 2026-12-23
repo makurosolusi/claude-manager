@@ -9,6 +9,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { getDivisionChoices } from "@/lib/managers.client.ts";
 import { modeShown, useChatDefaults } from "@/lib/workspace.defaults.ts";
 import { MODES, modeLabel, modelShort, NOT_A_SANDBOX, optionsWords, STILL_GUARDED, type AgentKey } from "@/lib/workspace.model.ts";
+import { TASK_MODE_CONFIRM, TASK_MODE_LABEL, taskModeHint } from "@/lib/workspace.task.mode.ts";
 import type { PermissionMode } from "@/lib/workspace.client.ts";
 
 const BUTTON = "inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 max-sm:min-w-11";
@@ -32,7 +33,7 @@ type Role = { value: AgentKey; cwd: string | undefined; confirm: boolean; onPick
 /** `picked`: the owner's pick; `name`: the model it really runs on, as far as known. */
 interface Model { picked: string | undefined; name: string | undefined; busy: boolean; onPick: (model: string | null) => void }
 /** `shown`: the mode that applies; `running`: what this chat itself said or was told, null for a mere default; `usual`: the default. */
-interface Mode { shown: string | null; isDefault: boolean; running: string | null; usual: string | null; onPick: (mode: PermissionMode) => void }
+interface Mode { shown: string | null; isDefault: boolean; running: string | null; usual: string | null; onPick: (mode: PermissionMode) => void; /** "Don't ask" for one task: whether it is on, and the mode after it. Left out where the chat never asks anyway. */ task?: { on: boolean; back: string | null; onPick: () => void } }
 
 /** "Don't ask" needs a yes, unless the chat already runs in it. Showing it as the default is not a yes. */
 export const needsYes = (next: PermissionMode, running: string | null): boolean => next === "bypassPermissions" && running !== next;
@@ -59,17 +60,18 @@ const Guarded = () => <ul className="list-disc space-y-1 pl-4">{STILL_GUARDED.ma
 export function ChatOptionsView({ role, model, mode }: { role: Role | null; model: Model; mode: Mode }) {
   const id = useId();
   const [to, setTo] = useState<AgentKey | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"chat" | "task" | null>(null);
   const pickable = role && "value" in role ? role : null;
   const roles = useRoles(pickable?.cwd, !!pickable);
   // A team not listed yet (still loading) is never shown as plain Claude.
   const roleName = !role ? "" : "fixed" in role ? role.fixed : roles.find((r) => r.key === role.value)?.label ?? "Team";
   const modelName = usualTag(modelShort(model.name), !model.picked && !!model.name);
-  const modeName = usualTag(modeLabel(mode.shown), mode.isDefault);
-  const words = optionsWords({ role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: mode.shown });
+  const lent = mode.task?.on === true;
+  const modeName = lent ? TASK_MODE_LABEL : usualTag(modeLabel(mode.shown), mode.isDefault);
+  const words = optionsWords({ role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? TASK_MODE_LABEL : mode.shown });
   const all = `Options: ${[roleName, modelName, modeName].filter(Boolean).join(", ")}`;
   const pickRole = (key: AgentKey) => (key === pickable?.value ? undefined : pickable?.confirm ? setTo(key) : pickable?.onPick(key));
-  const pickMode = (m: PermissionMode) => (needsYes(m, mode.running) ? setAsking(true) : mode.onPick(m));
+  const pickMode = (m: PermissionMode) => (needsYes(m, lent ? null : mode.running) ? setAsking("chat") : mode.onPick(m));
   return (
     <span className="relative inline-flex max-w-full min-w-0 [&>span]:min-w-0">
       <Popover label="Options" trigger={(p) => (
@@ -104,7 +106,8 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
       <ParkedPopover id={`${id}-mode`} anchor={id} label="Choose how much Claude asks">
         <div role="menu" aria-label="Mode" className="w-80 max-w-full">
           {mode.shown && !MODES.some((m) => m.value === mode.shown) && <Option on label={modeLabel(mode.shown)} hint="Set outside the dashboard" onPick={() => {}} disabled />}
-          {MODES.map((m) => <Option key={m.value} on={mode.shown === m.value} label={m.label} tag={mode.usual === m.value ? "(default)" : undefined} hint={m.hint} onPick={(e) => closeMenu(e, () => pickMode(m.value))} />)}
+          {MODES.map((m) => <Option key={m.value} on={!lent && mode.shown === m.value} label={m.label} tag={mode.usual === m.value ? "(default)" : undefined} hint={m.hint} onPick={(e) => closeMenu(e, () => pickMode(m.value))} />)}
+          {mode.task && <Option on={lent} label={TASK_MODE_LABEL} hint={taskModeHint(mode.task.back)} onPick={(e) => closeMenu(e, () => { if (!lent) setAsking("task"); })} />}
           <div className="border-t py-1"><ComposerEntry icon={ShieldCheck} name={GUARD_TITLE} popup="dialog" onSelect={() => openParked(`${id}-guard`)} /></div>
         </div>
       </ParkedPopover>
@@ -125,13 +128,13 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
         onCancel={() => setTo(null)}
       />
       <ConfirmDialog
-        open={asking}
+        open={asking !== null}
         destructive
-        title={'Switch to "Don\'t ask"?'}
-        body={<div className="space-y-2"><p>Claude will run commands and change files without asking, and approval cards stop showing.</p><p>Still guarded:</p><Guarded /><p>{NOT_A_SANDBOX} Your Claude Code settings can turn this mode off.</p></div>}
+        title={asking === "task" ? 'Switch to "Don\'t ask" for this task?' : 'Switch to "Don\'t ask"?'}
+        body={<div className="space-y-2"><p>Claude will run commands and change files without asking, and approval cards stop showing.</p>{asking === "task" && <p>{TASK_MODE_CONFIRM}</p>}<p>Still guarded:</p><Guarded /><p>{NOT_A_SANDBOX} Your Claude Code settings can turn this mode off.</p></div>}
         confirmLabel="Switch"
-        onConfirm={() => { setAsking(false); mode.onPick("bypassPermissions"); }}
-        onCancel={() => setAsking(false)}
+        onConfirm={() => { setAsking(null); if (asking === "task") mode.task?.onPick(); else mode.onPick("bypassPermissions"); }}
+        onCancel={() => setAsking(null)}
       />
     </span>
   );
@@ -145,7 +148,7 @@ interface ChatOptionsProps {
   /** `running`: the model the chat last said it runs on. */
   model: Pick<Model, "picked" | "busy" | "onPick"> & { running?: string };
   /** `changed`, `running`, `picked`, `live`: see `modeShown`. */
-  mode: Pick<Mode, "onPick"> & { changed: string | null; running: string | null; picked: string | undefined; live: boolean };
+  mode: Pick<Mode, "onPick"> & { changed: string | null; running: string | null; picked: string | undefined; live: boolean; /** "Don't ask" for one task; `back`: the mode after it, when it is on. */ task: { on: boolean; back?: string; onPick: () => void } };
 }
 
 /** The Options button with the defaults of this chat filled in. */
@@ -155,11 +158,15 @@ export function ChatOptions({ role, agent, cwd, model, mode }: ChatOptionsProps)
   const [left, setLeft] = useState<string>();
   const running = model.running === left ? undefined : model.running;
   const name = model.picked ?? (mode.live ? running ?? usual.model : usual.model ?? running);
+  const now = modeShown({ ...mode, usual: usual.mode });
+  const { on, onPick } = mode.task;
+  // While it is on, a mode he stored or one the CLI reports changes nothing about what is shown.
+  const task = on ? { on, back: mode.task.back ?? null, onPick } : now.shown === "bypassPermissions" ? undefined : { on, back: now.shown, onPick };
   return (
     <ChatOptionsView
       role={role}
       model={{ picked: model.picked, name, busy: model.busy, onPick: (m) => { if (m === null) setLeft(model.running); model.onPick(m); } }}
-      mode={{ ...modeShown({ ...mode, usual: usual.mode }), running: mode.changed ?? mode.running, usual: usual.mode, onPick: mode.onPick }}
+      mode={{ ...now, running: mode.changed ?? mode.running, usual: usual.mode, onPick: mode.onPick, task }}
     />
   );
 }

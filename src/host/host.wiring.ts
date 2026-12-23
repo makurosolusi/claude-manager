@@ -40,7 +40,9 @@ import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
-import { managerMode } from "../policy/preset.facts.ts";
+import { managerMode, settingsMode } from "../policy/preset.facts.ts";
+import { goOnInNew } from "./chat.next.ts";
+import { anchorFor, requestOver } from "./task.mode.ts";
 import { hostWatchDeps, watchdogTicker } from "../supervise/watchdog.tick.ts";
 import { managerNotifier, runNotify } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
@@ -261,7 +263,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     }
   };
   const reg = (registry = new ManagerRegistry({
-    permissionMode, claudeBin,approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
+    permissionMode, settingsMode: (rec) => settingsMode(rec.cwd), claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
     firstTurn: (rec, text) => brain.firstTurn(rec, text), beforeTurn: (rec, uuid) => tracker.beforeTurn(rec, uuid), addDirs: (rec) => brain.addDirs(rec),
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
@@ -324,6 +326,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
+    ...(tasks.db ? { taskAnchor: (id: string) => anchorFor(tasks.db!, id, reg.workNow(id).working), goOn: (id: string) => goOnInNew({ reg, db: tasks.db!, takeover: (old, next) => brain.takeover(old, next), changed: (ids) => needs?.changed(ids), log }, id) } : {}),
     board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log, voiceOwner: (id, text, dictated) => void replies?.ownerText(id, text, "web", dictated),
   });
@@ -382,8 +385,17 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const sleepNotice = sleepNotifier({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused, log });
   const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
+  // "Don't ask" lent for one task ends here; a task list that can't be read ends it too.
+  const loanTick = () => reg.lendTick((id, working) => {
+    try {
+      const m = reg.status(id).manager.modeTask;
+      return tasks.db && m ? requestOver(tasks.db, id, m, working) : "unclear";
+    } catch (err) {
+      return log(`manager ${id}: its task could not be read, so "Don't ask" ends: ${msg(err)}`), "unclear";
+    }
+  });
   // Not awaited, also at boot: answers a stop left undelivered go out now, and the first list is read.
-  const needsTick = () => (markTick("needs"), budget?.refresh(), void asked.tick(), void list.tick(), void away.tick());
+  const needsTick = () => (markTick("needs"), void loanTick(), budget?.refresh(), void asked.tick(), void list.tick(), void away.tick());
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
   return {

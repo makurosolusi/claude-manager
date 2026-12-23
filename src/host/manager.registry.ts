@@ -10,7 +10,7 @@ import { setCallName } from "./manager.animals.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
-import { RegistryMessage } from "./manager.message.ts";
+import { RegistryLend } from "./manager.lend.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
@@ -35,7 +35,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * Owns every manager child of the host (PLAN/10 §4, §5): start, send/resume, stop, pins, approvals, reaping. Every
  * spawn, send, stop and drop of one manager runs under its writer lock, so a record never loses a live child.
  */
-export class ManagerRegistry extends RegistryMessage {
+export class ManagerRegistry extends RegistryLend {
   /** Starts a manager, or continues the project's pinned one unless `separate`. `ownerTry`: the owner's own start, which may try an exhausted connection (`ownerTries`). */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean; workspace?: boolean; ownerTry?: boolean }): Promise<ManagerRecord> {
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
@@ -191,6 +191,7 @@ export class ManagerRegistry extends RegistryMessage {
    */
   async setPermissionMode(id: string, mode: PermissionMode, by: string, confirm = false): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }> {
     this.get(id);
+    if (this.endLoan(id, "picked")) await this.finishLoan(id); // his new pick starts from the chat's own mode
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
       // Bypass lifts every approval: only on an explicit confirm, as the policy presets ask (preset.service.ts). It then stays for
@@ -203,6 +204,7 @@ export class ManagerRegistry extends RegistryMessage {
         throw new CliError(`Claude Code would not switch to ${mode}: ${out.refused}`, 1, "conflict");
       }
       r.permissionMode = mode;
+      delete r.modeBack;
       this.setStatus(r, r.status, true); // persists and pushes the record
       this.log(`manager ${id}: permission mode ${mode} (by ${by}${out?.applied === false ? `; next start only: ${out.reason}` : ""})`);
       return { manager: { ...r }, applied: out?.applied ? "live" : "next-start", ...(out?.applied === false ? { reason: out.reason } : {}) };
@@ -262,12 +264,14 @@ export class ManagerRegistry extends RegistryMessage {
   async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
     this.cancelResume(id);
+    if (reason === "owner") this.endLoan(id, "stopped");
     await this.locks.withWriter(id, async () => {
       // The owner's Stop on a manager already suspended (a host cut, a budget stop): it is the owner's now, so no watchdog alert follows.
       const idle = !this.live.has(id) && !this.terms.has(id);
       if (reason === "owner" && idle && rec.status === "suspended" && rec.exit && rec.exit.reason !== "owner") this.recordExit(id, { exit: { ...rec.exit, reason: "owner", problem: undefined } });
       await this.stopLocked(id, reason);
     });
+    if (reason === "owner") await this.finishLoan(id);
     return { ...rec };
   }
 
@@ -295,6 +299,24 @@ export class ManagerRegistry extends RegistryMessage {
     for (const m of this.state.managers) if (!m.pinned) this.cancelResume(m.id);
     this.setStatus(rec, rec.status, true); // persists and pushes the new pin
     return { ...rec };
+  }
+
+  /** Links a chat and the one it goes on in (chat.next.ts); null takes the link back. Persisted and pushed. 404. */
+  linkChats(id: string, next: string | null): void {
+    const old = this.get(id);
+    const fresh = next === null ? null : this.get(next);
+    if (fresh) fresh.continuedFrom = { session: old.sessionId ?? old.id, ...(old.name ?? old.title ? { title: old.name ?? old.title } : {}) };
+    if (fresh) old.continuedIn = fresh.id;
+    else delete old.continuedIn;
+    for (const r of fresh ? [old, fresh] : [old]) this.setStatus(r, r.status, true);
+  }
+
+  /** What waited for the chat's next turn went to the chat it goes on in: it is not read a second time here. */
+  noteTaken(id: string): void {
+    const rec = this.get(id);
+    delete rec.note;
+    delete rec.ownerNote;
+    this.persist();
   }
 
   /** T-854: makes `id` the host's only Central (flag and pin; any other record loses the flag), persisted and pushed. 404. */

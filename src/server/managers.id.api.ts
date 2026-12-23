@@ -19,8 +19,8 @@ import { privateApproval, privateRecord } from "./privacy.state.ts";
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z-]+))?$/;
 const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "callname", "permission-mode"] as const;
 const READ_SUBS = ["transcript", "messages"];
-const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
-export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
+const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain", "next"];
+export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, forbidden: 403, notFound: 404 } as const;
 
 export const trim = (p: string) => p.replace(/\/+$/, "") || "/";
 export const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -108,7 +108,7 @@ const PERMISSION_MODES = SETTABLE_MODES;
 // Host-verb adapter for the workspace verbs (docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
 const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[], now: boolean, owner: boolean, dictated: boolean) =>
   call({ verb: "send", args: { managerId, text, uuid, by, owner, ...(imageIds.length ? { imageIds } : {}), ...(now ? { now } : {}), ...(dictated ? { dictated } : {}) } });
-const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string, confirm: boolean) => call({ verb: "permissionMode", args: { managerId, mode, by, ...(confirm ? { confirm } : {}) } });
+const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string, confirm: boolean, task: boolean) => call({ verb: "permissionMode", args: { managerId, mode, by, ...(confirm ? { confirm } : {}), ...(task ? { task } : {}) } });
 
 /** Files an owner message in the task inbox (`tasks.capture`); a failure is logged, never the send's failure (the message is already delivered). */
 async function captureRequest(managerId: string, uuid: string, text: string, question: boolean): Promise<void> {
@@ -143,7 +143,9 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     if (body.confirm !== undefined && typeof body.confirm !== "boolean") throw new CliError("confirm: expected true or false");
     // bypassPermissions needs `confirm: true` here and at the host verb, as the policy presets ask for it.
     if (body.mode === "bypassPermissions" && body.confirm !== true) throw new CliError(`Not changed. ${BYPASS_RISK} Confirm to use it (confirm: true).`, 1, "conflict");
-    return Response.json(await hostPermissionMode(managerId, body.mode as PermissionMode, by, body.confirm === true));
+    if (body.task !== undefined && (body.task !== true || body.mode !== "bypassPermissions")) throw new CliError("task: only true, with bypassPermissions");
+    if (body.task && !owner) return fail(HTTP.forbidden, `Only the owner can turn on "Don't ask" for a task`);
+    return Response.json(await hostPermissionMode(managerId, body.mode as PermissionMode, by, body.confirm === true, body.task === true));
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
   if (sub === "stop") return Response.json(await callRecord({ verb: "stop", args: { managerId } }));
@@ -160,6 +162,7 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
   const how = body.how as RecoverHow;
   if (!RECOVER_HOW.includes(how)) throw new CliError(`how: use one of ${RECOVER_HOW.join(", ")}`);
   if (body.note !== undefined && typeof body.note !== "boolean") throw new CliError("note: expected true or false");
+  if (how === "next" && !owner) return fail(HTTP.forbidden, "Only the owner moves a chat's requests to a new chat");
   return Response.json(await callRecord({ verb: "recover", args: { managerId, how, note: body.note as boolean | undefined } }), { status: HTTP.created });
 }
 

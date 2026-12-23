@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskHistory, TaskListItem, TaskPage, TaskPriority, TaskStatus } from "../../tasks/tasks.types.ts";
 import { TASKS_PAGE_DEFAULT, TASKS_TICK_MS } from "../../tasks/tasks.types.ts";
+import type { UsualByKind } from "../../tasks/tasks.usual.kind.ts";
 import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
 import { fetchNodes, fetchNodeStatus } from "./nodes.client.ts";
@@ -17,6 +18,7 @@ export { whyFailed };
 export const fetchTasks = (q: Record<string, string | number | undefined>) => apiJson<TaskPage>("GET", withQuery(TASKS_PATH, q));
 export const fetchTask = (id: number, historyBefore?: number) => apiJson<TaskDetail>("GET", withQuery(`${TASKS_PATH}/${id}`, { historyBefore }));
 export const fetchAnalytics = (since: number, project?: string) => apiJson<TaskAnalytics>("GET", withQuery(`${TASKS_PATH}/analytics`, { since, project }));
+export const fetchUsual = (project: string) => apiJson<{ usual: UsualByKind }>("GET", withQuery(`${TASKS_PATH}/usual`, { project }));
 
 /** The stores have no etag, so If-Match is the wildcard the header check needs (as in jobs.client). */
 const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body, "*");
