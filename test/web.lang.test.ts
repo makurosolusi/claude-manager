@@ -207,6 +207,15 @@ describe("translated files", () => {
     expect(found(`export const get = <T>(path: string): Promise<T> => apiJson<T>("GET", path); const why = "Could not read it";`)).toEqual(["Could not read it"]);
     expect(() => shownStrings("const = <<")).toThrow();
   });
+  test("a quote inside a regular expression after an arrow or a block is not the start of a string", () => {
+    expect(untranslated(`const q = (w: string) => /["')\\]]*$/.test(w) ? 1 : 0; if (q("a")) {} /'/.test("b"); const s = "Seen after it";`)).toEqual(["Seen after it"]);
+  });
+  test("a source read wrongly throws instead of hanging or passing", () => {
+    // \`+\` before a regular expression is not one of the places the reader knows, so its quote opens a string.
+    expect(() => shownStrings(`const n = 1 + /"/.source.length;`)).toThrow("string never closed");
+    expect(() => shownStrings("const n = 1 + /`/.source.length;")).toThrow("template never closed");
+    expect(() => shownStrings("const n = {} / 2;")).toThrow("regular expression never closed");
+  });
   test("the list is sorted and names each file once", () => expect(DONE).toEqual([...new Set(DONE)].sort()));
   test("every file on the list shows only words from a table", async () => {
     const hits: string[] = [];
