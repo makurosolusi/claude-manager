@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { networkInterfaces } from "node:os";
+import { completeOffer } from "../browser/video.stream.offer.ts";
 import { answerScript, senderScript } from "../browser/video.stream.ts";
 import { CliError } from "../cli.error.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
@@ -98,7 +100,7 @@ async function pageValue(id: string, what: string, script: string, deps: Browser
 
 const isSdp = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= SDP_MAX_CHARS;
 
-/** The two stream POSTs: the sdp is passed on as is, and neither logged nor kept. */
+/** The two stream POSTs: the offer is completed for other devices (video.stream.offer.ts); no sdp is logged or kept. */
 async function stream(path: string, b: { key?: unknown; answer?: unknown }, deps: BrowserDeps): Promise<Response> {
   const answer = (b.answer ?? {}) as { type?: unknown; sdp?: unknown };
   const answering = path === VIDEO_ANSWER_PATH;
@@ -116,7 +118,7 @@ async function stream(path: string, b: { key?: unknown; answer?: unknown }, deps
     const offer = (await pageValue(s.id, "start the stream", senderScript(key), deps)) as { type?: unknown; sdp?: unknown } | null;
     if (offer?.type !== "offer" || !isSdp(offer.sdp)) return fail(BAD_GATEWAY, `the video browser ${s.id} gave no usable offer`);
     touch(s.id, deps);
-    return Response.json({ offer: { type: "offer", sdp: offer.sdp }, key });
+    return Response.json({ offer: { type: "offer", sdp: completeOffer(offer.sdp, networkInterfaces()) }, key });
   } catch (err) {
     return fail(BAD_GATEWAY, (err as Error).message);
   }
