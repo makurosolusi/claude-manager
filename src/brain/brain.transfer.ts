@@ -93,7 +93,7 @@ export async function importNotes(notes: ExportedNote[], o: { key?: string; acto
       continue;
     }
     const r = await addNote({
-      scope: n.scope, text: n.text, ...(n.why ? { why: n.why } : {}), pinned: n.pinned, actor: n.source?.by === "owner" ? o.actor : "manager:import", key: o.key,
+      scope: n.scope, via: "migration", text: n.text, ...(n.why ? { why: n.why } : {}), pinned: n.pinned, actor: n.source?.by === "owner" ? o.actor : "manager:import", key: o.key,
       ...(section ? { section: section as BrainSectionId } : {}), ...(Date.parse(n.createdAt) ? { now: new Date(n.createdAt) } : {}),
     });
     if (r.merged) report.skipped++;

@@ -135,13 +135,14 @@ export interface Placed {
 }
 
 /**
- * Adds a note's pieces, or returns the near-duplicate already there (`merged`), pinning it when the new one asks for a
+ * Adds a note's pieces, or returns the near-duplicate already there (`merged`), pinning it when the owner's new one asks for a
  * pin. A full layer rolls its oldest unpinned note to the archive.
  */
 export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false, owner = source.by === "owner"): Placed {
   const pieces = piecesOf(text, b.items);
-  if (pinned) for (const p of pieces) if (p.dup) p.dup.pinned = true;
-  const made = pieces.filter((p) => !p.dup).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, createdAt: now, source, uses: 0 }));
+  if (pinned && owner) for (const p of pieces) if (p.dup) p.dup.pinned = true;
+  const part = pieces.length > 1 ? { part: true as const } : {};
+  const made = pieces.filter((p) => !p.dup).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, createdAt: now, source, uses: 0, ...part }));
   b.items.push(...made);
   const rolled = archiveGlobal(b, made.slice(LIVE_PIECES_MAX).map((i) => i.id));
   const fresh = new Set(made.map((i) => i.id));
