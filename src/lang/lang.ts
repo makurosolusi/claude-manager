@@ -3,8 +3,8 @@
 
 export type Lang = "en" | "id";
 
-/** Whether an Indonesian owner sees the interface in Indonesian. Off until every task of wave 1 is merged and looked at; off again is the way back. */
-export const INTERFACE_INDONESIAN = false;
+/** Whether an Indonesian owner sees the interface in Indonesian. On since wave 1 (2026-12-23); off again is the way back. */
+export const INTERFACE_INDONESIAN = true;
 
 /** The names an Indonesian "Managers write to me in" (`ownerLanguage`) goes by. */
 const INDONESIAN_RE = /^(?:id|ind|indonesia|indonesian|bahasa)\b/i;

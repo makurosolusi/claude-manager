@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { loadConfigSync, configPath } from "../src/config/config.store.ts";
-import { langOf } from "../src/lang/lang.ts";
 import { liveMeta } from "../src/server/dashboard.meta.ts";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -48,11 +47,16 @@ describe("liveMeta", () => {
     expect(meta().error).toBeNull();
   });
 
-  test("the interface's language follows ownerLanguage, read again on every call (English while Indonesian is switched off)", () => {
+  test("the interface's language follows ownerLanguage, read again on every call", () => {
     const meta = liveMeta(state);
     expect(meta().lang).toBe("en");
     save({ ownerLanguage: "id" });
-    expect(meta().lang).toBe(langOf("id"));
+    expect(meta().lang).toBe("id");
+    save({ ownerLanguage: "ja" });
+    expect(meta().lang).toBe("en");
+    save({ ownerLanguage: "id" });
+    save({});
+    expect(meta().lang).toBe("en"); // "Automatic": no language set
   });
 
   test("sync state is spread live", () => {

@@ -72,6 +72,9 @@ Index both labels whatever the language, and keep `palette.words.ts` as synonyms
 - Each task runs `bun test test/web.lang.test.ts test/web.words.test.ts` plus its components' tests, then `bunx tsc --noEmit`.
 
 ## 8. Waves
+
+**Wave 1 is on (2026-12-23):** `INTERFACE_INDONESIAN = true`.
+
 **Wave 1, workspace.** Task 0 goes first, alone. A-D and H can then run together; E-G start once the two current workers have merged.
 
 | Task | Owns (components and same-named lib files) | Matches |

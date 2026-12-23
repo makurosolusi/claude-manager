@@ -48,10 +48,11 @@ describe("langOf", () => {
     expect(["id", " ID ", "id-ID", "Indonesia", "Indonesian", "bahasa Indonesia"].map((l) => langOf(l, true))).toEqual(Array(6).fill("id"));
     expect([null, undefined, "", "en", "English", "ja", "Idris"].map((l) => langOf(l, true))).toEqual(Array(7).fill("en"));
   });
-  test("without the switch nobody sees Indonesian (wave 1 turns it on)", () => {
-    expect(INTERFACE_INDONESIAN).toBe(false);
-    expect(langOf("id")).toBe("en");
-    expect(currentLang()).toBe("en");
+  test("the switch is on (wave 1): an Indonesian owner gets Indonesian, everybody else English; off again is the way back", () => {
+    expect(INTERFACE_INDONESIAN).toBe(true);
+    expect([langOf("id"), langOf("ja"), langOf(null)]).toEqual(["id", "en", "en"]); // null: "Automatic"
+    expect(langOf("id", false)).toBe("en");
+    expect(currentLang()).toBe("en"); // nothing is Indonesian until the page says so
   });
   test("the word of a picture mark still follows the setting itself", () => {
     expect([pictureWord("id"), pictureWord("Bahasa"), pictureWord("en"), pictureWord(null)]).toEqual(["Gambar", "Gambar", "Image", "Image"]);
