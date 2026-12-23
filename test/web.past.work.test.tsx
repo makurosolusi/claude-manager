@@ -76,7 +76,7 @@ describe("over the box", () => {
     try {
       setCurrentLang("id");
       flushSync(() => root.render(createElement(PastWork, { draft, project: "p" })));
-      expect(markupOf(box)).toContain("Mirip dengan:");
+      expect(markupOf(box)).toContain("Mirip:");
       expect(markupOf(box)).toContain("sempat macet: <b>no access</b>");
       expect(markupOf(box)).not.toContain("got stuck");
     } finally { setCurrentLang("en"); }

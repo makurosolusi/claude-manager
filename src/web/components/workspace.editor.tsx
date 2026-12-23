@@ -65,7 +65,7 @@ const SAY = words(
     pill: { saved: "Tersimpan", unsaved: "Belum disimpan", saving: "Menyimpan…", conflict: "Bentrok", error: "Gagal disimpan" },
     editing: (path) => `Mengedit ${path}`,
     mdView: "Tampilan Markdown",
-    edit: "Edit",
+    edit: "Ubah",
     preview: "Lihat",
     saveState: (state) => `Status simpan: ${state}`,
     saveNow: "Simpan sekarang",

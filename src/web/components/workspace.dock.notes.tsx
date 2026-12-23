@@ -30,14 +30,14 @@ const agoId = (iso: string, now: number): string => (Number.isNaN(Date.parse(iso
 
 const SAY = words(
   {
-    one: "note", many: "notes", total: (n: number) => `${n} ${n === 1 ? "note" : "notes"}`, fresh: (n: number) => `${n} new`,
+    one: "note", many: "notes", total: (n: number) => `${n} ${n === 1 ? "note" : "notes"}`, fresh: (n: number) => `${n} new`, you: "You",
     wrote: (who: string, when: string) => `${who} wrote a note ${when}`, lastBy: (count: number | null, who: string, when: string) => `${count === null ? "" : `${count} new notes, `}the last by ${who} ${when}`,
     ago: (iso: string, now: number) => ago(iso, now), agoInSentence: (iso: string, now: number) => ago(iso, now).toLowerCase(), // "Just now" stands inside a sentence here
     emptyTitle: "No notes yet", emptyLine: "Ideas, meeting notes and decisions, yours and your managers'.", create: "New note", pinned: "Pinned", list: "Notes", seeAll: "See all",
     start: "start a note", starting: "Starting…", stale: "the notes", loading: "Loading notes", newList: "New notes",
   },
   {
-    one: "catatan", many: "catatan", total: (n) => `${fmtInt(n)} catatan`, fresh: (n) => `${fmtInt(n)} baru`,
+    one: "catatan", many: "catatan", total: (n) => `${fmtInt(n)} catatan`, fresh: (n) => `${fmtInt(n)} baru`, you: "Anda",
     wrote: (who, when) => `${who} menulis catatan ${when}`, lastBy: (count, who, when) => `${count === null ? "" : `${fmtInt(count)} catatan baru, `}terakhir oleh ${who} ${when}`,
     ago: (iso, now) => agoId(iso, now), agoInSentence: (iso, now) => agoId(iso, now),
     emptyTitle: "Belum ada catatan", emptyLine: "Ide, catatan rapat, dan keputusan, dari Anda dan para manager.", create: "Catatan baru", pinned: "Disematkan", list: "Catatan", seeAll: "Lihat semua",
@@ -101,7 +101,7 @@ export function NotesView({ items, now, nameOf = () => undefined, onOpen = openN
                 {preview && <span className="w-full min-w-0 truncate text-[11px] text-muted-foreground">{preview}</span>}
                 <span className="flex w-full min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
                   {n.recording && <><span className="shrink-0 tabular-nums">{recordingWords(n.recording)}</span><span aria-hidden>·</span></>}
-                  {n.createdBy && <><span className="min-w-0 truncate">{authorName(n.createdBy, nameOf)}</span><span aria-hidden>·</span></>}
+                  {n.createdBy && <><span className="min-w-0 truncate">{authorKind(n.createdBy) === "me" ? t.you : authorName(n.createdBy, nameOf)}</span><span aria-hidden>·</span></>}
                   <time dateTime={n.updated} title={timesTitle(n)} className="shrink-0 whitespace-nowrap">{t.ago(n.updated, now)}</time>
                 </span>
               </button>

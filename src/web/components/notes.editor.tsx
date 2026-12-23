@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import type { NotesEditorHandle, SaidMark, SlashView } from "@/components/notes.editor.entry.ts";
 import { SlashMenu } from "@/components/notes.slash.menu.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -7,6 +8,11 @@ import { loadNotesEditor } from "@/lib/notes.load.ts";
 import { uploadNoteImage } from "@/lib/notes.client.ts";
 import { stepSlash } from "@/lib/notes.slash.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
+
+const SAY = words(
+  { placeholder: "Write, or press / for headings, lists, tables and images", text: "Note text", task: (text: string) => `Task item checkbox for ${text || "empty task item"}` },
+  { placeholder: "Tulis, atau tekan / untuk judul, daftar, tabel, dan gambar", text: "Isi catatan", task: (text) => `Kotak centang: ${text || "butir kosong"}` },
+);
 
 interface Props {
   /** The note's text when it opened; the editor owns the text after that. Change the `key` to load other text. */
@@ -43,7 +49,7 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem, 
     loadNotesEditor().then((m) => {
       if (!alive || !host.current) return;
       made = m.createNotesEditor({
-        element: host.current, markdown: live.current.markdown, editable,placeholder: "Write, or press / for headings, lists, tables and images",
+        element: host.current, markdown: live.current.markdown, editable, placeholder: SAY().placeholder, labels: { text: SAY().text, task: SAY().task },
         onChange: (md) => live.current.onChange(md),
         onTransaction: () => live.current.onTransaction(),
         onSaid: (n) => live.current.onSaid(n),

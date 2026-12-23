@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type MouseEvent } from "react";
 import { Check, ChevronDown, ChevronUp, Copy, Download, LoaderCircle, LocateFixed, Pencil, Play, Search } from "lucide-react";
-import { clockOf, fullText, gapText, textLines } from "../../notes/notes.rec.lines.ts";
+import { currentLang, words } from "../../lang/lang.ts";
+import { clockOf, fullText, textLines } from "../../notes/notes.rec.lines.ts";
 import { REC_FIX_MAX, type RecDetail, type RecSource } from "../../notes/notes.rec.types.ts";
 import type { SpokenPassage } from "../../notes/notes.types.ts";
 import type { SaidMark } from "@/components/notes.editor.entry.ts";
@@ -11,6 +12,7 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
+import { fmtInt } from "@/lib/format.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { Z } from "@/lib/layers.ts";
 import { fmtRecTime, tracksOf } from "@/lib/rec.cut.ts";
@@ -34,7 +36,34 @@ export const spokenKey = (n: number): string => `spoken-${n}`;
 /** The line an address names (`atOf`): "12" is segment 12, "v2" is passage 2. */
 export const lineKey = (line: string): string => (line.startsWith("v") ? spokenKey(Number(line.slice(1))) : partKey(Number(line)));
 
-const FAILED = "This part could not be written.";
+const SAY = words(
+  {
+    failed: "This part could not be written.", notRecorded: (from: string, to: string) => `Not recorded ${from}-${to}`, about: (at: string) => `about ${at}`,
+    fileName: "Original text", noMatches: "No matches", of: (at: number, all: number) => `${at} of ${all}`, copied: "Copied", copy: "Copy", notCopied: (why: string) => `Could not copy: ${why}`,
+    search: "Search in the text", searchLabel: "Search in the original text", prev: "Previous match", next: "Next match",
+    copyText: "Copy the original text", downloadText: "Download as a text file", download: "Download",
+    correct: (at: string) => `Correct the line at ${at}`, saving: "Saving…", save: "Save", cancel: "Cancel", corrected: "corrected", hide: "Hide original", show: "Show original",
+    takeBack: "Take the correction back", undo: "Undo", heardAs: "Heard as: ", notSaved: "Not saved. Your text is still here.", notTaken: "Not taken back.", fix: "Fix this line", fixAt: (at: string) => `Fix this line, ${at}`,
+    saidAt: (at: string) => `Said at ${at}`, playFrom: (at: string) => `Play from ${at}`, retryAll: "Writes every part that failed", retry: "Try again",
+    afterStop: "The original text appears here after Stop.", held: "Nothing is written yet. Choose Write the text above to get it.", waiting: "Nothing is written yet. The audio is saved.", writingSoon: "The first words appear here soon.",
+    spokenHidden: "What you said is hidden in privacy mode.", unread: (why: string) => `The original text could not be read: ${why}`, loading: "Loading the original text",
+    heardAbout: "What was heard, part by part. Changing the summary never changes this text.", saidAbout: "What you said, as it was heard. Changing the note never changes this text.",
+    heardList: "Heard in the recording", parts: (written: number, parts: number) => `${written} of ${parts} parts written`, spoken: "Spoken into the note", nothingKept: "Nothing is kept here yet.", backToNow: "Back to now",
+  },
+  {
+    failed: "Bagian ini tidak bisa ditulis.", notRecorded: (from, to) => `Tidak direkam ${from}-${to}`, about: (at) => `sekitar ${at}`,
+    fileName: "Teks asli", noMatches: "Tidak ada yang cocok", of: (at, all) => `${fmtInt(at)} dari ${fmtInt(all)}`, copied: "Tersalin", copy: "Salin", notCopied: (why) => `Tidak bisa disalin: ${why}`,
+    search: "Cari di teks", searchLabel: "Cari di teks asli", prev: "Temuan sebelumnya", next: "Temuan berikutnya",
+    copyText: "Salin teks asli", downloadText: "Unduh sebagai file teks", download: "Unduh",
+    correct: (at) => `Perbaiki baris pada ${at}`, saving: "Menyimpan…", save: "Simpan", cancel: "Tidak jadi", corrected: "diperbaiki", hide: "Sembunyikan aslinya", show: "Lihat aslinya",
+    takeBack: "Batalkan perbaikan", undo: "Batalkan", heardAs: "Terdengar: ", notSaved: "Belum disimpan. Teks Anda masih di sini.", notTaken: "Tidak bisa dibatalkan.", fix: "Perbaiki baris ini", fixAt: (at) => `Perbaiki baris ini, ${at}`,
+    saidAt: (at) => `Diucapkan pukul ${at}`, playFrom: (at) => `Putar dari ${at}`, retryAll: "Menulis ulang semua bagian yang gagal", retry: "Coba lagi",
+    afterStop: "Teks asli muncul di sini setelah Hentikan.", held: "Belum ada yang ditulis. Pilih Tulis teks di atas.", waiting: "Belum ada yang ditulis. Audionya tersimpan.", writingSoon: "Kata pertama segera muncul di sini.",
+    spokenHidden: "Ucapan Anda disembunyikan dalam mode privasi.", unread: (why) => `Teks asli tidak bisa dibaca: ${why}`, loading: "Memuat teks asli",
+    heardAbout: "Yang terdengar, per bagian. Mengubah ringkasan tidak mengubah teks ini.", saidAbout: "Yang Anda ucapkan, seperti yang terdengar. Mengubah catatan tidak mengubah teks ini.",
+    heardList: "Terdengar di rekaman", parts: (written, parts) => `${fmtInt(written)} dari ${fmtInt(parts)} bagian ditulis`, spoken: "Diucapkan ke catatan", nothingKept: "Belum ada yang tersimpan di sini.", backToNow: "Kembali ke sekarang",
+  },
+);
 
 /** The recording's lines, then the passages spoken into the note. Parts that are not written yet are left out. */
 export function textRows(detail: RecDetail | null, spoken: readonly SpokenPassage[] = []): TextRow[] {
@@ -43,11 +72,11 @@ export function textRows(detail: RecDetail | null, spoken: readonly SpokenPassag
     const { audio, segs } = detail.recording;
     const tracks = tracksOf(segs);
     for (const l of textLines(detail.recording)) {
-      if (l.kind === "gap") { rows.push({ kind: "gap", key: `gap-${l.from}`, text: gapText(l) }); continue; }
+      if (l.kind === "gap") { rows.push({ kind: "gap", key: `gap-${l.from}`, text: SAY().notRecorded(clockOf(l.from), clockOf(l.to)) }); continue; }
       const t = tracks[l.n - 1]!;
       if (l.kind === "missing" && t.seg.state !== "failed") continue;
       const part = { key: partKey(l.n), n: l.n, at: l.at, start: t.start, ms: t.ms, playable: audio === "kept" && t.seg.bytes > 0 && t.ms > 0 };
-      rows.push(l.kind === "text" ? { ...part, kind: "text", text: l.text, original: l.original } : { ...part, kind: "missing", text: FAILED });
+      rows.push(l.kind === "text" ? { ...part, kind: "text", text: l.text, original: l.original } : { ...part, kind: "missing", text: SAY().failed });
     }
   }
   return [...rows, ...spoken.map((s, i): TextRow => ({ kind: "spoken", key: spokenKey(i + 1), at: s.at, text: s.text }))];
@@ -61,7 +90,7 @@ export function saidOf(rows: readonly TextRow[], sources: readonly RecSource[] =
     const row = segs.map((n) => parts.get(n)).find((r) => r !== undefined);
     if (!row) return [];
     const quote = row.text.length > QUOTE_CHARS ? `${row.text.slice(0, QUOTE_CHARS).trimEnd()}…` : row.text;
-    return [{ text, n: row.n, label: `about ${fmtRecTime(row.start)}`, title: quote }];
+    return [{ text, n: row.n, label: SAY().about(fmtRecTime(row.start)), title: quote }];
   });
 }
 
@@ -71,7 +100,7 @@ export const rowAt = (rows: readonly TextRow[], pos: number): string | null =>
 
 /** "14:02" today, else with the day: "22 Dec, 14:02". */
 const spokenAt = (at: number, now: number): string =>
-  (new Date(at).toDateString() === new Date(now).toDateString() ? clockOf(at) : `${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${clockOf(at)}`);
+  (new Date(at).toDateString() === new Date(now).toDateString() ? clockOf(at) : `${new Date(at).toLocaleDateString(currentLang() === "id" ? "id-ID" : undefined, { day: "numeric", month: "short" })}, ${clockOf(at)}`);
 
 /** The whole original text for Copy and Download, with the time of each part. */
 export function originalText(detail: RecDetail | null, spoken: readonly SpokenPassage[] = []): string {
@@ -81,7 +110,7 @@ export function originalText(detail: RecDetail | null, spoken: readonly SpokenPa
 const NAME_MAX = 80;
 /** A file name for the original text of the note `title`. */
 export const textFileName = (title: string): string =>
-  `${title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").replace(/\s+/g, " ").replace(/^[. ]+/, "").trim().slice(0, NAME_MAX).trim() || "Original text"}.txt`;
+  `${title.replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").replace(/\s+/g, " ").replace(/^[. ]+/, "").trim().slice(0, NAME_MAX).trim() || SAY().fileName}.txt`;
 
 // --- search inside
 
@@ -109,26 +138,27 @@ export function TextTools({ find, text, title }: { find: TextFind; /** Read when
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => { if (!said?.ok) return; const t = setTimeout(() => setSaid(null), SAID_MS); return () => clearTimeout(t); }, [said]);
   const searching = !!find.query.trim();
-  const count = !searching ? "" : find.hits.length ? `${find.at + 1} of ${find.hits.length}` : "No matches";
-  const copy = () => navigator.clipboard.writeText(text()).then(() => setSaid({ ok: true, text: "Copied" }), (e: unknown) => setSaid({ ok: false, text: `Could not copy: ${e instanceof Error ? e.message : String(e)}` }));
+  const t = SAY();
+  const count = !searching ? "" : find.hits.length ? t.of(find.at + 1, find.hits.length) : t.noMatches;
+  const copy = () => navigator.clipboard.writeText(text()).then(() => setSaid({ ok: true, text: t.copied }), (e: unknown) => setSaid({ ok: false, text: t.notCopied(e instanceof Error ? e.message : String(e)) }));
   const wide = "hidden @lg/note:inline";
   const button = cn("px-2 max-sm:min-w-11 max-sm:px-0 @lg/note:px-2.5", searching && "max-sm:hidden");
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1">
       <div className="relative min-w-0 flex-1 @lg/note:max-w-80">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" value={find.query} onChange={(e) => find.setQuery(e.target.value)} placeholder="Search in the text" aria-label="Search in the original text"
+        <Input type="search" value={find.query} onChange={(e) => find.setQuery(e.target.value)} placeholder={t.search} aria-label={t.searchLabel}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); find.step(e.shiftKey ? -1 : 1); } else if (e.key === "Escape" && find.query) { e.preventDefault(); e.stopPropagation(); find.setQuery(""); } }}
           className={cn("h-8 pl-8 max-sm:min-h-10", searching && "pr-20")} />
         <span role="status" className={cn("absolute top-1/2 -translate-y-1/2 text-meta tabular-nums text-muted-foreground", "pointer-events-none right-7")}>{count}</span>
       </div>
       {searching && <>
-        <IconButton label="Previous match" disabled={!find.hits.length} onClick={() => find.step(-1)}><ChevronUp aria-hidden className="size-4" /></IconButton>
-        <IconButton label="Next match" disabled={!find.hits.length} onClick={() => find.step(1)}><ChevronDown aria-hidden className="size-4" /></IconButton>
+        <IconButton label={t.prev} disabled={!find.hits.length} onClick={() => find.step(-1)}><ChevronUp aria-hidden className="size-4" /></IconButton>
+        <IconButton label={t.next}disabled={!find.hits.length} onClick={() => find.step(1)}><ChevronDown aria-hidden className="size-4" /></IconButton>
       </>}
       <span className="ml-auto" />
-      <Button size="sm" variant="ghost" className={button} title="Copy the original text" aria-label="Copy the original text" onClick={() => void copy()}>{said?.ok ? <Check aria-hidden className="text-ok" /> : <Copy aria-hidden />}<span className={wide}>{said?.ok ? "Copied" : "Copy"}</span></Button>
-      <Button size="sm" variant="ghost" className={button} title="Download as a text file" aria-label="Download as a text file" onClick={() => saveAs(new Blob([text()]), textFileName(title))}><Download aria-hidden /><span className={wide}>Download</span></Button>
+      <Button size="sm" variant="ghost" className={button} title={t.copyText} aria-label={t.copyText} onClick={() => void copy()}>{said?.ok ? <Check aria-hidden className="text-ok" /> : <Copy aria-hidden />}<span className={wide}>{said?.ok ? t.copied : t.copy}</span></Button>
+      <Button size="sm" variant="ghost" className={button} title={t.downloadText} aria-label={t.downloadText} onClick={() => saveAs(new Blob([text()]), textFileName(title))}><Download aria-hidden /><span className={wide}>{t.download}</span></Button>
       <span role="status" className={said && !said.ok ? "text-meta text-tone-danger-fg" : "sr-only"}>{said?.text}</span>
     </div>
   );
@@ -193,6 +223,7 @@ function Heard({ row, onPlay, q, on, onFix, onEdit, drafts }: HeardProps) {
     try { await onFix(row.n, text); close(); setOriginal(false); pencil.current?.focus({ preventScroll: true }); } catch (e) { step({ type: "failed", why: whyFailed(e) }); }
   };
   const save = () => { if (!fix.draft?.trim()) return; const out = fixText(row, fix.draft); if (out) void send(out.text); else close(); };
+  const t = SAY();
   const selected = () => { const s = getSelection(); return !!s && !s.isCollapsed; };
   const play = (e: MouseEvent) => { if (e.detail > 1 || marked.current || selected()) return; onPlay?.(); };
   return (
@@ -200,30 +231,30 @@ function Heard({ row, onPlay, q, on, onFix, onEdit, drafts }: HeardProps) {
       <div className="min-w-0 flex-1">
         {fix.draft !== null
           ? <div className="flex flex-col gap-1.5 pb-1">
-              <textarea ref={field} rows={1} value={fix.draft} readOnly={fix.busy} maxLength={REC_FIX_MAX} aria-label={`Correct the line at ${at}`} onChange={(e) => edit(e.target.value)}
+              <textarea ref={field} rows={1} value={fix.draft} readOnly={fix.busy} maxLength={REC_FIX_MAX} aria-label={t.correct(at)}onChange={(e) => edit(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing) return;
                   if (e.key === "Enter") { e.preventDefault(); save(); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!fix.busy) close(); }
                 }}
                 className="field-sizing-content w-full resize-none rounded-md border border-input bg-background px-2 py-1 text-[0.9375rem] leading-7 focus-ring max-sm:text-base" />
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="xs" className="max-sm:min-h-touch max-sm:px-4" disabled={fix.busy || !fix.draft.trim()} onClick={save}>{fix.busy ? "Saving…" : "Save"}</Button>
-                <Button size="xs" variant="ghost" className="max-sm:min-h-touch max-sm:px-4" disabled={fix.busy} onClick={close}>Cancel</Button>
+                <Button size="xs" className="max-sm:min-h-touch max-sm:px-4" disabled={fix.busy || !fix.draft.trim()} onClick={save}>{fix.busy ? t.saving : t.save}</Button>
+                <Button size="xs" variant="ghost" className="max-sm:min-h-touch max-sm:px-4" disabled={fix.busy} onClick={close}>{t.cancel}</Button>
               </div>
             </div>
           : <p onMouseDown={() => { marked.current = selected(); }} onClick={onPlay && play} className={cn("text-[0.9375rem] leading-7 [overflow-wrap:anywhere]", onPlay && "cursor-pointer")}><Words text={row.text} q={q} on={on} /></p>}
         {row.original !== undefined && !editing && <>
           <div className="flex flex-wrap items-center gap-x-3 text-meta text-muted-foreground">
-            <span>corrected</span>
-            <button type="button" aria-expanded={original} onClick={() => setOriginal((v) => !v)} className={SMALL}>{original ? "Hide original" : "Show original"}</button>
-            {onFix && <button type="button" disabled={fix.busy} title="Take the correction back" onClick={() => void send(null)} className={SMALL}>Undo</button>}
+            <span>{t.corrected}</span>
+            <button type="button" aria-expanded={original} onClick={() => setOriginal((v) => !v)} className={SMALL}>{original ? t.hide : t.show}</button>
+            {onFix && <button type="button" disabled={fix.busy} title={t.takeBack} onClick={() => void send(null)} className={SMALL}>{t.undo}</button>}
           </div>
-          {original && <p className="mt-1 border-l-2 pl-2 text-sm text-muted-foreground [overflow-wrap:anywhere]"><span className="sr-only">Heard as: </span>{row.original}</p>}
+          {original && <p className="mt-1 border-l-2 pl-2 text-sm text-muted-foreground [overflow-wrap:anywhere]"><span className="sr-only">{t.heardAs}</span>{row.original}</p>}
         </>}
-        {fix.error !== null && <p role="alert" className="text-sm break-words text-tone-danger-fg">{editing ? "Not saved. Your text is still here." : "Not taken back."} {fix.error}</p>}
+        {fix.error !== null && <p role="alert" className="text-sm break-words text-tone-danger-fg">{editing ? t.notSaved : t.notTaken} {fix.error}</p>}
       </div>
       {onFix && !editing && (
-        <button ref={pencil} type="button" aria-label={`Fix this line, ${at}`} title="Fix this line" onClick={() => { onEdit(); edit(row.text); }}
+        <button ref={pencil} type="button" aria-label={t.fixAt(at)} title={t.fix} onClick={() => { onEdit(); edit(row.text); }}
           className="focus-ring-inset inline-flex size-7 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:-my-1 max-sm:-mr-2 max-sm:size-touch [@media(hover:hover)_and_(min-width:40rem)]:opacity-0 [@media(hover:hover)]:group-hover/line:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"><Pencil aria-hidden className="size-3.5" /></button>
       )}
     </>
@@ -268,15 +299,16 @@ const Line = memo(function Line({ row, isCurrent, isTarget, q, on, onPlay, onRet
     </li>
   );
   const at = fmtRecTime(row.start);
-  const said = `Said at ${clockOf(row.at)}`;
+  const t = SAY();
+  const said = t.saidAt(clockOf(row.at));
   return (
     <li data-row={row.key} aria-current={isCurrent ? "true" : undefined}
       className={cn(ROW, "group/line flex min-w-0 items-start gap-1 rounded-md border-l-2 border-transparent py-1 pr-2 pl-1.5 transition-colors", row.playable && "hover:bg-surface-hover", isCurrent && "border-tone-info-fg bg-tone-info-bg hover:bg-tone-info-bg", isTarget && TARGET)}>
       {row.playable
-        ? <button type="button" aria-label={`Play from ${at}`} title={said} onClick={() => onPlay(row.start)} className={cn(TIME, "focus-ring inline-flex items-center gap-1 rounded-sm text-primary underline-offset-4 hover:underline max-sm:-my-2 max-sm:min-h-touch")}><Play aria-hidden className="size-2.5 flex-none fill-current" />{at}</button>
+        ? <button type="button" aria-label={t.playFrom(at)}title={said} onClick={() => onPlay(row.start)} className={cn(TIME, "focus-ring inline-flex items-center gap-1 rounded-sm text-primary underline-offset-4 hover:underline max-sm:-my-2 max-sm:min-h-touch")}><Play aria-hidden className="size-2.5 flex-none fill-current" />{at}</button>
         : <span title={said} className={cn(TIME, "pl-3.5 text-muted-foreground")}>{at}</span>}
       {row.kind === "missing"
-        ? <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 text-sm leading-7 text-muted-foreground"><span>{row.text}</span>{onRetry && <Button size="xs" variant="outline" title="Writes every part that failed" onClick={onRetry}>Try again</Button>}</div>
+        ? <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 text-sm leading-7 text-muted-foreground"><span>{row.text}</span>{onRetry && <Button size="xs" variant="outline" title={t.retryAll} onClick={onRetry}>{t.retry}</Button>}</div>
         : <Heard row={row} onPlay={row.playable ? () => onPlay(row.start) : undefined} q={q} on={on} onFix={onFix} onEdit={onEdit} drafts={drafts} />}
     </li>
   );
@@ -285,10 +317,10 @@ const Line = memo(function Line({ row, isCurrent, isTarget, q, on, onPlay, onRet
 /** What stands here while there is no line to show; null when there will be none to wait for. */
 export function noTextYet(d: RecDetail): string {
   switch (d.recording.state) {
-    case "recording": case "paused": return "The original text appears here after Stop.";
-    case "held": return "Nothing is written yet. Choose Write the text above to get it.";
-    case "waiting": return "Nothing is written yet. The audio is saved.";
-    case "writing": return "The first words appear here soon.";
+    case "recording": case "paused": return SAY().afterStop;
+    case "held": return SAY().held;
+    case "waiting": return SAY().waiting;
+    case "writing": return SAY().writingSoon;
     default: return noWords();
   }
 }
@@ -373,27 +405,28 @@ export function OriginalText({ detail, error, recorded, spoken, rows, player, fi
     return () => { removeEventListener("wheel", hand, true); removeEventListener("touchmove", hand, true); document.removeEventListener("scroll", scrolled, true); };
   }, [player.playing]);
 
-  if (hidden) return <p className="py-6 text-sm text-muted-foreground">{recorded ? recHidden() :"What you said is hidden in privacy mode."}</p>;
-  if (recorded && !detail) return error ? <p role="alert" className="py-6 text-sm text-tone-danger-fg">The original text could not be read: {error}</p> : <Skeleton label="Loading the original text" className="h-40" />;
+  const t = SAY();
+  if (hidden) return <p className="py-6 text-sm text-muted-foreground">{recorded ? recHidden() : t.spokenHidden}</p>;
+  if (recorded && !detail) return error ? <p role="alert" className="py-6 text-sm text-tone-danger-fg">{t.unread(error)}</p> : <Skeleton label={t.loading} className="h-40" />;
   const heard = rows.filter((r) => r.kind !== "spoken"), said = rows.filter((r) => r.kind === "spoken");
-  const words = heard.some((r) => r.kind !== "gap");
+  const anyWords = heard.some((r) => r.kind !== "gap");
   const writing = detail?.recording.state === "writing" ? writtenOf(detail) : null;
   const canRetry = detail?.recording.state === "ready" && detail.recording.audio === "kept" && !readOnly && !busy;
   const line = (r: TextRow) => <Line key={r.key} row={r} isCurrent={r.key === current} isTarget={r.key === target} onFix={onFix} onEdit={stay} drafts={drafts} q={r.kind === "missing" ? "" : find.query} on={hit?.key === r.key ? hit.nth : -1} onPlay={onPlay} onRetry={canRetry ? retry : undefined} />;
   return (
     <div ref={box} className="flex min-w-0 max-w-[80ch] flex-col gap-3">
-      <p className="px-2 text-meta text-muted-foreground">{recorded ? "What was heard, part by part. Changing the summary never changes this text." : "What you said, as it was heard. Changing the note never changes this text."}</p>
-      {detail && (words ? <ol aria-label="Heard in the recording" className="flex flex-col gap-0.5">{heard.map(line)}</ol> : <p className="px-2 py-6 text-sm text-muted-foreground">{noTextYet(detail)}</p>)}
-      {writing && <p className="flex items-center gap-2 px-2 text-sm text-muted-foreground"><LoaderCircle aria-hidden className="size-4 flex-none motion-safe:animate-spin" />{writing.written} of {writing.parts} parts written</p>}
-      {said.length > 0 && <section aria-label="Spoken into the note" className={cn("flex flex-col gap-1", recorded && "border-t pt-3")}>
-        {recorded && <h3 className="px-2 text-ui font-medium">Spoken into the note</h3>}
+      <p className="px-2 text-meta text-muted-foreground">{recorded ? t.heardAbout : t.saidAbout}</p>
+      {detail && (anyWords ? <ol aria-label={t.heardList} className="flex flex-col gap-0.5">{heard.map(line)}</ol> : <p className="px-2 py-6 text-sm text-muted-foreground">{noTextYet(detail)}</p>)}
+      {writing && <p className="flex items-center gap-2 px-2 text-sm text-muted-foreground"><LoaderCircle aria-hidden className="size-4 flex-none motion-safe:animate-spin" />{t.parts(writing.written, writing.parts)}</p>}
+      {said.length > 0 && <section aria-label={t.spoken} className={cn("flex flex-col gap-1", recorded && "border-t pt-3")}>
+        {recorded && <h3 className="px-2 text-ui font-medium">{t.spoken}</h3>}
         <ol className="flex flex-col gap-1">{said.map(line)}</ol>
       </section>}
-      {!recorded && !spoken?.length && <p className="px-2 py-6 text-sm text-muted-foreground">Nothing is kept here yet.</p>}
-      {detail && words && <p className="px-2 text-meta text-muted-foreground tabular-nums">{factsOf(detail)}</p>}
+      {!recorded && !spoken?.length && <p className="px-2 py-6 text-sm text-muted-foreground">{t.nothingKept}</p>}
+      {detail && anyWords &&<p className="px-2 text-meta text-muted-foreground tabular-nums">{factsOf(detail)}</p>}
       {player.playing && !following && (
         <div className={cn("pointer-events-none sticky bottom-4 flex justify-center", Z.raised)}>
-          <Button size="sm" className="pointer-events-auto rounded-full shadow-floating" onClick={() => setFollowing(true)}><LocateFixed aria-hidden />Back to now</Button>
+          <Button size="sm" className="pointer-events-auto rounded-full shadow-floating" onClick={() => setFollowing(true)}><LocateFixed aria-hidden />{t.backToNow}</Button>
         </div>
       )}
     </div>

@@ -32,6 +32,14 @@ describe("which step", () => {
     expect(nextStep(facts([other, need("question", "7")], [task(1, "next")]))).toMatchObject({ head: "Waits for your answer:", title: "Which colour?", label: "Open", act: { kind: "open", href: "#/workspace?root=%2Fp&chat=m1", jump: { key: "question:7" } } });
     expect(nextStep(facts([other]))).toMatchObject({ title: "Which size?", act: { href: "#/workspace?root=%2Fq&chat=m2" } });
   });
+  test("a manager's own question, held like an approval, waits for an answer, not a permission", () => {
+    const asked = { id: "a9", managerId: "m2", requestId: "r", tool: "AskUserQuestion", kind: "question" as const, input: { questions: [{ question: "Which colour?", options: [] }] }, createdAt: "", expiresAt: null, status: "pending" as const };
+    const f = facts([need("approval", "a9", { managerId: "m2", title: "Which colour?" })]);
+    const held = { ...f, rows: { ...f.rows, approvals: [asked] } };
+    expect(nextStep(held)).toMatchObject({ head: "Waits for your answer:" });
+    setCurrentLang("id");
+    try { expect(nextStep(held)).toMatchObject({ head: "Menunggu jawaban Anda:" }); } finally { setCurrentLang("en"); }
+  });
   test("a finished wave is offered to look at, never closed from here", () => {
     expect(nextStep(facts([need("finished", "3:9", { managerId: null, title: "3 finished" })]))).toMatchObject({ head: "Finished, for you to look at:", act: { kind: "open", href: "#/managers/needs-you" } });
   });

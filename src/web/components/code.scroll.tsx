@@ -5,7 +5,7 @@ import { useCodeWrap } from "@/lib/code.wrap.ts";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
 
-const SAY = words({ wrap: "Wrap lines" }, { wrap: "Bungkus baris" });
+const SAY = words({ wrap: "Wrap lines" }, { wrap: "Lipat baris" });
 
 /**
  * The text of a code block: a line too long for the box fades at the edge it goes on, and `tools` (the block's title row) gets the
