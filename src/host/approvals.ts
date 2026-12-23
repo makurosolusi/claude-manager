@@ -1,4 +1,6 @@
 import { CliError } from "../cli.error.ts";
+import { APPROVAL_LONG_WAIT_MIN } from "../config/config.managers.limits.ts";
+import { type CardWait, lateRefusal } from "./approvals.wait.ts";
 import { realOr } from "./host.sleep.ts";
 import { isUnattended } from "../nodes/nodes.role.ts";
 import { SLEEP_UNATTENDED_DENY } from "../policy/policy.sleep.constants.ts";
@@ -47,6 +49,8 @@ export interface Approval {
   suggestions?: PermissionUpdate[];
   /** The owner chose "Always allow": the suggestions go back as `updatedPermissions`. */
   always?: boolean;
+  /** Set on a card that waits `APPROVAL_LONG_WAIT_MIN`: a late allow is checked against it. */
+  wait?: CardWait;
 }
 
 export interface ApprovalDecision {
@@ -126,25 +130,29 @@ export class Approvals {
   /**
    * A new pending approval; arms the timeout when `approvalTimeoutMin` > 0. `id` is only for an approval restored after a
    * host handoff: it keeps the id its Telegram and dashboard buttons carry. A taken id is a programming error (throws).
+   * `createdAt` (restored too) keeps the clock running across the handoff; `wait` makes it a long-waiting card.
    */
   createApproval(
-    a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind; suggestions?: PermissionUpdate[]; id?: string },
+    a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind; suggestions?: PermissionUpdate[]; id?: string; createdAt?: string; wait?: CardWait },
     now: Date,
   ): Approval {
     if (a.id !== undefined && this.items.has(a.id)) throw new Error(`approval ${a.id} already exists (manager ${a.managerId}, request ${a.requestId})`);
-    const ms = a.kind === "terminal" ? 0 : this.timeoutMin * MINUTE_MS;
+    const wait = this.timeoutMin > 0 ? a.wait : undefined;
+    const min = a.kind === "terminal" ? 0 : wait ? Math.max(this.timeoutMin, APPROVAL_LONG_WAIT_MIN) : this.timeoutMin;
+    const created = a.createdAt ? new Date(a.createdAt) : now;
+    const end = created.getTime() + min * MINUTE_MS;
     const approval: Approval = {
       id: a.id ?? crypto.randomUUID(), managerId: a.managerId, requestId: a.requestId, tool: a.tool, kind: a.kind, input: a.input,
-      createdAt: now.toISOString(), expiresAt: ms > 0 ? new Date(now.getTime() + ms).toISOString() : null, status: "pending",
+      createdAt: created.toISOString(), expiresAt: min > 0 ? new Date(end).toISOString() : null, status: "pending",
       ...(a.agentId ? { agentId: a.agentId } : {}),
       ...(a.suggestions?.length ? { suggestions: a.suggestions } : {}),
+      ...(wait ? { wait } : {}),
     };
     this.items.set(approval.id, approval);
-    if (ms > 0) {
-      const min = this.timeoutMin;
+    if (min > 0) {
       this.timers.set(approval.id, this.setTimer(() => {
         this.settle(approval.id, { decision: "deny", by: "timeout", message: timeoutMessage(min) }, new Date());
-      }, ms));
+      }, Math.max(0, end - now.getTime())));
     }
     return approval;
   }
@@ -203,6 +211,8 @@ export class Approvals {
     const t = this.timers.get(id);
     if (t !== undefined) this.clearTimer(t);
     this.timers.delete(id);
+    const late = d.decision === "allow" && a.wait ? lateRefusal({ createdAt: a.createdAt, wait: a.wait }, d.by, now, this.timeoutMin) : null;
+    if (late) d = { decision: "deny", by: d.by, message: late };
     const resolution: Resolution = d.by === "timeout" ? "timeout" : d.by === "away" ? "away" : d.by === BY_TERMINAL ? "terminal" : d.decision;
     Object.assign(a, {
       status: d.decision === "allow" ? "allowed" : "denied", resolution, by: d.by, answeredAt: now.toISOString(),

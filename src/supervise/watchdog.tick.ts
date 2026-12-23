@@ -42,6 +42,8 @@ export interface TickDeps extends Omit<LadderDeps, "log"> {
   /** Live managers: id, mid-turn, and the path of its own transcript (null while unknown). */
   managers(): WatchManager[];
   workers(managerId: string): WorkerView[];
+  /** Agent ids of the workers whose permission request still waits for an answer. */
+  asking?(managerId: string): Set<string>;
   /** The manager's running background shells; absent: none watched. */
   shells?(managerId: string): ShellInfo[];
   /** The worker's brief, for its `time cap:`; null when unknown. */
@@ -112,6 +114,7 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
     const beats = (d.beats ?? readBeats)(m.id);
     const g = waitGraph(m.id, views, beats, now);
     const dead = new Map(g.dead.map((x) => [x.target.agentId, x]));
+    const asking = d.asking?.(m.id);
     for (const w of views) {
       if (!w.agentId || !RUNNING.has(w.status)) continue;
       const k = `${m.id}/${w.agentId}`;
@@ -129,7 +132,13 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
         ? [{ kind: "wait-dead", clear: true, detail: `wait-dead: ended ${Math.floor((now - gone.endedAt) / MIN)}m ago, still listed running`, suggest: "TaskStop it and read its transcript" }]
         : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt, expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
       const live = !gone && health !== "done" && health !== "ended";
-      const findings = [...found, ...(bud.finding && live ? [bud.finding] : []), ...(live ? loopFindings(st) : [])];
+      // Waiting for an answer is no stall: no alert, drain or stop, and the wait does not count against it afterwards.
+      const asks = asking?.has(w.agentId) ?? false;
+      if (asks) {
+        st.lastGrowthAt = st.lastProgressAt = now;
+        for (const c of st.open.values()) c.at = now;
+      }
+      const findings = asks ? [] : [...found, ...(bud.finding && live ? [bud.finding] : []), ...(live ? loopFindings(st) : [])];
       const rid = ridOf(w.agentId);
       const target: WatchTarget = {
         managerId: m.id, agentId: w.agentId, taskId: w.taskId, role: w.type, rid, unsafe: w.unsafe, tokens: bud.used,
@@ -226,6 +235,7 @@ export function assistantCites(path: string | null, from: number, tokens: string
 export interface WatchHost {
   list(): { id: string; pid: number | null; status: string; projectKey?: string }[];
   workerList(id: string): WorkerView[];
+  approvalsOf?(id: string): { agentId?: string }[];
   shellInfos?(id: string): ShellInfo[];
   managerIdle(id: string): boolean;
   workerControl(id: string): {
@@ -252,6 +262,7 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
   return {
     managers: () => reg.list().filter((m) => m.pid !== null).map((m) => ({ id: m.id, working: m.status === "working", transcript: transcript(m.id) })),
     workers: (id) => reg.workerList(id),
+    asking: (id) => new Set((reg.approvalsOf?.(id) ?? []).flatMap((a) => a.agentId ?? [])),
     shells: (id) => reg.shellInfos?.(id) ?? [],
     brief: (id, taskId) => reg.workerControl(id).workers.brief(taskId)?.prompt ?? null,
     alert: (id, agentId, text) => appendAlert(id, { kind: "watch", agentId, text }).id,

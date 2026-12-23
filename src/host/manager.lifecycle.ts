@@ -11,7 +11,6 @@ import { HOST_RESTART_NOTE, reapOrphans } from "./crash.recovery.ts";
 import { loadBootState } from "./host.state.ts";
 import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import { bridgePermission } from "./manager.permission.ts";
-import type { Approvals } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { BootReport, HandoffFile, HandoffSummary } from "./host.handoff.types.ts";
 import { scheduleCheckpoint } from "./manager.checkpoint.ts";
@@ -115,7 +114,7 @@ export abstract class RegistryCore extends RegistryBase {
    */
   async handoffAll(o: HandoffOptions = {}): Promise<HandoffSummary> {
     this.closing = true;
-    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "host-restart"), approvalIds: this.approvalIds, log: this.log }, o);
+    const sum = await handoffChildren({ live: this.live, terms: () => [...this.terms.keys()], stopWhenQuiet: (id) => this.stopWhenQuiet(id, "host-restart"), approvalIds: this.approvalIds, approvalClocks: this.approvalClocks, log: this.log }, o);
     for (const m of this.state.managers) this.saveWorkers(m.id);
     for (const id of sum.handedOff) this.live.delete(id); // the next host's now: a forced stop (killAll) must never reach them
     return sum;
@@ -137,7 +136,7 @@ export abstract class RegistryCore extends RegistryBase {
     if (f.workers) workers.restore(f.workers);
     const live: Live = { child, turnOpen: f.turnOpen, activeAt: f.activeAt, agents: new Set(), stopReason: null, sent: true, workers };
     this.adoptMessage(rec, live);
-    this.wire(rec, live, child.pendingPermissions(), new Set(f.notified), f.approvalIds);
+    this.wire(rec, live, child.pendingPermissions(), new Set(f.notified), f.approvalIds, f.approvalClocks);
   }
 
   /** An adoption that failed: the child is stopped (never left running unsupervised) and resumed like a host-restart cut. */
@@ -240,21 +239,19 @@ export abstract class RegistryCore extends RegistryBase {
   }
 
   /** Makes `live` the manager's child: events, approvals (`restored` ones were notified by the previous host, so no second notice) and exit. */
-  private wire(rec: ManagerRecord, live: Live, restored: readonly PermissionRequest[] = [], announced = new Set<string>(), ids: Readonly<Record<string, string>> = {}): Live {
+  private wire(rec: ManagerRecord, live: Live, restored: readonly PermissionRequest[] = [], announced = new Set<string>(), ids: Readonly<Record<string, string>> = {}, clocks: HandoffFile["approvalClocks"] = {}): Live {
     const { child } = live;
     this.live.set(rec.id, live);
     this.lastWorkers.set(rec.id, live.workers);
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
-    const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d, ...(notify ? { notify } : {}) });
+    const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>, carried?: Parameters<typeof bridgePermission>[0]["carried"]) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d, ...(notify ? { notify } : {}), ...(carried ? { carried } : {}) });
     child.onPermission((req) => this.answerInMessage(live, child, req) || bridge(req, this.d, (text) => this.send(rec.id, text, crypto.randomUUID())));
     // Announced before the handoff: no second `approval` fan-out (Telegram, notifications) and no second notice to the manager.
     const silent: RegistryDeps = { ...this.d, onEvent: (e) => e.type !== "approval" && this.d.onEvent(e) };
     // A restored approval keeps its id, so Telegram and dashboard buttons sent before the handoff still answer it.
-    const keepId = (d: RegistryDeps, id?: string): RegistryDeps => (id ? { ...d, approvals: Object.assign(Object.create(d.approvals) as Approvals, {
-      createApproval: (a: Parameters<Approvals["createApproval"]>[0], now: Date) => d.approvals.createApproval({ ...a, id }, now) }) } : d);
-    for (const req of restored) if (!this.answerInMessage(live, child, req)) bridge(req, keepId(announced.has(req.requestId) ? silent : this.d, ids[req.requestId]), announced.has(req.requestId) ? undefined : (text) => this.send(rec.id, text, crypto.randomUUID()));
+    for (const req of restored) if (!this.answerInMessage(live, child, req)) bridge(req, announced.has(req.requestId) ? silent : this.d, announced.has(req.requestId) ? undefined : (text) => this.send(rec.id, text, crypto.randomUUID()), { id: ids[req.requestId], ...clocks[req.requestId] });
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     this.persistNow(rec.id);
@@ -264,11 +261,20 @@ export abstract class RegistryCore extends RegistryBase {
 
   /** Keeps the child's checkpoint current (spawn, adoption, turn changes), so a host killed without a handoff loses no child. */
   private checkpoint(id: string, live: Live): void {
-    scheduleCheckpoint(id, live, { current: () => this.live.get(id) === live && !this.closing, log: this.log, approvalIds: () => this.approvalIds(id) });
+    scheduleCheckpoint(id, live, { current: () => this.live.get(id) === live && !this.closing, log: this.log, approvalIds: () => this.approvalIds(id), approvalClocks: () => this.approvalClocks(id) });
   }
 
   /** The manager's pending approvals: request id -> approval id (carried by a handoff or checkpoint). */
   private approvalIds = (id: string) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, a.id]));
+  private approvalClocks = (id: string) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, { createdAt: a.createdAt, ...(a.wait ? { branch: a.wait.branch } : {}) }]));
+
+  /** A long-waiting card goes with its helper: an ended one is denied, so nothing runs later. */
+  private dropOrphanCards(rec: ManagerRecord, live: Live): void {
+    for (const a of this.pendingFor(rec.id)) {
+      const status = a.wait && a.agentId ? live.workers.find(a.agentId)?.status : undefined;
+      if (status && status !== "running" && status !== "stopping") this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: "The helper that asked has ended; nothing was run." }, this.now());
+    }
+  }
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
@@ -327,6 +333,7 @@ export abstract class RegistryCore extends RegistryBase {
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
     if (rec.sessionId && rec.sessionId !== session) this.guard(rec.id, "linking its images to the session it moved to", () => followSession(session, rec.sessionId!));
     this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
+    this.guard(rec.id, "dropping ended helpers' requests", () => this.dropOrphanCards(rec, live));
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
     const fallback = bypassFallback(rec, e);
     if (fallback) {
