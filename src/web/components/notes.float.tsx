@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NotebookPen, Plus } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { GLOBAL_PROJECT } from "../../notes/notes.types.ts";
 import { FloatNote } from "@/components/notes.float.note.tsx";
 import { NotesList, useNoteQuickActions } from "@/components/notes.list.tsx";
@@ -21,6 +22,11 @@ export const NOTES_SHORTCUT = notesShortcutLabel(typeof navigator !== "undefined
 const PANEL_ID = "notes-float";
 /** Fields that keep their own keys (N types an "n" there), and the Record dialog, which opens inside the panel. */
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], dialog";
+
+const SAY = words(
+  { notes: "Notes", newNote: "New note", newKey: "New note (N)", all: "All notes" },
+  { notes: "Catatan", newNote: "Catatan baru", newKey: "Catatan baru (N)", all: "Semua catatan" },
+);
 
 /** Header button plus the floating Notes panel: ⌘⇧N or the button toggles it, a saved clipping can open it on a note. `badge`: notes changed since Notes was last opened. */
 export function NotesFloat({ badge = 0 }: { badge?: number }) {
@@ -88,15 +94,16 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [inNote, create]);
+  const t = SAY();
   return (
-    <FloatPanel id={PANEL_ID} label="Notes" title={inNote ? drafting && !title?.trim() ? "New note" : noteHeading(title) : undefined} fullHref={hashHref("/notes", shownId ? { id: shownId } : {})} close={close}
-      back={inNote ? { label: "All notes", onClick: back } : undefined} bare={inNote} cursor={noteId ? null : drafting ? "new" : "list"}>
+    <FloatPanel id={PANEL_ID} label={t.notes} title={inNote ? drafting && !title?.trim() ? t.newNote : noteHeading(title) : undefined} fullHref={hashHref("/notes", shownId ? { id: shownId } : {})} close={close}
+      back={inNote ? { label: t.all, onClick: back } : undefined} bare={inNote} cursor={noteId ? null : drafting ? "new" : "list"}>
       {inNote
         ? <FloatNote key={noteId ?? "draft"} id={noteId} draft={noteId || draft === null ? undefined : { project: draft, onStored: setStored }} at={hit?.id === noteId ? hit : undefined} onTitle={setTitle} />
         : (
           <>
             <div className="grid flex-none grid-cols-[minmax(0,1fr)_auto] gap-2">
-              <Button size="sm" onClick={create} aria-keyshortcuts="N" title="New note (N)"><Plus aria-hidden />New note</Button>
+              <Button size="sm" onClick={create} aria-keyshortcuts="N" title={t.newKey}><Plus aria-hidden />{t.newNote}</Button>
               <RecordButton target={{ project }} onStarted={setNoteId} />
             </div>
             <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={(id, line) => { setHit(line ? { id, line } : undefined); setNoteId(id); }} onNew={create} actions={quick.actions} surface="panel" />

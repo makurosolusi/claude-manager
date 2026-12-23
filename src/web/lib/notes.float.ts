@@ -1,4 +1,5 @@
 // The floating Notes panel in the Workspace: where it sits, how it moves and resizes, what is remembered, and the events that open it. Pure.
+import { words } from "../../lang/lang.ts";
 import type { NoteMeta } from "../../notes/notes.types.ts";
 import { hashHref } from "./hash.route.ts";
 
@@ -100,7 +101,8 @@ const DOCK_CHAT_MIN_PX = 360;
 export const dockWidth = (w: number, vw: number): number => within(w, MIN_W, Math.min(w, vw - DOCK_CHAT_MIN_PX));
 
 /** The panel's header title: "Note" until the note has loaded, then its title or "Untitled". */
-export const noteHeading = (title: string | null): string => (title === null ? "Note" : title.trim() || "Untitled");
+export const noteHeading = (title: string | null): string => (title === null ? HEADING().note : title.trim() || HEADING().untitled);
+const HEADING = words({ note: "Note", untitled: "Untitled" }, { note: "Catatan", untitled: "Tanpa judul" });
 
 /** Most characters of a note that Send to chat puts in the composer. */
 export const SEND_MAX_CHARS = 4000;

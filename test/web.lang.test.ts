@@ -90,7 +90,7 @@ const DONE: readonly string[] = [
   "components/needs.swipe.tsx",
   "components/needs.view.tsx",
   "components/notes.author.tsx",
-  "components/paginated.list.tsx",
+  "components/notes.float.note.tsx",  "components/paginated.list.tsx",
   "components/policy.request.card.tsx",
   "components/presence.menu.tsx",
   "components/presence.pill.tsx",
