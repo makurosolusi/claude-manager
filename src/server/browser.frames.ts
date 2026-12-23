@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { updateSession } from "../browser/browser.registry.ts";
 import type { Runner } from "../browser/browser.runner.ts";
 import { isSeenId } from "../browser/browser.seen.ts";
+import { streamOff } from "../browser/browser.session.ts";
 import { openSeenUpstream } from "./browser.seen.view.ts";
 
 // The upstream end of the live view: one WebSocket to a session's agent-browser stream (enabled only while someone
@@ -108,6 +109,12 @@ async function runOk(run: Runner, id: string, args: string[]): Promise<string> {
   return r.out;
 }
 
+/** Turns the session's stream off; throws unless it is off afterwards (already off is fine). */
+async function disableStream(run: Runner, id: string): Promise<void> {
+  const on = await streamOff(run, id);
+  if (on !== null) throw new Error(`agent-browser stream disable for ${id} failed: ${on}`);
+}
+
 /**
  * Turns on the stream of session `id` and connects to it ack-paced at `maxFps` from the first frame (no Origin header:
  * agent-browser refuses a foreign one). The port goes into the session file while the stream is on, so the reaper can
@@ -143,7 +150,7 @@ async function abandon(id: string, run: Runner, ws: WebSocket | null, cause: Err
   }
   updateSession(id, (r) => void (r.streamPort = null));
   try {
-    await runOk(run, id, ["stream", "disable"]);
+    await disableStream(run, id);
   } catch (off) {
     throw new Error(`${cause.message}; turning the stream off again failed too: ${(off as Error).message}`);
   }
@@ -194,7 +201,7 @@ function wire(id: string, run: Runner, ws: WebSocket, on: UpstreamEvents): Upstr
       stopping = true;
       ws.close();
       // The session may be closed already (its daemon gone): then there is no stream to turn off.
-      if (updateSession(id, (r) => void (r.streamPort = null))) await runOk(run, id, ["stream", "disable"]);
+      if (updateSession(id, (r) => void (r.streamPort = null))) await disableStream(run, id);
     },
   };
 }
