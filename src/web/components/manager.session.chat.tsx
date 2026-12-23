@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { words } from "../../lang/lang.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Composer } from "@/components/manager.chat.composer.tsx";
 import { MessageList, SystemRow } from "@/components/manager.chat.list.tsx";
@@ -16,6 +17,8 @@ import { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 export const CHAT_COLUMN = "mx-auto w-full max-w-[760px] px-4";
 
 export interface Fill { text: string; n: number }
+
+const SAY = words({ readOnly: "Read-only dashboard. Continue this manager from the terminal:" }, { readOnly: "Dasbor hanya-baca. Lanjutkan manager ini dari terminal:" });
 
 /** The conversation: chat with inline cards and the composer, or the terminal; pending cards pinned below either. */
 export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: Fill | undefined; onPrompt: (text: string) => void }) {
@@ -50,7 +53,7 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
           <div className={`${CHAT_COLUMN} flex flex-col gap-2 py-2`}>
             <PinnedCards {...cards} planId={planMessageId(view.chat.messages)} />
             {terminal ? null : p.readOnly ? (
-              <p className="py-1 text-sm text-muted-foreground">Read-only dashboard. Continue this manager from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
+              <p className="py-1 text-sm text-muted-foreground">{SAY().readOnly} <code className="font-mono">{RUN_HINT}</code></p>
             ) : (
               <Composer onSend={(...args) => { scroll.follow(); return a.send(...args); }} sending={sending} fill={fill} switching={switchingPlaceholder(p.busy, m.mode)} />
             )}

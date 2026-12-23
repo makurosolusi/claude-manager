@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, CirclePause } from "lucide-react";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "@/lib/format.ts";
 import { WorkerPopover } from "@/components/activity.chips.tsx";
 import { TurnOutcome } from "@/components/activity.outcome.tsx";
 import type { TeamStripProps } from "@/components/activity.team.tsx";
@@ -13,8 +15,19 @@ import { personaFor, speakerName } from "@/lib/workspace.persona.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { plainTaskTitle } from "@/lib/worker.title.ts";
 
+const SAY = words(
+  {
+    slim: (working: number, live: boolean) => (working > 0 ? `${working} working` : live ? "Working" : "Last turn"),
+    waiting: "is waiting for you", stuck: "seems stuck", needs: "Team needs you", more: (n: number) => ` · +${n} more`, open: "Open", region: "Team activity", everyone: "Everyone on this team",
+  },
+  {
+    slim: (working, live) => (working > 0 ? `${fmtInt(working)} bekerja` : live ? "Bekerja" : "Giliran terakhir"),
+    waiting: "menunggu Anda", stuck: "sepertinya macet", needs: "Tim menunggu Anda", more: (n) => ` · +${fmtInt(n)} lagi`, open: "Buka", region: "Kegiatan tim", everyone: "Semua anggota tim ini",
+  },
+);
+
 /** The slim chip's words: how many work, else that the manager is busy, else the last turn. */
-export const slimLabel = (working: number, live: boolean): string => (working > 0 ? `${working} working` : live ? "Working" : "Last turn");
+export const slimLabel = (working: number, live: boolean): string => SAY().slim(working, live);
 
 /** Esc, or a press outside the strip, collapses the detail. */
 export const dismisses = (key: string | null, inside: boolean): boolean => key === "Escape" || (key === null && !inside);
@@ -46,13 +59,14 @@ export function CompactTeamStrip(p: TeamStripProps & { compact: "slim" | "alert"
     const first = stuck[0];
     if (!first) return null;
     const who = nickOf(first.type);
-    const why = first.status === "paused" ? "is waiting for you" : "seems stuck";
+    const t = SAY();
+    const why = first.status === "paused" ? t.waiting : t.stuck;
     const title = plainTaskTitle(taskText(first.description.trim() || who, p.hidePaths));
     return (
-      <section aria-label="Team needs you" className="flex min-w-0 items-center gap-2 rounded-xl border border-tone-warning-fg/40 bg-card/80 px-2.5 py-1 text-xs">
+      <section aria-label={t.needs}className="flex min-w-0 items-center gap-2 rounded-xl border border-tone-warning-fg/40 bg-card/80 px-2.5 py-1 text-xs">
         <CirclePause aria-hidden className="size-4 shrink-0 text-tone-warning-fg" />
-        <span className="min-w-0 flex-1 truncate"><span className="font-medium">{who}</span> {why}<span className="text-muted-foreground"> · {title}{stuck.length > 1 && ` · +${stuck.length - 1} more`}</span></span>
-        {p.onOpenWorker && <button type="button" onClick={() => p.onOpenWorker!(first.taskId)} className={cn("inline-flex min-h-7 shrink-0 items-center rounded-full border bg-background px-2.5 font-medium max-sm:min-h-11", CHIP_CLICKABLE)}>Open</button>}
+        <span className="min-w-0 flex-1 truncate"><span className="font-medium">{who}</span> {why}<span className="text-muted-foreground"> · {title}{stuck.length > 1 && t.more(stuck.length - 1)}</span></span>
+        {p.onOpenWorker && <button type="button" onClick={() => p.onOpenWorker!(first.taskId)} className={cn("inline-flex min-h-7 shrink-0 items-center rounded-full border bg-background px-2.5 font-medium max-sm:min-h-11", CHIP_CLICKABLE)}>{t.open}</button>}
       </section>
     );
   }
@@ -65,7 +79,7 @@ export function CompactTeamStrip(p: TeamStripProps & { compact: "slim" | "alert"
   // Only the manager itself works: the conversation says so already, so no second sign here.
   if (p.live && working === 0 && p.mood !== "waiting") return null;
   return (
-    <section ref={box} aria-label="Team activity" className="flex min-w-0 flex-col items-start gap-1.5">
+    <section ref={box} aria-label={SAY().region}className="flex min-w-0 flex-col items-start gap-1.5">
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}
         className={cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-full border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground max-sm:h-11", CHIP_CLICKABLE)}>
         {p.live && working === 0 ? p.label : slimLabel(working, p.live)}
@@ -82,7 +96,7 @@ export function SlimDetail({ id, p, chips, changes, showOutcome }: { id: string;
     <div id={id} className="flex w-full min-w-0 flex-col gap-1.5 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
       {p.live && <span className="flex min-w-0 items-center gap-2"><SpeakerFace speaker={p.speaker} size={22} mood={p.mood} /><span className="truncate font-medium">{speakerName(p.speaker)}<span className="font-normal text-muted-foreground"> · {p.label}</span></span></span>}
       {chips.length > 0 && (
-        <ul aria-label="Everyone on this team" className="flex max-h-60 flex-col gap-1.5 overflow-auto">
+        <ul aria-label={SAY().everyone}className="flex max-h-60 flex-col gap-1.5 overflow-auto">
           {chips.map((c) => <li key={c.taskId}><WorkerPopover chip={c} row onOpenWorker={p.onOpenWorker} /></li>)}
         </ul>
       )}

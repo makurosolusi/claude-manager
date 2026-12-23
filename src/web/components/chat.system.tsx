@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Info, Monitor, SquareTerminal } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { ApprovalRequestCard, CompactedDivider } from "@/components/chat.system.cards.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -23,10 +24,19 @@ export interface SysCtx {
 const FOLD_CHARS = 600;
 const FOLD_LINES = 10;
 const TITLE_LINE_MAX = 80;
-const BADGES: Record<SysKind, { label: string; tone: ToneKey }> = {
-  order: { label: "Order", tone: "info" }, addendum: { label: "Addendum", tone: "info" }, report: { label: "Report", tone: "success" },
-  peer: { label: "Message", tone: "neutral" }, notice: { label: "Notice", tone: "neutral" }, approval: { label: "Approval request", tone: "warning" }, compacted: { label: "Compacted", tone: "neutral" },
-};
+const TONES: Record<SysKind, ToneKey> = { order: "info", addendum: "info", report: "success", peer: "neutral", notice: "neutral", approval: "warning", compacted: "neutral" };
+const SAY = words(
+  {
+    badge: { order: "Order", addendum: "Addendum", report: "Report", peer: "Message", notice: "Notice", approval: "Approval request", compacted: "Compacted" },
+    openChat: (name: string) => `Open the chat of ${name}`, from: (badge: string, name: string) => `${badge} from ${name}`,
+    more: "Show more", less: "Show less", elsewhere: "from another machine", copy: "Copy message",
+  },
+  {
+    badge: { order: "Perintah", addendum: "Tambahan", report: "Laporan", peer: "Pesan", notice: "Pemberitahuan", approval: "Permintaan persetujuan", compacted: "Dipadatkan" },
+    openChat: (name) => `Buka chat ${name}`, from: (badge, name) => `${badge} dari ${name}`,
+    more: "Tampilkan lebih banyak", less: "Tampilkan lebih sedikit", elsewhere: "dari komputer lain", copy: "Salin pesan",
+  },
+);
 const CARD = "group/reply min-w-0 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1";
 
 const isoOf = (at: number | string | null | undefined): string | null => {
@@ -44,7 +54,7 @@ function Avatar({ msg }: { msg: SysMessage }) {
 function SenderName({ msg }: { msg: SysMessage }) {
   const { name, managerId } = msg.sender;
   if (!managerId) return <span className="font-medium">{name}</span>;
-  return <a href={managerHash(managerId)} aria-label={`Open the chat of ${name}`} className="rounded-sm font-medium outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{name}</a>;
+  return <a href={managerHash(managerId)} aria-label={SAY().openChat(name)} className="rounded-sm font-medium outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{name}</a>;
 }
 
 /** The body as markdown (inline "1. a 2. b" become a list); a long one is folded to a few lines behind Show more. */
@@ -67,7 +77,7 @@ function CardBody({ msg }: { msg: SysMessage }) {
       )}
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-6 w-fit rounded-sm text-xs font-medium text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
-          {open ? "Show less" : "Show more"}
+          {open ? SAY().less : SAY().more}
         </button>
       )}
     </div>
@@ -76,18 +86,19 @@ function CardBody({ msg }: { msg: SysMessage }) {
 
 /** One message card: sender chip, kind badge, time and copy, then the body. A notice is the slim variant (no border). */
 function MessageCard({ msg }: { msg: SysMessage }) {
-  const badge = BADGES[msg.kind];
+  const t = SAY();
+  const label = t.badge[msg.kind];
   const slim = msg.kind === "notice";
   return (
-    <article aria-label={`${badge.label} from ${msg.sender.name}`} className={`${CARD} flex flex-col gap-1.5 ${slim ? "rounded-lg bg-muted/40 px-3 py-2" : "rounded-xl border bg-card px-3.5 py-3 shadow-xs hover:border-foreground/20 motion-safe:transition-colors"}`}>
+    <article aria-label={t.from(label, msg.sender.name)}className={`${CARD} flex flex-col gap-1.5 ${slim ? "rounded-lg bg-muted/40 px-3 py-2" : "rounded-xl border bg-card px-3.5 py-3 shadow-xs hover:border-foreground/20 motion-safe:transition-colors"}`}>
       <header className="flex flex-wrap items-center gap-2 text-sm">
         <Avatar msg={msg} />
         <SenderName msg={msg} />
-        {msg.sender.remote && <ToneBadge tone="info" icon={Monitor}>from another machine</ToneBadge>}
-        <ToneBadge tone={badge.tone}>{badge.label}</ToneBadge>
+        {msg.sender.remote && <ToneBadge tone="info" icon={Monitor}>{t.elsewhere}</ToneBadge>}
+        <ToneBadge tone={TONES[msg.kind]}>{label}</ToneBadge>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
           <RelativeTime iso={msg.time} />
-          <CopyText text={msg.body} label="Copy message" />
+          <CopyText text={msg.body} label={t.copy} />
         </span>
       </header>
       <CardBody msg={msg} />

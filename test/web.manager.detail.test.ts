@@ -11,7 +11,7 @@ import { EXAMPLE_PROMPTS } from "../src/web/components/manager.chat.empty.tsx";
 import { showLoadEarlier } from "../src/web/components/manager.chat.list.tsx";
 import { AbilitiesView } from "../src/web/components/manager.abilities.tsx";
 import { emptyView, mergeSnapshot } from "../src/web/components/manager.session.model.tsx";
-import { FORGET_BODY } from "../src/web/components/manager.session.menu.tsx";
+import { forgetBody } from "../src/web/components/manager.session.menu.tsx";
 import { RenamedNotice } from "../src/web/components/manager.session.rename.tsx";
 import { SessionHeader } from "../src/web/components/manager.session.header.tsx";
 import { WorkerRow } from "../src/web/components/manager.session.worker.row.tsx";
@@ -99,7 +99,7 @@ describe("session header", () => {
     const html = header();
     for (const t of ["Rename", "Make default", "Return to terminal", "Forget", "More actions"]) expect(html).toContain(t);
     expect(html).toContain("Forget this manager?");
-    expect(html).toContain(FORGET_BODY);
+    expect(html).toContain(forgetBody());
     expect(html).toContain("Forget manager");
     expect(html).not.toContain("Checkpoint now");
   });

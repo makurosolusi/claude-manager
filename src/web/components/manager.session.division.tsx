@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "@/lib/format.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
@@ -21,7 +23,19 @@ export function divisionOf(agent: string, teams: readonly Pick<DivisionView, "id
   return teams.find((d) => d.agent === agent && !d.implicit)?.id ?? "";
 }
 
-const nameOf = (d: DivisionView) => (d.implicit ? "Default" : d.name);
+const SAY = words(
+  {
+    byDefault: "Default", switching: (label: string) => `Switching to ${label} after this turn`, failed: (why: string) => `Division not changed: ${why}`, title: "Division",
+    change: (name: string) => `Division: ${name}. Change division`, none: "none", menu: "Switch division", hint: "The manager switches after its current turn, on the same conversation.",
+    leads: (who: string, size: number) => `${who} leads · ${size} on the team`,
+  },
+  {
+    byDefault: "Bawaan", switching: (label) => `Berganti ke ${label} setelah giliran ini`, failed: (why) => `Divisi tidak diganti: ${why}`, title: "Divisi",
+    change: (name) => `Divisi: ${name}. Ganti divisi`, none: "tidak ada", menu: "Ganti divisi", hint: "Manager berganti setelah giliran yang sedang berjalan, di percakapan yang sama.",
+    leads: (who, size) => `Dipimpin ${who} · ${fmtInt(size)} anggota tim`,
+  },
+);
+const nameOf = (d: DivisionView) => (d.implicit ? SAY().byDefault : d.name);
 
 interface Props {
   manager: Pick<ManagerRecord, "id" | "agent">;
@@ -46,20 +60,20 @@ export function DivisionSwitch({ manager: m, teams, readOnly }: Props) {
     if (division === value) return;
     setBusy(true);
     call<{ outcome: string; label: string; note: string }>("POST", `/api/managers/${encodeURIComponent(m.id)}/division`, { division })
-      .then((r) => setNote({ text: r.outcome === "scheduled" ? `Switching to ${r.label} after this turn` : r.note, error: false }))
-      .catch((e: unknown) => setNote({ text: `Division not changed: ${whyOf(e)}`, error: true }))
+      .then((r) => setNote({ text: r.outcome === "scheduled" ? SAY().switching(r.label) : r.note, error: false }))
+      .catch((e: unknown) => setNote({ text: SAY().failed(whyOf(e)), error: true }))
       .finally(() => setBusy(false));
   };
   return (
     <>
-      <Popover label="Division" trigger={(t) => (
-        <button type="button" {...t} disabled={busy} aria-label={`Division: ${current ? nameOf(current) : "none"}. Change division`}
+      <Popover label={SAY().title} trigger={(t) => (
+        <button type="button" {...t} disabled={busy} aria-label={SAY().change(current ? nameOf(current) : SAY().none)}
           className="inline-flex items-center gap-0.5 rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 max-sm:min-h-11">
           {chip}<ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </button>
       )}>
-        <div role="menu" aria-label="Switch division" className="flex w-72 flex-col py-1">
-          <p className="px-3 py-1.5 text-xs text-muted-foreground">The manager switches after its current turn, on the same conversation.</p>
+        <div role="menu" aria-label={SAY().menu} className="flex w-72 flex-col py-1">
+          <p className="px-3 py-1.5 text-xs text-muted-foreground">{SAY().hint}</p>
           {defaultFirst(teams).map((d) => {
             const Icon = iconOf(d);
             const id = d.implicit ? DEFAULT_DIVISION : d.id;
@@ -68,7 +82,7 @@ export function DivisionSwitch({ manager: m, teams, readOnly }: Props) {
                 <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-md border", colorOf(d))}><Icon className="size-3.5" /></span>
                 <span className="flex min-w-0 flex-1 flex-col leading-tight">
                   <span className="truncate">{nameOf(d)}</span>
-                  <span className="truncate text-xs text-muted-foreground">{d.implicit ? botName(d.manager) : botName(d.agent)} leads · {d.roster.length} on the team</span>
+                  <span className="truncate text-xs text-muted-foreground">{SAY().leads(d.implicit ? botName(d.manager) : botName(d.agent), d.roster.length)}</span>
                 </span>
                 {id === value && <Check aria-hidden className="size-4 shrink-0" />}
               </button>

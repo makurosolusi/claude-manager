@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { SessionDetailFull } from "../src/server/session.detail.types.ts";
 import { ApiRequestError } from "../src/web/lib/api.client.ts";
-import { CHAT_GONE, reopenChat, wantsReopen, type ReopenDeps } from "../src/web/lib/chat.reopen.ts";
+import { chatGone, reopenChat,wantsReopen, type ReopenDeps } from "../src/web/lib/chat.reopen.ts";
 import type { PastChat } from "../src/web/lib/workspace.use.ts";
 import { ReopenProblem } from "../src/web/components/workspace.reopen.tsx";
 
@@ -32,7 +32,7 @@ describe("Locate on a chat that is not open", () => {
   });
   test("a chat with no record left says so plainly, and never starts anything", async () => {
     const { ran, d } = deps(() => Promise.reject(new ApiRequestError(`/api/sessions/${SID}`, 404, "not found")));
-    expect(await reopenChat(SID, d)).toEqual({ ok: false, gone: true, why: CHAT_GONE });
+    expect(await reopenChat(SID, d)).toEqual({ ok: false, gone: true, why: chatGone() });
     expect(ran).toEqual([]);
   });
   test("a reopen the host refuses says why", async () => {
@@ -40,8 +40,8 @@ describe("Locate on a chat that is not open", () => {
     expect(await reopenChat(SID, d)).toEqual({ ok: false, gone: false, why: "Could not reopen that chat: manager cap reached (4)" });
   });
   test("the problem page names what still exists: the project's chats and the Machine page", () => {
-    const html = renderToStaticMarkup(<ReopenProblem why={CHAT_GONE} root={ROOT} />);
-    expect(html).toContain(CHAT_GONE);
+    const html = renderToStaticMarkup(<ReopenProblem why={chatGone()} root={ROOT} />);
+    expect(html).toContain(chatGone());
     expect(html).toContain(`href="#/workspace?root=${encodeURIComponent(ROOT)}"`);
     expect(html).toContain('href="#/machine"');
     expect(html).not.toContain("This chat is not available");

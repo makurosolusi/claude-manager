@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, type RefObject } from "react";
 import type { ITheme, Terminal } from "@xterm/xterm";
+import { words } from "../../lang/lang.ts";
 import { ManagersApiError, recover } from "@/lib/managers.client.ts";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
@@ -34,7 +35,9 @@ export const themeFromTokens = (): ITheme => ({
   selectionBackground: tokenColor("--brand", 0.3),
 });
 
-type Frame = { managerId?: string; id?: string } & Record<string, any>;
+const SAY = words({ offline: "Not connected; try again in a moment" }, { offline: "Belum tersambung; coba lagi sebentar lagi" });
+
+type Frame ={ managerId?: string; id?: string } & Record<string, any>;
 
 /** One manager's terminal: xterm.js (loaded on demand) fed by `pty.*` frames; keystrokes and resizes go out only while this tab holds the keyboard. */
 export function useTerminal(socket: ManagersSocket, id: string, host: RefObject<HTMLDivElement | null>) {
@@ -120,7 +123,7 @@ export function useTerminal(socket: ManagersSocket, id: string, host: RefObject<
 
   const take = (on: boolean) => {
     dispatch({ type: "take", take: on });
-    if (!socket.termSend({ type: "tkey", id, take: on })) dispatch({ type: "terror", error: "Not connected; try again in a moment", status: 0 });
+    if (!socket.termSend({ type: "tkey", id, take: on })) dispatch({ type: "terror", error: SAY().offline,status: 0 });
     else if (on) term.current?.focus();
   };
 

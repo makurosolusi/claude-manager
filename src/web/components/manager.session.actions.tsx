@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import { useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
@@ -62,8 +63,10 @@ const CONFLICT = 409;
 /** How long the "Queued" note stays up, in ms. */
 export const NOTE_MS = 5000;
 
+const SAY = words({ queued: "Queued", nothing: "Nothing to checkpoint" }, { queued: "Masuk antrean", nothing: "Tidak ada yang perlu disimpan" });
+
 /** What the checkpoint route's answer reads as in the session view. */
-export const checkpointNote = (r: CheckpointResult): string => (r.queued ? "Queued" : r.reason ?? "Nothing to checkpoint");
+export const checkpointNote = (r: CheckpointResult): string => (r.queued ? SAY().queued : r.reason ?? SAY().nothing);
 
 /**
  * A manager whose live events are gone (the host restarted) but whose transcript exists: its newest page is loaded without

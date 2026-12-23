@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { words } from "../../lang/lang.ts";
 import { DRAWER_WIDE } from "@/components/shell.drawer.tsx";
 import { cn } from "@/lib/cn.ts";
 import { parseHash, withParams } from "@/lib/hash.route.ts";
@@ -35,7 +36,11 @@ export function useSessionTab(): SessionTab {
 
 export const tabId = (t: PageTab) => `manager-tab-${t}`;
 export const panelId = (t: PageTab) => `manager-panel-${t}`;
-const label = (t: PageTab, terminal: boolean) => (t === "chat" && terminal ? "Terminal" : t[0]!.toUpperCase() + t.slice(1));
+const SAY = words(
+  { tab: { chat: "Chat", team: "Team", timeline: "Timeline", memory: "Memory", abilities: "Abilities" }, terminal: "Terminal", region: "Manager", waiting: " waiting for you" },
+  { tab: { chat: "Chat", team: "Tim", timeline: "Linimasa", memory: "Ingatan", abilities: "Kemampuan" }, terminal: "Terminal", region: "Manager", waiting: " menunggu Anda" },
+);
+const label = (t: PageTab, terminal: boolean) => (t === "chat" && terminal ? SAY().terminal : SAY().tab[t]);
 
 interface Props extends SessionTab {
   /** Terminal mode: the Chat tab is called Terminal. */
@@ -56,7 +61,7 @@ export function SessionTabs({ tab, wide, setTab, terminal, waiting }: Props) {
     refs.current[next]?.focus();
   };
   return (
-    <div role="tablist" aria-label="Manager" onKeyDown={onKeyDown} className="flex shrink-0 overflow-x-auto border-b px-2">
+    <div role="tablist" aria-label={SAY().region} onKeyDown={onKeyDown} className="flex shrink-0 overflow-x-auto border-b px-2">
       {tabs.map((t) => (
         <button
           key={t}
@@ -71,7 +76,7 @@ export function SessionTabs({ tab, wide, setTab, terminal, waiting }: Props) {
           className={cn("min-h-11 shrink-0 border-b-2 px-3 text-sm font-medium whitespace-nowrap outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring", t === tab ? SELECTED_LINE : "border-transparent text-muted-foreground hover:text-foreground")}
         >
           {label(t, terminal)}
-          {t === "chat" && waiting > 0 && <span className="ml-1 tabular-nums">({waiting}<span className="sr-only"> waiting for you</span>)</span>}
+          {t === "chat" && waiting > 0 && <span className="ml-1 tabular-nums">({waiting}<span className="sr-only">{SAY().waiting}</span>)</span>}
         </button>
       ))}
     </div>

@@ -1,6 +1,7 @@
 // Locate: scroll the chat to the message or tool call that showed an image, loading earlier pages of the transcript until it is there.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageAnchor } from "@/components/approval.parts.tsx";
+import { words } from "../../lang/lang.ts";
 import { revealFound, revealQuote, type FoundTarget, type QuoteTarget } from "./chat.found.ts";
 import { parseHash, withParams } from "./hash.route.ts";
 import { jumpToTool } from "./shells.view.ts";
@@ -12,9 +13,10 @@ export type LocateTarget = { kind: "user" | "tool"; uuid: string } | ({ kind: "s
 export const LOCATE_MAX_PAGES = 20;
 export const FOUND_MAX_PAGES = 100;
 /** The text the chat shows when Locate gave up. */
-export const NOT_FOUND_TEXT = "Could not find this image in the chat.";
-export const FOUND_GONE_TEXT = "Could not bring up that message. It is further back in this chat.";
-export const QUOTE_GONE_TEXT = "Could not find what you quoted. It is no longer shown in this chat.";
+const SAY = words(
+  { image: "Could not find this image in the chat.", message: "Could not bring up that message. It is further back in this chat.", quote: "Could not find what you quoted. It is no longer shown in this chat." },
+  { image: "Gambar ini tidak ditemukan di chat.", message: "Pesan itu tidak bisa ditampilkan. Letaknya lebih jauh ke belakang di chat ini.", quote: "Kutipan Anda tidak ditemukan. Sudah tidak tampil di chat ini." },
+);
 const HIGHLIGHT_MS = 2000;
 const LOCATE_RE = /^(user|tool):(.{1,200})$/;
 const SAID_RE = /^said:([\w:-]{1,80})\/([\w:-]{0,80})\/(.{1,200})$/;
@@ -82,7 +84,7 @@ export function useChatLocate(loadEarlier: () => Promise<boolean>, ready: boolea
   load.current = loadEarlier;
   const locate = useCallback((t: LocateTarget) => {
     setNote(null);
-    const gone = t.kind === "said" ? FOUND_GONE_TEXT : t.kind === "quote" ? QUOTE_GONE_TEXT : NOT_FOUND_TEXT;
+    const gone = SAY()[t.kind === "said" ? "message" : t.kind === "quote" ? "quote" : "image"];
     locateImage(t, () => load.current()).then(
       (found) => { if (!found) setNote(gone); },
       (e: unknown) => setNote(`${gone} (${(e as Error).message})`),

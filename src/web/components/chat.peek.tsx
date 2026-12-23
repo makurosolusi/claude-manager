@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import { lastSaid } from "@/lib/chat.search.client.ts";
 import { Z } from "@/lib/layers.ts";
 import { tooltipAt } from "@/lib/tooltip.place.ts";
@@ -7,11 +8,13 @@ import { tooltipAt } from "@/lib/tooltip.place.ts";
 export const PEEK_MS = 500;
 interface Last { role: "user" | "assistant"; line: string }
 
-/** What a peek shows: the state first, then the last thing said, then who runs the chat. */
+const SAY = words({ you: "You: " }, { you: "Anda: " });
+
+/** What a peek shows:the state first, then the last thing said, then who runs the chat. */
 export const PeekText = ({ words, last, hint }: { words: string; last: Last | null; hint: string }) => (
   <>
     {words && <span className="block font-medium">{words}</span>}
-    {last && <span className="block">{last.role === "user" && <span className="text-muted-foreground">You: </span>}{last.line}</span>}
+    {last && <span className="block">{last.role === "user" && <span className="text-muted-foreground">{SAY().you}</span>}{last.line}</span>}
     <span className="block whitespace-pre-line text-muted-foreground">{hint}</span>
   </>
 );

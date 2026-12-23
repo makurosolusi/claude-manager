@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import { fmtBytes } from "@/components/chat.images.tsx";
 import { fetchServed, type FileInfo } from "@/lib/chat.paths.lookup.ts";
+
+const SAY = words(
+  { tooLarge: (size: string) => `Too large to preview (${size}). Open it from its path.`, loading: "Loading preview…", failed: (why: string) => `No preview: ${why}`, of: (file: string) => `Preview of ${file}` },
+  { tooLarge: (size) => `Terlalu besar untuk pratinjau (${size}). Buka dari path-nya.`, loading: "Memuat pratinjau…", failed: (why) => `Tidak ada pratinjau: ${why}`, of: (file) => `Pratinjau ${file}` },
+);
 
 const MB = 1024 * 1024;
 /** Largest file each kind loads for a preview; a bigger one says so and leaves it to Open. */
@@ -57,9 +63,9 @@ const name = (info: FileInfo) => info.real.split(/[\\/]/).pop() ?? info.real;
 const NOTE = "px-3 py-6 text-center text-xs text-muted-foreground";
 
 function Body({ info, loaded }: { info: FileInfo; loaded: Loaded }) {
-  if (tooBig(info)) return <p className={NOTE}>Too large to preview ({fmtBytes(info.size)}). Open it from its path.</p>;
-  if (!loaded) return <p className={NOTE} aria-busy="true">Loading preview…</p>;
-  if (loaded.kind === "error") return <p role="alert" className={NOTE}>No preview: {loaded.why}</p>;
+  if (tooBig(info)) return <p className={NOTE}>{SAY().tooLarge(fmtBytes(info.size))}</p>;
+  if (!loaded) return <p className={NOTE} aria-busy="true">{SAY().loading}</p>;
+  if (loaded.kind === "error") return <p role="alert" className={NOTE}>{SAY().failed(loaded.why)}</p>;
   if (loaded.kind === "text") {
     return (
       <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">{loaded.text}{loaded.cut ? "\n…" : ""}</pre>
@@ -79,7 +85,7 @@ export function PathPreview({ info }: { info: FileInfo }) {
   const [ref, near] = useNearScreen<HTMLElement>();
   const loaded = useLoaded(info, near);
   return (
-    <figure ref={ref} aria-label={`Preview of ${name(info)}`} className="max-w-full overflow-hidden rounded-md border bg-muted/30 whitespace-normal sm:max-w-xl">
+    <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md border bg-muted/30 whitespace-normal sm:max-w-xl">
       <figcaption className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
         <span className="truncate font-mono" title={info.real}>{name(info)}</span><span className="shrink-0">{fmtBytes(info.size)}</span>
       </figcaption>

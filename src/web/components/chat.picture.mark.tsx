@@ -1,5 +1,6 @@
 import { createContext, Fragment, useContext, useState, type ReactNode } from "react";
 import { splitMarks } from "../../attachments/picture.marks.ts";
+import { words } from "../../lang/lang.ts";
 import { UseAgain, viewableImages } from "@/components/chat.images.tsx";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { useDeletedMarks } from "@/lib/attachments.deleted.ts";
@@ -11,6 +12,8 @@ export const PictureContext = createContext<Pictures>(NO_PICTURES);
 /** The 44 px target on phones is a layer around the word, so the line keeps its height. */
 const MARK = "relative cursor-pointer rounded-md border bg-background/70 px-1.5 align-baseline text-[0.9em] leading-5 font-medium whitespace-nowrap text-foreground outline-hidden hover:border-ring/60 hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:after:absolute max-sm:after:-inset-x-1 max-sm:after:-inset-y-3 max-sm:after:content-['']";
 
+const SAY = words({ open: (n: number) => `Open image ${n}` }, { open: (n) => `Buka gambar ${n}` });
+
 function PictureMark({ n, text, source }: { n: number; text: string; source: PictureSource }) {
   const [open, setOpen] = useState(false);
   const viewable = viewableImages(source.images, source.owner, useDeletedMarks());
@@ -18,7 +21,7 @@ function PictureMark({ n, text, source }: { n: number; text: string; source: Pic
   if (start < 0) return text; // deleted or missing: nothing to open
   return (
     <>
-      <button type="button" aria-label={`Open image ${n}`} onClick={() => setOpen(true)} className={MARK}>{text.slice(1, -1)}</button>
+      <button type="button" aria-label={SAY().open(n)}onClick={() => setOpen(true)} className={MARK}>{text.slice(1, -1)}</button>
       {open && <Lightbox images={viewable} start={start} onClose={() => setOpen(false)} actions={(_, i) => viewable[i] && <UseAgain picture={viewable[i]} onUsed={() => setOpen(false)} />} />}
     </>
   );

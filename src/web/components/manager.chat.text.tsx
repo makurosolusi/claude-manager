@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { ChatLink } from "@/components/chat.link.tsx";
 import { LinkImages } from "@/components/chat.link.images.tsx";
 import { PathedText } from "@/components/chat.path.tsx";
@@ -14,6 +15,8 @@ import { splitMessage } from "@/lib/message.text.ts";
 /** How long the Copy button shows "Copied". */
 const COPIED_MS = 1500;
 
+const SAY = words({ code: "code", copied: "Copied", copy: "Copy" }, { code: "kode", copied: "Tersalin", copy: "Salin" });
+
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () =>
@@ -26,7 +29,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       {/* Long lines scroll inside the block, never the page. */}
       <CodeScroll code={code} className="px-3 py-2 leading-relaxed" tools={(wrap) => (
         <div className="flex items-center gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-          <span className="mr-auto truncate font-mono">{lang || "code"}</span>
+          <span className="mr-auto truncate font-mono">{lang || SAY().code}</span>
           {wrap}
           <button
             type="button"
@@ -34,7 +37,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
             className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           >
             {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
-            {copied ? "Copied" : "Copy"}
+            {copied ? SAY().copied : SAY().copy}
           </button>
         </div>
       )} />

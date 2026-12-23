@@ -19,12 +19,12 @@ const PHONE_FACES = 2;
 const SAY = words(
   {
     working: (n: number) => `${n} working`, needs: "Needs you", idle: (n: number) => `${plural(n, "manager")} idle`,
-    /** `english`: the count in English words, made by the caller: its noun is not the one the word list allows a table (F10). */
-    workers: (head: string, _n: number, english: string) => `${head} · ${english}`,
+    helpers: (head: string, n: number) => `${head} · ${plural(n, "helper")}`,
     show: "Show companion", managers: (text: string) => `Managers: ${text}`, now: "Working now", minimized: " · companion minimized", onNow: "Managers on now", minimizedRead: ", companion minimized",
   },
   {
-    working: (n) => `${fmtInt(n)} bekerja`, needs: "Menunggu Anda", idle: (n) => `${fmtInt(n)} manager menganggur`, workers: (head, n) => `${head} · ${fmtInt(n)} pembantu`,    show: "Tampilkan pendamping", managers: (text) => `Manager: ${text}`, now: "Sedang berjalan", minimized: " · pendamping diperkecil", onNow: "Manager yang aktif", minimizedRead: ", pendamping diperkecil",
+    working: (n) => `${fmtInt(n)} bekerja`, needs: "Menunggu Anda", idle: (n) => `${fmtInt(n)} manager menganggur`, helpers: (head, n) => `${head} · ${fmtInt(n)} pembantu`,
+    show: "Tampilkan pendamping", managers: (text) => `Manager: ${text}`, now: "Sedang berjalan", minimized: " · pendamping diperkecil", onNow: "Manager yang aktif", minimizedRead: ", pendamping diperkecil",
   },
 );
 
@@ -41,7 +41,7 @@ export function presenceSummary(managers: readonly ManagerRow[], now: number): {
   const head = working ? t.working(working) : on.some((x) => x.presence === "waiting") ? t.needs : t.idle(on.length);
   return {
     bots: on.map((x) => ({ name: x.m.agent || "manager", manager: true, presence: x.presence })),
-    text: workers ? t.workers(head, workers, plural(workers, "worker")) : head,
+    text: workers ? t.helpers(head, workers) : head,
     live: working > 0 || workers > 0,
   };
 }
@@ -49,7 +49,7 @@ export function presenceSummary(managers: readonly ManagerRow[], now: number): {
 const SHORTCUT = workingShortcutLabel(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 
 /**
- * Presence: faces of the managers that are on and "2 working · 3 workers"; on desktop it opens a menu of what runs where (project, manager, workers), each row a link to that chat.
+ * Presence: faces of the managers that are on and "2 working · 3 helpers"; on desktop it opens a menu of what runs where (project, manager, workers), each row a link to that chat.
  * Alt+Shift+W opens it through the app's one listener (openWorkingMenu); the Workspace header has the same menu under More.
  * Reads the shared managers list (one visible-only poll); hidden when none is on or the host is down.
  */

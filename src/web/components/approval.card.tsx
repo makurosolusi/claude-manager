@@ -14,6 +14,7 @@ import { KEEP_PLANNING } from "@/lib/approval.codes.ts";
 import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
 import { alreadyAnswered, PLAN_IN_CHAT, planOf, questionsOf, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
+import { PLAN_SAY } from "@/lib/overview.suggest.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
@@ -41,14 +42,14 @@ const SAY = words(
   {
     answered: (allowed: boolean, who: string) => `${allowed ? "Allowed" : "Denied"} from ${who}`, remembered: "remembered",
     label: (tool: string) => `${tool} approval`, question: "Question", plan: "Plan", needs: "needs your answer", proposes: "proposes a plan", asks: "asks you",
-    planInChat: "Plan ready — review the plan above in the chat", emptyPlan: "(empty plan)", approvePlan: "Approve plan", keepPlanning: "Keep planning",
+    planInChat: "Plan ready — review the plan above in the chat", emptyPlan: "(empty plan)", 
     remembers: (button: string, items: string) => `${button} remembers: ${items}`,
     then: ", then", twice: " twice", toAllow: "to allow or", toRefuse: "to refuse", refused: "Refused by itself", closes: "Closes by itself",
   },
   {
     answered: (allowed, who) => `${allowed ? "Diizinkan" : "Ditolak"} dari ${who}`, remembered: "diingat",
     label: (tool) => `Persetujuan ${tool}`, question: "Pertanyaan", plan: "Rencana", needs: "menunggu jawaban Anda", proposes: "mengusulkan rencana", asks: "bertanya kepada Anda",
-    planInChat: "Rencana siap — tinjau rencana di atas di chat", emptyPlan: "(rencana kosong)", approvePlan: "Setujui rencana", keepPlanning: "Lanjutkan merencanakan",
+    planInChat: "Rencana siap — tinjau rencana di atas di chat", emptyPlan: "(rencana kosong)", 
     remembers: (button, items) => `${button} akan mengingat: ${items}`,
     then: ", lalu", twice: " dua kali", toAllow: "untuk mengizinkan atau", toRefuse: "untuk menolak", refused: "Ditolak otomatis", closes: "Ditutup otomatis",
   },
@@ -98,9 +99,9 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       {approval.kind !== "question" && !ro && (
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap gap-2">
-            <PressButton data-answer="allow" label={words?.allow ?? t.approvePlan} twice={twice} disabled={busy} onPress={() => answer({ decision: "allow" })} />
+            <PressButton data-answer="allow" label={words?.allow ?? PLAN_SAY().approve} twice={twice} disabled={busy} onPress={() => answer({ decision: "allow" })} />
             {choice && <PressButton label={choice.button} twice={twice} variant="outline" disabled={busy} title={always ?? undefined} onPress={() => answer({ decision: "allow", always: true })} />}
-            <Button data-answer="deny" size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{words?.deny ?? t.keepPlanning}</Button>
+            <Button data-answer="deny" size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{words?.deny ?? PLAN_SAY().keep}</Button>
           </div>
           {/* What "Always" remembers can be long (rules, folders, modes): it wraps here, never inside the button. */}
           {choice && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.remembers(choice.button, choice.items.join(" · "))}</p>}

@@ -62,7 +62,7 @@ test("presence pill: managers that are on, working first, with a sentence", () =
   const m = (status: string, workers = 0) => ({ status, workers, exit: null, lastEventAt: null, createdAt: "2026-12-05T11:00:00Z" }) as never;
   const s = presenceSummary([m("waiting"), m("working", 2), m("exited")], NOW);
   expect(s.bots.map((b) => b.presence)).toEqual(["working", "idle"]);
-  expect(s.text).toBe("1 working · 2 workers");
+  expect(s.text).toBe("1 working · 2 helpers");
   expect(s.live).toBe(true);
   expect(presenceSummary([m("waiting")], NOW)).toMatchObject({ text: "1 manager idle", live: false });
   expect(presenceSummary([m("needs_you")], NOW).text).toBe("Needs you");

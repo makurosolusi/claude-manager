@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "@/lib/format.ts";
 import { msgDomId } from "@/components/chat.bubble.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -10,6 +12,17 @@ const FLASH_MS = 1_200;
 /** Closer to the bottom than this, new messages are followed. */
 const STICK_PX = 64;
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const SAY = words(
+  {
+    hide: "Hide repeats", show: (n: number) => `Show ${n} identical messages`, loading: "Loading…", older: "Load older",
+    jump: (unseen: number) => (unseen > 0 ? `Jump to newest, ${unseen} new` : "Jump to newest"),
+  },
+  {
+    hide: "Sembunyikan yang berulang", show: (n) => `Tampilkan ${fmtInt(n)} pesan yang sama`, loading: "Memuat…", older: "Muat yang lebih lama",
+    jump: (unseen) => (unseen > 0 ? `Lompat ke yang terbaru, ${fmtInt(unseen)} baru` : "Lompat ke yang terbaru"),
+  },
+);
 
 export interface FoldedRow<T> extends RunRow<T> {
   /** How many identical notices this row stands for, or ends when open. */
@@ -130,7 +143,7 @@ export function ChatLog<T extends { id: number | string; at: string }>(p: ChatLo
   const foldButton = (row: FoldedRow<T>) => row.count > 1 && (
     <button type="button" aria-expanded={row.open} onClick={() => toggle(row)}
       className="focus-ring inline-flex min-h-7 items-center rounded-full border bg-background px-2.5 text-xs text-muted-foreground tabular-nums hover:bg-accent max-sm:min-h-11">
-      {row.open ? `Hide repeats` : `Show ${row.count} identical messages`}
+      {row.open ? SAY().hide : SAY().show(row.count)}
     </button>
   );
 
@@ -140,7 +153,7 @@ export function ChatLog<T extends { id: number | string; at: string }>(p: ChatLo
         <div className={cn(CHAT_COLUMN, "flex min-h-full flex-col justify-end pb-3 max-sm:px-2")}>
           <div ref={top} aria-hidden className="h-px" />
           {fullNote ? <p className="py-2 text-center text-xs text-muted-foreground">{fullNote}</p>
-            : more && <Button type="button" variant="ghost" size="sm" className="mx-auto my-2 max-sm:min-h-11" disabled={older} onClick={loadOlder}>{older ? "Loading…" : "Load older"}</Button>}
+            : more && <Button type="button" variant="ghost" size="sm" className="mx-auto my-2 max-sm:min-h-11" disabled={older} onClick={loadOlder}>{older ? SAY().loading : SAY().older}</Button>}
           {days.map((day) => (
             <section key={day.key} aria-label={day.label} className="flex flex-col">
               <h3 className="sticky top-2 z-10 mx-auto mt-3 rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium text-muted-foreground shadow-sm">{day.label}</h3>
@@ -152,7 +165,7 @@ export function ChatLog<T extends { id: number | string; at: string }>(p: ChatLo
         </div>
       </div>
       {(far || unseen > 0) && (
-        <button type="button" onClick={() => toBottom(true)} aria-label={unseen > 0 ? `Jump to newest, ${unseen} new` : "Jump to newest"}
+        <button type="button" onClick={() => toBottom(true)} aria-label={SAY().jump(unseen)}
           className="focus-ring absolute right-3 bottom-3 flex size-11 items-center justify-center rounded-full border bg-background text-foreground shadow-md hover:bg-accent">
           <ChevronDown aria-hidden className="size-5" />
           {unseen > 0 && <span className="absolute -top-1.5 -right-1 min-w-5 rounded-full bg-primary px-1 text-center text-[11px] leading-5 text-primary-foreground tabular-nums">{unseen}</span>}

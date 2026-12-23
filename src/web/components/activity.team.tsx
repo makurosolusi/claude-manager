@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { currentLang, words } from "../../lang/lang.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { MoreChip, WorkerPopover } from "@/components/activity.chips.tsx";
@@ -16,6 +17,8 @@ import { personaFor, speakerName } from "@/lib/workspace.persona.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import type { Mood, Outcome } from "@/lib/workspace.turn.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
+
+const SAY = words({ region: "Team activity", everyone: "Everyone on this team" }, { region: "Kegiatan tim", everyone: "Semua anggota tim ini" });
 
 export interface TeamStripProps {
   speaker: Speaker;
@@ -63,7 +66,7 @@ function FullTeamStrip(p: TeamStripProps) {
   const showOutcome = !p.live && !!p.outcome && !!(p.summary || changes);
   if (!p.live && !showOutcome && !shown.length) return null;
   return (
-    <section aria-label="Team activity" className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+    <section aria-label={SAY().region}className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
       <div className="flex min-w-0 items-center justify-between gap-x-2">
         {p.live && (
           <span className="flex min-w-0 items-center gap-2">
@@ -80,13 +83,13 @@ function FullTeamStrip(p: TeamStripProps) {
         )}
       </div>
       {shown.length > 0 && (
-        <ul ref={setGrid} aria-label="Workers" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHIP_MIN_PX}px), 1fr))`, gap: CHIP_GAP_PX }} className="grid min-w-0 items-center">
+        <ul ref={setGrid} aria-label={currentLang() === "id" ? "Pembantu" : "Workers"}style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${CHIP_MIN_PX}px), 1fr))`, gap: CHIP_GAP_PX }} className="grid min-w-0 items-center">
           {shown.map((c) => <li key={c.taskId} className="min-w-0"><WorkerPopover chip={c} onOpenWorker={p.onOpenWorker} /></li>)}
           {hidden.length > 0 && <li className="min-w-0"><MoreChip count={hidden.length} expanded={open} controls={listId} onClick={() => setOpen(true)} /></li>}
         </ul>
       )}
       {open && (
-        <ul id={listId} aria-label="Everyone on this team" className="flex max-h-60 flex-col gap-1.5 overflow-auto border-t pt-1.5">
+        <ul id={listId} aria-label={SAY().everyone}className="flex max-h-60 flex-col gap-1.5 overflow-auto border-t pt-1.5">
           {chips.map((c) => <li key={c.taskId}><WorkerPopover chip={c} row onOpenWorker={p.onOpenWorker} /></li>)}
         </ul>
       )}

@@ -1,4 +1,5 @@
 import { Save } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import type { BrainItem, BrainSections } from "../../brain/brain.types.ts";
 import { BrainHistory } from "@/components/brain.history.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -21,6 +22,17 @@ export interface BrainPanelProps {
 
 const LINK = "text-sm underline underline-offset-4 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:flex max-sm:min-h-11 max-sm:items-center";
 
+const SAY = words(
+  {
+    goal: "Goal", noGoal: "No goal yet.", tasks: "Open tasks", noTasks: "No open tasks.", decisions: "Recent decisions", noDecisions: "No decisions yet.",
+    none: "No brain for this project yet. It fills in as this manager works.", loading: "Loading…", failed: "Couldn't load the brain.", open: "Open brain", checkpoint: "Checkpoint now",
+  },
+  {
+    goal: "Tujuan", noGoal: "Belum ada tujuan.", tasks: "Tugas yang belum selesai", noTasks: "Tidak ada tugas yang belum selesai.", decisions: "Keputusan terbaru", noDecisions: "Belum ada keputusan.",
+    none: "Belum ada brain untuk proyek ini. Isinya bertambah selagi manager ini bekerja.", loading: "Memuat…", failed: "Tidak bisa memuat brain.", open: "Buka brain", checkpoint: "Simpan checkpoint",
+  },
+);
+
 function Block({ title, items, empty }: { title: string; items: BrainItem[]; empty: string }) {
   return (
     <section className="flex flex-col gap-1">
@@ -39,9 +51,9 @@ export function BrainSummary({ sections }: { sections: BrainSections }) {
   const s = brainSummary(sections);
   return (
     <div className="flex flex-col gap-3">
-      <Block title="Goal" items={s.goal} empty="No goal yet." />
-      <Block title="Open tasks" items={s.tasks} empty="No open tasks." />
-      <Block title="Recent decisions" items={s.decisions} empty="No decisions yet." />
+      <Block title={SAY().goal} items={s.goal} empty={SAY().noGoal} />
+      <Block title={SAY().tasks} items={s.tasks} empty={SAY().noTasks} />
+      <Block title={SAY().decisions} items={s.decisions} empty={SAY().noDecisions} />
     </div>
   );
 }
@@ -52,7 +64,7 @@ export function BrainPanel({ brainKey, managerId, readOnly, refresh, checkpointB
   return (
     <div className="flex flex-col gap-3 p-4">
       {!brainKey || load.state === "none" ? (
-        <p className="text-sm text-muted-foreground">No brain for this project yet. It fills in as this manager works.</p>
+        <p className="text-sm text-muted-foreground">{SAY().none}</p>
       ) : load.state === "ready" ? (
         <>
           <BrainSummary sections={load.view.sections} />
@@ -60,15 +72,15 @@ export function BrainPanel({ brainKey, managerId, readOnly, refresh, checkpointB
           <BrainHistory items={load.history} readOnly busy={null} onUndo={() => {}} />
         </>
       ) : load.state === "loading" ? (
-        <p role="status" className="text-sm text-muted-foreground">Loading…</p>
+        <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>
       ) : (
-        <p role="alert" className="text-sm break-words text-tone-danger-fg">Couldn't load the brain.</p>
+        <p role="alert" className="text-sm break-words text-tone-danger-fg">{SAY().failed}</p>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {brainKey && <a href={hashHref(`/managers/brain/${encodeURIComponent(brainKey)}`, { m: managerId })} className={LINK}>Open brain</a>}
+        {brainKey && <a href={hashHref(`/managers/brain/${encodeURIComponent(brainKey)}`, { m: managerId })} className={LINK}>{SAY().open}</a>}
         {!readOnly && (
           <Button size="sm" variant="outline" disabled={checkpointBusy} className="max-sm:min-h-11" onClick={onCheckpoint}>
-            <Save aria-hidden /> Checkpoint now
+            <Save aria-hidden /> {SAY().checkpoint}
           </Button>
         )}
       </div>

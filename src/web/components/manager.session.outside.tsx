@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, Eye } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
@@ -17,6 +18,11 @@ import { continueOf } from "@/lib/managers.list.ts";
 
 /** How often the transcript of a session outside the host is re-read. */
 export const OUTSIDE_POLL_MS = 3000;
+
+const SAY = words(
+  { back: "Back to managers", note: "Read-only · running outside the host", list: "Conversation", earlier: "Load earlier", readOnly: "Read-only dashboard. Continue from the terminal:", working: "Working…" },
+  { back: "Kembali ke daftar manager", note: "Hanya-baca · berjalan di luar host", list: "Percakapan", earlier: "Muat yang lebih lama", readOnly: "Dasbor hanya-baca. Lanjutkan dari terminal:", working: "Sedang diproses…" },
+);
 
 /** Appends the items not seen yet (by id), keeping order. */
 const mergeItems = (have: readonly UiMessage[], page: readonly UiMessage[]) => {
@@ -63,17 +69,17 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
   return (
     <div className={SESSION_FRAME}>
       <header className="flex min-w-0 items-center gap-2 border-b px-3 py-2 sm:px-4">
-        <a href="#/managers" aria-label="Back to managers" className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+        <a href="#/managers" aria-label={SAY().back}className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
           <ChevronLeft aria-hidden className="size-4" />
         </a>
         <div className="flex min-w-0 flex-col">
           <h1 className="truncate text-sm font-semibold">{sessionTitle(info?.title, id)}</h1>
-          <p className="flex items-center gap-1 text-xs text-muted-foreground"><Eye aria-hidden className="size-3.5" /> Read-only · running outside the host</p>
+          <p className="flex items-center gap-1 text-xs text-muted-foreground"><Eye aria-hidden className="size-3.5" /> {SAY().note}</p>
         </div>
       </header>
       <ScrollPane scroll={scroll}>
-        <ol aria-label="Conversation" className={`${CHAT_COLUMN} flex flex-col gap-4 py-4`}>
-          {before != null && <li className="flex justify-center"><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void loadEarlier()}>Load earlier</Button></li>}
+        <ol aria-label={SAY().list}className={`${CHAT_COLUMN} flex flex-col gap-4 py-4`}>
+          {before != null && <li className="flex justify-center"><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void loadEarlier()}>{SAY().earlier}</Button></li>}
           {items.map((m) => <li key={m.id}><TranscriptItem m={m} /></li>)}
         </ol>
       </ScrollPane>
@@ -82,10 +88,10 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
           {error && <p role="alert" className="text-xs break-words text-tone-danger-fg">{error}</p>}
           {cont.fail && <FailurePanel fail={cont.fail} busy={busy} onSuspend={(s) => void cont.run(target, { suspend: s })} onFork={() => void cont.run(target, { forceFork: true })} />}
           {readOnly ? (
-            <p className="text-sm text-muted-foreground">Read-only dashboard. Continue from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
+            <p className="text-sm text-muted-foreground">{SAY().readOnly} <code className="font-mono">{RUN_HINT}</code></p>
           ) : (
             <>
-              <Button disabled={busy} onClick={() => void cont.run(target)} className="max-sm:min-h-11 sm:w-fit">{busy ? "Working…" : continueOf(target).label}</Button>
+              <Button disabled={busy} onClick={() => void cont.run(target)} className="max-sm:min-h-11 sm:w-fit">{busy ? SAY().working : continueOf(target).label}</Button>
               <p className="text-xs text-muted-foreground">{continueOf(target).help}</p>
             </>
           )}
