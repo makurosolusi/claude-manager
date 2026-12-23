@@ -108,8 +108,11 @@ export function middleEllipsis(path: string, max = 40): string {
 /** Rows and tabs are draggable only with a fine pointer: on touch, long-press selects instead. */
 export const canDragMentions = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: fine)").matches;
 
-/** A piece of sent text: plain text, or one `@path` mention. */
-export type MentionSegment = { kind: "text"; text: string } | { kind: "mention"; path: string; dir: boolean };
+/** A piece of sent text: plain text, one `@path` mention, or one manager's `@name@project.device`. */
+export type MentionSegment = { kind: "text"; text: string } | { kind: "mention"; path: string; dir: boolean } | { kind: "manager"; address: string };
+
+/** A manager's call address: never a file, though its last part has a dot. */
+const ADDRESS_RE = /^[\p{L}\p{N}_-]+@[\p{L}\p{N}_-]+\.[\p{L}\p{N}_-]+$/u;
 
 /** `@"a b"` or `@path` at the start or after a space. */
 const MENTION_RE = /(^|\s)@(?:"([^"\n]+)"|([^\s"]+))/g;
@@ -125,14 +128,17 @@ function splitTail(token: string): { raw: string; tail: string } {
 /** A bare token that reads as a file without checking: it ends in "/" (a folder) or its name has a dot. */
 const looksLikeFile = (raw: string) => raw.endsWith("/") || (raw.split("/").pop() ?? "").includes(".");
 
+interface Found { start: number; end: number; path: string; dir: boolean; sure: boolean; address?: true }
+
 /** Every `@path` of a text with its place: quoted ones and ones that look like files are `sure`, the rest need a check. */
-function scan(text: string): { start: number; end: number; path: string; dir: boolean; sure: boolean }[] {
-  const out: { start: number; end: number; path: string; dir: boolean; sure: boolean }[] = [];
+function scan(text: string): Found[] {
+  const out: Found[] = [];
   for (const m of text.matchAll(MENTION_RE)) {
     const { raw, tail } = m[2] !== undefined ? { raw: m[2], tail: "" } : splitTail(m[3]!);
     const path = projectPath(raw);
     if (!path) continue;
-    out.push({ start: m.index + m[1]!.length, end: m.index + m[0].length - tail.length, path, dir: raw.endsWith("/"), sure: m[2] !== undefined || looksLikeFile(raw) });
+    const at = { start: m.index + m[1]!.length, end: m.index + m[0].length - tail.length, path, dir: raw.endsWith("/") };
+    out.push(m[2] === undefined && ADDRESS_RE.test(raw) ? { ...at, sure: true, address: true } : { ...at, sure: m[2] !== undefined || looksLikeFile(raw) });
   }
   return out;
 }
@@ -150,7 +156,7 @@ export function mentionSegments(text: string, known?: (path: string) => boolean)
   for (const x of scan(text)) {
     if (!x.sure && !known?.(x.path)) continue;
     if (x.start > at) out.push({ kind: "text", text: text.slice(at, x.start) });
-    out.push({ kind: "mention", path: x.path, dir: x.dir });
+    out.push(x.address ? { kind: "manager", address: x.path } : { kind: "mention", path: x.path, dir: x.dir });
     at = x.end;
   }
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });

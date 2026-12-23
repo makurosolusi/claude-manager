@@ -1,35 +1,109 @@
-import { useCallback, useEffect, useState } from "react";
-import { Users } from "lucide-react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { AtSign, Users } from "lucide-react";
+import { newestWith } from "@/components/inbox.new.tsx";
+import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
+import { buildConversations, conversationHref, type Conversation } from "@/lib/inbox.conversations.ts";
+import { QUOTE_EVENT } from "@/lib/selection.actions.ts";
+import { mentionInsert } from "@/lib/workspace.mention.manager.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
+import { Face } from "@/components/inbox.list.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { acceptDevice, fetchPeers, groupContacts, projectCount, projectPatch, setPerms, sharesProject, unlinkDevice, type PeerContact } from "@/lib/peers.client.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { acceptDevice, fetchPeers, fetchThreads, groupContacts, managerName, projectPatch, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
-import { inboxPartHref } from "@/lib/shell.routes.ts";
+import { inboxPartHref, INBOX_PATH } from "@/lib/shell.routes.ts";
 
 /** The card is read again this often while the tab is visible. */
 export const CONTACTS_POLL_MS = 30_000;
+/** Manager lines a contact shows before "N more". */
+const MANAGERS_SHOWN = 3;
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const BTN = "max-sm:h-11";
+const LINE = "flex min-h-7 min-w-0 items-center gap-1.5 max-sm:min-h-11";
 
-/** Managers a contact shares with this device, over all its projects. */
-export const managerCount = (c: Pick<PeerContact, "projects">): number => c.projects.reduce((n, p) => n + p.managers.length, 0);
-/** "3 projects · 5 managers", or "No projects shared yet". */
-export function countsText(c: Pick<PeerContact, "projects">): string {
-  const m = managerCount(c);
-  return c.projects.length === 0 ? "No projects shared yet" : `${projectCount(c.projects.length)} · ${m} manager${m === 1 ? "" : "s"}`;
+/** Where "Message <name>" goes: the newest conversation with that manager, else a new message with it chosen. */
+export function messageHref(device: string, m: PeerManager, project: string, conversations: readonly Conversation[]): string {
+  const name = managerName(m);
+  const open = newestWith(conversations, { key: m.handle, name, detail: project, animal: null, device, manager: { name, project }, handle: m.handle, handles: [m.handle], local: false });
+  return open ? conversationHref(open.id) : hashHref(INBOX_PATH, { new: m.handle });
 }
 
-interface RowProps { contact: PeerContact; busy: boolean; open: boolean; onToggleOpen: () => void; onAct: (what: string, fn: () => Promise<unknown>) => void }
+/** Puts the mention in the open chat's message box, at the cursor. The drawer is a modal: its own Close runs first, so the box can take focus. */
+function mention(e: MouseEvent<HTMLElement>, insert: string) {
+  e.currentTarget.closest("dialog")?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
+  window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: insert }));
+}
 
-/** One contact: dot, name, Your device/Friend, counts, the inline buttons, and (expanded) one tick per project it may see. */
-export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowProps) {
-  const all = c.projects.map((p) => p.project);
+/**
+ * One line per manager: face, name, project. Ended managers show only when none is left running.
+ * `link`: the name writes to it, and `canMention` adds the "@" button. Names are another device's: plain text only.
+ */
+function ContactManagers({ projects, device, link, canMention, conversations }: { projects: readonly PeerProject[]; device: string; link: boolean; canMention: boolean; conversations: readonly Conversation[] }) {
+  const [all, setAll] = useState(false);
+  const every = projects.flatMap((p) => p.managers.map((m) => ({ m, project: p.project })));
+  const running = every.filter(({ m }) => m.status !== "exited");
+  const lines = running.length > 0 ? running : every;
+  const shown = all ? lines : lines.slice(0, MANAGERS_SHOWN);
+  if (lines.length === 0) return <p className="text-[11px] text-muted-foreground">No managers listed yet</p>;
+  return (
+    <>
+      <ul className="flex min-w-0 flex-col pl-4">
+        {shown.map(({ m, project }) => {
+          const name = managerName(m);
+          const ended = m.status === "exited";
+          const body = (
+            <>
+              <Face animal={m.animal} name={name} size={20} />
+              <span title={link ? `Message ${name}` : name} className={cn("max-w-[60%] shrink-0 truncate", ended && "text-muted-foreground")}>{name}</span>
+              <span title={project} className="min-w-0 truncate text-muted-foreground">{project}</span>
+              {ended && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">ended</span>}
+            </>
+          );
+          return (
+            <li key={m.handle}>
+              <div className="flex min-w-0 items-center gap-1">
+                {link
+                  ? <a href={messageHref(device, m, project, conversations)} aria-label={`Message ${name}, ${project}${ended ? ", ended" : ""}`} className={cn(LINE, "flex-1 rounded-sm hover:bg-accent/50", FOCUS)}>{body}</a>
+                  : <div className={cn(LINE, "flex-1")}>{body}</div>}
+                {link && canMention && (
+                  <button type="button" title="Mention in chat" aria-label={`Mention ${name} in chat`} onClick={(e) => mention(e, mentionInsert(m, project))}
+                    className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground max-sm:size-11", FOCUS)}>
+                    <AtSign aria-hidden className="size-3.5" />
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {shown.length < lines.length && (
+        <button type="button" aria-expanded={false} onClick={() => setAll(true)} className={cn("min-h-7 self-start pl-4 text-muted-foreground underline max-sm:min-h-11", FOCUS)}>{lines.length - shown.length} more</button>
+      )}
+    </>
+  );
+}
+
+interface RowProps {
+  contact: PeerContact; busy: boolean; open: boolean; onToggleOpen: () => void; onAct: (what: string, fn: () => Promise<unknown>) => void;
+  /** This device's project names, for the shared-projects ticks. */
+  myProjects?: readonly string[];
+  /** Projects this device hides from everyone (shown, but not tickable). */
+  hidden?: readonly string[];
+  /** The conversations "Message <name>" may open. */
+  conversations?: readonly Conversation[];
+  /** A chat is open, so a manager can be mentioned in its message box. */
+  canMention?: boolean;
+}
+
+/** One contact: dot, name, Your device/Friend, its managers, and (opened) the projects of this device it may see and the messaging button. */
+export function ContactRow({ contact: c, myProjects = [], hidden = [], conversations = [], canMention = false, busy, open, onToggleOpen, onAct }: RowProps) {
   const pending = c.state === "pending";
+  const none = c.projects.length === 0;
   return (
     <li className="flex min-w-0 flex-col gap-1 px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -41,24 +115,32 @@ export function ContactRow({ contact: c, busy, open, onToggleOpen, onAct }: RowP
             <Button size="sm" className={BTN} disabled={busy} aria-label={`Accept ${c.name}`} onClick={() => onAct("accept", () => acceptDevice(c.deviceId))}>Accept</Button>
             <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`Decline ${c.name}`} onClick={() => onAct("decline", () => unlinkDevice(c.deviceId))}>Decline</Button>
           </>
-        ) : c.blocked ? <span className="text-muted-foreground">Blocked</span> : (
-          <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`${c.perms.call ? "Revoke" : "Allow"} ${c.name} to message my managers`}
-            onClick={() => onAct("change what they may do", () => setPerms(c.deviceId, { call: !c.perms.call }))}>{c.perms.call ? "Stop messages" : "Allow messages"}</Button>
-        )}
+        ) : c.blocked && <span className="text-muted-foreground">Blocked</span>}
       </div>
-      <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{countsText(c)}</p>
+      {(pending || none) && <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{none ? "No projects shared yet" : ""}</p>}
+      {!none && <ContactManagers projects={c.projects} device={c.name} link={!pending && !c.blocked} canMention={canMention} conversations={conversations} />}
       {open && !pending && (
-        <fieldset className="flex min-w-0 flex-col gap-0.5 border-t pt-1" disabled={busy}>
-          <legend className="max-w-full break-words text-[11px] text-muted-foreground">Projects {c.name} may see</legend>
-          {all.length === 0 && <p className="text-[11px] text-muted-foreground">They have not shared a project yet.</p>}
-          {all.map((p) => (
-            <label key={p} className="flex min-h-9 items-center gap-2 max-sm:min-h-11">
-              <input type="checkbox" checked={sharesProject(c.perms, p)}
-                onChange={() => onAct("change shared projects", () => setPerms(c.deviceId, projectPatch(c.perms, p)))} />
-              <span className="min-w-0 truncate">{p}</span>
-            </label>
-          ))}
-        </fieldset>
+        <>
+          <fieldset className="flex min-w-0 flex-col gap-0.5 border-t pt-1" disabled={busy}>
+            <legend className="max-w-full break-words text-[11px] text-muted-foreground">Projects {c.name} may see</legend>
+            {myProjects.length === 0 && <p className="text-[11px] text-muted-foreground">This device has no projects with managers yet.</p>}
+            {myProjects.map((p) => {
+              const off = hidden.includes(p);
+              const label = off ? `${p} (hidden from everyone)` : p;
+              return (
+                <label key={p} className="flex min-h-9 items-center gap-2 max-sm:min-h-11">
+                  <input type="checkbox" checked={!off && sharesProject(c.perms, p)} disabled={off}
+                    onChange={() => onAct("change shared projects", () => setPerms(c.deviceId, projectPatch(c.perms, p)))} />
+                  <span title={label} className="min-w-0 truncate">{label}</span>
+                </label>
+              );
+            })}
+          </fieldset>
+          {!c.blocked && (
+            <Button size="sm" variant="outline" className={cn("self-start", BTN)} disabled={busy} aria-label={`${c.perms.call ? "Revoke" : "Allow"} ${c.name} to message my managers`}
+              onClick={() => onAct("change what they may do", () => setPerms(c.deviceId, { call: !c.perms.call }))}>{c.perms.call ? "Stop messages" : "Allow messages"}</Button>
+          )}
+        </>
       )}
     </li>
   );
@@ -81,13 +163,20 @@ export function ContactRows({ contacts, panel = false, ...rest }: Omit<RowProps,
 
 /** What the Contacts card shows: the linked devices with their inline controls (`panel`: the expanded view). */
 export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?: number; panel?: boolean }) {
-  const [contacts, setContacts] = useState<PeerContact[] | null>(null);
+  const [data, setData] = useState<PeersOverview | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const contacts = data?.contacts;
   const load = useCallback(async () => {
     try {
-      setContacts((await fetchPeers()).contacts);
+      const [peers, threads] = await Promise.all([fetchPeers(), fetchThreads().then((t) => t.threads, (e: unknown) => {
+        console.warn(`contacts widget: cannot read conversations, "Message" starts a new one: ${msg(e)}`);
+        return [];
+      })]);
+      setData(peers);
+      setConversations(buildConversations({ threads, waiting: [], telegram: null }));
       setError(null);
     } catch (e) {
       setError(couldnt("load contacts", msg(e)));
@@ -113,12 +202,14 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
           {error}<Button size="sm" variant="outline" className={BTN} onClick={() => void load()}>Try again</Button>
         </div>
       )}
-      {!contacts && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
+      {!data && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       {contacts?.length === 0 && (
         <EmptyState size="compact" icon={Users} title="No linked devices" line="Link your other computers or a friend's to message their managers."
           action={panel ? undefined : { label: "Open People", href: inboxPartHref("/contacts") }} />
       )}
-      {contacts && contacts.length > 0 && <ContactRows contacts={contacts} panel={panel} busy={busy} openId={openId} onOpen={(id) => setOpenId(id || null)} onAct={(what, fn) => void act(what, fn)} />}
+      {data && data.contacts.length > 0 && <ContactRows contacts={data.contacts} myProjects={data.me.projects.map((p) => p.project)} hidden={data.me.hidden}
+        conversations={conversations} canMention={!!document.getElementById(COMPOSER_ID)}
+        panel={panel} busy={busy} openId={openId} onOpen={(id) => setOpenId(id || null)} onAct={(what, fn) => void act(what, fn)} />}
     </div>
   );
 }

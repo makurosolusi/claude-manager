@@ -94,10 +94,19 @@ export function ownerAskedToRead(managerId: string, names: readonly string[], no
   return said.some((t) => READ_WORDS.test(t) || named.some((n) => wholeWords(n).test(t)));
 }
 
-/** True when words the owner gave manager `managerId` in the last 30 minutes name `target`. */
+/** A full call address, "@kambing@project.device"; a sentence's closing dots are not part of it. */
+const ADDRESS_RE = /@[\p{L}\p{N}_-]+@[\p{L}\p{N}_.-]+/gu;
+
+/**
+ * True when words the owner gave manager `managerId` in the last 30 minutes name `target`. A full address names only the manager
+ * whose own `callAddress` (built by this computer) it is; only the words around addresses are matched against its names.
+ */
 export function ownerNamed(managerId: string, target: Entry, now = Date.now()): boolean {
   const path = pathOf(managerId);
   if (!path) return false;
-  const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS);
-  return said.length > 0 && namesOf(target).some((n) => said.some((s) => wholeWords(n).test(s.text)));
+  const said = read(path).filter((s) => now - s.at < OWNER_WORDS_MS).map((s) => s.text);
+  const own = target.callAddress?.toLowerCase();
+  if (said.some((t) => (t.match(ADDRESS_RE) ?? []).some((a) => a.slice(1).replace(/\.+$/, "").toLowerCase() === own))) return true;
+  const rest = said.map((t) => t.replace(ADDRESS_RE, " "));
+  return namesOf(target).some((n) => rest.some((t) => wholeWords(n).test(t)));
 }

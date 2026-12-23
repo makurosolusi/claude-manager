@@ -4,6 +4,7 @@ import { AtSign, X } from "lucide-react";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { CHAT_COLUMN_ID, endMentionDrag, isMentionDrag, MENTION_MIME, mentionSegments, mentionUpdate, middleEllipsis, readMentionDrop, type Mention } from "@/lib/workspace.mention.ts";
 import { Z } from "@/lib/layers.ts";
+import { managerAt, useMentionPeers } from "@/lib/workspace.mention.manager.ts";
 
 /** The files and folders the message being written mentions (from a drop or the tree's selection bar). */
 export function useMentions() {
@@ -99,10 +100,21 @@ export function MentionChips({ items, onRemove, onEmpty }: { items: readonly Men
 
 const INLINE_CHIP = "mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-background/70 px-1.5 align-baseline font-mono text-[0.85em] leading-5";
 
+/** A mentioned manager as a person: "@Peacock", project and device in the tooltip. An address nobody here has stays as written. */
+export function ManagerTag({ address, who }: { address: string; who: { name: string; project: string; device: string } | null }) {
+  return who ? <span title={`${who.project} · ${who.device}`} className="font-medium">@{who.name}</span> : <>@{address}</>;
+}
+
+function SentManager({ address }: { address: string }) {
+  const peers = useMentionPeers(true);
+  return <ManagerTag address={address} who={peers && managerAt(peers, address)} />;
+}
+
 /** Sent text with each `@path` as a file chip; with `onOpen` a chip is a button that opens the file (a folder stays a label). */
 export function MentionText({ text, onOpen, known }: { text: string; onOpen?: (path: string) => void; known?: (path: string) => boolean }) {
   return mentionSegments(text, known).map((s, i) => {
     if (s.kind === "text") return s.text;
+    if (s.kind === "manager") return <SentManager key={i} address={s.address} />;
     const shown = s.dir ? `${s.path}/` : s.path;
     const body = <><FileIcon name={s.path.split("/").pop() ?? s.path} kind={s.dir ? "dir" : "file"} /><span className="truncate">{middleEllipsis(shown, 32)}</span></>;
     return onOpen && !s.dir
