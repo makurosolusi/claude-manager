@@ -23,7 +23,7 @@ describe("harmless developer commands on one line", () => {
     `${PEOPLE} && bunx tsc --noEmit`,
     `bun scripts/check.changes.ts; ${PEOPLE}`,
     `bun run ./scripts/check.changes.ts\n${PEOPLE}`,
-    `cd /repo && bunx tsc --noEmit -p tsconfig.json && ${PEOPLE} test/peers.identity.test.ts 2>&1 | tail -20`,
+    `bunx tsc --noEmit -p tsconfig.json && ${PEOPLE} test/peers.identity.test.ts 2>&1 | tail -20`,
     "bunx tsc --noEmit; echo \"tsc $?\"; bun test ./test/speech.api.test.ts --timeout 20000 --bail; echo \"tests $?\"",
     "bunx tsc --noEmit --pretty false | head -20 || bun test /repo/test/secrets.store.test.ts",
     "git diff --stat src/people/people.store.ts && bunx tsc --noEmit",
@@ -97,6 +97,16 @@ const ATTACKS: [string, string][] = [
   ["runner options before the check script", "bun --preload ./src/people/people.store.ts scripts/check.changes.ts"],
   ["escaped newline", "bunx tsc --noEmit; bun \\\nsrc/people/people.store.ts"],
   ["carriage return", `bunx tsc --noEmit\r; ${PEOPLE}`],
+  ["one word that reads as a test run", `bun "test test/people.store.test.ts"; bunx tsc --noEmit`],
+  ["one word that reads as a check script", `bun "run scripts/check.changes.ts"; ${PEOPLE}`],
+  ["one word that reads as tsc", `bunx "tsc --noEmit"; ${PEOPLE}`],
+  ["cd that fails before a check script", `cd /nonexistent; bun scripts/check.x.ts; ${PEOPLE}`],
+  ["cd in a pipe", `cd d | cat; bun scripts/check.x.ts; ${PEOPLE}`],
+  ["cd to a glob", `cd ev*; bun scripts/check.x.ts; ${PEOPLE}`],
+  ["cd before a test", `cd /repo && bunx tsc --noEmit && ${PEOPLE}`],
+  ["start drops out of the call", "start echo cat src/people/people.store.ts; bunx tsc --noEmit"],
+  ["START.EXE too", "/bin/START.EXE echo cat src/people/people.store.ts; bunx tsc --noEmit"],
+  ["too long for the exception", `bunx tsc --noEmit; echo ${"a".repeat(4000)}; ${PEOPLE}`],
   ["background", "bunx tsc --noEmit & bun src/people/people.store.ts"],
 ];
 
@@ -108,6 +118,12 @@ describe("attacks stay refused", () => {
     mkdirSync(join(home.home, "scripts"), { recursive: true });
     writeFileSync(join(home.home, "scripts", "check.evil.ts"), 'import "../src/people/people.store.ts";\n');
     expect([...new Set(rules(`bun scripts/check.evil.ts && ${PEOPLE}`))]).toEqual([RULE]);
+  });
+
+  test("a long line of repeated words is judged fast", () => {
+    const began = performance.now();
+    rules(`bunx tsc --noEmit -p ${"tsconfig".repeat(10_000)}; ${PEOPLE}`);
+    expect(performance.now() - began).toBeLessThan(1500);
   });
 
   test("PowerShell lines are not split this way", () => expect([...new Set(rules(`bunx tsc --noEmit; ${PEOPLE}`, "PowerShell"))]).toEqual([RULE]));
