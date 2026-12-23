@@ -10,6 +10,8 @@ import { readSessions, type StoredSession } from "./browser.registry.ts";
 
 /** A session with no action for this long, and the owner not in control (or owner-started with no agent attached), is closed. */
 export const IDLE_CLOSE_MS = 15 * 60_000;
+/** The owner's short-video session waits longer: he pauses it and comes back. */
+export const VIDEO_IDLE_CLOSE_MS = 30 * 60_000;
 /** A session younger than this may still be launching: its pid file and stream are not there yet. */
 export const LAUNCH_GRACE_MS = 60_000;
 /** Screenshots older than this are deleted. */
@@ -29,7 +31,9 @@ export async function reapReason(rec: StoredSession, deps: BrowserDeps): Promise
   // An owner-started session nobody is attached to is reaped when idle even while the owner holds it: the dashboard
   // refreshes lastBeat while anyone watches, so only a forgotten one goes.
   const unattendedOwn = rec.startedBy === "owner" && !rec.attached;
-  if ((rec.control !== "owner" || unattendedOwn) && now - rec.lastBeat >= IDLE_CLOSE_MS) return "idle";
+  // A full-size (stage) viewer refreshes lastBeat every tick (browser.control.hub.ts), so a watched video never goes.
+  const idleAfter = rec.videoSite ? VIDEO_IDLE_CLOSE_MS : IDLE_CLOSE_MS;
+  if ((rec.control !== "owner" || unattendedOwn) && now - rec.lastBeat >= idleAfter) return "idle";
   return null;
 }
 

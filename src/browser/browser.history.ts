@@ -7,6 +7,8 @@ import type { BrowserDeps } from "./browser.deps.ts";
 import type { HistoryOutcome } from "./browser.history.types.ts";
 import { historyFolders, LEDGER_FILE, readSessionRows, type LedgerFilter, type LedgerRow } from "./browser.ledger.ts";
 import { historyDir, historySessionDir, NO_SESSION_DIR } from "./browser.paths.ts";
+import { readSession } from "./browser.registry.ts";
+import { VIDEO_PROFILE } from "./browser.types.ts";
 
 // Per-session history beside the ledger: a small JPEG for each navigation (the page as the agent saw it), the summary
 // of every session the Browser page's History tab lists, and the retention purge run by the reap timer. All async.
@@ -30,6 +32,7 @@ export const thumbPath = (session: string, name: string) => join(historySessionD
  */
 export async function captureThumb(session: string, ts: number, deps: BrowserDeps): Promise<string | null> {
   const name = `${ts}.jpg`;
+  if (readSession(session)?.profile === VIDEO_PROFILE) return null; // no picture of what the owner watches
   try {
     await mkdir(join(historySessionDir(session), THUMBS), { recursive: true, mode: 0o700 });
     const r = await deps.run(["--session", session, "screenshot", thumbPath(session, name), "--screenshot-format", "jpeg", "--screenshot-quality", String(THUMB_QUALITY)]);

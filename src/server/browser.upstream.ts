@@ -4,6 +4,7 @@ import { readSession, updateSession } from "../browser/browser.registry.ts";
 import { RUNNER_TIMEOUT_MS } from "../browser/browser.runner.ts";
 import { isSeenId } from "../browser/browser.seen.ts";
 import { BLANK_URL } from "../browser/browser.session.ts";
+import { VIDEO_PROFILE } from "../browser/browser.types.ts";
 import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
 import { upstreamFps, type Latest, type Pacer } from "./browser.pacing.ts";
 import type { TermWs } from "./managers.term.ts";
@@ -55,7 +56,7 @@ export function savePage(id: string, s: PageState): void {
   const url = savedUrl(s.url);
   const title = activeTitle(s);
   const rec = readSession(id);
-  if (!rec || ((!url || url === rec.url) && (title === undefined || title === rec.title))) return;
+  if (!rec || rec.profile === VIDEO_PROFILE || ((!url || url === rec.url) && (title === undefined || title === rec.title))) return;
   updateSession(id, (r) => {
     if (url) r.url = url;
     if (title !== undefined) r.title = title;
