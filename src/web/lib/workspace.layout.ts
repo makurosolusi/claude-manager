@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { parseHash } from "@/lib/hash.route.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Chat column: the reading width, centered in the space the dock leaves. Wide blocks (tool groups, code, diffs, cards) use all of it. */
 export const CHAT_COLUMN = "mx-auto w-full max-w-[760px] px-4";
@@ -35,10 +36,18 @@ export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
 /** Widgets that start hidden: the owner turns them on in Customize widgets (an install that predates one keeps it hidden). */
 export const DOCK_OPT_IN: readonly DockCardId[] = ["learning"];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
-export const DOCK_CARD_TITLES: Record<DockItemId, string> = {
-  session: "This chat", needs: "Needs you", since: "Since you left", work: "Work", now: "Working now", coming: "Coming up", people: "People",
-  browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
-};
+export const dockTitles = words(
+  {
+    session: "This chat", needs: "Needs you", since: "Since you left", work: "Work", now: "Working now", coming: "Coming up", people: "People",
+    browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
+  },
+  {
+    session: "Chat ini", needs: "Menunggu Anda", since: "Sejak Anda pergi", work: "Tugas", now: "Sedang berjalan", coming: "Berikutnya", people: "Orang",
+    browser: "Browser", files: "Hasil", notes: "Catatan", telegram: "Telegram", learning: "Pembelajaran",
+  },
+);
+/** The English titles; what is drawn takes `dockTitles()`. */
+export const DOCK_CARD_TITLES: Record<DockItemId, string> = dockTitles("en");
 /** Cards made of older ones: storage may still name the parts. */
 export const DOCK_MERGED: Partial<Record<DockItemId, readonly string[]>> = { now: ["running", "team"], coming: ["reminders", "jobs"], people: ["threads", "contacts"] };
 /** The ids of `all` a stored list names; a merged card only when the list names every part of it. */

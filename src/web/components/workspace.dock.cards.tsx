@@ -7,6 +7,20 @@ import { cn } from "@/lib/cn.ts";
 import { asOf } from "@/lib/workspace.dock.read.ts";
 import type { DockFacts } from "@/lib/workspace.dock.rule.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    over: (max: number, many: string) => `more than ${max} ${many}`, orMore: (n: number, many: string) => `${n} or more ${many}`,
+    move: (title: string) => `Move ${title} widget. Drag, or press Up or Down arrow`, drag: "Drag to reorder", retry: "Try again",
+    stale: (what: string, asOf: string | null) => (asOf ? `Couldn't check ${what}. Shown ${asOf}.` : `Couldn't check ${what}.`),
+  },
+  {
+    over: (max, many) => `lebih dari ${max} ${many}`, orMore: (n, many) => `${n} atau lebih ${many}`,
+    move: (title) => `Pindahkan widget ${title}. Seret, atau tekan panah Atas atau Bawah`, drag: "Seret untuk mengurutkan", retry: "Coba lagi",
+    stale: (what, asOf) => (asOf ? `Tidak bisa memeriksa ${what}. Data ${asOf}.` : `Tidak bisa memeriksa ${what}.`),
+  },
+);
 
 /** The number beside a card's title, and what it counts. */
 export interface CardCount { n: number; one: string; many: string; /** There are more than `n`, not known how many. */ more?: boolean; /** They wait for the owner. */ warn?: boolean }
@@ -26,7 +40,7 @@ export function CountMark({ count }: { count?: CardCount }) {
   return (
     <span className={cn("shrink-0 text-sm tabular-nums", warn ? "font-semibold text-tone-warning-fg" : "text-muted-foreground")}>
       <span aria-hidden>{over ? `${COUNT_MAX}+` : `${n}${more ? "+" : ""}`}</span>
-      <span className="sr-only">, {over ? `more than ${COUNT_MAX} ${many}` : `${n}${more ? " or more" : ""} ${n === 1 && !more ? one : many}`}</span>
+      <span className="sr-only">, {over ? SAY().over(COUNT_MAX, many) : more ? SAY().orMore(n, many) : `${n} ${n === 1 ? one : many}`}</span>
     </span>
   );
 }
@@ -59,7 +73,7 @@ export interface CardReorder {
 /** The grip of a card: drag it, or focus it and press ↑/↓ (Alt not needed) to move the card. */
 function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
   return (
-    <button type="button" draggable aria-label={`Move ${title} widget. Drag, or press Up or Down arrow`} title="Drag to reorder"
+    <button type="button" draggable aria-label={SAY().move(title)} title={SAY().drag}
       onDragStart={r.onDragStart} onDragEnd={r.onDragEnd}
       onKeyDown={(e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); r.onMove(e.key === "ArrowUp" ? -1 : 1); } }}
       className={cn("inline-flex size-7 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-accent max-sm:size-11", FOCUS)}>
@@ -104,8 +118,8 @@ export function StaleNote({ what, facts, onRetry }: { what: string; facts: Pick<
   if (!facts.fail || facts.fail.offline) return null;
   return (
     <div role="alert" title={facts.fail.message} className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
-      <span>{facts.okAt ? `Couldn't check ${what}. Shown ${asOf(facts.okAt)}.` : `Couldn't check ${what}.`}</span>
-      <Button size="xs" variant="outline" className="max-sm:h-11" onClick={onRetry}>Try again</Button>
+      <span>{SAY().stale(what, facts.okAt ? asOf(facts.okAt) : null)}</span>
+      <Button size="xs" variant="outline" className="max-sm:h-11" onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );
 }

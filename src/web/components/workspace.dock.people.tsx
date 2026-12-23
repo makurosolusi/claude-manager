@@ -11,8 +11,9 @@ import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type Ca
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { words } from "../../lang/lang.ts";
 import { buildConversations, conversationHref, INVITE_HREF, peopleRows, personOf, type Conversation } from "@/lib/inbox.conversations.ts";
 import { needsYou, rowName, sortRows } from "@/lib/inbox.view.ts";
 import { whyOf } from "@/lib/managers.client.ts";
@@ -23,10 +24,25 @@ import { usePeopleChat } from "@/lib/people.use.ts";
 import { isLocalOnly } from "@/lib/remote.only.ts";
 import { INBOX_PATH } from "@/lib/shell.routes.ts";
 import { onPeerDirectory } from "@/lib/use.managers.ts";
-import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import { COULDNT, useDockRead } from "@/lib/workspace.dock.read.ts";
 
 /** The card is read again this often while the tab is visible. */
 export const PEOPLE_POLL_MS = 30_000;
+
+const SAY = words(
+  {
+    count: "unread or waiting", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), unread: "unread", nothing: "Nothing new",
+    online: (name: string) => `${name} online`, onlineCount: (n: number) => `${n} online`, list: "Conversations", unreadOf: (n: number) => `${n} unread`,
+    paused: "Paused. Open to go on.", stale: "people", loading: "Loading…", noPeople: "No people yet", how: "Send someone a code. Once they join, you can write to each other.",
+    connect: "Connect someone", noPeopleShort: "No people yet.", inbox: "Open Inbox",
+  },
+  {
+    count: "belum dibaca atau menunggu", waits: () => "menunggu Anda", unread: "belum dibaca", nothing: "Tidak ada yang baru",
+    online: (name) => `${name} online`, onlineCount: (n) => `${fmtInt(n)} online`, list: "Percakapan", unreadOf: (n) => `${fmtInt(n)} belum dibaca`,
+    paused: "Dijeda. Buka untuk melanjutkan.", stale: "orang", loading: "Memuat…", noPeople: "Belum ada orang", how: "Kirim kode ke seseorang. Setelah bergabung, kalian bisa saling berkirim pesan.",
+    connect: "Hubungkan seseorang", noPeopleShort: "Belum ada orang.", inbox: "Buka Inbox",
+  },
+);
 
 /** A part this page may not read (a phone or a remote) is no failure: there is nothing to show. */
 const allowed = <T,>(read: Promise<T>): Promise<T | null> => read.catch((e: unknown) => { if (isLocalOnly(e) || isUnpaired(e)) return null; throw e; });
@@ -44,20 +60,21 @@ const asking = (contacts: readonly PeerContact[]) => contacts.filter((c) => c.st
 
 /** `talks`: the open ones; with them everybody who asks to join. */
 export const peopleCount = (talks: readonly Conversation[], contacts: readonly PeerContact[]) =>
-  cardCount(talks.length + asking(contacts), "unread or waiting", "unread or waiting", { warn: talks.some(needsYou) || asking(contacts) > 0 });
+  cardCount(talks.length + asking(contacts), SAY().count, SAY().count, { warn: talks.some(needsYou) || asking(contacts) > 0 });
 
 /** The closed card: "2 wait for you · 3 unread", else who is online. */
 export function peopleMeta(talks: readonly Conversation[], contacts: readonly PeerContact[], count?: CardCount): string {
   const waiting = talks.filter(needsYou).length + asking(contacts);
   const unread = talks.reduce((n, c) => n + c.unread, 0);
-  const news = [waiting ? countedWords(waiting, `${waiting === 1 ? "waits" : "wait"} for you`, count) : "", unread ? countedWords(unread, "unread", count) : ""].filter(Boolean).join(" · ");
-  return news || friendsOnline(contacts) || "Nothing new";
+  const t = SAY();
+  const news = [waiting ? countedWords(waiting, t.waits(waiting), count) : "", unread ? countedWords(unread, t.unread, count) : ""].filter(Boolean).join(" · ");
+  return news || friendsOnline(contacts) || t.nothing;
 }
 
 /** "Budi online", "3 online": friends only, the owner's own devices are no news. */
 export function friendsOnline(contacts: readonly PeerContact[]): string {
   const on = contacts.filter((c) => c.online && c.trust === "contact" && c.state === "active" && !c.blocked);
-  return on.length === 0 ? "" : on.length === 1 ? `${on[0]!.name} online` : `${on.length} online`;
+  return on.length === 0 ? "" : on.length === 1 ? SAY().online(on[0]!.name) : SAY().onlineCount(on.length);
 }
 
 /** The talks: who, when, and what it needs or who said what last. A person's opens over the chat, the others open in the Inbox. Every text is another device's: plain text only. */
@@ -67,17 +84,17 @@ export function TalkRows({ talks, panel = false }: { talks: readonly Conversatio
   const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
   return (
     <>
-      <ul aria-label="Conversations" className="flex flex-col divide-y rounded-md border">
+      <ul aria-label={SAY().list}className="flex flex-col divide-y rounded-md border">
         {visible.map((c) => {
           const device = personOf(c.id);
           const body = (
             <>
               <span className="flex w-full min-w-0 items-center gap-1.5">
-                {c.unread > 0 && <span role="img" aria-label={`${c.unread} unread`} className="size-2 shrink-0 rounded-full bg-primary" />}
+                {c.unread > 0 && <span role="img" aria-label={SAY().unreadOf(c.unread)} className="size-2 shrink-0 rounded-full bg-primary" />}
                 <span title={rowName(c)} className={cn("min-w-0 flex-1 truncate", c.unread > 0 && "font-semibold")}>{rowName(c)}</span>
                 {c.lastAt !== null && <span className="shrink-0 text-[11px] text-muted-foreground"><RelativeTime iso={new Date(c.lastAt).toISOString()} /></span>}
               </span>
-              <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>{c.paused ? "Paused. Open to go on." : rowLine(c)}</span>
+              <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>{c.paused ? SAY().paused : rowLine(c)}</span>
             </>
           );
           return (
@@ -107,7 +124,7 @@ function usePeople(on: boolean) {
       await fn();
       await reload();
     } catch (e) {
-      setProblem(couldnt(what, whyOf(e)));
+      setProblem(COULDNT()(what, whyOf(e)));
     }
     setBusy(false);
   }, [reload]);
@@ -119,20 +136,21 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
   const now = useNow();
   const { peers } = s.read.data ?? { peers: null };
   const open = panel ? sortRows(s.talks) : openTalks(s.talks);
+  const t = SAY();
   return (
     <>
-      <StaleNote what="people" facts={s.read} onRetry={() => void s.read.reload()} />
+      <StaleNote what={t.stale} facts={s.read} onRetry={() => void s.read.reload()} />
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
-      {!s.read.data && !s.read.fail && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
+      {!s.read.data && !s.read.fail && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
       <TalkRows talks={open} panel={panel} />
       {s.contacts.length > 0 && (
         <ContactRows contacts={s.contacts} now={now} panel={panel} busy={s.busy} myProjects={peers?.me.projects.map((p) => p.project)} hidden={peers?.me.hidden}
           conversations={s.read.data?.talks} canMention={!!document.getElementById(COMPOSER_ID)} onAct={(what, fn) => void s.act(what, fn)} />
       )}
       {s.read.data && !open.length && !s.contacts.length && (panel
-        ? <EmptyState size="compact" icon={Users} title="No people yet" line="Send someone a code. Once they join, you can write to each other." action={{ label: "Connect someone", href: INVITE_HREF }} />
-        : <NothingNow>No people yet. <a href={INVITE_HREF} className="underline">Connect someone</a></NothingNow>)}
-      {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: "Open Inbox" }} />}
+        ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
+        : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)}
+      {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: t.inbox }} />}
     </>
   );
 }

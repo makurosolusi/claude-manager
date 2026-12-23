@@ -11,6 +11,18 @@ import type { FilesPrefsApi } from "@/lib/files.view.ts";
 import type { MadeFile } from "@/lib/made.files.ts";
 import { call } from "@/lib/managers.client.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    result: "result", results: "results", picture: "picture", pictures: "pictures", files: "Files made in this chat", stale: "the images", none: "Nothing made in this chat yet",
+    hint: "Pages and documents made here show up, with pictures you send and ones a tool returns.",
+  },
+  {
+    result: "hasil", results: "hasil", picture: "gambar", pictures: "gambar", files: "File yang dibuat di chat ini", stale: "gambar", none: "Belum ada yang dibuat di chat ini",
+    hint: "Halaman dan dokumen yang dibuat di sini akan muncul, juga gambar yang Anda kirim dan yang dihasilkan tool.",
+  },
+);
 
 /** The chat whose results the card lists; `refresh` changes when a message or tool result came in; `onLocate` shows an image in the chat. */
 export interface ImagesData {
@@ -23,7 +35,8 @@ interface ImagesPage { managerId: string; n: number; more: boolean }
 
 export function imagesCount(page: ImagesPage | null, managerId: string | undefined, files = 0) {
   const own = page && page.managerId === managerId ? page : null;
-  return cardCount((own?.n ?? 0) + files, files ? "result" : "picture", files ? "results" : "pictures", { more: own?.more });
+  const t = SAY();
+  return cardCount((own?.n ?? 0) + files, files ? t.result : t.picture, files ? t.results : t.pictures, { more: own?.more });
 }
 
 /** The files a chat made; a click opens one beside the chat. A name is his or a model's text. */
@@ -32,7 +45,7 @@ export function MadeFiles({ files, onOpen }: { files: readonly MadeFile[]; onOpe
   const { visible, left, more } = useShowMore(files, { initial: layer ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <ul aria-label="Files made in this chat" className="flex min-w-0 flex-col">
+      <ul aria-label={SAY().files}className="flex min-w-0 flex-col">
         {visible.map((f) => (
           <li key={f.path} className="min-w-0">
             <button type="button" title={f.path} onClick={() => { layer?.close(); onOpen?.(f.path); }} className={`flex min-h-8 w-full min-w-0 items-center gap-2 rounded-sm text-left text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
@@ -69,13 +82,14 @@ export function useImagesCard(on: boolean, files: ImagesData | undefined, prefs:
   const pictures = (read.data?.n ?? 0) > 0;
   const made = files?.made?.length ?? 0;
   const some = pictures || made > 0;
-  const note = <StaleNote what="the images" facts={read} onRetry={() => void read.reload()} />;
+  const t = SAY();
+  const note = <StaleNote what={t.stale} facts={read} onRetry={() => void read.reload()} />;
   return {
     facts: { content: some, loading: on && !!files && read.data === null && !read.fail, fail: read.fail, okAt: read.okAt },
     count: read.fail ? undefined : imagesCount(read.data, files?.managerId, made),
-    meta: some ? undefined : "Nothing made in this chat yet",
+    meta: some ? undefined : t.none,
     body: files && some
       ? <>{!pictures && note}<Results files={files} prefs={prefs} inDrawer={inDrawer} pictures={pictures} /></>
-      : <>{note}<p className="text-xs text-muted-foreground">Pages and documents made here show up, with pictures you send and ones a tool returns.</p></>,
+      : <>{note}<p className="text-xs text-muted-foreground">{t.hint}</p></>,
   };
 }

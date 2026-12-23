@@ -6,6 +6,12 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { Z } from "@/lib/layers.ts";
 import { layerTakesEscape } from "@/lib/lightbox.keys.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { collapse: (title: string) => `Collapse ${title}`, expand: (title: string) => `Expand ${title}`, expanded: (title: string) => `${title} (expanded)` },
+  { collapse: (title) => `Perkecil ${title}`, expand: (title) => `Perbesar ${title}`, expanded: (title) => `${title} (diperbesar)` },
+);
 
 /** DOM id of a card's Expand button, or of the Collapse button in its overlay (the focus returns to the first when the overlay closes). */
 export const expandButtonId = (id: DockCardId, expanded = false) => `dock-${id}-${expanded ? "collapse" : "expand"}`;
@@ -19,7 +25,7 @@ const ICON_BTN = `inline-flex size-7 items-center justify-center rounded-md text
 
 /** The header icon button that enlarges a dock panel; `expanded` turns it into Collapse. */
 export function ExpandButton({ id, title, expanded = false, onClick }: { id: DockCardId; title: string; expanded?: boolean; onClick: () => void }) {
-  const label = expanded ? `Collapse ${title}` : `Expand ${title}`;
+  const label = expanded ? SAY().collapse(title) : SAY().expand(title);
   const Icon = expanded ? Minimize2 : Maximize2;
   return (
     <Tooltip content={<>{label}{expanded && <kbd className="ml-1 text-muted-foreground">Esc</kbd>}</>} side="bottom">
@@ -52,7 +58,7 @@ export function OverlayFrame({ id, title, onClose, actions, children }: { id: Do
     <LayerContext.Provider value={{ close: onClose }}>
       <div className={`fixed inset-0 ${Z.overlay} bg-black/50`} onClick={onClose} aria-hidden />
       <div
-        role="dialog" aria-modal="true" aria-label={`${title} (expanded)`}
+        role="dialog" aria-modal="true" aria-label={SAY().expanded(title)}
         onKeyDown={(e) => { if (layerTakesEscape(e)) { e.preventDefault(); closeNow.current(); } else trapTab(e, e.currentTarget); }}
         className={`fixed inset-3 ${Z.overlay} flex flex-col rounded-xl border bg-background shadow-xl sm:inset-8`}
       >

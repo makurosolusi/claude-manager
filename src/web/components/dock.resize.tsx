@@ -1,5 +1,11 @@
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import { clampDockWidth, DOCK_DEFAULT_PX, DOCK_MAX_PX, DOCK_MIN_PX, dockKeyWidth, dragDockWidth, readDockWidth, saveDockWidth } from "@/lib/dock.width.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { label: "Resize dock", hint: "Drag to resize, double-click to reset" },
+  { label: "Ubah lebar Ringkasan", hint: "Seret untuk mengubah lebar, klik dua kali untuk setel ulang" },
+);
 
 /** The viewport width the clamp works against (the dock tests run without a window). */
 const viewport = () => (typeof innerWidth === "number" ? innerWidth : DOCK_MAX_PX * 3);
@@ -43,8 +49,8 @@ export function DockResizeHandle({ width, onChange, onReset }: { width: number; 
   };
   return (
     <div
-      role="separator" aria-orientation="vertical" aria-label="Resize dock" aria-valuemin={DOCK_MIN_PX} aria-valuemax={DOCK_MAX_PX} aria-valuenow={width} tabIndex={0}
-      title="Drag to resize, double-click to reset" onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={onReset}
+      role="separator" aria-orientation="vertical" aria-label={SAY().label}aria-valuemin={DOCK_MIN_PX} aria-valuemax={DOCK_MAX_PX} aria-valuenow={width} tabIndex={0}
+      title={SAY().hint} onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={onReset}
       className="absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize touch-none outline-hidden after:absolute after:inset-y-0 after:left-0 after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none"
     />
   );
