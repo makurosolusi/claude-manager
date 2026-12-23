@@ -11,6 +11,8 @@ export const AUTOMATION_FLAG = "--disable-blink-features=AutomationControlled";
 export const HEADLESS_WINDOW = "--window-size=1440,900";
 /** Headless Chrome reports an 800x600 screen; this makes it report 1440x900 like a real display (spike S1). */
 export const HEADLESS_SCREEN = "--screen-info={0,0 1440x900 workAreaTop=25}";
+/** Lets a page start its sound without a click. */
+export const AUTOPLAY_FLAG = "--autoplay-policy=no-user-gesture-required";
 const ENV_PREFIX = "AGENT_BROWSER_";
 /** Where the daemon keeps its <session>.pid, .sock, .lock and .target files (set by us, with STREAM_SIZE_ENV). */
 export const SOCKET_DIR_ENV = "AGENT_BROWSER_SOCKET_DIR";
@@ -86,11 +88,15 @@ export function chromeUserAgent(chrome: ChromeInfo, platform: string = process.p
  * Chrome reads this only at launch, so a session that changes hands keeps what it started with. That is right for an
  * owner's browser an agent attaches to (it stays the owner's); the cost is that an owner who takes over an agent's
  * browser hears nothing.
+ *
+ * The owner's `video` session is muted too: its sound reaches him through the dashboard tab (video.stream.ts), never
+ * twice, and its pages may start that sound without a click.
  */
-export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy }): string[] {
+export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy; video?: boolean }): string[] {
   const chromeArgs = [AUTOMATION_FLAG];
   if (!o.headed && o.chrome) chromeArgs.push(`--user-agent=${chromeUserAgent(o.chrome, o.platform)}`, HEADLESS_WINDOW, HEADLESS_SCREEN);
-  if (!o.headed && o.startedBy !== "owner") chromeArgs.push("--mute-audio");
+  if (o.video) chromeArgs.push(AUTOPLAY_FLAG);
+  if (o.video || (!o.headed && o.startedBy !== "owner")) chromeArgs.push("--mute-audio");
   const argv = ["--config", agentBrowserConfigPath()];
   if (o.chrome) argv.push("--executable-path", o.chrome.path);
   argv.push("--args", chromeArgs.join("\n"), "--profile", o.profileDir, "--session", o.session);
