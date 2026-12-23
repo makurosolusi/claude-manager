@@ -175,6 +175,13 @@ describe("a turn whose child is gone is over on the page", () => {
     expect(s.view().chat.turn).toBe("running");
   }, 15_000);
 
+  test("a host that stopped mid-turn and came back: the page reads the chat again, since no frame told it", async () => {
+    const p = Bun.spawn(["bun", join(import.meta.dir, "fixtures", "session.cut.probe.ts")], { stdout: "pipe", stderr: "pipe" });
+    const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    if (p.exitCode !== 0) throw new Error(`the probe exited ${p.exitCode}: ${err.slice(0, 600)}`);
+    expect(JSON.parse(out)).toEqual([{ turn: "running", pid: 42, reads: 1 }, { turn: "running", pid: 42, reads: 1 }, { turn: "idle", pid: null, reads: 2 }]);
+  }, 15_000);
+
   test("a host restart that cut the turn: the status frame of the new host ends it, and what was written so far stays", () => {
     const evs = [{ type: "user", uuid: "u1", text: "halo" }, { type: "delta", msgId: "m1", kind: "text", text: "Saya mul" }];
     const v = evs.reduce((s, e) => model.reduceView(s, e as never), model.emptyView());

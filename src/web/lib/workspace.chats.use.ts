@@ -1,14 +1,15 @@
 import { useCallback, useRef, useState } from "react";
 import { plural } from "./format.ts";
 import { whyOf } from "./managers.client.ts";
-import { actionFailure, archiveStale, deleteChats, deletedText, emptyArchive, undoDelete, type TrashAnswer } from "./workspace.chats.clean.ts";
-import { removeChats, restoreChats, type ChatPick } from "./workspace.recents.ts";
+import { actionFailure, archiveStale, deleteArchived, deleteChats, deletedText, undoDelete, type TrashAnswer } from "./workspace.chats.clean.ts";
+import { keepNames, removeChats, restoreChats, type ChatPick } from "./workspace.recents.ts";
 
-// What the Workspace rail does to chats beyond opening them: Archive, Delete (to the trash), Clean up, and the Undo toast each leaves.
+// What the Workspace does to chats beyond opening them, from the chat list and from the header's menu: Archive, Delete for good,
+// "Archive older chats…", and the Undo toast each leaves.
 
-/** Runs a rail action and reads the chats again (the rail's `act`). */
+/** Runs an action and reads the chats again (the rail's `act`). */
 export type Act = (what: string, run: () => Promise<unknown>, then?: () => void) => void;
-export interface Toast { text: string; undo?: () => Promise<unknown> }
+export interface Toast { text: string; undo?: () => Promise<unknown>; /** Where he was, when the change took him off that chat: Undo goes back there. */ back?: string }
 
 const sessionsOf = (picks: readonly ChatPick[]) => picks.map((p) => p.sessionId);
 /** Runs an archive or delete; a failure is reworded for the owner (actionFailure). */
@@ -23,19 +24,33 @@ export function claimPicks(all: readonly ChatPick[], inFlight: Set<string>): Cha
   return picks;
 }
 
-export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: string | undefined; onChanged?: () => void; /** Leaves the open chat when it was removed. */ leave: () => void; /** After any change (clear the selection). */ after: () => void; fail: (text: string) => void }) {
+/** "Archived 2 chats.", and that Claude stops in the ones it was busy in. */
+export function archivedText(picks: readonly ChatPick[]): string {
+  const busy = picks.filter((p) => p.busy).length;
+  return `Archived ${plural(picks.length, "chat")}.${busy ? ` Claude stops working in ${picks.length === 1 ? "it" : busy === picks.length ? "them" : `${busy} of them`}.` : ""}`;
+}
+
+export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: string | undefined; onChanged?: () => void; /** Leaves the open chat when it was removed. */ leave: () => void; /** After any change (clear the selection). */ after?: () => void; fail: (text: string) => void }) {
   const [toast, setToast] = useState<Toast | null>(null);
   /** Bumped when the Archived view's list is stale (a chat left it). */
   const [version, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
-  const left = (picks: readonly ChatPick[]) => { o.after(); if (picks.some((p) => p.id === o.chatId)) o.leave(); };
+  /** Where he was, when the open chat is among them. */
+  const left = (picks: readonly ChatPick[]): string | undefined => {
+    o.after?.();
+    if (!picks.some((p) => p.id === o.chatId)) return undefined;
+    const from = location.hash;
+    o.leave();
+    return from;
+  };
 
-  /** Chats with a delete in flight: a second click (or a second Clear) skips them instead of asking the server twice. */
+  /** Chats with a delete in flight: a second click skips them instead of asking the server twice. */
   const deleting = useRef(new Set<string>());
   const archive = (picks: ChatPick[]) => act("archive the chats", worded("archive", () => removeChats(picks)), () => {
-    left(picks);
+    keepNames(picks);
+    const back = left(picks);
     const ids = sessionsOf(picks);
-    setToast({ text: `Archived ${plural(ids.length, "chat")}.`, undo: () => restoreChats(ids) });
+    setToast({ text: archivedText(picks), undo: () => restoreChats(ids), back });
   });
   const del = (all: ChatPick[]) => {
     const picks = claimPicks(all, deleting.current);
@@ -52,16 +67,17 @@ export function useChatCleanup(act: Act, o: { root: string | undefined; chatId: 
   };
   const undo = () => {
     const t = toast;
+    const away = location.hash;
     setToast(null);
-    t?.undo?.().then(() => { o.onChanged?.(); bump(); }, (e: unknown) => o.fail(`Could not undo: ${whyOf(e)}`));
+    t?.undo?.().then(() => { o.onChanged?.(); bump(); if (t.back && location.hash === away && !new URLSearchParams(away.split("?")[1]).get("chat")) location.hash = t.back; }, (e: unknown) => o.fail(`Could not undo: ${whyOf(e)}`));
   };
-  const cleanStale = (days: number) => (o.root ? archiveStale(o.root, days) : Promise.reject(new Error("no project is open"))).then((r) => {
+  const archiveOlder = (days: number) => (o.root ? archiveStale(o.root, days) : Promise.reject(new Error("no project is open"))).then((r) => {
     setToast({ text: `Archived ${plural(r.archived, "chat")} idle more than ${days} days.`, undo: r.ids.length ? () => restoreChats(r.ids) : undefined });
-    o.onChanged?.();
-  });
-  const emptyTrash = () => (o.root ? emptyArchive(o.root) : Promise.reject(new Error("no project is open"))).then((a) => {
-    setToast({ text: deletedText(a), undo: a.trashed.length ? () => undoDelete(a.batch) : undefined });
     o.onChanged?.(); bump();
   });
-  return { toast, dismiss: useCallback(() => setToast(null), []), version, archive, del, undo, cleanStale, emptyTrash };
+  const deleteAllArchived = () => act("delete the archived chats", worded("delete", () => (o.root ? deleteArchived(o.root) : Promise.reject(new Error("no project is open"))).then((a) => {
+    setToast({ text: deletedText(a), undo: a.trashed.length ? () => undoDelete(a.batch) : undefined });
+    bump();
+  })));
+  return { toast, dismiss: useCallback(() => setToast(null), []), version, archive, del, undo, archiveOlder, deleteAllArchived };
 }

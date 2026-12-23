@@ -7,7 +7,7 @@ import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
 import { badgeText, chatMark, chatWords, jobsMark, jobsWords, notesMark, notesWords, remindersMark, remindersWords } from "../src/web/lib/workspace.floats.ts";
 
 const frame = () => renderToStaticMarkup(createElement(WorkspaceFrame, {
-  rail: () => null, title: "Chat", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, minimize: () => {},
+  rail: () => null, title: "Chat", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {},
   panel: { node: null, open: true, toggle: () => {} }, children: createElement("main", null, "chat"),
 }));
 

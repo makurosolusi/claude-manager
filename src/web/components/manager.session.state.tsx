@@ -85,9 +85,23 @@ export function useManagerSession(id: string): SessionData {
       setView((v) => reduceView(v, ev));
       if (!down.current && touchesWorkers(ev, tools.current)) sync.poke();
     };
+    let alive = true;
+    let joined = false;
+    const onSnapshot = (f: Frame) => {
+      if (!mine(f)) return;
+      setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f));
+      // A later one means the link to the host was lost: the status frames of that time never came (a host that stopped in the middle of a turn).
+      if (joined) {
+        getManager(id).then(
+          (d) => { if (alive) { setManager(d.manager); setHealth(d.health); setView((v) => withStatus(v, d.manager)); } },
+          (err: unknown) => console.warn(`chat ${id}: reading it again after a lost link failed: ${(err as Error).message}`),
+        );
+      }
+      joined = true;
+    };
     const offs = [
-      () => sync.cancel(),
-      socket.on("snapshot", (f: Frame) => mine(f) && setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f))),
+      () => { alive = false; sync.cancel(); },
+      socket.on("snapshot", onSnapshot),
       socket.on("ev", onEv),
       socket.on("status", (f: Frame) => { if (mine(f)) { setManager(f.manager); setView((v) => withStatus(v, f.manager)); } }),
       socket.on("health", (f: Frame) => mine(f) && setHealth(f.health)),

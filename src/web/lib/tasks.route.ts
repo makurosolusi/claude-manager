@@ -1,5 +1,6 @@
 // Where the Workspace Tasks view shows, read from and written to the URL: off, a panel beside the chat (`tasks=1`), or the
 // full view (`view=tasks`, also the target of older links). Both keep `chat=`, so closing returns to that chat. Pure, no React.
+import { parseTaskRef, taskRef } from "../../tasks/tasks.types.ts";
 import { hashHref } from "./hash.route.ts";
 
 export type TasksPlace = "off" | "panel" | "full";
@@ -7,6 +8,12 @@ export type TasksPlace = "off" | "panel" | "full";
 /** The params the Tasks view owns (its filters, open task and where it shows); closing drops them all. */
 const TASK_KEYS = ["view", "tasks", "tab", "mode", "scope", "machines", "manager", "agent", "status", "q", "task"] as const;
 const FILTER_KEYS = TASK_KEYS.filter((k) => k !== "view" && k !== "tasks");
+
+/** The task a link opens: `task=T-42`, or the plain `task=42` that notes write; null without one. */
+export function taskOf(p: URLSearchParams): number | null {
+  const ref = p.get("task") ?? "";
+  return parseTaskRef(/^\d+$/.test(ref) ? taskRef(Number(ref)) : ref);
+}
 
 /** Where Tasks shows for these page params. */
 export function tasksPlace(p: URLSearchParams): TasksPlace {

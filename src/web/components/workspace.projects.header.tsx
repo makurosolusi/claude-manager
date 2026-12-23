@@ -149,7 +149,7 @@ export function ProjectsHeader(p: HeaderProps) {
             {p.onFolder && <MoreEntry id="new-project" icon={FolderPlus} name="New project…" popup="dialog" onSelect={folder("new")} />}
             {p.editable && <MoreEntry id="new-group" icon={Tags} name="New group" onSelect={p.onNewGroup} />}
             {p.onBoard && <MoreEntry id="workspace-board" icon={LayoutGrid} name="Workspace board" popup="dialog" onSelect={p.onBoard} />}
-            {p.onClean && <MoreEntry id="clean" icon={Brush} name="Remove finished worktrees" state={p.cleaning ? "running" : undefined} onSelect={p.onClean} />}
+            {p.onClean && <MoreEntry id="clean" icon={Brush} name="Remove finished worktrees…" popup="dialog" state={p.cleaning ? "running" : undefined} onSelect={p.onClean} />}
           </div>
         </Popover>
         <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} />

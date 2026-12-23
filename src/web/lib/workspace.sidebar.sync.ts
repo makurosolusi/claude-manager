@@ -8,7 +8,7 @@ import { emptySidebar, removedChanged, type Edit } from "./workspace.sidebar.ops
 export const SIDEBAR_URL = "/api/workspace/sidebar";
 const STALE = 412;
 
-interface View { doc: SidebarDoc; etag: string }
+export interface View { doc: SidebarDoc; etag: string }
 
 export interface SidebarSyncHooks {
   /** The document to show (after an edit, a read, or a failed save falling back to what is stored). */
@@ -20,6 +20,8 @@ export interface SidebarSyncHooks {
    * A plain `reload()` does not call this: its caller is the one that just read the project list.
    */
   onRemovedChange?: () => void;
+  /** An edit is stored: what the other copies on the page should show. */
+  onSaved?: (saved: View) => void;
 }
 
 export interface SidebarSync {
@@ -29,6 +31,8 @@ export interface SidebarSync {
   reload: () => Promise<void>;
   /** Shows an edit at once, then saves it; a 412 re-reads and re-applies it once. */
   apply: (edit: Edit) => void;
+  /** Takes the document another copy on this page just saved, after the saves already queued. */
+  adopt: (saved: View) => void;
 }
 
 export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
@@ -48,7 +52,9 @@ export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
   const save = async (edit: Edit, retry: boolean): Promise<void> => {
     const base = server ?? (await read(true));
     try {
-      take(await apiJson<View>("PUT", SIDEBAR_URL, { json: edit(base.doc), headers: { "If-Match": base.etag } }), true);
+      const saved = await apiJson<View>("PUT", SIDEBAR_URL, { json: edit(base.doc), headers: { "If-Match": base.etag } });
+      take(saved, true);
+      hooks.onSaved?.(saved);
     } catch (e) {
       if (retry && e instanceof FilesError && e.status === STALE) { await read(true); return save(edit, false); }
       throw e;
@@ -62,6 +68,7 @@ export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
       chain = run;
       return run;
     },
+    adopt: (saved) => { chain = chain.then(() => { take(saved, true); show(saved.doc); }); },
     apply: (edit) => {
       show(edit(current));
       chain = chain.then(() => save(edit, true)).catch((e: unknown) => {

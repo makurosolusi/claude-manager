@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
-import { COMPOSER_ID, type ComposerInsert } from "@/components/workspace.composer.tsx";
-import { ChatTray } from "@/components/chat.tray.tsx";
-import { useChatTray, useTrayNarrow } from "@/lib/chat.tray.use.ts";
+import type { ComposerInsert } from "@/components/workspace.composer.tsx";
+import { UndoToast } from "@/components/workspace.toast.tsx";
+import { managerHash } from "@/lib/continue.session.ts";
+import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
+import { useChatCleanup, type Act } from "@/lib/workspace.chats.use.ts";
+import type { ChatPick } from "@/lib/workspace.recents.ts";
+import { isUnread, markSeen, markUnread, togglePinChat } from "@/lib/workspace.sidebar.ops.ts";
+import { useSidebarDoc } from "@/lib/workspace.sidebar.use.ts";
 import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { NewChat } from "@/components/workspace.new.tsx";
 import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
@@ -19,7 +24,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useAuth } from "@/lib/claude.auth.ts";
 import { chatHeader, isCentralChat } from "@/lib/central.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { forget, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
+import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
@@ -31,12 +36,12 @@ import { classifyProblem } from "@/lib/workspace.model.ts";
 import { useNewChatAgent } from "@/lib/workspace.agent.use.ts";
 import { DraftCarry } from "@/lib/workspace.draft.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
-import { terminalChatId, terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
+import { isWorking, terminalChatId, terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
 import { ReopenChat } from "@/components/workspace.reopen.tsx";
 import { wantsReopen } from "@/lib/chat.reopen.ts";
 import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, rootOfChat } from "@/lib/workspace.restore.ts";
 import { parseHash, withParams } from "@/lib/hash.route.ts";
-import { workspaceHref } from "@/components/workspace.rail.tsx";
+import { settle, workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { chatActionsShown, tasksPlace } from "@/lib/tasks.route.ts";
 
@@ -137,10 +142,24 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     run().then(then, (e: unknown) => setHeaderFailure(`Could not ${what}: ${whyOf(e)}`));
   };
   const renameChat = (name: string) => headerAct("rename the chat", () => rename(chat!, name), recents.reload);
-  const deleteChat = () => headerAct("delete the chat", () => forget(chat!), () => { recents.reload(); location.hash = workspaceHref(root?.id); });
-
-  const tray = useChatTray({ managers: recents.all ?? recents.live, chat: live && !termId ? chat : undefined, root: root?.id, hrefFor: workspaceHref, composerId: COMPOSER_ID });
-  const trayNarrow = useTrayNarrow();
+  // The header's chat menu: the sidebar's own actions on the chat on screen. Central has no row there, so it cannot be pinned or put away.
+  const tidyAct: Act = (what, run, then) => { setHeaderFailure(null); void settle(run, { onChanged: recents.reload, then, onFail: (e) => setHeaderFailure(`Could not ${what}: ${whyOf(e)}`) }); };
+  const tidy = useChatCleanup(tidyAct, { root: root?.id, chatId: chat, onChanged: recents.reload, fail: setHeaderFailure, leave: () => { location.hash = workspaceHref(root?.id); } });
+  const { doc: sidebar, apply } = useSidebarDoc();
+  const central = isCentralChat(chat, recents.all ?? recents.live);
+  const chatMenu = (): ComponentProps<typeof WorkspaceFrame>["chat"] => {
+    if (!chat || termId || !chatActionsShown(place)) return undefined;
+    const details = managerHash(chat);
+    if (!live || !writable || central) return { details };
+    const block = deleteBlock({ status: isWorking(live) ? "working" : live.status });
+    const pick: ChatPick = { id: live.id, live: true, sessionId: live.sessionId ?? live.id, title: chatTitle(live), name: live.name, busy: !!block };
+    const unread = !isWorking(live) && isUnread(sidebar, live.id, live.lastEventAt);
+    return {
+      details, block, unread, pinned: sidebar.pinnedChats.includes(live.id),
+      onPin: () => apply(togglePinChat(live.id)), onMark: () => apply(unread ? markSeen(live.id, new Date().toISOString()) : markUnread(live.id)),
+      onArchive: () => tidy.archive([pick]), onDelete: () => tidy.del([pick]),
+    };
+  };
 
   const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
 
@@ -171,7 +190,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   );
   else body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
-  const header = chatHeader(!tasksTab && !termId && isCentralChat(chat, recents.all ?? recents.live),
+  const header = chatHeader(!tasksTab && !termId && central,
     tasksTab ? "Tasks" : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat",
     awaitingOpen || finding ? undefined : root?.name);
   return (
@@ -181,11 +200,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       title={header.title}
       project={header.project}
       onRename={writable && chatActionsShown(place) ? renameChat : undefined}
-      onDelete={writable && chatActionsShown(place) ? deleteChat : undefined}
+      chat={chatMenu()}
       newChatHref={workspaceHref(root?.id)}
-      minimize={tray.canMinimize && !tasksTab ? tray.minimize : undefined}
-      tray={<ChatTray items={tray.items} narrow={trayNarrow} focusId={tray.focusId} onFocused={tray.focused} onRestore={tray.restore} onClose={tray.close} />}
-      details={chat && !termId && chatActionsShown(place) ? `#/managers/${encodeURIComponent(chat)}` : undefined}
+      notice={tidy.toast && <div className={`${CHAT_COLUMN} pb-2`}><UndoToast toast={tidy.toast} onUndo={tidy.toast.undo && tidy.undo} onClose={tidy.dismiss} /></div>}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}

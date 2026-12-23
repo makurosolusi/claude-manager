@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, BrushCleaning, ChevronDown, ChevronRight, Menu, Search, SquarePen } from "lucide-react";
+import { Archive, ChevronDown, ClockArrowDown, ChevronRight, Menu, Search, SquarePen } from "lucide-react";
 import { SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
 import { ChatsList, keyOf, type ChatsView, type Item, type LiveItem, type PastItem } from "@/components/workspace.chats.list.tsx";
-import { CleanupDialog } from "@/components/workspace.cleanup.tsx";
+import { ArchiveOlderDialog } from "@/components/workspace.cleanup.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
@@ -26,9 +26,9 @@ import { groupRecents } from "@/lib/workspace.model.ts";
 import { CHATS_PANEL_ID, useChatsPanel, type ChatsPanel } from "@/lib/workspace.chats.panel.ts";
 import { useTeams } from "@/components/managers.persona.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
-import { deleteSummary, KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
+import { deleteSummary, FOR_GOOD_NOTE } from "@/lib/workspace.chats.clean.ts";
 import { useChatCleanup } from "@/lib/workspace.chats.use.ts";
-import { clearTitle, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
+import { usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { rowTitle } from "@/lib/workspace.title.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
@@ -68,12 +68,9 @@ export const settle = (run: () => Promise<unknown>, o: { onChanged?: () => void;
 export const chosenOf = <T,>(items: readonly T[], picked: ReadonlySet<string>, key: (i: T) => string): T[] => items.filter((i) => picked.has(key(i)));
 
 /** What Archive and Delete hand on: an open chat is stopped first, a past one is not (single and bulk alike). */
-export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.c.id, live: true, sessionId: i.c.sessionId, title: i.title } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId, title: i.title });
+export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.c.id, live: true, sessionId: i.c.sessionId, title: i.title, busy: i.c.deleteBlock ? true : undefined } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId, title: i.title });
 const blockOf = (i: Item): string | undefined => (i.kind === "live" ? i.c.deleteBlock : undefined);
 
-interface Ask { op: "archive" | "delete"; title: string; body: string; label: string; picks: ChatPick[] }
-
-const DELETE_BODY = `They leave the list; a chat that is working is kept and named. ${KEPT_NOTE}`;
 const titleOf = (m: ManagerRow): string => rowTitle(m, chatTitle(m));
 /** Lines shown of what was said, under the titles that match. */
 const SAID_ROWS = 8;
@@ -93,15 +90,16 @@ export function WorkspaceRail(p: Props) {
   );
 }
 
-/** The chats of the project in view: New chat, a search, the list (open ones, then earlier ones by date: rename, archive, delete to the trash with Undo, clear, multi-select), then Archived, Clean up…, Tasks and the Claude sign-in status. */
+/** The chats of the project in view: New chat, a search, the list (open ones, then earlier ones by date, each with the chat menu; multi-select), then Archived, Archive older chats…, Tasks and the Claude sign-in status. */
 function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn, view, panel, archived, setArchived }: Props & { view: ChatsView; panel: ChatsPanel; archived: boolean; setArchived: (on: boolean) => void }) {
   const teams = useTeams();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [ask, setAsk] = useState<Ask | null>(null);
-  const [cleaning, setCleaning] = useState(false);
+  /** The picked chats, while "Delete for good" asks about them. */
+  const [ask, setAsk] = useState<ChatPick[] | null>(null);
+  const [older, setOlder] = useState(false);
   const anchor = useRef<string | null>(null);
   const { names, setName } = usePastNames();
   const resume = async (o: PastChat) => {
@@ -109,6 +107,8 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
     setFailure(null);
     const r = await runContinue(o);
     setBusyId(null);
+    const kept = names[o.sessionId];
+    if (r.ok && kept) await rename(r.id, kept).catch((e: unknown) => console.warn(`workspace: reopened chat ${r.id} without its name: ${whyOf(e)}`));
     if (r.ok) { location.hash = workspaceHref(root?.id, r.id); setQ(""); onNavigate(); }
     else setFailure("Could not reopen that chat. It may be open somewhere else.");
   };
@@ -139,11 +139,7 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
   };
   const clearPicks = () => { setPicked(new Set()); anchor.current = null; };
   const clean = useChatCleanup(act, { root: root?.id, chatId, onChanged, fail: setFailure, after: clearPicks, leave: () => { location.hash = workspaceHref(root?.id); } });
-  const bulkArchive = (list: Item[]) => (list.some((i) => i.kind === "live")
-    ? setAsk({ op: "archive", title: `Archive ${plural(list.length, "chat")}?`, label: "Archive", picks: list.map(pickOf), body: "Claude stops working on the open ones. The conversations stay saved, and Archived brings them back." })
-    : clean.archive(list.map(pickOf)));
-  const bulkDelete = (list: Item[]) => setAsk({ op: "delete", title: `Delete ${plural(list.length, "chat")}?`, label: `Delete ${plural(list.length, "chat")}`, picks: list.map(pickOf),
-    body: `${deleteSummary(list.map(pickOf))} ${DELETE_BODY}` });
+  const archive = (list: Item[]) => clean.archive(list.map((i) => ({ ...pickOf(i), name: i.kind === "live" ? recents.live.find((m) => m.id === i.c.id)?.name : undefined })));
   const blocked = chosen.filter((i) => blockOf(i) !== undefined);
   return (
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
@@ -170,18 +166,17 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
         </label>
       </div>}
       {panel.open && <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onKeyDown={(e) => { if (picked.size && takeEscape(e)) clearPicks(); }}>
-        {archived && <ArchivedList key={clean.version} root={root?.id} names={names} query={q} onRestored={() => onChanged?.()} onTrash={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} />}
+        {archived && <ArchivedList key={clean.version} root={root?.id} projectName={root?.name} names={names} query={q} editable={view.editable} onRestored={() => onChanged?.()} onDelete={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} onDeleteAll={clean.deleteAllArchived} />}
         {!archived && !recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
         {!archived && recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Your chats will show up here.</p>}
         {!archived && (
           <ChatsList view={view} open={open} past={groups} hrefOf={(id) => workspaceHref(root?.id, id)} chatId={chatId} onNavigate={opened} busyId={busyId} byOf={(o) => managerMarkOf(o.agent, teams)?.label}
             selectOf={(k) => ({ mode: picked.size > 0, on: picked.has(k), pick: (range) => pick(k, range) })} onOpenPast={(o) => void resume(o)}
-            onRename={(i, name) => (i.kind === "live" ? act("rename the chat", () => rename(i.c.id, name)) : setName(i.o.sessionId, name))} onArchive={(i) => clean.archive([pickOf(i)])} onDelete={(i) => clean.del([pickOf(i)])}
-            onClear={(group, list) => setAsk({ op: "archive", title: clearTitle(list.length, group), label: `Clear ${plural(list.length, "chat")}`, picks: list.map(pickOf), body: "They leave the list. The conversations stay saved on this computer, and you can bring them back from Archived." })} />
+            onRename={(i, name) => (i.kind === "live" ? act("rename the chat", () => rename(i.c.id, name)) : setName(i.o.sessionId, name))} onArchive={(i) => archive([i])} onDelete={(i) => clean.del([pickOf(i)])} onArchiveAll={archive} />
         )}
         {!archived && needle && <ChatsFound query={q.trim()} found={said} titles={open.length + groups.length > 0} names={names} onOpen={opened} />}
         {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
-        {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onArchive={() => bulkArchive(chosen)} onDelete={() => bulkDelete(chosen)}
+        {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onArchive={() => archive(chosen)} onDelete={() => setAsk(chosen.map(pickOf))}
           block={blocked.length ? `${plural(blocked.length, "selected chat")} can't be deleted while ${blocked.length === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${blocked.length === 1 ? "it" : "them"}.` : null} />}
         {clean.toast && <UndoToast toast={clean.toast} onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
         {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
@@ -189,15 +184,15 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
       <div className="flex flex-none flex-col gap-px border-t p-2">
         <div className="flex gap-1">
           <button type="button" aria-pressed={archived} onClick={() => { setArchived(!archived); clearPicks(); }} className={cn(ROW, FOOT)}><Archive aria-hidden className="size-4 flex-none" />{archived ? "Back to chats" : "Archived"}</button>
-          <button type="button" aria-haspopup="dialog" disabled={!root} onClick={() => setCleaning(true)} className={cn(ROW, FOOT, "disabled:opacity-50")}><BrushCleaning aria-hidden className="size-4 flex-none" />Clean up…</button>
+          {view.editable && <button type="button" aria-haspopup="dialog" disabled={!root} onClick={() => setOlder(true)} className={cn(ROW, FOOT, "flex-none whitespace-nowrap w-auto disabled:opacity-50")}><ClockArrowDown aria-hidden className="size-4 flex-none" />Archive older chats…</button>}
         </div>
         <TasksToggle onNavigate={onNavigate} />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
         <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className={cn(ROW, "text-muted-foreground lg:hidden")}><Menu aria-hidden className="size-4 flex-none" />Menu</button>
       </div>
-      <ConfirmDialog open={ask !== null} destructive title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "Delete"} onCancel={() => setAsk(null)}
-        onConfirm={() => { const a = ask; setAsk(null); if (a) (a.op === "delete" ? clean.del : clean.archive)(a.picks); }} />
-      <CleanupDialog open={cleaning} root={root?.id} projectName={root?.name} onClose={() => setCleaning(false)} onArchive={clean.cleanStale} onEmpty={clean.emptyTrash} />
+      <ConfirmDialog open={ask !== null} destructive title={`Delete ${plural(ask?.length ?? 0, "chat")} for good?`} body={`${deleteSummary(ask ?? [])} ${FOR_GOOD_NOTE}`} confirmLabel="Delete for good" onCancel={() => setAsk(null)}
+        onConfirm={() => { const picks = ask; setAsk(null); if (picks) clean.del(picks); }} />
+      <ArchiveOlderDialog open={older} root={root?.id} projectName={root?.name} names={names} onClose={() => setOlder(false)} onArchive={clean.archiveOlder} />
     </nav>
   );
 }

@@ -50,9 +50,41 @@ const frames = () => new Promise<void>((done) => requestAnimationFrame(() => req
 let off: ReturnType<typeof setTimeout> | null = null;
 
 /** Shows the found message and marks its words; false when the page does not have it yet. */
-export async function revealFound(t: FoundTarget): Promise<boolean> {
-  const words = wordsIn(t.words);
-  const got = foundRow(t, [...document.querySelectorAll(ROWS)], words);
+export const revealFound = (t: FoundTarget): Promise<boolean> => show(foundRow(t, [...document.querySelectorAll(ROWS)], wordsIn(t.words)));
+
+/** What a question quoted: the message it was asked in, and a line of the quote. */
+export interface QuoteTarget { asked: string; words: string }
+
+/** Where `find` stands in the texts put one after another, blanks aside (a quote breaks its lines elsewhere): the first and last piece and place; null when absent. */
+export function spanOf(texts: readonly string[], find: string): { from: [number, number]; to: [number, number] } | null {
+  const at: [number, number][] = [];
+  let all = "";
+  texts.forEach((s, i) => { for (let k = 0; k < s.length; k++) if (/\S/.test(s[k]!)) { all += s[k]; at.push([i, k]); } });
+  const want = find.replace(/\s+/g, "");
+  const start = want ? all.indexOf(want) : -1;
+  return start < 0 ? null : { from: at[start]!, to: at[start + want.length - 1]! };
+}
+
+/** The quoted words in the nearest row above the question; null when the page does not have them (yet). */
+function quoteRow(t: QuoteTarget, rows: readonly Element[]): { row: Element; ranges: Range[] } | null {
+  const own = rows.findIndex((r) => r.id === messageAnchor(t.asked));
+  for (const row of rows.slice(0, Math.max(own, 0)).reverse()) {
+    const nodes: Node[] = [];
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n);
+    const span = spanOf(nodes.map((n) => n.nodeValue ?? ""), t.words);
+    if (!span) continue;
+    const r = document.createRange();
+    r.setStart(nodes[span.from[0]]!, span.from[1]);
+    r.setEnd(nodes[span.to[0]]!, span.to[1] + 1);
+    return { row, ranges: [r] };
+  }
+  return null;
+}
+export const revealQuote = (t: QuoteTarget): Promise<boolean> => show(quoteRow(t, [...document.querySelectorAll(ROWS)]));
+
+/** Brings the row on screen and marks the ranges in it for a moment; false without a row. */
+async function show(got: { row: Element; ranges: Range[] } | null): Promise<boolean> {
   if (!got) return false;
   const target = got.ranges[0]?.startContainer.parentElement ?? got.row;
   // Rows off screen only have a guessed height until they are drawn, so the place is taken again once they are.

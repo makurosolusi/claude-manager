@@ -28,8 +28,23 @@ export const quoteMarkdown = (text: string): string => cut(text, SELECTION_MAX_C
 /** What goes into the composer for Quote: the quote (after `intro`, a line that says what it is), then a blank line to type under it. */
 export const quoteInsert = (text: string, intro?: string): string => `${intro ? `${intro}\n` : ""}${quoteMarkdown(text)}\n\n`;
 
-/** The message "Ask manager" sends: the quote after "About this:", then the owner's short prompt when there is one. */
-export const askMessage = (text: string, prompt: string): string => `About this:\n${quoteMarkdown(text)}${prompt.trim() ? `\n\n${prompt.trim()}` : ""}`;
+/** First line of a quote taken from the chat itself: its sent message links back to that place. */
+export const CHAT_QUOTE_INTRO = "About this part of our chat:";
+/** The message "Ask about this" sends: `intro`, the quote, then the owner's question when there is one. */
+export const askMessage = (text: string, prompt: string, intro = "About this:"): string => `${intro}\n${quoteMarkdown(text)}${prompt.trim() ? `\n\n${prompt.trim()}` : ""}`;
+
+/** Characters of the quoted line a link back looks for. */
+const FIND_MAX = 160;
+/** A sent message that starts with a quote from the chat: the quoted text, the line of it to look for, and the rest; null for any other message. */
+export function splitQuote(message: string): { quote: string; find: string; rest: string } | null {
+  if (!message.startsWith(`${CHAT_QUOTE_INTRO}\n>`)) return null;
+  const lines = message.slice(CHAT_QUOTE_INTRO.length + 1).split("\n");
+  const end = lines.findIndex((l) => !l.startsWith(">"));
+  const quoted = (end < 0 ? lines : lines.slice(0, end)).map((l) => l.replace(/^> ?/, ""));
+  const find = quoted.reduce((a, b) => (b.trim().length > a.length ? b.trim() : a), "");
+  if (!find) return null;
+  return { quote: quoted.join("\n").trim(), find: [...find].slice(0, FIND_MAX).join(""), rest: end < 0 ? "" : lines.slice(end).join("\n").trim() };
+}
 
 /** The first non-empty line, cut to the title limit. */
 const firstLine = (text: string): string => cut(text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? "", TASK_TITLE_MAX);
