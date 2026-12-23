@@ -27,7 +27,7 @@ interface PressProps extends Pick<ComponentProps<typeof Button>, "variant" | "di
 const AGAIN = "Press again";
 /** Both labels take their room at once, so the refuse button beside it never moves under his finger. */
 const TwoLabels = ({ first, again, armed }: { first: string; again: string; armed: boolean }) => (
-  <span className="grid *:[grid-area:1/1]"><span className={armed ? "invisible" : undefined}>{first}</span><span className={armed ? undefined : "invisible"}>{again}</span></span>
+  <span className="grid text-center *:[grid-area:1/1]"><span className={armed ? "invisible" : undefined}>{first}</span><span className={armed ? undefined : "invisible"}>{again}</span></span>
 );
 
 /** An answer button. One that cannot be undone turns into "Press again" at the same place, and forgets the first press after a while. */
