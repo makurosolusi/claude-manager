@@ -1,6 +1,8 @@
 # Short videos while the team works (T-1101): proposal
 
-Status: waits for the owner. Nothing is built. Sources: `docs/research/scroll-video-2026.md` (how others do it), `docs/research/scroll-video-measured-2026.md` (our own browser, measured).
+**Decided by the owner, 2026-12-23: a split screen beside the dashboard.** It can be hidden and resized, and a button turns it into a small window. The design for that is in `docs/plans/scroll-video-split.md`; it replaces the "small window" proposal below. It waits for his word on the one-time install of a small Chrome extension.
+
+Status of the older proposal: nothing is built. Sources: `docs/research/scroll-video-2026.md` (how others do it), `docs/research/scroll-video-measured-2026.md` (our own browser, measured).
 
 ## What the owner asked for
 
