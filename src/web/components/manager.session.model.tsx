@@ -1,3 +1,5 @@
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "@/lib/format.ts";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
@@ -127,6 +129,21 @@ export const crashMaxOf = (m: object): number | undefined => {
   return typeof v === "number" ? v : undefined;
 };
 
+const SAY = words(
+  {
+    crash: (n: number, max: number | undefined) => `Restarted after crash · ${n}${max ? `/${max}` : ""}`,
+    host: (n: number) => `Restarted with the host${n > 1 ? ` · ${n}×` : ""}`,
+    mixed: (n: number) => `Restarted ${n}×`,
+    cut: "Host restarted while this manager was working",
+  },
+  {
+    crash: (n, max) => `Dimulai ulang setelah crash · ${n}${max ? `/${max}` : ""}`,
+    host: (n) => `Dimulai ulang bersama host${n > 1 ? ` · ${fmtInt(n)}×` : ""}`,
+    mixed: (n) => `Dimulai ulang ${fmtInt(n)}×`,
+    cut: "Host dimulai ulang saat manager ini sedang bekerja",
+  },
+);
+
 /** How long a restart stays in the chat: after this it is history, not news, and the line goes. */
 export const RESTART_SHOWN_MS = 6 * 60 * 60 * 1000;
 
@@ -143,13 +160,13 @@ export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit"> & { hostR
   const hosts = seen.includes("host-restart") ? [] : m.restarts.filter((at) => recent(at) && planned.has(at));
   const all = [...crashes, ...hosts].sort();
   if (all.length) {
-    const text = hosts.length === 0 ? `Restarted after crash · ${crashes.length}${crashMax ? `/${crashMax}` : ""}`
-      : crashes.length === 0 ? `Restarted with the host${hosts.length > 1 ? ` · ${hosts.length}×` : ""}`
-      : `Restarted ${all.length}×`;
+    const text = hosts.length === 0 ? SAY().crash(crashes.length, crashMax)
+      : crashes.length === 0 ? SAY().host(hosts.length)
+      : SAY().mixed(all.length);
     return [{ key: `restart:${all.at(-1)}`, text }];
   }
   const cut = m.exit?.reason === "host-restart" && !seen.includes("host-restart") && recent(m.exit.at);
-  return cut ? [{ key: "host-restart", text: "Host restarted while this manager was working" }] : [];
+  return cut ? [{ key: "host-restart", text: SAY().cut }] : [];
 }
 
 /** The crash note the host sends as a user turn reads as a system row, not as the owner's words; his own words never do, whatever they look like. */

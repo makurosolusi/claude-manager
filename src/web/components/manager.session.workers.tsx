@@ -1,6 +1,7 @@
 import { Bot } from "lucide-react";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
-import { plural } from "@/lib/format.ts";
+import { currentLang, words } from "../../lang/lang.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 
 /** Worker label from its Agent/Task call: the sub-agent type and the description the manager gave it. */
@@ -10,9 +11,11 @@ function labelOf(call: ToolCall | undefined): { name: string; detail: string } {
   return { name, detail: typeof input.description === "string" ? input.description : "" };
 }
 
+const SAY = words({ failed: "failed", done: "done", working: "working", events: (n: number) => plural(n, "event") }, { failed: "gagal", done: "selesai", working: "bekerja", events: (n) => `${fmtInt(n)} peristiwa` });
+
 /** For an older host that lists no workers: activity grouped per Agent/Task call, with its event count and whether it has returned. */
 export function WorkersList({ workers, tools }: { workers: WorkerGroup[]; tools: Record<string, ToolCall> }) {
-  if (workers.length === 0) return <p className="p-4 text-sm text-muted-foreground">No workers in this session yet. Workers show here when the manager delegates.</p>;
+  if (workers.length === 0) return <p className="p-4 text-sm text-muted-foreground">{currentLang() === "id" ? "Belum ada pembantu di sesi ini. Pembantu muncul di sini saat manager mendelegasikan pekerjaan." : "No workers in this session yet. Workers show here when the manager delegates."}</p>;
   return (
     <ul className="flex flex-col divide-y">
       {workers.map((w) => {
@@ -24,11 +27,11 @@ export function WorkersList({ workers, tools }: { workers: WorkerGroup[]; tools:
             <span className="flex items-center gap-2 text-sm font-medium">
               <Bot aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate">{name}</span>
-              <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">{done ? (call.status === "error" ? "failed" : "done") : "working"}</span>
+              <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">{done ? (call.status === "error" ? SAY().failed : SAY().done) : SAY().working}</span>
             </span>
             {detail && <span className="truncate text-xs text-muted-foreground">{detail}</span>}
             <span className="text-xs text-muted-foreground tabular-nums">
-              {plural(w.count, "event")} · {Object.entries(w.kinds).map(([k, n]) => `${k} ${n}`).join(", ")}
+              {SAY().events(w.count)} ·{Object.entries(w.kinds).map(([k, n]) => `${k} ${n}`).join(", ")}
             </span>
           </li>
         );

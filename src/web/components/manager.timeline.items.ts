@@ -1,3 +1,4 @@
+import { currentLang } from "../../lang/lang.ts";
 import type { BrainHistoryLine } from "../../brain/brain.types.ts";
 import type { Approval } from "../../host/approvals.ts";
 import type { AgentNode } from "../../server/dashboard.types.ts";
@@ -27,11 +28,16 @@ export const managerDecisionsQuery = (managerId: string) => ({ manager: managerI
 
 const isSession = (tag: string | undefined, id: string) => !!tag && tag.length >= SESSION_TAG_MIN && id.startsWith(tag);
 
+/** Outside a table: the English says "worker", which the word list allows no table (F10). */
+const delegated = (byWorker: boolean, to: string | null | undefined): string => (currentLang() === "id"
+  ? `${byWorker ? "Pembantu mendelegasikan" : "Didelegasikan"} ke ${to ?? "pembantu"}`
+  : `${byWorker ? "A worker delegated" : "Delegated"} to ${to ?? "a worker"}`);
+
 /** One list from the four sources, newest first, at most TIMELINE_MAX. An entry with no usable time is left out. */
 export function timelineItems(s: TimelineSource): TimelineItem[] {
   const all: TimelineItem[] = [
     ...(s.decisions ?? []).map((d): TimelineItem => ({ id: `d:${d.id}`, at: d.at, kind: "decision", title: `${DECISION_BADGE[d.decision].label} · ${d.worker}`, text: [d.summary, d.reason].filter(Boolean).join(" · ") })),
-    ...(s.agents ?? []).map((a): TimelineItem => ({ id: `a:${a.id}`, at: a.first_ts ?? "", kind: "delegation", title: `${a.parent_agent_id ? "A worker delegated" : "Delegated"} to ${a.agent_type ?? "a worker"}`, ...(a.description ? { text: a.description } : {}) })),
+    ...(s.agents ?? []).map((a): TimelineItem => ({ id: `a:${a.id}`, at: a.first_ts ?? "", kind: "delegation", title: delegated(!!a.parent_agent_id, a.agent_type),...(a.description ? { text: a.description } : {}) })),
     ...(s.history ?? []).filter((h) => isSession(h.session, s.managerId)).map((h): TimelineItem => ({ id: `b:${h.ts}`, at: h.ts, kind: "memory", title: historyText(h) })),
     ...(s.approvals ?? []).filter((a) => a.managerId === s.managerId && a.status !== "pending").map((a): TimelineItem => ({ id: `p:${a.id}`, at: a.answeredAt ?? "", kind: "approval", title: settledText(a, s.deviceNames ?? {}), text: a.tool })),
   ];

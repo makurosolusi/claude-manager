@@ -1,4 +1,5 @@
-import { listWorkers, type WorkerResult } from "@/lib/workers.client.ts";
+import { words } from "../../lang/lang.ts";
+import { listWorkers,type WorkerResult } from "@/lib/workers.client.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 
 /** Quiet period before a burst of worker-related events becomes one refetch. */
@@ -6,7 +7,7 @@ export const WORKER_REFRESH_MS = 400;
 /** Longest a steady event stream can postpone a refetch: the debounce alone would wait for a quiet moment that never comes. */
 export const WORKER_REFRESH_MAX_WAIT_MS = 2_000;
 /** Appended to an action's result when the refetch after it failed. */
-export const REFRESH_FAILED = "couldn't refresh the list";
+const SAY = words({ failed: "couldn't refresh the list" }, { failed: "daftar tidak bisa diperbarui" });
 
 /** Newest request number per manager: a response applies only while it is still the newest, so an older one never overwrites a newer list. */
 const latest = new Map<string, number>();
@@ -35,7 +36,7 @@ export async function callThenRefresh(call: () => Promise<{ results: WorkerResul
     if (onWorkers) await fetchWorkers(managerId, onWorkers, fetchList);
     return { results, note: "" };
   } catch {
-    return { results, note: ` (${REFRESH_FAILED})` };
+    return { results, note: ` (${SAY().failed})` };
   }
 }
 
