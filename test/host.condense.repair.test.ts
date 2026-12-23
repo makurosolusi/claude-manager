@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { uploadsDir } from "../src/host/chat.attachments.ts";
-import { CONDENSE_DAY_MAX } from "../src/host/host.condense.ts";
+import { childPaths } from "../src/host/chat.stdio.ts";
+import { GO_ON } from "../src/host/host.condense.ts";
+import { CONDENSE_DAY_MAX } from "../src/host/host.condenser.ts";
+import type { HandoffFile } from "../src/host/host.handoff.types.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { applyEvents, emptyChat } from "../src/web/lib/managers.model.ts";
 import { chat as chatIn, dbs, restart as restartIn, verbs, type Chat, type Opts } from "./host.condense.fixture.ts";
@@ -328,4 +331,39 @@ describe("a host restart in the middle", () => {
     await s.turnEnd("u-note");
     expect(s.lines().at(-1)).toBe(behind);
   }, 20_000);
+});
+
+/** His message is under way through `hosts` restarts, and refused once the gate opens. `between` sees what each host left. */
+const heldThenRefused = async (hosts: number, between?: (file: string) => void) => {
+  let s = await chat();
+  const uuid = crypto.randomUUID();
+  await s.reg.send(s.id, "HOLD LONG please", uuid, "owner");
+  await s.until(() => (s.children[0]!.mapState.turn === uuid ? true : undefined), "the turn to begin");
+  for (let i = 0; i < hosts; i++) {
+    const old = s;
+    const handoff = old.reg.handoffAll.bind(old.reg);
+    old.reg.handoffAll = async () => { const done = await handoff(); between?.(childPaths(old.id).handoff); return done; };
+    s = await restart(old);
+  }
+  s.open();
+  await good(s);
+  return s;
+};
+
+describe("a turn under way when the host restarted, then refused as too long", () => {
+  for (const hosts of [1, 2]) unix(`is sent again, once and whole, after ${hosts} restart(s)`, async () => {
+    const s = await heldThenRefused(hosts);
+    expect(s.lines()).toEqual(["HOLD LONG please", "/compact", "HOLD LONG please"]);
+    expect(s.reg.keepsRefused(s.id)).toBe(false);
+  }, 30_000);
+
+  unix("is not sent again when it had already worked", async () => {
+    const s = await heldThenRefused(1, (file) => {
+      const h = JSON.parse(readFileSync(file, "utf8")) as HandoffFile;
+      expect(h.mapState.flight!.run).toMatchObject({ worked: false });
+      h.mapState.flight!.run!.worked = true;
+      writeFileSync(file, JSON.stringify(h));
+    });
+    expect(s.lines()).toEqual(["HOLD LONG please", "/compact", GO_ON]);
+  }, 30_000);
 });

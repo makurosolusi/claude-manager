@@ -15,7 +15,7 @@ import { sweepUploads, UPLOAD_SWEEP_MS, UPLOAD_TTL_MS } from "./chat.attachments
 import { DRIVE_TICK_MS, type DriveWake } from "./drive.wake.ts";
 import type { ConnectionWiring } from "./connection.wiring.ts";
 import type { HostBudget } from "./host.budget.ts";
-import { Condenser } from "./host.condense.ts";
+import { Condenser } from "./host.condenser.ts";
 import { markTick, startLagWatch } from "./host.lag.ts";
 import { JOB_INTERVAL_MS, jobTick, registerJobTick, type JobTickDeps } from "./job.tick.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";

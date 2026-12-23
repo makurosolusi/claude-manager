@@ -11,6 +11,7 @@ import type { TurnParts } from "../managers/turn.parts.ts";
 import type { CutBy, ManagerRecord } from "./manager.record.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
 import type { EventImage } from "../attachments/attachments.blocks.ts";
+import type { KeptTurn } from "./host.condense.store.ts";
 
 export type { RateLimitEvent, TurnModel };
 export { contextPctOf, TOOL_RESULT_PREVIEW_MAX } from "./chat.events.map.ts";
@@ -129,6 +130,15 @@ export interface MapState {
   quiet?: QuietTurn;
   /** `again` of turns written and not echoed yet, by uuid. */
   again?: Record<string, string[]>;
+  flight?: Flight;
+}
+
+/** What is in flight (host.condense.ts): a turn refused as too long is sent again from here, also by the host after this one. */
+export interface Flight {
+  /** Turns written that have not ended, by uuid, as the queue would keep them. */
+  sent?: Record<string, KeptTurn>;
+  /** The running turn: the messages in it, and whether it answered or did anything yet. */
+  run?: { uuids: string[]; worked: boolean };
 }
 
 /** The host's own turn (host.condense.ts). Times are ms on the registry's clock. */
