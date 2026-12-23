@@ -211,7 +211,7 @@ describe("empty state and rail", () => {
     expect(html).toMatch(/role="treeitem" aria-level="1" aria-label="acme[^"]*" aria-current="page"/);
     expect(html).toContain("Chats in </span>");
     expect(html).toContain("Old chat");
-    expect(html).toMatch(/<a href="#\/workspace\?root=%2Fp%2Facme&amp;chat=c1"[^>]*aria-current="page"[^>]*title="Fix login"/);
+    expect(html).toMatch(/<a href="#\/workspace\?root=%2Fp%2Facme&amp;chat=c1"[^>]*aria-current="page"[^>]*>(?:<[^>]*>)*Fix login</);
   });
 });
 
