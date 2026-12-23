@@ -11,7 +11,7 @@ import { nodeById, removeProjectBlock, type GroupNode, type ProjectNode, type Si
 
 // Row menus of the projects tree: project (New chat, Pin, Move to group…, Move up/down; a worktree adds Hide and Remove…) and
 // group (Rename, Change colour…, Move up/down, Delete). "Move to group…" and "Change colour…" open a second menu in place.
-// A chat's menu is on its own row (workspace.recents.parts.tsx).
+// A chat's menu is workspace.chat.menu.tsx.
 
 export type MenuState =
   | { kind: "project"; at: { x: number; y: number }; node: ProjectNode }
@@ -26,7 +26,7 @@ interface Props {
   /** The open worktree menu's removal check. */ worktree: WorktreeState | null; onRemoveWorktree: (node: ProjectNode) => void;
   onHidden: (text: string, undo: Edit) => void;
   onNewChat: (root: string) => void; onNewGroup: (projects: string[]) => void; onRename: (groupId: string) => void; onDelete: (g: SidebarGroup) => void;
-  /** Rename… and Remove from Workspace… of a project row: the pane owns the dialogs, Undo and Copy path's notice. */
+  /** Rename… and Remove from Workspace of a project row: the pane owns the dialog, Undo and Copy path's notice. */
   onRenameProject?: (node: ProjectNode) => void; onRemoveProject?: (node: ProjectNode) => void; onCopied?: (text: string) => void;
   /** Puts focus back on the row the menu was opened from. */ onClosed: () => void;
 }
@@ -59,7 +59,7 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
         ] : []),
       ] : []),
       { id: "copy", label: "Copy path", icon: <Copy />, onSelect: () => { navigator.clipboard.writeText(n.root.path_display).then(() => onCopied?.("Copied the path."), (e: unknown) => onCopied?.(`Could not copy the path: ${(e as Error).message}`)); } },
-      ...(editable && onRemoveProject ? [{ id: "forget", label: "Remove from Workspace…", icon: <FolderX />, danger: true, disabled: removeProjectBlock(n) ?? undefined, onSelect: () => onRemoveProject(n) }] : []),
+      ...(editable && onRemoveProject ? [{ id: "forget", label: "Remove from Workspace", icon: <FolderX />, separated: true, disabled: removeProjectBlock(n) ?? undefined, onSelect: () => onRemoveProject(n) }] : []),
     ];
   } else if (menu.kind === "move") {
     const id = menu.node.root.id;
@@ -80,7 +80,7 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
       { id: "bg", label: "Background…", icon: <PaintBucket />, onSelect: sub(() => setMenu({ kind: "bg", at: menu.at, g })) },
       { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => apply(moveGroupBy(g.id, -1, shownGroups)) },
       { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => apply(moveGroupBy(g.id, 1, shownGroups)) },
-      { id: "delete", label: "Delete group…", icon: <Trash2 />, danger: true, onSelect: () => onDelete(g) },
+      { id: "delete", label: "Delete group", icon: <Trash2 />, separated: true, onSelect: () => onDelete(g) },
     ];
   } else if (menu.kind === "color") {
     const g = menu.g;

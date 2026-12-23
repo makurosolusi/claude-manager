@@ -1,0 +1,1 @@
+**Two words for tidying up chats.** Archive happens at once with Undo, and the chat comes back from Archived with the name you gave it; Delete for good asks first. Archive older chats… shows which ones it will put away. Taking a project off the list and deleting a group no longer ask, they have Undo; removing finished worktrees now asks.

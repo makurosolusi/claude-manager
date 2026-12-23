@@ -5,7 +5,7 @@ import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { getJson } from "./api.client.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
-import { createSidebarSync } from "./workspace.sidebar.sync.ts";
+import { createSidebarSync, type SidebarSync } from "./workspace.sidebar.sync.ts";
 import { NO_FILTERS, type Filters, type SortMode } from "./workspace.sidebar.model.ts";
 import type { Tidy } from "./workspace.sidebar.others.ts";
 import { startOfDay } from "./workspace.hero.ts";
@@ -21,6 +21,9 @@ const DAY_MS = 86_400_000;
 /** Least time between two focus refreshes of the project facts. */
 export const FOCUS_REFRESH_MS = 15_000;
 
+/** The copies of the document on this page (the projects pane's, the header menu's): a save by one shows in the others. */
+const copies = new Set<SidebarSync>();
+
 /**
  * The sidebar document (queue and etag logic: workspace.sidebar.sync.ts). `apply` shows an edit at once, then saves it;
  * `reload` reads it again (call it when the project list changed). `onRemovedChange` runs when a save here, or the re-read
@@ -33,7 +36,11 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   const [error, setError] = useState<string | null>(null);
   const changed = useRef(onRemovedChange);
   changed.current = onRemovedChange;
-  const [sync] = useState(() => createSidebarSync({ onDoc: setDoc, onError: setError, onRemovedChange: () => changed.current?.() }));
+  const [sync] = useState(() => {
+    const own = createSidebarSync({ onDoc: setDoc, onError: setError, onRemovedChange: () => changed.current?.(), onSaved: (v) => { for (const c of copies) if (c !== own) c.adopt(v); } });
+    return own;
+  });
+  useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
   useEffect(() => { sync.load().then(() => setLoaded(true), (e: unknown) => { setLoaded(true); setError(`Could not load your project groups: ${whyFailed(e)}`); }); }, [sync]);
   return { doc, loaded, error, apply: sync.apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError: useCallback(() => setError(null), []) };
 }

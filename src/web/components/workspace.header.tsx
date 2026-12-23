@@ -1,5 +1,4 @@
 import { createContext, useRef } from "react";
-import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -64,16 +63,3 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
     </h1>
   );
 }
-
-/** Delete stops Claude and removes the chat from the open chats; the conversation file stays, so it can come back under Recents. */
-export const DeleteChatDialog = ({ open, onConfirm, onCancel }: { open: boolean; onConfirm: () => void; onCancel: () => void }) => (
-  <ConfirmDialog
-    open={open}
-    destructive
-    title="Delete this chat?"
-    body="Claude stops working on it and it leaves your open chats. The conversation itself stays saved on this computer and shows up again under Recents."
-    confirmLabel="Delete chat"
-    onConfirm={onConfirm}
-    onCancel={onCancel}
-  />
-);

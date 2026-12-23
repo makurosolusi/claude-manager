@@ -1,11 +1,10 @@
 import { useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { ChatPeek } from "@/components/chat.peek.tsx";
-import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { ChatMenuButton, type ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { RowMeta, UnreadDot } from "@/components/workspace.projects.mark.tsx";
-import { isSelectClick, RenameField, ROW_ROOM, RowMenu, SelectMark, type OpenActions, type Select } from "@/components/workspace.recents.parts.tsx";
-import { KEPT_NOTE } from "@/lib/workspace.chats.clean.ts";
+import { isSelectClick, RenameField, ROW_ROOM, SelectMark, type Select } from "@/components/workspace.recents.parts.tsx";
 import { cn } from "@/lib/cn.ts";
 import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
 import type { ChatLine } from "@/lib/workspace.sidebar.model.ts";
@@ -18,13 +17,7 @@ const CHAT_ROW = `flex h-11 w-full min-w-0 items-center gap-2 rounded-md px-2 te
 export const CHAT_ROW_ATTR = "data-chat-row";
 
 /** Right-click opens the row's ⋮ menu (the same menu, anchored to its button). */
-const openMenu = (e: MouseEvent<HTMLLIElement>) => { const b = e.currentTarget.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]"); if (b) { e.preventDefault(); b.click(); } };
-
-/** The confirm of a row's Delete: the transcript goes to the trash, never erased, and Undo follows. */
-const DeleteDialog = ({ open, onCancel, onConfirm }: { open: boolean; onCancel: () => void; onConfirm: () => void }) => (
-  <ConfirmDialog open={open} destructive title="Delete this chat?" confirmLabel="Delete chat" onCancel={onCancel} onConfirm={onConfirm}
-    body={`Claude stops working on it if it is open, and the chat is removed from the list. ${KEPT_NOTE}`} />
-);
+export const openMenu = (e: MouseEvent<HTMLLIElement>) => { const b = e.currentTarget.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]"); if (b) { e.preventDefault(); b.click(); } };
 
 /** The two lines of a chat row. */
 const Lines = ({ title, strong, unread, children }: { title: string; strong?: boolean; unread?: boolean; children: ReactNode }) => (
@@ -34,7 +27,10 @@ const Lines = ({ title, strong, unread, children }: { title: string; strong?: bo
   </span>
 );
 
-interface RowActions { onRename: (name: string) => void; onArchive: () => void; onDelete: () => void; select: Select }
+/** What the list does with a chat; an action it cannot do (a read-only dashboard) is absent. */
+interface RowActions { onRename?: (name: string) => void; onArchive?: () => void; onDelete?: () => void; select: Select }
+/** What only an open chat's menu has besides the actions every chat has. */
+type OpenActions = Pick<ChatActions, "onBoard" | "details" | "pinned" | "onPin" | "unread" | "onMark" | "onMove">;
 interface LiveProps extends RowActions {
   c: ChatLine; /** What hovering tells: who runs it, the model, what it is on. */ hint: string; href: string; current: boolean; onNavigate: () => void; open?: OpenActions;
   /** Drag and drop of the row, and its drop line. */ drag?: HTMLAttributes<HTMLLIElement>; edge?: ReactNode;
@@ -43,8 +39,7 @@ interface LiveProps extends RowActions {
 /** An open chat: its title, what it does now, its robot's name small, and the ⋮ menu. A session in his own terminal has no menu: it is only shown here. */
 export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, onRename, onArchive, onDelete, select }: LiveProps) {
   const [editing, setEditing] = useState(false);
-  const [asking, setAsking] = useState(false);
-  if (editing) return <RenameField title={c.title} onDone={(name) => { setEditing(false); if (name) onRename(name); }} />;
+  if (editing) return <RenameField title={c.title} onDone={(name) => { setEditing(false); if (name) onRename?.(name); }} />;
   const words = chatWords(c.state);
   const picks = !c.terminal;
   return (
@@ -56,19 +51,17 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
         <Lines title={c.title} strong={current} unread={c.unread}><RowMeta mark={markOf(c.state)} words={words} facts={[c.pinned && "Pinned", c.terminal && "In terminal", c.call ?? c.animal]} at={c.at} /></Lines>
       </a>
       <ChatPeek session={c.sessionId} words={words} hint={hint} />
-      {picks && <RowMenu title={c.title} open={open} block={c.deleteBlock} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onArchive={onArchive} onDelete={() => setAsking(true)} />}
-      {picks && <DeleteDialog open={asking} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }} />}
+      {picks && <ChatMenuButton title={c.title} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}
     </li>
   );
 }
 
 interface PastProps extends RowActions { id: string; title: string; /** Who ran it, for the hover. */ by?: string; lastTs: string | null; busy: boolean; disabled: boolean; onOpen: () => void }
 
-/** A past chat: no process behind it. A click reopens it; the ⋮ menu renames it (kept on this device), archives it out of the list or deletes it to the trash. */
+/** A past chat: no process behind it. A click reopens it; the ⋮ menu is the open chat's, without what needs one (pin, unread, Work board); its name is kept in this browser. */
 export function PastRow({ id, title, by, lastTs, busy, disabled, onOpen, onRename, onArchive, onDelete, select }: PastProps) {
   const [editing, setEditing] = useState(false);
-  const [asking, setAsking] = useState(false);
-  if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename(name); }} />;
+  if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename?.(name); }} />;
   return (
     <li className="group/row relative" {...{ [CHAT_ROW_ATTR]: id }} onContextMenu={openMenu}>
       <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} className={cn(CHAT_ROW, select.on && "bg-tone-info-bg")}
@@ -78,8 +71,7 @@ export function PastRow({ id, title, by, lastTs, busy, disabled, onOpen, onRenam
         {busy && <LoaderCircle aria-label="Opening" className="size-3.5 flex-none motion-safe:animate-spin" />}
       </button>
       <ChatPeek session={id} words="" hint={by ? `${title}\n${by}` : title} />
-      <RowMenu title={title} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onArchive={onArchive} onDelete={() => setAsking(true)} />
-      <DeleteDialog open={asking} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }} />
+      {onArchive && <ChatMenuButton title={title} chat={{ onRename: onRename && (() => setEditing(true)), onSelect: () => select.pick(false), onArchive, onDelete }} />}
     </li>
   );
 }

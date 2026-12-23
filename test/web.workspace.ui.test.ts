@@ -43,7 +43,7 @@ describe("recents grouping", () => {
 
   test("the rail groups rows, marks state, and offers row actions on every chat", () => {
     const html = renderToStaticMarkup(createElement(WorkspaceRail, {
-      roots: [root], root, chatId: "c1", onNavigate: noop,
+      roots: [root], root, chatId: "c1", onNavigate: noop, onFolder: noop,
       recents: { live: [live({ status: "working", sessionId: "s1", title: "First question" })], past: [{ sessionId: "s9", title: "Old chat", cwd: null, lastTs: at(40), continueOptions: ["resume"], agent: "claude" }], loaded: true, more: false, loadMore: noop },
     }));
     expect(html).toContain('aria-label="Search chats"');
