@@ -10,6 +10,8 @@ import { useTempHome } from "./test.home.ts";
 // Workspace phase 1 QA regressions (browser run on feat/workspace). Every test here FAILS ON PURPOSE until the bug is fixed.
 // The web ones read the component source because focus, remounts and error branches need a DOM the suite does not have.
 const web = (f: string) => readFileSync(join(import.meta.dir, "..", "src", "web", f), "utf8");
+/** The live chat's page: what it knows, the conversation, and the message box with what stands over it. */
+const activeChat = () => ["", ".data", ".body", ".foot"].map((part) => web(`components/workspace.active${part}.tsx`)).join("\n");
 const SESSION = "11111111-2222-4333-8444-555555555555"; // test-only
 const CHILD = `for await (const line of console) { const m = JSON.parse(line); if (m.type === "user") console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, user_message_uuid: m.uuid })); }`;
 
@@ -35,14 +37,14 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
   // (state.json), but the page shows the raw "authentication_failed" line, "Startup failed: crash", a stuck "Working..." and Stop;
   // never "Claude is not signed in". ProblemCard is gated on an EMPTY chat and CrashedStrip is hidden whenever `startup` is set.
   test("the structured startup problem is shown whether or not the chat is empty", () => {
-    const src = web("components/workspace.active.tsx");
+    const src = activeChat();
     expect(src).not.toMatch(/startup && empty/);
   });
 
   // Fix: with a structured startup problem the ProblemCard alone speaks. No "Startup failed" health item, no stuck "Working…",
   // no "This chat is stopped" line (sending a message resumes the chat).
   test("a startup problem drops the startup-failed health item, the Working row and the stopped line", () => {
-    const src = web("components/workspace.active.tsx");
+    const src = activeChat();
     expect(web("components/workspace.active.strips.tsx")).toContain('health.filter((h) => h.code !== "startup-failed")'); // the strips moved out
     expect(src).toContain("startupFailed={!!startup}");
     expect(src).toContain('running={!crashed && chat.turn === "running"}');
