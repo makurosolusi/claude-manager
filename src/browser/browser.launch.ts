@@ -87,8 +87,8 @@ export function chromeUserAgent(chrome: ChromeInfo, platform: string = process.p
  * owner's browser an agent attaches to (it stays the owner's); the cost is that an owner who takes over an agent's
  * browser hears nothing.
  */
-export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy }): string[] {
-  const chromeArgs = [AUTOMATION_FLAG];
+export function buildLaunchArgs(o: LaunchOpts & { startedBy?: StartedBy; extraChromeArgs?: string[] }): string[] {
+  const chromeArgs = [AUTOMATION_FLAG, ...(o.extraChromeArgs ?? [])];
   if (!o.headed && o.chrome) chromeArgs.push(`--user-agent=${chromeUserAgent(o.chrome, o.platform)}`, HEADLESS_WINDOW, HEADLESS_SCREEN);
   if (!o.headed && o.startedBy !== "owner") chromeArgs.push("--mute-audio");
   const argv = ["--config", agentBrowserConfigPath()];
