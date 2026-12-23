@@ -37,7 +37,7 @@ describe("long text stays inside the dock cards", () => {
       perms: { directory: true, call: false, projects: null }, projects: [{ project: LONG, managers: [] }],
     } as PeerContact;
     const html = renderToStaticMarkup(createElement(ContactRows, { contacts: [c], busy: false, openId: "d1", onOpen: () => {}, onAct: () => {} }));
-    expect(classes(tagOf(html, LONG))).toEqual(expect.arrayContaining(["min-w-32", "truncate"]));
+    expect(classes(tagOf(html, LONG))).toEqual(expect.arrayContaining(["min-w-28", "truncate"]));
     expect(html).toMatch(/<li class="[^"]*min-w-0/);
   });
 

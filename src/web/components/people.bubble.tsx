@@ -106,10 +106,11 @@ export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight
 /** "Ana joined with your code.": what happened, in the middle, not something they wrote. The buttons go once the owner wrote back. */
 export function JoinedRow({ message: m, name, stop, onHello, onBlock }: { message: ShownMessage; name: string; stop: boolean; onHello?: () => void; onBlock?: () => void }) {
   const key = rowKey(m);
+  const words = joinedText(shown(m.text) || name); // the row keeps the name their device had then
   return (
-    <li id={domId(key)} data-people-msg={key} data-seq={m.seq} tabIndex={stop ? 0 : -1} aria-label={`${clock(m.at)}: ${joinedText(name)}`} className="group/msg flex justify-center px-3 pt-2 outline-hidden">
+    <li id={domId(key)} data-people-msg={key} data-seq={m.seq} tabIndex={stop ? 0 : -1} aria-label={`${clock(m.at)}: ${words}`} className="group/msg flex justify-center px-3 pt-2 outline-hidden">
       <div data-bubble="joined" data-companion-row="" className="flex max-w-[90%] flex-col items-center gap-2 rounded-xl border bg-card px-4 py-2.5 text-center text-sm shadow-xs group-focus-visible/msg:outline-2 group-focus-visible/msg:outline-ring group-focus-visible/msg:outline-solid">
-        <p className="flex items-center gap-2 [overflow-wrap:anywhere]"><UserPlus aria-hidden className="size-4 shrink-0 text-muted-foreground" />{joinedText(name)}</p>
+        <p className="flex items-center gap-2 [overflow-wrap:anywhere]"><UserPlus aria-hidden className="size-4 shrink-0 text-muted-foreground" />{words}</p>
         {(onHello || onBlock) && (
           <div className="flex flex-wrap justify-center gap-2">
             {onHello && <Button type="button" size="sm" onClick={onHello}>Say hello</Button>}

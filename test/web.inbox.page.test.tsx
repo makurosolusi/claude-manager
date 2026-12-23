@@ -148,7 +148,7 @@ describe("nothing chosen", () => {
 
   test("no friend and no Telegram: the invite text and both buttons", () => {
     const out = pane([], overview([contact("Desktop", { trust: "mine" })]));
-    expect(out).toContain("Send them a code. Once they join, you can write to each other.");
+    expect(out).toContain("Send someone a code. Once they join, you can write to each other.");
     expect(out).toContain(">Connect someone</a>");
     expect(out).toContain(`href="${INVITE_HREF.replaceAll("&", "&amp;")}"`);
     expect(out).toContain(`href="${CODE_HREF.replaceAll("&", "&amp;")}"`);

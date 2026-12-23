@@ -26,7 +26,7 @@ const USAGE = `Usage: claude-manager peers <subcommand>
   peers block <device>                (owner only) Stop messages from a linked device.
   peers unblock <device>              (owner only) Let it write again.
   peers unlink <device>               (owner only) Remove the link on both sides (also declines a friend request).
-  peers accept <device>               (owner only) Accept a friend who joined with your invite; until then their messages are dropped.
+  peers accept <device>               (owner only) Accept a friend who joined with your invite; until then their messages are kept unopened.
   peers allow <device> [--directory] [--call] [--projects a,b] [--deny a,b]
                                       (owner only) Let a device see your managers (--directory), call them (--call), only for these projects;
                                       --deny keeps these projects from it (replaces the list; "" clears it). Every project is open by default.

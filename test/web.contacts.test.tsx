@@ -50,7 +50,7 @@ describe("contacts sections", () => {
 
   test("nothing linked: it says what linking does and offers the three ways", () => {
     const html = people({});
-    expect(html).toContain("Send them a code. Once they join, you can write to each other.");
+    expect(html).toContain("Send someone a code. Once they join, you can write to each other.");
     for (const s of ["Connect someone", "I have a code", "Another computer of mine"]) expect(html).toContain(s);
   });
 
@@ -124,7 +124,7 @@ describe("linking label", () => {
     const html = people({ linking: [{ node: "noc-1", at: NOW, reason: "timed out", retryAt: NOW }] });
     expect(html.indexOf("My devices")).toBeLessThan(html.indexOf("noc-1"));
     expect(html).toContain("Linking… timed out");
-    expect(html).not.toContain("Send them a code");
+    expect(html).not.toContain("Send someone a code");
   });
 });
 

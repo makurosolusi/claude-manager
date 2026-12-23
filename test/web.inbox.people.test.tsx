@@ -119,7 +119,7 @@ describe("people list", () => {
 
   test("first run explains how to connect; another device's name is plain text", () => {
     const html = renderToStaticMarkup(<PeopleList {...props({ data: overview() })} />);
-    expect(html).toContain("Send them a code. Once they join, you can write to each other.");
+    expect(html).toContain("Send someone a code. Once they join, you can write to each other.");
     expect(renderToStaticMarkup(row({ name: "<img src=x>" }))).not.toContain("<img");
   });
 

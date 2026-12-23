@@ -100,7 +100,7 @@ describe("a new message", () => {
     expect(view(true, { replying: true })).toContain('aria-label="Reply to Nabila"');
   });
   test("someone joined: the card says it once, with Say hello and Block, whether or not texts show", () => {
-    const joined: PeopleCard = { chat: chat({ unread: 1, last: said("", NOW, { kind: "joined" as MessageView["kind"] }) }), seq: 1 };
+    const joined: PeopleCard = { chat: chat({ unread: 1, last: said("Nabila", NOW, { kind: "joined" }) }), seq: 1 };
     for (const show of [true, false]) {
       const out = view(show, { card: joined, onBlock() {} });
       expect(out).toContain("Nabila joined with your code.");

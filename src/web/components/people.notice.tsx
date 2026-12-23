@@ -17,7 +17,7 @@ import { looking } from "@/lib/people.scroll.ts";
 import { sendKey } from "@/lib/people.store.ts";
 import { chatFrame, peopleChatChanged, peopleStore, usePeopleChat } from "@/lib/people.use.ts";
 import { phoneHint, setBlocked } from "@/lib/peers.client.ts";
-import { BLOCK_BODY, chatName, isJoined, joinedText, lastLine, listTime, unreadLine } from "@/lib/people.words.ts";
+import { BLOCK_BODY, chatName, joinedText, lastLine, listTime, unreadLine } from "@/lib/people.words.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { audioUnlocked } from "@/lib/voice.browser.ts";
@@ -82,7 +82,7 @@ export interface PeopleCardViewProps {
 export function PeopleCardView(p: PeopleCardViewProps) {
   const { chat } = p.card;
   const name = chatName(chat);
-  const joined = isJoined(chat.last?.kind ?? "");
+  const joined = chat.last?.kind === "joined";
   const title = joined ? joinedText(name) : `New message from ${name}`;
   return (
     <section role="status" aria-label={title} data-drive="private" data-companion-row="never"

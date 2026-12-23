@@ -116,15 +116,15 @@ export function ContactRow({ contact: c, myProjects = [], hidden = [], conversat
     <li className="flex min-w-0 flex-col gap-1 px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {c.online ? <LiveDot tone="success" label="Online" /> : <span role="img" aria-label="Offline" className="size-2 shrink-0 rounded-full bg-muted-foreground/40" />}
-        <button type="button" aria-expanded={open} onClick={onToggleOpen} title={c.name} className={cn("min-h-9 min-w-32 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
+        <button type="button" aria-expanded={open} onClick={onToggleOpen} title={c.name} className={cn("min-h-9 min-w-28 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
         <span className="rounded-full border px-1.5 text-[11px]">{c.trust === "mine" ? "Your device" : "Friend"}</span>
         {pending ? (
           <span className="flex gap-2">
             <Button size="sm" className={BTN} disabled={busy} aria-label={`Accept ${c.name}`} onClick={() => onAct("accept", () => acceptDevice(c.deviceId))}>Accept</Button>
             <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`Decline ${c.name}`} onClick={() => onAct("decline", () => unlinkDevice(c.deviceId))}>Decline</Button>
           </span>
-        ) : c.blocked ? <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`Unblock ${c.name}`} onClick={() => onAct("unblock", () => setBlocked(c.deviceId, false))}>Unblock</Button>
-          : <Button size="sm" variant="outline" className={BTN} aria-label={`Write to ${c.name}`} onClick={(e) => { closeDrawer(e); openPeopleChat(c.deviceId); }}>Write</Button>}
+        ) : c.blocked ? <Button size="xs" variant="outline" className={BTN} disabled={busy} aria-label={`Unblock ${c.name}`} onClick={() => onAct("unblock", () => setBlocked(c.deviceId, false))}>Unblock</Button>
+          : <Button size="xs" variant="outline" className={BTN} aria-label={`Write to ${c.name}`} onClick={(e) => { closeDrawer(e); openPeopleChat(c.deviceId); }}>Write</Button>}
       </div>
       {line && <p className="text-[11px] break-words text-muted-foreground">{line}</p>}
       <ContactManagers projects={c.projects} device={c.name} link={!pending && !c.blocked} canMention={canMention} conversations={conversations} />

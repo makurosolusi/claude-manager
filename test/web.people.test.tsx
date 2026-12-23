@@ -171,8 +171,7 @@ describe("conversation", () => {
     expect(await thread(chat({ ready: "old" }))).toContain("too old for chat");
     expect(await thread(chat({ ready: "clock" as ChatSummary["ready"] }))).toContain("The clock of one of the two computers is wrong.");
   });
-  // The server's new row kind; this page's types learn it with the server's change.
-  const joined = msg(1, { kind: "joined" as MessageView["kind"], text: "" });
+  const joined = msg(1, { kind: "joined", text: "Nabila" });
   test("someone joined with the owner's code: one line with Say hello and Block, until the owner wrote back", async () => {
     const out = await thread(chat({ ready: "waiting", lastSeen: null }), [joined]);
     expect(out).toContain("Nabila joined with your code.");
@@ -184,7 +183,9 @@ describe("conversation", () => {
     const later = await thread(chat(), [joined, msg(2, { mine: true, state: "sent" })]);
     expect(later).toContain("Nabila joined with your code.");
     expect(later).not.toContain(">Say hello<");
-    expect(lastLine({ seq: 1, at: 1, mine: false, kind: "joined" as MessageView["kind"], text: "", fileName: null, state: null })).toBe("Joined with your code");
+    const hostile = await thread(chat(), [{ ...joined, text: "<b>Mac</b>‮gnp" }]);
+    expect(hostile).toContain("&lt;b&gt;Mac&lt;/b&gt;⟨U+202E⟩gnp joined with your code.");
+    expect(lastLine({ seq: 1, at: 1, mine: false, kind: "joined", text: "Nabila", fileName: null, state: null })).toBe("Joined with your code");
     expect(exportText("Nabila", [joined], NOW)).toContain("Nabila: (Joined with your code)");
   });
   test("a blocked chat has Unblock right there; a device that never answered says so", async () => {

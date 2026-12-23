@@ -19,7 +19,7 @@ import { useAboveKeyboard, useChatScroll } from "@/lib/people.scroll.ts";
 import type { PeopleStore } from "@/lib/people.store.ts";
 import { chatDays, rowKey, type ShownMessage } from "@/lib/people.text.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
-import { BLOCK_BODY, canOpen, chatName, closedLine, deleteBothText, exportName, exportText, isJoined, noFiles, offlineLine, ONLY_YOU, readyLine, troubleText, unreadLine } from "@/lib/people.words.ts";
+import { BLOCK_BODY, canOpen, chatName, closedLine, deleteBothText, exportName, exportText, joinedText, noFiles, offlineLine, ONLY_YOU, readyLine, troubleText, unreadLine } from "@/lib/people.words.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import type { BoxRect } from "@/lib/tooltip.place.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -145,7 +145,7 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
 
   const closed = closedLine(chat, name);
   // Who joined with the owner's code is known to be there, before their first message too.
-  const heard = chat.lastSeen !== null || messages.some((m) => isJoined(m.kind));
+  const heard = chat.lastSeen !== null || messages.some((m) => m.kind === "joined");
   const waits = closed ? null : readyLine(chat.ready, name, { heard, online: chat.online }) ?? offlineLine(chat, name, newest);
   const wrong = thread?.trouble ?? trouble;
   const block = (on: boolean) => attempt(on ? "block them" : "unblock them", async () => { await setBlocked(device, on); await people.changed(); });
@@ -202,7 +202,7 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
                 <ul className="flex flex-col">
                   {day.rows.flatMap(({ msg: { id, msg }, tight, tail }) => [
                     msg.seq === lineSeq && <li key="unread" className="my-2 bg-background/70 py-1.5 text-center text-xs font-medium text-foreground">{unreadLine(scroll.line!.count)}</li>,
-                    isJoined(msg.kind) ? <JoinedRow key={id} message={msg} name={name} stop={stopKey === id} onHello={fresh ? () => section?.querySelector("textarea")?.focus() : undefined} onBlock={fresh && !phone ? () => setBlocking(true) : undefined} />
+                    msg.kind === "joined" ?<JoinedRow key={id} message={msg} name={name} stop={stopKey === id} onHello={fresh ? () => section?.querySelector("textarea")?.focus() : undefined} onBlock={fresh && !phone ? () => setBlocking(true) : undefined} />
                       : <PeopleBubble key={id} message={msg} name={name} tight={tight} tail={tail} flash={flash === id} stop={stopKey === id} acts={acts} />,
                     msg.late && <li key={`${id}-late`} className="px-3 pt-0.5 text-xs text-muted-foreground">Arrived late</li>,
                   ])}
@@ -217,7 +217,7 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
             <ArrowDown aria-hidden className="size-4" />{scroll.unseen > 0 && <span className="pr-1 tabular-nums">{scroll.unseen} new</span>}
           </button>
         )}
-        <p role="status" className="sr-only">{newest && !newest.mine && scroll.atBottom ? `${name}: ${newest.text.slice(0, 200) || newest.file?.name || ""}` : ""}</p>
+        <p role="status" className="sr-only">{newest && !newest.mine && scroll.atBottom ? newest.kind === "joined" ? joinedText(name) : `${name}: ${newest.text.slice(0, 200) || newest.file?.name || ""}` : ""}</p>
       </div>
       {error && <Notice tone="danger" role="alert">{error}</Notice>}
       {waits && <Notice tone={chat.ready === "waiting" || chat.ready === "ready" ? "neutral" : "warning"}>{waits}</Notice>}

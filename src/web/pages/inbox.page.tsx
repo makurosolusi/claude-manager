@@ -108,7 +108,7 @@ export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: P
     );
   }
   if (isFirstRun(data, peers)) {
-    return <EmptyState title="No people yet" size="compact" icon={Users} line="Send them a code. Once they join, you can write to each other."
+    return <EmptyState title="No people yet" size="compact" icon={Users} line="Send someone a code. Once they join, you can write to each other."
       action={{ label: "Connect someone", href: INVITE_HREF }} secondary={{ label: "I have a code", href: CODE_HREF }} />;
   }
   return <EmptyState title="Nothing needs you" size="compact" icon={Check} line="Choose a conversation, or write to someone." action={{ label: "New message", href: composeHref(show) }} />;

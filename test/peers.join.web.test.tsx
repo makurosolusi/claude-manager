@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { InvitePanel, inviteText, joinedWith, JoinPanel, type MadeInvite } from "../src/web/components/peers.invite.tsx";
+import { InvitePanel, joinedWith, JoinPanel, tellSentence, type MadeInvite } from "../src/web/components/peers.invite.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { clock, findCode, joinBody, joinWithLink, type PeerContact } from "../src/web/lib/peers.client.ts";
 
@@ -20,7 +20,7 @@ afterEach(() => { globalThis.fetch = real; resetSession(); });
 
 describe("the code in whatever was pasted", () => {
   test("the bare code, the whole message, a chat line around it, small letters, an old join link", () => {
-    for (const text of [CODE, `  ${CODE}\n`, inviteText(CODE, false), `Ana: "${CODE}". See you!`, CODE.toLowerCase(), `http://localhost:1/#/contacts?join=${encodeURIComponent(CODE)}`]) {
+    for (const text of [CODE, `  ${CODE}\n`, tellSentence({ link: CODE, mine: false }),`Ana: "${CODE}". See you!`, CODE.toLowerCase(), `http://localhost:1/#/contacts?join=${encodeURIComponent(CODE)}`]) {
       expect([text, findCode(text)?.toUpperCase()]).toEqual([text, CODE.toUpperCase()]);
     }
     const bare = CODE.slice("cm-link:".length); // the server takes it without its prefix too
@@ -43,9 +43,10 @@ describe("invite", () => {
     for (const gone of ["Copy code", "Copy this sentence", "You accept", "<ol", "update to"]) expect(html).not.toContain(gone);
   });
   test("the message has the code on its own line, for a version that takes the bare code only", () => {
-    expect(inviteText(CODE, false).split("\n")).toContain(CODE);
-    expect(inviteText(CODE, true)).toContain("This is one of my devices");
-    expect(inviteText(CODE, false)).not.toContain("This is one of my devices");
+    const friend = tellSentence({ link: CODE, mine: false });
+    expect(friend.split("\n")).toContain(CODE);
+    expect(tellSentence({ link: CODE, mine: true })).toContain("This is one of my devices");
+    expect(friend).not.toContain("This is one of my devices");
   });
   test("who joined is the new device, by its id; one that was linked before or of the other kind is not", () => {
     expect(joinedWith(made, [ana])).toBe(ana);
@@ -100,6 +101,8 @@ describe("join with a code", () => {
     globalThis.fetch = (async (url: string) => (url === "/api/session" ? Response.json({ write: true, token: "t" }) : answer)) as unknown as typeof fetch; // test-only token
     expect((await joinWithLink(CODE)).contact.deviceId).toBe(ana.deviceId);
     answer = Response.json({ error: "no such invite", code: "not_found" }, { status: 404 });
-    expect(joinWithLink(CODE)).rejects.toThrow("This code was already used or has expired. Ask for a new one.");
+    expect(await joinWithLink(CODE).catch((e: unknown) => e)).toMatchObject({ message: "This code was already used or has expired. Ask for a new one.", final: true });
+    answer = Response.json({ error: "the relay did not answer", code: "failed" }, { status: 502 });
+    expect(await joinWithLink(CODE).catch((e: unknown) => e)).toMatchObject({ final: false }); // worth another try
   });
 });

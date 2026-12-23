@@ -72,7 +72,8 @@ export const findCode = (text: string): string | null => CODE.exec(text.replace(
 export const joinBody = (link: string, mine: boolean) => (mine ? { link, mine: true } : { link });
 /** A refused join, worded for the Join field (the server's refusal is in `cause`). */
 export class JoinRefused extends Error {
-  constructor(message: string, cause: unknown) {
+  /** `final`: the same code can never work here, so there is nothing to try again. */
+  constructor(message: string, cause: unknown, readonly final = false) {
     super(message, { cause });
     this.name = "JoinRefused";
   }
@@ -87,7 +88,8 @@ export function joinRefusal(code: string | undefined, serverMessage: string): st
 }
 export const joinWithLink = (link: string, mine = false) => post<{ contact: { deviceId: string; name: string } }>("join", joinBody(link, mine)).catch((e: unknown) => {
   if (!(e instanceof ApiWriteError)) throw e;
-  throw new JoinRefused(joinRefusal(e.code, e.serverMessage) ?? couldnt("join with this code", e.serverMessage), e);
+  const known = joinRefusal(e.code, e.serverMessage);
+  throw new JoinRefused(known ?? couldnt("join with this code", e.serverMessage), e, known !== null && !/too many wrong attempts/.test(e.serverMessage));
 });
 export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
 export const acceptDevice = (device: string) => post<unknown>("accept", { device });

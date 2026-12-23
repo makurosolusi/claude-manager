@@ -8,7 +8,7 @@ import { clock, contactLine, findCode, JoinRefused, joinWithLink, type PeerConta
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** What "Copy invite" puts on the clipboard. The code has its own line: an older version takes the bare code only. */
-export const inviteText = (link: string, mine: boolean): string =>
+export const tellSentence = ({ link, mine }: Pick<MadeInvite, "link" | "mine">): string =>
   `${mine ? "On the other computer, open" : "Write to me in claude-manager: open"} Inbox, People, choose "I have a code"${mine ? ', tick "This is one of my devices"' : ""} and paste this:\n\n${link}`;
 
 /** An invite: its QR code (black on white: phone cameras read it reliably) and one button. No link: this dashboard's address opens on this computer only. */
@@ -17,7 +17,7 @@ export function InviteQr({ link, mine = false }: { link: string; mine?: boolean 
   const [note, setNote] = useState<string | null>(null);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(inviteText(link, mine));
+      await navigator.clipboard.writeText(tellSentence({ link, mine }));
       setNote(mine ? "Copied. Paste it on the other computer." : "Copied. Send it to them in any chat.");
     } catch (e) {
       console.warn(`invite: copy failed: ${msg(e)}`);
@@ -88,7 +88,7 @@ const NO_CODE = "There is no code in this text. Paste the whole message they sen
 export function JoinPanel({ onJoined, initial = "" }: { onJoined: (contact: { deviceId: string; name: string }) => void; initial?: string }) {
   const [text, setText] = useState(initial);
   const [mine, setMine] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; final: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const tried = useRef<string | null>(null);
   const code = findCode(text);
@@ -99,7 +99,7 @@ export function JoinPanel({ onJoined, initial = "" }: { onJoined: (contact: { de
     try {
       onJoined((await joinWithLink(link, mine)).contact);
     } catch (err) {
-      setError(err instanceof JoinRefused ? err.message : couldnt("join with this code", msg(err)));
+      setError(err instanceof JoinRefused ? { text: err.message, final: err.final } : { text: couldnt("join with this code", msg(err)), final: false });
     } finally {
       setBusy(false);
     }
@@ -120,9 +120,9 @@ export function JoinPanel({ onJoined, initial = "" }: { onJoined: (contact: { de
       <textarea autoFocus aria-label="Message with the invite code" placeholder="Paste here" rows={4} value={text} readOnly={busy} onChange={(e) => write(e.target.value)} spellCheck={false}
         className="focus-ring w-full resize-none rounded-md border border-input bg-transparent px-3 py-2 text-base [overflow-wrap:anywhere] sm:text-sm" />
       {busy ? <p role="status" className="text-sm text-muted-foreground">Connecting…</p>
-        : error ? <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>
+        : error ? <p role="alert" className="text-sm text-tone-danger-fg">{error.text}</p>
         : text.trim() && !code && <p role="status" className="text-sm text-muted-foreground">{NO_CODE}</p>}
-      {code && !busy && <Button className="min-h-11 self-start" onClick={() => void join(code)}>{error ? "Try again" : "Join"}</Button>}
+      {code && !busy && !error?.final && <Button className="min-h-11 self-start" onClick={() => void join(code)}>{error ? "Try again" : "Join"}</Button>}
     </section>
   );
 }

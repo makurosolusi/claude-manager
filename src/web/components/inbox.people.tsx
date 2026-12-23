@@ -42,7 +42,7 @@ export function managerTarget(device: string, project: string, m: PeerManager, t
 
 /** Under a linked person's name: whether they are there, and only what is out of the ordinary. */
 export const personLine = (c: PeerContact, now: number): string =>
-  [presenceText(c, now), c.trust !== "mine" && c.direct === false && DIRECT_OFF_LINE, muteLine(c.mutedUntil, now)].filter(Boolean).join(" · ");
+  [c.heard !== false && presenceText(c, now), c.trust !== "mine" && c.direct === false && DIRECT_OFF_LINE, muteLine(c.mutedUntil, now)].filter(Boolean).join(" · ");
 
 export interface PeopleListProps {
   data: PeersOverview;
@@ -93,7 +93,7 @@ function Person({ face, name, line, note, managers, children }: { face: ReactNod
   return (
     <li data-companion-row="" className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-sm">
       {face}
-      <span className="flex min-w-0 flex-1 basis-40 flex-col">
+      <span className="flex min-w-0 flex-1 basis-32 flex-col">
         <span className="truncate font-medium" title={name}>{name}</span>
         {line && <span className="text-xs text-muted-foreground">{line}</span>}
         {note && <span className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{note}</span>}
@@ -122,7 +122,7 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
   );
   return (
     <div className="flex flex-col gap-5">
-      {firstRun && <p className="text-sm text-muted-foreground">Send them a code. Once they join, you can write to each other.</p>}
+      {firstRun && <p className="text-sm text-muted-foreground">Send someone a code. Once they join, you can write to each other.</p>}
       <ConnectChoices onPick={onConnect} manageHint={manageHint} />
       {manageHint && <p className={NOTE}>{manageHint}</p>}
       {requests.length > 0 && (
