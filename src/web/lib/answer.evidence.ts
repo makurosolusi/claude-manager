@@ -3,7 +3,8 @@ import type { CheckedReport } from "../../server/checked.api.ts";
 import type { TraceEvent } from "../../supervise/worker.trace.ts";
 import { checkClaims, type CheckClass } from "../../verify/verify.match.ts";
 import { parseTestOutput } from "../../verify/verify.testout.ts";
-import { plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt, plural } from "./format.ts";
 import type { ToolCall } from "./managers.model.ts";
 import { useDockRead } from "./workspace.dock.read.ts";
 import { apiJson } from "./workspace.files.ts";
@@ -16,8 +17,19 @@ export interface EvidencePart { text: string; href?: string }
 const DONE = /(?<!\b(?:not|never|isn['’]t|aren['’]t|n['’]t|tidak|belum|bukan)\s(?:yet\s|fully\s|quite\s)?)\b(?:done|finished|completed?|fixed|works now|all set|selesai|beres|sudah (?:jadi|diperbaiki|berfungsi|jalan)|berhasil)\b/i;
 export const saysDone = (text: string): boolean => DONE.test(text);
 
-const CHECKS: Record<CheckClass, string> = { tests: "tests passed", typecheck: "type check passed", build: "build passed", lint: "style check passed" };
-const CLASSES = Object.keys(CHECKS) as CheckClass[];
+const SAY = words(
+  {
+    tests: "tests passed", typecheck: "type check passed", build: "build passed", lint: "style check passed", testsPassed: (n: number) => `${plural(n, "test")} passed`,
+    pictures: (n: number) => plural(n, "picture"), pull: (n: string) => `pull request ${n}`,
+    reports: (checked: number, all: number, tests: number) => `${checked < all ? `${checked} of ` : ""}${plural(all, "helper report")} checked${tests ? ` (${plural(tests, "test")} passed)` : ""}`,
+  },
+  {
+    tests: "tes lulus", typecheck: "pemeriksaan tipe lulus", build: "build berhasil", lint: "pemeriksaan gaya lulus", testsPassed: (n) => `${fmtInt(n)} tes lulus`,
+    pictures: (n) => `${fmtInt(n)} gambar`, pull: (n) => `PR ${n}`,
+    reports: (checked, all, tests) => `${checked < all ? `${checked} dari ` : ""}${fmtInt(all)} laporan pembantu diperiksa${tests ? ` (${fmtInt(tests)} tes lulus)` : ""}`,
+  },
+);
+const CLASSES: CheckClass[] = ["tests", "typecheck", "build", "lint"];
 const EDITS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
 const PULL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)$/m;
 
@@ -62,13 +74,14 @@ export function evidenceOf(text: string, calls: readonly ToolCall[], helpers: re
   const pull = calls.findLast((c) => c.status === "done" && /\bgh pr create\b/.test(command(c) ?? ""))?.preview?.match(PULL);
   const reports = checked.filter((r) => helpers.some((h) => h.agentId === r.agentId));
   const tests = reports.reduce((n, r) => n + (r.tests ?? 0), 0);
+  const t = SAY();
   return [
     ...checks.filter((c) => c.verdict === "verified").map((c) => {
       const n = c.claim.kind === "tests" ? c.evidence?.tests?.pass : undefined;
-      return { text: n ? `${plural(n, "test")} passed` : CHECKS[c.claim.kind as CheckClass] };
+      return { text: n ? t.testsPassed(n) : t[c.claim.kind as CheckClass] };
     }),
-    ...(pictures ? [{ text: plural(pictures, "picture") }] : []),
-    ...(pull ? [{ text: `pull request ${pull[1]}`, href: pull[0] }] : []),
-    ...(reports.length ? [{ text: `${reports.length < helpers.length ? `${reports.length} of ` : ""}${plural(helpers.length, "helper report")} checked${tests ? ` (${plural(tests, "test")} passed)` : ""}` }] : []),
+    ...(pictures ? [{ text: t.pictures(pictures) }] : []),
+    ...(pull ? [{ text: t.pull(pull[1]!), href: pull[0] }] : []),
+    ...(reports.length ? [{ text: t.reports(reports.length, helpers.length, tests) }] : []),
   ];
 }

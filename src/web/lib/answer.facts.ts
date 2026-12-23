@@ -1,6 +1,7 @@
 import type { Card } from "../../board/board.types.ts";
 import type { Approval } from "../../host/approvals.ts";
-import { plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt, plural } from "./format.ts";
 import type { ChatMessage, ChatState, ToolCall } from "./managers.model.ts";
 import type { ReplyEntry } from "./workspace.changes.ts";
 import type { Mood } from "./workspace.turn.ts";
@@ -11,17 +12,31 @@ import type { Mood } from "./workspace.turn.ts";
 /** Answers at least this long (characters) open with their result. */
 export const LONG_ANSWER = 1_200;
 
+const SAY = words(
+  {
+    early: "Stopped before the end", error: "Ended with an error", done: "Done", team: (n: number) => `${plural(n, "task")} ${n === 1 ? "waits" : "wait"} for the team`,
+    you: (n: number) => `${plural(n, "decision")} ${n === 1 ? "waits" : "wait"} for you`, checkFailed: "its last check failed", deleted: (n: number) => `it deleted ${plural(n, "file")}`,
+    youStopped: "You stopped this answer.", stopped: "This answer was stopped.",
+  },
+  {
+    early: "Dihentikan sebelum selesai", error: "Berakhir dengan galat", done: "Selesai", team: (n) => `${fmtInt(n)} tugas menunggu tim`,
+    you: (n) => `${fmtInt(n)} keputusan menunggu Anda`, checkFailed: "pemeriksaan terakhirnya gagal", deleted: (n) => `ada ${fmtInt(n)} file yang dihapus`,
+    youStopped: "Anda menghentikan jawaban ini.", stopped: "Jawaban ini dihentikan.",
+  },
+);
+
 /** "Done · 1 decision waits for you", above a long answer; null when the page does not know how it ended. */
 export function resultLine(card: Card | null | undefined, mood: Mood | undefined): string | null {
-  if (mood === "stopped") return "Stopped before the end";
-  if (mood === "failed") return "Ended with an error";
+  const t = SAY();
+  if (mood === "stopped") return t.early;
+  if (mood === "failed") return t.error;
   if (!card) return null;
   // Only `card.debt`: the rest of the debt is the manager's own (`internalDebt`, board.types.ts).
   const asks = card.debt.filter((d) => d.kind === "question").length;
   const team = card.openBy ? card.openBy.next.length + card.openBy.check.length + card.openBy.stuck.length : card.open;
   return [
-    card.state !== "open" ? "Done" : team ? `${plural(team, "task")} ${team === 1 ? "waits" : "wait"} for the team` : "",
-    asks ? `${plural(asks, "decision")} ${asks === 1 ? "waits" : "wait"} for you` : "",
+    card.state !== "open" ? t.done : team ? t.team(team) : "",
+    asks ? t.you(asks) : "",
   ].filter(Boolean).join(" · ") || null;
 }
 
@@ -34,9 +49,9 @@ function checkFailed(calls: readonly ToolCall[]): boolean {
 
 /** The one reason to look at a result: its last check failed, else it deleted files; null when nothing stands out. */
 export function lookReason(calls: readonly ToolCall[], entry: ReplyEntry | undefined): string | null {
-  if (checkFailed(calls)) return "its last check failed";
+  if (checkFailed(calls)) return SAY().checkFailed;
   const gone = entry?.state === "done" ? entry.files.filter((f) => f.status === "deleted").length : 0;
-  return gone ? `it deleted ${plural(gone, "file")}` : null;
+  return gone ? SAY().deleted(gone) : null;
 }
 
 const WRITES = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
@@ -47,7 +62,7 @@ export const mayHaveChanged = (entry: ReplyEntry | undefined, calls: readonly To
 /** Claude Code's own row for an interrupted turn, whoever interrupted it. */
 export const isStopMark = (text: string): boolean => /^\[Request interrupted by user/.test(text);
 /** That row in plain words; `by` = who did it, as the host recorded it at the turn's end. */
-export const stopWords = (by: string | undefined): string => (by === "owner" ? "You stopped this answer." : "This answer was stopped.");
+export const stopWords = (by: string | undefined): string => (by === "owner" ? SAY().youStopped : SAY().stopped);
 
 /** Who stopped the last turn, read from the chat, so it is still known after a reload: null when it was not stopped, "" when not known who. */
 export function lastStop(messages: readonly ChatMessage[], footers: readonly { afterId: string | null; cutBy?: string }[]): string | null {

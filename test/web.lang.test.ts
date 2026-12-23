@@ -16,6 +16,7 @@ const SRC = join(import.meta.dir, "..", "src");
  * (docs/plans/indonesian-interface.md), and the two names the dashboard gives it ("Save", "Leave the editor") sit in those menus.
  */
 const DONE: readonly string[] = [
+  "components/answer.parts.tsx",
   "components/approval.actions.tsx",
   "components/approval.card.tsx",
   "components/approval.parts.tsx",
@@ -103,6 +104,7 @@ const DONE: readonly string[] = [
   "components/workspace.editor.conflict.tsx",
   "components/workspace.editor.tsx",
   "components/workspace.fate.tsx",
+  "components/workspace.hero.tsx",
   "components/workspace.journey.timeline.tsx",
   "components/workspace.mention.chips.tsx",
   "components/workspace.mention.menu.tsx",
@@ -192,6 +194,7 @@ const DONE: readonly string[] = [
   "lib/workspace.files.ts",
   "lib/workspace.files.view.ts",
   "lib/workspace.fs.ts",
+  "lib/workspace.hero.ts",
   "lib/workspace.layout.ts",
   "lib/workspace.mention.ts",
   "lib/workspace.monaco.load.ts",
