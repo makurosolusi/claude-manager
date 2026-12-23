@@ -57,8 +57,11 @@ describe("F3: a deleted file comes back with Undo", () => {
 });
 
 test("F17: size and date come first, permissions and octal sit under Advanced", () => {
-  const info: FileInfo = { path: "a.md", name: "a.md", type: "file", size: 2048, mode: 0o644, rwx: "rw-r--r--", octal: "644", uid: 1, gid: 1, owner: "me", group: "staff", created: "2026-12-01T00:00:00Z", modified: "2026-12-02T00:00:00Z", accessed: "2026-12-03T00:00:00Z", mime: "text/markdown", target: null, git: "clean", items: null, canChmod: true };
-  const html = renderToStaticMarkup(<InfoFacts info={info} root="r" onCopyPath={noop} onChanged={noop} />);
+  const info: FileInfo = { path: "a.md", name: "a.md", type: "file", size: 2048, mode: 0o644, rwx: "rw-r--r--", octal: "644", uid: 1, gid: 1, owner: "me", group: "staff", created: "2026-12-01T00:00:00Z", modified: "2026-12-02T00:00:00Z", accessed: "2026-12-03T00:00:00Z", mime: "text/markdown", target: null, git: "clean", lastCommit: null, items: null, canChmod: true };
+  const render = (i: FileInfo) => renderToStaticMarkup(<InfoFacts info={i} root="r" onCopyPath={noop} onChanged={noop} />);
+  const html = render(info);
+  expect(html).not.toContain("Last changed by");
+  expect(render({ ...info, lastCommit: { author: "Ana", at: "2026-12-01T10:00:00Z" } }).split("<details")[0]).toMatch(/Last changed by Ana, [^<]*2026/);
   const [first, advanced] = html.split("<details");
   expect([...first!.matchAll(/<dt[^>]*>([^<]+)/g)].map((m) => m[1])).toEqual(["Size", "Changed", "Kind", "Git", "Path"]);
   expect(first).not.toMatch(/644|Octal|rw-|staff/);

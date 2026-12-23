@@ -5,7 +5,7 @@ import { dashboardKeyPath, keyMatches, writeDashboardKey } from "../src/telegram
 import { useTempHome } from "./test.home.ts";
 import { HOST_CALL_TIMEOUT_MS } from "../src/host/host.client.ts";
 import { CHANGE_NOTICE_MS } from "../src/telegram/telegram.verbs.notice.ts";
-import type { HandlerContext } from "../src/host/host.socket.ts";
+import type { HandlerContext, HostHandlers } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import type { PairedOwner, TgStateKey } from "../src/telegram/telegram.contracts.ts";
@@ -53,7 +53,7 @@ useTempHome();
 let host: TelegramHost | undefined;
 afterEach(() => host?.dispose());
 
-function start(o: { token?: string | null; paired?: boolean; offer?: boolean; hang?: boolean; slowMs?: number; realNotice?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean } = {}) {
+function start(o: { token?: string | null; paired?: boolean; offer?: boolean; hang?: boolean; slowMs?: number; realNotice?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean; handlers?: HostHandlers } = {}) {
   const f = fakes(o);
   const apiCalls: { method: string; params: unknown }[] = [];
   const api: TgApi = {
@@ -69,7 +69,7 @@ function start(o: { token?: string | null; paired?: boolean; offer?: boolean; ha
   const os: string[] = [];
   host = startTelegram({
     reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from, _images, _by, so) => void sent.push({ id, text, from, ownerTry: so?.ownerTry }) },
-    handlers: () => ({}), watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
+    handlers: () => o.handlers ?? {}, watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
     settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY, changeNoticeMs: o.realNotice ? undefined : 30,
   });
   return { ...f, host, apiCalls, sent, os };
@@ -84,6 +84,13 @@ describe("telegram host: start and verbs", () => {
     await off.host.ready;
     expect(off.loops).toMatchObject({ poller: 0, outbox: 0 });
     expect((await off.host.handlers["telegram.status"]!({}, CTX)).tokenState).toBe("missing");
+  });
+
+  test("a question that is open in no chat any more is stale for the outbox; an open one and any other message are not", async () => {
+    const open: Record<string, number[]> = { a: [1], b: [2] };
+    const s = start({ managers: [rec({ id: "a" }), rec({ id: "b" })], handlers: { "questions.list": ((x: { managerId: string }) => ({ items: open[x.managerId]!.map((id) => ({ id })) })) as never } });
+    const { stale } = s.wiring().outbox;
+    expect(await Promise.all(["question:1", "question:2", "question:3", "approval:3"].map((k) => stale!(k)))).toEqual([false, false, true, false]);
   });
 
   test("the channel switched off keeps the loops stopped", async () => {

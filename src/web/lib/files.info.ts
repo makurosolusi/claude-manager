@@ -7,7 +7,7 @@ const BASE = "/api/workspace/files";
 export interface FileInfo {
   path: string; name: string; type: "file" | "dir" | "symlink" | "other"; size: number; mode: number; rwx: string; octal: string;
   uid: number | null; gid: number | null; owner: string | null; group: string | null;
-  created: string; modified: string; accessed: string; mime: string; target: string | null; git: string | null; items: number | null; canChmod: boolean;
+  created: string; modified: string; accessed: string; mime: string; target: string | null; git: string | null; lastCommit: { author: string; at: string } | null; items: number | null; canChmod: boolean;
 }
 export interface DirSize { bytes: number; entries: number; complete: boolean }
 

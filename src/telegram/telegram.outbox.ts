@@ -105,11 +105,22 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
     deps.store.retry(row.id, deps.now() + backoffDelay(row.attempts, random), why);
   }
 
+  /** `deps.stale`; when it cannot tell, the item goes out: a button on a settled question answers nothing. */
+  async function isStale(dedupe: string): Promise<boolean> {
+    try {
+      return (await deps.stale?.(dedupe)) ?? false;
+    } catch (err) {
+      log(`telegram outbox: whether ${dedupe} still matters is unknown, so it is sent: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  }
+
   async function sendRow(api: TgApi, chatId: number, row: OutRow): Promise<void> {
     if (row.dedupe && deps.store.sent(row.dedupe)) {
       deps.store.finish(row.id, null, deps.now()); // sent before a restart; the row outlived it
       return;
     }
+    if (row.dedupe && (await isStale(row.dedupe))) return deps.store.finish(row.id, null, deps.now());
     const item: OutItem = { kind: row.kind, text: deps.redact(row.text), urgent: row.urgent, ...(row.buttons ? { buttons: row.buttons } : {}), ...(row.dedupe ? { dedupe: row.dedupe } : {}) };
     try {
       const ids = await sendParts(api, chatId, item, pace, opts.quiet?.(deps.now()) ?? false);

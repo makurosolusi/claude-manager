@@ -13,6 +13,8 @@ import type { NeedItem, NeedKind, NeedsView, OwnerQuestion } from "./needs.types
 
 const TITLE_MAX = 300;
 const LINE_MAX = 200;
+/** A failed job: its agent and the start of its brief. */
+const JOB_MAX = 120;
 /** Titles named in the finished card; the rest are counted. */
 const TITLES_MAX = 5;
 /** `until` of a dismissed key: it never ends, and the key changes when the thing does. */
@@ -51,7 +53,7 @@ export interface NeedsSources {
   /** `resumes`: it goes on by itself at a known time. */
   chats: readonly { id: string; view: WorkView; resumes: boolean }[];
   friends: readonly { id: string; name: string; at: number }[];
-  /** Jobs whose last run failed. */
+  /** Jobs whose last run failed. `subject`: what it does, whole; it is masked first and cut then. */
   jobs: readonly { id: string; runId: string; subject: string; timeout: boolean; managerId: string | null; at: number }[];
   finished: readonly FinishAsk[];
   closed: NeedsView["closed"];
@@ -130,13 +132,15 @@ export function buildNeeds(s: NeedsSources, snoozes: ReadonlyMap<string, number>
     ...s.parked.map((t) => entry("question", { key: `task:${t.id}`, at: t.at, managerId: t.managerId, taskId: t.id, title: line(t.title, TITLE_MAX), ...(t.why ? { detail: line(t.why) } : {}) })),
     ...s.chats.flatMap(chatEntry),
     ...s.friends.map((f) => entry("friend", { key: `friend:${f.id}`, at: f.at, managerId: null, taskId: null, title: `${line(f.name)} asks for work` })),
-    ...s.jobs.map((j) => entry("job", { key: `job:${j.id}:${j.runId}`, at: j.at, managerId: j.managerId, taskId: null, title: `${j.timeout ? "Job timed out" : "Job failed"}: ${line(j.subject)}` })),
+    ...s.jobs.map((j) => entry("job", { key: `job:${j.id}:${j.runId}`, at: j.at, managerId: j.managerId, taskId: null, title: line(`${j.timeout ? "Job timed out" : "Job failed"}: ${j.subject}`, JOB_MAX) })),
     ...s.finished.map(finishedEntry),
   ];
   const until = (e: Entry) => snoozes.get(e.item.key) ?? 0;
   const items = cards(all.filter((e) => until(e) <= now));
+  const laterItems = cards(all.filter((e) => until(e) > now && until(e) < DISMISSED))
+    .map(({ keys, title }) => ({ keys, title, until: Math.min(...keys.map((k) => snoozes.get(k)!)) })).sort((a, b) => a.until - b.until);
   return {
-    at: now, count: items.length, items, later: cards(all.filter((e) => until(e) > now && until(e) < DISMISSED)).length,
+    at: now, count: items.length, items, later: laterItems.length, laterItems,
     partial: ORDER.filter((k) => s.partial.includes(k)), closed: s.closed,
   };
 }

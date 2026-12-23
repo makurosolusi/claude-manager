@@ -79,6 +79,17 @@ describe("put off", () => {
     expect(buildNeeds(s, until, NOW + 10)).toMatchObject({ count: 2, later: 0 });
   });
 
+  test("what he put off is named, soonest back first, with secrets masked; a dismissed one is not", () => {
+    const s = sources({ questions: [question(1, { text: "Use API_TOKEN=supersecretvalue?" }), question(2), question(3)], finished: [finished(4), finished(5)] });
+    const until = new Map([["question:1", NOW + 20], ["question:2", NOW + 10], ["question:3", DISMISSED], [finished(4).key, NOW + 30], [finished(5).key, NOW + 25]]);
+    const v = buildNeeds(s, until, NOW);
+    expect(v.laterItems).toEqual([
+      { keys: ["question:2"], title: "question 2?", until: NOW + 10 }, { keys: ["question:1"], title: expect.not.stringContaining("supersecret"), until: NOW + 20 },
+      { keys: [finished(4).key, finished(5).key], title: "2 requests look finished", until: NOW + 25 },
+    ]);
+    expect(v.later).toBe(3);
+  });
+
   test("the finished card put off as a whole is one later; a new one shows by itself", () => {
     const old = [finished(1), finished(2)];
     const until = new Map(old.map((f) => [f.key, NOW + 10]));

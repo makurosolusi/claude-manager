@@ -3,6 +3,8 @@ import { lstat, opendir, readdir } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { hidden } from "../machine/process.group.ts";
+import { cleanLine } from "../nodes/nodes.text.ts";
+import { gitQuick } from "../tasks/tasks.git.ts";
 import { kindOf } from "./files.serve.mime.ts";
 import { STATUS_TIMEOUT_MS } from "./workspace.git.ts";
 import { FileError } from "./workspace.files.ts";
@@ -14,6 +16,7 @@ import { confine, touchesGit } from "./workspace.path.ts";
 /** A folder size stops at this many entries or after this long, and the answer says "more than". */
 export const SIZE_MAX_ENTRIES = 100_000;
 export const SIZE_MAX_MS = 5_000;
+const AUTHOR_MAX = 80;
 const MODE_MASK = 0o777;
 const STATUS = { badRequest: 400, forbidden: 403, notFound: 404 } as const;
 
@@ -24,6 +27,7 @@ export interface FileInfo {
   created: string; modified: string; accessed: string; mime: string;
   /** Where a link points (as written in the link). */ target: string | null;
   /** Git state of the item, or null when it is in no repository (or git did not answer). */ git: string | null;
+  /** The last commit that changed the item; null when there is none. */ lastCommit: { author: string; at: string } | null;
   /** Items directly inside a folder. */ items: number | null;
   /** False on Windows, where permission bits cannot be set. */ canChmod: boolean;
 }
@@ -75,6 +79,18 @@ async function gitState(abs: string, isDir: boolean): Promise<string | null> {
   }
 }
 
+/** Author and date of the last commit that changed the item; null outside a repository, before its first commit, or when git did not answer in time. */
+async function lastCommitOf(abs: string): Promise<FileInfo["lastCommit"]> {
+  try {
+    // Literal: the name is no pattern. The owner's `log.showSignature` would put lines of its own in front.
+    const r = await gitQuick(dirname(abs), ["--literal-pathspecs", "-c", "log.showSignature=false", "log", "-1", "--format=%aI%x09%aN", "--", basename(abs)], STATUS_TIMEOUT_MS);
+    const [at, name] = r.code === 0 && !r.timedOut ? r.out.split("\t") : [];
+    return at && name ? { author: cleanLine(name, AUTHOR_MAX), at } : null;
+  } catch {
+    return null; // git missing: the panel leaves the row out, as for the state
+  }
+}
+
 /** Facts about `rel` under `root`. The item itself is described (a link is a link, with its target); .git is refused like everywhere else. */
 export async function fileInfo(root: string, rel: string): Promise<FileInfo> {
   if (touchesGit(rel)) throw new FileError(`${rel}: .git is not readable here`, STATUS.badRequest);
@@ -92,6 +108,8 @@ export async function fileInfo(root: string, rel: string): Promise<FileInfo> {
   const type = st.isSymbolicLink() ? "symlink" : st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
   const me = currentUser();
   const win = process.platform === "win32";
+  const inside = abs !== confine(root, "", false);
+  const [git, lastCommit] = await Promise.all([type === "symlink" ? null : gitState(abs, type === "dir"), inside ? lastCommitOf(abs) : null]);
   return {
     path: relative(root, abs).split("\\").join("/"), name: basename(abs), type, size: st.size,
     mode: st.mode & MODE_MASK, rwx: rwxOf(st.mode), octal: (st.mode & MODE_MASK).toString(8).padStart(3, "0"),
@@ -101,7 +119,7 @@ export async function fileInfo(root: string, rel: string): Promise<FileInfo> {
     created: st.birthtime.toISOString(), modified: st.mtime.toISOString(), accessed: st.atime.toISOString(),
     mime: type === "dir" ? "inode/directory" : kindOf(basename(abs)).type,
     target: type === "symlink" ? readlinkSync(abs) : null,
-    git: type === "symlink" ? null : await gitState(abs, type === "dir"),
+    git, lastCommit,
     items: type === "dir" ? await countItems(abs) : null,
     canChmod: !win,
   };

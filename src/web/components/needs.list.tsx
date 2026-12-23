@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { NeedItem } from "../../needs/needs.types.ts";
+import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { backAt, closedText, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { AcceptAllButton } from "@/components/needs.all.tsx";
@@ -10,7 +10,6 @@ import { useTaskHref } from "@/components/work.board.tsx";
 import type { CardView } from "@/components/workspace.dock.cards.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
-import { readLater } from "@/lib/needs.later.ts";
 import { useNeeds, type NeedsState } from "@/lib/needs.store.ts";
 import { useNow } from "@/lib/now.ts";
 import { acceptAll, needRow, needsNote } from "@/lib/overview.suggest.ts";
@@ -23,13 +22,26 @@ import { chatTitle } from "@/lib/workspace.use.ts";
 
 const LINE = "text-xs text-muted-foreground";
 
-/** What was closed by itself (one line each, with Undo) and what he put off ("2 later", which opens what this browser knows of it). */
-export function NeedsFoot({ needs, actions, readOnly, now }: { needs: NeedsState; actions: NeedsActions; readOnly: boolean; now: number }) {
+/** What he put off, on any device, each with the time it is back and a way to have it back now. */
+export function LaterList({ later, items = [], actions, readOnly }: { later: number; items?: NeedsView["laterItems"]; actions: NeedsActions; readOnly: boolean }) {
+  return (
+    <ul aria-label="Put off" className="flex w-full min-w-0 flex-col gap-1.5">
+      {items.map((p) => (
+        <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{p.title} <span className="text-muted-foreground">back {backAt(p.until)}</span></span>
+          {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={`Bring back: ${p.title}`} onClick={() => actions.back(p.keys)}>Bring back</Button>}
+        </li>
+      ))}
+      {items.length < later && <li className={LINE}>{later - items.length} put off; back by itself at the time you chose.</li>}
+    </ul>
+  );
+}
+
+/** What was closed by itself (one line each, with Undo) and what he put off ("2 later", which opens it). */
+export function NeedsFoot({ needs, actions, readOnly }: { needs: NeedsState; actions: NeedsActions; readOnly: boolean }) {
   const [open, setOpen] = useState(false);
-  const { closed = [], later = 0 } = needs.view ?? {};
+  const { closed = [], later = 0, laterItems } = needs.view ?? {};
   if (!closed.length && !later) return null;
-  const known = open ? readLater(now) : [];
-  const others = later - known.length;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       {closed.map((c) => (
@@ -39,17 +51,7 @@ export function NeedsFoot({ needs, actions, readOnly, now }: { needs: NeedsState
         </p>
       ))}
       {later > 0 && <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{later} later</button>}
-      {open && later > 0 && (
-        <ul aria-label="Put off" className="flex w-full min-w-0 flex-col gap-1.5">
-          {known.map((p) => (
-            <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{p.title} <span className="text-muted-foreground">back {backAt(p.until)}</span></span>
-              {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={`Bring back: ${p.title}`} onClick={() => actions.back(p.keys)}>Bring back</Button>}
-            </li>
-          ))}
-          {others > 0 && <li className={LINE}>{others === later ? "Put off" : `${others} more, put off`} on another device; back by itself at the time you chose.</li>}
-        </ul>
-      )}
+      {open && later > 0 && <LaterList later={later} items={laterItems} actions={actions} readOnly={readOnly} />}
     </div>
   );
 }
@@ -96,7 +98,7 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
   const { view, count, error } = needs;
   const fail = error && failOf(error);
   const note = needsNote(needs);
-  const foot = <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} now={now} />;
+  const foot = <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />;
   const line = note && <p role="status" className="text-sm text-muted-foreground">{note}</p>;
   return {
     facts: { content: count > 0, loading: !view && !error, fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
@@ -143,7 +145,7 @@ export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false }
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
       {!readOnly && !skipApprovals && <AcceptAllButton all={acceptAll(needs.view)} actions={actions} />}
       {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedRows items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} first={SHOW_MORE_PANEL} /></div>}
-      <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} now={now} />
+      <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />
     </section>
   );
 }

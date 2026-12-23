@@ -48,6 +48,24 @@ describe("fileInfo", () => {
     Bun.spawnSync(["git", "init", "-q"], { cwd: root });
     expect((await fileInfo(root, "a.txt")).git).toBe("untracked");
   });
+  test("who last changed it: the author and day of the last commit on that very item; null without one", async () => {
+    const root = project();
+    expect((await fileInfo(root, "a.txt")).lastCommit).toBeNull(); // no repository
+    const git = (...args: string[]) => expect(Bun.spawnSync(["git", "-c", "commit.gpgsign=false", ...args], { cwd: root }).exitCode).toBe(0);
+    const commit = (name: string, at: string, ...paths: string[]) => {
+      git("add", "--", ...paths);
+      expect(Bun.spawnSync(["git", "-c", "commit.gpgsign=false", "commit", "-qm", "x"], { cwd: root, env: { ...process.env, GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: "a@x.test", GIT_COMMITTER_NAME: "Bot", GIT_COMMITTER_EMAIL: "b@x.test", GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } }).exitCode).toBe(0);
+    };
+    git("init", "-q");
+    expect((await fileInfo(root, "a.txt")).lastCommit).toBeNull(); // no commit yet
+    commit("Ana", "2026-12-01T10:00:00Z", "a.txt");
+    writeFileSync(join(root, "[a].txt"), "x");
+    commit("Budi", "2026-12-02T10:00:00Z", "sub");
+    const who = async (path: string) => { const c = (await fileInfo(root, path)).lastCommit; return c && [c.author, new Date(c.at).toISOString()]; };
+    expect(await who("a.txt")).toEqual(["Ana", "2026-12-01T10:00:00.000Z"]);
+    expect(await who("sub")).toEqual(["Budi", "2026-12-02T10:00:00.000Z"]);
+    expect(await who("[a].txt")).toBeNull(); // a name, not a pattern that matches a.txt
+  });
   test.skipIf(!posix)("a link that points outside the project is still shown, with its target text only", async () => {
     const root = project();
     symlinkSync("/etc/hosts", join(root, "out"));

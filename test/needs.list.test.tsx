@@ -4,10 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import { runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
 import { AcceptAllButton, AcceptAllList } from "../src/web/components/needs.all.tsx";
-import { NeedsFoot } from "../src/web/components/needs.list.tsx";
+import { LaterList, NeedsFoot } from "../src/web/components/needs.list.tsx";
 import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
-import { forgetLater, LATER_KEY, readLater, rememberLater } from "../src/web/lib/needs.later.ts";
 import type { NeedRow } from "../src/web/lib/overview.suggest.ts";
 
 // The rows of the "Needs you" list and what their buttons send (IMPROVE B5-B7, W3).
@@ -107,27 +106,19 @@ describe("yes to all", () => {
 
 describe("below the list", () => {
   const view = (o: Partial<NeedsView>): NeedsView => ({ at: NOW, count: 0, items: [], later: 0, partial: [], closed: [], ...o });
-  const foot = (o: Partial<NeedsView>, readOnly = false) => text(renderToStaticMarkup(createElement(NeedsFoot, { needs: { view: view(o), count: 0, error: null, fresh: true, allClear: true }, actions, readOnly, now: NOW })));
+  const foot = (o: Partial<NeedsView>, readOnly = false) => text(renderToStaticMarkup(createElement(NeedsFoot, { needs: { view: view(o), count: 0, error: null, fresh: true, allClear: true }, actions, readOnly })));
   const closed = [{ batch: "B", at: NOW, tasks: Array.from({ length: 9 }, (_, id) => ({ id, title: `R${id}` })) }];
   test("what closed by itself is one line with Undo; what he put off a quiet count; nothing for neither", () => {
     expect(foot({ closed, later: 2 })).toBe("Closed 9 finished requests · Undo 2 later");
     expect(foot({ closed }, true)).toBe("Closed 9 finished requests");
     expect(foot({})).toBe("");
   });
-  test("this browser remembers what it put off until it returns or is brought back", () => {
-    const g = globalThis as unknown as { localStorage?: unknown };
-    const saved = g.localStorage;
-    const m = new Map<string, string>();
-    g.localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
-    rememberLater({ keys: ["question:1"], title: "A" }, NOW + 20, NOW);
-    rememberLater({ keys: ["question:2"], title: "B" }, NOW + 10, NOW);
-    rememberLater({ keys: ["question:1"], title: "A" }, NOW + 30, NOW);
-    expect(readLater(NOW).map((p) => p.title)).toEqual(["B", "A"]);
-    expect(readLater(NOW + 10).map((p) => p.title)).toEqual(["A"]);
-    forgetLater(["question:1"], NOW);
-    expect(readLater(NOW).map((p) => p.title)).toEqual(["B"]);
-    m.set(LATER_KEY, "{oops");
-    expect(readLater(NOW)).toEqual([]);
-    g.localStorage = saved;
+  test("opened, it names what the host says was put off, on whatever device, with a way back; read-only without; an older host gives the number only", () => {
+    const at = new Date(2026, 11, 23, 19, 0).getTime();
+    const items = [{ keys: ["question:1"], title: "Which <b>colour</b>?", until: at }];
+    const list = (p: { later: number; items?: NeedsView["laterItems"] }, readOnly = false) => renderToStaticMarkup(createElement(LaterList, { ...p, actions, readOnly }));
+    expect(text(list({ later: 1, items }))).toBe("Which &lt;b&gt;colour&lt;/b&gt;? back Wed 19:00 Bring back");
+    expect(list({ later: 1, items }, true)).not.toContain("<button");
+    expect(text(list({ later: 2 }))).toBe("2 put off; back by itself at the time you chose.");
   });
 });

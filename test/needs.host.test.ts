@@ -111,7 +111,24 @@ describe("sources", () => {
     mkdirSync(join(home.app, "jobs"), { recursive: true });
     writeFileSync(jobsFile(), JSON.stringify({ nextId: 9, nextRunId: 9, items: [job("j1", "r1", 1), job("j2", "r2", 2), job("j3", "r3", 1), job("j4", "r1", 0)] }));
     for (const [id, status] of [["r1", "failed"], ["r2", "timeout"], ["r3", "running"]] as const) await appendRun({ id, jobId: "j", n: 1, managerId: "m2", startedAt: new Date(Number(id[1])).toISOString(), status });
-    expect((await rig().list()).items.map((i) => [i.key, i.title])).toEqual([["job:j1:r1", "Job failed: agent-j1"], ["job:j2:r2", "Job timed out: agent-j2"]]);
+    expect((await rig().list()).items.map((i) => [i.key, i.title])).toEqual([["job:j1:r1", "Job failed: agent-j1: b"], ["job:j2:r2", "Job timed out: agent-j2: b"]]);
+  });
+
+  test("a failed job says what it does: the start of its brief on one line, without a secret, also one the cut would split", async () => {
+    const secret = `ghp_${"a1B2".repeat(9)}`; // test-only
+    const job = (id: string, o: object) => ({ id, type: "agent", agent: "coder", project: "/p", status: "active", failStreak: 1, lastRunId: "r1", createdBy: "owner", ...o });
+    mkdirSync(join(home.app, "jobs"), { recursive: true });
+    writeFileSync(jobsFile(), JSON.stringify({ nextId: 9, nextRunId: 9, items: [
+      job("j1", { brief: `Check the shop prices\nand tell me what changed ${"x ".repeat(100)}` }), job("j2", { brief: `${"y".repeat(85)} ${secret}` }), job("j3", { type: "telegram", agent: "", brief: `Good morning ${"z".repeat(17)} ${secret}` }), job("j4", { brief: "" }),
+    ] }));
+    await appendRun({ id: "r1", jobId: "j", n: 1, managerId: "", startedAt: new Date(1).toISOString(), status: "failed" });
+    const titles = (await rig().list()).items.sort((a, b) => a.key.localeCompare(b.key)).map((i) => i.title);
+    expect(titles).toHaveLength(4);
+    expect(titles[0]).toStartWith("Job failed: coder: Check the shop prices and tell me what changed");
+    for (const t of titles) expect(t.length).toBeLessThanOrEqual(120);
+    expect(titles.join()).not.toMatch(/ghp_/);
+    expect(titles[2]).toStartWith('Job failed: "Good morning');
+    expect(titles[3]).toBe("Job failed: coder");
   });
 
   test("finished requests are asked once per tick, never per read; one he closed leaves at once", async () => {
