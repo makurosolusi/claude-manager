@@ -1,0 +1,1 @@
+**Look at a helper and keep writing.** A helper's live view and the Work board open beside the chat instead of over the message box; on a phone they lie over the conversation, with the box still under them.

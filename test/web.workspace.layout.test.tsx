@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
+import { WorkerPanel } from "../src/web/components/workspace.worker.panel.tsx";
 import { EditableTitle } from "../src/web/components/workspace.header.tsx";
 import { UserBubble } from "../src/web/components/workspace.message.tsx";
 import { CHAT_COLUMN, DOCK_CARDS_KEY, DOCK_KEY, DOCK_MIN_AREA, dockFits, dockVisible, readCollapsed, readDockPref, watchWidth, writeCollapsed, writeDockPref } from "../src/web/lib/workspace.layout.ts";
@@ -16,6 +17,23 @@ const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string
 const g = globalThis as unknown as { localStorage?: unknown };
 const real = g.localStorage;
 afterEach(() => { store.clear(); g.localStorage = real; });
+
+describe("F6: a view opened from the chat leaves the message box free", () => {
+  const helper = (place?: "side" | "sheet") => renderToStaticMarkup(createElement(WorkerPanel, {
+    managerId: "m", worker: { taskId: "t1", agentId: null, type: "coder", description: "build it", status: "running", by: null, startedAt: "2026-12-14T10:00:00Z", lastTool: null, unsafe: false, transcriptPath: null, toolUseId: null },
+    workers: [], groups: [], readOnly: true, onClose: () => {}, onOpenWorker: () => {}, place,
+  } as unknown as Parameters<typeof WorkerPanel>[0]));
+  const box = (h: string) => /<aside[^>]*>/.exec(h)![0];
+  test("beside the chat it is a column of its own, over a narrow one a sheet inside the conversation; never fixed over the page", () => {
+    for (const view of [helper, (place?: "side" | "sheet") => html({ place })]) {
+      expect(box(view("side"))).toContain('data-place="side"');
+      expect(box(view("sheet"))).toContain("absolute inset-0");
+      for (const p of ["side", "sheet"] as const) expect(box(view(p))).not.toMatch(/fixed|z-overlay/);
+      expect(box(view())).toContain("fixed inset-y-0 right-0"); // the terminal has no message box
+    }
+  });
+  test("the Tasks panel still leaves the Esc to it", () => expect([helper("side"), html({ place: "sheet" })].every((h) => box(h).includes("data-overlay"))).toBe(true));
+});
 
 describe("dock threshold", () => {
   test("docks from 740 px of chat area (500 chat + 240 dock): a 1280 px laptop with sidebar and chats pane", () => {
