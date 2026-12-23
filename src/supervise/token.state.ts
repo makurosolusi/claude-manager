@@ -18,6 +18,8 @@ export interface Finding {
   done: string;
   /** The project's manager got the note. */
   told: boolean;
+  /** The owner ended the saving: it stays off for this project and day, whatever is found later that day. */
+  undone?: boolean;
 }
 
 export const findingsPath = () => join(appDir(), "token-watch.json");
@@ -37,9 +39,15 @@ export function readFindings(): Finding[] {
   }
 }
 
-/** True while `cwd` lies in a project with a finding of today. */
-export function saverOn(cwd: string, now: number): boolean {
-  const day = localDate(new Date(now));
+/** The findings of `day` that still save in the project `cwd` lies in. */
+export function liveFindings(cwd: string, day: string): Finding[] {
   const at = projectOf(cwd);
-  return readFindings().some((f) => f.day === day && (at === f.project || at.startsWith(`${f.project}/`) || at.startsWith(`${f.project}\\`)));
+  const list = readFindings().filter((f) => f.day === day && (at === f.project || at.startsWith(`${f.project}/`) || at.startsWith(`${f.project}\\`)));
+  const ended = new Set(list.filter((f) => f.undone).map((f) => f.project));
+  return list.filter((f) => !ended.has(f.project));
+}
+
+/** True while `cwd` lies in a project with a finding of today that was not undone. */
+export function saverOn(cwd: string, now: number): boolean {
+  return liveFindings(cwd, localDate(new Date(now))).length > 0;
 }

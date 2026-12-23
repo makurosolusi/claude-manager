@@ -88,6 +88,8 @@ API: `GET /api/reminders?status=open|done|all&limit=&before=` (returns `items`, 
 
 ## Workspace panel
 
+When the app saves tokens by itself after a jump in use, the Overview beside the chat says so in one line with **Undo** (ends the saving of that project for the day) and a close button (only hides the line); tap the line to see the cause.
+
 The panel beside the chat at `#/workspace` has five tabs: Files, Editor, Changes, Terminal and Browser (Alt+5). Terminal and Browser work only from the computer that runs claude-manager (never from a paired device) and not in a read-only dashboard. On Windows the Terminal is not available. Routes and frames: [workspace.interfaces.md](workspace.interfaces.md#phase-4-terminal-autosave-preview-suggestions).
 
 - **Terminal**: **New** opens a shell in the project folder. Each shell has its own tab, with a dot when it prints while you look elsewhere, "(exited)" when it ends and a `:5173` badge when it prints a local address. Reloading the page brings the shell back with its recent output. Shells end when the dashboard stops.
