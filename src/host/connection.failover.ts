@@ -1,6 +1,7 @@
 import type { ConnEntry, ConnFailure, ConnRef, ConnSwitchCause } from "../claude/connections.types.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { ModelBlocks } from "./connection.blocks.ts";
+import { GoOn } from "./connection.goon.ts";
 import { failureOf, NETWORK_CLASSES, retryingSameConnection, SERVER_FAILS_BEFORE_MARK, type SeenFailure } from "./connection.failure.ts";
 import { balanceWait, plainMove } from "./connection.plain.ts";
 import { fromRef,SwitchNotices, VERB } from "./connection.notices.ts";
@@ -9,7 +10,7 @@ import { ProbeGate, type ProbeVerdict } from "./connection.probe.ts";
 import { resumeJob } from "./connection.resume.ts";
 import type { ResumeTimers } from "./crash.resume.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
-import { TurnResults } from "./connection.turns.ts";
+import { TURN_RETRY_DELAY_MS, TurnResults } from "./connection.turns.ts";
 import type { FailoverDeps, TurnErrorClass } from "./connection.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 
@@ -48,6 +49,8 @@ export class ConnectionFailover {
   /** Chats parked while no entry was usable (or past the switch cap), resumed when the earliest one frees up. */
   private readonly parking: ChatParking;
   private readonly turns: TurnResults;
+  /** The one note after a turn that broke off with work done. */
+  private readonly goOn: GoOn;
   private readonly timers: ResumeTimers;
   private readonly now: () => number;
   private disposed = false;
@@ -61,7 +64,10 @@ export class ConnectionFailover {
     this.probes = new ProbeGate({ probe: d.probe, log: d.log, now: this.now });
     this.notices = new SwitchNotices({ ...d, now: this.now });
     this.blocks = new ModelBlocks(d.port);
-    this.turns = new TurnResults({ registry: d.registry, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
+    const reg = d.registry;
+    this.goOn = new GoOn({ registry: reg, timers: this.timers, delayMs: d.retryDelayMs ?? TURN_RETRY_DELAY_MS, moving: (id) => this.handling.has(id) || this.parking.has(id), log: d.log });
+    const noting = { list: () => reg.list(), lastTurnUuid: (id: string) => reg.lastTurnUuid(id), childStderr: (id: string) => reg.childStderr(id), resendTurn: (id: string, uuid?: string) => reg.resendTurn(id, uuid), noteTurn: this.goOn.noteTurn.bind(this.goOn) };
+    this.turns = new TurnResults({ registry: noting, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent };
@@ -131,6 +137,7 @@ export class ConnectionFailover {
       this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "billing" ? "out of balance" : cls === "auth" ? "rejected" : "failing" });
     }
     if (this.parking.size) this.release(false);
+    this.goOn.boot();
   }
 
   /**
@@ -170,6 +177,7 @@ export class ConnectionFailover {
     this.probes.dispose();
     this.parking.dispose();
     this.turns.dispose();
+    this.goOn.dispose();
   }
 
   /**

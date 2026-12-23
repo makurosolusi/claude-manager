@@ -185,7 +185,7 @@ describe("telegram reply relay (M8)", () => {
     relay.onEvent(ev("a", { type: "message", msgId: "m", text: "", toolUses: [{ id: "t", name: "Bash", input: {} }] }));
     relay.onEvent(failEnd("u2", overloaded));
     expect(sent.at(-1)!.text).toContain("chat-a: the turn failed. Claude's servers were overloaded");
-    expect(sent.at(-1)!.text).toContain("Not resent automatically: Bash already ran");
+    expect(sent.at(-1)!.text).toContain("goes on by itself, nothing to do");
 
     const told = sent.length;
     relay.track("a", "u3");
