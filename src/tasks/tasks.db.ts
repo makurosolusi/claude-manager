@@ -122,6 +122,11 @@ function addQuestionsAndSnooze(db: Database): void {
   db.run("CREATE INDEX IF NOT EXISTS owner_questions_delivery ON owner_questions(delivery_uuid) WHERE delivery_uuid IS NOT NULL");
   db.run("CREATE INDEX IF NOT EXISTS owner_questions_closed ON owner_questions(manager_id, closed_at)");
   db.run("CREATE TABLE IF NOT EXISTS needs_snooze (key TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL)");
+  // His questions about an item (needs.ask.host.ts). `uuid`: the turn that asks; `gone_at`: since when the item is off the list.
+  db.run(`CREATE TABLE IF NOT EXISTS needs_asks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, manager_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL,
+    state TEXT NOT NULL, answer TEXT, why TEXT, uuid TEXT NOT NULL, gone_at INTEGER
+  )`);
 }
 
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;

@@ -103,6 +103,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/needs/undo", reason: CONSENT },
   { method: "POST", path: "/api/needs/snooze", reason: CONSENT },
   { method: "POST", path: "/api/needs/finish", reason: CONSENT },
+  { method: "POST", path: "/api/needs/ask", reason: "dashboard only: the owner's own question to a manager, whose answer is shown to him; the route refuses agent callers" },
   { method: "POST", path: "/api/since/seen", reason: "dashboard only: the owner has seen the \"Since you left\" card; an agent saying so would hide it from him" },
   { method: "POST", path: "/api/since/summary", reason: "dashboard only: the owner's click on the \"Since you left\" card spends one small model call on a summary of his absence; the route refuses agent callers" },
   { method: "POST", path: "/api/habits/act", reason: "dashboard only: the owner's answer to the Overview's suggestion; the route refuses agent callers and paired phones" },

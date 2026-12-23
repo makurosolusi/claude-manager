@@ -63,6 +63,8 @@ export interface QuestionsDeps {
   budgetPaused: (managerId: string) => boolean;
   /** Whether the message of this question reached the Telegram chat he writes in. Default: never. */
   shownOnTelegram?: (id: number) => boolean;
+  /** The chat's running turn answers his question about an item (needs.ask.host.ts). */
+  askTurn?: (managerId: string) => boolean;
   log: (line: string) => void;
   /** A manager filed a new question (never one found in a reply: he got that reply). */
   onAsked?: (q: OwnerQuestion) => void;
@@ -272,7 +274,8 @@ export function startQuestions(d: QuestionsDeps): Questions {
 
   const fileProse = (managerId: string, asks: unknown): OwnerQuestion[] => guarded(`the questions in a reply of chat ${managerId}`, [], () => {
     const m = d.reg.list().find((x) => x.id === managerId);
-    if (!m || silent(m) || !Array.isArray(asks)) return [];
+    // The reply to his question about an item would list that item twice.
+    if (!m || silent(m) || d.askTurn?.(m.id) || !Array.isArray(asks)) return [];
     const known = openQuestions(db, m.id).map((q) => q.text);
     const over = closedSince(db, m.id, now() - SETTLED_MS);
     let room = OPEN_MAX - known.length;

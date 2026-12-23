@@ -16,10 +16,12 @@ import { checkWrite } from "./write.guard.ts";
 //   POST /api/needs/undo      { ids }                                409 once the manager has the answer
 //   POST /api/needs/snooze    { keys, until: "tonight" | "tomorrow" | "dismiss" | null }
 //   POST /api/needs/finish    { ids } or { batch, undo: true }
+//   POST /api/needs/ask       { key, text, to? }                     409 while one is answered, or no chat can take it
 
 const BASE = "/api/needs";
-type Action = "answer" | "undo" | "snooze" | "finish";
-const ACTIONS: Record<Action, { verb: "questions.answer" | "questions.undo" | "needs.snooze" | "tasks.finish"; keys: readonly string[] }> = {
+type Action = "answer" | "undo" | "snooze" | "finish" | "ask";
+const ACTIONS: Record<Action, { verb: "questions.answer" | "questions.undo" | "needs.snooze" | "tasks.finish" | "needs.ask"; keys: readonly string[] }> = {
+  ask: { verb: "needs.ask", keys: ["key", "text", "to"] },
   answer: { verb: "questions.answer", keys: ["answers"] },
   undo: { verb: "questions.undo", keys: ["ids"] },
   snooze: { verb: "needs.snooze", keys: ["keys", "until"] },
