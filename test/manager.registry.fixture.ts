@@ -4,7 +4,7 @@ import { MANAGERS_DEFAULTS, type ManagersSettings } from "../src/config/config.m
 import { Approvals, type Approval } from "../src/host/approvals.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { ChatProcess, type ChatTimeouts } from "../src/host/chat.process.ts";
-import type { HostEvent, HostState } from "../src/host/host.types.ts";
+import type { HostEvent, HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
 
@@ -24,6 +24,7 @@ export interface Opts {
   save?: (s: HostState) => void;
   timeouts?: Partial<ChatTimeouts>;
   keepPromptText?: () => boolean;
+  firstTurn?: (rec: ManagerRecord, text: string) => string;
 }
 
 export function setup(o: Opts = {}) {
@@ -37,7 +38,7 @@ export function setup(o: Opts = {}) {
   const reg = new ManagerRegistry({
     claudeBin: ["bun", o.bin ?? FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
     settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: o.save ?? (() => undefined),
-    state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null), ...(o.keepPromptText ? { keepPromptText: o.keepPromptText } : {}),
+    state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null), ...(o.keepPromptText ? { keepPromptText: o.keepPromptText } : {}), ...(o.firstTurn ? { firstTurn: o.firstTurn } : {}),
     restore: async (id) => {
       order.push(`restore ${id}`);
       if (o.restoreDelayMs) await Bun.sleep(o.restoreDelayMs);

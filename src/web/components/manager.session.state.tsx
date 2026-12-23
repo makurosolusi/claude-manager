@@ -4,7 +4,7 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
-import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
+import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 
@@ -85,11 +85,25 @@ export function useManagerSession(id: string): SessionData {
       setView((v) => reduceView(v, ev));
       if (!down.current && touchesWorkers(ev, tools.current)) sync.poke();
     };
+    let alive = true;
+    let joined = false;
+    const onSnapshot = (f: Frame) => {
+      if (!mine(f)) return;
+      setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f));
+      // A later one means the link to the host was lost: the status frames of that time never came (a host that stopped in the middle of a turn).
+      if (joined) {
+        getManager(id).then(
+          (d) => { if (alive) { setManager(d.manager); setHealth(d.health); setView((v) => withStatus(v, d.manager)); } },
+          (err: unknown) => console.warn(`chat ${id}: reading it again after a lost link failed: ${(err as Error).message}`),
+        );
+      }
+      joined = true;
+    };
     const offs = [
-      () => sync.cancel(),
-      socket.on("snapshot", (f: Frame) => mine(f) && setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f))),
+      () => { alive = false; sync.cancel(); },
+      socket.on("snapshot", onSnapshot),
       socket.on("ev", onEv),
-      socket.on("status", (f: Frame) => mine(f) && setManager(f.manager)),
+      socket.on("status", (f: Frame) => { if (mine(f)) { setManager(f.manager); setView((v) => withStatus(v, f.manager)); } }),
       socket.on("health", (f: Frame) => mine(f) && setHealth(f.health)),
       socket.on("approval", (f: Frame) => mine(f) && setApprovals((a) => upsertApproval(a, f.approval))),
       socket.on("resolved", (f: Frame) => mine(f) && f.kind !== "policy" && setApprovals((a) => resolveApproval(a, f as never, new Date().toISOString()))),

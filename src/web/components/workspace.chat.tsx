@@ -167,7 +167,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
     return outcomeOf({ isError }, false, errored) === "failed" ? callsOf(r, chat).at(-1)?.id : undefined;
   };
   /** The word under a message of his; `answering` is the one the running turn is for. */
-  const answering = running ? chat.messages.findLast((m) => m.role === "user" && !isInjected(m.text) && !isHostNote(m.text))?.id : undefined;
+  const answering = running ? chat.messages.findLast((m) => m.role === "user" && (m.own || (!isInjected(m.text) && !isHostNote(m))))?.id : undefined;
   const fate = (id: string) => <FateLine fate={fates.find((f) => f.uuid === id)} answering={id === answering} />;
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
@@ -186,9 +186,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {older.map((m) => {
         if (isForManager(m)) return null;
         if (m.role === "user" && isStopMark(m.text)) return <li key={`t:${m.id}`} className={ROW}><StoppedLine /></li>;
-        if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; }
+        if (m.role === "user" && !m.own && isInjected(m.text)) { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; }
         if (olderRuns.folded.has(m.id)) return null;
-        if (m.role === "user" && isHostNote(m.text)) return <li key={`t:${m.id}`} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>;
+        if (m.role === "user" && isHostNote(m)) return <li key={`t:${m.id}`} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>;
         const steps = [...(m.steps ?? []), ...(olderRuns.extra.get(m.id) ?? []).flatMap((id) => olderSteps.get(id) ?? [])];
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
@@ -209,7 +209,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       })}
       {chat.messages.map((m) => {
         if (isForManager(m)) return null;
-        if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; }
+        if (m.role === "user" && !m.own && isInjected(m.text)) { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; }
         if (liveRuns.folded.has(m.id)) return null;
         const reply = replyOf.get(m.id);
         const first = reply?.ids[0] === m.id;
@@ -235,7 +235,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
               <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} reason={blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length))} />
             ) : m.role === "notice" && isStopMark(m.text) ? (
               <StoppedLine by={view.footers.find((f) => f.afterId === m.id)?.cutBy} />
-            ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
+            ) : m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
               <div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={m.text}>{words}</SentText></UserBubble>{fate(m.id)}</div>

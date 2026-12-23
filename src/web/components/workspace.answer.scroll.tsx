@@ -11,7 +11,7 @@ import { isInjected } from "@/lib/workspace.notify.ts";
 
 const NEW_ID = "chat-new";
 /** What he wrote himself, not a machine's turn. */
-const isOwn = (m: { role: string; text: string }): boolean => m.role === "user" && !isInjected(m.text) && !isHostNote(m.text) && !isStopMark(m.text);
+const isOwn = (m: { role: string; text: string; own?: true }): boolean => m.role === "user" && (m.own || (!isInjected(m.text) && !isHostNote(m) && !isStopMark(m.text)));
 const onScreen = () => document.visibilityState === "visible";
 
 /** The row of answer `id`: by its anchor, else (the transcript's rows have none) the last message row of the conversation. */

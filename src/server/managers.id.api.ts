@@ -5,6 +5,7 @@ import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { BYPASS_RISK, SETTABLE_MODES } from "../host/manager.spawn.ts";
+import { withTurnParts } from "../host/turn.parts.store.ts";
 import { resolvePage } from "../attachments/attachments.resolve.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage, type TranscriptPage } from "../managers/transcript.read.ts";
 import { isLocal } from "./claude.auth.api.ts";
@@ -73,7 +74,7 @@ async function transcript(id: string, url: URL): Promise<Response> {
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_PAGE_LIMIT)) return bad(`invalid limit "${raw.limit}": use 1-${MAX_PAGE_LIMIT}`);
   // Always show the user's text: this is the owner's own conversation, read from Claude's transcript.
   // `storePromptText` only governs what the analytics DB keeps.
-  return Response.json(withStoredImages(readPage(path, { before, limit, showUserText: true }), id, sessionId));
+  return Response.json(withTurnParts(withStoredImages(readPage(path, { before, limit, showUserText: true }), id, sessionId), sessionId));
 }
 
 /** The page with the image store applied (and linked to the session it shows); a store that cannot be read leaves the transcript's own images (logged, not fatal). */
