@@ -1,4 +1,5 @@
 import type { Approval } from "../../host/approvals.ts";
+import { words } from "../../lang/lang.ts";
 import type { PolicyChange } from "../../policy/policy.types.ts";
 
 /** Longest input summary shown on a card. */
@@ -27,8 +28,8 @@ export function questionsOf(a: Pick<Approval, "input">): AskQuestion[] {
   });
 }
 
-/** Shown for an `ExitPlanMode` approval without plan text: in plan mode the CLI sends `input:{}` (PLAN/13 F7). */
-export const PLAN_IN_CHAT = "Plan ready — review the plan above in the chat";
+/** Stands for an `ExitPlanMode` approval without plan text: in plan mode the CLI sends `input:{}` (PLAN/13 F7). A code: the card draws the sentence. */
+export const PLAN_IN_CHAT = "plan-in-chat";
 
 /** Plan text of an `ExitPlanMode` approval, or `PLAN_IN_CHAT` when the input carries none. */
 export const planOf = (a: Pick<Approval, "input">): string => (typeof a.input.plan === "string" && a.input.plan.trim() ? a.input.plan : PLAN_IN_CHAT);
@@ -37,27 +38,34 @@ export const planOf = (a: Pick<Approval, "input">): string => (typeof a.input.pl
 export const planMessageId = (messages: readonly { id: string; role: string }[]): string | null =>
   messages.findLast((m) => m.role === "assistant")?.id ?? null;
 
+const SAY = words(
+  {
+    anotherDevice: "another device", thisComputer: "this computer",
+    /** `by` of an answer no person gave here: the prompt was answered in the terminal, the host closed it (the chat stopped or changed mode), or nobody answered. */
+    byItself: { terminal: "Answered in the terminal", host: "Cancelled: the chat stopped before you answered", timeout: "Refused by itself: nobody answered in time", away: "Refused by itself: you were away" },
+    alreadyBy: (who: string) => `Already answered by ${who}`,
+  },
+  {
+    anotherDevice: "perangkat lain", thisComputer: "komputer ini",
+    byItself: { terminal: "Dijawab di terminal", host: "Dibatalkan: chat berhenti sebelum Anda menjawab", timeout: "Ditolak otomatis: tidak ada yang menjawab tepat waktu", away: "Ditolak otomatis: Anda sedang tidak ada" },
+    alreadyBy: (who) => `Sudah dijawab oleh ${who}`,
+  },
+);
+
 /** Who answered, as a person would say it: a device name, "this computer" for the dashboard itself, or the raw id. */
 export function whoAnswered(by: string | undefined, names: Record<string, string>): string {
-  if (!by) return "another device";
-  if (by === "loopback") return "this computer";
+  if (!by) return SAY().anotherDevice;
+  if (by === "loopback") return SAY().thisComputer;
   return names[by] ?? by;
 }
 
-/** `by` of an answer no person gave here: the prompt was answered in the terminal, the host closed it (the chat stopped or changed mode), or nobody answered. */
-const BY_ITSELF: Record<string, string> = {
-  terminal: "Answered in the terminal",
-  host: "Cancelled: the chat stopped before you answered",
-  timeout: "Refused by itself: nobody answered in time",
-  away: "Refused by itself: you were away",
-};
 /** How an approval ended without an answer from the owner, in plain words; null when a person answered. */
-export const endedByItself = (by: string | undefined): string | null => (by && BY_ITSELF[by]) || null;
+export const endedByItself = (by: string | undefined): string | null => (by && (SAY().byItself as Record<string, string>)[by]) || null;
 
 /** Collapsed text for a 409 `already answered by <id>`. */
 export function alreadyAnswered(serverMessage: string, names: Record<string, string>): string {
   const by = /answered by (.+)$/.exec(serverMessage)?.[1];
-  return endedByItself(by) ?? `Already answered by ${whoAnswered(by, names)}`;
+  return endedByItself(by) ?? SAY().alreadyBy(whoAnswered(by, names));
 }
 
 export type Risk = "low" | "medium" | "high";

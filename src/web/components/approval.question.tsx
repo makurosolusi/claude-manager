@@ -1,8 +1,14 @@
 import { useState } from "react";
+import { words } from "../../lang/lang.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { BTN } from "@/components/approval.parts.tsx";
 import type { AskQuestion } from "@/lib/approval.summary.ts";
+
+const SAY = words(
+  { unshown: "This question could not be shown. Reply in the chat instead.", other: "Other", own: "Type your own answer", send: "Send answer" },
+  { unshown: "Pertanyaan ini tidak bisa ditampilkan. Balas saja di chat.", other: "Lainnya", own: "Ketik jawaban Anda sendiri", send: "Kirim jawaban" },
+);
 
 interface Props { questions: AskQuestion[]; busy: boolean; onSubmit: (answers: Record<string, string>) => void; /** A question that already stands above the form: here only a screen reader hears it. */ titled?: string }
 
@@ -22,7 +28,8 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
       return { ...p, [q.question]: q.multiSelect ? (cur.includes(label) ? cur.filter((l) => l !== label) : [...cur, label]) : [label] };
     });
   };
-  if (!questions.length) return <p className="text-sm text-muted-foreground">This question could not be shown. Reply in the chat instead.</p>;
+  const t = SAY();
+  if (!questions.length) return <p className="text-sm text-muted-foreground">{t.unshown}</p>;
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (complete && !busy) submit(); }}>
       {questions.map((q) => (
@@ -37,13 +44,13 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
               </Button>
             ))}
           </div>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">Other
-            <Input value={other[q.question] ?? ""} maxLength={500} placeholder="Type your own answer" disabled={busy} className="max-sm:min-h-11"
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">{t.other}
+            <Input value={other[q.question] ?? ""} maxLength={500} placeholder={t.own} disabled={busy} className="max-sm:min-h-11"
               onChange={(e) => { setOther((o) => ({ ...o, [q.question]: e.target.value })); setPicks((p) => ({ ...p, [q.question]: [] })); }} />
           </label>
         </fieldset>
       ))}
-      <Button type="submit" disabled={busy || !complete} className={BTN}>Send answer</Button>
+      <Button type="submit" disabled={busy || !complete} className={BTN}>{t.send}</Button>
     </form>
   );
 }

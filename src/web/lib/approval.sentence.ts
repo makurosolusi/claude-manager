@@ -1,6 +1,9 @@
 import type { Approval } from "../../host/approvals.ts";
-import { commandWords, filesWords, isSecretPath, movedBy, SCRIPT_FILE, scriptFile, type Act, type Around, type Said } from "./approval.rules.ts";
+import { currentLang, words, type Lang } from "../../lang/lang.ts";
+import { commandWords, filesWords, internetScript, isSecretPath, movedBy, sayIn, SCRIPT_FILE, scriptFile, writeFiles, type Act, type Around, type Phrase, type Said } from "./approval.rules.ts";
+import { fmtInt } from "./format.ts";
 import { parseShell, type Step, type Word } from "./approval.shell.ts";
+import { VERB, type Verb } from "./approval.codes.ts";
 
 // The approval card's sentence, by fixed rules (no model): what a tool call or command does, the words on its two buttons, and
 // whether it can be undone. What the rules do not know stays neutral ("Run a command"): never a guess.
@@ -25,9 +28,42 @@ const BIN = /^\/(usr\/(local\/)?|opt\/homebrew\/)?s?bin\/([\w.-]+)$/;
 /** Words that make an unknown command ask twice. A false hit costs one press. */
 const MAYBE_FINAL = /\b(sudo|rm|rmdir|unlink|rmtree|rimraf|shred|dd|mkfs\w*|diskutil|truncate|push|publish|release|deploy|delete|drop|destroy|prune|purge|wipe|erase|reset|clean|checkout|discard|force|send|mail|sendmail|ssh|scp|rsync|curl|wget|kubectl|terraform|aws|gcloud|eval|sh|bash|zsh|osascript|launchctl|crontab)\b/i;
 
-const neutral = (title: string, twice: boolean): ActionWords => ({ title, allow: "Allow", deny: "Deny", twice, neutral: true });
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-const words = (a: Act, title: string, twice: boolean): ActionWords => ({ title, allow: a.verb, deny: a.verb === "Allow" ? "Deny" : `Don't ${lower(a.verb)}`, twice, neutral: false });
+
+/** The two buttons of each `Act.verb`, and every sentence that no rule of approval.rules.ts makes. */
+const SAY = words(
+  {
+    verbs: { Allow: "Allow", Read: "Read", Delete: "Delete", Send: "Send", Replace: "Replace", Commit: "Commit", Download: "Download", Merge: "Merge", Switch: "Switch", "Throw away": "Throw away",
+      Publish: "Publish", Open: "Open", Close: "Close", Start: "Start", Run: "Run", Install: "Install", Remove: "Remove", Write: "Write", Move: "Move", Copy: "Copy", Change: "Change", Edit: "Edit", Stop: "Stop" },
+    deny: "Deny", dont: (verb: string) => `Don't ${lower(verb)}`,
+    runCommand: "Run a command", runAsAdmin: "Run a command as administrator", asAdmin: (say: string) => `${say} as administrator`,
+    moreSteps: (named: string, more: number) => `${named} and ${more} more ${more === 1 ? "step" : "steps"}`, and: " and ",
+    searchWeb: "Search the web", openOn: (host: string) => `Open a page on ${host}`, openWeb: "Open a page on the web",
+    helper: "Start a helper", stopBackground: "Stop a background command", useToolFrom: (tool: string, server: string) => `Use the tool ${tool} from ${server}`, useTool: (tool: string) => `Use the tool ${tool}`,
+    mayNotUndo: "This may not be undoable.", notUndo: "This cannot be undone.",
+    allowAll: (allow: string, n: number) => `${allow} all ${n}`, denyAll: (n: number) => `Deny all ${n}`, denyAny: (deny: string) => `${deny} any`,
+    soon: "any moment now", underMinute: "in less than a minute", inMinutes: (n: number) => `in ${n} min`,
+  },
+  {
+    verbs: { Allow: "Izinkan", Read: "Baca", Delete: "Hapus", Send: "Kirim", Replace: "Ganti", Commit: "Commit", Download: "Unduh", Merge: "Gabungkan", Switch: "Beralih", "Throw away": "Buang",
+      Publish: "Terbitkan", Open: "Buka", Close: "Tutup", Start: "Mulai", Run: "Jalankan", Install: "Pasang", Remove: "Hapus", Write: "Tulis", Move: "Pindahkan", Copy: "Salin", Change: "Ubah", Edit: "Edit", Stop: "Hentikan" },
+    deny: "Tolak", dont: (verb) => `Jangan ${lower(verb)}`,
+    runCommand: "Jalankan perintah", runAsAdmin: "Jalankan perintah sebagai administrator", asAdmin: (say) => `${say} sebagai administrator`,
+    moreSteps: (named, more) => `${named} dan ${fmtInt(more)} langkah lagi`, and: " dan ",
+    searchWeb: "Cari di web", openOn: (host) => `Buka halaman di ${host}`, openWeb: "Buka halaman di web",
+    helper: "Mulai pembantu", stopBackground: "Hentikan perintah di latar belakang", useToolFrom: (tool, server) => `Pakai alat ${tool} dari ${server}`, useTool: (tool) => `Pakai alat ${tool}`,
+    mayNotUndo: "Ini mungkin tidak bisa dibatalkan.", notUndo: "Ini tidak bisa dibatalkan.",
+    allowAll: (allow, n) => `${allow} semua (${fmtInt(n)})`, denyAll: (n) => `Tolak semua (${fmtInt(n)})`, denyAny: (deny) => `${deny} satu pun`,
+    soon: "sebentar lagi", underMinute: "dalam kurang dari semenit", inMinutes: (n) => `dalam ${fmtInt(n)} mnt`,
+  },
+);
+
+/** `tsc` fails here when `verbs` lacks a verb of approval.verbs.ts. */
+const buttons = (verb: Verb, lang: Lang): Pick<ActionWords, "allow" | "deny"> => {
+  const allow = SAY(lang).verbs[verb];
+  return { allow, deny: verb === VERB.allow ? SAY(lang).deny : SAY(lang).dont(allow) };
+};
+const neutral = (title: string, twice: boolean, lang: Lang): ActionWords => ({ title, ...buttons(VERB.allow, lang), twice, neutral: true });
 
 /** One step's act and whether it runs as administrator. */
 interface Read { said: Said; admin: boolean }
@@ -63,7 +99,7 @@ function readStep(step: Step, before: Step | undefined, near: Omit<Around, "pipe
       return steps ? steps.flatMap((s, i) => readStep(s, steps[i - 1], { ...near, moved: movedBy(steps.slice(0, i), near.moved) }, depth + 1)).map((r) => ({ said: odd ? done(r.said)[0]!.said : r.said, admin: admin || r.admin })) : done(null);
     }
     if (step.piped && (!flag || flag.text === "-s") && /^(curl|wget)$/.test(before?.words[0]?.text ?? "")) {
-      return done({ say: "Run a script from the internet", verb: "Run", rank: 84, final: true });
+      return done(internetScript());
     }
     return done(flag && !flag.text.startsWith("-") ? scriptFile(flag) : null);
   }
@@ -76,7 +112,7 @@ function readSteps(steps: readonly Step[]): Read[] {
   const github = steps.some((s) => s.words[0]?.text === "gh");
   return steps.flatMap((s, i): Read[] => {
     const files = s.writes.filter((w) => w.text !== "/dev/null");
-    const saves: Read[] = !files.length ? [] : files.some((w) => w.text.startsWith("/dev/")) ? [unknown] : [{ said: { say: `Write ${filesWords(files)}`, verb: "Write", rank: 32, final: false }, admin: false }];
+    const saves: Read[] = !files.length ? [] : files.some((w) => w.text.startsWith("/dev/")) ? [unknown] : [{ said: writeFiles(files), admin: false }];
     return [...(s.words.length ? readStep(s, steps[i - 1], { github, moved: movedBy(steps.slice(0, i)) }, 0) : []), ...saves];
   });
 }
@@ -84,13 +120,15 @@ function readSteps(steps: readonly Step[]): Read[] {
 /** The steps of `command` the rules know; those they do not are left out. */
 export const knownActs = (command: string): Act[] => readSteps(parseShell(command) ?? []).flatMap((r) => (r.said && r.said !== "silent" ? [r.said] : []));
 
-function shellWords(command: string): ActionWords {
+function shellWords(command: string, lang: Lang): ActionWords {
+  const t = SAY(lang);
+  const sayOf = (a: Act) => (lang === "id" ? a.id : a.say);
   const steps = parseShell(command);
-  const plain = (as: boolean) => neutral(as ? "Run a command as administrator" : "Run a command", as || MAYBE_FINAL.test(command) || steps?.some((s) => s.words[0]?.dynamic) === true); // a variable as the program could be anything
+  const plain = (as: boolean) => neutral(as ? t.runAsAdmin : t.runCommand, as || MAYBE_FINAL.test(command) || steps?.some((s) => s.words[0]?.dynamic) === true, lang); // a variable as the program could be anything
   if (!steps?.length) return plain(false);
   const read = readSteps(steps);
   const as = read.some((r) => r.admin);
-  const known = read.flatMap((r) => (r.said && r.said !== "silent" ? [{ ...r.said, say: r.admin ?`${r.said.say} as administrator` : r.said.say }] : []));
+  const known = read.flatMap((r) => (r.said && r.said !== "silent" ? [r.admin ? { ...r.said, say: SAY("en").asAdmin(r.said.say), id: SAY("id").asAdmin(r.said.id) } : r.said] : []));
   const unread = read.filter((r) => r.said === null).length;
   const finals = known.filter((a) => a.final);
   // A calm sentence over a step nobody understood is worse than none; one that names something final is not calm.
@@ -100,48 +138,51 @@ function shellWords(command: string): ActionWords {
   const byRank = [...all].sort((a, b) => Number(b.final) - Number(a.final) || b.rank - a.rank);
   const named = all.length === 2 && !unread ? all : all.filter((a) => byRank.slice(0, Math.max(1, Math.min(2, finals.length))).includes(a));
   const more = all.length - named.length + unread;
-  const say = named.map((a, i) => (i ? lower(a.say) : a.say));
-  const title = more ? `${say.join(", ")} and ${more} more ${more === 1 ? "step" : "steps"}` : say.join(" and ");
-  return words(byRank[0]!, title, as || finals.length > 0);
+  const say = named.map((a, i) => (i ? lower(sayOf(a)) : sayOf(a)));
+  const title = more ? t.moreSteps(say.join(", "), more) : say.join(t.and);
+  return { title, ...buttons(byRank[0]!.verb, lang), twice: as || finals.length > 0, neutral: false };
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const word = (text: string): Word => ({ text, dynamic: false, glob: false });
-const calm = (title: string, allow = "Allow"): ActionWords => ({ title, allow, deny: allow === "Allow" ? "Deny" : `Don't ${lower(allow)}`, twice: false, neutral: false });
-
 /** What a tool other than the shell does. */
-function toolWords(tool: string, input: Record<string, unknown>): ActionWords {
+function toolWords(tool: string, input: Record<string, unknown>, lang: Lang): ActionWords {
+  const t = SAY(lang);
+  const calm = (title: string, verb: Verb = VERB.allow): ActionWords => ({ title, ...buttons(verb, lang), twice: false, neutral: false });
   const path = str(input.file_path) || str(input.notebook_path) || str(input.path);
-  const named = path ? filesWords([word(path)]) : "a file";
+  const file: Phrase = path ? filesWords([word(path)]) : (s) => s.aFile;
+  const ruled = (say: (s: Parameters<Phrase>[0], named: string) => string) => sayIn((s) => say(s, file(s)), lang);
   switch (tool) {
-    case "Edit": case "MultiEdit": case "NotebookEdit": return calm(`Edit ${named}`, "Edit");
-    case "Write": return calm(`Write ${named}`, "Write");
-    case "Read": return isSecretPath(path) ? calm(`Read ${named}, which may hold secrets`, "Read") : calm(`Read ${named}`);
-    case "Grep": case "Glob": case "LS": return calm("Search the files");
-    case "WebSearch": return calm("Search the web");
+    case "Edit": case "MultiEdit": case "NotebookEdit": return calm(ruled((s, n) => s.edit(n)), VERB.edit);
+    case "Write": return calm(ruled((s, n) => s.write(n)), VERB.write);
+    case "Read": return isSecretPath(path) ? calm(ruled((s, n) => s.readSecret(n)), VERB.read) : calm(ruled((s, n) => s.read(n)));
+    case "Grep": case "Glob": case "LS": return calm(ruled((s) => s.searchFiles));
+    case "WebSearch": return calm(t.searchWeb);
     case "WebFetch": {
       const host = URL.canParse(str(input.url)) ? new URL(str(input.url)).hostname : "";
-      return host ? calm(`Open a page on ${host}`) : calm("Open a page on the web");
+      return host ? calm(t.openOn(host)) : calm(t.openWeb);
     }
-    case "Agent": case "Task": return calm("Start a helper");
-    case "KillShell": case "TaskStop": return calm("Stop a background command", "Stop");
+    case "Agent": case "Task": return calm(t.helper);
+    case "KillShell": case "TaskStop": return calm(t.stopBackground, VERB.stop);
     default: {
       const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
-      return neutral(name ? `Use the tool ${name} from ${server}` : `Use the tool ${tool}`, /send|delete|remove|publish|push|merge|deploy|release|drop|pay|buy/i.test(name ?? tool));
+      return neutral(name ? t.useToolFrom(name, server!) : t.useTool(tool), /send|delete|remove|publish|push|merge|deploy|release|drop|pay|buy/i.test(name ?? tool), lang);
     }
   }
 }
 
-/** The card's words for a pending tool approval. */
-export const actionWords = (a: Pick<Approval, "tool" | "input">): ActionWords =>
-  a.tool === "Bash" ? shellWords(str(a.input.command)) : toolWords(a.tool, a.input);
+/** The card's words for a pending tool approval. What it asks (`twice`, `neutral`) is the same in every language. */
+export const actionWords = (a: Pick<Approval, "tool" | "input">, lang: Lang = currentLang()): ActionWords =>
+  a.tool === "Bash" ? shellWords(str(a.input.command), lang) : toolWords(a.tool, a.input, lang);
 
 /** Said above the buttons of what asks twice. */
-export const warningOf = (w: ActionWords): string | undefined => (!w.twice ? undefined : w.neutral ? "This may not be undoable." : "This cannot be undone.");
+export const warningOf = (w: ActionWords): string | undefined => (!w.twice ? undefined : w.neutral ? SAY().mayNotUndo : SAY().notUndo);
 
 /** The two buttons of `n` equal requests answered together: "Publish all 3", "Don't publish any". */
-export const groupLabels = (w: ActionWords, n: number): { allow: string; deny: string } =>
-  n < 2 ? w : { allow: `${w.allow} all ${n}`, deny: w.deny === "Deny" ? `Deny all ${n}` : `${w.deny} any` };
+export const groupLabels = (w: ActionWords, n: number): { allow: string; deny: string } => {
+  const t = SAY();
+  return n < 2 ? w : { allow: t.allowAll(w.allow, n), deny: w.deny === t.deny ? t.denyAll(n) : t.denyAny(w.deny) };
+};
 
 const DETAIL_KEYS =["command", "file_path", "path", "notebook_path", "url", "pattern", "query"];
 /** Everything the request asks for, uncut: the command (or file, or address) first, then each other field on its own lines. */
@@ -156,7 +197,8 @@ const MINUTE_MS = 60_000;
 export function endsIn(expiresAt: string | null, now: number): string | null {
   const left = expiresAt ? Date.parse(expiresAt) - now : NaN;
   if (Number.isNaN(left)) return null;
-  return left <= 0 ? "any moment now" : left < MINUTE_MS ? "in less than a minute" : `in ${Math.round(left / MINUTE_MS)} min`;
+  const t = SAY();
+  return left <= 0 ? t.soon : left < MINUTE_MS ? t.underMinute : t.inMinutes(Math.round(left / MINUTE_MS));
 }
 
 /** The second press counts from here (a double click is one press) and until here. */
