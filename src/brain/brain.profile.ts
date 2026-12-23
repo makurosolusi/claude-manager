@@ -38,7 +38,7 @@ export const approvalOf = (i: MemoryItem): ProfileApproval => i.approval ?? { by
 export const isOwnerRule = (i: MemoryItem): boolean =>
   i.scope === "global" && i.pinned && approvalOf(i).by === "owner" && i.approval?.via !== "migration" && !(i.approval?.via === "owner-words" && i.replaces);
 
-export const ownerApproval =(via: ApprovalVia, now: string): ProfileApproval => ({ by: "owner", at: now, via });
+export const ownerApproval = (via: ApprovalVia, now: string): ProfileApproval => ({ by: "owner", at: now, via });
 
 /** Stamps the owner's approval on the notes `ids` of the active list. */
 export function approve(b: GlobalBrain, ids: readonly string[], via: ApprovalVia, now: string): void {

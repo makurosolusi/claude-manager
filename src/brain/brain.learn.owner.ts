@@ -43,7 +43,7 @@ const PERMITS = /\b(?:push|merge|release|rilis|publish|deploy|hapus|delete|remov
 const QUOTED = /["“”«»]/;
 /** The longest quote of his sentence in the line to his manager. */
 const TOLD_QUOTE_MAX = 90;
-const NEGATION =/\b(?:no|not|never|don'?t|do not|jangan|tidak|bukan|gak|nggak|ga)\b/i;
+const NEGATION = /\b(?:no|not|never|don'?t|do not|jangan|tidak|bukan|gak|nggak|ga)\b/i;
 const QUESTION = /\?\s*$|^(?:what|why|how|apa|apakah|kenapa|mengapa|bagaimana|gimana)\b/i;
 
 export interface LearnCaptured { ref: string; key: string; scope: "global" | "project"; id: string; clause: string; at: string; repeats: number; /** His manager was told that he had to repeat it. */ told?: true; /** When the scan pinned it; it does so once. */ pinnedAt?: string }
