@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { Loader2 } from "lucide-react";
+import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { Markers } from "@/lib/workspace.sidebar.model.ts";
@@ -15,7 +16,7 @@ const SAY = words(
 // words under the title, or on hover.
 
 const DOT: Record<"waiting" | "failed", string> = { waiting: "bg-tone-warning", failed: "bg-tone-danger" };
-const TEXT: Record<Mark, string> = { working: "text-tone-info-fg", waiting: "text-tone-warning-fg", failed: "text-tone-danger-fg" };
+export const MARK_TEXT: Record<Mark, string> = { working: "text-tone-info-fg", waiting: "text-tone-warning-fg", failed: "text-tone-danger-fg" };
 
 /** A mark; `alone` when no words stand beside it, so it is named for screen readers. */
 export function StateMark({ mark, alone }: { mark: Mark; alone?: boolean }) {
@@ -31,11 +32,12 @@ export const spoken = (mark: Mark | null): string => (mark ? SAY().spoken[mark] 
 
 export const UnreadDot = () => <span role="img" aria-label={SAY().unread} className="size-1.5 flex-none rounded-full bg-primary" />;
 
-/** The small second line of a row: what it does now, a few facts, and how long ago. The facts give way first when it is narrow. */
-export function RowMeta({ mark, words, facts, at }: { mark: Mark | null; words: string; facts: readonly (string | undefined | null | false)[]; at: string | null }) {
+/** The small second line of a row: whose it is, what it does now, a few facts, and how long ago. The facts give way first when it is narrow, the name never. */
+export function RowMeta({ who, mark, words, facts = [], at }: { who?: { animal?: string; name: string }; mark: Mark | null; words: string; facts?: readonly (string | undefined | null | false)[]; at: string | null }) {
   const rest = facts.filter((f): f is string => !!f).join(" · ");
   const parts = [
-    words && <span key="state" className={cn("flex min-w-0 items-center gap-1", mark && TEXT[mark])}>{mark && <StateMark mark={mark} />}<span className="truncate">{words}</span></span>,
+    who && <span key="who" data-slot="who" className="flex max-w-full flex-none"><ManagerAvatar animal={who.animal} call={who.name} size={16} name className="min-w-0 truncate text-foreground" /></span>,
+    words && <span key="state" className={cn("flex min-w-0 items-center gap-1", mark && MARK_TEXT[mark])}>{mark && <StateMark mark={mark} />}<span className="truncate">{words}</span></span>,
     rest && <span key="facts" className="min-w-0 shrink-[9999] truncate">{rest}</span>,
     at && <span key="at" className="flex-none"><RelativeTime iso={at} /></span>,
   ].filter(Boolean);

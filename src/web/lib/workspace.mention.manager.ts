@@ -87,7 +87,7 @@ export function filterChoices(all: readonly ManagerChoice[], query: string): Man
 }
 
 /** Choices by device, then by project, keeping the order they come in; a project shows at most `max` rows. */
-function sections(all: readonly ManagerChoice[], max: number): DeviceSection[] {
+export function sections(all: readonly ManagerChoice[], max: number): DeviceSection[] {
   const devices = new Map<string, DeviceSection>();
   for (const c of all) {
     const section = devices.get(c.head.key) ?? { ...c.head, waiting: null, projects: [] };

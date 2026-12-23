@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { backAt, ClosedLine, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { AcceptAllButton } from "@/components/needs.all.tsx";
 import { NeedRowView } from "@/components/needs.row.tsx";
-import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { NEEDS_PAGE } from "@/components/needs.peek.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { cardCount, CountMark, type CardView } from "@/components/workspace.dock.cards.tsx";
@@ -17,6 +19,7 @@ import { useNow } from "@/lib/now.ts";
 import { acceptAll, needRow, needsNote } from "@/lib/overview.suggest.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import { asOf, failOf } from "@/lib/workspace.dock.read.ts";
+import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 import { chatTitle } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -84,29 +87,39 @@ interface RowsProps {
   now: number;
   actions: NeedsActions;
   onLeave?: () => void;
-  /** Rows shown first; "Show more" adds as many. */
-  first: number;
+  /** A very long row is cut to a few lines, with "Show all". */
+  fold?: boolean;
 }
 
 /** The rows of `items`; approvals get what they are about from the pending ones. */
-function NeedRows({ items, chat, readOnly, now, actions, onLeave, first }: RowsProps) {
+function NeedRows({ items, chat, readOnly, now, actions, onLeave, fold }: RowsProps) {
   const chats: readonly ManagerRow[] = useManagerRows() ?? [];
   const { approvals, requests } = useInbox();
   const taskHref = useTaskHref();
-  const { visible, left, more } = useShowMore(items, { initial: first });
   const who = (id: string | null) => {
     if (id && id === chat) return SAY().thisChat;
     const m = chats.find((c) => c.id === id);
     return m && chatTitle(m);
   };
   return (
-    <>
-      <ul aria-label={SAY().needs} className="flex min-w-0 flex-col divide-y">
-        {visible.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} who={who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} />)}
-      </ul>
-      <ShowMore left={left} onMore={more} />
-    </>
+    <ul aria-label={SAY().needs} className="flex min-w-0 flex-col divide-y">
+      {items.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} who={who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} fold={fold} />)}
+    </ul>
   );
+}
+
+/** In a card: a few rows a page, so it never pushes the others down the column. What is new waits at the end while he is at the list. */
+function NeedPages(p: RowsProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const keys = useStill(p.items.map((i) => i.key), () => box.current);
+  const { visible, pager } = usePager(inKeyOrder(p.items, keys, (i) => i.key), NEEDS_PAGE);
+  return <div ref={box} className="flex min-w-0 flex-col gap-2"><NeedRows {...p} items={visible} fold /><Pager {...pager} label={SAY().needs} /></div>;
+}
+
+/** On a page of its own: the longer list, and more on demand. */
+function NeedMore(p: RowsProps) {
+  const { visible, left, more } = useShowMore(p.items, { initial: SHOW_MORE_PANEL });
+  return <><NeedRows {...p} items={visible} /><ShowMore left={left} onMore={more} /></>;
 }
 
 /** The Overview's first card. `calm`: the one line that stands in its place at zero, never a claim that is not known. */
@@ -129,7 +142,7 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
         {actions.said}
         {line}
         {!readOnly && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
-        {count > 0 && <NeedRows items={view!.items} chat={chat} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} first={SHOW_MORE_WIDGET} />}
+        {count > 0 && <NeedPages items={view!.items} chat={chat} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} />}
         {foot}
       </>
     ),
@@ -167,7 +180,7 @@ export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, 
       {actions.said}
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
       {!readOnly && !skipApprovals && <AcceptAllButton all={acceptAll(needs.view)} actions={actions} />}
-      {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedRows items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} first={SHOW_MORE_PANEL} /></div>}
+      {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedMore items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} /></div>}
       <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />
     </section>
   );

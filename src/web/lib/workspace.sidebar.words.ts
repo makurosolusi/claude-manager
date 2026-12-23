@@ -7,7 +7,8 @@ import type { ChatLine } from "./workspace.sidebar.model.ts";
 // three states that mean something at a glance. An idle or sleeping chat says nothing.
 
 export type Mark = "working" | "waiting" | "failed";
-const MARKS: readonly Mark[] = ["waiting", "failed", "working"];
+/** The most urgent first. */
+export const MARKS: readonly Mark[] = ["waiting", "failed", "working"];
 export const markOf = (v: WorkView): Mark | null => MARKS.find((m) => m === v.state) ?? null;
 
 /** The words of the states, in the language in use; the sidebar's header and marks use the same ones. */
