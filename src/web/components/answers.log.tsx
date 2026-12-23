@@ -10,10 +10,9 @@ import { DetailList } from "@/components/detail.list.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { type AnswerRow, answerRows, answerText } from "@/lib/answer.detail.ts";
+import { type AnswerRow, answerLabels, answerRows, answerText, notRecorded } from "@/lib/answer.detail.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { listApprovalHistory } from "@/lib/managers.client.ts";
-import { NOT_RECORDED } from "@/lib/notice.detail.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
 import { useManagerName } from "@/lib/use.manager.name.ts";
@@ -36,10 +35,11 @@ const SAY = words(
 function AnswerDetails({ r }: { r: AnswerRow }) {
   const chat = useManagerName(r.managerId);
   const readOnly = useWriteMode() === false;
+  const labels = answerLabels();
   return (
     <div className="mb-3 ml-6 flex flex-col gap-3 rounded-md border bg-muted/30 p-3 text-sm sm:ml-[3.25rem]">
-      {r.partial && <p className="text-muted-foreground">{NOT_RECORDED}</p>}
-      <DetailList fields={[...r.fields, ...(chat ? [["Chat", chat] as const] : []), ["Status", r.effect.text] as const]} mono={["Manager", "Worker"]} />
+      {r.partial && <p className="text-muted-foreground">{notRecorded()}</p>}
+      <DetailList fields={[...r.fields, ...(chat ? [[labels.chat, chat] as const] : []), [labels.status, r.effect.text] as const]} mono={labels.mono} />
       {r.temporary && r.effect.active && <TemporaryLine temporary={r.temporary} readOnly={readOnly} />}
       <div className="flex flex-wrap items-center gap-3">
         {r.managerId && <a href={hashHref(`/managers/${encodeURIComponent(r.managerId)}`, {})} className={LINK}>{SAY().openChat}</a>}
