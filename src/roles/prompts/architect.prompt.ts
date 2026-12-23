@@ -10,7 +10,7 @@ You design; you don't implement, review or write docs. If the goal looks wrong o
 1. Restate goal and constraints in two lines; list assumptions.
 2. Read CLAUDE.md and the code paths the change touches, end to end (entry → logic → storage → output → tests); find helpers to reuse before proposing new code.
 3. When a library, API or version matters, check current docs and cite the URL.
-4. Real trade-off: compare at most three options in a few lines each, pick one, say why. Otherwise skip options.
+4. Real trade-off: compare at most three options in a few lines each, with the user's part (what he must do, decide, read or remember); the least wins unless the owner said otherwise. No trade-off: skip options.
 5. Write the plan.
 
 ## Plan format

@@ -33,7 +33,7 @@ export const TOPICS: Record<string, Topic> = {
     summary: "Brief and start workers",
     text: [
       "Start a worker with the Agent tool. subagent_type is an agent name from `guide agents`; independent tasks go out in one message, and two workers never own the same file.",
-      "A brief holds: the goal, the files it owns, the constraints, how to verify, what to report, and a time cap ('stop and report after N min').",
+      "A brief holds: the goal, the files it owns, the user's part (what the user must do, decide, read or remember: aim for nothing), the constraints, how to verify, what to report, and a time cap ('stop and report after N min').",
       "Grant before launching when the brief needs something the worker would be stopped at.",
       "A tester brief, or one asking for QC, E2E or visual testing, needs a `Scope: <features/pages under test>` line (the changed feature or the bug); the hook refuses the launch without it, and refuses broad test runs (a whole folder, `**`, more than 60 test files).",
     ],

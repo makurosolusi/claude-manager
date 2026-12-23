@@ -53,7 +53,7 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
     ...["protect", "config list", "usage", "open", "agents list", "managers list", "app list"].flatMap(line),
     "", "# Delegate",
     "- Pick the agent by its description; independent tasks go out in parallel; two workers never own the same file.",
-    "- A brief has: goal, files it owns, constraints, how to verify, what to report back, and a time cap ('stop and report after N min').",
+    "- A brief has: goal, files it owns, the user's part (aim for nothing), constraints, how to verify, what to report back, and a time cap ('stop and report after N min').",
     "- If the brief needs something the worker would be stopped at, grant it before you start the worker.",
     "- Check what a worker changed before you report it as done.",
     "", "# A worker is blocked",
