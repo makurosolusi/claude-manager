@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BotFace } from "../web/bots/index.ts";
 
 const CACHE_SECONDS = 86400;
-const MANAGER_HEAD = "#7544cd"; // the kit's --bot-violet (light scheme): a standalone SVG has no bots.css tokens
-const TAB_BG = "#f8fafc"; // light disc so the dark-outlined face reads on light and dark browser tabs
+export const MANAGER_HEAD = "#7544cd"; // the kit's --bot-violet (light scheme): a standalone SVG has no bots.css tokens
+export const TAB_BG = "#f8fafc"; // light disc so the dark-outlined face reads on light and dark browser tabs
 
 /** The manager bot at tab size (the kit drops fine details below 30px), on a round light background; same render as the UI brand mark. */
 const SVG = renderToStaticMarkup(createElement(BotFace, { id: "manager", color: MANAGER_HEAD, size: 16 }))

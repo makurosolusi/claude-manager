@@ -8,12 +8,14 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { alwaysChoice, alwaysLabel, alwaysUndo } from "@/lib/approval.always.ts";
+import { pressAnswer, useAnswerCard } from "@/lib/approval.keys.ts";
 import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
 import { alreadyAnswered, PLAN_IN_CHAT, planOf, questionsOf, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
+import { altShiftLabel } from "@/lib/workspace.floats.ts";
 
 interface Props {
   approval: Approval;
@@ -31,6 +33,7 @@ interface Props {
 }
 
 type Body = Parameters<typeof answerApproval>[1];
+const ANSWER_KEY = altShiftLabel("A", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 const KEEP_PLANNING = "The owner wants you to keep planning. Revise the plan and ask again.";
 
 /** A pending tool, question or plan approval with its buttons; collapses to "Allowed from <device> · 4s" once answered anywhere. */
@@ -41,6 +44,8 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   const { busy, error, send } = useAnswer((e) => (setDone({ text: alreadyAnswered(e.serverMessage, deviceNames) }), true));
   const settled = approval.status !== "pending" ? { text: settledText(approval, deviceNames), at: approval.answeredAt } : null;
   const shown = done ?? settled ?? (gone ? { text: GONE_TEXT } : null);
+  const keys = !shown && !ro && (approval.kind === "tool" || approval.kind === "plan");
+  const { ref, newest } = useAnswerCard(approval.createdAt, keys);
   if (shown) return <AnsweredLine {...shown} />;
   if (approval.kind === "terminal") return <TerminalWaitCard approval={approval} compact={compact} />;
 
@@ -52,8 +57,13 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
     onAnswered?.(a);
   });
   const plan = approval.kind === "plan";
-  const words = approval.kind === "tool" ? actionWords(approval) : null;  return (
-    <article id={needAnchor(`approval:${approval.id}`)} aria-label={`${approval.tool} approval`} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+  const words = approval.kind === "tool" ? actionWords(approval) : null;
+  const twice = !!words?.twice;
+  return (
+    // The ring stands whenever Y and N work, however the focus got here.
+    <article ref={ref} id={needAnchor(`approval:${approval.id}`)} aria-label={`${approval.tool} approval`} tabIndex={keys ? -1 : undefined} aria-keyshortcuts={keys ? "Alt+Shift+A" : undefined}
+      onKeyDown={keys ? (e) => { if (pressAnswer(e.nativeEvent, e.target, e.currentTarget)) e.preventDefault(); } : undefined}
+      className={cn("flex min-w-0 flex-col rounded-lg border bg-card", keys && "outline-hidden focus:ring-2 focus:ring-ring focus:ring-inset", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone="warning" icon={toolIcon(approval.tool)}>{approval.kind === "question" ? "Question" : plan ? "Plan" : approval.tool}</ToneBadge>
         <span className="text-sm text-muted-foreground">{words ? "needs your answer" : plan ? "proposes a plan" : "asks you"}</span>
@@ -69,13 +79,14 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       {approval.kind !== "question" && !ro && (
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap gap-2">
-            <PressButton label={words?.allow ?? "Approve plan"} twice={!!words?.twice} disabled={busy} onPress={() => answer({ decision: "allow" })} />
-            {choice && <PressButton label={choice.button} twice={!!words?.twice} variant="outline" disabled={busy} title={always ?? undefined} onPress={() => answer({ decision: "allow", always: true })} />}
-            <Button size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{words?.deny ?? "Keep planning"}</Button>
+            <PressButton data-answer="allow" label={words?.allow ?? "Approve plan"} twice={twice} disabled={busy} onPress={() => answer({ decision: "allow" })} />
+            {choice && <PressButton label={choice.button} twice={twice} variant="outline" disabled={busy} title={always ?? undefined} onPress={() => answer({ decision: "allow", always: true })} />}
+            <Button data-answer="deny" size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{words?.deny ?? "Keep planning"}</Button>
           </div>
           {/* What "Always" remembers can be long (rules, folders, modes): it wraps here, never inside the button. */}
           {choice && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{choice.button} remembers: {choice.items.join(" · ")}</p>}
           {choice && <AlwaysUndoLine undo={alwaysUndo(suggestions)} cwd={cwd} />}
+          {newest && <p className="hidden text-xs text-muted-foreground [@media(pointer:fine)]:block"><kbd className="font-sans">{ANSWER_KEY}</kbd>, then <kbd className="font-sans">Y</kbd>{twice ? " twice" : ""} to allow or <kbd className="font-sans">N</kbd> to refuse</p>}
         </div>
       )}
       <EndsLine expiresAt={approval.expiresAt} what={words ? "Refused by itself" : "Closes by itself"} />

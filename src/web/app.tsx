@@ -28,6 +28,7 @@ import { INBOX_PATH, shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { readLastRoot } from "@/lib/workspace.restore.ts";
 import { isWorkingShortcut, openWorkingMenu } from "@/lib/presence.menu.ts";
+import { useAppIcon } from "@/lib/app.badge.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useVoiceSeen } from "@/lib/use.voice.seen.ts";
 import { TOAST_MS, useVoiceClips } from "@/lib/voice.browser.ts";
@@ -42,6 +43,7 @@ const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
 /** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
   useTabStatus();
+  useAppIcon();
   const route = useHashRoute();
   const { path, params } = route;
   const { meta, error, dataVersion } = useSyncMeta();

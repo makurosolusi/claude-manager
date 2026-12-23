@@ -6,6 +6,7 @@ import { QuestionForm } from "@/components/approval.question.tsx";
 import { useAnswer } from "@/components/approval.parts.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import type { NeedsActions } from "@/components/needs.act.tsx";
+import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
@@ -96,8 +97,13 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
   const go = link &&<a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={`${link.label}: ${title}`}>{link.label}</a>;
   const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={item.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
   const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : item.detail;
-  return (
-    <li className="flex min-w-0 items-start gap-2 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>
+  const close = row.buttons.find((b) => b.act.kind === "close");
+  const swipe: SwipeActs = busy ? {} : {
+    ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
+    ...(close && { done: () => actions.act(item, close.act, requests) }),
+  };
+  const body = (
+    <div className="flex min-w-0 items-start gap-2">
       <LiveDot tone={item.tone} label={item.tone === "danger" ? "Problem" : "Needs you"} pulse={false} className="mt-1.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <p className="text-sm font-medium [overflow-wrap:anywhere]">{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
@@ -131,6 +137,7 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
           </ul>
         )}
       </div>
-    </li>
+    </div>
   );
+  return <li className="min-w-0 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>{readOnly ? body : <SwipeRow acts={swipe}>{body}</SwipeRow>}</li>;
 }

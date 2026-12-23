@@ -27,6 +27,21 @@ export function isHelpKey(e: Pick<Press, "key" | "metaKey" | "ctrlKey" | "altKey
   return e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented && !covered && !target?.closest?.(TYPING);
 }
 
+type Plain = Mods & Pick<Press, "key"> & { isComposing?: boolean; repeat?: boolean; defaultPrevented?: boolean };
+const bare = (e: Plain): boolean => !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented;
+/** ⌥⇧A: the focus goes to the newest approval on the page. */
+export const isAnswerFocusKey = (e: Mods & Pick<Press, "key" | "code">): boolean => isAltShift(e, "A");
+/** Y and N on an approval that has the focus. A held key is one press. */
+export function answerKeyOf(e: Plain): "allow" | "deny" | null {
+  if (!bare(e) || e.repeat) return null;
+  const key = e.key.toLowerCase();
+  return key === "y" ? "allow" : key === "n" ? "deny" : null;
+}
+const MESSAGE_KEYS: Record<string, "next" | "previous" | "newest"> = { j: "next", k: "previous", g: "newest" };
+/** J, K and G in the open chat, not while typing. */
+export const messageKeyOf = (e: Plain, target: { closest?: (s: string) => unknown } | null): "next" | "previous" | "newest" | null =>
+  bare(e) && !target?.closest?.(TYPING) ? MESSAGE_KEYS[e.key.toLowerCase()] ?? null : null;
+
 export interface Shortcut {
   what: string;
   /** The press, on a Mac or elsewhere. */
@@ -74,6 +89,10 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   { what: "Compact or wide chats", press: alt("l"), heard: sidebar("rail") },
   { what: "Collapse the projects", press: cmd("\\", { shiftKey: true }), heard: sidebar("collapse") },
   { what: "Collapse the menu on the left", press: cmd("\\"), heard: (e) => shellShortcut(e, null) === "sidebar" },
+  { what: "Go to the newest approval", press: altShift("a"), heard: isAnswerFocusKey },
+  { what: "Allow or refuse, on that approval", press: plain("y"), heard: (e) => answerKeyOf(e) === "allow", keyText: "Y / N" },
+  { what: "Next or previous message", press: plain("j"), heard: (e) => messageKeyOf(e, null) === "next", keyText: "J / K" },
+  { what: "Newest message", press: plain("g"), heard: (e) => messageKeyOf(e, null) === "newest" },
 ];
 
 /** The keys of a press as the owner reads them: ["⌘", "⇧", "O"] on a Mac, ["Ctrl", "Shift", "O"] elsewhere. */

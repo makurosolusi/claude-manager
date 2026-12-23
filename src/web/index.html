@@ -4,12 +4,18 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <!-- The page's background (index.css --background), for the bars of a phone's browser and of the installed app. -->
+    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
     <title>claude-manager</title>
     <!-- Applies a stored theme choice before first paint (no flash). Key and values must match components/theme.toggle.tsx. -->
     <script>
       try {
         var t = localStorage.getItem("cm-theme");
-        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+        if (t === "light" || t === "dark") {
+          document.documentElement.dataset.theme = t;
+          document.querySelectorAll("meta[name=theme-color]").forEach(function (m) { m.content = t === "dark" ? "#0a0a0a" : "#fcfcfc"; });
+        }
       } catch (e) {
         // Storage blocked (private mode, sandbox): keep following the OS theme.
       }
@@ -21,6 +27,12 @@
       icon.type = "image/svg+xml";
       icon.href = "/favicon.svg";
       document.head.appendChild(icon);
+      // Installs on a phone's home screen (src/server/webapp.ts). With the cookie: a paired phone asks for it through the same gate as the page.
+      var manifest = document.createElement("link");
+      manifest.rel = "manifest";
+      manifest.crossOrigin = "use-credentials";
+      manifest.href = "/manifest.webmanifest";
+      document.head.appendChild(manifest);
     </script>
     <link rel="stylesheet" href="./index.css" />
   </head>

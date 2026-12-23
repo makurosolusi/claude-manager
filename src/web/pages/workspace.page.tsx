@@ -39,6 +39,9 @@ import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { chatActionsShown, tasksPlace } from "@/lib/tasks.route.ts";
+import { PhoneFirst } from "@/components/workspace.phone.tsx";
+import { usePhoneFirst } from "@/lib/phone.first.ts";
+import { usePhone } from "@/lib/phone.use.ts";
 
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
@@ -47,6 +50,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const { roots, error, refreshError, reload } = useRoots();
   const rootId = params.get("root");
   const chat = params.get("chat") ?? undefined;
+  const first = usePhoneFirst(usePhone(), chat);
   // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
   const root = pickRoot(roots, rootId, readLastRoot());
   // Tasks shows beside the chat (`tasks=1`) or instead of it (`view=tasks`); either way `chat` stays, so closing returns to it.
@@ -180,6 +184,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       setOpen={setOpen}
       title={header.title}
       project={header.project}
+      needs={first}
       onRename={writable && chatActionsShown(place) ? renameChat : undefined}
       onDelete={writable && chatActionsShown(place) ? deleteChat : undefined}
       newChatHref={workspaceHref(root?.id)}
@@ -188,7 +193,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       details={chat && !termId && chatActionsShown(place) ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
-      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
+      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={() => { close(); first.close(); }} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
       {refreshError && (
         <div className={`${CHAT_COLUMN} pt-2`}>
@@ -200,7 +205,11 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setHeaderFailure(null)}>Dismiss</Button>}>{headerFailure}</Strip>
         </div>
       )}
-      {body}
+      {/* The chat stays drawn under the list, so its place, its text and a voice talk go on. */}
+      <div className={`relative flex min-h-0 flex-1 flex-col ${first.shown ? "isolate" : ""}`}>
+        <div inert={first.shown} className="flex min-h-0 flex-1 flex-col">{body}</div>
+        {first.shown && <PhoneFirst chat={chat} title={chat && live ? chatTitle(live) : undefined} onClose={first.close} />}
+      </div>
       {folder === "open" && <OpenFolderDialog onClose={() => setFolder(null)} />}
       {folder === "new" && <NewProjectDialog onClose={() => setFolder(null)} />}
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
