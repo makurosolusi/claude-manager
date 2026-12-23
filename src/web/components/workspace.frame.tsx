@@ -2,17 +2,22 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, PanelLeft, X } from "lucide-react";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import type { ChatActions } from "@/components/workspace.chat.menu.tsx";
-import { focusComposer } from "@/components/workspace.composer.tsx";
+import { COMPOSER_ID, focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatHeadContext, EditableTitle, FOCUS, IconButton, NO_CHAT_HEAD, type ChatHead } from "@/components/workspace.header.tsx";
 import { HeaderTools } from "@/components/workspace.header.more.tsx";
 import { PhoneButtons, type PhoneNeeds } from "@/components/workspace.phone.tsx";
 import { ResizableRail } from "@/components/workspace.rail.resize.tsx";
 import { SleepStrip } from "@/components/sleep.strip.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
+import { ChatTray } from "@/components/workspace.tray.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
 import { takeEscape } from "@/lib/escape.ts";
+import { hashHref, parseHash } from "@/lib/hash.route.ts";
+import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { usePhone } from "@/lib/phone.use.ts";
 import { isFilesKey, isNewChatKey } from "@/lib/shortcuts.ts";
+import { useChatTray } from "@/lib/workspace.tray.use.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
 import { words } from "../../lang/lang.ts";
@@ -64,6 +69,7 @@ interface Props {
 /** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
 export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHref, open, setOpen, children, panel, tasks, notice, needs }: Props) {
   const wide = useWide();
+  const phone = usePhone();
   const [railShown, toggleRail] = useRailPref();
   const [editing, setEditing] = useState(false);
   const [head, setHead] = useState<ChatHead>(NO_CHAT_HEAD);
@@ -91,6 +97,12 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
   }, [toggle, newChatHref]);
   const close = () => setOpen(false);
   const t = SAY();
+  // Which chat is on screen is in the address; `chat` says that it is one with a menu (a full-page view has none).
+  const at = typeof location === "undefined" ? undefined : parseHash(location.hash).params.get("chat") ?? undefined;
+  const tray = useChatTray({
+    managers: useManagerRows() ?? [], chat: chat ? at : undefined, root: parseHash(newChatHref).params.get("root") ?? undefined, composerId: COMPOSER_ID,
+    hrefFor: (root, id) => hashHref("/workspace", { root, chat: id }),
+  });
   return (
     <div className={FRAME} data-night-surface="">
       <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-(--z-toast) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>{t.skip}</button>
@@ -120,11 +132,12 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
             </div>
           </div>
           <div className="-mr-2 flex flex-none items-center sm:hidden"><PhoneButtons needs={needs} newChatHref={newChatHref} onNew={() => { if (needs?.shown) needs.toggle(); }} /></div>
-          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
+          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onMinimize: tray.minimize, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
         </header>
         <SleepStrip />
         <ChatHeadContext.Provider value={setHead}>{children}</ChatHeadContext.Provider>
         {notice}
+        <ChatTray items={tray.items} phone={phone} focusId={tray.focusId} onFocused={tray.focused} onRestore={tray.restore} onClose={tray.close} />
       </div>
       {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked} max={panel.max} min={panel.min}>{panel.node}</PanelSplit>}
       {tasks?.docked && <PanelSplit wide open widthKey={TASKS_WIDTH_KEY} defaultWidth={TASKS_DEFAULT_PX}>{tasks.node}</PanelSplit>}
