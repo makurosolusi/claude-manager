@@ -9,7 +9,7 @@ import { ChatsFound } from "../src/web/components/workspace.chats.found.tsx";
 import { FOUND_MAX_PAGES, locateImage, locateParam, parseLocate, type LocateTarget } from "../src/web/lib/chat.locate.ts";
 import { nextWaiting, waitingChats } from "../src/web/lib/chat.next.ts";
 import { comesBack, placeOf, placeTop, readPlace, savePlace, type ChatPlace } from "../src/web/lib/chat.place.ts";
-import { READING_TEXT, type ChatFound, type ChatHit } from "../src/web/lib/chat.search.client.ts";
+import { readingText,type ChatFound, type ChatHit } from "../src/web/lib/chat.search.client.ts";
 import { similarRequest, type PastRequest } from "../src/web/lib/request.similar.ts";
 
 // test-only fixtures
@@ -40,7 +40,7 @@ describe("the sidebar's results", () => {
     expect(html).toContain("Search everywhere");
   });
   test("never \"nothing matches\" while the chats are still being read, or the search failed", () => {
-    expect(show({ reading: true })).toContain(READING_TEXT);
+    expect(show({ reading: true })).toContain(readingText());
     for (const f of [{ reading: true }, { failed: true }, { busy: true }]) expect(show(f)).not.toContain("Nothing here matches");
     expect(show({})).toContain("Nothing here matches");
     expect(show({}, true)).not.toContain("Nothing here matches"); // a title matched above

@@ -27,9 +27,21 @@ import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import { placeOf, serverGone, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
 import { useUnusedWidget } from "@/lib/workspace.dock.usage.ts";
-import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { CHAT_MIN_PX, DOCK_ID, dockTitles, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { words } from "../../lang/lang.ts";
 import { useNowHints } from "@/lib/workspace.now.hints.ts";
 import type { SessionData } from "@/lib/workspace.session.numbers.ts";
+
+const SAY = words(
+  {
+    quiet: "All quiet here.", overview: "Overview", loading: "Loading…", allHidden: "All widgets are hidden. Use Customize widgets to show them again.",
+    gone: (at: string | null) => `claude-manager does not answer. ${at ? `This is as of ${at}.` : "Nothing could be read yet."} Trying again…`,
+  },
+  {
+    quiet: "Semua tenang.", overview: "Ringkasan", loading: "Memuat…", allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
+    gone: (at) => `claude-manager tidak merespons. ${at ? `Ini data per ${at}.` : "Belum ada data yang bisa dibaca."} Mencoba lagi…`,
+  },
+);
 
 /** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
 export interface DockData {
@@ -85,7 +97,7 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readon
 export function QuietLine({ next, now, said = false }: { next: NextThing | null; now: number; said?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 px-1">
-      {!said && <p role="status" className="text-sm text-muted-foreground">All quiet here.</p>}
+      {!said && <p role="status" className="text-sm text-muted-foreground">{SAY().quiet}</p>}
       {next && <NextLine next={next} now={now} />}
     </div>
   );
@@ -94,7 +106,7 @@ export function QuietLine({ next, now, said = false }: { next: NextThing | null;
 /** The one message when nobody answers: how old everything below is. The page tries again by itself. */
 export const ServerGone = ({ since }: { since: number | null }) => (
   <p role="status" className="rounded-lg border border-tone-warning-border px-3 py-2 text-xs text-tone-warning-fg">
-    claude-manager does not answer. {since ? `This is as of ${clockAt(since)}.` : "Nothing could be read yet."} Trying again…
+    {SAY().gone(since ? clockAt(since) : null)}
   </p>
 );
 
@@ -131,6 +143,8 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const unused = useUnusedWidget(box, shown, kept);
   // The needs card gone at zero: its one line says whether that is known. The server being gone is said once for the column.
   const said = visible.includes("needs") && !shown.includes("needs") && !gone && calm;
+  const t = SAY();
+  const titles = dockTitles();
   const toggle = (id: DockCardId, open: boolean) => {
     if (place(id) !== "card") return setPeeked((p) => (open ? [...p, id] : p.filter((x) => x !== id)));
     setCollapsed((c) => {
@@ -152,16 +166,16 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {gone && <ServerGone since={gone.since} />}
       {said}
       {quiet && <QuietLine next={kept.includes("coming") ? null : next} now={now} said={!!said} />}
-      {loading && !shown.length && <p role="status" className="px-1 text-xs text-muted-foreground">Loading…</p>}
+      {loading && !shown.length && <p role="status" className="px-1 text-xs text-muted-foreground">{t.loading}</p>}
       {shown.map((id) => (
-        <DockCard key={id} id={id} title={TITLES[id]} count={cards[id].count} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
+        <DockCard key={id} id={id} title={titles[id]} count={cards[id].count} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
           onExpand={docked && id !== "needs" && id !== "since" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
       ))}
       {visible.includes("coming") && !shown.includes("coming") && !gone && !loading && remind}
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
-      {visible.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}
+      {visible.length === 0 && <p className="text-xs text-muted-foreground">{t.allHidden}</p>}
       {expanded && (
-        <ExpandedOverlay id={expanded} title={TITLES[expanded]} onClose={() => setExpanded(null)} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : undefined}>
+        <ExpandedOverlay id={expanded} title={titles[expanded]} onClose={() => setExpanded(null)} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : undefined}>
           <ExpandedBody id={expanded} data={data} files={prefs} />
         </ExpandedOverlay>
       )}
@@ -181,7 +195,7 @@ export function ChatDock({ docked, focus, onFocused, ...data }: DockData & DockF
   if (!docked) return <div ref={box as RefObject<HTMLDivElement>} id={DOCK_ID} className="flex flex-col gap-3 p-4">{cards}</div>;
   return (
     <div style={{ width: size.width, maxWidth: `calc(100% - ${CHAT_MIN_PX}px)` }} className="relative flex min-h-0 flex-none">
-      <aside ref={box} id={DOCK_ID} aria-label="Overview" className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
+      <aside ref={box} id={DOCK_ID} aria-label={SAY().overview} className="flex min-h-0 w-full min-w-0 flex-col gap-3 overflow-y-auto border-l p-3">{cards}</aside>
       <DockResizeHandle width={size.width} onChange={size.set} onReset={size.reset} />
     </div>
   );

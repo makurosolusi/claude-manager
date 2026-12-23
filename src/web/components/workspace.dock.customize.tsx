@@ -3,7 +3,24 @@ import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { WidgetState } from "@/lib/workspace.dock.rule.ts";
-import { DOCK_CARD_TITLES, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { dockTitles, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    overview: "Overview", news: (n: number) => `${n} new`, customize: "Customize widgets", states: { shown: "shown", soon: "shown soon", empty: "empty now" },
+    counts: (shown: number, empty: number, off: number) => [shown && `${shown} shown`, empty && `${empty} empty now`, off && `${off} off`].filter(Boolean).join(", "),
+    lineAbove: "line above", always: "always shown", hint: "Empty ones hide, unless you turned them on or moved them.",
+    up: (title: string) => `Move ${title} up`, down: (title: string) => `Move ${title} down`, reset: "Reset to default", done: "Done",
+  },
+  {
+    overview: "Ringkasan", news: (n) => `${fmtInt(n)} baru`, customize: "Atur widget", states: { shown: "tampil", soon: "segera tampil", empty: "sedang kosong" },
+    counts: (shown, empty, off) => [shown && `${shown} tampil`, empty && `${empty} kosong`, off && `${off} nonaktif`].filter(Boolean).join(", "),
+    lineAbove: "baris di atas", always: "selalu tampil", hint: "Yang kosong disembunyikan, kecuali yang Anda nyalakan atau pindahkan.",
+    up: (title) => `Naikkan ${title}`, down: (title) => `Turunkan ${title}`, reset: "Kembalikan ke bawaan", done: "Selesai",
+  },
+);
 
 /** What Customize widgets lists and changes: the widgets this chat can show, in order, and which of them are hidden. */
 export interface CustomizeProps {
@@ -43,11 +60,11 @@ export function OverviewHeader({ titled = true, line, news = 0, onNews, ...p }: 
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1">
-        {titled && <h2 className="text-sm font-semibold">Overview</h2>}
+        {titled && <h2 className="text-sm font-semibold">{SAY().overview}</h2>}
         {/* In this row, so that news never moves the card he is on; Customize gives up its words for it. */}
-        {news > 0 && <button type="button" onClick={onNews} className={cn(TEXT_BTN, "text-foreground")}>{news} new</button>}
+        {news > 0 && <button type="button" onClick={onNews} className={cn(TEXT_BTN, "text-foreground")}>{SAY().news(news)}</button>}
         <button ref={button} type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen((o) => !o)} className={cn(TEXT_BTN, "ml-auto")}>
-          <SlidersHorizontal aria-hidden className="size-3.5" /><span className={news > 0 ? "sr-only" : undefined}>Customize widgets</span>
+          <SlidersHorizontal aria-hidden className="size-3.5" /><span className={news > 0 ? "sr-only" : undefined}>{SAY().customize}</span>
         </button>
       </div>
       {line}
@@ -56,35 +73,34 @@ export function OverviewHeader({ titled = true, line, news = 0, onNews, ...p }: 
   );
 }
 
-const STATE_WORDS: Record<WidgetState, string> = { shown: "shown", soon: "shown soon", empty: "empty now" };
-
 /** "7 shown, 3 empty now, 1 off"; a part with nothing in it is left out. */
 function widgetsLine(cards: readonly DockCardId[], hidden: readonly DockItemId[], states: NonNullable<CustomizeProps["states"]>): string {
   const off = cards.filter((c) => hidden.includes(c)).length;
   const on = cards.filter((c) => !hidden.includes(c)).map((c) => states[c]);
   const empty = on.filter((s) => s === "empty").length;
   const shown = on.filter((s) => s === "shown" || s === "soon").length;
-  return [shown && `${shown} shown`, empty && `${empty} empty now`, off && `${off} off`].filter(Boolean).join(", ");
+  return SAY().counts(shown, empty, off);
 }
 
 /** The open panel: what is on screen, then a Show checkbox and Up/Down per widget, Reset to default and Done. */
 export function CustomizePanel({ id, widgets, hidden, kept, states = {}, onShow, onMove, onReset, changed, onClose }: CustomizeProps & { id: string; onClose: () => void }) {
   const cards = widgets.filter((w): w is DockCardId => w !== "session");
+  const t = SAY();
   /** The one word after a title. */
   const word = (w: DockItemId): string | undefined => {
-    if (w === "session") return "line above";
+    if (w === "session") return t.lineAbove;
     if (hidden.includes(w)) return undefined;
-    if (kept.includes(w)) return "always shown";
-    return states[w] && STATE_WORDS[states[w]];
+    if (kept.includes(w)) return t.always;
+    return states[w] && t.states[states[w]];
   };
   return (
-    <section id={id} aria-label="Customize widgets" className="flex flex-col gap-2 rounded-lg border bg-card p-3"
+    <section id={id} aria-label={t.customize}className="flex flex-col gap-2 rounded-lg border bg-card p-3"
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <p className="text-xs font-medium tabular-nums" data-widgets="">{widgetsLine(cards, hidden, states)}</p>
-      <p className="text-xs text-muted-foreground">Empty ones hide, unless you turned them on or moved them.</p>
+      <p className="text-xs text-muted-foreground">{t.hint}</p>
       <ul className="flex flex-col gap-1">
         {widgets.map((w) => {
-          const title = DOCK_CARD_TITLES[w];
+          const title = dockTitles()[w];
           return (
             <li key={w} className="flex items-center gap-2">
               <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm max-sm:min-h-11">
@@ -94,8 +110,8 @@ export function CustomizePanel({ id, widgets, hidden, kept, states = {}, onShow,
               </label>
               {w !== "session" && (
                 <>
-                  <button type="button" aria-label={`Move ${title} up`} disabled={w === cards[0]} onClick={() => onMove(w, -1)} className={ICON_BTN}><ChevronUp aria-hidden className="size-3.5" /></button>
-                  <button type="button" aria-label={`Move ${title} down`} disabled={w === cards.at(-1)} onClick={() => onMove(w, 1)} className={ICON_BTN}><ChevronDown aria-hidden className="size-3.5" /></button>
+                  <button type="button" aria-label={t.up(title)} disabled={w === cards[0]} onClick={() => onMove(w, -1)} className={ICON_BTN}><ChevronUp aria-hidden className="size-3.5" /></button>
+                  <button type="button" aria-label={t.down(title)} disabled={w === cards.at(-1)} onClick={() => onMove(w, 1)} className={ICON_BTN}><ChevronDown aria-hidden className="size-3.5" /></button>
                 </>
               )}
             </li>
@@ -103,8 +119,8 @@ export function CustomizePanel({ id, widgets, hidden, kept, states = {}, onShow,
         })}
       </ul>
       <div className="flex items-center justify-between gap-2">
-        <button type="button" disabled={!changed} onClick={onReset} className={cn("min-h-7 rounded px-2 text-xs text-muted-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent max-sm:min-h-11", FOCUS)}>Reset to default</button>
-        <button type="button" onClick={onClose} className={cn("min-h-7 rounded border px-3 text-xs hover:bg-accent max-sm:min-h-11", FOCUS)}>Done</button>
+        <button type="button" disabled={!changed} onClick={onReset} className={cn("min-h-7 rounded px-2 text-xs text-muted-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent max-sm:min-h-11", FOCUS)}>{t.reset}</button>
+        <button type="button" onClick={onClose} className={cn("min-h-7 rounded border px-3 text-xs hover:bg-accent max-sm:min-h-11", FOCUS)}>{t.done}</button>
       </div>
     </section>
   );

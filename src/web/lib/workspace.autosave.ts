@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { EditorHandle } from "@/components/workspace.monaco.ts";
+import { words } from "../../lang/lang.ts";
 import { clearClaude, noteDiskChange, publishSave } from "./workspace.badges.ts";
 import { useFsEvents } from "./workspace.fs.ts";
 import { FilesError, readText, saveText, whyFailed } from "./workspace.files.ts";
@@ -31,10 +32,11 @@ export function saveReducer(s: SaveState, a: SaveAction): SaveState {
 
 /** A failed save in the owner's words; a 404 means the file was deleted on disk, so the next save must recreate it (`If-Match: *`). */
 export function describeSaveFailure(e: unknown): { deleted: boolean; message: string } {
-  if (e instanceof FilesError && e.status === 404) return { deleted: true, message: DELETED_NOTE };
+  if (e instanceof FilesError && e.status === 404) return { deleted: true, message: deletedNote() };
   return { deleted: false, message: whyFailed(e) };
 }
-export const DELETED_NOTE = "file was deleted, saving recreates it";
+const SAY = words({ deleted: "file was deleted, saving recreates it" }, { deleted: "file sudah dihapus, menyimpan akan membuatnya lagi" });
+export const deletedNote = (): string => SAY().deleted;
 
 export const AUTOSAVE_MS = 800;
 /** The server closes an autosave burst after this much quiet (src/server/workspace.autosave.marks.ts AFTER_MS), so a new edit id starts then. */

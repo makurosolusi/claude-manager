@@ -10,27 +10,136 @@ import { shownStrings } from "./shown.strings.ts";
 
 const SRC = join(import.meta.dir, "..", "src");
 
-/** Files (under src/web) that are translated: every word they show stands in a `words()` table. Add a file when it is done; never take one off. */
-const DONE: readonly string[] = ["components/workspace.recents.parts.tsx",
-  "components/workspace.archived.tsx", "components/workspace.board.column.tsx", "components/workspace.board.picker.tsx", "components/workspace.board.tsx", "components/workspace.central.row.tsx", "components/workspace.chat.menu.tsx",
-  "components/workspace.chats.divider.tsx", "components/workspace.chats.found.tsx", "components/workspace.chats.list.tsx", "components/workspace.cleanup.tsx",
-  "components/workspace.projects.dialogs.tsx", "components/workspace.projects.group.tsx", "components/workspace.projects.mark.tsx", "components/workspace.projects.menus.tsx",
-  "components/workspace.projects.notice.tsx", "components/workspace.projects.tagdrop.tsx", "components/workspace.projects.temp.tsx", "components/workspace.projects.tidy.tsx", "components/workspace.projects.tree.tsx",
-  "components/workspace.rail.auth.tsx", "components/workspace.rail.latest.tsx", "components/workspace.rail.resize.tsx", "components/workspace.recents.tsx",
-  "lib/workspace.board.ts", "lib/workspace.chats.panel.ts", "lib/workspace.chats.use.ts", "lib/workspace.rail.width.ts",
-  "lib/workspace.sidebar.forget.ts", "lib/workspace.sidebar.last.ts", "lib/workspace.sidebar.ops.ts", "lib/workspace.sidebar.order.ts", "lib/workspace.sidebar.others.ts", "lib/workspace.sidebar.pane.ts", "lib/workspace.sidebar.words.ts",
-  "components/workspace.browser.agent.tsx", "components/workspace.browser.tsx", "components/workspace.changes.diff.tsx", "components/workspace.changes.pill.tsx",
-  "components/workspace.changes.tsx", "components/workspace.changes.undo.tsx", "components/workspace.editor.conflict.tsx", "components/workspace.editor.tsx",
-  "components/workspace.panel.tabbar.tsx", "components/workspace.panel.tsx", "components/workspace.panel.ui.tsx", "components/workspace.terminal.tsx",
-  "components/workspace.tree.clip.ts", "components/workspace.tree.create.tsx", "components/workspace.tree.menu.tsx", "components/workspace.tree.ops.tsx", "components/workspace.tree.search.tsx",
-  "components/workspace.tree.select.tsx", "lib/workspace.browser.ts", "lib/workspace.files.menu.ts", "lib/workspace.files.view.ts", "lib/workspace.fs.ts", "lib/workspace.monaco.load.ts",
-  "lib/workspace.panel.notices.ts", "lib/workspace.panel.ts", "lib/workspace.panel.use.ts", "lib/workspace.tree.ignored.ts", "lib/workspace.tree.ts",
-  "components/manager.session.health.tsx", "components/needs.badge.tsx", "components/needs.peek.tsx", "lib/host.say.ts", "lib/host.words.ts",
+/**
+ * Files (under src/web) that are translated: every word they show stands in a `words()` table. Add a file when it is done; never take one off.
+ * One path per line, sorted. components/workspace.monaco.ts and lib/workspace.monaco.menu.ts stay out: Monaco's own menus are English for good
+ * (docs/plans/indonesian-interface.md), and the two names the dashboard gives it ("Save", "Leave the editor") sit in those menus.
+ */
+const DONE: readonly string[] = [
+  "components/confirm.dialog.tsx",
+  "components/dock.expand.tsx",
+  "components/dock.expanded.body.tsx",
+  "components/dock.resize.tsx",
+  "components/manager.session.health.tsx",
+  "components/needs.badge.tsx",
+  "components/needs.peek.tsx",
+  "components/workspace.archived.tsx",
+  "components/workspace.board.column.tsx",
+  "components/workspace.board.picker.tsx",
+  "components/workspace.board.tsx",
+  "components/workspace.browser.agent.tsx",
+  "components/workspace.browser.tsx",
+  "components/workspace.central.row.tsx",
+  "components/workspace.changes.diff.tsx",
+  "components/workspace.changes.pill.tsx",
+  "components/workspace.changes.tsx",
+  "components/workspace.changes.undo.tsx",
+  "components/workspace.chat.menu.tsx",
+  "components/workspace.chats.divider.tsx",
+  "components/workspace.chats.found.tsx",
+  "components/workspace.chats.list.tsx",
+  "components/workspace.cleanup.tsx",
+  "components/workspace.context.menu.tsx",
+  "components/workspace.dock.cards.tsx",
+  "components/workspace.dock.coming.tsx",
+  "components/workspace.dock.contacts.tsx",
+  "components/workspace.dock.customize.tsx",
+  "components/workspace.dock.elsewhere.tsx",
+  "components/workspace.dock.learning.tsx",
+  "components/workspace.dock.notes.tsx",
+  "components/workspace.dock.now.tsx",
+  "components/workspace.dock.people.tsx",
+  "components/workspace.dock.rules.tsx",
+  "components/workspace.dock.telegram.tsx",
+  "components/workspace.dock.work.tabs.ts",
+  "components/workspace.dock.work.tsx",
+  "components/workspace.editor.conflict.tsx",
+  "components/workspace.editor.tsx",
+  "components/workspace.panel.tabbar.tsx",
+  "components/workspace.panel.tsx",
+  "components/workspace.panel.ui.tsx",
+  "components/workspace.preview.tsx",
+  "components/workspace.projects.dialogs.tsx",
+  "components/workspace.projects.find.tsx",
+  "components/workspace.projects.group.tsx",
+  "components/workspace.projects.header.tsx",
+  "components/workspace.projects.mark.tsx",
+  "components/workspace.projects.menus.tsx",
+  "components/workspace.projects.notice.tsx",
+  "components/workspace.projects.row.tsx",
+  "components/workspace.projects.strip.tsx",
+  "components/workspace.projects.tagdrop.tsx",
+  "components/workspace.projects.temp.tsx",
+  "components/workspace.projects.tidy.tsx",
+  "components/workspace.projects.tree.tsx",
+  "components/workspace.rail.auth.tsx",
+  "components/workspace.rail.compact.tsx",
+  "components/workspace.rail.latest.tsx",
+  "components/workspace.rail.resize.tsx",
+  "components/workspace.rail.tsx",
+  "components/workspace.recents.parts.tsx",
+  "components/workspace.recents.tsx",
+  "components/workspace.terminal.tsx",
+  "components/workspace.tree.clip.ts",
+  "components/workspace.tree.create.tsx",
+  "components/workspace.tree.menu.tsx",
+  "components/workspace.tree.ops.tsx",
+  "components/workspace.tree.search.tsx",
+  "components/workspace.tree.select.tsx",
+  "components/workspace.tree.tsx",
+  "lib/chat.search.client.ts",
+  "lib/dock.running.ts",
+  "lib/files.undo.ts",
+  "lib/host.say.ts",
+  "lib/host.words.ts",
+  "lib/made.files.ts",
+  "lib/workspace.autosave.ts",
+  "lib/workspace.board.ts",
+  "lib/workspace.browser.ts",
+  "lib/workspace.changes.ts",
+  "lib/workspace.chats.clean.ts",
+  "lib/workspace.chats.panel.ts",
+  "lib/workspace.chats.rail.ts",
+  "lib/workspace.chats.use.ts",
+  "lib/workspace.dock.order.ts",
+  "lib/workspace.dock.read.ts",
+  "lib/workspace.dock.reorder.ts",
+  "lib/workspace.dock.rule.ts",
+  "lib/workspace.dock.settle.ts",
+  "lib/workspace.dock.usage.ts",
+  "lib/workspace.files.menu.ts",
+  "lib/workspace.files.search.ts",
+  "lib/workspace.files.ts",
+  "lib/workspace.files.view.ts",
+  "lib/workspace.fs.ts",
+  "lib/workspace.layout.ts",
+  "lib/workspace.monaco.load.ts",
+  "lib/workspace.now.hints.ts",
+  "lib/workspace.panel.notices.ts",
+  "lib/workspace.panel.ts",
+  "lib/workspace.panel.use.ts",
+  "lib/workspace.preview.ts",
+  "lib/workspace.rail.width.ts",
+  "lib/workspace.recents.ts",
+  "lib/workspace.sidebar.forget.ts",
+  "lib/workspace.sidebar.keys.ts",
+  "lib/workspace.sidebar.last.ts",
+  "lib/workspace.sidebar.model.ts",
+  "lib/workspace.sidebar.ops.ts",
+  "lib/workspace.sidebar.order.ts",
+  "lib/workspace.sidebar.others.ts",
+  "lib/workspace.sidebar.pane.ts",
+  "lib/workspace.sidebar.sync.ts",
+  "lib/workspace.sidebar.use.ts",
+  "lib/workspace.sidebar.words.ts",
+  "lib/workspace.tree.ignored.ts",
+  "lib/workspace.tree.ts",
+  "lib/workspace.worktree.ts",
 ];
 /** Shown the same in both languages: names of products and keys. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
   "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
-const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container";
+const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));
 
@@ -91,6 +200,19 @@ describe("translated files", () => {
       const Row = () => <li className="a b" title={SAY().a} aria-label="Close it" onKeyDown={(e) => e.key === "Enter"}>{\`\${n} left\`}<b>Claude</b></li>;`);
     expect(found.sort()).toEqual(["9 left", "Close it"]);
   });
+  test("values of the code are not words, and the words beside each are still found", () => {
+    const found = (source: string) => untranslated(source).sort();
+    expect(found(`apiJson("POST", "/x"); call<number>("GET", url); fetch(url, { method: "PUT", headers: { "If-Match": tag } }); toast("DELETE"); toast("Sent it");`)).toEqual(["DELETE", "Sent it"]);
+    expect(found(`const B = () => <button aria-keyshortcuts="Meta+P" aria-label="Find it">Press now</button>;`)).toEqual(["Find it", "Press now"]);
+    expect(found(`switch (e.key) { case "ContextMenu": return "Menu opened"; } if (["INPUT", "TEXTAREA", "SELECT"].includes(tag) || types.includes("Files")) say("Type here"); const all = ["Open files", "Files"];`)).toEqual(["Files", "Menu opened", "Type here"]);
+    expect(found(`const R = () => <a className="group/row relative flex" rel="noopener noreferrer" title="Open row">New window</a>;`)).toEqual(["New window", "Open row"]);
+    expect(found(`const Q = \`(max-width: \${PX - 1}px)\`; const hint = "(optional: leave it)"; const TERM_PREFIX = "term:"; const label = "Name:";`)).toEqual(["(optional: leave it)", "Name:"]);
+    expect(found(`Row.displayName = "Project Row"; class E extends Error { constructor() { super(); this.name = "FilesError"; } } row.title = "Row title";`)).toEqual(["Row title"]);
+    expect(found(`const h = { "Content-Type": type, ...{ "X-CM-Token": token } }; const s = on ? "Read-Only" : "Can Edit";`)).toEqual(["Can Edit", "Read-Only"]);
+    expect(found(`export const get = <T>(path: string): Promise<T> => apiJson<T>("GET", path); const why = "Could not read it";`)).toEqual(["Could not read it"]);
+    expect(() => shownStrings("const = <<")).toThrow();
+  });
+  test("the list is sorted and names each file once", () => expect(DONE).toEqual([...new Set(DONE)].sort()));
   test("every file on the list shows only words from a table", async () => {
     const hits: string[] = [];
     for (const f of DONE) hits.push(...untranslated(await Bun.file(join(SRC, "web", f)).text()).map((s) => `${f}: "${s}"`));

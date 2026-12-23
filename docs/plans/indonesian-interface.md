@@ -53,7 +53,9 @@ langOf(ownerLanguage): Lang
 **30 words:** Needs you/Waiting on you = Menunggu Anda · Working now = Sedang berjalan · Working = Bekerja · helper = pembantu · task = tugas · project = proyek · request = permintaan · Overview = Ringkasan · Schedule = Jadwal · reminder = pengingat · note = catatan · memory = ingatan · Settings = Pengaturan · Search = Cari · Send = Kirim · Stop = Hentikan · Undo = Batalkan · Cancel = Tidak jadi · Save = Simpan · Delete = Hapus · Archive = Arsipkan · Allow = Izinkan · Deny = Tolak · Done = Selesai · Failed = Gagal · Paused = Dijeda · Retry = Coba lagi · Later = Nanti · Cost = Biaya · Don't ask = Tanpa bertanya
 
 ## 4. Host and server texts
-- Add optional `say?: { code, facts }` to `NeedItem` and `facts?` to `Warning`. The page falls back to the text when the host is older.
+- `NeedItem` has `say?: { code, facts }` and `Warning` has `facts?` beside its `code`; the English text stays as it was. The words for each code are in `src/web/lib/host.say.ts`: draw with `sayOf(item)` and `sayWarning(warning)`, which show the sent text for an unknown code or an older host. `test/host.say.test.ts` fails for a code without words. Facts are masked wherever the text is; a code never changes its facts.
+- Why a chat, a turn or a task stopped: `crashWords`, `cutWords` and `taskWhy` in `host.words.ts` read the stored English phrase. The record needs no new field.
+- Not drawn with them yet: `needs.row`, `needs.list`, `managers.host.health`, `managers.reason.ts` (the managers list), the Overview. Still without facts, on the Managers page only: the notices about the daily guide, the voice, a job, a browser and the models.
 - Server errors: translate by the existing `code` (`api.write.ts:7`). Without one, show an Indonesian sentence with the English under details.
 - Stored texts: no migration. Known host phrases map as `host.words.ts` does now; the rest stay as written.
 

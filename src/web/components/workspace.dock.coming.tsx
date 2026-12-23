@@ -15,17 +15,37 @@ import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { words } from "../../lang/lang.ts";
 import { jobAction, kindLabel, runNowDone, runSummary, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { presetDue, TOMORROW_MORNING } from "@/lib/reminder.form.model.ts";
 import { useReminderActions } from "@/lib/reminders.actions.ts";
 import { REMINDERS_PATH, type Reminder, type ReminderList } from "@/lib/reminders.client.ts";
 import { dueChip } from "@/lib/reminders.view.ts";
-import { failOf } from "@/lib/workspace.dock.read.ts";
+import { COULDNT, failOf } from "@/lib/workspace.dock.read.ts";
 import { BADGE_POLL_MS, remindersInOrder } from "@/lib/workspace.floats.ts";
 import { useJobsWithRuns, type JobsData } from "@/lib/workspace.floats.use.ts";
+
+const SAY = words(
+  {
+    one: "thing due or running", many: "things due or running", due: "due", running: "running", nothing: "Nothing planned", markDone: (text: string) => `Mark done: ${text}`,
+    done: "Done", snoozeOf: (text: string) => `Snooze: ${text}`, snooze: "Snooze", tookLong: "Took too long", failed: "Failed", live: "Live:", runAgainOf: (text: string) => `Run again: ${text}`,
+    runAgain: "Run again", next: (what: string) => `Next: ${what}`, overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Coming up",
+    empty: "No reminders and no scheduled jobs.", start: "start the job", takeBack: "take it back", undo: "Undo", stale: "reminders and jobs",
+    reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No open reminders. Ask your manager to remind you, or add one.",
+    openReminders: "Open Reminders", jobs: "Scheduled jobs", noJobs: "No jobs yet. A job runs an agent on a schedule, on its own.", openSchedule: "Open Schedule",
+  },
+  {
+    one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Tidak ada rencana", markDone: (text) => `Tandai selesai: ${text}`,
+    done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
+    runAgain: "Jalankan lagi", next: (what) => `Berikutnya: ${what}`, overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Berikutnya",
+    empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", takeBack: "membatalkannya", undo: "Batalkan", stale: "pengingat dan jadwal",
+    reminders: "Pengingat", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
+    openReminders: "Buka Pengingat", jobs: "Jadwal otomatis", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agen sendiri pada waktunya.", openSchedule: "Buka Jadwal",
+  },
+);
 
 const REMINDERS_HREF = hashHref("/reminders");
 const FAILED: ReadonlySet<JobRun["status"]> = new Set(["failed", "timeout"]);
@@ -52,12 +72,13 @@ export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[
 /** "18:00, news summary"; another day keeps its name: "Tomorrow 09:00, news summary". */
 export const nextWords = (n: NextThing, now: number): string => `${dueChip({ due: n.at, status: "open" }, now).label.replace(/^Today /, "")}, ${n.text}`;
 
-export const comingCount = (c: Coming) => cardCount(c.due.length + c.running.length, "thing due or running", "things due or running");
+export const comingCount = (c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
 
 /** The closed card: "2 due · 1 running", else what comes next. */
 export function comingMeta(c: Coming, now: number, count?: CardCount): string {
-  const parts = [c.due.length ? countedWords(c.due.length, "due", count) : "", c.running.length ? countedWords(c.running.length, "running", count) : ""].filter(Boolean);
-  return parts.join(" · ") || (c.next ? nextWords(c.next, now) : "Nothing planned");
+  const t = SAY();
+  const parts = [c.due.length ? countedWords(c.due.length, t.due, count) : "", c.running.length ? countedWords(c.running.length, t.running, count) : ""].filter(Boolean);
+  return parts.join(" · ") || (c.next ? nextWords(c.next, now) : t.nothing);
 }
 
 const ROW = "flex min-w-0 flex-col gap-0.5 py-1.5";
@@ -67,33 +88,35 @@ const TITLE = cn("min-w-0 truncate rounded-sm text-sm hover:underline max-sm:inl
 /** A due reminder in two lines: what (the full text on hover, a click opens Reminders), then how late, Done and Snooze. */
 export function DueRow({ r, now, busy, onDone, onSnooze }: { r: Reminder; now: number; busy: boolean; onDone: (r: Reminder) => void; onSnooze: (r: Reminder, at: string, label: string) => void }) {
   const chip = dueChip(r, now);
+  const t = SAY();
   return (
     <li data-reminder={r.id} className={ROW}>
       <a href={REMINDERS_HREF} title={r.text} className={TITLE}><span className="truncate">{r.text}</span></a>
       <div className={LINE}>
         <span title={chip.exact} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[chip.tone].text)}>{chip.label}</span>
-        <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Mark done: ${r.text}`} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />Done</Button>
+        <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={t.markDone(r.text)} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />{t.done}</Button>
         <SnoozeMenu onPick={(at, label) => onSnooze(r, at, label)}
-          trigger={(t) => <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Snooze: ${r.text}`} disabled={busy} {...t}><AlarmClock aria-hidden />Snooze</Button>} />
+          trigger={(p) => <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={t.snoozeOf(r.text)} disabled={busy} {...p}><AlarmClock aria-hidden />{t.snooze}</Button>} />
       </div>
     </li>
   );
 }
 
 /** Why the last run failed, in the run's own words. */
-export const failReason = (job: JobView, run: JobRun): string => `${run.status === "timeout" ? "Took too long" : "Failed"}${run.summary ? `: ${runSummary(job, run)}` : ""}`;
+export const failReason = (job: JobView, run: JobRun): string => `${run.status === "timeout" ? SAY().tookLong : SAY().failed}${run.summary ? `: ${runSummary(job, run)}` : ""}`;
 
 /** A failed job in two lines: what, then why and Run again. A running one says for how long. */
 export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobRun; now: number; busy: boolean; /** Absent: a page that may not write. */ onRun?: (j: JobView) => void }) {
   const live = run.status === "running";
   const why = live ? runningFor(run, now) : failReason(job, run);
+  const t = SAY();
   return (
     <li className={ROW}>
       <a href={hashHref(`/jobs/${job.id}`)} title={job.brief} className={TITLE}><span className="truncate">{job.brief}</span></a>
       <div className={LINE}>
-        {live && <LiveDot label="Live:" />}
+        {live && <LiveDot label={t.live} />}
         <span title={why} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[live ? "info" : "danger"].text)}>{why}</span>
-        {!live && onRun && <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Run again: ${job.brief}`} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />Run again</Button>}
+        {!live && onRun && <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
       </div>
     </li>
   );
@@ -101,7 +124,7 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
 
 /** "Next: 18:00, news summary", one line. */
 export const NextLine = ({ next, now }: { next: NextThing; now: number }) => (
-  <a href={next.href} title={next.text} className={cn("flex min-h-7 min-w-0 items-center rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}><span className="truncate tabular-nums">Next: {nextWords(next, now)}</span></a>
+  <a href={next.href} title={next.text} className={cn("flex min-h-7 min-w-0 items-center rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}><span className="truncate tabular-nums">{SAY().next(nextWords(next, now))}</span></a>
 );
 
 /** From this many overdue on, one line stands for them. */
@@ -112,9 +135,9 @@ export function OverdueLine({ count, open, busy, onToggle, onMoveAll }: { count:
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
       <button type="button" aria-expanded={open} onClick={onToggle} className={cn("inline-flex min-h-7 items-center gap-1 rounded-sm hover:underline max-sm:min-h-11", TONE_CLASSES.danger.text, FOCUS)}>
-        <ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-90")} />{count} overdue
+        <ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-90")} />{SAY().overdue(count)}
       </button>
-      <Button size="xs" variant="outline" className="ml-auto max-sm:h-11" disabled={busy} onClick={onMoveAll}>Move all to tomorrow</Button>
+      <Button size="xs" variant="outline" className="ml-auto max-sm:h-11" disabled={busy} onClick={onMoveAll}>{SAY().moveAll}</Button>
     </div>
   );
 }
@@ -130,18 +153,19 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }:
   const many = c.due.length > OVERDUE_ROWS_MAX;
   const rows = [...(many && !open ? [] : c.due.map((due) => ({ due }))), ...c.running];
   const { visible, left, more } = useShowMore(rows, { initial: SHOW_MORE_WIDGET });
+  const t = SAY();
   return (
     <>
       {many && <OverdueLine count={c.due.length} open={open} busy={busy} onToggle={() => setOpen(!open)} onMoveAll={() => onMoveAll(c.due)} />}
       {rows.length > 0 && (
-        <ul aria-label="Coming up" className="-my-1.5 flex min-w-0 flex-col divide-y">
+        <ul aria-label={t.comingUp}className="-my-1.5 flex min-w-0 flex-col divide-y">
           {visible.map((v) => ("due" in v
             ? <DueRow key={v.due.id} r={v.due} now={now} busy={busy} onDone={onDone} onSnooze={onSnooze} />
             : <JobRow key={v.job.id} job={v.job} run={v.run} now={now} busy={busy} onRun={onRun} />))}
         </ul>
       )}
       <ShowMore left={left} onMore={more} />
-      {c.next ? <NextLine next={c.next} now={now} /> : rows.length === 0 && !many && <NothingNow>No reminders and no scheduled jobs.</NothingNow>}
+      {c.next ? <NextLine next={c.next} now={now} /> : rows.length === 0 && !many && <NothingNow>{t.empty}</NothingNow>}
     </>
   );
 }
@@ -162,13 +186,13 @@ function useComing(on: boolean) {
   const closeRan = useCallback(() => setRan(null), []);
   const run = async (j: JobView) => {
     setStarting(true);
-    try { setRan({ text: runNowDone(await jobAction("run", j.id)), bad: false }); } catch (e) { setRan({ text: couldnt("start the job", e instanceof Error ? e.message : String(e)), bad: true }); }
+    try { setRan({ text: runNowDone(await jobAction("run", j.id)), bad: false }); } catch (e) { setRan({ text: COULDNT()(SAY().start, e instanceof Error ? e.message : String(e)), bad: true }); }
     setStarting(false);
     reload();
   };
   const c = comingOf(reminders, jobs.jobs, jobs.lastRun, now);
   const added: Added = (text, undo) => {
-    acts.notify(text, () => void undo().then(reload, (e: unknown) => setRan({ text: couldnt("take it back", e instanceof Error ? e.message : String(e)), bad: true })));
+    acts.notify(text, () => void undo().then(reload, (e: unknown) => setRan({ text: COULDNT()(SAY().takeBack, e instanceof Error ? e.message : String(e)), bad: true })));
     reload();
   };
   const error = list.error ?? jobs.error;
@@ -185,7 +209,7 @@ function useComing(on: boolean) {
     onRun: canWrite ? (j: JobView) => void run(j) : undefined,
     /** Absent: a page that may not write. */
     onAdded: canWrite ? added : undefined,
-    toast: acts.toast ? <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>
+    toast: acts.toast ? <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: SAY().undo,onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>
       : ran ? <Toast tone={ran.bad ? "danger" : "success"} onClose={closeRan}>{ran.text}</Toast> : null,
   };
 }
@@ -193,7 +217,7 @@ type ComingState = ReturnType<typeof useComing>;
 
 const Problems = ({ s }: { s: ComingState }) => (
   <>
-    <StaleNote what="reminders and jobs" facts={s.facts} onRetry={s.reload} />
+    <StaleNote what={SAY().stale}facts={s.facts} onRetry={s.reload} />
     {s.acts.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.acts.problem}</p>}
   </>
 );
@@ -220,20 +244,21 @@ export function ComingPanel() {
   const { due, upcoming } = remindersInOrder(s.reminders, s.now);
   const reminders = useShowMore([...due, ...upcoming], { initial: SHOW_MORE_PANEL });
   const jobs = useShowMore(s.jobs.jobs, { initial: SHOW_MORE_PANEL });
+  const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Problems s={s} />
-      <section aria-label="Reminders" className="flex min-w-0 flex-col gap-1">
-        <h3 className={PART}>Reminders</h3>
+      <section aria-label={t.reminders} className="flex min-w-0 flex-col gap-1">
+        <h3 className={PART}>{t.reminders}</h3>
         {s.onAdded && <RemindLine onAdded={s.onAdded} />}
-        {due.length > OVERDUE_ROWS_MAX && <Button size="sm" variant="outline" className="self-start" disabled={s.busy} onClick={() => s.onMoveAll(due)}>{due.length} overdue · Move all to tomorrow</Button>}
-        {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? "Loading…" : "No open reminders. Ask your manager to remind you, or add one."}</NothingNow>}
+        {due.length > OVERDUE_ROWS_MAX && <Button size="sm" variant="outline" className="self-start" disabled={s.busy} onClick={() => s.onMoveAll(due)}>{t.overdueAll(due.length)}</Button>}
+        {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? t.loading : t.noReminders}</NothingNow>}
         <ul className="flex min-w-0 flex-col">{reminders.visible.map((r) => <ReminderRow key={r.id} r={r} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} />)}</ul>
-        <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: "Open Reminders" }} />
+        <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: t.openReminders }} />
       </section>
-      <section aria-label="Scheduled jobs" className="flex min-w-0 flex-col gap-1">
-        <h3 className={PART}>Scheduled jobs</h3>
-        {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? "Loading…" : "No jobs yet. A job runs an agent on a schedule, on its own."}</NothingNow>}
+      <section aria-label={t.jobs} className="flex min-w-0 flex-col gap-1">
+        <h3 className={PART}>{t.jobs}</h3>
+        {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? t.loading : t.noJobs}</NothingNow>}
         <ul className="flex min-w-0 flex-col divide-y">
           {jobs.visible.map((j) => {
             const run = s.jobs.lastRun(j.id);
@@ -246,7 +271,7 @@ export function ComingPanel() {
             );
           })}
         </ul>
-        <ShowMore left={jobs.left} onMore={jobs.more} seeAll={{ href: hashHref("/jobs"), label: "Open Schedule" }} />
+        <ShowMore left={jobs.left} onMore={jobs.more} seeAll={{ href: hashHref("/jobs"), label: t.openSchedule }} />
       </section>
       {s.toast}
     </div>

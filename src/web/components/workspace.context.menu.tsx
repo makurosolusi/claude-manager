@@ -1,6 +1,9 @@
 import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
 import { menuStep } from "@/components/ui/popover.tsx";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ more: "More" }, { more: "Lainnya" });
 
 const EDGE_PX = 8;
 const ITEM = "flex min-h-8 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] outline-hidden hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
@@ -47,7 +50,7 @@ export function ContextMenu({ at, label, items, onClose }: { at: { x: number; y:
       className="fixed inset-auto m-0 max-h-[calc(100dvh-1rem)] w-52 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-lg">
       {safe.map(row)}
       {more.length > 0 && (all ? <>{rule}{more.map(row)}</>
-        : <button type="button" role="menuitem" aria-haspopup="menu" onClick={() => setFull(at)} className={ITEM}><Ellipsis aria-hidden /><span className="flex-1">More</span></button>)}
+        : <button type="button" role="menuitem" aria-haspopup="menu" onClick={() => setFull(at)} className={ITEM}><Ellipsis aria-hidden /><span className="flex-1">{SAY().more}</span></button>)}
       {danger.length > 0 && <>{rule}{danger.map(row)}</>}
     </div>
   );

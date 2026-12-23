@@ -1,6 +1,8 @@
 // Undo of a delete in the Files tab: Claude's Undo history (Changes) puts a file back as it was; what that history does not hold (a file
 // Git ignores, a checkout inside the project, the background service off) comes back from the copy the page took before deleting it.
+import { words } from "../../lang/lang.ts";
 import { getSession, loadSession } from "./api.write.ts";
+import { fmtInt } from "./format.ts";
 import { FILE_MAX_BYTES, uploadFile } from "./workspace.attach.ts";
 import { listChanges, undoChange } from "./workspace.changes.ts";
 import { fetchRaw, fileOp, parentOf, type TreeItem } from "./workspace.files.ts";
@@ -47,5 +49,10 @@ export async function bringBack(root: string, item: TreeItem, copies: Copies, io
   await io.write(root, item, copy);
 }
 
+const SAY = words(
+  { one: (name: string) => `${name} deleted`, many: (n: number) => `${n} items deleted` },
+  { one: (name) => `${name} dihapus`, many: (n) => `${fmtInt(n)} item dihapus` },
+);
+
 /** "notes.md deleted", "3 items deleted". */
-export const deletedText = (items: readonly Pick<TreeItem, "name">[]): string => (items.length === 1 ? `${items[0]!.name} deleted` : `${items.length} items deleted`);
+export const deletedText = (items: readonly Pick<TreeItem, "name">[]): string => (items.length === 1 ? SAY().one(items[0]!.name) : SAY().many(items.length));

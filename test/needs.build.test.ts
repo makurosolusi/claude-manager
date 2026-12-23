@@ -85,7 +85,7 @@ describe("put off", () => {
     const v = buildNeeds(s, until, NOW);
     expect(v.laterItems).toEqual([
       { keys: ["question:2"], title: "question 2?", until: NOW + 10 }, { keys: ["question:1"], title: expect.not.stringContaining("supersecret"), until: NOW + 20 },
-      { keys: [finished(4).key, finished(5).key], title: "2 requests look finished", until: NOW + 25 },
+      { keys: [finished(4).key, finished(5).key], title: "2 requests look finished", say: { code: "finished-many", facts: { count: 2 } }, until: NOW + 25 },
     ]);
     expect(v.later).toBe(3);
   });

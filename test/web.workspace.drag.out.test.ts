@@ -46,6 +46,29 @@ describe("drag out to the Finder", () => {
     expect(second.data.get("DownloadURL")).toContain("dist/app-2");
   });
 
+  test("the default clock calls the timers as a browser accepts them, never as a method of another object", async () => {
+    const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+    let due: (() => void) | undefined;
+    // A browser throws "Illegal invocation" for any other `this`; Bun does not, so the stubs do.
+    function refuse(self: unknown) { if (self !== undefined && self !== globalThis) throw new TypeError("Illegal invocation"); }
+    globalThis.setTimeout = function (this: unknown, fn: () => void) { refuse(this); due = fn; return 1; } as unknown as typeof setTimeout;
+    globalThis.clearTimeout = function (this: unknown) { refuse(this); due = undefined; } as unknown as typeof clearTimeout;
+    const minted: string[] = [];
+    try {
+      const out = makeDragOut("proj", async (_root, path) => { minted.push(path); return link(path); });
+      const item = { path: "a", kind: "file" as const };
+      out.hover(item);
+      out.leave();
+      expect(due).toBeUndefined();
+      out.hover(item);
+      due!();
+    } finally {
+      Object.assign(globalThis, real);
+    }
+    await flush();
+    expect(minted).toEqual(["a"]);
+  });
+
   test("leaving the row cancels the mint, a press mints at once, and an old link is not handed out", async () => {
     const { clock, advance } = fakeClock();
     let n = 0;

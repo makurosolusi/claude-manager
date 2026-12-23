@@ -4,7 +4,8 @@ import type { Task } from "../../tasks/tasks.types.ts";
 import { fetchTasks, whyFailed } from "@/lib/tasks.client.ts";
 
 export type WorkPart = "next" | "check" | "stuck" | "doing" | "done";
-export const WORK_PARTS: readonly { id: WorkPart; label: string }[] = [{ id: "next", label: "next" }, { id: "check", label: "to check" }, { id: "stuck", label: "stuck" }, { id: "doing", label: "now" }, { id: "done", label: "Done" }];
+/** In the order their buttons stand; the names are in workspace.dock.work.tsx. */
+export const WORK_PARTS: readonly WorkPart[] = ["next", "check", "stuck", "doing", "done"];
 /** localStorage key of the part last opened in this browser. */
 export const WORK_TAB_KEY = "cm-dock-work-tab";
 /** How many finished tasks the Done part reads. */
@@ -14,7 +15,7 @@ export const DONE_LIMIT = 20;
 export function loadWorkPart(): WorkPart | null {
   try {
     const v = localStorage.getItem(WORK_TAB_KEY);
-    return WORK_PARTS.find((t) => t.id === v)?.id ?? null;
+    return WORK_PARTS.find((id) => id === v) ?? null;
   } catch {
     return null; // no storage (server render, blocked): the short card is the right answer
   }

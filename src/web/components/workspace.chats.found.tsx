@@ -3,7 +3,7 @@ import { HitLine } from "@/components/chat.hit.line.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { CHAT_ROW_ATTR, ROW } from "@/components/workspace.recents.tsx";
-import { hitHref, READING_TEXT, SEARCH_FAILED_TEXT, searchEverywhere, type ChatFound } from "@/lib/chat.search.client.ts";
+import { hitHref, readingText, searchEverywhere, searchFailedText, type ChatFound } from "@/lib/chat.search.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -19,7 +19,7 @@ interface Props { query: string; found: ChatFound; /** A chat's title matched to
 export function ChatsFound({ query, found, titles, names, onOpen }: Props) {
   const none = found.hits.length === 0;
   const t = SAY();
-  const says = found.failed ? SEARCH_FAILED_TEXT : found.busy ? (none && !titles ? t.searching : null) : found.reading ? READING_TEXT : none && !titles ? t.nothing(query) : null;
+  const says = found.failed ? searchFailedText() : found.busy ? (none && !titles ? t.searching : null) : found.reading ? readingText() : none && !titles ? t.nothing(query) : null;
   return (
     <section aria-label={t.said} aria-busy={found.busy} className="pt-2">
       {!none && <h3 className="px-2 pb-1 text-xs font-medium text-fg-subtle">{t.said}</h3>}
