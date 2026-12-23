@@ -4,7 +4,7 @@ import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { openBreak, rememberBreak, SITES,type BreakSite } from "@/lib/break.window.ts";
+import { openBreak, rememberBreak, SITES, type BreakSite } from "@/lib/break.window.ts";
 import { cn } from "@/lib/cn.ts";
 import { isAppWindow } from "@/lib/install.app.ts";
 import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
