@@ -1,5 +1,7 @@
 # Short videos in a split screen (T-1101): design
 
+**Withdrawn, 2026-12-23: the extension is not built.** It needed about five steps from the owner. `docs/plans/scroll-video-window.md` replaced it ([docs/break.md](../break.md)). The text below is history.
+
 2026-12-23. The owner chose the split screen: hide, resize, and a button for a small window. Recommendation: A, a small extension in his normal Chrome. All four wishes can be met there, with the limits below. Nothing was built or run.
 
 P = proven by source, L = likely, U = unknown
