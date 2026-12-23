@@ -11,6 +11,7 @@ import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
 import { browserApiDeps, browserModule } from "../src/server/browser.api.ts";
+import { SDP_MAX_CHARS } from "../src/server/browser.video.api.ts";
 import { savePage } from "../src/server/browser.upstream.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
@@ -111,6 +112,49 @@ test("act pauses and plays the videos and presses the arrows", async () => {
   expect(ran[1]![3]).toContain("v.play()");
   expect(ran.slice(2).map((a) => a[3])).toEqual(["ArrowDown", "ArrowUp"]);
   expect((await write("/api/browser/video/act", { act: "stop" })).status).toBe(400);
+});
+
+test("stream: the page's offer and key, the answer over stdin, 409 on another key, size limit", async () => {
+  const offerPath = "/api/browser/video/stream";
+  const answerPath = `${offerPath}/answer`;
+  expect(isWriteRoute("POST", offerPath)).toBe(true);
+  expect(isWriteRoute("POST", answerPath)).toBe(true);
+  expect((await write(offerPath, {})).status).toBe(404);
+  await start();
+  const scripts: string[] = [];
+  let pageKey = "";
+  let sdp = "v=0 offer";
+  const run = rig.deps.run;
+  rig.deps.run = async (argv, stdin) => {
+    if (!argv.includes("--stdin")) return run(argv, stdin);
+    scripts.push(stdin!);
+    expect(argv.join(" ")).not.toContain("v=0");
+    const offering = stdin!.includes("createOffer");
+    if (offering) pageKey = /key: "([^"]+)"/.exec(stdin!)![1]!;
+    const result = offering ? { type: "offer", sdp } : stdin!.includes(`!== "${pageKey}"`);
+    return { code: 0, out: JSON.stringify({ data: { result } }), err: "" };
+  };
+  const offered = await write(offerPath, {});
+  expect(offered.body).toEqual({ offer: { type: "offer", sdp: "v=0 offer" }, key: pageKey });
+  const answer = { type: "answer", sdp: "v=0 answer" };
+  expect((await write(answerPath, { key: pageKey, answer })).body).toEqual({ ok: true });
+  expect((await write(answerPath, { key: "old", answer })).status).toBe(409);
+  const before = scripts.length;
+  for (const body of [{ key: pageKey }, { answer }, { key: pageKey, answer: { type: "offer", sdp: "v=0" } }, { key: pageKey, answer: { type: "answer", sdp: "x".repeat(SDP_MAX_CHARS + 1) } }]) {
+    expect((await write(answerPath, body)).status).toBe(400);
+  }
+  expect(scripts).toHaveLength(before);
+  sdp = "x".repeat(SDP_MAX_CHARS + 1);
+  expect((await write(offerPath, {})).status).toBe(502);
+  expect((await write(offerPath, {}, true)).status).toBe(403);
+  expect((await write(answerPath, { key: pageKey, answer }, true)).status).toBe(403);
+});
+
+test("the video browser is launched muted and may start sound", async () => {
+  await start();
+  const args = ran.find((a) => a.includes("open"))!;
+  expect(args[args.indexOf("--args") + 1]).toContain("--mute-audio");
+  expect(args[args.indexOf("--args") + 1]).toContain("--autoplay-policy=no-user-gesture-required");
 });
 
 test("agents are refused: API, attach, profile, verbs and the browser_page tool", async () => {

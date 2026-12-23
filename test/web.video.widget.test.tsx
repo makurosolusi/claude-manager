@@ -123,9 +123,9 @@ describe("controls", () => {
   test("every control has a name; the picture is a phone shape", async () => {
     await openVideo("tiktok");
     const out = html();
-    for (const name of ["TikTok", "YouTube", "Instagram", "Facebook", "Previous video", "Next video", "Hide and pause", "Open in a small window", "Close video", "aspect-[500/890]"]) expect(out).toContain(name);
-    expect(out).not.toContain("computer that runs");
-    expect(html({}, "192.168.1.5")).toContain("The sound comes from the computer that runs claude-manager.");
+    for (const name of ["TikTok", "YouTube", "Instagram", "Facebook", "Previous video", "Next video", "Hide and pause", "Turn off sound", "Open in a small window", "Close video", "aspect-[500/890]"]) expect(out).toContain(name);
+    expect(out).not.toContain("No sound here");
+    expect(html({}, "192.168.1.5")).not.toContain("No sound here");
   });
 
   test("close ends the session and takes the widget away", async () => {
