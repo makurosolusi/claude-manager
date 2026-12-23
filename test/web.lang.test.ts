@@ -62,6 +62,7 @@ const DONE: readonly string[] = [
   "components/manager.chat.list.tsx",
   "components/manager.chat.text.tsx",
   "components/manager.chat.tool.tsx",
+  "components/manager.exists.dialog.tsx",
   "components/manager.model.picker.tsx",
   "components/manager.session.actions.tsx",
   "components/manager.session.brain.tsx",

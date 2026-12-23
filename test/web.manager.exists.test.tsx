@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ANOTHER_LABEL, ManagerExistsDialog, ManagerExistsInline } from "../src/web/components/manager.exists.dialog.tsx";
+import { anotherLabel,ManagerExistsDialog, ManagerExistsInline } from "../src/web/components/manager.exists.dialog.tsx";
 import { failureOf } from "../src/web/components/managers.failure.tsx";
 import { MANAGER_EXISTS } from "../src/managers/manager.live.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
@@ -16,14 +16,14 @@ describe("the already-running confirm", () => {
     const html = renderToStaticMarkup(<ManagerExistsDialog existing={EXISTING} onOpen={noop} onAnother={noop} onCancel={noop} />);
     expect(html).toContain("office · shop is already running in this project.");
     expect(html).toContain("Open office · shop");
-    expect(html).toContain(ANOTHER_LABEL);
+    expect(html).toContain(anotherLabel());
     expect(html).toContain("Cancel");
   });
 
   test("does not appear without one", () => {
     const html = renderToStaticMarkup(<ManagerExistsDialog existing={null} onOpen={noop} onAnother={noop} onCancel={noop} />);
     expect(html).not.toContain("is already running");
-    expect(html).not.toContain(ANOTHER_LABEL);
+    expect(html).not.toContain(anotherLabel());
   });
 
   test("inside a form dialog it is asked inline, not as a second dialog", () => {

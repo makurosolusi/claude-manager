@@ -78,7 +78,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, de
             className="h-11 rounded-md border border-input bg-transparent px-3 font-mono text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-9 dark:bg-input/30" />
         </label>
       )}
-      <div className="mt-5 flex shrink-0 justify-end gap-2">
+      <div className="mt-5 flex shrink-0 flex-wrap justify-end gap-2">
         <Button ref={cancelRef} type="button" variant="outline" disabled={busy} onClick={onCancel} className={`${FOCUS} max-sm:min-h-11`}>
           {cancelLabel ?? t.cancel}
         </Button>
