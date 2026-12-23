@@ -50,6 +50,10 @@ The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide,
 
 **Your requests become tasks.** A message you send in the chat or on Telegram lands in the task inbox, and the manager files it as a task, a merge into an open task, or a question. While it is unfiled it shows in the **Inbox** above the Work board, where you can **File**, **Merge into…** or mark it **Just a question** yourself. The message box has an **Ask / Do it** switch: a message sent on **Ask** is not put in the inbox. Every message starts on **Do it**.
 
+**Before it is read.** A message sent while the manager works waits for its next step. Until it is read, **Change** puts it back in the message box and **Take back** drops it; its unfiled request goes with it. Claude Code itself must confirm that it never read the message (`cancel_async_message`), else it stays and the chat says "It was read already". A message you send while Claude is off stays in the box as "Not sent yet" and goes out with one press once Claude runs again.
+
+**Ask on the side.** While the manager works, the message box also offers **Ask on the side**: a quick question about the chat that the manager never sees. A separate Claude run without tools reads the newest messages and answers in a panel over the message box, with its cost (at most $0.10). It is not kept, files no task and does not count in the managers' budget; while a spending limit holds the chat, it waits too. Esc closes it.
+
 `claude-manager open manager <id> --tab abilities` opens a tab. The pre-3.0 names (`workers`, `rules`, `decisions`, `brain`) still work and map to Team, Abilities, Timeline and Memory.
 
 ## Driving a manager from a script or over SSH
