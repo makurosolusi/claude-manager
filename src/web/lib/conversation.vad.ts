@@ -65,20 +65,20 @@ export interface Span { from: number; to: number }
 
 /** The sentences as the conversation keeps and compares them: English, whatever language the page is in. `convNote` draws one. */
 export const CONV_SAY = {
-    stopped: "Conversation ended.",
-    words: "Conversation ended. Nothing was sent.",
-    quiet: "Conversation ended after 2 minutes of quiet.",
-    hidden: "Conversation ended because you left this tab.",
-    session: "Conversation ended after an hour. Start it again to keep talking.",
-    noKeys: "Conversation needs a key that listens (OpenAI or OpenRouter) and one that speaks (OpenRouter or the speech server). One OpenRouter key does both.",
-    noListenKey: "Conversation needs a key that listens: add an OpenAI or OpenRouter key.",
-    noSpeakKey: "Conversation needs a key that speaks the replies: add an OpenRouter key, or the speech server key.",
-    noReply: "The reply was not read out. Your turn.",
-    errors: "Conversation ended: what you said could not be written down twice in a row.",
-    /** The server's SAY.slow (speech.listen.ts): every listening provider timed out. The talk goes on listening (T-877). */
-    slow: "Couldn't hear you: speech service slow (timeout).",
-    notSent: "Conversation ended: your message could not be sent.",
-    unsupported: "This browser can't hold a spoken conversation here.",
+  stopped: "Conversation ended.",
+  words: "Conversation ended. Nothing was sent.",
+  quiet: "Conversation ended after 2 minutes of quiet.",
+  hidden: "Conversation ended because you left this tab.",
+  session: "Conversation ended after an hour. Start it again to keep talking.",
+  noKeys: "Conversation needs a key that listens (OpenAI or OpenRouter) and one that speaks (OpenRouter or the speech server). One OpenRouter key does both.",
+  noListenKey: "Conversation needs a key that listens: add an OpenAI or OpenRouter key.",
+  noSpeakKey: "Conversation needs a key that speaks the replies: add an OpenRouter key, or the speech server key.",
+  noReply: "The reply was not read out. Your turn.",
+  errors: "Conversation ended: what you said could not be written down twice in a row.",
+  /** The server's SAY.slow (speech.listen.ts): every listening provider timed out. The talk goes on listening (T-877). */
+  slow: "Couldn't hear you: speech service slow (timeout).",
+  notSent: "Conversation ended: your message could not be sent.",
+  unsupported: "This browser can't hold a spoken conversation here.",
 } as const;
 const SAY = words(
   CONV_SAY,
