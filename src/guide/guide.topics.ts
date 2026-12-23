@@ -200,7 +200,10 @@ export const TOPICS: Record<string, Topic> = {
   },
   dashboard: {
     summary: "The local web page for usage, agents and permissions",
-    text: ["It runs on this machine only, unless the owner binds another address and pairs a device."],
+    text: [
+      "It runs on this machine only, unless the owner binds another address and pairs a device.",
+      "`claude-manager open --app` shows it as an app, without browser bars; Settings › General › Install app puts it in the Dock or taskbar.",
+    ],
     commands: ["open", "dashboard", "service install", "service status", "devices pair"],
     aliases: ["web", "ui", "service", "phone", "dasbor", "open", "buka", "page"],
   },
