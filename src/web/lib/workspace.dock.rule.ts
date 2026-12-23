@@ -7,6 +7,8 @@ import type { DockCardId } from "@/lib/workspace.layout.ts";
 export interface DockFacts {
   /** Something to say or something running: the whole card shows. */
   content: boolean;
+  /** That content is always there and none of it is news (the team's faces): the column is still quiet. */
+  still?: boolean;
   /** Nothing to act on, but worth one closed line ("Next: 18:00, news summary"). */
   line?: string;
   /** Nothing was read yet. */

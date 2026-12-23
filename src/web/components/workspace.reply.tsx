@@ -48,14 +48,15 @@ const RECAP_ITEM = "flex min-w-0 max-w-full items-center gap-2 rounded-md px-2 p
 /** One bot's job in words: "Cody · Add login · done · 2 files". */
 export const recapWords = (r: RecapItem): string => [r.nick, r.task, SAY()[r.outcome], r.files ? SAY().files(r.files) : ""].filter(Boolean).join(" · ");
 
-/** "Team recap: 3 tasks, 1 failed", the closed line. */
+/** "Team recap: 3 tasks, 1 failed", above the list. */
 const recapLine = (items: readonly RecapItem[]): string => SAY().recapLine(items.length, items.filter((r) => r.outcome === "failed").length);
 
-/** The team recap at the end of a reply, one line until opened: who, what task and how it ended; each item opens that worker when `onOpen` is given. */
+/** The team recap at the end of a reply: who, what task and how it ended; each item opens that worker when `onOpen` is given. */
 export function TeamRecap({ items, onOpen }: { items: readonly RecapItem[]; onOpen?: (taskId: string) => void }) {
   const t = SAY();
   return (
-    <FoldLine label={t.recap}line={<><Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{recapLine(items)}</>}>
+    <section aria-label={t.recap} className="flex min-w-0 flex-col gap-1">
+      <p className="flex items-center gap-1 text-xs text-muted-foreground"><Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{recapLine(items)}</p>
       <ul className="flex flex-col gap-1">
         {items.map((r) => {
           const body = (
@@ -73,7 +74,7 @@ export function TeamRecap({ items, onOpen }: { items: readonly RecapItem[]; onOp
           );
         })}
       </ul>
-    </FoldLine>
+    </section>
   );
 }
 

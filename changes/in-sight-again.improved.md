@@ -1,0 +1,1 @@
+**What the tidy-up of the Workspace had put away is in sight again.** The whole team with its faces and how many are free, what this chat cost beside its memory, role, model and mode as three buttons, and the team recap open under an answer. [Open Workspace](#/workspace)

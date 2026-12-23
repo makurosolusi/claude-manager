@@ -98,7 +98,7 @@ describe("new-chat screen", () => {
     const options = (value: "claude" | "division:web") => renderToStaticMarkup(<ChatOptionsView role={{ value, cwd: "/p", confirm: false, onPick: () => {} }} model={{ picked: undefined, name: undefined, busy: false, onPick: () => {} }}
       mode={{ shown: null, isDefault: false, running: null, usual: null, onPick: () => {} }} />);
     expect(options("claude")).toContain('aria-label="Role: Plain Claude"');
-    expect(options("claude")).toContain(">Plain Claude ·<");
+    expect(options("claude")).toContain(">Plain Claude<");
     expect(options("division:web")).toContain('aria-label="Role: Team"');
   });
 });

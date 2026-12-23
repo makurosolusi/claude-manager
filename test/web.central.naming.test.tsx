@@ -40,7 +40,7 @@ test("the composer says Talk to Central; other chats reply to their manager", ()
 test("Options names Central's fixed role with its reason, not the Plain Claude switcher", () => {
   const html = renderToStaticMarkup(<ChatOptionsView role={{ fixed: CENTRAL_NAME, reason: centralAgentHint() }} model={{ picked: undefined, name: undefined, busy: false, onPick: () => {} }}
     mode={{ shown: null, isDefault: false, running: null, usual: null, onPick: () => {} }} />);
-  expect(html).toContain('aria-label="Options: Central, Default, Default"');
+  expect(html).toContain('<span class="truncate">Central</span>');
   expect(html).toContain(`Role: Central. ${centralAgentHint()}`);
   expect(html).not.toContain("Plain Claude");
   expect(html).not.toContain("Choose who answers");

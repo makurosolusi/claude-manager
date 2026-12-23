@@ -20,13 +20,13 @@ const SAY = words(
     costTip: "Estimated from token prices: the total for this chat since its Claude process started, helpers included. Not your bill.",
     memoryTip: "How much more this chat can hold before older messages are summarised",
     model: "Model", memory: "Memory left", unknown: "not reported yet", cost: "Cost so far (est.)", lastRun: (at: string) => `Memory and cost ${at}, when this chat last ran.`,
-    chat: "This chat: ", left: (pct: number) => `${pct}% memory left`,
+    chat: "This chat: ", left: (pct: number) => `${pct}% memory left`, ownCost: (usd: string) => `this chat ${usd}`,
   },
   {
     costTip: "Perkiraan dari harga token: total chat ini sejak proses Claude-nya mulai, termasuk pembantu. Bukan tagihan Anda.",
     memoryTip: "Seberapa banyak lagi yang bisa ditampung chat ini sebelum pesan lama diringkas",
     model: "Model", memory: "Sisa ingatan", unknown: "belum dilaporkan", cost: "Biaya sejauh ini (perkiraan)", lastRun: (at) => `Ingatan dan biaya ${at}, saat chat ini terakhir berjalan.`,
-    chat: "Chat ini: ", left: (pct) => `sisa ingatan ${pct}%`,
+    chat: "Chat ini: ", left: (pct) => `sisa ingatan ${pct}%`, ownCost: (usd) => `chat ini ${usd}`,
   },
 );
 
@@ -71,13 +71,14 @@ export function SessionBody({ session: s }: { session: Numbers }) {
   );
 }
 
-/** The line's parts: "Opus 5.6", "90% memory left", "$13.76", and "as of 14:02" for numbers from the last run. A part nobody reported is left out. */
+/** The line's parts: "Opus 5.6", "90% memory left", "this chat $13.76", "as of 14:02" for numbers from the last run, and today's cost of all chats. A part nobody reported is left out. */
 export function sessionParts(s: Numbers, now: number): { model: string; left: number | null; rest: string[] } {
   const left = contextLeft(s.usedPct);
-  return { model: s.model ? modelName(s.model) : "", left, rest: [left !== null && s.at ? asOf(s.at) : "", (s.today && todayLine(s.today, now, asOf)) ?? ""].filter(Boolean) };
+  const own = s.costUsd > 0 ? SAY().ownCost(fmtUsd(s.costUsd)) : "";
+  return { model: s.model ? modelName(s.model) : "", left, rest: [own, (left !== null || own) && s.at ? asOf(s.at) : "", (s.today && todayLine(s.today, now, asOf)) ?? ""].filter(Boolean) };
 }
 
-/** This chat, and what all chats cost today, in one line of the column's head; a click opens this chat's details with its own cost and the owner's rules it follows. Nothing known, nothing shown. */
+/** This chat with its own cost, and what all chats cost today, in one line of the column's head; a click opens this chat's details and the owner's rules it follows. Nothing known, nothing shown. */
 export function SessionLine({ chat, session }: { chat?: string; session: SessionData }) {
   const s = useSessionNumbers(chat, session);
   const p = sessionParts(s, useNow());

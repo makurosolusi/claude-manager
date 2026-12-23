@@ -135,7 +135,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const loading = facts.some((f) => f.loading);
   const gone = serverGone(facts);
   // Quiet: no card has anything, also none he hid that knows without asking (something waits on him, somebody works, a task waits).
-  const quiet = !loading && !gone && visible.length > 0 && !available.some((id) => place(id) === "card" && (visible.includes(id) || id === "needs" || id === "now" || id === "work"));
+  const quiet = !loading && !gone && visible.length > 0 && !available.some((id) => place(id) === "card" && !cards[id].facts.still && (visible.includes(id) || id === "needs" || id === "now" || id === "work"));
   // "Next: 18:00" stands in the calm line, not in a card of its own.
   const wanted = visible.filter((id) => place(id) !== "none" && !(quiet && id === "coming" && !kept.includes(id)));
   const { shown: settled, waiting, join } = useSettled(box, wanted, kept, !loading);

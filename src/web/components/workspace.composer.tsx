@@ -358,7 +358,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           </Popover>
           <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
           {/* Narrow boxes: Options shares the first line with + and camera, the rest goes under it. */}
-          <div className="flex min-w-0 flex-[1_1_7rem]">{options}</div>
+          <div className="flex min-w-0 flex-[1_1_7rem] sm:flex-[1_1_18.5rem]">{options}</div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1 max-sm:gap-0.5">
             <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive}
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
