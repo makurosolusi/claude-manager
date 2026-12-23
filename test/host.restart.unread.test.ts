@@ -194,5 +194,5 @@ test("a turn of the app that was not read is kept for the manager, but not told 
   const rec = one(s.next().reg, s.id);
   expect(rec.note).toContain("a helper is done");
   expect(rec.unread).toMatchObject({ his: 0 });
-  expect(warnings(rec)).toEqual([["host-restart", "Resume and tell it what happened"]]);
+  expect(warnings(rec)).toEqual([["host-restart", "Resume"]]);
 }, 20_000);

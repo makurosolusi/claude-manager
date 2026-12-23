@@ -22,10 +22,17 @@ import { CENTRAL_AGENT_HINT, CENTRAL_NAME, replyPlaceholder } from "@/lib/centra
 import { chatDraftKey } from "@/lib/chat.draft.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
-import { agentKeyOf, pausedNote, pausedResumable, rememberAgent, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
+import { agentKeyOf, rememberAgent, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { speakerName } from "@/lib/workspace.persona.ts";
 import { modeBackLine } from "@/lib/workspace.task.mode.ts";
 import { uuidFor } from "@/lib/workspace.unsent.ts";
+import { useStandStill } from "@/components/workspace.active.stand.tsx";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { readOnly: "This dashboard is read-only, so messages cannot be sent here.", stopped: "This chat is stopped. Resume it to continue." },
+  { readOnly: "Dashboard ini hanya bisa dibaca, jadi pesan tidak bisa dikirim dari sini.", stopped: "Chat ini berhenti. Lanjutkan dulu untuk meneruskan." },
+);
 
 interface Props {
   id: string;
@@ -43,15 +50,16 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const { s, act, out, smart, meta, attach, side, draft, host, hosted, hidePaths, readOnly, scroll, unsent, waiting, modePick, setStopped } = d;
   const { startup, budgetStop, strip, crashed, live, pool, central } = f;
   const { chat } = s.view;
+  const still = useStandStill(m, d, f);
   return (
     <div className="pb-[env(safe-area-inset-bottom)]">
       <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6 max-sm:pb-2`}>
         <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
-        {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
+        {still.stand?.kind === "budget" && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
         <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
         <ActiveStrips
-          health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act}
-          paused={pausedNote(m, f.sending)} canResume={pausedResumable(m, f.sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
+          {...still} readOnly={readOnly} act={act}
+          modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
           modeError={modePick.error} onDismissModeError={modePick.clearError}
         />
         {m.mode === "chat" && <NearlyFull manager={m} usedPct={chat.contextPct} root={root?.id} working={live || waiting > 0} readOnly={readOnly} />}
@@ -69,7 +77,6 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           allowQuestion
           onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated, landed, uuidFor(unsent, t)); }}
           onAside={readOnly || side.running ? undefined : side.ask}
-          unsent={unsent ? { ready: host === "up" && d.settled, gone: () => d.setUnsent(null) } : undefined}
           onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated, landed); }}
           working={f.working}
           waiting={waiting > 0}
@@ -81,7 +88,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           insert={insert}
           placeholder={replyPlaceholder(central, speakerName(f.speaker))}
           onBrowse={onBrowse}
-          blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}
+          blockedReason={readOnly ? SAY().readOnly : m.status === "exited" && !startup ? SAY().stopped : undefined}
           options={<ChatOptions agent={m.agent} cwd={m.cwd}
             role={central ? { fixed: CENTRAL_NAME, reason: CENTRAL_AGENT_HINT } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
             model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}

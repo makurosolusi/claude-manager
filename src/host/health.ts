@@ -94,7 +94,7 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   else if (exit?.reason === "startup-failed") add("startup-failed", "error", exit.detail ? `Startup failed: ${exit.detail}` : "Startup failed.", act("Retry", "recover", { how: "resume" }), { detail: exit.detail || null });
   else if (exit?.reason === "missing-transcript") {
     add("missing-transcript", "error", ctx.vaultCopy ? "Claude Code has no conversation for this session; a vault copy exists." : "Claude Code has no conversation for this session and there is no vault copy.", ctx.vaultCopy ? fromVault() : startNew(), { vault: ctx.vaultCopy });
-  } else if (exit?.reason === "host-restart" && !unsent /* the same button */) add("host-restart", "warn", "The host restarted while this manager was working.", resume("Resume and tell it what happened", true));
+  } else if (exit?.reason === "host-restart" && !unsent /* the same button */) add("host-restart", "warn", "Cut off by a restart in the middle of the work.", resume("Resume", true));
   else if (exit?.reason === "bg-session") {
     add("bg-session", "warn", "This session is running in the background in another claude process.", act("Copy to a new manager", "continue", { sessionId: record.id, mode: "fork" }));
   }
