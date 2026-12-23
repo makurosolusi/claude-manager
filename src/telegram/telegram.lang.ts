@@ -1,6 +1,6 @@
 import { managersSettings } from "../config/config.managers.ts";
 import { loadConfigSync } from "../config/config.store.ts";
-import { GOES_ON } from "../host/turn.error.classify.ts";
+import { WENT_ON_ONCE } from "../host/turn.error.classify.ts";
 
 // The language of the host's own notes to the owner on Telegram: the configured `ownerLanguage` first, else the language of
 // the owner's last message. Indonesian and English only; anything else is written in English.
@@ -68,8 +68,8 @@ export function t(l: OwnerLang) {
     interrupted: (name: string, last: string) => (id ? `${name}: giliran dihentikan${last ? `. Pesan terakhir:\n\n${last}` : " sebelum menjawab."}` : `${name}: the turn was interrupted${last ? `. Last message:\n\n${last}` : " before it answered."}`),
     failed: (name: string, en: string, cls: string) => {
       if (!id) return `${name}: the turn failed. ${en}.`;
-      return en.includes(GOES_ON)
-        ? `${name}: giliran terputus (${cls}) setelah sebagian pekerjaan jalan. Aplikasi memeriksanya lalu lanjut sendiri; Anda tidak perlu melakukan apa-apa.`
+      return en.includes(WENT_ON_ONCE)
+        ? `${name}: aplikasi sudah mencoba lanjut sendiri tetapi terputus lagi (${cls}), jadi belum berhasil. Periksa hasilnya, lalu kirim ulang.`
         : `${name}: giliran gagal (${cls}). Buka Details di dashboard, lalu kirim ulang.`;
     },
     /** The chat was too full for his message and nothing helped (host.condense.ts gave up): a fact, nothing for him to do. */

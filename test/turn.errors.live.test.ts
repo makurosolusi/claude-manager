@@ -103,6 +103,14 @@ describe("a failed turn says why, what happens next, and keeps the raw error", (
     expect(w.rec(id).note).toBeUndefined();
   });
 
+  test("Stop in the pause: the note is dropped, not sent along later", async () => {
+    const w = world("tool529,ok", 60_000);
+    const id = await w.start();
+    await w.until(() => w.rec(id).note?.includes(BROKE_OFF), "the waiting note");
+    await w.reg.stop(id, "owner");
+    expect(w.rec(id).note).toBeUndefined();
+  });
+
   test("a host restart before the note went: the next run sends it, once", async () => {
     const w = world("tool529,ok", 60_000);
     const id = await w.start();

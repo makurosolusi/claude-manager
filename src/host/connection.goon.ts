@@ -10,6 +10,14 @@ import { GOES_ON, WENT_ON_ONCE } from "./turn.error.classify.ts";
 /** The note for the manager; hidden on the chat page (chat.system.ts `isForManager`). */
 export const BROKE_OFF = "[claude-manager] Your last turn broke off after some work was done (app reminder, not an owner order). Check what is already done, do not do it twice, and go on; answer the owner's last message if it has no answer yet.";
 
+/** The owner's Stop: a note still waiting is taken out, so it never goes along with a later message. */
+export function dropBrokeOff(rec: Pick<ManagerRecord, "note">): void {
+  if (!rec.note?.includes(BROKE_OFF)) return;
+  const rest = rec.note.split("\n\n").filter((part) => part !== BROKE_OFF).join("\n\n");
+  if (rest) rec.note = rest;
+  else delete rec.note;
+}
+
 export interface GoOnDeps {
   registry: Pick<FailoverRegistry, "list" | "noteTurn" | "recordExit" | "sendNote">;
   timers: ResumeTimers;
