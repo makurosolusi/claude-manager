@@ -6,8 +6,9 @@ import { withWriteLock } from "../ingest/ingest.lock.ts";
 import { sync } from "../ingest/ingest.service.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { sayingTitles } from "./chat.title.facts.ts";
 import { pathOfId } from "./privacy.state.ts";
-import { rootParam } from "./workspace.api.ts";
+import { chatTitle, FIRST_PROMPT_SQL, rootParam } from "./workspace.api.ts";
 import { busyReasons, liveManagers, sessionOf } from "./workspace.chats.busy.ts";
 import { archiveChats, closingChats, type OpenChat } from "./workspace.chats.closing.ts";
 import { restoreTrash, transcriptMtime, trashSessions, type TrashResult } from "./workspace.chats.trash.ts";
@@ -30,8 +31,9 @@ const CLOSING_REASON = "it was archived a moment ago and is still closing";
 const STATUS = { forbidden: 403 } as const;
 const MAX_DAYS = 3650;
 const DAY_MS = 86_400_000;
-/** Stale-chat windows the clean-up dialog previews. */
+/** Stale-chat windows "Archive older chats…" previews, and how many of each it names. */
 const PREVIEW_DAYS = [7, 30] as const;
+const PREVIEW_TITLES = 3;
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 
@@ -63,8 +65,21 @@ const archivedIds = (db: Database, paths: [string, string]): string[] =>
 async function cleanup(db: Database, url: URL, call: HostCaller): Promise<Response> {
   const paths = rootPaths(db, url.searchParams.get("root"));
   const live = new Set((await liveManagers(call)).flatMap((m) => [m.id, sessionOf(m)]));
-  const now = Date.now();
-  return Response.json({ stale: Object.fromEntries(PREVIEW_DAYS.map((n) => [n, staleIds(db, paths, n, live, now).length])), archived: archivedIds(db, paths).length });
+  const windows = PREVIEW_DAYS.map((n) => ({ n, ids: staleIds(db, paths, n, live, Date.now()) }));
+  return Response.json({
+    stale: Object.fromEntries(windows.map((w) => [w.n, w.ids.length])),
+    sample: Object.fromEntries(windows.map((w) => [w.n, sampleOf(db, paths[0], w.ids)])),
+    archived: archivedIds(db, paths).length,
+  });
+}
+
+/** The newest few of `ids`, by the title the chat list shows. */
+function sampleOf(db: Database, root: string, ids: readonly string[]): { id: string; title: string }[] {
+  const rows = db.query<{ id: string; title: string | null; main_agent: string | null; first: string | null }, [string, number]>(
+    `SELECT s.id, s.title, s.main_agent, ${FIRST_PROMPT_SQL} AS first FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?)) ORDER BY s.last_ts DESC LIMIT ?`,
+  ).all(JSON.stringify(ids), PREVIEW_TITLES).map((r) => ({ ...r, title: chatTitle(r, root) }));
+  const better = sayingTitles(db, rows);
+  return rows.map((r) => ({ id: r.id, title: better.get(r.id) ?? r.title }));
 }
 
 /**
@@ -73,7 +88,7 @@ async function cleanup(db: Database, url: URL, call: HostCaller): Promise<Respon
  * (`ids`) and what would be skipped, so the page stops only chats that will be deleted.
  */
 async function trash(db: Database, body: Record<string, unknown>, call: HostCaller): Promise<Response> {
-  const all = body.archived === true; // "Empty archive": every manually archived chat of the root
+  const all = body.archived === true; // "Delete all archived for good…": every manually archived chat of the root
   const ids = all ? archivedIds(db, rootPaths(db, body.root)) : sessionIds(body.ids ?? [], "ids");
   const more = ids.length > MAX_SESSION_IDS;
   const batch = ids.slice(0, MAX_SESSION_IDS);

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { unarchiveSessions } from "./sessions.archive.ts";
 import { call } from "./managers.client.ts";
-import { plural } from "./format.ts";
 import type { HistoryItem } from "./workspace.client.ts";
 import { apiJson } from "./workspace.files.ts";
 
@@ -15,7 +14,7 @@ export const NAMES_KEY = "cm-workspace-past-names";
  * A chat the user picked: an open one (has a process to stop) or a past one. `sessionId` is what gets archived or deleted:
  * for an open chat its record id, or the session that `/clear` started; `title` names it in messages.
  */
-export interface ChatPick { id: string; live: boolean; sessionId: string; title?: string }
+export interface ChatPick { id: string; live: boolean; sessionId: string; title?: string; /** It works or waits for the owner: archiving ends that. */ busy?: boolean; /** The name the owner gave an open chat: the host drops it when the chat closes. */ name?: string }
 
 export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : `chat ${p.id.slice(0, 8)}`);
 const whyText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -95,13 +94,23 @@ export function writeName(sessionId: string, name: string, store?: Pick<Storage,
   return next;
 }
 
+const NAMES_EVENT = "cm:past-names";
+/** Keeps the names the owner gave the open chats of `picks`, so a chat restored from Archived later still has its name in this browser. */
+export function keepNames(picks: readonly ChatPick[], store?: Pick<Storage, "getItem" | "setItem">): void {
+  const named = picks.filter((p) => p.live && p.name);
+  for (const p of named) writeName(p.sessionId, p.name!, store);
+  if (named.length && typeof window !== "undefined") dispatchEvent(new Event(NAMES_EVENT));
+}
+
 /** Local names of past chats by session id (a past chat has no process to rename; the transcript is never edited). */
 export function usePastNames(): { names: Readonly<Names>; setName: (sessionId: string, name: string) => void } {
   const [names, setNames] = useState<Names>(() => readNames());
+  useEffect(() => { // written by an archive, here or from the header
+    const on = () => setNames(readNames());
+    addEventListener(NAMES_EVENT, on);
+    return () => removeEventListener(NAMES_EVENT, on);
+  }, []);
   const setName = useCallback((sessionId: string, name: string) => setNames((cur) => ({ ...cur, ...writeName(sessionId, name) })), []);
   return { names, setName };
 }
-
-/** "Clear 12 chats from Older?" text for the confirm. */
-export const clearTitle = (n: number, group: string): string => `Clear ${plural(n, "chat")} from ${group}?`;
 

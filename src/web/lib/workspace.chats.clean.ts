@@ -3,14 +3,12 @@ import { apiJson, FilesError } from "./workspace.files.ts";
 import { ChatActionError, nameOf, stopThen, type ChatPick } from "./workspace.recents.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
-// Client of /api/workspace/chats/*: Delete (to the trash, with Undo), the clean-up of old chats, and why a chat cannot be deleted.
+// Client of /api/workspace/chats/*: Delete for good, "Archive older chats…", and why a chat cannot be deleted.
 
 const BASE = "/api/workspace/chats";
-/** Where deleted chats are kept (shown with ~; the app dir can be moved with CLAUDE_MANAGER_HOME). */
-export const TRASH_DISPLAY = "~/.claude-manager/trash/chats";
-/** The tail of every delete confirm: the files are kept, and Undo is only offered right after. */
-export const KEPT_NOTE = `The conversation files are kept in claude-manager's trash (${TRASH_DISPLAY}), not erased. Undo works only right after; there is no Trash view yet.`;
-/** The idle windows the Clean up dialog offers (the server previews the same two). */
+/** What every question before a delete says. The server keeps the files a while (workspace.chats.trash.ts), but no page brings them back, so none is promised. */
+export const FOR_GOOD_NOTE = "You can undo it for a few seconds. After that it cannot come back.";
+/** The idle windows "Archive older chats…" offers (the server previews the same two). */
 export const CLEANUP_DAYS = [7, 30] as const;
 
 export interface Skipped { id: string; reason: string }
@@ -19,7 +17,15 @@ export interface TrashAnswer { batch: string; trashed: string[]; skipped: Skippe
 export interface TrashCheck { ids: string[]; skipped: Skipped[]; empty?: string[] }
 /** What a delete with nothing to delete answers: no request is sent. */
 export const NOTHING: TrashAnswer = { batch: "", trashed: [], skipped: [], more: false };
-export interface CleanupPreview { stale: Record<string, number>; archived: number }
+/** Per idle window how many chats would be archived and the newest few by name; and how many are archived already. */
+export interface CleanupPreview { stale: Record<string, number>; sample: Record<string, { id: string; title: string }[]>; archived: number }
+
+/** "“Fix login”, “Payment page” and 12 more": what a window would archive; `names` are his own names for past chats. */
+export function previewText(p: CleanupPreview, days: number, names: Readonly<Record<string, string>> = {}): string {
+  const shown = p.sample[String(days)] ?? [];
+  const rest = (p.stale[String(days)] ?? 0) - shown.length;
+  return `${shown.map((s) => `“${names[s.id] ?? s.title}”`).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+}
 
 /** Why a chat cannot be deleted right now, or null. A working chat (or one with running workers) and one waiting for the owner are refused. */
 export function deleteBlock(c: { status: ManagerRow["status"] }): string | null {
@@ -52,8 +58,8 @@ export async function deleteChats(picks: readonly ChatPick[], d: { forget: (id: 
 export const trashChats = (ids: string[]): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { ids } });
 /** Asks the trash route whether it would delete `ids`, without deleting (409 names why not). */
 export const checkTrash = (ids: string[]): Promise<TrashCheck> => apiJson("POST", `${BASE}/trash`, { json: { ids, dryRun: true } });
-/** "Empty archive": every archived chat of the project goes to the trash. */
-export const emptyArchive = (root: string): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { root, archived: true } });
+/** "Delete all archived for good…": every archived chat of the project. */
+export const deleteArchived= (root: string): Promise<TrashAnswer> => apiJson<TrashAnswer>("POST", `${BASE}/trash`, { json: { root, archived: true } });
 export const undoDelete = (batch: string): Promise<{ sessions: string[] }> => apiJson("POST", `${BASE}/untrash`, { json: { batch } });
 export const cleanupPreview = (root: string): Promise<CleanupPreview> => apiJson<CleanupPreview>("GET", `${BASE}/cleanup?${new URLSearchParams({ root })}`);
 /** Archives the project's chats idle more than `days`; `ids` is what to unarchive for Undo. */

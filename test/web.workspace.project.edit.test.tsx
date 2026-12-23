@@ -57,17 +57,17 @@ describe("remove, undo, restore", () => {
     onHidden: noop, onRenameProject: noop, onRemoveProject: noop, onNewChat: noop, onNewGroup: noop, onRename: noop, onDelete: noop, onClosed: noop,
   }));
 
-  test("the project menu offers Rename…, Copy path and Remove from Workspace…; Remove is off with the reason while a chat runs; Reset name only with an alias", () => {
+  test("the project menu offers Rename…, Copy path and Remove from Workspace; Remove is off with the reason while a chat runs; Reset name only with an alias", () => {
     const idle = build().flat[0]!;
     const html = menu(idle);
-    for (const label of ["Rename…", "Copy path", "Remove from Workspace…"]) expect(html).toContain(label);
+    for (const label of ["Rename…", "Copy path", "Remove from Workspace"]) expect(html).toContain(label);
     expect(html).not.toContain("Reset name");
     expect(html).not.toMatch(/disabled=""/);
     expect(html).not.toMatch(/delete (the )?folder/i);
     expect(menu(idle, setAlias("/p/api", "Billing")(emptySidebar()))).toContain("Reset name");
     const running = [mgr("c1", "/p/api", "working")];
     const busy = build({ managers: running }).flat[0]!;
-    expect(menu(busy, emptySidebar(), running)).toMatch(/disabled=""[^>]*>.*Remove from Workspace….*running/);
+    expect(menu(busy, emptySidebar(), running)).toMatch(/disabled=""[^>]*>.*Remove from Workspace.*running/);
   });
 });
 

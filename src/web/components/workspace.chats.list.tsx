@@ -5,6 +5,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { CHAT_ROW_ATTR, LiveRow, PastRow } from "@/components/workspace.recents.tsx";
 import type { Select } from "@/components/workspace.recents.parts.tsx";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
+import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { RecentGroup } from "@/lib/workspace.model.ts";
 import type { ChatLine } from "@/lib/workspace.sidebar.model.ts";
@@ -32,7 +33,7 @@ interface Props {
   view: ChatsView; open: readonly LiveItem[]; past: readonly { group: RecentGroup; items: PastItem[] }[];
   hrefOf: (chat: string) => string; chatId: string | undefined; onNavigate: () => void; busyId: string | null; byOf: (o: PastChat) => string | undefined;
   selectOf: (key: string) => Select; onOpenPast: (o: PastChat) => void; onRename: (i: Item, name: string) => void; onArchive: (i: Item) => void; onDelete: (i: Item) => void;
-  onClear: (group: RecentGroup, items: PastItem[]) => void;
+  onArchiveAll: (items: PastItem[]) => void;
 }
 
 const Section = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => (
@@ -42,7 +43,7 @@ const Section = ({ title, action, children }: { title: string; action?: ReactNod
   </section>
 );
 
-export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId, byOf, selectOf, onOpenPast, onRename, onArchive, onDelete, onClear }: Props) {
+export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId, byOf, selectOf, onOpenPast, onRename, onArchive, onDelete, onArchiveAll }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId
     focusRow(all[Math.max(0, Math.min(to, all.length - 1))]);
   };
 
-  const actions = (i: Item) => ({ onRename: (name: string) => onRename(i, name), onArchive: () => onArchive(i), onDelete: () => onDelete(i), select: selectOf(keyOf(i)) });
+  const actions = (i: Item) => ({ select: selectOf(keyOf(i)), ...(view.editable && { onRename: (name: string) => onRename(i, name), onArchive: () => onArchive(i), onDelete: () => onDelete(i) }) });
   const alone = (c: ChatLine) => view.lines.filter((x) => view.homeOf(x.id) === view.homeOf(c.id)).length < 2;
   return (
     <div ref={box} onKeyDown={onKey}>
@@ -98,15 +99,15 @@ export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId
           {open.map((i) => (
             <LiveRow key={i.c.id} c={i.c} hint={view.hintOf(i.c)} href={hrefOf(i.c.id)} current={i.c.id === chatId} onNavigate={onNavigate} {...actions(i)}
               drag={dragOf(i.c.id)} edge={<DropLine edge={over?.id === i.c.id && drag !== i.c.id ? over.edge : null} />}
-              open={{ onBoard: () => { location.hash = hashHref("/workspace", { chat: i.c.id, board: "1" }); onNavigate(); }, pinned: i.c.pinned, unread: i.c.unread,
+              open={{ onBoard: () => { location.hash = hashHref("/workspace", { chat: i.c.id, board: "1" }); onNavigate(); }, details: managerHash(i.c.id), pinned: i.c.pinned, unread: i.c.unread,
                 ...(view.editable && { onPin: () => view.onPin(i.c.id), onMark: () => view.onMark(i.c), ...(!alone(i.c) && { onMove: (d: -1 | 1) => view.onMove(i.c.id, d) }) }) }} />
           ))}
         </Section>
       )}
       {past.map((g) => (
-        <Section key={g.group} title={g.group} action={
-          <button type="button" aria-label={`Clear ${g.group}`} onClick={() => onClear(g.group, g.items)}
-            className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center ${FOCUS}`}>Clear</button>}>
+        <Section key={g.group} title={g.group} action={view.editable &&
+          <button type="button" aria-label={`Archive all: ${g.group}`} onClick={() => onArchiveAll(g.items)}
+            className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11 max-sm:px-3 ${FOCUS}`}>Archive all</button>}>
           {g.items.map((i) => <PastRow key={i.o.sessionId} id={i.o.sessionId} title={i.title} by={byOf(i.o)} lastTs={i.o.lastTs} busy={busyId === i.o.sessionId} disabled={busyId !== null} onOpen={() => onOpenPast(i.o)} {...actions(i)} />)}
         </Section>
       ))}

@@ -102,7 +102,7 @@ describe("D8 one chat list", () => {
 
   test("a chat's menu still has everything both lists had", () => {
     const row = rowOf(rail([mgr("a", "/p/api"), mgr("b", "/p/api")]), "a");
-    for (const label of ["Work board", "Rename", "Pin", "Move up", "Move down", "Mark as unread", "Select", "Archive", "Delete"]) expect(text(row)).toContain(`|${label}|`);
+    for (const label of ["Rename", "Pin", "Mark as unread", "Move up", "Move down", "Select", "Archive", "Delete for good", "Open Work board"]) expect(text(row)).toContain(`|${label}|`);
   });
 });
 

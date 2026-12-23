@@ -91,7 +91,7 @@ describe("More menu above a full-page view (regression: the empty box on Tasks)"
   });
 
   test("with a chat it stays, so Rename, the technical view and Delete can open", () => {
-    const html = frame({ title: "Chat", details: "#/managers/m1", onRename: () => {}, onDelete: () => {} });
+    const html = frame({ title: "Chat", onRename: () => {}, chat: { details: "#/managers/m1", onDelete: () => {} } });
     expect(moreWrapper(html).split(" ")).not.toContain("md:hidden");
     expect(html).toContain("Open technical view");
   });

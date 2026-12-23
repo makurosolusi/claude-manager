@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, PanelLeft, X } from "lucide-react";
+import type { ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ChatHeadContext, EditableTitle, FOCUS, IconButton, NO_CHAT_HEAD, type ChatHead } from "@/components/workspace.header.tsx";
 import { HeaderTools } from "@/components/workspace.header.more.tsx";
@@ -35,10 +36,8 @@ interface Props {
   project?: string;
   /** Set for a live chat: the title becomes click-to-rename. */
   onRename?: (name: string) => void;
-  /** Set for a live chat: the More menu offers Delete. */
-  onDelete?: () => void;
-  /** Link to the manager page of this chat (the technical view). */
-  details?: string;
+  /** What More's menu can do with the chat on screen (Rename edits the title here). */
+  chat?: Omit<ChatActions, "onRename" | "onBoard">;
   /** Where ⌘⇧O goes. */
   newChatHref: string;
   open: boolean;
@@ -48,14 +47,12 @@ interface Props {
   panel?: { node: ReactNode; open: boolean; toggle: () => void; /** The panel is maximized: it takes the room of the rail and most of the chat. */ max?: boolean; /** The terminal is minimized: the panel is a slim bar and the rest of the workspace gets the room. */ min?: boolean };
   /** The Tasks panel: docked beside the chat in its own split (the Files panel steps aside), else `node` is its own modal drawer. */
   tasks?: { node: ReactNode; docked: boolean };
-  /** Set for a live chat: Minimize chat in More puts the chat away in the tray. */
-  minimize?: () => void;
-  /** The tray of minimized chats, under the chat. */
-  tray?: ReactNode;
+  /** The Undo line of what the header's menu just did, under the chat. */
+  notice?: ReactNode;
 }
 
 /** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
-export function WorkspaceFrame({ rail, title, project, onRename, onDelete, details, newChatHref, open, setOpen, children, panel, tasks, minimize, tray }: Props) {
+export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHref, open, setOpen, children, panel, tasks, notice }: Props) {
   const wide = useWide();
   const [railShown, toggleRail] = useRailPref();
   const [editing, setEditing] = useState(false);
@@ -111,11 +108,11 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
               <EditableTitle title={shownTitle.current} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0" />
             </div>
           </div>
-          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} minimize={minimize} panel={panel} />
+          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
         </header>
         <SleepStrip />
         <ChatHeadContext.Provider value={setHead}>{children}</ChatHeadContext.Provider>
-        {tray}
+        {notice}
       </div>
       {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked} max={panel.max} min={panel.min}>{panel.node}</PanelSplit>}
       {tasks?.docked && <PanelSplit wide open widthKey={TASKS_WIDTH_KEY} defaultWidth={TASKS_DEFAULT_PX}>{tasks.node}</PanelSplit>}
