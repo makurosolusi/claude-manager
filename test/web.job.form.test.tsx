@@ -6,7 +6,9 @@ import { runWait } from "../src/web/components/job.toast.tsx";
 import { stepValue } from "../src/web/components/job.form.limits.tsx";
 import { WhenSection } from "../src/web/components/job.form.when.tsx";
 import { filterOptions, placePanel } from "../src/web/components/job.picker.tsx";
-import { projectOptions } from "../src/web/components/job.form.what.tsx";
+import { AdvancedSection, wayOf } from "../src/web/components/job.form.advanced.tsx";
+import { inAdvanced } from "../src/web/components/job.form.tsx";
+import { needsWho, projectOptions, WhatSection, WhoSection } from "../src/web/components/job.form.what.tsx";
 import type { Job } from "../src/jobs/job.types.ts";
 import { blockedReason, closeRelay, editBody, EMPTY_FORM, EXAMPLE_JOBS, formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
 import { fmtRun, nextRuns, parseCron, scheduleOf, scheduleSummary } from "../src/web/lib/job.schedule.ts";
@@ -159,11 +161,34 @@ test("When shows the summary and next runs, or the cron error inline", () => {
   expect(ok).toContain("Runs every weekday at 09:00, your time (Asia/Jakarta).");
   expect(ok).toContain("Mon 7 Dec, 09:00");
   expect(ok).toContain('role="radiogroup"');
-  const bad = html(form({ preset: "custom", cron: "*/5 * * * *" }), { when: "Runs at most every 15 minutes; */5 is too often." });
+  const custom = form({ preset: "custom", cron: "*/5 * * * *" }), errors = { when: "Runs at most every 15 minutes; */5 is too often." };
+  expect(html(custom, errors)).not.toContain("Next runs");
+  const bad = advanced(custom, true, errors);
   expect(bad).toContain("too often");
   expect(bad).toContain('aria-invalid="true"');
-  expect(bad).not.toContain("Next runs");
-  expect(html(form({ type: "loop" }))).toContain("the loop stops only at its max runs");
+  expect(advanced(form({ type: "loop" }))).toContain("the loop stops only at its max runs");
+});
+
+const advanced = (f: JobForm, open = true, errors = {}) => renderToStaticMarkup(createElement(AdvancedSection, { f, set: () => {}, errors, open, onToggle: () => {} }));
+
+test("F16: three steps in plain words; cron, loop and limits are folded under Advanced", () => {
+  const part = { f: form(), set: () => {}, errors: {} };
+  const steps = renderToStaticMarkup(createElement("div", null,
+    createElement(WhatSection, { ...part, submitHint: "creates the job" }), createElement(WhoSection, { ...part, agents: [], projects: [], loading: false }), createElement(WhenSection, { ...part, tz: TZ, now: NOW })));
+  expect([...steps.matchAll(/<h3[^>]*><span[^>]*>(\d)<\/span>(\w+)/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 What", "2 Who", "3 When"]);
+  expect(steps).not.toMatch(/cron|loop|limit/i);
+  const folded = advanced(form(), false);
+  expect(folded).toContain('aria-expanded="false"');
+  expect(folded).toMatch(/id="job-advanced" hidden=""/);
+  for (const word of ["Cron line", "Loop", "Limits"]) expect(folded).toContain(word);
+  // Nothing set there is hidden from the owner: a problem is named on the fold, and When says where its times come from.
+  expect(advanced(form({ preset: "custom" }), false, { when: "bad" })).toContain("Needs a fix");
+  expect(renderToStaticMarkup(createElement(WhenSection, { ...part, f: form({ preset: "custom" }), tz: TZ, now: NOW }))).toContain("cron line under Advanced");
+  expect([wayOf(form()), wayOf(form({ preset: "custom" })), wayOf(form({ type: "loop", preset: "custom" }))]).toEqual(["times", "cron", "loop"]);
+  expect(["when", "gap", "maxRuns", "brief"].map((k) => inAdvanced(k as never, form({ preset: "custom" })))).toEqual([true, true, true, false]);
+  expect(inAdvanced("when", form())).toBe(false);
+  // A Telegram message with its project known has nobody to choose.
+  expect([needsWho(form()), needsWho(form({ type: "telegram" })), needsWho(form({ type: "telegram", project: "" }))]).toEqual([true, false, true]);
 });
 
 test("a Telegram job: no agent, no run time or spend; the body is the text and the schedule", () => {
@@ -193,8 +218,8 @@ test("the empty state invites a first job with three examples", () => {
   const html = renderToStaticMarkup(createElement(JobsEmpty, { canWrite: true, onStart: () => {} }));
   expect(html).toContain("Send me a message every hour");
   expect(html).toContain("Create your first job");
-  expect(html).toContain("Morning PR review");
-  expect(html).toContain("Fix until the tests pass");
+  expect(html).toContain("Summarise the news every morning");
+  expect(html).toContain("Plan the week every Monday");
   expect(renderToStaticMarkup(createElement(JobsEmpty, { canWrite: false, onStart: () => {} }))).not.toContain("<button");
 });
 

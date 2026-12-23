@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { StepRow } from "../../server/browser.steps.ts";
 import { thumbUrl, useThumbSrc } from "@/components/browser.history.timeline.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
-import { Z } from "@/lib/layers.ts";
+import { FULL_PICTURE, Z } from "@/lib/layers.ts";
 
 /** One still of a session, large, with its step; arrows or the buttons step through the stills, Esc closes. */
 export function BrowserLightbox({ stills, at, onStep, onClose }: { stills: readonly StepRow[]; at: number; onStep: (to: number) => void; onClose: () => void }) {
@@ -20,7 +20,7 @@ export function BrowserLightbox({ stills, at, onStep, onClose }: { stills: reado
   }, [at, stills.length, onStep, onClose]);
   if (!row) return null;
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Page after ${row.verb}`} className={`fixed inset-0 ${Z.toast} flex flex-col gap-2 bg-background/95 p-3`}>
+    <div role="dialog" aria-modal="true" {...FULL_PICTURE} aria-label={`Page after ${row.verb}`} className={`fixed inset-0 ${Z.toast} flex flex-col gap-2 bg-background/95 p-3`}>
       <div className="flex items-center gap-2">
         <p className="min-w-0 flex-1 truncate text-sm"><span className="font-mono font-medium">{row.verb}</span> <span className="text-muted-foreground">{row.target} · {at + 1} of {stills.length}</span></p>
         <IconButton label="Previous still" disabled={at === 0} onClick={() => onStep(at - 1)}><ChevronLeft aria-hidden /></IconButton>

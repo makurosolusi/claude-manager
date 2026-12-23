@@ -13,6 +13,7 @@ import { alreadyAnswered, PLAN_IN_CHAT, planOf, questionsOf, whoAnswered } from 
 import { cn } from "@/lib/cn.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
+import { needAnchor } from "@/lib/needs.jump.ts";
 
 interface Props {
   approval: Approval;
@@ -54,7 +55,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   const words = approval.kind === "tool" ? actionWords(approval) : null;
   const details = words && requestDetails(approval.input);
   return (
-    <article aria-label={`${approval.tool} approval`} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+    <article id={needAnchor(`approval:${approval.id}`)} aria-label={`${approval.tool} approval`} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone="warning" icon={toolIcon(approval.tool)}>{approval.kind === "question" ? "Question" : plan ? "Plan" : approval.tool}</ToneBadge>
         <span className="text-sm text-muted-foreground">{words ? "needs your answer" : plan ? "proposes a plan" : "asks you"}</span>

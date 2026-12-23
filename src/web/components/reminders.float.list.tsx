@@ -33,15 +33,18 @@ interface AddFormProps {
   initial?: { text: string; when: string };
   /** true: show the Repeat chips (a project is known to file the repeating job under); absent: hidden. */
   repeatable?: boolean;
+  /** Where the typed text is kept while the window is put away; the form starts with it. */
+  kept?: { current: { text: string; when: string } };
 }
 
 /**
  * Text plus "when" (typed, or a quick-time chip) with a live preview of the time it reads, and "Send to Telegram" (on by
  * default; with no chat linked, a "Link Telegram" hint instead). `onAdd` gets the text, the parsed time and that choice.
  */
-export function ReminderAddForm({ onAdd, busy, linked, initial, repeatable }: AddFormProps) {
-  const [text, setText] = useState(initial?.text ?? "");
-  const [when, setWhen] = useState(initial?.when ?? "");
+export function ReminderAddForm({ onAdd, busy, linked, initial, repeatable, kept }: AddFormProps) {
+  const [text, setText] = useState(initial?.text ?? kept?.current.text ?? "");
+  const [when, setWhen] = useState(initial?.when ?? kept?.current.when ?? "");
+  if (kept) kept.current = { text, when };
   const [telegram, setTelegram] = useState(true);
   const [repeat, setRepeat] = useState<Repeat>("once");
   const [error, setError] = useState<string | null>(null);

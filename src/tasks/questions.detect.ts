@@ -1,7 +1,5 @@
 import { normalizeText } from "../brain/brain.score.ts";
 import type { OwnerQuestion } from "../needs/needs.types.ts";
-import { containment } from "./tasks.link.ts";
-import { FUZZY_MIN } from "./tasks.types.ts";
 
 // Questions to the owner as text (docs/plans/improve-backbone.md §2): the ones a manager left in its reply, whether two are the same,
 // and what a plain "ya" or "tidak" answers. Pure, no node imports: the Stop hook, the host and the page may all use it.
@@ -122,7 +120,9 @@ function inLastParagraph(text: string, seen: string): Ask[] {
   const hits = parts.filter(({ s }, i) => /\?[)\]"'”’*_`]*$/.test(s) && ASKING.test(s) && !NOT_ASKING.test(s) && !SELF_ANSWER.test(parts[i + 1]?.s ?? "x"));
   return hits.map((h, i) => {
     const advice = adviceIn(text.slice(h.to, hits[i + 1]?.from)) ?? (hits.length === 1 ? adviceIn(text.slice(start, h.from)) : undefined);
-    return askOf(plainText(text.slice(h.from, h.to)).replace(/\s+/g, " ").trim(), advice);
+    // Without a heading on its own line and the advice, so an entry `underHeadings` found already reads the same here.
+    const said = plainText(text.slice(h.from, h.to)).replace(/\s+/g, " ").trim();
+    return askOf((HEADING.exec(said)?.[1] ?? said).replace(ADVICE, ""), advice);
   });
 }
 
@@ -141,18 +141,20 @@ export function asksIn(reply: string): Ask[] {
 
 /** Words every question to him has; they say nothing about what is asked. */
 const STOCK = new Set(("boleh bolehkah saya apakah mau maukah bapak ibu pak bu anda kamu sekarang ini itu dan yang untuk dulu saja may i shall should can do you want me to the please now it this that and").split(" "));
-const contentOf = (t: string) => normalizeText(t).split(" ").filter((w) => w && !STOCK.has(w));
-/** Numbers and single letters name the thing: version 3.31 is not 3.32, folder A is not folder B. */
-const namesOf = (ws: string[]) => new Set(ws.filter((w) => /\d/.test(w) || w.length === 1));
+const contentOf = (t: string) => normalizeText(t).split(" ").filter((w) => !STOCK.has(w)).join(" ");
+/** A size as an aside, "(3 GB)": it says how much, not what. */
+const SIZE = /\(\s*[\d.,]+\s*[kmgt]b\s*\)/gi;
 
-/** Two wordings of one question: most of the shorter one's own words are in the other, and they name the same thing. */
+/** The same question but for case, spaces and punctuation: only then may an answer given before count again. */
+export const exactQuestion = (a: string, b: string): boolean => normalizeText(a) === normalizeText(b);
+
+/**
+ * Two wordings of one question: beside the polite words they have the same words in the same order. A word that only one has may
+ * widen it ("… and the production database"), so that is another question: one asked twice does less harm than a wrong yes.
+ */
 export function sameQuestion(a: string, b: string): boolean {
-  if (normalizeText(a) === normalizeText(b)) return true;
-  const [wa, wb] = [contentOf(a), contentOf(b)];
-  const [na, nb] = [namesOf(wa), namesOf(wb)];
-  if (!na.isSubsetOf(nb) && !nb.isSubsetOf(na)) return false;
-  const [ta, tb] = [wa.join(" "), wb.join(" ")];
-  return Math.max(containment(ta, tb), containment(tb, ta)) >= FUZZY_MIN;
+  const own = contentOf(a.replace(SIZE, " "));
+  return exactQuestion(a, b) || (own !== "" && own === contentOf(b.replace(SIZE, " ")));
 }
 
 const YES = new Set(["ya", "iya", "yes", "yep", "yup", "boleh", "setuju", "silakan", "silahkan"]);
@@ -173,6 +175,9 @@ function wordOf(said: string): "yes" | "no" | null {
   if (main.length && main.every((w) => YES.has(w))) return "yes";
   return main.length && main.every((w) => NO.has(w)) ? "no" : null;
 }
+
+/** Whether his text is only an answer (a yes, a no or an option of `open`), even if nobody can tell to which question. */
+export const answersOnly = (open: readonly Answerable[], said: string): boolean => wordOf(said) !== null || open.some((q) => typedAnswer(q, said) !== null);
 
 /** What his typed text answers to the one open question, or null when it does not plainly answer it. */
 export function typedAnswer(q: Answerable, said: string): string | null {

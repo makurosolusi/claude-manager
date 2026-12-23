@@ -105,7 +105,7 @@ describe("telegram follow-up gate (owner rule 2026-12-15)", () => {
     const p = setup();
     const task = { id: 7, managerId: "m1", title: "Send the export result", status: "done", doneAt: p.clock.now, origin: { channel: "telegram", chatRef: chatRefOf(CHAT) } } as Task; // test-only
     const promises = createPromises({
-      call: (async (verb: string) => (verb === "tasks.list" ? { items: [task] } : { workers: [] })) as Parameters<typeof createPromises>[0]["call"],
+      call: (async (verb: string) => ({ "tasks.list": { items: [task] }, "tasks.get": { history: [{ kind: "status", ref: null }] } })[verb] ?? { workers: [] }) as Parameters<typeof createPromises>[0]["call"],
       push: (i) => void p.sent.push(i), followUp: (id, text, dedupe, keys) => p.n.followUp({ managerId: id, text, dedupe, keys }),
       follow: p.follow, chatRef: () => chatRefOf(CHAT), now: () => p.clock.now, reminders: async () => [],
       reminded: { seen: () => false, add: () => undefined }, remindAll: () => true,

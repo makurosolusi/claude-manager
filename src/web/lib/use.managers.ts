@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
+import { getSession } from "./api.write.ts";
 import { deviceNames, listApprovals, listDevices, listPolicyRequests } from "./managers.client.ts";
-import { needsYou } from "./managers.model.ts";
 import { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 
-/** Fallback refresh: approval frames only reach sockets subscribed to a manager, the nav badge subscribes to none. */
+/** Asked again this often only while no event can arrive: the socket is down, the last read failed, or the dashboard is read-only. */
 export const INBOX_POLL_MS = 5000;
 
 let socket: ManagersSocket | null = null;
@@ -75,9 +75,13 @@ export const refreshInbox = (): void => { if (stopInbox) void loadInbox(); };
 export function subscribeInbox(socket: ManagersSocket, listener: () => void): () => void {
   inboxListeners.add(listener);
   if (!stopInbox) {
+    let up = socket.you != null; // a socket that connected before tells no more
     void loadInbox();
-    const offs = (["approval", "resolved", "inbox", "connection"] as const).map((e) => socket.on(e, () => void loadInbox()));
-    const stopPoll = startVisiblePoll(loadInbox, INBOX_POLL_MS);
+    const offs = [
+      ...(["approval", "resolved", "inbox", "work"] as const).map((e) => socket.on(e, () => void loadInbox())),
+      socket.on("connection", (e: { up: boolean }) => { up = e.up; void loadInbox(); }),
+    ];
+    const stopPoll = startVisiblePoll(() => (!up || inbox.error || getSession()?.token === null ? loadInbox() : undefined), INBOX_POLL_MS);
     stopInbox = () => { offs.forEach((off) => off()); stopPoll(); };
   }
   return () => {
@@ -88,17 +92,12 @@ export function subscribeInbox(socket: ManagersSocket, listener: () => void): ()
 
 export const getInbox = (): Inbox => inbox;
 
-/** Pending approvals and policy requests, refreshed by socket frames, `refreshInbox` and a visibility-gated slow poll. */
+/** The cards of the pending approvals and policy requests, refreshed by socket frames and `refreshInbox`. How many things wait is `useNeeds().count`. */
 export function useInbox(): Inbox {
   const socket = useManagersSocket();
   const subscribe = useCallback((fn: () => void) => subscribeInbox(socket, fn), [socket]);
   return useSyncExternalStore(subscribe, getInbox, getInbox);
 }
-
-/** Number of things waiting for the owner (pending approvals + pending policy requests). */
-export const countNeedsYou = (i: Pick<Inbox, "approvals" | "requests">): number => needsYou(i.approvals, i.requests, []).length;
-
-export const useNeedsYouCount = (): number => countNeedsYou(useInbox());
 
 /** Device id → name for "answered by" labels; empty until loaded or when the list is unavailable. */
 export function useDeviceNames(): Record<string, string> {

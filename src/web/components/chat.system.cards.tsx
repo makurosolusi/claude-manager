@@ -10,6 +10,7 @@ import { CopyText } from "@/components/workspace.message.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import type { SysMessage } from "@/lib/chat.system.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
+import { needAnchor } from "@/lib/needs.jump.ts";
 
 /** What an approval card needs from the page (a subset of SysCtx, kept here so the two files do not import each other). */
 export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean }
@@ -32,7 +33,7 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   const reason = typeof live?.input.description === "string" ? live.input.description : null;
   const pending = !settled && !gone && live?.status === "pending" && live.kind === "tool";
   return (
-    <article aria-label={`Approval request for ${ap.worker}`} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
+    <article id={needAnchor(`approval:${ap.id}`)} aria-label={`Approval request for ${ap.worker}`} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
       <header className="flex flex-wrap items-center gap-2 text-sm">
         <ToneBadge tone="warning" icon={Shield}>Approval request</ToneBadge>
         <span className="min-w-0 break-words">Worker <strong className="font-medium">{ap.worker}</strong> wants to run</span>

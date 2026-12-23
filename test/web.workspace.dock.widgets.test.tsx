@@ -45,10 +45,10 @@ describe("hidden widgets state", () => {
     writeHidden(["now", "work"]);
     expect(store.get(DOCK_HIDDEN_KEY)).toBe("now,work");
     expect(readHidden()).toEqual(["work", "now"]);
-    writeHidden(["nextup", "learning"]);
+    writeHidden(["learning"]);
     expect(store.has(DOCK_HIDDEN_KEY)).toBe(false);
     g.localStorage = { getItem: () => { throw new Error("blocked"); } };
-    expect(readHidden()).toEqual(["nextup", "learning"]); // only the opt-in widgets, hidden by default
+    expect(readHidden()).toEqual(["learning"]); // only the opt-in widgets, hidden by default
   });
   test("a card he turned on or moved is kept, also when the new list is empty; an older order says which one he moved", () => {
     g.localStorage = fake;

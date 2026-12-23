@@ -13,6 +13,7 @@ import type { Earlier, PendingSend } from "@/components/manager.session.actions.
 import { isHostNote, olderThanLive, type ChatView, type Footer } from "@/components/manager.session.model.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { toolRuns } from "@/lib/chat.runs.ts";
+import { isForManager } from "@/lib/chat.system.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { pictureTrail } from "@/lib/picture.trail.ts";
 
@@ -69,7 +70,7 @@ export const showLoadEarlier = (hasTranscript: boolean, before: Earlier["before"
 export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after, hasTranscript, onPrompt, readOnly, sys }: Props) {
   const { chat, footers } = view;
   const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
-  const older = olderThanLive(earlier.items, chat);
+  const older = olderThanLive(earlier.items, chat).filter((m) => !isForManager(m));
   const pictures = pictureTrail([...older, ...chat.messages]);
   // A message a turn footer hangs on is never folded away, or the footer would vanish with it.
   const { extra, folded } = toolRuns(chat.messages, { lastOfReply: new Set(footers.flatMap((f) => (f.afterId ? [f.afterId] : []))) });
@@ -88,7 +89,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
       {empty && <li><ChatEmpty onPick={onPrompt} readOnly={readOnly} /></li>}
       {older.map((m) => <li key={`t:${m.id}`}><PictureContext.Provider value={pictures.at.get(m.id)!}><TranscriptItem m={m} /></PictureContext.Provider></li>)}
       {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
-      {chat.messages.filter((m) => !folded.has(m.id)).map((m) => (
+      {chat.messages.filter((m) => !folded.has(m.id) && !isForManager(m)).map((m) => (
         <li key={m.id} id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
           {m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
             <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />

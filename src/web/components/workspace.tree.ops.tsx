@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { getSession, loadSession } from "@/lib/api.write.ts";
+import { bringBack, deletedText, keepCopies, type Copies } from "@/lib/files.undo.ts";
 import { UNTRACKED_OP_NOTE } from "@/lib/workspace.changes.ts";
 import { fileOp, FilesError, joinPath, parentOf, whyFailed, type TreeItem } from "@/lib/workspace.files.ts";
 import { FILE_MAX_BYTES, uploadFile } from "@/lib/workspace.attach.ts";
@@ -100,6 +102,9 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** The last delete that can be undone, while its notice shows. */
+  const [gone, setGone] = useState<{ items: TreeItem[]; copies: Copies } | null>(null);
+  const closeGone = useCallback(() => setGone(null), []);
   const close = () => { setAsk(null); setError(null); };
 
   const run = async (name: string, op: () => Promise<{ tracked: boolean }>, after: () => void) => {
@@ -132,14 +137,15 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
       if (ask.kind === "file") onOpenFile(path);
     });
   };
-  /** Deletes what the dialog lists; on a failure the dialog stays with only the items left, so Delete again retries just those. */
-  const confirmDelete = async () => {
-    if (ask?.kind !== "delete") return;
-    const { items } = ask;
+  /** Deletes `items`; `copies` (a delete that can be undone) offers Undo. On a failure the dialog opens or stays with only the items left, so Delete again retries just those. */
+  const remove = async (items: TreeItem[], copies: Copies | null) => {
     setError(null);
     try {
       const o = await withBusy(setBusy, () => deleteEach(items, (path) => fileOp(root, { op: "delete", path, confirm: true }), ({ path }) => { refresh(parentOf(path)); onDeleted(path); }));
-      if (o.deleted.length) setNote(o.tracked ? null : UNTRACKED_OP_NOTE);
+      if (o.deleted.length) {
+        if (copies) setGone({ items: o.deleted, copies });
+        else setNote(o.tracked ? null : UNTRACKED_OP_NOTE);
+      }
       if (o.failed.length === 0) { close(); return; }
       setAsk({ kind: "delete", items: o.failed.map((f) => f.item) });
       setError(deleteSummary(o));
@@ -147,6 +153,21 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
       // deleteEach catches each delete; this is the tree update after one failing. The dialog stays so the owner can retry.
       setError(`Could not finish deleting ${items.length} ${items.length === 1 ? "item" : "items"}: ${whyFailed(e)}`);
     }
+  };
+  /** Delete: at once with Undo when every item can come back, else it asks first. */
+  const askDelete = async (items: TreeItem[]) => {
+    if (busy) return;
+    const copies = await withBusy(setBusy, () => keepCopies(root, topLevel(items)));
+    if (copies) await remove(items, copies);
+    else setAsk({ kind: "delete", items });
+  };
+  const undoDelete = async ({ items, copies }: NonNullable<typeof gone>) => {
+    const failed: string[] = [];
+    for (const item of items) {
+      try { await bringBack(root, item, copies); } catch (e) { failed.push(`${item.name}: ${whyFailed(e)}`); }
+      refresh(parentOf(item.path));
+    }
+    if (failed.length) setNote(`Not brought back. ${failed.join(" ")}`);
   };
   const del = ask?.kind === "delete" ? ask.items : [];
   const one = del.length === 1 ? del[0] : undefined;
@@ -168,14 +189,15 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
         destructive
         title={one ? `Delete "${one.name}"?` : del.length ? `Delete ${del.length} items?` : "Delete"}
         body={<>
-          {one ? (one.kind === "dir" ? "This deletes the folder and everything inside it." : "This deletes the file.") : "This deletes the selected files, and everything inside the selected folders."} If Claude's Undo history is on, you can bring it back from the Changes tab.
+          {one ? (one.kind === "dir" ? "This deletes the folder and everything inside it." : "This deletes the file.") : "This deletes the selected files, and everything inside the selected folders."} Some of it may not come back. What can is in the Changes tab.
           {error && <span role="alert" className="mt-2 block text-tone-danger-fg">{error}</span>}
         </>}
-        confirmLabel="Delete" busy={busy} onConfirm={() => void confirmDelete()} onCancel={close}
+        confirmLabel="Delete" busy={busy} onConfirm={() => void remove(del, null)} onCancel={close}
       />
+      {gone && <Toast key={gone.items[0]!.path} tone="success" onClose={closeGone} action={{ label: "Undo", onClick: () => void undoDelete(gone) }}>{deletedText(gone.items)}</Toast>}
     </>
   );
-  return { ask: (a: Ask) => { setError(null); setAsk(a); }, dialogs, note, say: setNote, dismissNote: () => setNote(null) };
+  return { ask: (a: Ask) => { setError(null); if (a.kind === "delete") void askDelete(a.items); else setAsk(a); }, dialogs, note, say: setNote, dismissNote: () => setNote(null) };
 }
 
 export interface UploadItem { key: string; name: string; progress: number; error?: string }

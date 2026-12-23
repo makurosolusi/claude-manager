@@ -44,6 +44,10 @@ export interface QuestionNoticeDeps {
   target?: () => string | null;
 }
 
+/** The outbox's key of a question's message: sent once, and the mark that he got it. */
+export const questionKey = (id: number): string => `question:${id}`;
+export const isQuestionKey = (dedupe: string): boolean => dedupe.startsWith("question:");
+
 /** The message for one filed question. Not urgent: nothing stands still without the answer. */
 export function questionNotice(q: OwnerQuestion, d: QuestionNoticeDeps): Omit<OutItem, "kind"> {
   const name = line(d.nameOf(q.managerId), NAME_MAX);
@@ -56,7 +60,7 @@ export function questionNotice(q: OwnerQuestion, d: QuestionNoticeDeps): Omit<Ou
     text: `${d.redact(line(q.options.length ? c : YES_NO_LABELS[i]!))}${c === best ? " (recommended)" : ""}`,
     callback_data: d.issue("question.answer", `${q.managerId}#${q.id}#${i}`, QUESTION_TTL_MS),
   }));
-  return { text: lines.join("\n"), urgent: false, dedupe: `question:${q.id}`, ...(buttons.length ? { buttons: q.options.length ? buttons.map((b) => [b]) : [buttons] } : {}) };
+  return { text: lines.join("\n"), urgent: false, dedupe: questionKey(q.id), ...(buttons.length ? { buttons: q.options.length ? buttons.map((b) => [b]) : [buttons] } : {}) };
 }
 
 /** True when his whole message says yes to everything. */

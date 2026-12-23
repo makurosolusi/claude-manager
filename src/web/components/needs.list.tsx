@@ -1,0 +1,151 @@
+import { useState, type ReactNode } from "react";
+import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import { backAt, closedText, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
+import { AcceptAllButton } from "@/components/needs.all.tsx";
+import { NeedRowView } from "@/components/needs.row.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { useTaskHref } from "@/components/work.board.tsx";
+import type { CardView } from "@/components/workspace.dock.cards.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
+import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { useNeeds, type NeedsState } from "@/lib/needs.store.ts";
+import { useNow } from "@/lib/now.ts";
+import { acceptAll, needRow, needsNote } from "@/lib/overview.suggest.ts";
+import { useInbox } from "@/lib/use.managers.ts";
+import { clockAt, failOf } from "@/lib/workspace.dock.read.ts";
+import { chatTitle } from "@/lib/workspace.use.ts";
+
+// The "Needs you" list (docs/plans/improve-backbone.md §3) as the Overview's first card, on the Tasks page and on the Needs you page: the
+// same items, the same count, the answers in the rows.
+
+const LINE = "text-xs text-muted-foreground";
+
+/** What he put off, on any device, each with the time it is back and a way to have it back now. */
+export function LaterList({ later, items = [], actions, readOnly }: { later: number; items?: NeedsView["laterItems"]; actions: NeedsActions; readOnly: boolean }) {
+  return (
+    <ul aria-label="Put off" className="flex w-full min-w-0 flex-col gap-1.5">
+      {items.map((p) => (
+        <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{p.title} <span className="text-muted-foreground">back {backAt(p.until)}</span></span>
+          {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={`Bring back: ${p.title}`} onClick={() => actions.back(p.keys)}>Bring back</Button>}
+        </li>
+      ))}
+      {items.length < later && <li className={LINE}>{later - items.length} put off; back by itself at the time you chose.</li>}
+    </ul>
+  );
+}
+
+/** What was closed by itself (one line each, with Undo) and what he put off ("2 later", which opens it). */
+export function NeedsFoot({ needs, actions, readOnly }: { needs: NeedsState; actions: NeedsActions; readOnly: boolean }) {
+  const [open, setOpen] = useState(false);
+  const { closed = [], later = 0, laterItems } = needs.view ?? {};
+  if (!closed.length && !later) return null;
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      {closed.map((c) => (
+        <p key={c.batch} className={LINE} title={c.tasks.map((t) => t.title).join("\n")}>
+          {closedText(c.tasks.length)}
+          {!readOnly && <> · <button type="button" disabled={actions.busy.has(c.batch)} onClick={() => actions.undoClosed(c.batch)} className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11">Undo</button></>}
+        </p>
+      ))}
+      {later > 0 && <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{later} later</button>}
+      {open && later > 0 && <LaterList later={later} items={laterItems} actions={actions} readOnly={readOnly} />}
+    </div>
+  );
+}
+
+interface RowsProps {
+  items: readonly NeedItem[];
+  /** The open chat: its items say "This chat". */
+  chat?: string;
+  readOnly: boolean;
+  now: number;
+  actions: NeedsActions;
+  onLeave?: () => void;
+  /** Rows shown first; "Show more" adds as many. */
+  first: number;
+}
+
+/** The rows of `items`; approvals get what they are about from the pending ones. */
+function NeedRows({ items, chat, readOnly, now, actions, onLeave, first }: RowsProps) {
+  const chats: readonly ManagerRow[] = useManagerRows() ?? [];
+  const { approvals, requests } = useInbox();
+  const taskHref = useTaskHref();
+  const { visible, left, more } = useShowMore(items, { initial: first });
+  const who = (id: string | null) => {
+    if (id && id === chat) return "This chat";
+    const m = chats.find((c) => c.id === id);
+    return m && chatTitle(m);
+  };
+  return (
+    <>
+      <ul aria-label="Needs you" className="flex min-w-0 flex-col divide-y">
+        {visible.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} who={who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} />)}
+      </ul>
+      <ShowMore left={left} onMore={more} />
+    </>
+  );
+}
+
+/** The Overview's first card. `calm`: the one line that stands in its place at zero, never a claim that is not known. */
+export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () => void }): CardView & { calm: ReactNode } {
+  const needs = useNeeds();
+  const actions = useNeedsActions();
+  const readOnly = useWriteMode() === false;
+  const now = useNow();
+  const { view, count, error } = needs;
+  const fail = error && failOf(error);
+  const note = needsNote(needs);
+  const foot = <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />;
+  const line = note && <p role="status" className="text-sm text-muted-foreground">{note}</p>;
+  return {
+    facts: { content: count > 0, loading: !view && !error, fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
+    head: count > 0 && <span className="text-sm font-semibold text-tone-warning-fg tabular-nums">{count}</span>,
+    meta: count > 0 && !needs.fresh ? `as of ${clockAt(view!.at)}` : "",
+    body: (
+      <>
+        {actions.said}
+        {line}
+        {!readOnly && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
+        {count > 0 && <NeedRows items={view!.items} chat={chat} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} first={SHOW_MORE_WIDGET} />}
+        {foot}
+      </>
+    ),
+    calm: (line || actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0))) && <div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div>,
+  };
+}
+
+interface SectionProps {
+  readOnly: boolean;
+  /** Rows shown; the rest sit behind "See all", which links to `allHref`. */
+  limit?: number;
+  allHref?: string;
+  /** Only what no approval card above it shows already. */
+  skipApprovals?: boolean;
+}
+
+/** The list on a page of its own (Tasks, Needs you). With a `limit` it takes no room at zero. */
+export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false }: SectionProps) {
+  const needs = useNeeds();
+  const actions = useNeedsActions();
+  const now = useNow();
+  const items = (needs.view?.items ?? []).filter((i) => !skipApprovals || i.kind !== "approval");
+  const note = needsNote(needs);
+  if (!items.length && (limit != null || skipApprovals)) return actions.said;
+  return (
+    <section aria-label="Needs you" className="flex flex-col gap-2">
+      {skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">Also waiting</h2> : (
+        <h2 className="flex items-center gap-2 text-sm font-semibold">Needs you {needs.count > 0 && <span className="text-muted-foreground tabular-nums">{needs.count}</span>}
+          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {needs.count}</a>}
+        </h2>
+      )}
+      {actions.said}
+      {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+      {!readOnly && !skipApprovals && <AcceptAllButton all={acceptAll(needs.view)} actions={actions} />}
+      {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedRows items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} first={SHOW_MORE_PANEL} /></div>}
+      <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />
+    </section>
+  );
+}

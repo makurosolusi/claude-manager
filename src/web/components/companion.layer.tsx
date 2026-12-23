@@ -16,7 +16,7 @@ import { bindCentral, COMPANION_ATTR, interruptConversation, isRunning, pauseCon
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import { liveLabel } from "@/components/conversation.button.tsx";
 import { hashHref, type Route } from "@/lib/hash.route.ts";
-import { Z } from "@/lib/layers.ts";
+import { FULL_PICTURE_SELECTOR, Z } from "@/lib/layers.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
@@ -299,11 +299,14 @@ export function companionHost(doc: Pick<Document, "fullscreenElement" | "querySe
   return modals[modals.length - 1] ?? doc.body;
 }
 
-/** The companion's current host, followed as full screen and modal dialogs come and go. */
-function useHost(): HTMLElement {
-  const [host, setHost] = useState(() => companionHost(document));
+/** A picture fills the screen (a viewer, the picture editor): the companion would lie on it. */
+export const pictureOpen = (doc: Pick<Document, "querySelector">): boolean => doc.querySelector(FULL_PICTURE_SELECTOR) !== null;
+
+/** The companion's current host, followed as full screen and modal dialogs come and go; null while a picture fills the screen. */
+function useHost(): HTMLElement | null {
+  const [host, setHost] = useState(() => (pictureOpen(document) ? null : companionHost(document)));
   useEffect(() => {
-    const again = () => { const h = companionHost(document); setHost((old) => (old === h ? old : h)); };
+    const again = () => { const h = pictureOpen(document) ? null : companionHost(document); setHost((old) => (old === h ? old : h)); };
     const watch = new MutationObserver(again); // a dialog's `open` flips, or an open one is removed
     watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
     document.addEventListener("fullscreenchange", again);
@@ -440,7 +443,8 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
       </div>
     </div>, pip.win.document.body);
 
-  if (minimized) return null; // in the header's managers menu until restored; the conversation stays bound to Central
+  // In the header's managers menu until restored, or away while a picture fills the screen; the conversation stays bound to Central.
+  if (minimized || !host) return null;
 
   // The bubble and status pill hang off the face (absolute), so the face never moves when they come and go; past the arc while it is open.
   const offset = open ? (touch ? TOUCH_BUTTON_PX : BUTTON_PX) + 2 * GAP_PX : GAP_PX;

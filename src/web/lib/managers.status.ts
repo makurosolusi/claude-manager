@@ -52,6 +52,7 @@ function suspended(m: Source, now: number): RowStatus {
     const n = minutesSince(m.lastEventAt, m.exit ? Date.parse(m.exit.at) : now);
     return row("sleeping", "Sleeping", "neutral", since(`Stopped after ${n === null ? "being" : `${n} min`} idle. A message wakes it.`));
   }
+  if (why === "host-stop") return row("sleeping", "Asleep", "neutral", "A message wakes it."); // it was quiet when the engine went down: nobody stopped it
   return row("stopped", "Stopped", "neutral", since(why === "host-restart" ? "Stopped by an engine restart · send a message to continue" : why === "owner" ? "Stopped by you" : undefined));
 }
 

@@ -142,33 +142,31 @@ test("the tab renders its controls with accessible names, and hides New task whe
 });
 
 const strip = (signals: Attention[], over: Partial<{ readOnly: boolean; limit: number; allHref: string }> = {}) =>
-  render(createElement(AttentionStrip, { signals, now: NOW, readOnly: false, href, open: [{ id: 12, title: "Add login page" }], inProgress: 3, onChanged: () => {}, ...over }));
+  render(createElement(AttentionStrip, { signals, now: NOW, readOnly: false, href, open: [{ id: 12, title: "Add login page" }], onChanged: () => {}, ...over }));
 
-test("the Needs you strip gives each card a reason and one main action", () => {
+test("the For the team strip gives each card a reason and one main action, and never calls itself Needs you", () => {
   const review = item(1, { status: "review" });
   const items = [review, item(2, { status: "in_progress", runs: 0, updatedAt: 0 }), item(3, { managerId: null }), item(12, { title: "Add login page" })];
   const signals = attention(items, [{ ...inboxRow(5), text: "please add the login page with google" }], NOW);
   const html = strip(signals);
-  for (const text of ["Ready for your review", "Accept", "Send back", "Looks like T-12 Add login page", "Merge into T-12", "Drop", "Nudge manager", "Nobody was told", "Open"]) expect(html).toContain(text);
+  expect(html).toContain("For the team");
+  expect(html).not.toContain("Needs you");
+  for (const text of ["Waits to be checked", "Accept", "Send back", "Looks like T-12 Add login page", "Merge into T-12", "Drop", "Nudge manager", "Nobody was told", "Open"]) expect(html).toContain(text);
   expect(strip(signals, { readOnly: true })).not.toContain("Accept");
   const capped = strip(signals, { limit: 1, allHref: "#/needs" });
   expect(capped).toContain("See all 4");
   expect(capped).not.toContain("Nobody was told");
 });
 
-test("an empty strip says nothing needs you and how much is moving", () => {
-  expect(strip([])).toContain("Nothing needs you · 3 in progress");
+test("an empty strip takes no room so the list moves up", () => {
+  expect(strip([])).toBe("");
 });
 
-test("off the Needs you tab, an empty strip takes no room so the list moves up", () => {
-  expect(render(createElement(AttentionStrip, { signals: [], now: NOW, readOnly: false, href, open: [], inProgress: 3, hideEmpty: true, onChanged: () => {} }))).toBe("");
-});
-
-test("the full Needs you list shows 20 cards, then Show more with how many are left", () => {
+test("the full strip shows 20 cards, then Show more with how many are left", () => {
   const signals = attention(Array.from({ length: 25 }, (_, i) => item(i + 1, { status: "review" })), [], NOW);
   expect(signals).toHaveLength(25);
   const html = strip(signals);
-  expect(html.match(/Ready for your review/g)).toHaveLength(20);
+  expect(html.match(/Waits to be checked/g)).toHaveLength(20);
   expect(html).toContain("Show more (5 left)");
   expect(strip(signals, { limit: 3, allHref: "#/needs" })).not.toContain("Show more");
 });

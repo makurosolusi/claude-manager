@@ -12,10 +12,10 @@ export { Skeleton } from "@/components/ui/skeleton.tsx";
 export interface ToastSpec { text: ReactNode; tone?: "success" | "danger" | "warning" | "info"; action?: { label: string; onClick: () => void }; /** A second button, after `action`. */ also?: { label: string; onClick: () => void }; /** The file whose save conflict this is about: solving it takes the toast away. */ conflict?: string }
 
 /** One toast in the shared stack; a success closes itself, a problem stays until it is closed. */
-export function PanelToast({ text, tone = "success", action, also, onClose, stack = false }: Partial<ToastSpec> & { onClose: () => void; /** The panel is too narrow for it (minimized terminal): use the page's own toast stack. */ stack?: boolean }) {
+export function PanelToast({ text, tone = "success", action, also, onClose }: Partial<ToastSpec> & { onClose: () => void }) {
   if (!text) return null;
   return (
-    <Toast placement={stack ? undefined : "panel"}tone={tone} onClose={onClose} autoDismissMs={tone === "success" ? TOAST_MS : undefined}>
+    <Toast tone={tone} onClose={onClose} autoDismissMs={tone === "success" ? TOAST_MS : undefined}>
       {text}
       <div className="flex gap-3">
         {[action, also].map((a) => a && <button key={a.label} type="button" onClick={() => { a.onClick(); onClose(); }} className="mt-1 rounded font-medium underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{a.label}</button>)}

@@ -8,11 +8,11 @@ export const TOASTER_ID = "cm-toaster";
 // At most 3 toasts show (`nth-last-child(n+4)` hides older ones until a newer one closes); a static class, so Tailwind can see it.
 // The region is a manual popover in the browser's top layer, so a toast shows above a modal <dialog> (a drawer, a confirm); the
 // popover defaults (centered, bordered, full inset) are reset here.
-// It sits top-right below the 3rem app header and the PageHeader action row (top-36), never at the bottom: the chat composer's
-// Send button, page footers and bottom bars are there, and a toast covered them. The action row ends about 124 px down (48 px
-// header + 24 px page padding + title and description, buttons aligned to the bottom): at top-14 and at top-28 (112 px) a toast
-// still covered the page's own action buttons (Contacts' Add device and Refresh).
-export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-36 bottom-auto m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
+// It is the only place for a small notice, so the owner knows where to look: the top middle. Not the right: the floating windows, the
+// file panel and the terminal's suggestion chip are there. Not the bottom: the chat composer's Send button, page footers and bottom
+// bars are there. It starts below the 3rem app header and the PageHeader action row (top-36), which ends about 124 px down (48 px
+// header + 24 px page padding + title and description): at top-14 and at top-28 (112 px) a toast covered the page's own buttons.
+export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-36 bottom-auto m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:items-center [&>*:nth-last-child(n+4)]:hidden`;
 
 /** The shared region at the end of `<body>`, created on first use (no provider to mount). */
 function region(): HTMLElement {
@@ -63,19 +63,17 @@ export interface ToastProps {
   children: ReactNode;
   /** 28rem instead of 24rem from `sm` (longer text, e.g. with an Undo). */
   wide?: boolean;
-  /** "panel": shown in place at the bottom-right of the nearest positioned ancestor (the terminal area), not in the top-right stack, which sits over the suggestion chip; only its own buttons take clicks. */
-  placement?: "panel";
 }
 
-/** Classes of the toast's own box: in the stack it takes clicks; in the panel it lets them through to what is under it, except on its buttons. */
-export const toastBoxClass = (wide: boolean | undefined, placement: ToastProps["placement"]): string =>
-  `${placement === "panel" ? `pointer-events-none absolute inset-x-3 bottom-3 max-w-[calc(100%-1.5rem)] ${Z.toast} sm:left-auto [&_button]:pointer-events-auto` : "pointer-events-auto w-full"} rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`;
+/** Classes of the toast's own box. */
+const toastBoxClass = (wide: boolean | undefined): string =>
+  `pointer-events-auto w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`;
 
-/** A floating notice in the shared top-right stack (under the app header) (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
-export function Toast({ tone, onClose, autoDismissMs, action, children, wide, placement }: ToastProps) {
+/** A floating notice in the shared stack at the top middle (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
+export function Toast({ tone, onClose, autoDismissMs, action, children, wide }: ToastProps) {
   const item = (
-    <div className={toastBoxClass(wide, placement)}>
-      {placement === "panel" ? null : <RaiseOnMount />}
+    <div className={toastBoxClass(wide)}>
+      <RaiseOnMount />
       <NoticeBar tone={tone} onClose={onClose} autoDismissMs={autoDismissMs ?? (action ? ACTION_TOAST_MS : undefined)}>
         {children}
         {action && (
@@ -85,5 +83,5 @@ export function Toast({ tone, onClose, autoDismissMs, action, children, wide, pl
     </div>
   );
   // No DOM when rendered to a string (tests): show it in place.
-  return typeof document === "undefined" || placement === "panel" ? item : createPortal(item, region());
+  return typeof document === "undefined" ? item : createPortal(item, region());
 }

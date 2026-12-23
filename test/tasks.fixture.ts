@@ -15,6 +15,8 @@ export interface FakeReg extends TasksHost {
   briefs: Map<string, string>;
   sent: { id: string; text: string }[];
   notes: { id: string; text: string }[];
+  /** What waits for the chat's next turn (`recordExit`). */
+  held: { id: string; text: string }[];
 }
 
 export function fakeReg(managers: ReturnType<TasksHost["list"]>): FakeReg {
@@ -27,6 +29,8 @@ export function fakeReg(managers: ReturnType<TasksHost["list"]>): FakeReg {
       note: async (text) => void r.notes.push({ id, text }),
     }),
     send: async (id, text) => void r.sent.push({ id, text }),
+    held: [],
+    recordExit: (id, p) => void r.held.push({ id, text: p.note }),
   };
   return r;
 }

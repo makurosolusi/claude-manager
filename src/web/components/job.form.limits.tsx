@@ -1,6 +1,6 @@
-import { ChevronRight, Minus, Plus, ShieldCheck } from "lucide-react";
-import { Field, INPUT, Section } from "@/components/job.field.tsx";
-import { limitsFor, limitsSummary, worstCase, type FieldErrors, type JobForm, type LimitKey } from "@/lib/job.form.model.ts";
+import { Minus, Plus } from "lucide-react";
+import { Field, INPUT } from "@/components/job.field.tsx";
+import { limitsFor, worstCase, type FieldErrors, type JobForm, type LimitKey } from "@/lib/job.form.model.ts";
 
 const STEP_BTN = "inline-flex size-11 shrink-0 items-center justify-center rounded-md border text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 sm:size-9";
 
@@ -13,23 +13,15 @@ export function stepValue(v: string, dir: 1 | -1, l: { min: number; max: number;
   return String(Number(next.toFixed(Math.max(dp, 2))));
 }
 
-interface Props { f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors; open: boolean; onToggle: (open: boolean) => void }
+interface Props { f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors }
 
-/** Section 3: the host-enforced caps, collapsed to one line until opened. */
-export function LimitsSection({ f, set, errors, open, onToggle }: Props) {
+/** The host-enforced caps, inside Advanced. */
+export function LimitsFields({ f, set, errors }: Props) {
   const worst = worstCase(f);
   const shown = limitsFor(f.type);
-  const bad = shown.some((l) => errors[l.key]);
   return (
-    <Section n={3} title="Limits" id="job-limits-h" className="gap-3">
-      <button type="button" aria-expanded={open} aria-controls="job-limits" onClick={() => onToggle(!open)}
-        className="flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        <ShieldCheck aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 tabular-nums">{limitsSummary(f)}</span>
-        {bad && !open && <span className="text-xs text-tone-danger-fg">Needs a fix</span>}
-        <ChevronRight aria-hidden className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} />
-      </button>
-      <div id="job-limits" hidden={!open} className="flex flex-col gap-4">
+      <div role="group" aria-labelledby="job-limits-h" className="flex flex-col gap-4">
+        <h4 id="job-limits-h" className="text-sm font-medium">Limits</h4>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {shown.map((l) => {
             const id = `job-${l.key}`;
@@ -56,6 +48,5 @@ export function LimitsSection({ f, set, errors, open, onToggle }: Props) {
           The host pauses the job when a limit is hit. Runs never push or deploy.
         </p>
       </div>
-    </Section>
   );
 }

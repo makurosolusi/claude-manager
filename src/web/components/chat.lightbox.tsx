@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { attachmentUrl } from "../../attachments/attachments.types.ts";
 import { fmtBytes, ImagePlaceholder, LOAD_FAILED } from "@/components/chat.images.tsx";
-import { Z } from "@/lib/layers.ts";
+import { FULL_PICTURE, Z } from "@/lib/layers.ts";
 import { lightboxAct, shownIndex, stepIndex } from "@/lib/lightbox.keys.ts";
 
 /** One image the lightbox can show. */
@@ -98,7 +98,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   const many = images.length > 1;
 
   const view = (
-    <div {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: "flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white" } : { role: "dialog", "aria-modal": true, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white` })} aria-label={`Image viewer: ${image.label}`}>
+    <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: "flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white" } : { role: "dialog", "aria-modal": true, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white` })} aria-label={`Image viewer: ${image.label}`}>
       <div className="flex flex-wrap items-center gap-1 p-2">
         {/* On a phone the name goes under the buttons, so all of them, Close last, fit one row. */}
         <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-full" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && ` · ${index + 1} of ${images.length}`}</p>

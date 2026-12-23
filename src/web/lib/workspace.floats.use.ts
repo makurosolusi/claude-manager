@@ -11,7 +11,7 @@ import { useNow } from "./now.ts";
 import { usePeopleChat } from "./people.use.ts";
 import { REMINDERS_PATH, type ReminderList } from "./reminders.client.ts";
 import { clockAt } from "./workspace.dock.read.ts";
-import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
+import { BADGE_POLL_MS, changedSince, FLOAT_AWAY_EVENT, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
 
 /** Asks panel `name` to toggle (the phone menu). */
 export const toggleFloat = (name: FloatName): void => void window.dispatchEvent(new CustomEvent<FloatDetail>(FLOAT_TOGGLE_EVENT, { detail: { name } }));
@@ -44,13 +44,48 @@ export function holdBack(close: () => void, win: BackWindow = window): () => voi
   };
 }
 
+/** The panels already said to be put away on this page: once each is enough. */
+const saidAway = new Set<FloatName>();
+/** Tells the panel that took the place of `name`, the first time only. */
+export function sayPutAway(name: FloatName, win: Pick<Window, "dispatchEvent"> = window, said: Set<FloatName> = saidAway): void {
+  if (said.has(name)) return;
+  said.add(name);
+  win.dispatchEvent(new CustomEvent<FloatDetail>(FLOAT_AWAY_EVENT, { detail: { name } }));
+}
+
+/** How long a panel says that another one was put away. */
+const AWAY_NOTE_MS = 10_000;
+/** The panel that was just put away for this one, for a moment; `clear` takes the line away. */
+export function usePutAway(): { away: FloatName | null; clear: () => void } {
+  const [away, setAway] = useState<FloatName | null>(null);
+  const clear = useCallback(() => setAway(null), []);
+  useEffect(() => {
+    const on = (e: Event) => setAway((e as CustomEvent<FloatDetail>).detail.name);
+    window.addEventListener(FLOAT_AWAY_EVENT, on);
+    return () => window.removeEventListener(FLOAT_AWAY_EVENT, on);
+  }, []);
+  useEffect(() => {
+    if (!away) return;
+    const t = setTimeout(clear, AWAY_NOTE_MS);
+    return () => clearTimeout(t);
+  }, [away, clear]);
+  return { away, clear };
+}
+
 /** Keeps one panel open at a time: says when `name` opens or closes, closes it when another opens, and toggles it on a FLOAT_TOGGLE_EVENT. */
 export function useFloatPeers(name: FloatName, open: boolean, setOpen: (f: (o: boolean) => boolean) => void): void {
+  const shown = useRef(open);
+  shown.current = open;
   useEffect(() => {
     window.dispatchEvent(new CustomEvent<FloatState>(FLOAT_STATE_EVENT, { detail: { name, open } }));
   }, [open, name]);
   useEffect(() => {
-    const state = (e: Event) => { const d = (e as CustomEvent<FloatState>).detail; if (d?.open && d.name !== name) setOpen(() => false); };
+    const state = (e: Event) => {
+      const d = (e as CustomEvent<FloatState>).detail;
+      if (!d?.open || d.name === name) return;
+      if (shown.current) sayPutAway(name);
+      setOpen(() => false);
+    };
     const toggle = (e: Event) => { if ((e as CustomEvent<FloatDetail>).detail?.name === name) setOpen((o) => !o); };
     window.addEventListener(FLOAT_STATE_EVENT, state);
     window.addEventListener(FLOAT_TOGGLE_EVENT, toggle);

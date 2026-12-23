@@ -9,8 +9,14 @@ export type FloatName = "chat" | "notes" | "reminders" | "jobs";
 export const FLOAT_STATE_EVENT = "cm:float-state";
 /** Window event: toggle the panel `detail.name` (the phone menu sends it). */
 export const FLOAT_TOGGLE_EVENT = "cm:float-toggle";
+/** Window event: panel `detail.name` was put away because another one opened in its place; the new one says so. */
+export const FLOAT_AWAY_EVENT = "cm:float-away";
 export interface FloatDetail { name: FloatName }
 export interface FloatState extends FloatDetail { open: boolean }
+/** Each panel's name, as its header writes it. */
+export const FLOAT_LABEL: Record<FloatName, string> = { chat: "Chat", notes: "Notes", reminders: "Reminders", jobs: "Jobs" };
+/** Said in the new panel. */
+export const putAwayText = (name: FloatName): string => `${FLOAT_LABEL[name]} is put away. Nothing is lost.`;
 
 /** The badges are read again this often while the Workspace is open. */
 export const BADGE_POLL_MS = 30_000;

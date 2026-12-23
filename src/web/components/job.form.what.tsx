@@ -35,37 +35,47 @@ export function projectOptions(projects: readonly ClaudeProject[], usedByJobs: r
   return ordered.map((p, i) => ({ value: p.cwd, label: p.name, hint: p.path_display, search: `${p.name} ${p.path_display}`, group: i < RECENT_SHOWN ? "Recent" : "All projects" }));
 }
 
-interface Props {
-  f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors;
-  agents: PickerOption[]; projects: PickerOption[]; loading: boolean;
-  /** What Cmd/Ctrl+Enter does: "creates the job" or "saves your changes". */
-  submitHint: string;
-  /** An edit keeps the job's kind. */
-  editing?: boolean;
-}
+interface FormPart { f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors }
+const describe = (id: string, err?: string) => (err ? fieldIds(id).error : fieldIds(id).hint);
 
-/** Section 1: who runs, where, and what they do each time; for a Telegram job, the message. */
-export function WhatSection({ f, set, errors, agents, projects, loading, submitHint, editing }: Props) {
-  const len = f.brief.trim().length;
+/** False when a Telegram message already has its project: nobody runs and nothing is left to choose. */
+export const needsWho = (f: Pick<JobForm, "type" | "project">): boolean => f.type !== "telegram" || !f.project;
+
+/** Step 2: the agent that does it and the project it works in; for a Telegram message only where it is filed. */
+export function WhoSection({ f, set, errors, agents, projects, loading }: FormPart & { agents: PickerOption[]; projects: PickerOption[]; loading: boolean }) {
   const telegram = f.type === "telegram";
-  const describe = (id: string, err?: string) => (err ? fieldIds(id).error : fieldIds(id).hint);
   return (
-    <Section n={1} title="What" id="job-what">
-      {!editing && (
-        <Segmented name="job-kind" label="Kind of job" value={telegram ? "telegram" : "agent"} onChange={(v) => set("type", v === "telegram" ? "telegram" : "schedule")}
-          options={[{ id: "agent", label: "Agent does a task", icon: <Bot aria-hidden className="size-4" /> }, { id: "telegram", label: "Send me a Telegram message", icon: <Send aria-hidden className="size-4" /> }]} />
-      )}
+    <Section n={2} title={telegram ? "Where" : "Who"} id="job-who">
       {!telegram && (
         <Field id="job-agent" label="Agent" error={errors.agent} hint="Runs each time on its own, with this agent's model and tools.">
           <Picker id="job-agent" label="Agent" placeholder="Choose an agent" options={agents} value={f.agent} onChange={(v) => set("agent", v)} loading={loading}
             invalid={!!errors.agent} describedBy={describe("job-agent", errors.agent)} empty="No enabled agents. Turn one on in Agents." />
         </Field>
       )}
-      {(!telegram || !f.project) && (
-        <Field id="job-project" label="Project" error={errors.project} hint={telegram ? "Where the job is filed." : "The folder the agent works in."}>
-          <Picker id="job-project" label="Project" placeholder="Choose a project" options={projects} value={f.project} onChange={(v) => set("project", v)} loading={loading}
-            invalid={!!errors.project} describedBy={describe("job-project", errors.project)} empty="No projects yet. Open a folder in Workspace first." />
-        </Field>
+      <Field id="job-project" label="Project" error={errors.project} hint={telegram ? "Where the job is filed." : "The folder the agent works in."}>
+        <Picker id="job-project" label="Project" placeholder="Choose a project" options={projects} value={f.project} onChange={(v) => set("project", v)} loading={loading}
+          invalid={!!errors.project} describedBy={describe("job-project", errors.project)} empty="No projects yet. Open a folder in Workspace first." />
+      </Field>
+    </Section>
+  );
+}
+
+interface Props extends FormPart {
+  /** What Cmd/Ctrl+Enter does: "creates the job" or "saves your changes". */
+  submitHint: string;
+  /** An edit keeps the job's kind. */
+  editing?: boolean;
+}
+
+/** Step 1: what is done each time; for a Telegram job, the message. */
+export function WhatSection({ f, set, errors, submitHint, editing }: Props) {
+  const len = f.brief.trim().length;
+  const telegram = f.type === "telegram";
+  return (
+    <Section n={1} title="What" id="job-what">
+      {!editing && (
+        <Segmented name="job-kind" label="Kind of job" value={telegram ? "telegram" : "agent"} onChange={(v) => set("type", v === "telegram" ? "telegram" : "schedule")}
+          options={[{ id: "agent", label: "Agent does a task", icon: <Bot aria-hidden className="size-4" /> }, { id: "telegram", label: "Send me a Telegram message", icon: <Send aria-hidden className="size-4" /> }]} />
       )}
       <Field id="job-brief" label={telegram ? "Message" : "Brief"} error={errors.brief}
         aside={<span aria-live="polite" className={`text-xs tabular-nums ${len > BRIEF_MAX * 0.9 ? "text-tone-warning-fg" : "text-muted-foreground"}`}>{len} / {BRIEF_MAX}</span>}

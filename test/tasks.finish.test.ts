@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import type { Database } from "bun:sqlite";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,10 +11,11 @@ import {
 } from "../src/tasks/tasks.finish.ts";
 import { gitCheck, type GitCheck } from "../src/tasks/tasks.git.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
+import { fileRows } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, applyStep, endRun, getTask, listHistory, listTasks, runsOf, setOrigin, updateFields, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
 import { createPromises } from "../src/telegram/telegram.promises.ts";
 import type { SyncCtx } from "../src/tasks/tasks.sync.ts";
-import type { RunEvidence, RunOutcome, Task, TaskStatus } from "../src/tasks/tasks.types.ts";
+import { isOpen, type RunEvidence, type RunOutcome, type Task, type TaskStatus } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID, tempRepo } from "./tasks.fixture.ts";
 
 const dirs: string[] = [];
@@ -182,6 +183,106 @@ describe("each rule failing alone keeps it open", () => {
   });
 });
 
+describe("sent back by him: only a run that ended later proves it finished", () => {
+  type Mark = [name: string, start: TaskStatus, act: (r: Rig, f: ReturnType<typeof finished>, at: number) => void];
+  const merged = (r: Rig, id: number, at: number) => {
+    const row = r.db.query<{ id: number }, SQLQueryBindings[]>("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,?,'/tmp/proj','web',?,'still broken',?) RETURNING id").get(MID, PROJECT, crypto.randomUUID(), at)!;
+    fileRows({ db: r.db, now: () => at }, { ids: [row.id], action: "merge", into: id, by: `manager:${MID}` });
+  };
+  const marks: Mark[] = [
+    ...(["in_progress", "todo", "blocked", "backlog"] as const).map((to): Mark => [`Review to ${to}`, "review", (r, f, at) => move(r.db, f.request.id, to, BY, at)]),
+    ["in progress to todo, from his phone", "in_progress", (r, f, at) => move(r.db, f.request.id, "todo", "telegram:42", at)],
+    ["a finished step he opened, that the manager closed again", "in_progress", (r, f, at) => { move(r.db, f.steps[0]!.id, "todo", BY, at); move(r.db, f.steps[0]!.id, "done", `manager:${MID}`, at); }],
+    ["his comment", "in_progress", (r, f, at) => void addHistory(r.db, f.request.id, { kind: "comment", new: "still broken" }, BY, at)],
+    ["his comment on a step", "in_progress", (r, f, at) => void addHistory(r.db, f.steps[1]!.id, { kind: "comment", new: "still broken" }, "telegram:42", at)],
+    ["his message merged into it by the manager", "in_progress", (r, f, at) => merged(r, f.request.id, at)],
+    ["his message merged into a step, which the manager then closed", "in_progress", (r, f, at) => {
+      move(r.db, f.steps[0]!.id, "review", "host", T0);
+      merged(r, f.steps[0]!.id, at);
+      move(r.db, f.steps[0]!.id, "done", `manager:${MID}`, at);
+    }],
+  ];
+  for (const [name, start, act] of marks) test(name, async () => {
+    for (const swept of [true, false]) {
+      const r = await setup({ swept });
+      const f = finished(r.db, T0, "tidy the page", start);
+      act(r, f, T0 + 1000);
+      r.wait(FINISH_QUIET_MS + 1000);
+      await r.finish.tick(); // with the old pile not done yet, this is that pass
+      r.wait(ASK_QUIET_MS);
+      await r.finish.tick();
+      expect([swept, isOpen(r.status(f.request.id)), r.finish.asks()]).toEqual([swept, true, { items: [], complete: true }]);
+      ran(r.db, f.steps[0]!.id, r.now());
+      r.wait(FINISH_QUIET_MS);
+      await r.finish.tick();
+      expect([swept, r.status(f.request.id)]).toEqual([swept, "done"]);
+    }
+  });
+
+  test("a message of his that nobody filed yet holds what would close by itself, for a day at most and only in its chat; filed as something else it lets go", async () => {
+    for (const swept of [true, false]) {
+      const say = (r: Rig, chat = MID) => r.db.query<{ id: number }, SQLQueryBindings[]>("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,?,'/tmp/proj','web',?,'masih rusak',?) RETURNING id").get(chat, PROJECT, crypto.randomUUID(), r.now())!.id;
+      const r = await setup({ swept });
+      const { request } = finished(r.db, T0);
+      say(r, "another-chat");
+      r.wait(FINISH_QUIET_MS);
+      const id = say(r);
+      await r.finish.tick();
+      await r.finish.tick();
+      expect([swept, r.status(request.id)]).toEqual([swept, "in_progress"]);
+      fileRows({ db: r.db, now: r.now }, { ids: [id], action: "question", by: `manager:${MID}` });
+      r.wait(FINISH_CHECK_MS);
+      await r.finish.tick();
+      expect([swept, r.status(request.id)]).toEqual([swept, "done"]);
+    }
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.db.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,?,'/tmp/proj','web','u-old','masih rusak',?)", [MID, PROJECT, T0]);
+    r.wait(24 * 3_600_000 - 1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    r.wait(FINISH_CHECK_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+
+  test("what does not send it back lets it close: a step he marked done, a comment of the manager", async () => {
+    const r = await setup();
+    const f = finished(r.db, T0);
+    move(r.db, f.steps[0]!.id, "review", "host", T0);
+    move(r.db, f.steps[0]!.id, "done", BY, T0 + 1000);
+    addHistory(r.db, f.request.id, { kind: "comment", new: "all merged" }, `manager:${MID}`, T0 + 1000);
+    r.wait(FINISH_QUIET_MS + 1000);
+    await r.finish.tick();
+    expect(r.status(f.request.id)).toBe("done");
+  });
+});
+
+describe("many old questions", () => {
+  /** 20,000 settled questions of this chat, as months of use leave them. */
+  const fill = (db: Database) => void db.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+    INSERT INTO owner_questions (manager_id, project, text, asked_at, state, answer, by, closed_at, delivery_uuid, delivered_at)
+    SELECT ?, ?, 'Old question ' || i || '?', ? - i, 'answered', 'yes', 'owner:loopback', ? - i, 'u' || i, ? - i FROM n`, [MID, PROJECT, T0, T0, T0]);
+
+  test("do not slow the list of 100 requests down", async () => {
+    const r = await setup();
+    for (let i = 0; i < 100; i++) finished(r.db, T0, `request ${i}`);
+    fill(r.db);
+    r.finish.asks();
+    const took = Array.from({ length: 5 }, () => { const from = performance.now(); r.finish.asks(); return performance.now() - from; });
+    expect(Math.min(...took)).toBeLessThan(40); // about 6 ms here, 130 ms when every request reads every settled question
+  });
+
+  test("one unreadable question holds up no request", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.db.run("INSERT INTO owner_questions (manager_id, project, text, asked_at) VALUES (?, ?, x'00ff', ?)", [MID, PROJECT, T0]);
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+});
+
 describe("git", () => {
   test("a merge that is not on the main branch is no proof, also when the task's branch is main; on main it is", async () => {
     const r = await setup();
@@ -270,8 +371,8 @@ describe("Undo", () => {
     expect([res.batch, res.tasks.map((t) => [t.id, t.status, t.doneAt])]).toEqual([batch, [[a.id, "review", null], [b.id, "todo", null]]]);
     expect(r.finish.closed()).toEqual([]);
     await Bun.sleep(0);
-    expect(r.reg.notes).toHaveLength(1);
-    expect(r.reg.notes[0]!.text).toContain("first one");
+    expect(r.reg.held).toHaveLength(1);
+    expect(r.reg.held[0]!.text).toContain("first one");
     for (let i = 0; i < 5; i++) {
       r.wait(ASK_QUIET_MS);
       await r.finish.tick();
@@ -392,6 +493,50 @@ describe("what cannot be proven is asked once", () => {
     expect(again.asks()).toEqual({ items: [], complete: false });
     await again.tick();
     expect(again.asks()).toMatchObject({ complete: true, items: [{ why: "merge not detected" }] });
+  });
+
+  test("Undo of his own Close puts it back on the list as it was; proven meanwhile, it closes by itself ten minutes later", async () => {
+    const r = await setup();
+    const request = unproven(r);
+    r.wait(ASK_QUIET_MS);
+    await r.finish.tick();
+    const before = r.finish.asks();
+    expect(before.items).toHaveLength(1);
+    const { batch } = r.finish.handle({ ids: [request.id], by: BY });
+    r.wait(60_000);
+    await r.finish.tick();
+    expect(r.finish.asks().items).toEqual([]);
+    r.finish.handle({ batch, undo: true, by: BY });
+    await r.finish.tick();
+    expect(r.finish.asks()).toEqual(before);
+    expect(code(() => r.finish.handle({ batch, undo: true, by: BY }))).toBe("conflict");
+    r.s.git.merged = async () => true;
+    r.wait(FINISH_QUIET_MS - 1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    r.wait(FINISH_CHECK_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+
+  test("a finished one he closed and took back does not close under his hand", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.wait(FINISH_QUIET_MS);
+    const { batch } = r.finish.handle({ ids: [request.id], by: BY });
+    r.finish.handle({ batch, undo: true, by: BY });
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+  });
+
+  test("his Close and his Undo wait as a note for the chat's next turn and start none, even while it is idle", async () => {
+    const r = await setup();
+    const a = unproven(r);
+    const { batch } = r.finish.handle({ ids: [a.id], by: BY });
+    r.finish.handle({ batch, undo: true, by: BY });
+    await Bun.sleep(0);
+    expect(r.reg.held.map((n) => [n.id, n.text.includes("tidy the page")])).toEqual([[MID, true], [MID, true]]);
+    expect([r.reg.notes, r.reg.sent]).toEqual([[], []]); // a worker note goes out as a turn when the chat is idle
   });
 
   test("Close all: closes what still waits, skips what runs again, and the second dashboard hears it is done", async () => {

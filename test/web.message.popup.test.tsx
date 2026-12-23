@@ -281,12 +281,12 @@ describe("Settings › Notifications › Messages", () => {
 });
 
 describe("the tab's unread count", () => {
-  const none = { working: 0, approvals: 0, questions: 0, errors: 0 };
+  const none = { working: 0, needs: 0, danger: false, unread: 0 };
 
   test("in the title and the icon's state while something is unread, gone once read", () => {
     expect(titleFor(tabStatus({ ...none, unread: 2 }), "cm")).toBe("(2) cm");
     expect(tabStatus({ ...none, unread: 2 })).toMatchObject({ mode: "unread", count: 2 });
-    expect(titleFor(tabStatus({ ...none, messages: 1, unread: 3 }), "cm")).toBe("(3) ! Needs you · cm");
+    expect(titleFor(tabStatus({ ...none, needs: 1, unread: 3 }), "cm")).toBe("(3) ! 1 needs you · cm");
     expect(titleFor(tabStatus(none), "cm")).toBe("cm");
   });
 });

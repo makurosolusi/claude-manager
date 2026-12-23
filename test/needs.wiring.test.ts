@@ -154,6 +154,41 @@ test("on Telegram it has a button per option with a secret masked; one press ans
   expect(turn).toContain(`"Which server?": use ${VAULT}.`); // his own choice, whole
 }, 30_000);
 
+test("a typed yes on Telegram settles the question he got there; one that never went there stays", async () => {
+  const s = await boot();
+  const m = await startChat();
+  const open = async () => (await hostCall<{ items: OwnerQuestion[] }>({ verb: "questions.list", args: { managerId: m.id } })).items.map((q) => q.id);
+  const yes = (uuid: string) => hostCall({ verb: "tasks.capture", args: { managerId: m.id, uuid, text: "ya", channel: "telegram" } });
+  const q = await ask(m.id, "Shall I use the blue one?");
+  await until(() => s.p.got.some((i) => i.dedupe === `question:${q.id}`), "Telegram message");
+  await yes("t-1");
+  expect(await open()).toEqual([]);
+  s.p.settings = { ...s.p.settings, kinds: ["done"] } as TelegramSettings;
+  const unseen = await ask(m.id, "Shall I use the big logo?");
+  await yes("t-2");
+  expect(await open()).toEqual([unseen.id]);
+}, 30_000);
+
+test("his Stop after an answer is respected: no turn starts, asleep or awake, and the answer rides with his next message", async () => {
+  const s = await boot();
+  const m = await startChat();
+  const say = (text: string) => hostCall({ verb: "send", args: { managerId: m.id, text, uuid: crypto.randomUUID() } });
+  await say("hello");
+  await until(() => s.turns().length === 1, "first turn");
+  const q = await ask(m.id, "Shall I use the blue one?");
+  await answer(q.id, "yes");
+  await hostCall({ verb: "stop", args: { managerId: m.id } });
+  const state = () => JSON.parse(readFileSync(join(home.app, "host", "state.json"), "utf8")).managers[0] as ManagerRecord;
+  await until(() => state().note?.includes(`Q-${q.id}`), "the note");
+  await Bun.sleep(300);
+  expect(s.turns()).toHaveLength(1);
+  expect(state()).toMatchObject({ status: "suspended", exit: { reason: "owner" } });
+  await say("go on");
+  const turn = await until(() => s.turns()[1], "his turn");
+  expect(turn).toContain(`Owner answered Q-${q.id}`);
+  expect(turn).toContain("go on");
+}, 30_000);
+
 test("a question held in quiet hours goes out after a restart, once; an undelivered answer too, and a snooze still holds", async () => {
   const p = phone();
   p.settings = { ...p.settings, quietHours: "00:00-23:59" } as TelegramSettings;

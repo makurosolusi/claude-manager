@@ -28,6 +28,7 @@ import { PlanCard } from "@/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { toolRuns } from "@/lib/chat.runs.ts";
+import { isForManager } from "@/lib/chat.system.ts";
 import { BLOCKED_PREFIX, blockedReason, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
@@ -173,6 +174,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         </li>
       )}
       {older.map((m) => {
+        if (isForManager(m)) return null;
         if (m.role === "user" && isStopMark(m.text)) return <li key={`t:${m.id}`} className={ROW}><StoppedLine /></li>;
         if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; }
         if (olderRuns.folded.has(m.id)) return null;
@@ -193,6 +195,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         );
       })}
       {chat.messages.map((m) => {
+        if (isForManager(m)) return null;
         if (m.role === "user" && isInjected(m.text)) { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; }
         if (liveRuns.folded.has(m.id)) return null;
         const reply = replyOf.get(m.id);

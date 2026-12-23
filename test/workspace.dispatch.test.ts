@@ -81,6 +81,7 @@ describe("workspace verbs through the host socket", () => {
     writeFileSync(join(uploadsDir(), id), PNG);
     await hostCall({ verb: "send", args: { managerId: m.id, text: "what is this?", uuid: crypto.randomUUID(), imageIds: [id] } });
     expect(JSON.parse(await reply(0))).toEqual([
+      { type: "text", text: "Image 1:" }, // each picture is named before it (T-1038, picture.marks.ts)
       { type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } },
       { type: "text", text: `${identityLine(m)}\n\n${featureMapBlock()}\n\nwhat is this?` }, // the first turn starts with the manager's identity line and the feature map
     ]);

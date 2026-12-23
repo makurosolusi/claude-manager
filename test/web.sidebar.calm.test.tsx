@@ -163,8 +163,8 @@ describe("D14 the top row", () => {
     attention: [], now: NOW, filters: { ...NO_FILTERS, idleDays: 7 }, sort: "manual", groups: [], editable: true, onFilters: noop, onSort: noop, onOpenItem: noop, onNewGroup: noop, onNavigate: noop, onCollapse: noop, onBoard: noop, onFolder: noop,
   } as never));
   test("two buttons plus More; the rest are named entries with their state", () => {
-    const buttons = [...header.matchAll(/<button([^>]*)>/g)].map((m) => m[1]!).filter((a) => !/role="menuitem"|aria-hidden="true"/.test(a) && /aria-label="(Collapse projects|Attention|More|Filter|Open folder|New project|Workspace board|New group)/.test(a));
-    expect(buttons.map((a) => /aria-label="([^"]*)"/.exec(a)![1])).toEqual(["Collapse projects", "Attention: 0 items", "More: 1 filter on"]);
+    const buttons = [...header.matchAll(/<button([^>]*)>/g)].map((m) => m[1]!).filter((a) => !/role="menuitem"|aria-hidden="true"/.test(a) && /aria-label="(Collapse projects|Needs you|More|Filter|Open folder|New project|Workspace board|New group)/.test(a));
+    expect(buttons.map((a) => /aria-label="([^"]*)"/.exec(a)![1])).toEqual(["Collapse projects", "Needs you: nothing", "More: 1 filter on"]);
     for (const name of ["Filter and sort: My order, 1 filter on", "Open folder…", "New project…", "New group", "Workspace board"]) expect(header).toMatch(new RegExp(`role="menuitem"[^>]*aria-label="${name}"|aria-label="${name}"[^>]*role="menuitem"`));
   });
 });

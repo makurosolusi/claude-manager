@@ -16,7 +16,9 @@ import { OPEN_STATUSES, STUCK_WHY, type RunEvidence, type RunOutcome, type Task,
 
 /** What the ticker needs of the manager registry (`ManagerRegistry`); tests pass a fake. */
 export interface TasksHost {
-  list(): Pick<ManagerRecord, "id" | "cwd" | "projectKey" | "brainKey" | "transcriptPath">[];
+  list(): (Pick<ManagerRecord, "id" | "cwd" | "projectKey" | "brainKey" | "transcriptPath"> & Partial<Pick<ManagerRecord, "exit">>)[];
+  /** Adds `note` to what the chat reads at the start of its next turn; a worker note (`workerControl`) starts one in an idle chat. */
+  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note: string }): unknown;
   workerList(id: string): WorkerView[];
   workerControl(id: string): { workers: { brief(taskId: string): { prompt: string } | null | undefined }; note(text: string): Promise<void> };
   send(id: string, text: string, uuid: string): Promise<void>;

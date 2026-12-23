@@ -6,7 +6,6 @@ import type { RequestView } from "../src/server/policy.requests.api.ts";
 import { historyRows } from "../src/web/components/needs.history.tsx";
 import { NeedsView } from "../src/web/components/needs.view.tsx";
 import { groupPending, managerLabel } from "../src/web/lib/needs.group.ts";
-import { countNeedsYou } from "../src/web/lib/use.managers.ts";
 
 const ap = (id: string, managerId: string, createdAt: string, status: Approval["status"] = "pending"): Approval => ({
   id, managerId, requestId: id, tool: "Bash", kind: "tool", input: { command: `run ${id}` }, createdAt, expiresAt: null, status,
@@ -18,12 +17,6 @@ const rq = (id: string, createdAt: string, managerId?: string, status: RequestVi
 
 const approvals = [ap("a2", "m2", "2026-01-01T00:05:00Z"), ap("a1", "m1", "2026-01-01T00:01:00Z"), ap("a3", "m1", "2026-01-01T00:09:00Z"), ap("done", "m1", "2026-01-01T00:00:00Z", "allowed")];
 const requests = [rq("p1", "2026-01-01T00:02:00Z"), rq("p2", "2026-01-01T00:03:00Z", "m2"), rq("old", "2026-01-01T00:00:00Z", "m1", "approved")];
-
-test("count is pending approvals plus pending policy requests", () => {
-  expect(countNeedsYou({ approvals, requests })).toBe(5);
-  expect(countNeedsYou({ approvals: [], requests: [] })).toBe(0);
-  expect(countNeedsYou({ approvals: [ap("x", "m", "2026-01-01T00:00:00Z", "denied")], requests: [rq("y", "2026-01-01T00:00:00Z", "m", "expired")] })).toBe(0);
-});
 
 test("groups per manager, oldest first, manager-less requests last", () => {
   const groups = groupPending(approvals, requests);

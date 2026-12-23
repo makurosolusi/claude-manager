@@ -71,11 +71,16 @@ beforeEach(() => {
   questions = startQuestions({
     db: tasksDb, log: (l) => logs.push(l), budgetPaused: () => false, now, later: () => undefined,
     onAsked: (question) => notifier.onEvent({ type: "question", managerId: question.managerId, question }),
-    reg: { list: () => [{ id: CHAT, projectKey: "-tmp-shop" }, { id: OTHER, projectKey: "-tmp-blog" }], inMessageTurn: () => false, workerControl: () => ({ note: async () => undefined }), send: async () => undefined },
+    shownOnTelegram: (id) => shown.some((i) => i.dedupe === `question:${id}`),
+    reg: { list: () => [{ id: CHAT, projectKey: "-tmp-shop" }, { id: OTHER, projectKey: "-tmp-blog" }], inMessageTurn: () => false, recordExit: () => undefined, send: async () => undefined },
   });
   notifier = createNotifier({
     push, issue: callbacks.issue, settings: () => ({ ...TELEGRAM_DEFAULTS, ...state.settings }), afk: () => state.afk, watching: () => state.watching, nameOf,
-    inQuiet: () => state.quiet, sleeping: () => state.asleep, now, target: () => state.target, redact,
+    inQuiet: () => state.quiet, sleeping: () => state.asleep, now, target: () => state.target, redact, log: (l) => void logs.push(l),
+    openQuestions: async (managerId) => {
+      if (state.down) throw new Error("disk full");
+      return (await call("questions.list", { managerId })).items;
+    },
   });
   const bot: TgApi = {
     call: async <T,>(method: string, params: Record<string, unknown> | FormData) => {
@@ -165,11 +170,31 @@ describe("a filed question arrives on Telegram", () => {
       state[k] = false;
       notifier.tick(() => null);
       notifier.tick(() => null);
+      await Bun.sleep(0);
       expect(shown).toHaveLength(1);
       expect(labels(last())).toEqual([["Yes", "No"]]);
       await press(last(), "Yes");
       expect(rowOf(q.id)).toMatchObject({ state: "answered", answer: "yes" });
     }
+  });
+
+  test("one held overnight and settled meanwhile never goes out; when that cannot be read it waits", async () => {
+    state.quiet = true;
+    const [answered, closed, open] = [ask("May I start the build?"), ask("May I remove the banner?"), ask("May I rename the header file?")];
+    verb("questions.answer", { answers: [{ id: answered.id, answer: "yes" }], by: "owner:loopback" });
+    verb("questions.close", { managerId: CHAT, id: closed.id, why: "not needed" });
+    state.quiet = false;
+    state.down = true;
+    for (let i = 0; i < 3; i++) {
+      notifier.tick(() => null);
+      await Bun.sleep(0);
+    }
+    expect(shown).toEqual([]);
+    expect(logs).toHaveLength(1);
+    state.down = false;
+    notifier.tick(() => null);
+    await Bun.sleep(0);
+    expect(shown.map((i) => i.dedupe)).toEqual([`question:${open.id}`]);
   });
 });
 
@@ -316,11 +341,23 @@ describe("ya semua", () => {
   test("with no or one open question, or two in another chat, the text goes on as today", async () => {
     await say("ya semua");
     const q = ask("May I delete the old logs?");
-    ask("May I start the blog?", { managerId: OTHER });
-    ask("May I rename the header file?", { managerId: OTHER });
     await say("ya semua");
-    expect(delivered.map((d) => d.text)).toEqual([`${TELEGRAM_LABEL}\nya semua`, `${TELEGRAM_LABEL}\nya semua`]);
     expect(rowOf(q.id).state).toBe("answered"); // through tasks.capture, as before
+    const mine = ask("May I start the build?");
+    const others = [ask("May I start the blog?", { managerId: OTHER }), ask("May I rename the header file?", { managerId: OTHER })];
+    await say("ya semua");
+    expect(delivered.map((d) => d.text)).toEqual(Array(3).fill(`${TELEGRAM_LABEL}\nya semua`));
+    expect([mine, ...others].map((x) => rowOf(x.id).state)).toEqual(["open", "open", "open"]); // three stand in this one Telegram chat
+  });
+
+  test("a typed yes for another chat's question, or for one that never came here, settles nothing", async () => {
+    state.watching = true; // he had the dashboard open: this one was not sent
+    const unseen = ask("May I delete the old logs?");
+    state.watching = false;
+    const other = ask("May I start the blog?", { managerId: OTHER });
+    await say("ya");
+    expect(delivered).toHaveLength(1);
+    expect([unseen, other].map((x) => rowOf(x.id).state)).toEqual(["open", "open"]);
   });
 
   test("a forwarded ya semua is someone else's words, a stranger's is nobody's", async () => {
