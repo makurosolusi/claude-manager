@@ -1,12 +1,15 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { mapLine, newMapState } from "../src/host/chat.events.ts";
-import { CACHE_WARM_MS, Condenser, QUIET_MS } from "../src/host/host.condense.ts";
+import { CACHE_WARM_MS, Condenser, LEFT_OUT_HEAD, QUIET_MS } from "../src/host/host.condense.ts";
+import { carryPath, renderCarry, type Carry } from "../src/policy/carry.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { upsertTask } from "../src/tasks/tasks.store.ts";
+import { isForManager } from "../src/web/lib/chat.system.ts";
 import { MIN, projectIn, regs, setup } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -191,6 +194,56 @@ describe("a quiet moment", () => {
     await s.until(() => (s.rec().pid === null ? true : undefined), "the exit");
     expect(s.rec().unread).toBeUndefined();
     expect(s.rec().note ?? "").not.toContain("/compact");
+  }, 15_000);
+});
+
+describe("the check after a condensing", () => {
+  const request = (s: Awaited<ReturnType<typeof chat>>, title: string) => {
+    const { id } = upsertTask(s.db, { project: "p", cwd: "/p", managerId: s.id, scope: "p", title, body: "", source: "manager", status: "todo" }, "m", 1).task;
+    s.db.run("UPDATE tasks SET kind = 'request' WHERE id = ?", [id]);
+    return id;
+  };
+  const question = (s: Awaited<ReturnType<typeof chat>>, text: string) => addQuestion(s.db, { managerId: s.id, project: "p", taskId: null, text, recommend: null, options: [], askedAt: 1, source: "tool" }).id;
+  const carry = (s: Awaited<ReturnType<typeof chat>>, text: string, ageMs = 0) => {
+    const path = carryPath(s.rec().projectKey, s.id);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    const at = new Date(Date.now() - ageMs);
+    utimesSync(path, at, at);
+  };
+
+  test("a dropped request and question go along with the next turn, once, and the page shows only his words", async () => {
+    const s = await chat();
+    const [kept, lost, asked] = [request(s, "Build the export"), request(s, "Fix the login\npage"), question(s, "Blue or green?")];
+    await s.say("BIG");
+    carry(s, `- T-${kept} [todo] Build the export, not T-${lost}\n`);
+    await s.later(20);
+    await s.logged("memory condensed");
+    await s.rest();
+    await s.say("go on");
+    await s.say("and on");
+    const note = `${LEFT_OUT_HEAD} T-${lost} Fix the login page; Q-${asked} Blue or green?`;
+    expect(s.lines()).toEqual(["BIG", "/compact", note, "go on", "and on"]);
+    expect(isForManager({ role: "user", text: note })).toBe(true);
+    const sent = s.evs().filter((e) => e.type === "user")[1]!;
+    expect(sent.type === "user" && sent.text.slice(sent.parts?.at)).toBe("go on");
+  }, 15_000);
+
+  test("a carry-over that holds everything adds nothing; one from an earlier condensing counts for nothing", async () => {
+    const s = await chat();
+    const id = request(s, "Build the export");
+    const q = question(s, "Blue or green?");
+    await s.say("BIG");
+    const whole: Carry = { v: 1, session: s.id, at: "", requests: [{ id, title: "Build the export", status: "todo" }], unfiled: [], questions: [{ id: q, text: "Blue or green?" }], helpers: [], orders: [{ at: 1, text: "T-99 [x]" }], decisions: [], files: [], commands: [], tasks: [] };
+    carry(s, renderCarry(whole, 1e9, null, null)); // as the hook writes it
+    await s.later(20);
+    await s.rest();
+    await s.say("BIG again");
+    carry(s, `- T-${id} [todo] Build the export\n`, 60 * MIN);
+    await s.later(20);
+    await s.rest();
+    await s.say("last");
+    expect(s.lines()).toEqual(["BIG", "/compact", "BIG again", "/compact", `${LEFT_OUT_HEAD} T-${id} Build the export; Q-${q} Blue or green?`, "last"]);
   }, 15_000);
 });
 

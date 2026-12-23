@@ -48,10 +48,10 @@ const NOTE_TITLES: [RegExp, "reminder" | "connection" | "restarted" | "policy" |
 
 /**
  * Notes the host writes only to steer the manager: file the owner's requests (tasks.inbox.ts), go on with open tasks (drive.rules.ts),
- * do not take a cut turn for a "no" (crash.cut.ts). They reach the manager as they are; the chat page leaves them out. Matched to the
+ * do not take a cut turn for a "no" (crash.cut.ts), what a carry-over left out (host.condense.ts). They reach the manager as they are; the chat page leaves them out. Matched to the
  * last character, and never his own words (`own`): in a message without recorded parts a note may still hold them.
  */
-const FOR_MANAGER_RE = /^\[claude-manager\] (?:\d+ owner request\(s\) are not filed yet\.[^\n]*(?:\n#\d+: [^\n]*)*|(?:Drive \(app reminder, not an owner order\):|No person rejected this\.)[^\n]*)\s*$/;
+const FOR_MANAGER_RE = /^\[claude-manager\] (?:\d+ owner request\(s\) are not filed yet\.[^\n]*(?:\n#\d+: [^\n]*)*|(?:Drive \(app reminder, not an owner order\):|Still open after this chat's memory was tidied \(app reminder, not an owner order\):|No person rejected this\.)[^\n]*)\s*$/;
 export const isForManager = (m: { role: string; text: string; own?: true }): boolean => m.role === "user" && !m.own && FOR_MANAGER_RE.test(m.text);
 
 /** What the chat shows of the notes that went ahead of a message (joined with a blank line, appendNote): all but those only for the manager; "" for nothing. */

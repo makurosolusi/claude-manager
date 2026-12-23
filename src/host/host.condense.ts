@@ -1,11 +1,17 @@
 import type { Database } from "bun:sqlite";
+import { readFileSync, statSync } from "node:fs";
 import { ownCondensing } from "../gateway/gateway.env.ts";
-import { answerUnderway } from "../tasks/tasks.handover.ts";
+import type { TurnTail } from "../managers/turn.parts.ts";
+import { carryPath } from "../policy/carry.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
+import { answerUnderway, openWorkOf } from "../tasks/tasks.handover.ts";
+import { taskRef } from "../tasks/tasks.types.ts";
+import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { HostEvent, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { TerminalLedger } from "./manager.terminal.ledger.ts";
-import type { RegistryDeps } from "./manager.types.ts";
+import type { LiveChild, RegistryDeps } from "./manager.types.ts";
 
 // A chat's memory is kept in shape by the host (docs/plans/full-chat.md, design points 4 and 6): a big chat is condensed while it is
 // quiet, with Claude Code's own `/compact`. That turn is nobody's: it is not his message, it wakes no notification, sound or unread
@@ -27,12 +33,34 @@ const TRIES_MAX = 2;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const WORKING = new Set(["running", "stopping"]);
 
+/** Opens the note about what a carry-over left out. One line: the chat page leaves it out by it (`isForManager`, web/lib/chat.system.ts). */
+export const LEFT_OUT_HEAD = "[claude-manager] Still open after this chat's memory was tidied (app reminder, not an owner order):";
+const LEFT_OUT_MAX = 20;
+const LEFT_OUT_CHARS = 200;
+/** The carry-over is written by a hook just before Claude Code says it condensed. */
+const CARRY_AGE_MS = 2 * MINUTE_MS;
+
+/** The requests (T-n) and questions (Q-n) the carry-over at `path` lists; none when it is missing or from before the condensing at `at`. */
+export function carriedRefs(path: string, at: number): Set<string> {
+  let text: string;
+  try {
+    if (statSync(path).mtimeMs < at - CARRY_AGE_MS) return new Set();
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return new Set();
+    throw new Error(`read carry-over ${path}: ${(err as Error).message}`, { cause: err });
+  }
+  return new Set([...text.matchAll(/^- (T-\d+(?= \[)|Q-\d+)/gm)].map((m) => m[1]!));
+}
+
 /** What only the host's task store knows (chat.next.ts hands it over at start). */
 export interface CondenseDesk { db: Database }
 /** What the registry tells the condenser. */
 export interface CondenseHooks {
   /** A turn of the chat ended, other than a condensing. */
   turnEnded(id: string): void;
+  /** What the carry-over after the condensing at `at` (ms) left out, as a note for the chat's next turn; null when it holds everything. */
+  leftOut(id: string, at: number): string | null;
 }
 /** A condensing under way: true once Claude Code condensed the chat, false when it did not. */
 export interface Condensing { ended: Promise<boolean> }
@@ -45,6 +73,8 @@ export abstract class RegistryCondense extends TerminalLedger {
   private readonly condensing = new Map<string, { ok: boolean; settle: (ok: boolean) => void }>();
   /** When the chat really was active last: a condensing doesn't make it unread or newer. */
   private readonly calmSince = new Map<string, string | null>();
+  /** Chats condensed since their last turn began, by the host or by Claude Code itself, and when: their carry-over is checked with the next turn. */
+  private readonly unchecked = new Map<string, number>();
 
   constructor(d: RegistryDeps) {
     super({ ...d, onEvent: (e) => this.hear(e, d.onEvent) });
@@ -131,6 +161,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     const calm = this.calmSince.get(id);
     if ((ours || quiet?.on) && calm !== undefined) this.get(id).lastEventAt = calm;
     if (ev.type === "system" && ev.kind === "compact") {
+      this.unchecked.set(id, Date.now());
       const job = this.condensing.get(id);
       if (job) job.ok = true;
     }
@@ -141,6 +172,26 @@ export abstract class RegistryCondense extends TerminalLedger {
       } else this.hooks?.turnEnded(id);
     }
     if (!ours) out(e);
+  }
+
+  /** The first turn after a condensing takes along what the carry-over left out. It is the app's note, so the chat page draws the message after it alone. */
+  protected override sendLive(rec: ManagerRecord, live: LiveChild, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
+    const note = this.leftOut(rec.id);
+    if (note) super.sendLive(rec, live, `${note}\n\n${text}`, uuid, true, images, tail ?? { chars: text.length });
+    else super.sendLive(rec, live, text, uuid, app, images, tail);
+    if (note !== undefined) this.unchecked.delete(rec.id);
+  }
+
+  /** Undefined when it could not be checked: the turn after this one tries again. */
+  private leftOut(id: string): string | null | undefined {
+    const at = this.unchecked.get(id);
+    if (at === undefined || !this.hooks) return null;
+    try {
+      return this.hooks.leftOut(id, at);
+    } catch (err) {
+      this.log(`manager ${id}: checking its carry-over failed: ${msg(err)}`);
+      return undefined;
+    }
   }
 
   /** A condensing is no work of the chat: it stays "waiting", unless a message of his came in behind it. */
@@ -169,6 +220,23 @@ export class Condenser implements CondenseHooks {
 
   turnEnded(id: string): void {
     this.tries.delete(id);
+  }
+
+  leftOut(id: string, at: number): string | null {
+    const { reg, log } = this.d;
+    const desk = reg.condenseDesk();
+    const m = reg.list().find((x) => x.id === id);
+    if (!desk || !m) return null;
+    const { requests, questions } = openWorkOf(desk.db, id);
+    const open = [...requests.map((r) => ({ ref: taskRef(r.id), text: r.title })), ...questions.map((q) => ({ ref: `Q-${q.id}`, text: q.text }))];
+    if (!open.length) return null;
+    const carried = carriedRefs(carryPath(m.projectKey, m.sessionId ?? id), at);
+    const missing = open.filter((o) => !carried.has(o.ref));
+    if (!missing.length) return null;
+    log(`manager ${id}: the carry-over left out ${missing.length} of ${open.length} open things; they go with this turn`);
+    const line = (o: { ref: string; text: string }) => `${o.ref} ${redactSecrets(o.text).replace(/\s+/g, " ").trim().slice(0, LEFT_OUT_CHARS)}`;
+    const more = missing.slice(LEFT_OUT_MAX).map((o) => o.ref);
+    return `${LEFT_OUT_HEAD} ${missing.slice(0, LEFT_OUT_MAX).map(line).join("; ")}${more.length ? `; also ${more.join(", ")}` : ""}`;
   }
 
   /** One pass over the chats; resolves once every condensing that is due has begun. */
