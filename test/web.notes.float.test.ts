@@ -6,7 +6,7 @@ import { isNewNoteKey } from "../src/web/components/notes.float.tsx";
 import { NotesList } from "../src/web/components/notes.list.tsx";
 import { SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { clampRect, defaultRect, inOwnKeys, isNotesShortcut, MIN_H, MIN_W, moveRect, noteQuoteText, NOTES_PANEL_EVENT, openNotesPanel, PREF_KEY, readPref, resizeRect, writePref, type PanelRequest } from "../src/web/lib/notes.float.ts";
-import { sortNotes } from "../src/web/lib/notes.view.ts";
+import { NO_FILTER, sortNotes } from "../src/web/lib/notes.view.ts";
 import { valueLabel } from "../src/web/lib/settings.registry.ts";
 
 const VW = 1400, VH = 900; // test-only viewport
@@ -125,13 +125,13 @@ describe("the Notes panel list (T-563)", () => {
   const noop = () => undefined;
   const meta = (id: string, o: Partial<NoteMeta> = {}): NoteMeta => ({ id, project: "_global", path: `${id}.md`, title: `Note ${id}`, tags: [], pinned: false, template: "none", created: "2026-12-01T08:00:00Z", updated: "2026-12-01T08:00:00Z", ...o });
   const render = (items: NoteMeta[], o: Partial<Parameters<typeof NotesList>[0]> = {}) => renderToStaticMarkup(createElement(NotesList, {
-    items, total: items.length, loading: false, error: null, selectedId: null, query: "", tag: null, now: NOW, onQuery: noop, onTag: noop, onOpen: noop, empty: "None.", ...o,
+    items, total: items.length, loading: false, error: null, selectedId: null, filter: NO_FILTER, onFilter: noop, now: NOW, onOpen: noop, surface: "panel", ...o,
   }));
-  test("pinned first, then Today and Earlier sections, with a 2-line preview", () => {
+  test("pinned first, then Today and This month's section, with a 2-line preview", () => {
     const out = render([meta("old"), meta("pin", { pinned: true }), meta("new", { updated: new Date(NOW).toISOString(), excerpt: "the body text" })]);
     const at = (s: string) => out.indexOf(s);
     expect(at('aria-label="Pinned"')).toBeLessThan(at('aria-label="Today"'));
-    expect(at('aria-label="Today"')).toBeLessThan(at('aria-label="Earlier"'));
+    expect(at('aria-label="Today"')).toBeLessThan(at('aria-label="December 2026"'));
     expect(out).toMatch(/class="line-clamp-2[^"]*">the body text</);
     expect(out).not.toContain(">Created "); // one visible time; Created is only in its tooltip
     expect(out).toContain("\nCreated ");
@@ -141,27 +141,27 @@ describe("the Notes panel list (T-563)", () => {
     expect(out.match(/<li /g)).toHaveLength(SHOW_MORE_PANEL);
     expect(out).toContain("Show more (3 left)");
   });
-  test("rows carry Pin, Copy link and Move to trash only when actions are given; touch screens always see them", () => {
+  test("rows carry Pin, Copy link and Move to trash only when actions are given; touch screens get them behind one 44 px button", () => {
     const actions = { onPin: noop, onCopy: noop, onTrash: noop };
     const out = render([meta("a", { pinned: true })], { actions });
     for (const l of ["Unpin", "Copy link", "Move to trash"]) expect(out).toContain(`aria-label="${l}"`);
     expect(out).toContain('aria-label="Actions for Note a"');
-    expect(out).toContain("[@media(hover:none)]:opacity-100");
-    expect(out).toContain("sm:group-focus-within:opacity-100");
+    expect(out).toMatch(/class="hidden [^"]*\[@media\(hover:none\)\]:block"><span[^>]*><button[^>]*aria-label="More"[^>]*size-touch/);
+    expect(out).toContain("group-focus-within:opacity-100");
     expect(render([meta("a")])).not.toContain("Copy link");
   });
-  test("tags read as filters: a Filter label, the active one pressed with an ×", () => {
-    const out = render([meta("a", { tags: ["work", "home"] })], { tag: "work" });
-    expect(out).toContain('aria-label="Filter by tag"');
-    expect(out).toContain(">Filter:</span>");
-    expect(out).toMatch(/aria-pressed="true"[^>]*title="Clear the #work filter"[^>]*>#work<svg/);
-    expect(out).toMatch(/aria-pressed="false"[^>]*>#home<\/button>/);
+  test("the panel has the same filters as the page, and its headers stick to its own top", () => {
+    const out = render([meta("a", { tags: ["work"] })], { filter: { ...NO_FILTER, tag: "work" } });
+    expect(out).toContain('aria-label="Kind of note"');
+    expect(out).toContain('aria-label="Filter, 1 on"');
+    expect(out).toContain('aria-label="Remove filter: #work"');
+    expect(out).toMatch(/<h3 class="sticky[^"]*top-0 bg-popover/);
+    expect(out).not.toContain("max-md:top-12");
   });
-  test("an empty list is an empty state with its action; the toolbar sits in the search row", () => {
-    const out = render([], { empty: { title: "No notes yet", line: "Jot things down.", action: { label: "New note", onClick: noop } }, toolbar: createElement("button", { id: "tb" }, "New note") });
+  test("an empty list is an empty state with New note", () => {
+    const out = render([], { onNew: noop });
     expect(out).toContain('aria-label="No notes yet"');
-    expect(out).toContain("Jot things down.");
-    expect(out.indexOf('aria-label="Search notes"')).toBeLessThan(out.indexOf('id="tb"'));
+    expect(out).toMatch(/<button[^>]*>New note<\/button>/);
   });
   test("N starts a note only without modifiers", () => {
     const k = (key: string, o: Partial<KeyboardEvent> = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o });

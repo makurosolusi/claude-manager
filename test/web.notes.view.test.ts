@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { NOTE_TEMPLATES } from "../src/notes/notes.types.ts";
+import { NOTE_TEMPLATES, type NoteMeta } from "../src/notes/notes.types.ts";
 import { templateBody } from "../src/notes/notes.templates.ts";
-import { actionItems, ago, EMPTY_NOTE, groupNotes, parseTags, previewOf, projectOf, scopeOf, sortNotes, tagCounts, TEMPLATE_CHOICES, timesTitle, titleOf } from "../src/web/lib/notes.view.ts";
-import { cwdFor } from "../src/web/pages/notes.page.tsx";
+import { listError, readGroups, toggleGroup, writeGroups } from "../src/web/lib/notes.list.use.ts";
+import {
+  actionItems, ago, cutGroups, EMPTY_NOTE, filterOf, groupNotes, isFiltered, NO_FILTER, parseTags, previewOf, projectNamer, projectOf, projectOptions, projectSlug, recordingWords, rowTime, scopeOf, sortNotes, tagCounts,
+  TEMPLATE_CHOICES, timesTitle, titleOf, type NoteFilter,
+} from "../src/web/lib/notes.view.ts";
+import { FilesError } from "../src/web/lib/workspace.files.ts";
+import { cwdFor, filterHref } from "../src/web/pages/notes.page.tsx";
 import { activeChat } from "../src/web/lib/notes.actions.use.ts";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
@@ -56,12 +61,111 @@ describe("row title, preview and sections", () => {
     expect(t).toStartWith("Updated ");
     expect(t).toContain("\nCreated ");
   });
-  test("Pinned, Today, This week, Earlier; empty sections are left out", () => {
-    const local = new Date(NOW);
-    const at = (daysBack: number, h: number) => new Date(local.getFullYear(), local.getMonth(), local.getDate() - daysBack, h).toISOString();
-    const g = groupNotes([n("old", false, at(30, 9)), n("week", false, at(3, 9)), n("pin", true, at(40, 9)), n("today", false, at(0, 0)), n("today2", false, at(0, 1))], NOW);
-    expect(g.map((s) => [s.group, s.items.map((x) => x.id)])).toEqual([["Pinned", ["pin"]], ["Today", ["today2", "today"]], ["This week", ["week"]], ["Earlier", ["old"]]]);
-    expect(groupNotes([n("a", false, at(0, 1))], NOW).map((s) => s.group)).toEqual(["Today"]);
+});
+
+describe("groups", () => {
+  const local = new Date(NOW);
+  const at = (daysBack: number, h: number) => new Date(local.getFullYear(), local.getMonth(), local.getDate() - daysBack, h).toISOString();
+  const g = (id: string, updated: string, o: Partial<NoteMeta> = {}) => ({ id, pinned: false, updated, tags: [] as string[], project: "_global", ...o });
+  const shape = (groups: { title: string; items: { id: string }[] }[]) => groups.map((s) => [s.title, s.items.map((x) => x.id)]);
+
+  test("by date: Pinned, Today, Yesterday, This week, then a group per month; empty ones are left out", () => {
+    const out = groupNotes([g("nov", at(30, 9)), g("dec", at(10, 9)), g("week", at(6, 0)), g("late", at(1, 23)), g("pin", at(40, 9), { pinned: true }), g("today", at(0, 0)), g("today2", at(0, 1)), g("nov2", at(31, 9)), g("bad", "?")], NOW);
+    expect(shape(out)).toEqual([["Pinned", ["pin"]], ["Today", ["today2", "today"]], ["Yesterday", ["late"]], ["This week", ["week"]], ["December 2026", ["dec"]], ["November 2026", ["nov", "nov2"]], ["No date", ["bad"]]]);
+    expect(out.map((s) => s.key)).toEqual(["pinned", "today", "yesterday", "week", "2026-12", "2026-11", "undated"]);
+    expect(groupNotes([g("a", at(0, 1))], NOW).map((s) => s.title)).toEqual(["Today"]);
+  });
+  test("by kind: Recordings, Voice, Text; a note without a kind is known by its recording", () => {
+    const out = groupNotes([g("t", at(0, 1)), g("v", at(0, 2), { kind: "voice" }), g("r", at(0, 3), { recording: { seconds: 5, state: "ready" } }), g("p", at(9, 3), { kind: "text", pinned: true })], NOW, "kind");
+    expect(shape(out)).toEqual([["Recordings", ["r"]], ["Voice", ["v"]], ["Text", ["p", "t"]]]);
+  });
+  test("by tag: a note is under its first tag only, the biggest group first and untagged notes last", () => {
+    const out = groupNotes([g("1", at(0, 1)), g("2", at(0, 2)), g("3", at(0, 3)), g("4", at(0, 4), { tags: ["work", "home"] }), g("5", at(0, 5), { tags: ["home"] }), g("6", at(0, 6), { tags: ["home"] })], NOW, "tag");
+    expect(shape(out)).toEqual([["#home", ["6", "5"]], ["#work", ["4"]], ["No tag", ["3", "2", "1"]]]);
+  });
+  test("by project: named after the folder, Global last", () => {
+    const nameOf = projectNamer([{ id: "/Users/me/Projects/my_shop", name: "my_shop" }]);
+    const out = groupNotes([g("1", at(0, 1)), g("2", at(0, 2)), g("3", at(0, 3), { project: "-Users-me-Projects-my-shop" })], NOW, "project", nameOf);
+    expect(shape(out)).toEqual([["my_shop", ["3"]], ["Global", ["2", "1"]]]);
+  });
+  test("the cut keeps true counts, draws nothing in a closed group and says how many rows are left", () => {
+    const groups = [{ key: "a", title: "A", items: [1, 2, 3] }, { key: "b", title: "B", items: [4, 5, 6] }, { key: "c", title: "C", items: [7, 8] }, { key: "d", title: "D", items: [9] }];
+    const cut = cutGroups(groups, (k) => k === "b", 4);
+    expect(cut.groups.map((x) => [x.key, x.items.length, x.rows, x.open])).toEqual([["a", 3, [1, 2, 3], true], ["b", 3, [], false], ["c", 2, [7], true]]);
+    expect(cut.left).toBe(2);
+    expect(cutGroups(groups, () => false, 99).left).toBe(0);
+  });
+  test("a row's time follows the calendar like the groups", () => {
+    expect(rowTime(new Date(NOW - 5 * 60_000).toISOString(), NOW)).toBe("5 min ago");
+    expect(rowTime(at(1, 23), NOW)).toBe("Yesterday");
+    expect(rowTime(at(1, 23), NOW, true)).toMatch(/\d/);
+    expect(rowTime(at(2, 23), NOW)).toBe(new Date(at(2, 23)).toLocaleDateString("en-US", { weekday: "short" }));
+    expect(rowTime("nope", NOW)).toBe("");
+  });
+  test("a recording says its length, or what is happening to it", () => {
+    expect(recordingWords({ seconds: 724, state: "ready" })).toBe("12:04");
+    expect(recordingWords({ seconds: 724, state: "recording" })).toBe("Recording now");
+    expect(recordingWords({ seconds: 724, state: "writing" })).toBe("Writing the text…");
+  });
+});
+
+describe("closed groups and grouping are remembered", () => {
+  const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+  test("a group closes and opens again, for its own grouping only", () => {
+    const s = mem();
+    writeGroups(toggleGroup({ by: "kind", closed: ["date:today"] }, "voice"), s);
+    expect(readGroups(s)).toEqual({ by: "kind", closed: ["date:today", "kind:voice"] });
+    expect(toggleGroup(readGroups(s), "voice").closed).toEqual(["date:today"]);
+  });
+  test("nothing saved, garbage or blocked storage: by date, all open", () => {
+    const s = mem();
+    expect(readGroups(s)).toEqual({ by: "date", closed: [] });
+    s.setItem("cm.notes.groups", "{nope");
+    expect(readGroups(s)).toEqual({ by: "date", closed: [] });
+    expect(readGroups({ getItem: () => { throw new Error("blocked"); }, setItem: () => undefined })).toEqual({ by: "date", closed: [] });
+  });
+});
+
+describe("filters in the link", () => {
+  const full: NoteFilter = { scope: { kind: "project", id: "/Users/me/x" }, kind: "voice", tag: "work", by: "managers", author: "manager:abc", q: "a b" };
+  const hrefParams = (href: string) => new URLSearchParams(href.split("?")[1]);
+  test("every filter survives the round trip; unknown values are ignored", () => {
+    expect(filterOf(hrefParams(filterHref(new URLSearchParams(), full)))).toEqual(full);
+    expect(filterOf(new URLSearchParams("kind=robot&by=robots"))).toEqual(NO_FILTER);
+    expect(isFiltered(NO_FILTER)).toBe(false);
+    expect(isFiltered({ ...NO_FILTER, kind: "text" })).toBe(true);
+  });
+  test("a filter change keeps the open note and the other filters; Clear all leaves only the note", () => {
+    const params = new URLSearchParams("id=note0001&tag=work&chat=m1");
+    expect(filterHref(params, { kind: "recording" })).toBe("#/notes?id=note0001&chat=m1&kind=recording&tag=work");
+    expect(filterHref(params, NO_FILTER)).toBe("#/notes?id=note0001&chat=m1");
+  });
+  test("another project closes the open note", () => {
+    expect(filterHref(new URLSearchParams("id=note0001"), { scope: { kind: "project", id: "p1" } })).toBe("#/notes?root=p1");
+    expect(filterHref(new URLSearchParams("id=note0001&root=p1&q=x"), { scope: { kind: "all" } })).toBe("#/notes?q=x");
+  });
+});
+
+describe("projects in the filter", () => {
+  const roots = [{ id: "/Users/me/Projects/shop", name: "shop", path_display: "~/Projects/shop" }, { id: "/Users/me/old/shop", name: "shop", path_display: "~/old/shop" }];
+  test("a path, its masked form and the note's key are one project; an unknown key loses the home folder", () => {
+    expect(new Set(["/Users/me/Projects/shop", "~/Projects/shop", "-Users-me-Projects-shop"].map(projectSlug))).toEqual(new Set(["Projects-shop"]));
+    expect(projectNamer([])("-Users-me-Projects-gone")).toBe("Projects-gone");
+    expect(projectNamer([])("_global")).toBe("Global");
+  });
+  test("open folders and projects with notes, most notes first, same names told apart, with no counts from an older host", () => {
+    const facets = { kind: { recording: 0, voice: 0, text: 9 }, by: { me: 9, managers: 0, workers: 0 }, tags: [], projects: [{ project: "_global", count: 4 }, { project: "-Users-me-old-shop", count: 3 }, { project: "-Users-me-gone", count: 2 }] };
+    expect(projectOptions(roots, facets, { kind: "all" })).toEqual([{ id: "/Users/me/old/shop", name: "~/old/shop", count: 3 }, { id: "-Users-me-gone", name: "gone", count: 2 }, { id: "/Users/me/Projects/shop", name: "~/Projects/shop", count: 0 }]);
+    expect(projectOptions(roots.slice(0, 1), undefined, { kind: "project", id: "/Users/me/z" }).map((p) => [p.name, p.count])).toEqual([["shop", undefined], ["z", undefined]]);
+  });
+});
+
+describe("a read that failed", () => {
+  const off = new FilesError("GET", "/api/notes", 503, "off", "host-down");
+  test("a host that is off keeps the last list; other errors say their own words", () => {
+    expect(listError(off, true)).toBe("Can't reach the host. Showing the last list.");
+    expect(listError(off, false)).toContain("Trying again");
+    expect(listError(new FilesError("GET", "/api/notes", 400, "limit must be 1 to 200"), true)).toBe("limit must be 1 to 200");
   });
 });
 
@@ -92,6 +196,7 @@ describe("action items and scope", () => {
   test("tasks go to the scope's project, else the folder a manager runs in, else the first", () => {
     const roots = [{ id: "a", name: "A" }, { id: "b", name: "B", manager: true }] as never[];
     expect(cwdFor({ kind: "project", id: "z" }, roots)).toBe("z");
+    expect(cwdFor({ kind: "project", id: "-Users-me-gone" }, roots)).toBe("b"); // a key is no folder
     expect(cwdFor({ kind: "all" }, roots)).toBe("b");
     expect(cwdFor({ kind: "global" }, [{ id: "a", name: "A" }] as never[])).toBe("a");
     expect(cwdFor({ kind: "all" }, [])).toBeUndefined();

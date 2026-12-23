@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { Bot, Laptop, User, UserRound, Users } from "lucide-react";
 import { actorOf, authorKind, authorName } from "../../notes/notes.author.ts";
-import type { NoteAuthorKind, NoteMeta } from "../../notes/notes.types.ts";
+import { NOTE_AUTHOR_KINDS, type NoteAuthorKind, type NoteMeta } from "../../notes/notes.types.ts";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_PRESSED } from "@/lib/selected.style.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { listManagers } from "@/lib/managers.client.ts";
 import { ago, stamp } from "@/lib/notes.view.ts";
@@ -62,27 +63,34 @@ export function NoteAuthorLine({ note, now }: { note: Pick<NoteMeta, "createdBy"
   );
 }
 
-const KINDS: readonly { id: NoteAuthorKind | null; label: string }[] = [{ id: null, label: "All" }, { id: "me", label: "By me" }, { id: "managers", label: "By managers" }, { id: "workers", label: "By workers" }];
+/** One choice of the note filters as a chip; `aria-pressed` gives it the selected look. */
+export const FILTER_CHIP = cn("focus-ring-inset inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-full border px-2.5 text-meta font-medium whitespace-nowrap text-muted-foreground hover:bg-surface-hover hover:text-foreground motion-safe:transition-colors motion-safe:duration-(--motion-press) max-sm:min-h-touch max-sm:min-w-touch", SELECTED_PRESSED);
+
+/** The names of the author filters: in the filter list, and as an active filter. */
+export const BY_LABEL: Readonly<Record<NoteAuthorKind, string>> = { me: "Me", managers: "Managers", workers: "Workers" };
 const ANY = "";
 
-/** All / By me / By managers / By workers, and a picker of the writers the list has. */
-export function NoteAuthorFilter({ by, author, authors, onBy, onAuthor }: {
-  by: NoteAuthorKind | null; author: string | null; authors: readonly string[]; onBy: (by: NoteAuthorKind | null) => void; onAuthor: (author: string | null) => void;
+/** "Written by" in the filter list: anyone, me, managers or workers with their counts, and one writer when the notes have several. A writer of another kind goes when the kind changes. */
+export function NoteAuthorOptions({ by, author, authors, counts, onChange }: {
+  by: NoteAuthorKind | null; author: string | null; authors: readonly string[]; counts?: Readonly<Record<NoteAuthorKind, number>>; onChange: (patch: { by?: NoteAuthorKind | null; author?: string | null }) => void;
 }) {
   const nameOf = useManagerNames();
-  const actors = [...new Map(authors.map((a) => [actorOf(a), a])).entries()];
+  const actors = [...new Map(authors.map((a) => [actorOf(a), a])).entries()].filter(([a]) => !by || authorKind(a) === by);
   if (author && !actors.some(([a]) => a === author)) actors.unshift([author, author]);
+  const pick = (next: NoteAuthorKind | null) => onChange({ by: next, author: next && author && authorKind(author) !== next ? null : author });
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Author">
-      {KINDS.map((k) => (
-        <button key={k.label} type="button" aria-pressed={k.id === by} onClick={() => onBy(k.id)}
-          className={cn("focus-ring rounded-full border px-2 py-0.5 text-meta max-sm:min-h-touch max-sm:min-w-touch", k.id === by ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-surface-hover")}>
-          {k.label}
-        </button>
-      ))}
-      {actors.length > 0 && (
-        <Select label="Written by" value={author ?? ANY} className="w-36" onChange={(e) => onAuthor(e.target.value || null)}>
-          <option value={ANY}>Any author</option>
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Written by">
+        <button type="button" aria-pressed={!by} onClick={() => pick(null)} className={FILTER_CHIP}>Anyone</button>
+        {NOTE_AUTHOR_KINDS.map((k) => (
+          <button key={k} type="button" aria-pressed={k === by} onClick={() => pick(k === by ? null : k)} className={FILTER_CHIP}>
+            {BY_LABEL[k]}{counts && <span className="tabular-nums">{counts[k]}</span>}
+          </button>
+        ))}
+      </div>
+      {(actors.length > 1 || author) && (
+        <Select label="One writer" value={author ?? ANY} className="w-full" onChange={(e) => onChange({ author: e.target.value || null })}>
+          <option value={ANY}>Any writer</option>
           {actors.map(([a, full]) => <option key={a} value={a}>{authorName(full, nameOf)}</option>)}
         </Select>
       )}
