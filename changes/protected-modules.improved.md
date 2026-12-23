@@ -1,0 +1,1 @@
+Stronger protection of your secrets, private chat and identity keys: an agent's command that could run the code behind them through a preload, an alias, a variable, a wildcard or text piped into a shell is now refused.
