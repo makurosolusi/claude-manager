@@ -59,7 +59,7 @@ export function terminalRowStatus(o: Pick<OtherRow, "status" | "workers">): RowS
   if (o.status === "busy") return { key: "working", label: "Working", tone: "info", reason: "Activity in the last 2 minutes" };
   if (o.status === "waiting") return { key: "needs_you", label: "Needs you", tone: "warning", reason: "Waiting for an answer in its terminal" };
   return o.workers > 0
-    ? { key: "idle", label: `Waiting for ${o.workers} worker${o.workers === 1 ? "" : "s"}`, tone: "info" }
+    ? { key: "idle", label: `Waiting for ${o.workers} helper${o.workers === 1 ? "" : "s"}`, tone: "info" }
     : { key: "idle", label: "Idle", tone: "success", reason: "No activity in the last 2 minutes" };
 }
 

@@ -123,7 +123,7 @@ describe("workers panel", () => {
   });
 
   test("501 reads as a terminal hint", () => {
-    expect(workerErrorText(new ManagersApiError("POST", "/x", 501, "no host control"))).toBe("This manager runs in a terminal; stop workers there.");
+    expect(workerErrorText(new ManagersApiError("POST", "/x", 501, "no host control"))).toBe("This manager runs in a terminal; stop helpers there.");
     expect(workerErrorText(new ManagersApiError("POST", "/x", 409, "unsafe"))).toContain("unsafe");
   });
 });

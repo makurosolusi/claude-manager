@@ -117,7 +117,7 @@ export function ManagerList(p: ManagerListProps) {
         <Table aria-label={p.caption}>
           <TableHeader>
             <TableRow>
-              <TableHead>Manager</TableHead><TableHead>Division</TableHead><TableHead>Status</TableHead><TableHead>Workers</TableHead>
+              <TableHead>Manager</TableHead><TableHead>Division</TableHead><TableHead>Status</TableHead><TableHead>Helpers</TableHead>
               <TableHead>Cost</TableHead><TableHead>Last activity</TableHead><TableHead>Source</TableHead><TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>

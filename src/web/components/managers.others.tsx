@@ -45,7 +45,7 @@ export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue
                 <span className="truncate font-mono text-xs text-muted-foreground">{fmtProject(o.cwd)}</span>
                 <span className="text-xs text-muted-foreground">{outsideWhere(o)} · <RelativeTime iso={o.lastTs} /></span>
                 {work?.[o.sessionId] && <SelfWorkMeter work={work[o.sessionId]} />}
-                {!!o.stalledWorkers && <span><ToneBadge tone="warning" icon={AlertTriangle}>{plural(o.stalledWorkers, "worker")} stalled</ToneBadge></span>}
+                {!!o.stalledWorkers && <span><ToneBadge tone="warning" icon={AlertTriangle}>{plural(o.stalledWorkers, "helper")} stalled</ToneBadge></span>}
                 {canWrite && <span className="mt-1 max-w-prose text-xs text-muted-foreground">{act.help}</span>}
               </span>
               {canWrite && (

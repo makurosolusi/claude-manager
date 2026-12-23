@@ -102,7 +102,7 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
     case "needs_you": return row("needs_you", "Needs you", "warning", waitingText(m.waitingOn, now) ?? "Waiting for an answer");
     case "waiting": {
       const why = waitingText(m.waitingOn, now);
-      if (workers > 0) return row("idle", `Waiting for ${plural(workers, "worker")}`, "info", why ?? "You can message it now");
+      if (workers > 0) return row("idle", `Waiting for ${plural(workers, "helper")}`, "info", why ?? "You can message it now");
       return why ? row("idle", "Waiting", "info", why) : row("idle", "Idle", "success", "Ready for your next message");
     }
     case "stuck": {

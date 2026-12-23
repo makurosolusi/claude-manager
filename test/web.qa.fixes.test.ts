@@ -36,8 +36,8 @@ afterEach(() => { globalThis.fetch = realFetch; resetSession(); closeManagersSoc
 
 describe("a manager with workers running", () => {
   test("says it waits for them; a paused or ended worker does not count", () => {
-    expect(managerStatus(rec(), NOW, runningOf([worker(), worker({ taskId: "t2" }), worker({ status: "paused" }), worker({ status: "stopped" })]))).toMatchObject({ key: "idle", label: "Waiting for 2 workers" });
-    expect(managerStatus(rec(), NOW, 1).label).toBe("Waiting for 1 worker");
+    expect(managerStatus(rec(), NOW, runningOf([worker(), worker({ taskId: "t2" }), worker({ status: "paused" }), worker({ status: "stopped" })]))).toMatchObject({ key: "idle", label: "Waiting for 2 helpers" });
+    expect(managerStatus(rec(), NOW, 1).label).toBe("Waiting for 1 helper");
     expect(managerStatus(rec(), NOW, 0).label).toBe("Idle");
     expect(managerStatus(rec({ status: "needs_you" }), NOW, 2).label).toBe("Needs you");
   });

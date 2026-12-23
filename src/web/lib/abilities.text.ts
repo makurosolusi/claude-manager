@@ -43,7 +43,7 @@ function delegation({ policy, authority }: AbilitySource): string[] {
   if (!policy || !authority) return [UNKNOWN];
   if (policy.protect !== "manager") return ["It is not asked to grant permissions in this protection mode."];
   const { caps, maxTtlMin } = authority.delegation;
-  return caps.length ? [`It may grant its workers: ${caps.map((c) => CAP_PLAIN[c]).join(", ")}. Each grant lasts up to ${maxTtlMin} min.`] : ["It may not grant its workers anything."];
+  return caps.length ? [`It may grant its helpers: ${caps.map((c) => CAP_PLAIN[c]).join(", ")}. Each grant lasts up to ${maxTtlMin} min.`] : ["It may not grant its helpers anything."];
 }
 
 export function budgetAbility({ manager, budget: b }: Pick<AbilitySource, "manager" | "budget">): string[] {
@@ -60,9 +60,9 @@ export function budgetAbility({ manager, budget: b }: Pick<AbilitySource, "manag
 
 function team(workers: AbilitySource["workers"]): string[] {
   if (!workers) return [UNKNOWN];
-  if (workers.length === 0) return ["It has no workers yet."];
+  if (workers.length === 0) return ["It has no helpers yet."];
   const n = (...s: WorkerView["status"][]) => workers.filter((w) => s.includes(w.status)).length;
-  return [`${plural(workers.length, "worker")}: ${n("running", "stopping")} running, ${n("paused")} paused, ${n("stopped", "completed", "failed")} ended.`];
+  return [`${plural(workers.length, "helper")}: ${n("running", "stopping")} running, ${n("paused")} paused, ${n("stopped", "completed", "failed")} ended.`];
 }
 
 /** Model, protection, delegation, budget and team. */

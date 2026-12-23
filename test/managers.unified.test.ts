@@ -56,7 +56,7 @@ describe("unifiedRows: one list of what runs, and what is only saved", () => {
 
 test("a host manager waiting on workers or needing an answer groups right", () => {
   const { running } = unifiedRows({ managers: [rec("a", { status: "needs_you" }), rec("b", { workers: 2 })], others: [term("t", { status: "waiting" })], now: NOW, home: null });
-  expect(running.map((r) => [r.key, r.group, r.status.label])).toEqual([["a", "attention", "Needs you"], ["b", "idle", "Waiting for 2 workers"], ["t", "attention", "Needs you"]]);
+  expect(running.map((r) => [r.key, r.group, r.status.label])).toEqual([["a", "attention", "Needs you"], ["b", "idle", "Waiting for 2 helpers"], ["t", "attention", "Needs you"]]);
 });
 
 test("a terminal manager waiting for an answer counts as needing attention, linked to its session", () => {

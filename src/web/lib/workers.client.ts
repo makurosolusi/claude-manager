@@ -21,6 +21,6 @@ export const stopAllWorkers = (id: string, force?: boolean) =>
 /** Text for a failed worker call: 501 means the manager runs in a terminal, so the host cannot control its workers. */
 export function workerErrorText(err: unknown): string {
   const status = (err as { status?: number }).status;
-  if (status === 501) return "This manager runs in a terminal; stop workers there.";
+  if (status === 501) return "This manager runs in a terminal; stop helpers there.";
   return whyOf(err);
 }

@@ -176,7 +176,7 @@ describe("Abilities tab", () => {
     const work = { edit: 12, shell: 3, read: 4, dispatch: 1, other: 0 };
     const html = view({ policy: { protect: "manager", rows: [] }, authority: authority(), work });
     expect(html).toContain("Let the manager decide.");
-    expect(html).toContain("It may grant its workers: Edit files, Run tests, Use git (local). Each grant lasts up to 90 min.");
+    expect(html).toContain("It may grant its helpers: Edit files, Run tests, Use git (local). Each grant lasts up to 90 min.");
     expect(html).toContain("Change in Protection settings");
     expect(html).toContain("Own work: 12 edits");
     expect(view({ policy: { protect: "off", rows: [] }, authority: authority() })).not.toContain("It may grant");
@@ -232,7 +232,7 @@ describe("workers and Live sessions", () => {
     expect(others([outside()], false)).not.toContain("<button");
     expect(others([outside()], false)).not.toContain("Copy to a new manager");
     const html = others([outside({ stalledWorkers: 2 })]);
-    expect(html).toContain("2 workers stalled");
+    expect(html).toContain("2 helpers stalled");
     expect(html).not.toContain("Its manager was told");
   });
 

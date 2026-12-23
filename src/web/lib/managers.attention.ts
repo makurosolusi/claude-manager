@@ -33,6 +33,6 @@ export function attentionItems(needs: NeedsState, managers: readonly ManagerRow[
     { key: "needs", n: needs.count, text: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`, href: NEEDS_HREF },
     { key: "unknown", n: note ? 1 : 0, text: () => note ?? "", href: NEEDS_HREF },
     { key: "terminal", n: asking.length, text: (n: number) => `${n} waiting in a terminal`, href: asking[0] ? hashHref(`/sessions/${encodeURIComponent(asking[0].sessionId)}`) : NEEDS_HREF },
-    { key: "stalled", n: stalledTotal, text: (n: number) => plural(n, "stalled worker"), href: stalled[0] ? hashHref(`/sessions/${encodeURIComponent(stalled[0].sessionId)}`) : hostStalled[0] ? managerHref(hostStalled[0].id) : NEEDS_HREF },
+    { key: "stalled", n: stalledTotal, text: (n: number) => plural(n, "stalled helper"), href: stalled[0] ? hashHref(`/sessions/${encodeURIComponent(stalled[0].sessionId)}`) : hostStalled[0] ? managerHref(hostStalled[0].id) : NEEDS_HREF },
   ].filter((i) => i.n > 0).map((i) => ({ key: i.key, text: i.text(i.n), href: i.href }));
 }
