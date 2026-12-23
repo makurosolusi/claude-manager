@@ -27,7 +27,7 @@ export interface ReviewRow { fromDevice: string; msgId: string; threadId: string
 export const DAY_MS = 86_400_000;
 /** At most one audit row for arrivals over the limit per device in this time. */
 export const LIMITED_AUDIT_GAP_MS = 3_600_000;
-export const SETTINGS_KEY= "messages:settings";
+export const SETTINGS_KEY ="messages:settings";
 
 /** `direct`: a message from another device goes to the manager itself, as a message it can only answer; off: friends get the reply desk, own devices a normal wake. */
 export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[]; direct: boolean }

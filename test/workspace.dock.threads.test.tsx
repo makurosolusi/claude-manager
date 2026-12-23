@@ -22,7 +22,7 @@ describe("Manager chats widget", () => {
     expect(out).toContain("Another project");
     expect(out).not.toContain("Cross-");
     expect(out).toContain('aria-label="2 unread"');
-    expect(out).toContain("Paused after 20 messages");
+    expect(out).toContain("Paused after 40 messages");
     expect(out).not.toContain("turns");
     expect(scopeText({ scope: "project" })).toBe("Another project");
   });

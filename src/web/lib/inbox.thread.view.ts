@@ -8,7 +8,9 @@ import { whyFailed } from "./workspace.files.ts";
 
 export const DIRECT_HINT = "On: the manager reads and answers their messages itself (Central only reads them), but starts no work. Off: their messages wait for you.";
 export const PHONE_DECIDE_HINT = "This works on your computer for now. On this phone you can read and write.";
-export const HIDDEN_NOTE = "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
+/** Machine messages in a row after which a conversation stops (server: peers.chat.types.ts AUTO_TURN_LIMIT). */
+export const LOOP_STOP = 40;
+export const HIDDEN_NOTE= "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
 
 /**
  * Why a message has not been read yet, and when it goes in (ms). `why`: "busy" | "loop" | "hour" | "day" | "stopped" | "off" |
@@ -68,8 +70,8 @@ export function stateLine(f: LineFacts): StateLine | null {
   // Only a message still undecided can be given to the manager.
   const open = m?.review?.state === "waiting" || m?.review?.state === "direct";
   const stopped = why === "loop" && m?.goesAt === undefined;
-  if (stopped && open) return { text: `${who} and ${f.other} wrote 40 messages without you.`, tone: "warning", act: { kind: "go", label: "Let them go on" } };
-  if (stopped || f.paused) return { text: `${who} and ${f.other} wrote ${stopped ? 40 : 20} messages without you. Write something and they go on.`, tone: "warning" };
+  if (stopped && open) return { text: `${who} and ${f.other} wrote ${LOOP_STOP} messages without you.`, tone: "warning", act: { kind: "go", label: "Let them go on" } };
+  if (stopped || f.paused) return { text: `${who} and ${f.other} wrote ${LOOP_STOP} messages without you. Write something and they go on.`, tone: "warning" };
   if (!m || asksWork(m.review) || (m.review && !open)) return null;
   const at = m.goesAt ?? (f.item?.held === "limit" ? f.item.heldUntil : undefined);
   const time = at !== undefined && at > f.now ? clock(at) : null;

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InboxRequest, RequestAnswer, type InboxRequestProps } from "../src/web/components/inbox.request.tsx";
+import { AUTO_TURN_LIMIT } from "../src/peers/peers.chat.types.ts";
+import { LOOP_STOP } from "../src/web/lib/inbox.thread.view.ts";
 import { ThreadComposer } from "../src/web/components/inbox.composer.tsx";
 import {
   InboxThread, LINE, orphanThread, ThreadBody, ThreadHeader, threadParts,
@@ -231,9 +233,10 @@ describe("the one line that says what is going on", () => {
     const day = says({ why: "day", goesAt: LATER });
     expect(day).toContain("Nabila&#x27;s device wrote a lot today. The rest goes in at 14:05.");
     expect(day).toContain(">Let it in now</button>");
-    // An older server pauses after 20 and refuses to pass one on until he writes: no button that can only fail.
+    expect(LOOP_STOP).toBe(AUTO_TURN_LIMIT);
+    // Stopped with no message that says why: nothing to pass on, so no button that can only fail.
     const old = body([msg({ review: plain })], { data: data([msg({ review: plain })], true) });
-    expect(old).toContain("Baru and Rusa wrote 20 messages without you. Write something and they go on.");
+    expect(old).toContain("Baru and Rusa wrote 40 messages without you. Write something and they go on.");
     expect(old).not.toContain("Let them go on");
   });
   test("a terminal, a budget, a failure and no answer say the reason", () => {
