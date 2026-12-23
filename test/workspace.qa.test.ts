@@ -9,7 +9,9 @@ import { ChatProcess } from "../src/host/chat.process.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { chatFacts } from "../src/web/components/workspace.active.data.tsx";
 import { ActiveStrips } from "../src/web/components/workspace.active.strips.tsx";
+import type { HealthItem } from "../src/server/managers.types.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
+import { standStill } from "../src/web/lib/stand.still.ts";
 import { startFirstChat } from "../src/web/lib/workspace.new.start.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -47,7 +49,7 @@ describe("QA-2 manager cap on a new chat", () => {
 describe("QA-3 signed-out / startup failure in a chat that already has messages", () => {
   // Repro: send a message whose child dies with authentication_failed before init. The host records exit.problem "signed-out"
   // (state.json), but the page shows the raw "authentication_failed" line, "Startup failed: crash", a stuck "Working..." and Stop;
-  // never "Claude is not signed in". ProblemCard is gated on an EMPTY chat and CrashedStrip is hidden whenever `startup` is set.
+  // never "Claude is not signed in". ProblemCard is gated on an EMPTY chat and the strip over the box is hidden whenever `startup` is set.
   test("the structured startup problem is shown whether or not the chat is empty", () => {
     const src = activeChat();
     expect(src).not.toMatch(/startup && empty/);
@@ -64,12 +66,14 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
     const facts = chatFacts(data as never, manager as never, { entries: [] } as never, { onOpenChanges: () => {} });
     expect(facts).toMatchObject({ crashed: true, turnRuns: false, working: false });
     expect(facts.startup).not.toBeNull();
-    const html = renderToStaticMarkup(createElement(ActiveStrips, {
-      health: [{ code: "startup-failed", level: "error", title: "Startup failed", message: "auth failed", actions: [] }] as never,
-      startupFailed: true, crashed: true, stopped: true, readOnly: false, act: { busy: null, error: null, actions: {} } as never,
-      paused: null, canResume: false, modeNote: null, wentOn: null, usage: null, modeError: null, onDismissModeError: () => {},
+    const failed: HealthItem = { code: "startup-failed", severity: "error", message: "auth failed", primaryAction: { label: "Retry", verb: "recover", args: {} } };
+    const over = (startup: boolean) => renderToStaticMarkup(createElement(ActiveStrips, {
+      ...standStill({ health: [failed], chat: manager, startup, budget: false, sending: false, words: false, unsent: false, hostDown: false }),
+      readOnly: false, act: { busy: null, error: null, actions: {} } as never, onStand: () => {}, comingUp: false, why: null,
+      modeNote: null, wentOn: null, usage: null, modeError: null, onDismissModeError: () => {},
     }));
-    expect(html).toBe("");
+    expect(over(!!facts.startup)).toBe("");
+    expect(over(false)).toContain("auth failed"); // it is the card that keeps it quiet
     // The composer's "This chat is stopped" line sits inside the whole message box, which needs a DOM to draw: read from its source.
     expect(web("components/workspace.active.foot.tsx")).toContain('m.status === "exited" && !startup ?');
     expect(web("components/workspace.chat.tsx")).not.toContain('chat.turn === "running" && streaming');

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ArrowUp, AtSign, FolderSearch, Hash, Paperclip, Plus, Square, SquareSlash } from "lucide-react";
 import { ACCEPT_ALL_MIN, AcceptAllOf } from "@/components/needs.all.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -12,7 +12,6 @@ import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
-import { NotSentLine } from "@/components/workspace.queue.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { useBoxLists } from "@/components/workspace.composer.lists.tsx";
@@ -47,7 +46,7 @@ const ASIDE_MAX = 2000;
 const SAY = words(
   {
     /** Why Send is off while an attachment failed: sending without it would silently drop the file. */
-    failedUpload: "A file did not upload. Remove it to send your message without it.",
+    failedUpload: "A file did not upload. Remove it to send your message without it.", uploading: "A file is still uploading.",
     signs: { "@": "Managers and files", "#": "Tasks, notes, reports", "/": "Commands and skills" },
     usePicture: "use that picture again", makeFileWhat: "make it an attachment",
     tooLong: (n: number) => `This message is ${n.toLocaleString("en")} ${n === 1 ? "character" : "characters"} too long.`,
@@ -57,7 +56,7 @@ const SAY = words(
     ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "to send",sendsNow: "sends now", newLine: "for a new line", making: "Making it an attachment…", make: "Make it an attachment",
   },
   {
-    failedUpload: "Ada file yang gagal diunggah. Hapus file itu untuk mengirim pesan tanpanya.",
+    failedUpload: "Ada file yang gagal diunggah. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih diunggah.",
     signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
     usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
     tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
@@ -120,6 +119,11 @@ export const withSign = (text: string, sign: string): string | null => (sign ===
 export const showsAcceptAll = (text: string, extras: boolean, view: NeedsView | null, chat: string | undefined): boolean =>
   !!chat && !extras && isYesToAll(text) && acceptAll(view, chat).answers.length >= ACCEPT_ALL_MIN;
 
+/** What the box tells who sends from outside it: it holds something, and why that cannot go now (null: it can). */
+export interface BoxState { holds: boolean; why: string | null }
+/** For a Send that stands outside the box (the strip over it): `send` is the box's own Send, true once it took the message; null while there is no box. */
+export interface OutsideSend { send: RefObject<(() => boolean) | null>; onState: (s: BoxState) => void }
+
 interface Props {
   /** The manager of this chat: its feedback reports come first in the `#` menu. */
   managerId?: string;
@@ -154,8 +158,7 @@ interface Props {
   blockedReason?: string;
   /** A first message is on its way (the chat is starting): Send waits, without an alert. */
   starting?: boolean;
-  /** He pressed Send while Claude was off: the words in the box say so, and once `ready` one press sends them. `gone`: the box was emptied. */
-  unsent?: { ready: boolean; gone: () => void };
+  outside?: OutsideSend;
   /** Opens the project's files to mention one (the + menu offers it when set). */
   onBrowse?: () => void;
   /** Told the box's text on every change (the new-chat page carries it into the folder Open folder lands on). */
@@ -172,7 +175,7 @@ export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolea
   s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, unsent, onAside }: Props) {
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside }: Props) {
   const readOnly = useWriteMode() === false;
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
@@ -207,13 +210,6 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, [text, live]);
   useEffect(() => onDraft?.(text), [text]);
-  // He wiped the box (or sent it): nothing is left that was not sent.
-  const hadWords = useRef(text.trim() !== "" || attach.items.length > 0);
-  useEffect(() => {
-    const has = text.trim() !== "" || attach.items.length > 0;
-    if (hadWords.current && !has) unsent?.gone();
-    hadWords.current = has;
-  }, [text, attach.items.length]);
   useEffect(() => {
     if (!fill) return;
     setText((cur) => withFill(cur, fill));
@@ -263,13 +259,20 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const t = SAY();
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
     : attach.notice || mentions.notice || againError || blockedReason || (attach.failed ? t.failedUpload : null);
-  const canSend = !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  /** What in the box itself keeps it from going. */
+  const why = tooLong ? t.tooLong(excess) : attach.failed ? t.failedUpload : attach.uploading ? t.uploading : null;
+  const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
-  const submit = (now = false) => {
-    if (text.trim() === "/clear") { clear(); return; }
-    if (!canSend) return;
-    if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return; }
+  /** This drawing of the box was sent: a second press before the next one has nothing left to send. */
+  const gone = useRef(false);
+  /** False: nothing was done with it, it stays in the box. */
+  const submit = (now = false): boolean => {
+    if (gone.current) return false;
+    if (text.trim() === "/clear") { clear(); return true; }
+    if (!canSend) return false;
+    if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
+    gone.current = true;
     setAccepting(false);
     const done = attach.items.filter((a) => a.status === "done");
     const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => draft.sent());
@@ -280,7 +283,16 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     setText("");
     attach.clear();
     mentions.clear();
+    return true;
   };
+  const holds = text.trim() !== "" || attach.items.length > 0 || mentions.items.length > 0;
+  useLayoutEffect(() => outside?.onState({ holds, why }), [holds, why]);
+  useLayoutEffect(() => {
+    gone.current = false;
+    if (!outside) return;
+    outside.send.current = () => submit();
+    return () => { outside.send.current = null; };
+  });
   const typeSign = (sign: string) => {
     setText((cur) => withSign(cur, sign) ?? cur);
     lists.typed();
@@ -302,7 +314,6 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       )}
       <MentionDropZone {...drag} />
       {lists.node}
-      {unsent && (text.trim() !== "" || attach.items.length > 0) && <div className="mb-2"><NotSentLine ready={unsent.ready && !readOnly} busy={!canSend} onSend={() => submit()} /></div>}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />

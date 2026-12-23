@@ -1,11 +1,9 @@
-// E13 and E14 on the page: a message that waits can be changed or taken back; one that could not leave stays in the box until one press.
+// E13 and E14 on the page: a message that waits can be changed or taken back; one that could not leave keeps its id (web.stand.send.test.tsx sends it).
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { QueuedLine } from "../src/web/components/workspace.queue.tsx";
-import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
 import { loadUnsent, saveUnsent, uuidFor } from "../src/web/lib/workspace.unsent.ts";
 
 const noop = () => {};
@@ -49,29 +47,8 @@ describe("E13: asking for it back", () => {
 });
 
 describe("E14: not sent yet", () => {
-  const attach = { items: [], notice: null, add: async () => {}, remove: noop, clear: noop, uploading: false, failed: false, restore: () => 0 };
   const map = new Map<string, string>();
   const box = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k), key: (i: number) => [...map.keys()][i] ?? null, get length() { return map.size; } };
-  const composer = (words: string, unsent?: object) => {
-    map.set("cm.draft.chat:m1", JSON.stringify({ text: words, images: [], at: Date.now() }));
-    const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    Object.defineProperty(globalThis, "localStorage", { value: box, configurable: true });
-    try {
-      return renderToStaticMarkup(createElement(WorkspaceComposer, { onSend: noop, working: false, onStop: noop, onNewChat: noop, meta: EMPTY_META, attach, placeholder: "Reply", draftKey: "chat:m1", unsent } as never));
-    } finally {
-      if (had) Object.defineProperty(globalThis, "localStorage", had); else delete (globalThis as { localStorage?: unknown }).localStorage;
-    }
-  };
-  test("the words stay with their mark; one press is offered only once Claude runs again", () => {
-    expect(composer("build it", { ready: false, gone: noop })).toContain("Not sent yet");
-    expect(buttons(composer("build it", { ready: false, gone: noop }))).not.toContain("Send");
-    const ready = composer("build it", { ready: true, gone: noop });
-    expect(ready).toContain("Not sent yet. Send it now?");
-    expect(buttons(ready)).toContain("Send");
-    expect(ready).toContain("build it");
-    expect(composer("build it")).not.toContain("Not sent yet");
-    expect(composer("", { ready: true, gone: noop })).not.toContain("Not sent yet");
-  });
   test("the mark survives a reload; the same words keep their id, other words get a new one", () => {
     saveUnsent("m1", { uuid: "u1", text: "build it" }, box);
     expect(loadUnsent("m1", box)).toEqual({ uuid: "u1", text: "build it" });
