@@ -1,8 +1,9 @@
 // Hooks of the Workspace floating panels: open state shared between Notes, Reminders and Jobs, and the trigger badges (polled).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NOTES_PAGE_MAX, type NoteMeta } from "../../notes/notes.types.ts";
-import type { JobListResponse, JobRunsResponse } from "../../server/jobs.types.ts";
-import { useApi, useApiMany, withQuery } from "./api.client.ts";
+import type { JobListResponse, JobView } from "../../server/jobs.types.ts";
+import type { JobRun } from "../../jobs/job.types.ts";
+import { useApi } from "./api.client.ts";
 import { JOBS_PATH } from "./jobs.client.ts";
 import { inOwnKeys } from "./notes.float.ts";
 import { listNotes } from "./notes.client.ts";
@@ -10,6 +11,9 @@ import { useNow } from "./now.ts";
 import { usePeopleChat } from "./people.use.ts";
 import { REMINDERS_PATH, type ReminderList } from "./reminders.client.ts";
 import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isAltShift, jobsBadge, jobsInOrder, markSeen, readSeen, SEEN_KEY, type FloatDetail, type FloatName, type FloatState } from "./workspace.floats.ts";
+
+/** "14:20", the time a kept result was read. */
+const clockTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** Asks panel `name` to toggle (the phone menu). */
 export const toggleFloat = (name: FloatName): void => void window.dispatchEvent(new CustomEvent<FloatDetail>(FLOAT_TOGGLE_EVENT, { detail: { name } }));
@@ -71,17 +75,18 @@ export function useSeen(key: string, open: boolean): number {
   return seen;
 }
 
-/** The jobs of the panel and the newest run of each, read again when `tick` changes. */
+/** The newest run of each job, as the job list itself carries it (one request for all of them). */
+export const lastRunOf = (jobs: readonly JobView[]) => (id: string): JobRun | undefined => jobs.find((j) => j.id === id)?.lastRun;
+
+/**
+ * The jobs of the panel and the newest run of each, read again when `tick` changes. A failed read keeps the last ones and
+ * sets `staleAt`: the time of day they were read ("" when nothing was ever read, undefined while reads work).
+ */
 export function useJobsWithRuns(tick: number) {
   const list = useApi<JobListResponse>(JOBS_PATH, {}, tick);
   const jobs = jobsInOrder(list.data?.items ?? []);
-  const runsUrl = (id: string) => withQuery(`${JOBS_PATH}/${id}/runs`, { limit: 1 });
-  const runs = useApiMany<JobRunsResponse>(jobs.map((j) => runsUrl(j.id)), tick);
-  const lastRun = (id: string) => {
-    const r = runs[runsUrl(id)];
-    return r && !(r instanceof Error) ? r.items[0] : undefined;
-  };
-  return { jobs, lastRun, loading: list.loading, error: list.error };
+  const staleAt = !list.error ? undefined : list.okAt ? clockTime(list.okAt) : "";
+  return { jobs, lastRun: lastRunOf(jobs), loading: list.loading, error: list.error, staleAt };
 }
 export type JobsData = ReturnType<typeof useJobsWithRuns>;
 

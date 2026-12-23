@@ -13,6 +13,7 @@ import { WORK_BOARD_ID } from "@/lib/workspace.layout.ts";
 import { shellOfRow } from "@/lib/shells.view.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { takeEscape } from "@/lib/escape.ts";
+import { useReturnFocus } from "@/lib/focus.return.ts";
 import { Z } from "@/lib/layers.ts";
 import { Portal } from "@/components/ui/portal.tsx";
 
@@ -92,6 +93,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
   // The latest onClose without re-running the effect (a new function each render would grab the focus again every time).
   const closeNow = useRef(onClose);
   closeNow.current = onClose;
+  useReturnFocus();
   useEffect(() => {
     close.current?.focus();
     // A dialog stacked over the board (Verify Details) takes the Esc; the board closes on the next one.

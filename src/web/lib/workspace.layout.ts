@@ -110,6 +110,7 @@ export function useChatDock() {
     layoutRef, docked: fits, open, drawerOpen: !fits && drawer, focus, focused, board, setBoard,
     /** Opens the overlay Work board; the drawer steps aside first (a modal dialog would sit over it). */
     openBoard: () => { setDrawer(false); setBoard(true); },
-    toggle: () => { if (!open) setFocus(true); set(!open); }, close: () => set(false),
+    // Only the docked column jumps to Running: the phone drawer opens at its top, where what needs the owner is.
+    toggle: () => { if (!open && fits) setFocus(true); set(!open); }, close: () => set(false),
   };
 }

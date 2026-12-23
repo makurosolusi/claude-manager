@@ -5,6 +5,7 @@ import { countdown, JobsEmptyState, JobsLoadError, JobsLoading, runningFor, type
 import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { DockCard } from "@/components/workspace.dock.cards.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -24,12 +25,13 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-soli
 const running = (r: JobRun | undefined) => r?.status === "running";
 const failed = (r: JobRun | undefined) => !!r && FAILED.has(r.status);
 
-/** The header: "2 scheduled · 1 running · 1 failed" (scheduled = active jobs); a part with nothing in it is left out. */
-export function jobsMeta(jobs: readonly JobView[], lastRun: (id: string) => JobRun | undefined): string {
+/** The header: "2 scheduled · 1 running · 1 failed" (scheduled = active jobs); a part with nothing in it is left out. `staleAt` (a failed read): "as of 14:20", or "not checked". */
+export function jobsMeta(jobs: readonly JobView[], lastRun: (id: string) => JobRun | undefined, staleAt?: string): string {
   const active = jobs.filter((j) => j.status === "active").length;
   const run = jobs.filter((j) => running(lastRun(j.id))).length;
   const bad = jobs.filter((j) => failed(lastRun(j.id))).length;
-  return [active ? `${active} scheduled` : "", run ? `${run} running` : "", bad ? `${bad} failed` : ""].filter(Boolean).join(" · ");
+  const stale = staleAt === undefined ? "" : staleAt ? `as of ${staleAt}` : "not checked";
+  return [active ? `${active} scheduled` : "", run ? `${run} running` : "", bad ? `${bad} failed` : "", stale].filter(Boolean).join(" · ");
 }
 
 /** Widget order: running now first, then the ones whose last run failed, then the rest (active by next run, then paused). */
@@ -90,6 +92,12 @@ function JobsBody({ data }: { data: WidgetData }) {
     : <JobsView jobs={data.jobs} lastRun={data.lastRun} now={now} onStart={canWrite ? setSheet : undefined} />;
   return (
     <div className="flex min-w-0 flex-col gap-2">
+      {data.error && data.jobs.length > 0 && (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
+          Couldn't check the jobs. Shown as of {data.staleAt}.
+          <Button size="sm" variant="outline" className="max-sm:h-11" onClick={data.reload}>Try again</Button>
+        </p>
+      )}
       {body}
       {sheet && <JobSheet open initial={sheet} usedProjects={data.jobs.map((j) => j.project)} onDone={() => { setSheet(null); data.reload(); }} onClose={() => setSheet(null)} />}
     </div>
@@ -108,7 +116,7 @@ function useJobsWidget(): WidgetData {
 /** The Scheduled jobs widget: "What runs on a schedule?" Its header counts scheduled, running and failed jobs. */
 export function JobsCard(props: Omit<ComponentProps<typeof DockCard>, "meta" | "children">) {
   const data = useJobsWidget();
-  return <DockCard {...props} meta={jobsMeta(data.jobs, data.lastRun)}><JobsBody data={data} /></DockCard>;
+  return <DockCard {...props} meta={jobsMeta(data.jobs, data.lastRun, data.staleAt)}><JobsBody data={data} /></DockCard>;
 }
 
 /** The expanded layer: the same widget, with its own reading. */

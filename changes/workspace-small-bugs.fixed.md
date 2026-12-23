@@ -1,0 +1,1 @@
+On the workspace page, a failed message has Try again and Edit, a job list that cannot be read says so instead of looking healthy, Esc in a search box only clears it, and many small display and focus slips are gone.

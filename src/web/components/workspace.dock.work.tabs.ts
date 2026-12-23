@@ -4,7 +4,7 @@ import type { Task } from "../../tasks/tasks.types.ts";
 import { fetchTasks, whyFailed } from "@/lib/tasks.client.ts";
 
 export type WorkTab = "todo" | "doing" | "done";
-export const WORK_TABS: readonly { id: WorkTab; label: string }[] = [{ id: "todo", label: "To do" }, { id: "doing", label: "In progress" }, { id: "done", label: "Done" }];
+export const WORK_TABS: readonly { id: WorkTab; label: string }[] = [{ id: "todo", label: "To do" }, { id: "doing", label: "Now" }, { id: "done", label: "Done" }];
 /** localStorage key of the tab last chosen in this browser. */
 export const WORK_TAB_KEY = "cm-dock-work-tab";
 /** How many finished tasks the Done tab reads. */

@@ -5,6 +5,7 @@ import { openedHref } from "@/components/workspace.open.folder.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusInitial } from "@/lib/dialog.focus.ts";
+import { useReturnFocus } from "@/lib/focus.return.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { browseFolders, createProject, defaultParentFor, hasLastParent, MAX_PROJECT_NAME, nameProblem, openPath, readLastParent, rememberParent, tildePath } from "@/lib/workspace.folders.ts";
@@ -18,6 +19,7 @@ const FIELD = "h-9 w-full min-w-0 rounded-md border border-input bg-transparent 
 function Sheet({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  useReturnFocus();
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) { d.showModal(); focusInitial(d); }

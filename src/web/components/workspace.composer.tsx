@@ -100,7 +100,8 @@ interface Props {
   managerId?: string;
   /** Sends the text (files already named in it) with the staged image ids. */
   /** `dictated`: the mic wrote into this message (it does not change spoken replies). */
-  onSend: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean) => void | Promise<boolean>;
+  /** `landed`: call it if a send that resolved false gets through later, so the saved draft goes. */
+  onSend: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean, landed?: () => void) => void | Promise<boolean>;
   /** Where this box keeps its unsent text (`chatDraftKey`, `newChatDraftKey`): it survives leaving the page and reloads; cleared when `onSend` resolves true (or returns nothing). */
   draftKey?: string;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
@@ -109,7 +110,7 @@ interface Props {
   waiting?: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
-  onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean) => void | Promise<boolean>;
+  onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean, landed?: () => void) => void | Promise<boolean>;
   /** Offers the "Question only" toggle: the message is a question, so the host does not file it as a task request. Off by default. */
   allowQuestion?: boolean;
   /** `/clear`. */
@@ -135,9 +136,9 @@ interface Props {
 }
 
 /** Text a fill takes over or goes in front of. */
-export interface ComposerFill { text: string; n: number; prefix?: boolean }
+export interface ComposerFill { text: string; n: number; prefix?: boolean; /** Put between a prefix and the draft it goes in front of. */ gap?: string }
 /** The box after a fill: a starter replaces the text; a prefix ("Ask the coder agent to follow up…: ") keeps the draft after it. */
-export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix">): string => (fill.prefix && cur.trim() ? `${fill.text}${cur.trimStart()}` : fill.text);
+export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix" | "gap">): string => (fill.prefix && cur.trim() ? `${fill.text}${fill.gap ?? ""}${cur.trimStart()}` : fill.text);
 
 /** What a key does to a menu over the box: `count` options can be moved over and picked; an `open` menu without any only closes on Esc. */
 export function menuKey(key: string, active: number, count: number, open: boolean): { do: "move" | "pick"; index: number } | { do: "close" } | null {
@@ -233,7 +234,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated);
+    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => draft.sent());
     setQuestion(false);
     draft.hold();
     // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.

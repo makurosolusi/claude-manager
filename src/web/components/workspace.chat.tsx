@@ -34,7 +34,9 @@ import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
 
-const allIds = (ids: string[], extra?: string[]) => (extra ? [...ids, ...extra] : ids);
+const PENDING_ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+
+const allIds =(ids: string[], extra?: string[]) => (extra ? [...ids, ...extra] : ids);
 
 /** How long each reply was thought about, measured on the streaming text (the finished message no longer carries its thinking). */
 export function useThoughts(streaming: ChatState["streaming"]): Record<string, { ms: number; text: string }> {
@@ -83,6 +85,9 @@ interface Props {
   hasTranscript: boolean;
   pending: PendingSend[];
   onDismissPending: (key: string) => void;
+  /** Sends a failed message again under its own key, or takes it back into the message box; absent where nothing can be sent. */
+  onRetryPending?: (key: string) => void;
+  onEditPending?: (key: string) => void;
   /** Answered approval cards and restart rows, after the messages. */
   after?: ReactNode;
   /** A turn is in flight (the page decides: a chat whose child died is not running, whatever its last event said). */
@@ -100,7 +105,7 @@ interface Props {
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry, crew = { speaker: CLAUDE_SPEAKER }, connection, sys }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, after, running, footer, onRetry, crew = { speaker: CLAUDE_SPEAKER }, connection, sys }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
@@ -237,7 +242,14 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           <UserBubble images={p.images}><PictureText text={p.text}>{(t) => <MentionText text={t} known={crew.known} />}</PictureText></UserBubble>
           {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">With {p.imageCount === 1 ? "1 image" : `${p.imageCount} images`}</p>}
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? <span className="text-tone-danger-fg">{p.unconfirmed ? "Not confirmed" : "Not sent"}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}<button type="button" className="ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
+            {p.error ? (
+              <span className="text-tone-danger-fg">
+                {p.unconfirmed ? "Not confirmed" : "Not sent"}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}
+                {onRetryPending && <button type="button" className={PENDING_ACT} onClick={() => onRetryPending(p.key)}>Try again</button>}
+                {onEditPending && !p.unconfirmed && <button type="button" className={PENDING_ACT} onClick={() => onEditPending(p.key)}>Edit</button>}
+                <button type="button" className={PENDING_ACT} onClick={() => onDismissPending(p.key)}>Dismiss</button>
+              </span>
+            ) : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
           </p>
         </li>
       ))}
@@ -245,8 +257,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   );
 }
 
-/** What a failed send says about its images (they are back in the message box to send again). */
-export const unsentImages = (n: number): string => `${n === 1 ? "1 image was" : `${n} images were`} not sent; ${n === 1 ? "it is" : "they are"} back in the message box.`;
+/** What a failed send says about its images (Try again sends them, Edit puts them back in the message box). */
+export const unsentImages = (n: number): string => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`;
 
 /** True when nothing was said yet and nothing is on its way (the empty-state greeting shows). */
 export function isEmptyChat(view: ChatView, earlier: Earlier, hasTranscript: boolean, pendingCount: number): boolean {

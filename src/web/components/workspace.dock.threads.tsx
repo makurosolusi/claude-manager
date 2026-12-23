@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
+import { ReadError } from "@/components/read.error.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
+import { whyOf } from "@/lib/managers.client.ts";
 import { LOOP_STOP } from "@/lib/inbox.thread.view.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
 import { fetchThread, fetchThreads, postToThread, type PeerThread, type PeerThreadView } from "@/lib/peers.client.ts";
@@ -17,6 +19,7 @@ export const THREADS_POLL_MS = 15_000;
 export type ManagerThread = PeerThread & { scope?: "device" | "project"; pair?: string };
 /** The label the server gives the owner's own post. */
 const OWNER_LABEL = "this device's owner";
+/** The technical text, shown only under "Details". */
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -78,7 +81,7 @@ function OpenThread({ id, onPosted }: { id: string; onPosted: () => void }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => fetchThread(id).then((v) => { setView(v); setError(null); }, (e: unknown) => setError(couldnt("open this chat", msg(e)))), [id]);
+  const load = useCallback(() => fetchThread(id).then((v) => { setView(v); setError(null); }, (e: unknown) => setError(couldnt("open this chat", whyOf(e)))), [id]);
   useEffect(() => { void load(); }, [load]);
   const post = async () => {
     setBusy(true);
@@ -88,7 +91,7 @@ function OpenThread({ id, onPosted }: { id: string; onPosted: () => void }) {
       await load();
       onPosted();
     } catch (e) {
-      setError(couldnt("post", msg(e)));
+      setError(couldnt("post", whyOf(e)));
     } finally {
       setBusy(false);
     }
@@ -117,18 +120,14 @@ export function ThreadsBody({ dataVersion = 0, panel = false }: { dataVersion?: 
       setInReview(review?.items.length ?? 0);
       setError(null);
     } catch (e) {
-      setError(couldnt("load manager chats", msg(e)));
+      setError(msg(e));
     }
   }, []);
   useEffect(() => { void load(); }, [load, dataVersion]);
   useEffect(() => startVisiblePoll(load, THREADS_POLL_MS), [load]);
   return (
     <div className="flex flex-col gap-2">
-      {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
-          {error}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={() => void load()}>Try again</Button>
-        </div>
-      )}
+      {error && <ReadError what="load manager chats" detail={error} onRetry={() => void load()} />}
       {inReview > 0 && (
         <a href={inboxPartHref("/messages")} className={cn("flex min-h-9 min-w-0 items-center rounded-md border border-tone-warning-border px-2 py-1 text-xs max-sm:min-h-11", FOCUS)}>
           {inReview === 1 ? "1 message from a friend waits for you. Review it" : `${inReview} messages from friends wait for you. Review them`}

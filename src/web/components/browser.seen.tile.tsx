@@ -34,7 +34,7 @@ export function cardPlace(url: string | null | undefined): string {
 }
 
 /** The page a detected browser shows, from the live view's page state; empty until it arrives. */
-export interface SeenPage { title: string; url: string }
+export interface SeenPage { title: string; url: string; /** No picture can be had: it runs outside this chat, so nothing here acts on it. */ outside?: boolean }
 
 /**
  * Watches detected browser `b` while `ref` is on screen (thumbnail rate) and follows its page title and URL.
@@ -48,7 +48,7 @@ export function useSeenWatch(feed: BrowserFeed | null, b: Pick<SeenView, "id" | 
     if (!feed || !watch) return;
     const show = () => {
       const s = feed.state(b.id);
-      if (s) setPage({ title: s.tabs.find((t) => t.active)?.title ?? "", url: s.url });
+      if (s) setPage({ title: s.tabs.find((t) => t.active)?.title ?? "", url: s.url, outside: s.stream === "ended" });
     };
     show();
     const off = feed.on("state", (s) => s.id === b.id && show());

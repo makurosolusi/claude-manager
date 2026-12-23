@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Ellipsis, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -37,6 +37,8 @@ export const closeMenu = (e: { currentTarget: Element }, then: () => void) => {
 
 /** Click-to-rename title: a button that turns into a text box (Enter or leaving saves, Esc cancels). */
 export function EditableTitle({ title, onRename, editing, setEditing, className }: { title: string; onRename?: (name: string) => void; editing: boolean; setEditing: (on: boolean) => void; className?: string }) {
+  /** Esc out of the box: the title button takes the focus back once it is drawn again. */
+  const back = useRef(false);
   if (!onRename) return <h1 className={cn("min-w-0 text-sm font-medium", className)}><Tooltip side="bottom" content={title} className="max-w-full"><span className="block truncate"><MentionText text={title} /></span></Tooltip></h1>;
   if (editing) {
     const done = (el: HTMLInputElement, save: boolean) => {
@@ -52,14 +54,14 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
         maxLength={TITLE_MAX}
         onFocus={(e) => e.currentTarget.select()}
         onBlur={(e) => done(e.currentTarget, true)}
-        onKeyDown={(e) => { if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); done(e.currentTarget, false); } }}
+        onKeyDown={(e) => { if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); back.current = true; done(e.currentTarget, false); } }}
         className={cn("h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm font-medium outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30", className)}
       />
     );
   }
   return (
     <h1 className={cn("min-w-0", className)}>
-      <Tooltip side="bottom" content={title} className="max-w-full"><button type="button" aria-label={`Rename chat: ${title}`} onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button></Tooltip>
+      <Tooltip side="bottom" content={title} className="max-w-full"><button type="button" ref={(b) => { if (b && back.current) { back.current = false; b.focus(); } }} aria-label={`Rename chat: ${title}`} onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button></Tooltip>
     </h1>
   );
 }

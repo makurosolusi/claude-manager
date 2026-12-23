@@ -5,6 +5,7 @@ import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
 import { getJson, isNotFound } from "./api.client.ts";
 import { modelChip } from "./divisions.team.ts";
 import { jobOf } from "./divisions.view.ts";
+import { botName } from "./bot.persona.ts";
 import type { ToolCall } from "./managers.model.ts";
 import type { TranscriptAgentCall } from "../../managers/transcript.read.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
@@ -24,6 +25,8 @@ export const botStateOf = (s: WorkerStatus): BotState => STATE_OF[s];
 /** One bot of the team as the Team view and the faces row show it. */
 export interface Bot {
   name: string;
+  /** The name people call it ("Cody"); the Team card and list use it, as Running does. */
+  nickname?: string;
   /** One-line purpose: the preset's tagline, else the agent's description. */
   job: string;
   /** The model it ran on in this chat, else its pinned model or tier. */
@@ -65,7 +68,7 @@ export function botsOf(d: Pick<DivisionView, "roster">, pool: readonly PoolAgent
     const worker = latestOf(name, list);
     const s = spend[name];
     return {
-      name, job: p ? jobOf(p) : "", worker, state: worker ? STATE_OF[worker.status] : "idle", spendUsd: s?.usd,
+      name, nickname: botName(name, pool), job: p ? jobOf(p) : "", worker,state: worker ? STATE_OF[worker.status] : "idle", spendUsd: s?.usd,
       model: s?.models.at(-1) ?? modelChip({ model: p?.model ?? null, tier: p?.tier ?? null, builtin: p?.kind === "builtin" }),
     };
   });

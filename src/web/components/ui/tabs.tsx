@@ -17,6 +17,8 @@ export interface TabsProps<T extends string> {
   idBase: string;
   /** `line` is an underline row (page tabs); `segment` is a pill group on a muted track (filters). */
   variant?: "line" | "segment";
+  /** Smaller text and padding, for a row in a narrow card. */
+  dense?: boolean;
   /** Content after the tabs, kept in view while the tabs scroll (a count, a button). */
   end?: ReactNode;
 }
@@ -38,7 +40,7 @@ const SEGMENT = "rounded-md px-3";
  * scrolls into view. The page must render the selected panel with `id="${idBase}-panel-${id}"`, `role="tabpanel"` and
  * `aria-labelledby="${idBase}-tab-${id}"`. Renders nothing with no tabs. Has no hooks of its own, so it can be called directly.
  */
-export function Tabs<T extends string>({ items, value, onChange, label, idBase, variant = "line", end }: TabsProps<T>) {
+export function Tabs<T extends string>({ items, value, onChange, label, idBase, variant = "line", end, dense }: TabsProps<T>) {
   if (!items.length) return null;
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const to = tabStep(e.key, items.findIndex((t) => t.id === value), items.length);
@@ -56,7 +58,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idBase, 
           return (
             <button key={t.id} id={`${idBase}-tab-${t.id}`} type="button" role="tab" aria-selected={on} aria-controls={`${idBase}-panel-${t.id}`}
               tabIndex={on ? 0 : -1} onClick={() => onChange(t.id)}
-              className={cn(TAB, line ? LINE : SEGMENT, on
+              className={cn(TAB, line ? LINE : SEGMENT, dense && "px-2 text-xs", on
                 ? (line ? SELECTED_LINE : SELECTED_FILL)
                 : cn("text-muted-foreground hover:text-foreground", line && "border-transparent"))}>
               {t.label}

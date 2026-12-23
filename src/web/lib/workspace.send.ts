@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { NotConfirmedError, sendUntilLanded, whyOf } from "./managers.client.ts";
 import type { DraftImage } from "./chat.draft.ts";
@@ -8,23 +8,55 @@ import { sendWorkspaceMessage } from "./workspace.client.ts";
 /** A sent image as the composer had it: its staged id and its name, enough to put it back. */
 export type SentImage = DraftImage;
 
-/** Sends from this tab with "sending…" shown until the host echoes the message (same uuid). Like `useSessionActions.send`, plus attachments; a failed send hands its images to `onFailed` (back into the composer). */
-export function useWorkspaceSend(id: string, onFailed?: (images: SentImage[]) => void) {
+/**
+ * Sends from this tab with "sending…" shown until the host echoes the message (same uuid). Like `useSessionActions.send`, plus
+ * attachments. A failed one stays in the list: `retry` sends it again under the same uuid, `take` hands it back for editing.
+ */
+export function useWorkspaceSend(id: string) {
   const [pending, setPending] = useState<PendingSend[]>([]);
+  /** How to send each listed message again, by key; `busy` while an ask is out, so a double click sends once. */
+  const sends = useRef(new Map<string, { text: string; attachments?: SentImage[]; busy: boolean; go: () => Promise<boolean> }>());
   const patch = (key: string, p: Partial<PendingSend>) => setPending((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
-  /** Resolves true once the host accepted the message (or its outcome stayed unknown: it may have arrived), false when the send failed. */
-  const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated = false): Promise<boolean> => {
+  const dismiss = (key: string) => { sends.current.delete(key); setPending((l) => l.filter((x) => x.key !== key)); };
+  /**
+   * Resolves true once the host accepted the message (or its outcome stayed unknown: it may have arrived), false when the send
+   * failed. `landed` runs when a later `retry` gets it through (the composer's saved draft goes then).
+   */
+  const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void): Promise<boolean> => {
     const key = crypto.randomUUID();
-    const uuid = crypto.randomUUID(); // kept across asks: a send nobody answered is asked again under it, never sent twice
+    const uuid = crypto.randomUUID(); // kept across asks and retries: the host files one message per uuid, so it is never sent twice
     setPending((l) => [...l, { key, text, ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
     const context = takeFocusLine(text, dictated); // what the owner points at, taken once for every retry
-    return sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, uuid, dictated, context)).then((r) => { patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) }); return true; }, (e: unknown) => {
-      // Unconfirmed: keep the uuid so the message drops out of the list once the host echoes it, and keep the images (they may be in it).
+    let retried = false;
+    const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, uuid, dictated, context)).then((r) => {
+      patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) });
+      if (retried) landed?.();
+      return true;
+    }, (e: unknown) => {
+      retried = true;
+      entry.busy = false;
+      // Unconfirmed: keep the uuid so the message drops out of the list once the host echoes it.
       if (e instanceof NotConfirmedError) { patch(key, { uuid, error: whyOf(e), unconfirmed: true }); return true; } // true: the saved draft goes too, or it would come back and be sent a second time
       patch(key, { error: whyOf(e) });
-      if (attachments?.length) onFailed?.(attachments);
       return false;
     });
+    const entry = { text, attachments, busy: true, go };
+    sends.current.set(key, entry);
+    return go();
   };
-  return { pending, send, dismiss: (key: string) => setPending((l) => l.filter((x) => x.key !== key)) };
+  const retry = (key: string) => {
+    const s = sends.current.get(key);
+    if (!s || s.busy) return;
+    s.busy = true;
+    patch(key, { error: undefined, unconfirmed: false });
+    void s.go();
+  };
+  /** The failed message as it was, taken off the list (to be edited and sent as a new one). */
+  const take = (key: string): { text: string; images: SentImage[] } | null => {
+    const s = sends.current.get(key);
+    if (!s || s.busy) return null;
+    dismiss(key);
+    return { text: s.text, images: s.attachments ?? [] };
+  };
+  return { pending, send, dismiss, retry, take };
 }

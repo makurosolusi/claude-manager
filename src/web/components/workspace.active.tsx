@@ -85,7 +85,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const meta = useChatMeta(id);
   const hidePaths = usePrivacy();
   const attach = useAttachments(root?.id);
-  const out = useWorkspaceSend(id, attach.restore); // a failed send puts its images back in the message box
+  const out = useWorkspaceSend(id);
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;
@@ -165,6 +165,14 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const outcome = outcomeOf(totals, stopped, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
   const summary = team && totals.ms !== undefined ? summaryOf(botNamesOf(lastCalls).length, spanOf(totals.ms, turnWorkers), totals.costUsd) : undefined;
   const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
+  const canSend = !readOnly && m.status !== "exited";
+  /** A failed message goes back into the box, in front of anything typed since, with its pictures and their numbers. */
+  const editPending = (key: string) => {
+    const back = out.take(key);
+    if (!back) return;
+    const before = attach.restore(back.images);
+    setFill((f) => ({ text: shiftMarks(back.text, back.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+  };
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
@@ -206,7 +214,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <ScrollPane scroll={scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
+            : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>
@@ -222,8 +230,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             managerId={id}
             draftKey={chatDraftKey(id)}
             allowQuestion
-            onSend={(t, images, question, dictated) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated); }}
-            onSendNow={(t, images, question, dictated) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated); }}
+            onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated, landed); }}
+            onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated, landed); }}
             working={working}
             waiting={waiting > 0}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}

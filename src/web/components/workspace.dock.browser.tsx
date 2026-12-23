@@ -201,7 +201,7 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
           <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : "Browser"}</Truncate>
           <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={`${meta}. ${NOT_OURS}`}>{meta}<span className="sr-only">. {NOT_OURS}</span></p>
           {!watchable && <SeenPicture seen={b} feed={feed} connected={connected} page={page} />}
-          {asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
+          {page.outside ? null : asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
               <Button size="sm" variant="secondary" className={TOUCH} disabled title="A detected browser cannot be taken over." aria-label={`Take over ${name}`}>Take over</Button>
               <StopIcon name={name} onClick={() => setAsking(true)} />
