@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import { toastBoxClass } from "../src/web/components/toaster.tsx";
-import { TeamCard } from "../src/web/components/workspace.dock.team.tsx";
 import { useListKeys } from "../src/web/lib/list.keys.ts";
 
 // QC batch 8 (main 1eddd70d), run in a real browser on an isolated dashboard. Each test pins one measured failure and fails on purpose
@@ -45,12 +43,4 @@ test("the Jobs panel's job title link has a 44 px tap target on a phone", async 
   const cls = /<a href=\{hashHref\(`\/jobs\/\$\{j\.id\}`\)\} className="([^"]*)"/.exec(src)?.[1] ?? "";
   expect(cls).not.toBe("");
   expect(cls).toMatch(/max-sm:min-h-(touch|11)/);
-});
-
-// LOW: Team widget with 8 bots shows "Show more (3 left)" twice once opened: under the faces row (below the expanded list) and in the list.
-test("the Team widget offers one Show more for its bots, not two", () => {
-  const bots = Array.from({ length: 8 }, (_, i) => ({ name: `bot${i}`, job: "", model: "m", state: "idle" })) as never;
-  const team = { id: "default", name: "Default", purpose: "", roster: [], icon: null, color: null } as never;
-  const html = renderToStaticMarkup(<TeamCard team={team} bots={bots} managerId="m1" workers={null} readOnly />);
-  expect(html.match(/Show more/g)?.length).toBe(1);
 });

@@ -1,0 +1,83 @@
+import { ChevronRight } from "lucide-react";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { leftTone } from "@/components/workspace.team.tsx";
+import { cn } from "@/lib/cn.ts";
+import { fmtModel, fmtUsd } from "@/lib/format.ts";
+import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
+import { rerouteNote } from "@/lib/reroute.ts";
+import { asOf } from "@/lib/workspace.dock.read.ts";
+import { useSessionNumbers, type SessionData } from "@/lib/workspace.session.numbers.ts";
+import { contextLeft } from "@/lib/workspace.team.ts";
+
+/** What the Cost row measures: the CLI's running `total_cost_usd` for this chat's Claude process, priced from tokens (not a bill). */
+const COST_TIP = "Estimated from token prices: the total for this chat since its Claude process started, workers included. Not your bill.";
+
+/** "claude-opus-4-7-20260101" → "Opus 4.7"; a model outside the known families keeps its short id. */
+export function modelName(model: string | undefined): string {
+  const family = model ? modelFamily(model) : "other";
+  if (!model || family === "other") return fmtModel(model);
+  const version = fmtModel(model).match(/(\d+)-(\d+)\s*$|(\d+)\s*$/);
+  return [FAMILY_LABEL[family], version ? (version[3] ?? `${version[1]}.${version[2]}`) : ""].filter(Boolean).join(" ");
+}
+
+/** True when another model answered; a bare alias ("opus", "sonnet[1m]") is met by any model of that family. */
+export function isRerouted(requested: string, served: string): boolean {
+  const alias = requested.toLowerCase().replace(/\[1m\]$/, "");
+  if (alias === "opus" || alias === "sonnet" || alias === "haiku" || alias === "fable") return modelFamily(served) !== alias;
+  return modelName(served) !== modelName(requested);
+}
+
+type Numbers = SessionData & { at?: number };
+
+/** What the Memory left row means. */
+const MEMORY_TIP = "How much more this chat can hold before older messages are summarised";
+
+/** This chat: the model, the memory left as a bar, and what this chat cost so far (workers included). */
+export function SessionBody({ session: s }: { session: Numbers }) {
+  const left = contextLeft(s.usedPct);
+  const row = "flex min-w-0 items-center justify-between gap-3";
+  return (
+    <dl className="flex flex-col gap-3 text-sm">
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground">Model</dt><dd className="min-w-0 truncate" title={s.model && s.requested && isRerouted(s.requested, s.model) ? rerouteNote(s.requested, s.model) : undefined}>{modelName(s.model)}</dd></div>
+      {left === null ? (
+        <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className="text-muted-foreground" title={MEMORY_TIP}>not reported yet</dd></div>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <div className={row}><dt className="text-xs text-muted-foreground" title={MEMORY_TIP}>Memory left</dt><dd className={cn("tabular-nums", leftTone(left))} title={MEMORY_TIP}>{left}%</dd></div>
+          <div role="meter" aria-label="Memory left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={left} className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div style={{ width: `${left}%` }} className={cn("h-full rounded-full bg-current motion-safe:transition-[width] motion-safe:duration-500", leftTone(left))} />
+          </div>
+        </div>
+      )}
+      <div className={row}><dt className="shrink-0 text-xs text-muted-foreground" title={COST_TIP}>Cost so far (est.)</dt><dd className="tabular-nums" title={COST_TIP}>{s.costUsd > 0 ? fmtUsd(s.costUsd) : <span className="text-muted-foreground">not reported yet</span>}</dd></div>
+      {s.at && <p className="text-xs text-muted-foreground">Memory and cost {asOf(s.at)}, when this chat last ran.</p>}
+    </dl>
+  );
+}
+
+/** The line's parts: "Opus 5.6", "memory 90%", "$13.76", and "as of 14:02" for numbers from the last run. A part nobody reported is left out. */
+export function sessionParts(s: Numbers): { model: string; left: number | null; rest: string[] } {
+  const left = contextLeft(s.usedPct);
+  return { model: s.model ? modelName(s.model) : "", left, rest: [s.costUsd > 0 ? fmtUsd(s.costUsd) : "", s.at ? asOf(s.at) : ""].filter(Boolean) };
+}
+
+/** This chat in one line of the column's head; a click opens the details. Nothing known, nothing shown. */
+export function SessionLine({ chat, session }: { chat?: string; session: SessionData }) {
+  const s = useSessionNumbers(chat, session);
+  const p = sessionParts(s);
+  if (!p.model && p.left === null && !p.rest.length) return null;
+  return (
+    <details id="dock-session" className="group/session">
+      <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1 rounded text-xs text-muted-foreground tabular-nums hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
+        <span className="sr-only">This chat: </span>
+        <span className="min-w-0">
+          {p.model}
+          {p.left !== null && <>{p.model && " · "}<span className={p.left <= 30 ? leftTone(p.left) : undefined}>memory {p.left}%</span></>}
+          {p.rest.map((x) => ` · ${x}`).join("")}
+        </span>
+        <ChevronRight aria-hidden className="size-3 shrink-0 group-open/session:rotate-90 motion-safe:transition-transform" />
+      </summary>
+      <div className="mt-2 rounded-lg border bg-card p-3"><SessionBody session={s} /></div>
+    </details>
+  );
+}

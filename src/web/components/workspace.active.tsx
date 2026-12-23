@@ -115,7 +115,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // The dock sits beside the chat when the chat area is wide (remembered), else it is a drawer; `?board=1` opens the overlay Work board.
   // The board reads on mount, at every turn end and when a worker changes (the closing card and the dock's Work card need it).
   const dock = useChatDock();
-  // The docked Overview's Running widget already shows the team: the strip then speaks only for a stuck worker.
+  // The docked Overview's Working now card already shows the team: the strip then speaks only for a stuck worker.
   const runningShown = useRunningWidgetShown(dock.docked && dock.open);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
@@ -192,7 +192,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const joined = phone && live && !!strip;
   const dockData = {
     team: team ? { team, bots: botsOf(team, pool, s.view.workerViews, teamData.spend), managerId: id, workers: s.view.workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: setOpenWorker, onJump: jumpToDelegation } : undefined,
-    run: { speaker, live, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
+    root: m.cwd, // the chat's own folder: a link without `root` leaves the page on another project
+    run: { speaker, live, waiting: waiting > 0, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd },
     board: board.board, onOpenBoard: dock.openBoard,
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },
@@ -265,7 +266,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     </div>
     {dock.docked && dock.open && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}
     <UndoDeleteToast />
-    <SidePanel open={dock.drawerOpen} title="Team and status" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
+    <SidePanel open={dock.drawerOpen} title="Overview" onClose={dock.close}><div className="min-h-0 flex-1 overflow-y-auto"><ChatDock docked={false} {...dockData} focus={dock.focus} onFocused={dock.focused} /></div></SidePanel>
     {dock.board && <WorkBoard board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />}
     </div>
   );

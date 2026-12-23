@@ -3,8 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { CustomizePanel, OverviewHeader, type CustomizeProps } from "../src/web/components/workspace.dock.customize.tsx";
-import { DOCK_HIDDEN_KEY, DOCK_ORDER_KEY, parseHidden, readHidden, setShown, writeHidden } from "../src/web/lib/workspace.dock.order.ts";
-import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
+import { DOCK_HIDDEN_KEY, DOCK_KEPT_KEY, DOCK_ORDER_KEY, parseHidden, placedIn, readHidden, readKept, setShown, writeHidden, writeKept } from "../src/web/lib/workspace.dock.order.ts";
+import { DOCK_CARD_IDS, DOCK_CARD_TITLES, DOCK_ITEM_IDS } from "../src/web/lib/workspace.layout.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 
 // test-only fixtures
@@ -17,7 +17,7 @@ const data: DockData = {
 const dock = (docked = true) => renderToStaticMarkup(createElement(ChatDock, { docked, ...data }));
 const noop = () => {};
 const panel = (over: Partial<CustomizeProps> = {}) => renderToStaticMarkup(createElement(CustomizePanel, {
-  id: "p", widgets: ["running", "session", "work"], hidden: [], onShow: noop, onMove: noop, onReset: noop, changed: false, onClose: noop, ...over,
+  id: "p", widgets: ["session", "now", "browser", "work"], hidden: [], kept: [], onShow: noop, onMove: noop, onReset: noop, changed: false, onClose: noop, ...over,
 }));
 
 const store = new Map<string, string>();
@@ -28,27 +28,38 @@ afterEach(() => { store.clear(); g.localStorage = real; });
 
 describe("hidden widgets state", () => {
   test("every registered widget has a title", () => {
-    for (const id of DOCK_CARD_IDS) expect(DOCK_CARD_TITLES[id]).toBeTruthy();
+    for (const id of DOCK_ITEM_IDS) expect(DOCK_CARD_TITLES[id]).toBeTruthy();
   });
   test("parseHidden keeps known, unique ids in registry order", () => {
-    expect(parseHidden(["team", "nope", "work", "team", ""])).toEqual(["work", "team"]);
+    expect(parseHidden(["now", "nope", "work", "now", ""])).toEqual(["work", "now"]);
     expect(parseHidden([])).toEqual([]);
   });
   test("setShown hides and shows again without duplicates", () => {
     const h = setShown(setShown([], "session", false), "work", false);
-    expect(h).toEqual(["work", "session"]);
-    expect(setShown(h, "session", false)).toEqual(["work", "session"]);
+    expect(h).toEqual(["session", "work"]);
+    expect(setShown(h, "session", false)).toEqual(["session", "work"]);
     expect(setShown(h, "session", true)).toEqual(["work"]);
   });
   test("write then read round-trips; none hidden removes the key; blocked storage shows every widget", () => {
     g.localStorage = fake;
-    writeHidden(["team", "work"]);
-    expect(store.get(DOCK_HIDDEN_KEY)).toBe("team,work");
-    expect(readHidden()).toEqual(["work", "team"]);
-    writeHidden(["nextup"]);
+    writeHidden(["now", "work"]);
+    expect(store.get(DOCK_HIDDEN_KEY)).toBe("now,work");
+    expect(readHidden()).toEqual(["work", "now"]);
+    writeHidden(["nextup", "learning"]);
     expect(store.has(DOCK_HIDDEN_KEY)).toBe(false);
     g.localStorage = { getItem: () => { throw new Error("blocked"); } };
-    expect(readHidden()).toEqual(["nextup"]); // only the opt-in widget, hidden by default
+    expect(readHidden()).toEqual(["nextup", "learning"]); // only the opt-in widgets, hidden by default
+  });
+  test("a card he turned on or moved is kept, also when the new list is empty; an older order says which one he moved", () => {
+    g.localStorage = fake;
+    expect(readKept()).toEqual([]);
+    expect(placedIn("jobs,work,reminders,nextup,running,browser,team,session,files,notes,learning,threads,telegram,contacts".split(","))).toEqual(["coming"]);
+    store.set(DOCK_ORDER_KEY, "files,work,reminders,nextup");
+    expect(readKept()).toEqual(["files"]);
+    writeKept([]); // Reset: nothing is guessed from the older order any more
+    expect(readKept()).toEqual([]);
+    writeKept(["notes"]);
+    expect(readKept()).toEqual(["notes"]);
   });
 });
 
@@ -57,19 +68,26 @@ describe("Overview", () => {
     const out = dock();
     expect(out).toContain('<aside id="chat-dock" aria-label="Overview"');
     expect(out).toContain(">Overview</h2>");
-    expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>.*Customize widgets<\/button>/);
+    expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>.*Customize widgets<\/span><\/button>/);
     expect(out).not.toContain("Reset order");
   });
-  test("the drawer carries the same title row", () => {
+  test("the drawer's own title says Overview, so its row has only Customize widgets; both places call it Overview", async () => {
     expect(dock(false)).toContain("Customize widgets");
+    expect(dock(false)).not.toContain(">Overview</h2>");
+    const page = await Bun.file(new URL("../src/web/components/workspace.active.tsx", import.meta.url)).text();
+    expect(page).toContain('title="Overview"');
+    expect(page).not.toContain("Team and status");
   });
-  test("a hidden widget is not rendered; the others keep the saved order", () => {
+  test("a hidden widget is not rendered; the kept ones follow the saved order", () => {
     g.localStorage = fake;
-    store.set(DOCK_HIDDEN_KEY, "session");
-    store.set(DOCK_ORDER_KEY, "work,running");
+    store.set(DOCK_HIDDEN_KEY, "session,files");
+    store.set(DOCK_ORDER_KEY, "notes,now");
+    store.set(DOCK_KEPT_KEY, "now,notes,files");
     const out = dock();
     expect(out).not.toContain('id="dock-session"');
-    expect(out.indexOf('id="dock-work"')).toBeLessThan(out.indexOf('id="dock-running"'));
+    expect(out).not.toContain('id="dock-files"');
+    expect(out.indexOf('id="dock-notes"')).toBeGreaterThan(-1);
+    expect(out.indexOf('id="dock-notes"')).toBeLessThan(out.indexOf('id="dock-now"'));
   });
   test("with every widget hidden it says how to get them back", () => {
     g.localStorage = fake;
@@ -79,8 +97,12 @@ describe("Overview", () => {
     expect(out).toContain("All widgets are hidden. Use Customize widgets to show them again.");
   });
   test("the header alone renders closed", () => {
-    const out = renderToStaticMarkup(createElement(OverviewHeader, { widgets: ["running"], hidden: [], onShow: noop, onMove: noop, onReset: noop, changed: false }));
+    const out = renderToStaticMarkup(createElement(OverviewHeader, { widgets: ["now"], hidden: [], kept: [], onShow: noop, onMove: noop, onReset: noop, changed: false }));
     expect(out).not.toContain("Reset to default");
+    expect(out).not.toMatch(/\d new</);
+  });
+  test("new cards that wait are said in the title row, where they move nothing", () => {
+    expect(renderToStaticMarkup(createElement(OverviewHeader, { news: 2, widgets: ["now"], hidden: [], kept: [], onShow: noop, onMove: noop, onReset: noop, changed: false }))).toContain(">2 new</button>");
   });
 });
 
@@ -88,15 +110,18 @@ describe("Customize widgets panel", () => {
   test("lists each widget with a Show checkbox; a hidden one is unchecked so it can come back", () => {
     const out = panel({ hidden: ["session"] });
     expect(out).toContain('aria-label="Customize widgets"');
-    expect(out.match(/type="checkbox"/g)?.length).toBe(3);
-    expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Running/);
+    expect(out.match(/type="checkbox"/g)?.length).toBe(4);
+    expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Working now/);
+    expect(out).not.toContain(">always<");
+    expect(panel({ kept: ["browser"] })).toMatch(/\/>Browser<span[^>]*>always</);
+    expect(out).not.toContain("Move This chat");
     expect(out).toMatch(/<input type="checkbox"[^>]*\/>This chat/);
     expect(out).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>This chat/);
   });
   test("Up is disabled on the first widget and Down on the last, each with a spoken name", () => {
     const out = panel();
-    expect(out).toMatch(/aria-label="Move Running up" disabled=""/);
-    expect(out).not.toMatch(/aria-label="Move Running down" disabled=""/);
+    expect(out).toMatch(/aria-label="Move Working now up" disabled=""/);
+    expect(out).not.toMatch(/aria-label="Move Working now down" disabled=""/);
     expect(out).toMatch(/aria-label="Move Work down" disabled=""/);
   });
   test("Reset to default is disabled until something changed; touch targets grow on narrow screens", () => {

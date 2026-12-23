@@ -1,6 +1,6 @@
-import { useCallback, useState, type ComponentProps } from "react";
+import { useCallback, useState } from "react";
 import { X } from "lucide-react";
-import { DockCard } from "@/components/workspace.dock.cards.tsx";
+import type { CardView } from "@/components/workspace.dock.cards.tsx";
 import type { Board } from "../../board/board.types.ts";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
@@ -17,6 +17,7 @@ import { NEXT_UP_SHOWN, nextUp, readDismissed, writeDismissed, type NextAct, typ
 import { completeReminder, reopenReminder, snoozeReminderTo } from "@/lib/reminders.actions.ts";
 import { REMINDERS_PATH, type ReminderList } from "@/lib/reminders.client.ts";
 import { useNeedsYouCount } from "@/lib/use.managers.ts";
+import { failOf } from "@/lib/workspace.dock.read.ts";
 import { BADGE_POLL_MS } from "@/lib/workspace.floats.ts";
 import { useJobsWithRuns } from "@/lib/workspace.floats.use.ts";
 
@@ -80,17 +81,18 @@ export function NextUpView({ items, busy, onAct, onDismiss, jobsStaleAt }: NextU
 interface Feedback { text: string; tone: "success" | "danger"; undo?: ToastAction }
 
 /** The suggestions over what the page reads anyway (reminders, jobs, approvals, browsers, the board), read every BADGE_POLL_MS and after each action. */
-function useNextUp(board: Board | null) {
+function useNextUp(board: Board | null, on: boolean) {
   const [version, setVersion] = useState(0);
   const tick = useNow(BADGE_POLL_MS) + version;
   const now = useNow();
-  const reminders = useApi<ReminderList>(REMINDERS_PATH, { status: "open" }, tick).data?.items ?? [];
-  const { jobs, lastRun, staleAt } = useJobsWithRuns(tick);
-  const browsers = sessionsOf(useApi<unknown>(BROWSER_SESSIONS, {}, tick).data);
+  const reminders = useApi<ReminderList>(on ? REMINDERS_PATH : null, { status: "open" }, tick).data?.items ?? [];
+  const jobsRead = useJobsWithRuns(tick, on);
+  const { jobs, lastRun, staleAt } = jobsRead;
+  const browsers = sessionsOf(useApi<unknown>(on ? BROWSER_SESSIONS : null, {}, tick).data);
   const approvals = useNeedsYouCount();
   const taskHref = useTaskHref();
   const items = nextUp({ now, reminders, jobs, lastRun, steps: board?.steps ?? [], approvals, browsers, taskHref });
-  return { items, now, jobsStaleAt: staleAt, reload: () => setVersion((v) => v + 1) };
+  return { items, now, jobsRead, jobsStaleAt: staleAt, reload: () => setVersion((v) => v + 1) };
 }
 
 /** Runs an action; resolves to the words of its toast. */
@@ -111,8 +113,8 @@ async function run(act: WriteAct, now: number): Promise<string> {
 const WHAT: Record<WriteAct["kind"], string> = { done: "mark the reminder done", snooze: "snooze the reminder", retry: "start the job" };
 
 /** The "Next up" widget with its actions: each hides its row at once, then a toast says what happened (Done has Undo). */
-export function NextUpCard({ board, ...shell }: { board: Board | null } & Omit<ComponentProps<typeof DockCard>, "meta" | "children">) {
-  const { items, now, jobsStaleAt, reload } = useNextUp(board);
+export function useNextUpCard(on: boolean, board: Board | null): CardView {
+  const { items, now, jobsRead, jobsStaleAt, reload } = useNextUp(board, on);
   const [hidden, setHidden] = useState(readDismissed);
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -138,12 +140,11 @@ export function NextUpCard({ board, ...shell }: { board: Board | null } & Omit<C
     }
   };
   const open = items.filter((it) => !hidden.has(it.key));
-  return (
-    <>
-      <DockCard {...shell} meta={nextUpMeta(open.length, jobsStaleAt !== undefined)}>
-        <NextUpView items={open} jobsStaleAt={jobsStaleAt}busy={busy} onAct={(it, a) => void act(it, a)} onDismiss={dismiss} />
-      </DockCard>
-      {feedback && <Toast tone={feedback.tone} onClose={closeToast} action={feedback.undo}>{feedback.text}</Toast>}
-    </>
-  );
+  const fail = jobsRead.error ? failOf(jobsRead.error) : null;
+  return {
+    facts: { content: open.length > 0, loading: jobsRead.loading, fail, okAt: jobsRead.okAt },
+    meta: nextUpMeta(open.length, jobsStaleAt !== undefined),
+    body: <NextUpView items={open} jobsStaleAt={fail?.offline ? undefined /* the column says it once */ : jobsStaleAt} busy={busy} onAct={(it, a) => void act(it, a)} onDismiss={dismiss} />,
+    toast: feedback && <Toast tone={feedback.tone} onClose={closeToast} action={feedback.undo}>{feedback.text}</Toast>,
+  };
 }

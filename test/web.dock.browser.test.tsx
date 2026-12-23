@@ -1,18 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserBody, OwnedRow, SeenRow, browserMeta, ownedHead, ownedMeta, requestStop, seenMeta, seenStarterText, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { BrowserBody, BrowserPanelView, OwnedRow, SeenRow, browserMeta, ownedHead, ownedMeta, requestStop, seenMeta, seenStarterText, splitBrowsers, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
-import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
-import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import type { SeenView } from "../src/server/browser.seen.hub.ts";
 import type { BrowserSession } from "../src/web/lib/browser.view.ts";
 import { cardPlace, NO_LIVE_VIEW } from "../src/web/components/browser.seen.tile.tsx";
 
 // test-only fixtures
 const seen = (over: Partial<SeenView> = {}): SeenView => ({ id: "b-seen-1", kind: "chrome-debug-port", starter: null, firstSeen: 1000, ...over });
-const body = (s: Partial<BrowserListState>) => renderToStaticMarkup(createElement(BrowserBody, { state: { list: null, error: null, seenError: null, reload: async () => {}, feed: null, connected: false, ...s } }));
+const state = (s: Partial<BrowserListState>): BrowserListState => ({ list: null, fail: null, okAt: null, seenError: null, reload: async () => {}, feed: null, connected: false, ...s });
+const card = (s: Partial<BrowserListState>, chat = "c1") => renderToStaticMarkup(createElement(BrowserBody, { state: state(s), chat, nameOf: (id: string) => ({ c1: "robin", c2: "parrot" })[id] }));
+const panel = (s: Partial<BrowserListState>) => renderToStaticMarkup(createElement(BrowserPanelView, { state: state(s) }));
+const owned = (id: string, over: Partial<BrowserSession> = {}) => ({ id, url: "https://example.com", title: `Page ${id}`, startedBy: "agent", owner: { callerId: "c1", agent: "manager", task: "" }, control: "agent", attention: null, headed: false, createdAt: 1, lastAction: "", ...over }) as unknown as BrowserSession;
 class FakeSock {
   readyState = 1;
   onopen: ((ev: unknown) => void) | null = null;
@@ -24,16 +25,25 @@ class FakeSock {
 }
 
 describe("Browser widget", () => {
-  test("joins the registry after Running, and an older saved order still loads", () => {
-    expect(DOCK_CARD_TITLES.browser).toBe("Browser");
-    expect(DOCK_CARD_IDS.indexOf("browser")).toBe(DOCK_CARD_IDS.indexOf("running") + 1);
-    expect(orderCards(["files", "work", "team"])).toEqual(["files", "work", "team", "reminders", "nextup", "running", "browser", "session", "notes", "jobs", "learning", "threads", "telegram", "contacts"]);
+  test("is about this chat: its own browsers and one anywhere that waits for the owner; the rest is one closed line", () => {
+    const list = { sessions: [owned("mine"), owned("theirs", { owner: { callerId: "c2", agent: "manager", task: "" } }), owned("stuck", { owner: { callerId: "c2", agent: "manager", task: "" }, attention: "log in to the bank" })], seen: [seen()] };
+    const { here, others } = splitBrowsers(list, "c1");
+    expect(here.map((s) => s.id)).toEqual(["stuck", "mine"]);
+    expect([others.sessions.map((s) => s.id), others.seen.length]).toEqual([["theirs"], 1]);
+    const out = card({ list });
+    expect(out).toContain("Waits for you: log in to the bank");
+    expect(out).toContain("2 other browsers on this computer");
+    expect(out).not.toContain("Page theirs");
+    expect(out).not.toMatch(/<details open/);
+    expect(browserMeta(here, 2)).toBe("1 waits for you · 1 open");
+    expect(browserMeta([], 1)).toBe("1 other browser on this computer");
+    expect(browserMeta([], 0)).toBe("None open");
   });
-  test("the header counts browsers of the server's cap, and drops the 'of' part without one", () => {
-    expect(browserMeta(2, 4)).toBe("2 open");
-    expect(browserMeta(4, 4)).toBe("4 open (max 4)");
-    expect(browserMeta(0, 8)).toBe("");
-    expect(browserMeta(3)).toBe("3 open");
+  test("two browsers of one manager have different names beside Stop, with the name people call it by", () => {
+    const out = card({ list: { sessions: [owned("a"), owned("b")], seen: [] } });
+    expect(out).toContain('aria-label="Stop robin&#x27;s browser (Page a · example.com)"');
+    expect(out).toContain('aria-label="Stop robin&#x27;s browser (Page b · example.com)"');
+    expect(out).toContain(">robin · ");
   });
   test("a detected browser with no starter says it started outside claude-manager, has Take over disabled and a Stop button", () => {
     const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
@@ -86,37 +96,33 @@ describe("Browser widget", () => {
     feed.close();
   });
   test("a scan error shows quietly, not as an alert", () => {
-    const out = body({ list: { sessions: [], seen: [] }, seenError: "detected browsers: ps failed" });
+    const out = panel({ list: { sessions: [], seen: [] }, seenError: "detected browsers: ps failed" });
     expect(out).toContain("Detected browsers may be out of date. detected browsers: ps failed");
     expect(out).not.toContain('role="alert"');
   });
-  test("states: loading, empty, error with Try again, and detected rows without a thumbnail", () => {
-    expect(body({})).toContain('aria-busy="true"');
-    expect(body({})).toContain("Loading browsers");
-    const empty = body({ list: { sessions: [], seen: [] } });
+  test("the large view: loading, empty, error with Try again, and detected rows without a thumbnail", () => {
+    expect(panel({})).toContain('aria-busy="true"');
+    expect(panel({})).toContain("Loading browsers");
+    const empty = panel({ list: { sessions: [], seen: [] } });
     expect(empty).toContain(">No browsers open<");
     expect(empty).toContain("When an agent opens one, it shows here.");
-    expect(empty).toContain('href="#/browser"');
-    expect(renderToStaticMarkup(createElement(BrowserBody, { panel: true, state: { list: { sessions: [], seen: [] }, error: null, seenError: null, reload: async () => {}, feed: null, connected: false } }))).not.toContain('href="#/browser"');
-    const err = body({ error: "Couldn't load browsers. Try again." });
-    expect(err).toContain('role="alert"');
-    expect(err).toContain("Try again</button>");
-    const rows = body({ list: { sessions: [], seen: [seen(), seen({ id: "b-seen-2", kind: "chrome-debug-pipe" })] } });
+    const fail = { offline: false, message: "boom" };
+    expect(panel({ fail })).toContain('role="alert"');
+    expect(panel({ fail })).toContain("Try again</button>");
+    expect(card({ fail })).toContain("Couldn&#x27;t check the browsers.");
+    expect(card({ fail: { offline: true, message: "" } })).not.toContain('role="alert"'); // the column says it once
+    const rows = panel({ list: { sessions: [], seen: [seen(), seen({ id: "b-seen-2", kind: "chrome-debug-pipe" })] } });
     expect(rows.match(/title="[^"]*\. Not started here, so it is never closed automatically\."/g)?.length).toBe(2); // once per row, on hover
     expect(rows.match(/aria-label="Live view of the page"/g)?.length).toBe(1); // only the one with a port
     expect(rows).not.toContain("Show more");
-    expect(rows).toContain(">See all</a>");
   });
-  test("the widget shows 5 browsers, then Show more (N left) and See all; the expanded panel shows 20 without See all", () => {
-    const many = (n: number) => ({ sessions: [], seen: Array.from({ length: n }, (_, i) => seen({ id: `b-${i}`, kind: "chrome-debug-pipe" })) });
-    const out = body({ list: many(8) });
-    expect(out.match(/aria-label="Take over detected/g)?.length).toBe(5);
+  test("the card shows 5 browsers, the large view 20, then Show more (N left)", () => {
+    const out = card({ list: { sessions: Array.from({ length: 8 }, (_, i) => owned(`o${i}`)), seen: [] } });
+    expect(out.match(/aria-label="Watch /g)?.length).toBe(5);
     expect(out).toContain("Show more (3 left)");
-    expect(out).toMatch(/<a href="#\/browser"[^>]*>See all<\/a>/);
-    const panel = renderToStaticMarkup(createElement(BrowserBody, { panel: true, state: { list: many(22), error: null, seenError: null, reload: async () => {}, feed: null, connected: false } }));
-    expect(panel.match(/aria-label="Take over detected/g)?.length).toBe(20);
-    expect(panel).toContain("Show more (2 left)");
-    expect(panel).not.toContain("See all");
+    const large = panel({ list: { sessions: [], seen: Array.from({ length: 22 }, (_, i) => seen({ id: `b-${i}`, kind: "chrome-debug-pipe" })) } });
+    expect(large.match(/aria-label="Take over detected/g)?.length).toBe(20);
+    expect(large).toContain("Show more (2 left)");
   });
   test("a browser we started carries a live dot", () => {
     const s = { id: "o1", url: "https://example.com", title: "Shop", startedBy: "owner", owner: {}, createdAt: 1 } as unknown as BrowserSession;

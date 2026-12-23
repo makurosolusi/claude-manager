@@ -1,13 +1,13 @@
-import type { ComponentProps } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { LearningStats } from "../../learn/learn.types.ts";
-import { DockCard } from "@/components/workspace.dock.cards.tsx";
+import type { CardView } from "@/components/workspace.dock.cards.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useNow } from "@/lib/now.ts";
+import { failOf } from "@/lib/workspace.dock.read.ts";
 
 /** The numbers move slowly (days), so the widget reads them every 5 minutes while the tab is visible. */
 export const LEARNING_POLL_MS = 5 * 60_000;
@@ -57,8 +57,8 @@ function TrendMark({ trend, rose }: Pick<Line, "trend" | "rose">) {
   return <Icon role="img" aria-label={`${rose ? "up" : "down"}, ${trend}`}className={cn("size-3 shrink-0", trend === "better" ? TONE_CLASSES.success.text : TONE_CLASSES.warning.text)} />;
 }
 
-/** The lines (each wraps at any width), and a link to the memory page. */
-export function LearningView({ stats }: { stats: LearningStats }) {
+/** The lines (each wraps at any width), and a link to the memory page (left out on that page). */
+export function LearningView({ stats, onPage = false }: { stats: LearningStats; onPage?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <ul aria-label="How the manager is learning" className="flex min-w-0 flex-col divide-y rounded-md border">
@@ -69,26 +69,29 @@ export function LearningView({ stats }: { stats: LearningStats }) {
           </li>
         ))}
       </ul>
-      <a href={hashHref("/memory")} className={cn("flex min-h-8 items-center px-1 text-xs text-muted-foreground underline max-sm:min-h-11", FOCUS)}>See what the manager remembers</a>
+      {!onPage && <a href={hashHref("/memory")} className={cn("flex min-h-8 items-center px-1 text-xs text-muted-foreground underline max-sm:min-h-11", FOCUS)}>See what the manager remembers</a>}
     </div>
   );
 }
 
-function LearningBody({ data }: { data: ReturnType<typeof useLearning> }) {
+function LearningBody({ data, onPage }: { data: ReturnType<typeof useLearning>; onPage?: boolean }) {
   if (data.error && !data.data) return <p role="alert" className="text-xs break-words text-tone-danger-fg">{couldnt("load the learning numbers", data.error.message)}</p>;
   if (!data.data) return <p role="status" className="px-1 text-xs text-muted-foreground">Loading…</p>;
-  return <LearningView stats={data.data} />;
+  return <LearningView stats={data.data} onPage={onPage} />;
 }
 
-const useLearning = () => useApi<LearningStats>("/api/learning", {}, useNow(LEARNING_POLL_MS));
+const useLearning = (on: boolean) => useApi<LearningStats>(on ? "/api/learning" : null, {}, useNow(LEARNING_POLL_MS));
 
-/** The Learning widget: "Is my manager getting smarter?" Trends of the last 14 days against the 14 before. */
-export function LearningCard(props: Omit<ComponentProps<typeof DockCard>, "meta" | "children">) {
-  const data = useLearning();
-  return <DockCard {...props} meta={learningMeta(data.data)}><LearningBody data={data} /></DockCard>;
+/** The Learning widget, only for an owner who turned it on: "Is my manager getting smarter?" Trends of the last 14 days against the 14 before. */
+export function useLearningCard(on: boolean): CardView {
+  const data = useLearning(on);
+  return {
+    facts: { content: !!data.data, loading: data.loading, fail: data.error ? failOf(data.error) : null, okAt: data.okAt },
+    meta: learningMeta(data.data), body: <LearningBody data={data} />,
+  };
 }
 
-/** The expanded layer: the same widget, with its own reading. */
-export function LearningPanel() {
-  return <LearningBody data={useLearning()} />;
+/** The expanded layer, and the Memory page: the same numbers, with their own reading. `onPage`: without the link to the page it is on. */
+export function LearningPanel({ onPage }: { onPage?: boolean }) {
+  return <LearningBody data={useLearning(true)} onPage={onPage} />;
 }

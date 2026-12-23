@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TgHistoryItem, TgHistoryPage } from "../src/telegram/telegram.verbs.types.ts";
-import { TELEGRAM_WIDGET_SHOWN, TelegramWidgetView } from "../src/web/components/workspace.dock.telegram.tsx";
-import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
+import { TELEGRAM_WIDGET_SHOWN, TelegramWidgetView, unsent, UnsentView } from "../src/web/components/workspace.dock.telegram.tsx";
 
 // test-only fixtures
 const msg = (id: number, over: Partial<TgHistoryItem> = {}): TgHistoryItem => ({
@@ -13,9 +12,17 @@ const page = (over: Partial<TgHistoryPage> = {}): TgHistoryPage => ({ messages: 
 const view = (p: TgHistoryPage | null, error: string | null = null) => renderToStaticMarkup(createElement(TelegramWidgetView, { page: p, error, onRetry: () => {} }));
 
 describe("the Telegram widget", () => {
-  test("joins the registry after Manager chats, titled Telegram", () => {
-    expect(DOCK_CARD_IDS.indexOf("telegram")).toBe(DOCK_CARD_IDS.indexOf("threads") + 1);
-    expect(DOCK_CARD_TITLES.telegram).toBe("Telegram");
+  test("has something to say only when a message of the last day could not be sent", () => {
+    const now = new Date(2026, 11, 19, 12).getTime();
+    const p = page({ messages: [msg(1), msg(2), msg(4, { status: "dropped", text: "The report" }), msg(6, { status: "dropped", at: new Date(2026, 11, 17).toISOString() })] });
+    const rows = unsent(p, now);
+    expect(rows.map((m) => m.id)).toEqual([4]);
+    expect(unsent(page({ messages: [msg(1), msg(2)] }), now)).toEqual([]);
+    expect(unsent(null, now)).toEqual([]);
+    const out = renderToStaticMarkup(createElement(UnsentView, { rows }));
+    expect(out).toContain("1 message could not be sent");
+    expect(out).toContain("The report");
+    expect(out).toMatch(/href="#\/inbox\?c=telegram"[^>]*>Open Telegram</);
   });
 
   test("shows the last 3 messages as small two-line bubbles, media as a label, then See all", () => {

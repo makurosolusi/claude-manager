@@ -56,7 +56,6 @@ const post = <T>(verb: string, body: unknown = {}) => sendJson<T>("POST", `${PEE
 
 export const fetchPeers = () => apiJson<PeersOverview>("GET", PEERS_PATH);
 export const fetchThreads = () => apiJson<{ threads: PeerThread[] }>("GET", `${PEERS_PATH}/threads`);
-export const fetchThread = (id: string) => apiJson<PeerThreadView>("GET", `${PEERS_PATH}/threads/${encodeURIComponent(id)}`);
 
 export const postToThread = (thread: string, text: string) => post<{ id: string; notes: string[] }>("post", { thread, text });
 export const openThread = (handle: string, text: string, title: string) => post<{ thread: string; notes: string[] }>("open", { handle, text, title });

@@ -23,19 +23,27 @@ export const DOCK_ID = "chat-dock";
 /** DOM id of the overlay Work board. */
 export const WORK_BOARD_ID = "work-board";
 /**
- * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins.
- * Work first (only it says what needs the owner), Reminders next (what is due), then what happens now, then reference, then the
- * rare ones. A saved order wins; a widget it lacks joins at the end (workspace.dock.order.ts).
+ * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins. What needs the
+ * owner first, then what happens now, what comes next, people, and the rest. A card shows only when it has something to say
+ * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end (workspace.dock.order.ts).
  */
-export const DOCK_CARD_IDS = ["work", "reminders", "nextup", "running", "browser", "team", "session", "files", "notes", "jobs", "learning", "threads", "telegram", "contacts"] as const;
+export const DOCK_CARD_IDS = ["work", "nextup", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];
+/** What Customize widgets lists and can hide: the line about this chat in the column's head, then the cards. */
+export const DOCK_ITEM_IDS = ["session", ...DOCK_CARD_IDS] as const;
+export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
 /** Widgets that start hidden: the owner turns them on in Customize widgets (an install that predates one keeps it hidden). */
-export const DOCK_OPT_IN: readonly DockCardId[] = ["nextup"];
+export const DOCK_OPT_IN: readonly DockCardId[] = ["nextup", "learning"];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
-export const DOCK_CARD_TITLES: Record<DockCardId, string> = {
-  team: "Team", running: "Running", browser: "Browser", session: "This chat", work: "Work", files: "Images", threads: "Manager chats", contacts: "Contacts",
-  reminders: "Reminders", nextup: "Next up", jobs: "Scheduled jobs", notes: "Notes", learning: "Learning", telegram: "Telegram",
+export const DOCK_CARD_TITLES: Record<DockItemId, string> = {
+  session: "This chat", work: "Work", nextup: "Next up", now: "Working now", coming: "Coming up", people: "People",
+  browser: "Browser", files: "Images", notes: "Notes", telegram: "Telegram", learning: "Learning",
 };
+/** Cards made of older ones: storage may still name the parts. */
+export const DOCK_MERGED: Partial<Record<DockItemId, readonly string[]>> = { now: ["running", "team"], coming: ["reminders", "jobs"], people: ["threads", "contacts"] };
+/** The ids of `all` a stored list names; a merged card only when the list names every part of it. */
+export const storedIds = <T extends DockItemId>(stored: readonly string[], all: readonly T[]): T[] =>
+  all.filter((id) => stored.includes(id) || (DOCK_MERGED[id]?.every((part) => stored.includes(part)) ?? false));
 
 /** True when the chat area (px) is wide enough to put the dock beside the chat. */
 export const dockFits = (areaWidth: number) => areaWidth >= DOCK_MIN_AREA;
@@ -53,8 +61,7 @@ export function writeDockPref(open: boolean) {
 /** The remembered collapsed cards; junk entries are dropped, missing or blocked storage means all open. */
 export function readCollapsed(): DockCardId[] {
   try {
-    const ids = (localStorage.getItem(DOCK_CARDS_KEY) ?? "").split(",");
-    return DOCK_CARD_IDS.filter((id) => ids.includes(id));
+    return storedIds((localStorage.getItem(DOCK_CARDS_KEY) ?? "").split(","), DOCK_CARD_IDS);
   } catch { return []; }
 }
 
@@ -112,7 +119,7 @@ export function useChatDock() {
     layoutRef, docked: fits, open, drawerOpen: !fits && drawer, focus, focused, board, setBoard,
     /** Opens the overlay Work board; the drawer steps aside first (a modal dialog would sit over it). */
     openBoard: () => { setDrawer(false); setBoard(true); },
-    // Only the docked column jumps to Running: the phone drawer opens at its top, where what needs the owner is.
+    // Only the docked column jumps to Working now: the phone drawer opens at its top, where what needs the owner is.
     toggle: () => { if (!open && fits) setFocus(true); set(!open); }, close: () => set(false),
   };
 }

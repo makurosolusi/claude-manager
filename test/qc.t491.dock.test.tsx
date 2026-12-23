@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ContactRows } from "../src/web/components/workspace.dock.contacts.tsx";
-import { SessionBody } from "../src/web/components/workspace.dock.cards.tsx";
+import { SessionBody } from "../src/web/components/workspace.dock.session.tsx";
 
 // T-491 visual QC (real browser, 280 px dock and 390 px drawer, worst-case text). Each test pins one bug and FAILS ON PURPOSE until fixed.
 
@@ -11,7 +11,7 @@ const contact = (over: Record<string, unknown> = {}) => ({
   deviceId: "d1", tag: "A1B2", name: longName, trust: "contact", blocked: false, lastSeen: 1, online: true, state: "active", via: null,
   perms: { directory: true, call: true, projects: null }, projects: [], ...over,
 });
-const rows = (c: unknown[]) => renderToStaticMarkup(createElement(ContactRows, { contacts: c as never, busy: false, openId: null, onOpen: () => {}, onAct: () => {} }));
+const rows = (c: unknown[]) => renderToStaticMarkup(createElement(ContactRows, { contacts: c as never, now: 2, busy: false, onAct: () => {} }));
 
 describe("T-491 QC", () => {
   // Repro: 280 px dock (or 390 px drawer), a contact with a long name, trust Friend, "Stop messages" granted.
@@ -19,7 +19,7 @@ describe("T-491 QC", () => {
   // Expected: the name keeps a readable width (a floor, or the row wraps the buttons below the name).
   test("a long contact name keeps a width floor next to the badge and the Stop messages button", () => {
     const out = rows([contact()]);
-    const btn = out.match(/<button[^>]*aria-expanded[^>]*>/)?.[0] ?? "";
+    const btn = out.match(/<button[^>]*aria-label="Write to [^>]*>/)?.[0] ?? "";
     expect(btn).not.toBe("");
     expect(btn).toMatch(/min-w-(?!0\b)[\w[\]./]+|basis-/);
   });

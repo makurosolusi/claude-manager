@@ -179,16 +179,22 @@ describe("no ids for the owner", () => {
 });
 
 describe("widget order and titles", () => {
-  test("Work comes first; reference widgets follow, and the rare ones last", () => {
-    expect([...DOCK_CARD_IDS]).toEqual(["work", "reminders", "nextup", "running", "browser", "team", "session", "files", "notes", "jobs", "learning", "threads", "telegram", "contacts"]);
+  test("what needs the owner first, then what runs, what comes next, people, and the rest", () => {
+    expect([...DOCK_CARD_IDS]).toEqual(["work", "nextup", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
     expect(DOCK_CARD_TITLES.files).toBe("Images");
   });
-  test("the dock renders Work first and the titles from the registry", () => {
-    const out = dock(true, { files: { managerId: "m1", refresh: 0 } });
-    expect(out.indexOf('id="dock-work"')).toBeLessThan(out.indexOf('id="dock-running"'));
-    expect(out).toContain(">This chat<");
-    expect(out).toContain(">Images<");
-    expect(out).not.toContain(">Session<");
+  test("the dock renders Work above Working now, with the titles from the registry", () => {
+    const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
+    const out = dock(true, { run, board: board([{ id: "T-1", text: "Pay", state: "review" }]) });
+    expect(out.indexOf('id="dock-work"')).toBeGreaterThan(-1);
+    expect(out.indexOf('id="dock-work"')).toBeLessThan(out.indexOf('id="dock-now"'));
+    expect(out).toContain(">Working now<");
+  });
+  test("a task only in progress is Working now's news while somebody works, and Work's when nobody does", () => {
+    const doing = board([{ id: "T-1", text: "Pay", state: "doing" }]);
+    const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
+    expect(dock(true, { run, board: doing })).not.toContain('id="dock-work"');
+    expect(dock(true, { board: doing })).toContain('id="dock-work"');
   });
 });

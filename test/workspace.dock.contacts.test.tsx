@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ContactRow, ContactRows, ContactsBody } from "../src/web/components/workspace.dock.contacts.tsx";
+import { ContactRow, ContactRows } from "../src/web/components/workspace.dock.contacts.tsx";
 import { composeHref } from "../src/web/pages/inbox.page.tsx";
 import type { PeerContact, PeerManager } from "../src/web/lib/peers.client.ts";
-import { DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 
 // test-only fixtures
 const mgr = (handle: string, over: Partial<PeerManager> = {}): PeerManager => ({ handle, address: handle, label: handle, name: null, status: "idle", task: null, ...over });
@@ -13,8 +12,8 @@ const contact = (over: Partial<PeerContact> = {}): PeerContact => ({
   perms: { directory: true, call: false, projects: null },
   projects: [{ project: "site", managers: [mgr("d1/a"), mgr("d1/b")] }, { project: "api", managers: [mgr("d1/c")] }], ...over,
 });
-const rows = (contacts: PeerContact[], openId: string | null = null, mine: { myProjects?: string[]; hidden?: string[] } = {}) =>
-  renderToStaticMarkup(createElement(ContactRows, { contacts, busy: false, openId, onOpen: () => {}, onAct: () => {}, ...mine }));
+const rows = (contacts: PeerContact[], mine: { myProjects?: string[]; hidden?: string[] } = {}, panel = true) =>
+  renderToStaticMarkup(createElement(ContactRows, { contacts, panel, now: 60_001, busy: false, onAct: () => {}, ...mine }));
 const one = (managers: PeerManager[], project = "tracea", over: Partial<PeerContact> = {}) => contact({ projects: [{ project, managers }], ...over });
 
 const realFetch = globalThis.fetch;
@@ -22,11 +21,21 @@ const realFetch = globalThis.fetch;
 // managers socket, the socket goes on to connect, and `location` (no DOM here) throws inside that test.
 afterEach(() => { globalThis.fetch = realFetch; });
 
-describe("Contacts widget", () => {
-  test("has its title in the registry", () => {
-    expect(DOCK_CARD_TITLES.contacts).toBe("Contacts");
+describe("the contacts of the People card", () => {
+  test("a click on the name writes to that person; its managers and the project ticks sit in the row's menu", () => {
+    const out = rows([contact({ perms: { directory: true, call: true, projects: null } })], { myProjects: ["mine-a"] });
+    expect(out).toMatch(/<button type="button" aria-label="Write to budi-mbp"[^>]*>budi-mbp<\/button>/);
+    expect(out).toMatch(/aria-label="Managers and projects of budi-mbp"/);
+    const menu = out.slice(out.indexOf('popover="auto"'));
+    expect(menu).toContain('aria-label="More about budi-mbp"');
+    expect(menu).toContain("Message d1/a, site");
+    expect(menu).toContain("Projects budi-mbp may see");
   });
-  test("a row shows name, Friend and each manager with its project, without a click", () => {
+  test("a row says who it is and when it was last seen", () => {
+    expect(rows([contact()])).toContain(">Friend · Online<");
+    expect(rows([contact({ online: false })])).toContain(">Friend · Seen 1m ago<");
+  });
+  test("a row carries each manager with its project", () => {
     const out = rows([one([mgr("d1/a", { call: "peacock", animal: "peacock" })])]);
     expect(out).toContain("budi-mbp");
     expect(out).toContain("Friend");
@@ -76,11 +85,8 @@ describe("Contacts widget", () => {
     const out = rows([one(m)]);
     expect(out).toContain(`href="${composeHref("all", "d1/a b").replace(/&/g, "&amp;")}"`);
     expect(out).toContain('aria-label="Message Peacock, tracea"');
-    for (const over of [{ blocked: true }, { state: "pending" as const }]) {
-      const plain = rows([one(m, "tracea", over)]);
-      expect(plain).toContain(">Peacock<");
-      expect(plain).not.toContain("new=");
-    }
+    expect(rows([one(m, "tracea", { blocked: true })])).toContain(">Peacock<");
+    for (const over of [{ blocked: true }, { state: "pending" as const }]) expect(rows([one(m, "tracea", over)])).not.toContain("new=");
   });
   test("names from another device are text, cut with a tooltip", () => {
     const out = rows([one([mgr("h", { name: "<b>x</b>" })], "<i>p</i>")]);
@@ -89,18 +95,16 @@ describe("Contacts widget", () => {
     expect(out).toMatch(/title="Message &lt;b&gt;x&lt;\/b&gt;" class="[^"]*truncate/);
     expect(out).toMatch(/title="&lt;i&gt;p&lt;\/i&gt;" class="[^"]*truncate/);
   });
-  test("no switch for messages; when they are off the row says so with Turn on, opened or not", () => {
-    for (const open of [null, "d1"]) {
-      const on = rows([contact({ perms: { directory: true, call: true, projects: null } })], open);
-      for (const s of ["Stop messages", "Allow messages", "Turn on"]) expect(on).not.toContain(s);
-      const off = rows([contact()], open);
-      expect(off).toContain("Messages from budi-mbp are off.");
-      expect(off).toMatch(/>Turn on<\/button>/);
-    }
-    expect(rows([contact({ blocked: true })], "d1")).not.toContain("Turn on");
+  test("no switch for messages; when they are off the row says so with Turn on", () => {
+    const on = rows([contact({ perms: { directory: true, call: true, projects: null } })]);
+    for (const s of ["Stop messages", "Allow messages", "Turn on"]) expect(on).not.toContain(s);
+    const off = rows([contact()]);
+    expect(off).toContain("Messages from budi-mbp are off.");
+    expect(off).toMatch(/>Turn on<\/button>/);
+    expect(rows([contact({ blocked: true })])).not.toContain("Turn on");
   });
   test("a request shows Accept and Decline first, and never the project ticks", () => {
-    const out = rows([contact(), contact({ deviceId: "d2", name: "ani", state: "pending" })], "d2");
+    const out = rows([contact(), contact({ deviceId: "d2", name: "ani", state: "pending" })]);
     expect(out.indexOf("ani")).toBeLessThan(out.indexOf("budi-mbp"));
     expect(out).toContain("ani joined with your code. Accept, then you can write to each other.");
     expect(out).toContain(">Accept<");
@@ -109,16 +113,16 @@ describe("Contacts widget", () => {
     expect(out).not.toContain('type="checkbox"');
   });
   test("the ticks are this device's projects, not the contact's; a hidden one cannot be ticked", () => {
-    const out = rows([contact({ perms: { directory: true, call: true, projects: ["mine-a"] } })], "d1", { myProjects: ["mine-a", "mine-b", "secret"], hidden: ["secret"] });
+    const out = rows([contact({ perms: { directory: true, call: true, projects: ["mine-a"] } })], { myProjects: ["mine-a", "mine-b", "secret"], hidden: ["secret"] });
     expect(out).toContain("Projects budi-mbp may see");
     expect(out).toMatch(/checked=""[^>]*\/><span[^>]*>mine-a</);
     expect(out).toMatch(/<input type="checkbox"\/><span[^>]*>mine-b</);
     expect(out).toMatch(/<input type="checkbox" disabled=""\/><span[^>]*>secret \(hidden from everyone\)</);
     expect(out).not.toMatch(/>site<\/span><\/label>/);
-    expect(rows([contact()], "d1")).toContain("This device has no projects with managers yet.");
+    expect(rows([contact()])).toContain("This device has no projects with managers yet.");
   });
   test("a project tick's name wraps instead of being cut, so \"(hidden from everyone)\" stays readable", () => {
-    const out = rows([contact()], "d1", { myProjects: ["secret"], hidden: ["secret"] });
+    const out = rows([contact()], { myProjects: ["secret"], hidden: ["secret"] });
     expect(out).toContain('<span class="min-w-0 break-words">secret (hidden from everyone)</span>');
   });
   test("\"ended\" sits outside the box that shares the line between name and project", () => {
@@ -129,7 +133,8 @@ describe("Contacts widget", () => {
     expect(rows([contact({ state: "pending" })])).toMatch(/<span class="flex gap-2"><button[^>]*>Accept<\/button><button[^>]*>Decline<\/button><\/span>/);
   });
   test("buttons are 44 px targets under sm", () => {
-    expect(rows([contact()], "d1")).toContain("max-sm:h-11");
+    const out = rows([contact(), contact({ deviceId: "d2", name: "ani", state: "pending" })]);
+    for (const c of ["max-sm:h-11", "max-sm:min-h-11", "max-sm:size-11"]) expect(out).toContain(c);
   });
   test("unticking a project writes deny, not a shorter allow-list; a denied project shows unticked", async () => {
     const sent: unknown[] = [];
@@ -139,7 +144,7 @@ describe("Contacts widget", () => {
       return Response.json({ contact: { perms: {} } });
     }) as unknown as typeof fetch;
     const acts: (() => Promise<unknown>)[] = [];
-    const tree = ContactRow({ contact: contact(), myProjects: ["site", "api"], busy: false, open: true, onToggleOpen: () => {}, onAct: (_w, fn) => acts.push(fn) });
+    const tree = ContactRow({ contact: contact(), now: 2, myProjects: ["site", "api"], busy: false, onAct: (_w, fn) => acts.push(fn) });
     const inputs: { props: { checked: boolean; onChange: () => void } }[] = [];
     const walk = (n: unknown): void => {
       if (Array.isArray(n)) return n.forEach(walk);
@@ -153,23 +158,22 @@ describe("Contacts widget", () => {
     inputs[0]!.props.onChange();
     await acts[0]!();
     expect(sent).toEqual([{ device: "d1", deny: ["site"] }]);
-    const denied = rows([contact({ perms: { directory: true, call: false, projects: null, deny: ["site"] } })], "d1", { myProjects: ["site", "api"] });
+    const denied = rows([contact({ perms: { directory: true, call: false, projects: null, deny: ["site"] } })], { myProjects: ["site", "api"] });
     expect(denied.match(/checked=""/g)?.length).toBe(1);
   });
-  test("the widget lists 5 contacts, then Show more (N left) and See all; the panel lists 20 with no See all", () => {
+  test("the card lists 5 who are around, then Show more (N left); who was not here lately waits behind \"others\"; the panel lists everybody", () => {
     const many = Array.from({ length: 8 }, (_, i) => contact({ deviceId: `d${i}`, name: `peer-${i}` }));
-    const out = rows(many);
+    const out = rows(many, {}, false);
     expect(out.match(/<li /g)?.length).toBe(5);
     expect(out).toContain("Show more (3 left)");
-    expect(out).toContain('href="#/inbox?people=1"');
-    const panel = renderToStaticMarkup(createElement(ContactRows, { contacts: many, panel: true, busy: false, openId: null, onOpen: () => {}, onAct: () => {} }));
+    const away = rows([contact(), contact({ deviceId: "d2", name: "eko", online: false, lastSeen: null })], {}, false);
+    expect(away).not.toContain("eko");
+    expect(away).toMatch(/<button[^>]*aria-expanded="false"[^>]*>1 other</);
+    const panel = rows(many);
     expect(panel.match(/<li /g)?.length).toBe(8);
     expect(panel).not.toContain("See all");
   });
   test("an online contact has a live dot with its spoken state", () => {
-    expect(rows([contact()])).toContain("Online");
-  });
-  test("before the first answer it says it is loading", () => {
-    expect(renderToStaticMarkup(createElement(ContactsBody))).toContain("Loading…");
+    expect(rows([contact()])).toContain('<span class="sr-only">Online</span>');
   });
 });

@@ -223,7 +223,7 @@ describe("manager mentions", () => {
     expect(classes).toContain("flex-col");
   });
   test("the @ button is there only with an open chat, and never for a blocked contact", () => {
-    const rows = (canMention: boolean, c = contact()) => renderToStaticMarkup(createElement(ContactRows, { contacts: [c], canMention, busy: false, openId: null, onOpen: () => {}, onAct: () => {} }));
+    const rows = (canMention: boolean, c = contact()) => renderToStaticMarkup(createElement(ContactRows, { contacts: [c], canMention, now: 2, busy: false, onAct: () => {} }));
     expect(rows(true)).toMatch(/<button[^>]*title="Mention in chat"[^>]*aria-label="Mention Peacock in chat"[^>]*max-sm:size-11/);
     expect(rows(false)).not.toContain("Mention");
     expect(rows(true, contact({ blocked: true }))).not.toContain("Mention");
