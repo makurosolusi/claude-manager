@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AgentChip } from "../src/web/components/workspace.chips.tsx";
+import { ChatOptionsView } from "../src/web/components/workspace.chips.tsx";
 import { TeamHero } from "../src/web/components/workspace.hero.tsx";
 import { NewChat } from "../src/web/components/workspace.new.tsx";
 import { AGENTS_MIGRATED_KEY, migrateSavedAgents, newChatAgent, resolveAgent, type TeamChoices } from "../src/web/lib/workspace.agent.ts";
@@ -88,15 +88,18 @@ describe("new-chat screen", () => {
   test("the hero leads, with plain Claude as a small secondary option; the composer names the same agent", () => {
     const out = html("manager");
     expect(out.indexOf("Your team")).toBeLessThan(out.indexOf("How it works"));
-    expect(out).toContain("Agent: Manager"); // the composer chip names the agent the hero shows
+    expect(out).toContain('aria-label="Role: Manager"'); // the composer's Options names the agent the hero shows
     const hero = renderToStaticMarkup(<TeamHero hero={heroOf("division:web", { items: [{ id: "web", name: "Web", purpose: "", manager: "manager", agent: "web-manager", implicit: false, roster: [], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, pack: null, scope_missing: false, warning: null, projects: [] }], pool: [] })} cards={[]} onPick={() => {}} busy={new Set()} onAsk={() => {}} />);
     expect(hero).toContain("Use plain Claude");
     expect(renderToStaticMarkup(<TeamHero hero={PLAIN} cards={[]} onPick={() => {}} busy={new Set()} onAsk={() => {}} />)).not.toContain("Use plain Claude");
   });
 
-  test("the agent chip names plain Claude as such, and an unlisted team as a team", () => {
-    expect(renderToStaticMarkup(<AgentChip value="claude" cwd="/p" confirm={false} onPick={() => {}} />)).toContain("Agent: Plain Claude");
-    expect(renderToStaticMarkup(<AgentChip value="division:web" cwd="/p" confirm={false} onPick={() => {}} />)).toContain("Agent: Team");
+  test("Options names plain Claude as such, and an unlisted team as a team", () => {
+    const options = (value: "claude" | "division:web") => renderToStaticMarkup(<ChatOptionsView role={{ value, cwd: "/p", confirm: false, onPick: () => {} }} model={{ picked: undefined, name: undefined, busy: false, onPick: () => {} }}
+      mode={{ shown: null, isDefault: false, running: null, usual: null, onPick: () => {} }} />);
+    expect(options("claude")).toContain('aria-label="Role: Plain Claude"');
+    expect(options("claude")).toContain(">Plain Claude ·<");
+    expect(options("division:web")).toContain('aria-label="Role: Team"');
   });
 });
 

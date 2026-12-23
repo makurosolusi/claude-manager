@@ -53,22 +53,23 @@ describe("real CLI capture: thinking line, then text line, one message id", () =
 });
 
 describe("Mode chip shows the real mode", () => {
-  test("labels: known modes friendly, bypass explicit, unknown mode shown raw, none reads as the Claude Code setting", async () => {
+  test("labels: known modes in plain words, unknown mode shown raw, none reads as Default", async () => {
     const { modeLabel } = await import("../src/web/lib/workspace.model.ts");
-    expect(modeLabel("bypassPermissions")).toBe("Bypass permissions");
+    expect(modeLabel("bypassPermissions")).toBe("Don't ask");
     expect(modeLabel("default")).toBe("Ask first");
-    expect(modeLabel("acceptEdits")).toBe("Edit automatically");
+    expect(modeLabel("acceptEdits")).toBe("Edit without asking");
     expect(modeLabel("plan")).toBe("Plan only");
-    expect(modeLabel("dontAsk")).not.toBe("Ask first");
+    expect(modeLabel("dontAsk")).toBe("Only what's allowed"); // it skips, "Don't ask" runs: never the same words
     expect(modeLabel("auto")).not.toBe("Ask first");
     expect(modeLabel("someNewMode")).toBe("someNewMode");
-    expect(modeLabel(null)).toBe("Your Claude Code setting");
+    expect(modeLabel(null)).toBe("Default");
   });
 
-  test("the picker offers bypassPermissions only as a risky mode (owner order 2026-12-04: an explicit Bypass option)", async () => {
-    const { MODES, riskyMode } = await import("../src/web/lib/workspace.model.ts");
+  test("the picker offers bypassPermissions only behind a yes (owner order 2026-12-04: an explicit option)", async () => {
+    const { MODES } = await import("../src/web/lib/workspace.model.ts");
+    const { needsYes } = await import("../src/web/components/workspace.chips.tsx");
     expect(MODES.map((m) => m.value)).toContain("bypassPermissions");
-    expect(riskyMode("bypassPermissions")).toBe(true);
+    expect(MODES.filter((m) => needsYes(m.value, "default")).map((m) => m.value)).toEqual(["bypassPermissions"]);
   });
 
   test("a chat started without a pick passes no --permission-mode (Claude Code's own setting applies)", async () => {

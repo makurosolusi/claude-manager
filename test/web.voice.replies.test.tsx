@@ -1,55 +1,52 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { VoiceRepliesChipView } from "../src/web/components/voice.replies.chip.tsx";
+import { VoiceMenu, VoiceNote } from "../src/web/components/voice.button.tsx";
 import { applyFrame, IDLE_OFF_TEXT, viewOf, VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
 const noop = () => {};
-const render = (view: RepliesView | null) => renderToStaticMarkup(createElement(VoiceRepliesChipView, { view, onTurnOn: noop, onTurnOff: noop, onDismiss: noop }));
+const render = (view: RepliesView | null, setUp?: string) => renderToStaticMarkup(createElement(VoiceMenu, { replies: { view, turnOn: noop, turnOff: noop }, setUp }));
 const on: RepliesView = { on: true, ready: true, why: null, idle: false };
 const frame = (o: Record<string, unknown>) => ({ type: "voiceMode", id: "e1", managerId: "m1", scope: "web", on: true, ready: true, at: 1, ...o });
 
-describe("voice replies chip", () => {
-  test("on: a speaker button named Voice replies that turns it off, with a 44 px phone tap area", () => {
+describe("voice replies in the voice menu", () => {
+  test("the entry says in words whether answers are read aloud, with a 44 px phone tap area", () => {
     const html = render(on);
-    expect(html).toContain("Voice replies");
-    expect(html).toContain("<svg");
-    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*title="Voice replies are on\. Click to turn off"/);
-    expect(html).toContain("max-sm:min-h-11");
-    expect(html).toMatch(/<button[^>]*class="[^"]*tone-info[^"]*"/);
-    expect(html).not.toContain("claude-manager");
+    expect(html).toContain('aria-label="Voice replies: on, answers are read aloud"');
+    expect(html).toContain("min-h-11");
+    expect(render({ ...on, on: false })).toContain('aria-label="Voice replies: off"');
   });
 
-  test("on without the speech key: a warning link to the key field", () => {
-    const html = render({ ...on, ready: false, why: "add the speech key in Settings" });
+  test("on without the speech key: a calm line with a link to the key field, and it can still be turned off", () => {
+    const html = render({ ...on, ready: false, why: "add the speech key in Settings" }, VOICE_KEY_HREF);
     expect(html).toContain(`href="${VOICE_KEY_HREF}"`);
     expect(VOICE_KEY_HREF).toBe("#/settings/voice?focus=voice-key");
-    expect(html).toContain("text-tone-warning-fg");
-    expect(html).not.toContain("<button");
+    expect(html).toContain("Voice isn&#x27;t set up yet.");
+    expect(html).not.toContain("speech key");
+    expect(html).toContain('aria-label="Voice replies: on, once voice is set up"');
   });
 
-  test("off: a muted toggle (aria-pressed false); an unknown host shows nothing", () => {
-    const html = render({ ...on, on: false });
-    expect(html).toMatch(/<button[^>]*aria-pressed="false"[^>]*title="Voice replies are off\. Click to turn on"/);
-    expect(html).toContain("max-sm:min-h-11");
-    expect(render(null)).toBe("");
+  test("an unknown host has no entry; set-up is not mentioned when nothing is missing", () => {
+    expect(render(null)).not.toContain("Voice replies");
+    expect(render(on)).not.toContain("set up");
   });
 
-  test("the toggle calls turn-on when off and turn-off when on", () => {
+  test("the entry turns it on when off and off when on", () => {
     const calls: string[] = [];
-    const handlers = { onTurnOn: () => calls.push("on"), onTurnOff: () => calls.push("off"), onDismiss: noop };
-    const press = (view: RepliesView) => (VoiceRepliesChipView({ view, ...handlers }) as unknown as { props: { onClick: () => void } }).props.onClick();
+    const press = (view: RepliesView) => {
+      const menu = VoiceMenu({ replies: { view, turnOn: () => calls.push("on"), turnOff: () => calls.push("off") } }) as unknown as { props: { children: ({ props: { name?: string; onSelect: () => void } } | false | undefined)[] } };
+      const entry = menu.props.children.find((c) => c && c.props.name === "Voice replies");
+      if (entry) entry.props.onSelect();
+    };
     press({ ...on, on: false });
     press(on);
     expect(calls).toEqual(["on", "off"]);
   });
 
-  test("a quiet-stretch switch-off says so in plain words beside the toggle", () => {
-    const html = render({ on: false, ready: true, why: null, idle: true });
+  test("a quiet-stretch switch-off says so in plain words, until it is closed", () => {
+    const html = renderToStaticMarkup(createElement(VoiceNote, { text: IDLE_OFF_TEXT, href: null, onDismiss: noop }));
     expect(html).toContain("Voice replies turned off after a quiet stretch");
-    expect(IDLE_OFF_TEXT).toBe("Voice replies turned off after a quiet stretch");
-    expect(html).toContain('aria-pressed="false"');
-    expect(html).toContain('aria-label="Close this note"');
+    expect(html).toContain('aria-label="Dismiss"');
   });
 });
 

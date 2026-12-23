@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { endedOnPurpose, forgetOn, rememberOn, RESUME_MS, resumeKey, resumeLeft } from "../src/web/lib/conversation.resume.ts";
 import { CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 import { SELECTED } from "../src/web/lib/selected.style.ts";
-import { ConversationButton, RESUME_LABEL } from "../src/web/components/conversation.button.tsx";
+import { RESUME_LABEL } from "../src/web/components/conversation.button.tsx";
+import { VoiceButton } from "../src/web/components/voice.button.tsx";
 
 // T-823: a reload within RESUME_MS of the conversation being on offers one click to resume it; a deliberate end forgets it.
 
@@ -50,7 +51,7 @@ describe("the resume prompt", () => {
   const g = globalThis as Record<string, unknown>;
   const had = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   afterEach(() => { if (had) Object.defineProperty(globalThis, "sessionStorage", had); else delete g.sessionStorage; });
-  const render = () => renderToStaticMarkup(createElement(ConversationButton, { managerId: "m-1", working: false, send: () => undefined }));
+  const render = () => renderToStaticMarkup(createElement(VoiceButton, { managerId: "m-1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
 
   test("shows tinted beside the button after a reload within the window, not otherwise", () => {
     const s = memory();

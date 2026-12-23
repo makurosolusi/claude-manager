@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { attachChat, bindCentral, bindConversation, getAppConversation, pauseConversation, resetAppConversation, resumeConversation, sendsNow, setPopOut, startConversation, stopConversation, targetOf } from "../src/web/lib/conversation.app.ts";
-import { ConversationButton, sendsNow as buttonSendsNow } from "../src/web/components/conversation.button.tsx";
+import { sendsNow as buttonSendsNow } from "../src/web/components/conversation.button.tsx";
+import { VoiceButton } from "../src/web/components/voice.button.tsx";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { CONV, CONV_SAY } from "../src/web/lib/conversation.vad.ts";
 import { advance, clip, deliver, fx, M, openMic, speak, useConversationFakes } from "./conversation.harness.ts";
 
@@ -170,9 +172,14 @@ describe("surviving a route change", () => {
     attachChat(M, { send: () => undefined, working: () => false });
     startConversation();
     await advance(0);
-    const render = (managerId: string) => renderToStaticMarkup(createElement(ConversationButton, { managerId, working: false, send: () => undefined }));
-    expect(render(M)).toContain('aria-pressed="true"');
-    expect(render("other")).toContain('aria-pressed="false"');
+    const render = (managerId: string) => renderToStaticMarkup(createElement(VoiceButton, { managerId, canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
+    // On: the one button shows it and ends it with one click, the state in words beside it.
+    expect(render(M)).toMatch(/<button[^>]*aria-label="End conversation"[^>]*aria-pressed="true"/);
+    expect(render(M)).toMatch(/role="status"[^>]*>Listening…</);
+    expect(render(M)).not.toContain('aria-label="Talk"');
+    expect(render("other")).toMatch(/<button[^>]*aria-label="Talk"[^>]*aria-pressed="false"/);
+    expect(render("other")).not.toContain("End conversation");
+    closeManagersSocket(); // the render opened it
     stopConversation();
     await advance(0);
   });

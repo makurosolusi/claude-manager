@@ -8,10 +8,11 @@ import { VOICE_API } from "./voice.client.ts";
 // live `voiceMode` frames. The shapes are defined here, not imported, so the page works against an older host (the chip hides).
 
 export const REPLIES_API = `${VOICE_API}/replies`;
-/** Where a chip without a speech key sends the owner: Settings › Voice › Manager voice, on the key field. */
+/** Where voice replies without a speech key send the owner: Settings › Voice › Manager voice, on the key field. */
 export const VOICE_KEY_HREF = "#/settings/voice?focus=voice-key";
 export const IDLE_OFF_TEXT = "Voice replies turned off after a quiet stretch";
-export const NO_KEY_TEXT = "Voice replies need the speech key";
+/** The one line for a voice that was never set up, and its link. */
+export const VOICE_SETUP = { text: "Voice isn't set up yet.", link: "Set up (2 min)" } as const;
 const ANY = "*";
 const FORBIDDEN = 403;
 

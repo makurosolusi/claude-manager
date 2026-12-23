@@ -7,7 +7,7 @@ import { resolveStartAgent } from "../src/host/manager.spawn.ts";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { TeamView } from "../src/web/components/workspace.team.tsx";
-import { agentKeyOf, isAgentKey, MODES, modeLabel, readLastAgent, rememberAgent, replySegments, riskyMode, startFields } from "../src/web/lib/workspace.model.ts";
+import { agentKeyOf, isAgentKey, MODES, modeLabel, NOT_A_SANDBOX, readLastAgent, rememberAgent, replySegments, startFields } from "../src/web/lib/workspace.model.ts";
 import { botsOf, contextLeft, delegationOf, spendByType, startSpendPoll, TEAM_SPEND_POLL_MS, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
 
 // test-only fixtures
@@ -109,12 +109,12 @@ describe("team components", () => {
   });
 });
 
-describe("mode chip offers every Claude Code mode", () => {
-  test("all six modes, bypass and dontAsk flagged risky, each labelled plainly", () => {
+describe("Options offers every Claude Code mode", () => {
+  test("all six modes, each labelled plainly; the one that never asks says so", () => {
     expect(MODES.map((m) => m.value)).toEqual(["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]);
-    expect(MODES.filter((m) => riskyMode(m.value)).map((m) => m.value)).toEqual(["dontAsk", "bypassPermissions"]);
-    expect(modeLabel("bypassPermissions")).toBe("Bypass permissions");
-    expect(MODES.find((m) => m.value === "bypassPermissions")!.hint).toContain("sandbox");
+    expect(modeLabel("bypassPermissions")).toBe("Don't ask");
+    expect(MODES.find((m) => m.value === "bypassPermissions")!.hint).toContain("Never asks");
+    expect(NOT_A_SANDBOX).toContain("not a sandbox");
   });
 });
 

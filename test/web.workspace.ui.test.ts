@@ -8,7 +8,7 @@ import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { stateOf } from "../src/web/components/workspace.recents.tsx";
 import { clampPanelWidth, PANEL_MIN_PX } from "../src/web/components/workspace.split.tsx";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
-import { groupRecents, modelShort, modeShort, recentGroup, riskyMode } from "../src/web/lib/workspace.model.ts";
+import { groupRecents, modelShort, recentGroup } from "../src/web/lib/workspace.model.ts";
 import { chatTitle } from "../src/web/lib/workspace.use.ts";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
@@ -86,15 +86,8 @@ describe("composer chips and controls", () => {
     expect(modelShort("claude-opus-4-1-20250805")).toBe("Opus 4.1");
     expect(modelShort("claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
     expect(modelShort("opus")).toBe("Opus");
-    expect(modelShort(undefined)).toBe("Default model");
+    expect(modelShort(undefined)).toBe("Default");
     expect(modelShort("gpt-x")).toBe("gpt-x");
-  });
-
-  test("modes read short; acting without asking is flagged", () => {
-    expect(["default", "acceptEdits", "plan", "bypassPermissions"].map(modeShort)).toEqual(["Ask", "Auto-edit", "Plan", "Bypass"]);
-    expect(modeShort(null)).toBe("Default mode");
-    expect(riskyMode("bypassPermissions")).toBe(true);
-    expect(riskyMode("plan")).toBe(false);
   });
 
   test("the + menu offers upload, and mentioning a file when the panel can open", () => {

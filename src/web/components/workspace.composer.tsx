@@ -4,8 +4,9 @@ import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ScreenshotButton } from "@/components/screenshot.button.tsx";
-import { MicButton } from "@/components/mic.button.tsx";
-import { ConversationButton } from "@/components/conversation.button.tsx";
+import { VoiceButton } from "@/components/voice.button.tsx";
+import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
@@ -111,7 +112,7 @@ interface Props {
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
   onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean, landed?: () => void) => void | Promise<boolean>;
-  /** Offers the "Question only" toggle: the message is a question, so the host does not file it as a task request. Off by default. */
+  /** Offers the Ask / Do it switch: on Ask the message is a question, so the host does not file it as a task request. Every message starts on Do it. */
   allowQuestion?: boolean;
   /** `/clear`. */
   onNewChat: () => void;
@@ -120,8 +121,8 @@ interface Props {
   /** A starter picked elsewhere: replaces the text (`prefix`: goes in front of a draft instead); `n` changes on every pick. */
   fill?: ComposerFill;
   insert?: ComposerInsert;
-  /** Chips row (agent, model, mode). */
-  chips?: ReactNode;
+  /** The Options button (role, model, mode). */
+  options?: ReactNode;
   placeholder: string;
   /** Why sending is off (host down, read-only…); the box stays editable. */
   blockedReason?: string;
@@ -129,8 +130,6 @@ interface Props {
   starting?: boolean;
   /** Opens the project's files to mention one (the + menu offers it when set). */
   onBrowse?: () => void;
-  /** Words on Send ("Send to team"); shown next to the arrow from 640 px. Default: an arrow labelled "Send message". */
-  sendLabel?: string;
   /** Told the box's text on every change (the new-chat page carries it into the folder Open folder lands on). */
   onDraft?: (text: string) => void;
 }
@@ -154,8 +153,9 @@ export function menuKey(key: string, active: number, count: number, open: boolea
 export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolean }): "close-list" | "stop" | null =>
   s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
 
-/** claude.ai-style composer:auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
+/** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false }: Props) {
+  const readOnly = useWriteMode() === false;
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
@@ -325,31 +325,30 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
             </div>
           </Popover>
           <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
-          {chips}
-          {allowQuestion && (
-            <Tooltip side="top" content="Only asking: this message is not filed as a task">
-              <button type="button" aria-pressed={question} onClick={() => setQuestion((q) => !q)} className={`inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 ${question ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}>Question only</button>
-            </Tooltip>
-          )}
-          <div className="ml-auto flex items-center gap-1">
-            {managerId && !blockedReason && <ConversationButton managerId={managerId} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive} />}
-            <MicButton onLive={setLive} onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
-            {working && canSend && onSendNow && (
-              <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
-                <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>
-              </Tooltip>
-            )}
-            {working && (
-              <Tooltip side="top" content={waiting ? "Stop" : "Stop (Esc)"}>
-                <button type="button" aria-label="Stop" onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
-                  <Square aria-hidden className="size-3 fill-current" />
-                </button>
-              </Tooltip>
-            )}
-            <button type="button" aria-label={sendLabel ?? "Send message"} disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted ${sendLabel ? "gap-1.5 sm:w-auto sm:px-3" : ""}`}>
-              {sendLabel && <span aria-hidden className="text-[13px] font-medium max-sm:hidden">{sendLabel}</span>}
-              <ArrowUp aria-hidden className="size-4" />
-            </button>
+          {/* Narrow boxes: Options shares the first line with + and camera, the rest goes under it. */}
+          <div className="flex min-w-0 flex-[1_1_7rem]">{options}</div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1 max-sm:gap-0.5">
+            <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive}
+              onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
+            {allowQuestion && <AskSwitch question={question} onChange={setQuestion} />}
+            {/* Never torn apart: on a narrow box Stop and Send go to the next line together. */}
+            <div className="flex items-center gap-1">
+              {working && canSend && onSendNow && (
+                <Tooltip side="top" content="Stop this turn first, then send (Ctrl/Cmd+Enter)">
+                  <button type="button" onClick={() => submit(true)} className="inline-flex h-8 items-center rounded-lg px-2.5 text-[13px] font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11">Send now</button>
+                </Tooltip>
+              )}
+              {working && (
+                <Tooltip side="top" content={waiting ? "Stop" : "Stop (Esc)"}>
+                  <button type="button" aria-label="Stop" onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
+                    <Square aria-hidden className="size-3 fill-current" />
+                  </button>
+                </Tooltip>
+              )}
+              <button type="button" aria-label="Send message" disabled={!canSend} onClick={() => submit()} className={`${SEND} bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
+                <ArrowUp aria-hidden className="size-4" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

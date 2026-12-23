@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, X } from "lucide-react";
-import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { ConvDeps } from "@/lib/conversation.loop.ts";
 import { labelOf, type ConvState } from "@/lib/conversation.vad.ts";
-import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import { resumeLeft } from "@/lib/conversation.resume.ts";
 import { attachChat, dismissConversationNote, resumeConversation, sendNowConversation, sendsNow, startConversation, stopConversation, useAppConversation } from "@/lib/conversation.app.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
@@ -11,26 +8,26 @@ import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
 
 /** The app's one conversation (conversation.app.ts) as this chat shows it: state, the last note (and the settings link it needs), start
  *  and stop. The chat lends it its send, `working` and live box while mounted; leaving the chat does not end it (Esc, a hidden tab or
- *  leaving the page do). */
-export function useConversation({ managerId, send, working, onLive }: { managerId: string; send: ConvDeps["send"]; working: boolean; onLive?: ConvDeps["onLive"] }) {
+ *  leaving the page do). Without a `managerId` (no chat, or one that takes no messages) it is off and lends nothing. */
+export function useConversation({ managerId, send, working, onLive }: { managerId: string | undefined; send: ConvDeps["send"]; working: boolean; onLive?: ConvDeps["onLive"] }) {
   const app = useAppConversation();
   const lent = useRef({ send, working, onLive });
   lent.current = { send, working, onLive };
-  useEffect(() => attachChat(managerId, { send: (t) => lent.current.send(t), working: () => lent.current.working, onLive: (t) => lent.current.onLive?.(t) }), [managerId]);
+  useEffect(() => (managerId ? attachChat(managerId, { send: (t) => lent.current.send(t), working: () => lent.current.working, onLive: (t) => lent.current.onLive?.(t) }) : undefined), [managerId]);
   // It was on before this page loaded (a reload): one click resumes it (the browser needs the click for the mic and the sound).
-  const [resumable, setResumable] = useState(() => resumeLeft(managerId) > 0);
+  const [resumable, setResumable] = useState(() => !!managerId && resumeLeft(managerId) > 0);
   useEffect(() => {
-    const left = resumeLeft(managerId);
+    const left = managerId ? resumeLeft(managerId) : 0;
     setResumable(left > 0);
     if (left <= 0) return;
     const t = setTimeout(() => setResumable(false), left);
     return () => clearTimeout(t);
   }, [managerId]);
-  const mine = app.activeId === managerId;
+  const mine = !!managerId && app.activeId === managerId;
   const state: ConvState = mine ? app.state : "off";
   const running = state !== "off";
   useEffect(() => { if (running) setResumable(false); }, [running]);
-  const note = mine || app.activeId === null ? app.note : null;
+  const note = managerId && (mine || app.activeId === null) ? app.note : null;
   return {
     state,
     hearing: mine && app.hearing,
@@ -40,7 +37,7 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
     pause: running ? app.pause : null,
     sendNow: sendNowConversation,
     resume: resumeConversation,
-    start: () => startConversation(managerId),
+    start: () => { if (managerId) startConversation(managerId); },
     stop: stopConversation,
     dismiss: dismissConversationNote,
   };
@@ -67,44 +64,5 @@ export function ResumeButton({ onResume }: { onResume: () => void }) {
   return (
     <button type="button" title={PAUSE_SAY.resumeTip} onClick={onResume}
       className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{PAUSE_SAY.resume}</button>
-  );
-}
-
-/** The conversation mic: one click and the owner and the manager take turns speaking until it is clicked again. */
-export function ConversationButton({ managerId, working, send, onLive }: { managerId: string; working: boolean; send: ConvDeps["send"]; onLive?: ConvDeps["onLive"] }) {
-  const conv = useConversation({ managerId, send, working, onLive });
-  const on = conv.state !== "off";
-  const label = conv.pause !== null ? pauseLabel(conv.pause) : liveLabel(conv.state, conv.hearing);
-  const micBusy = usePlainMicBusy(); // the plain mic records: one recording at a time
-  const name = on ? "End conversation" : "Conversation";
-  const chip = "max-w-44 truncate rounded-full max-sm:max-w-24 border px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground";
-  return (
-    <span className="inline-flex items-center gap-1">
-      {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
-          down turns it into a button that sends at once. */}
-      {on && (conv.pause !== null
-        ? <button type="button" title={SEND_NOW} onClick={conv.sendNow} className={`${chip} hover:bg-accent hover:text-accent-foreground max-sm:min-h-11`}><span role="status" aria-live="polite">{label}</span><span className="sr-only">. {SEND_NOW}</span></button>
-        : <span role="status" aria-live="polite" className={chip}>{label}</span>)}
-      {conv.state === "paused" && <ResumeButton onResume={conv.resume} />}
-      {conv.resumable && (
-        <button type="button" title={RESUME_TIP} disabled={micBusy} onClick={conv.start}
-          className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{RESUME_LABEL}</button>
-      )}
-      <Tooltip side="top" content={on ? "End the conversation (Esc)" : CONVERSATION_TIP}>
-        <button type="button" aria-label={name} title={name} aria-pressed={on} disabled={micBusy && !on} onClick={on ? conv.stop : conv.start}
-          className={`${VOICE_BTN} ${on ? "bg-tone-info-bg text-tone-info-fg" : ""}`}>
-          <AudioLines aria-hidden className={`size-4 ${on ? "animate-pulse motion-reduce:animate-none" : ""}`} />
-        </button>
-      </Tooltip>
-      {conv.note && (
-        <span role="status" className={VOICE_NOTE}>
-          <span className="flex-1">
-            {conv.note}
-            {conv.noteHref && <> <a href={conv.noteHref} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open Settings › Voice</a></>}
-          </span>
-          <button type="button" aria-label="Dismiss" onClick={conv.dismiss} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3" /></button>
-        </span>
-      )}
-    </span>
   );
 }

@@ -48,7 +48,7 @@ The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide,
 
 **Call name.** Every manager has a call name, an Indonesian animal such as "kambing", shown with its animal face in the sidebar chat list, the activity strip above the message box and the Inbox (in a person's details with its short address, `kambing@project`, and `kambing@project.device` for another device). The name is unique on this device. Change it with `claude-manager app change managers.callname <id> --name kambing-2`, or `--name none` for a new animal.
 
-**Your requests become tasks.** A message you send in the chat or on Telegram lands in the task inbox, and the manager files it as a task, a merge into an open task, or a question. While it is unfiled it shows in the **Inbox** above the Work board, where you can **File**, **Merge into…** or mark it **Just a question** yourself. The message box has a **Question only** toggle: that message is not put in the inbox.
+**Your requests become tasks.** A message you send in the chat or on Telegram lands in the task inbox, and the manager files it as a task, a merge into an open task, or a question. While it is unfiled it shows in the **Inbox** above the Work board, where you can **File**, **Merge into…** or mark it **Just a question** yourself. The message box has an **Ask / Do it** switch: a message sent on **Ask** is not put in the inbox. Every message starts on **Do it**.
 
 `claude-manager open manager <id> --tab abilities` opens a tab. The pre-3.0 names (`workers`, `rules`, `decisions`, `brain`) still work and map to Team, Abilities, Timeline and Memory.
 
