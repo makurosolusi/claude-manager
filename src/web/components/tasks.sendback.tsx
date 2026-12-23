@@ -1,0 +1,44 @@
+import { useId, type FormEvent, type KeyboardEvent } from "react";
+import { Button } from "@/components/ui/button.tsx";
+import { TASK_COMMENT_MAX } from "../../tasks/tasks.types.ts";
+
+/**
+ * Esc in the Send back box: closes only the box (the Tasks panel listens on the document and would close too, so the event is
+ * stopped and marked handled) and keeps the note for the next open. Null for any other key.
+ */
+export function escSendBack(e: { key: string; preventDefault(): void; stopPropagation(): void }, back: string | null): { back: null; kept: string } | null {
+  if (e.key !== "Escape") return null;
+  e.preventDefault();
+  e.stopPropagation();
+  return { back: null, kept: back ?? "" };
+}
+
+interface Props {
+  note: string;
+  onNote: (note: string) => void;
+  busy: boolean;
+  size?: "sm" | "xs";
+  /** The trimmed note; never empty. */
+  onSend: (note: string) => void;
+  /** Esc: closed with the note kept. */
+  onEsc: (kept: string) => void;
+  onCancel: () => void;
+}
+
+/** What should change, then Send back: a finished task goes to the team again with his words. */
+export function SendBackForm({ note, onNote, busy, size = "sm", onSend, onEsc, onCancel }: Props) {
+  const id = useId();
+  const send = (e: FormEvent) => { e.preventDefault(); if (note.trim()) onSend(note.trim()); };
+  const onKey = (e: KeyboardEvent<HTMLFormElement>) => { const next = escSendBack(e, note); if (next) onEsc(next.kept); };
+  return (
+    <form onSubmit={send} onKeyDown={onKey} className="flex min-w-0 flex-col gap-2">
+      <label htmlFor={id} className="text-xs text-muted-foreground">What should change?</label>
+      <textarea id={id} autoFocus value={note} maxLength={TASK_COMMENT_MAX} rows={2} onChange={(e) => onNote(e.target.value)}
+        aria-keyshortcuts="Escape" className="rounded-md border bg-background p-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size={size} disabled={busy || !note.trim()}>Send back</Button>
+        <Button type="button" size={size} variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
+  );
+}

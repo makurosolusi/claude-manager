@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { backAt, closedText, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
+import { backAt, ClosedLine, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { AcceptAllButton } from "@/components/needs.all.tsx";
 import { NeedRowView } from "@/components/needs.row.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
@@ -45,10 +45,9 @@ export function NeedsFoot({ needs, actions, readOnly }: { needs: NeedsState; act
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       {closed.map((c) => (
-        <p key={c.batch} className={LINE} title={c.tasks.map((t) => t.title).join("\n")}>
-          {closedText(c.tasks.length)}
-          {!readOnly && <> · <button type="button" disabled={actions.busy.has(c.batch)} onClick={() => actions.undoClosed(c.batch)} className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11">Undo</button></>}
-        </p>
+        <div key={c.batch} className={`${LINE} max-w-full`}>
+          <ClosedLine titles={c.tasks.map((t) => t.title)} undo={!readOnly && <button type="button" disabled={actions.busy.has(c.batch)} onClick={() => actions.undoClosed(c.batch)} className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11">Undo</button>} />
+        </div>
       ))}
       {later > 0 && <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{later} later</button>}
       {open && later > 0 && <LaterList later={later} items={laterItems} actions={actions} readOnly={readOnly} />}
@@ -124,12 +123,14 @@ interface SectionProps {
   allHref?: string;
   /** Only what no approval card above it shows already. */
   skipApprovals?: boolean;
+  /** Something was done here: the page around it shows the same tasks. */
+  onDone?: () => void;
 }
 
 /** The list on a page of its own (Tasks, Needs you). With a `limit` it takes no room at zero. */
-export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false }: SectionProps) {
+export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, onDone }: SectionProps) {
   const needs = useNeeds();
-  const actions = useNeedsActions();
+  const actions = useNeedsActions(onDone);
   const now = useNow();
   const items = (needs.view?.items ?? []).filter((i) => !skipApprovals || i.kind !== "approval");
   const note = needsNote(needs);

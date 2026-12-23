@@ -160,8 +160,8 @@ export function startNeeds(d: NeedsDeps): Needs {
     return items.filter((i) => open.has(i.id));
   };
 
-  /** Open tasks parked on him, but for one whose question is open, or was answered after the task last changed. */
-  const parked = (tasks: Database): NeedsSources["parked"] => tasks.query<NeedsSources["parked"][number], SQLQueryBindings[]>(`SELECT id, manager_id AS managerId, title, why, updated_at AS at FROM tasks t
+  /** Open tasks parked on him (tasks.parked.ts takes them off him when he acts), but for one whose question is open, or was answered after the task last changed. */
+  const parked = (tasks: Database): NeedsSources["parked"] => tasks.query<NeedsSources["parked"][number], SQLQueryBindings[]>(`SELECT id, manager_id AS managerId, title, status, why, updated_at AS at FROM tasks t
     WHERE assignee_name = 'owner' AND status IN (${marks(OPEN_STATUSES.length)})
       AND NOT EXISTS (SELECT 1 FROM owner_questions q WHERE q.task_id = t.id AND (q.state = 'open' OR (q.state = 'answered' AND q.closed_at >= t.updated_at)))`).all(...OPEN_STATUSES);
 

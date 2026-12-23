@@ -18,6 +18,8 @@ export interface NeedItem {
   options?: string[];
   recommend?: string;
   expiresAt?: number;
+  /** The task `taskId` is finished and waits for his check: Accept or Send back. */
+  review?: true;
   canSnooze: boolean;
 }
 

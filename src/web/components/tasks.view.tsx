@@ -109,7 +109,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
           </div>
         </ScrollFade>
       )}
-      {f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />}
+      {f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} />}
       {f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}

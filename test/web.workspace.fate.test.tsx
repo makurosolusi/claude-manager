@@ -97,7 +97,7 @@ describe("S6: today's cost in the Overview's line", () => {
   test("in the line; the chat's own total is one click away", () => {
     const session = { model: "claude-opus-5-6", usedPct: 10, costUsd: 2.5, today: { usd: 13.76, at: NOW } };
     const out = draw(<SessionLine session={session} />);
-    expect(text(out.slice(0, out.indexOf("</summary>")))).toContain("Opus 5.6 · memory 90% · today $13.76");
+    expect(text(out.slice(0, out.indexOf("</summary>")))).toContain("Opus 5.6 · 90% memory left · today $13.76");
     expect(out.slice(0, out.indexOf("</summary>"))).not.toContain("$2.50");
     expect(text(draw(<SessionBody session={session} />))).toContain("$2.50");
   });

@@ -24,8 +24,10 @@ export function marksOf(text: string, words: readonly string[]): [number, number
   return found.filter((m, i) => i === 0 || m[0] >= Math.max(...found.slice(0, i).map((x) => x[1])));
 }
 
+/** A line of a table as its cells; the line of dashes under the head is nothing. */
+const cells = (row: string): string => (/^[\s|:-]+$/.test(row) ? "" : row.split("|").map((c) => c.trim()).filter(Boolean).join(", "));
 /** `text` as plain words: Markdown signs and line breaks out. */
-const plain = (text: string): string => text.replace(/```[^\n]*\n?/g, " ").replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(/(^|\n)\s*(?:#{1,6}|>|[-*]|\|)\s+/g, "$1").replace(/\*\*|`|~~/g, "").replace(/\s+/g, " ").trim();
+const plain = (text: string): string => text.replace(/^[ \t]*\|.*$/gm, cells).replace(/```[^\n]*\n?/g, " ").replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(/(^|\n)\s*(?:#{1,6}|>|[-*]|\|)\s+/g, "$1").replace(/\*\*|`|~~/g, "").replace(/\s+/g, " ").trim();
 
 /** The part of `text` where the words stand closest to its first full match, at most LINE_MAX characters. */
 export function lineOf(text: string, words: readonly string[]): { line: string; marks: [number, number][] } {

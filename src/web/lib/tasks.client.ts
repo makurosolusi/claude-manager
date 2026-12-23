@@ -5,6 +5,8 @@ import { TASKS_PAGE_DEFAULT, TASKS_TICK_MS } from "../../tasks/tasks.types.ts";
 import type { UsualByKind } from "../../tasks/tasks.usual.kind.ts";
 import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
+import { whyOf } from "./managers.client.ts";
+import { refreshNeeds } from "./needs.store.ts";
 import { fetchNodes, fetchNodeStatus } from "./nodes.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { useDashboardPlace } from "./remote.only.ts";
@@ -28,8 +30,19 @@ export interface NewTaskInput { title: string; body: string; priority: TaskPrior
 export const createTask = (input: NewTaskInput) => write<{ task: Task }>(TASKS_PATH, input);
 export const setPriority = (id: number, priority: TaskPriority) => write<{ task: Task }>(`${TASKS_PATH}/${id}/priority`, { priority });
 /** `from` is the status the board showed: the host answers 409 when the task moved since. */
-export const setStatus = (id: number, status: TaskStatus, from: TaskStatus) => write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status, from });
-export const addComment = (id: number, text: string) => write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text });
+export const setStatus = (id: number, status: TaskStatus, from: TaskStatus) => acted(write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status, from }));
+export const addComment = (id: number, text: string) => acted(write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text }));
+/** Either may take the task off "Needs you" (tasks.parked.ts), so that list is read again at once. */
+const acted = <T>(done: Promise<T>): Promise<T> => done.finally(() => void refreshNeeds());
+/** A finished task goes to the team again, with what should change. The move first: only that one is taken back by moving it again. */
+export async function sendBack(id: number, note: string): Promise<void> {
+  await setStatus(id, "in_progress", "review");
+  try {
+    await addComment(id, note);
+  } catch (e) {
+    throw new Error(`it is with the team again, but your note was not saved: ${whyOf(e)}`, { cause: e });
+  }
+}
 
 export const fetchInbox = (project?: string) => apiJson<{ items: InboxItem[] }>("GET", withQuery(`${TASKS_PATH}/inbox`, { project }));
 /** What the owner does with unfiled requests: a new task (`title`), a merge into an open task (`into`), "question" (no task) or drop. A 409 names the open task a new one repeats; `force` files it anyway. */

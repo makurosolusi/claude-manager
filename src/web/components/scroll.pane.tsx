@@ -11,7 +11,8 @@ export function JumpToLatest({ onJump, unseen }: { onJump: () => void; unseen: n
       aria-label={unseen > 0 ? `Jump to latest (${unseen} new)` : "Jump to latest"}
       title="Jump to latest (End)"
       onClick={onJump}
-      className="absolute right-4 bottom-3 inline-flex h-9 items-center gap-1.5 rounded-full border bg-background px-3 text-sm shadow-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11"
+      // On a phone in the middle: the right edge is where the rows of an answer have their buttons.
+      className="absolute right-4 bottom-3 max-sm:right-1/2 max-sm:translate-x-1/2 inline-flex h-9 items-center gap-1.5 rounded-full border bg-background px-3 text-sm shadow-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11"
     >
       <ArrowDown aria-hidden className="size-4" />
       {unseen > 0 && <span className="text-xs font-medium tabular-nums">{unseen > 99 ? "99+" : unseen}</span>}

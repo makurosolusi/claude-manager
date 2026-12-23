@@ -77,14 +77,14 @@ export function setOrigin(db: Database, id: number, origin: ChannelOrigin): void
 }
 
 /** Sets the changed fields only, one `field` history row each; returns how many changed. Unknown id: 0. */
-export function updateFields(db: Database, id: number, patch: TaskPatch, by: string, at: number, why?: string): number {
+export function updateFields(db: Database, id: number, patch: TaskPatch, by: string, at: number, why?: string, ref?: string): number {
   return db.transaction(() => {
     const cur = getTask(db, id);
     if (!cur) return 0;
     const keys = (Object.keys(patch) as (keyof TaskPatch)[]).filter((k) => patch[k] !== undefined && patch[k] !== cur[k]);
     for (const k of keys) {
       db.run(`UPDATE tasks SET ${PATCH_COLS[k]} = ?, updated_at = ? WHERE id = ?`, [patch[k] ?? null, at, id]);
-      addHistory(db, id, { kind: "field", field: k, old: cur[k] == null ? null : String(cur[k]), new: patch[k] == null ? null : String(patch[k]), why: why ?? null }, by, at);
+      addHistory(db, id, { kind: "field", field: k, old: cur[k] == null ? null : String(cur[k]), new: patch[k] == null ? null : String(patch[k]), why: why ?? null, ref: ref ?? null }, by, at);
     }
     return keys.length;
   }).immediate();

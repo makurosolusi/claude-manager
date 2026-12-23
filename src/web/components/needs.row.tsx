@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { PUT_OFF } from "../../needs/needs.build.ts";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
@@ -7,6 +7,7 @@ import { useAnswer } from "@/components/approval.parts.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import type { NeedsActions } from "@/components/needs.act.tsx";
 import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
+import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
@@ -84,6 +85,12 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
   const tasksLink = useTasksLink();
   const [writing, setWriting] = useState(false);
   const [showing, setShowing] = useState(false);
+  /** The note of an open Send back box; Esc closes the box and keeps it in `kept`. */
+  const [back, setBack] = useState<string | null>(null);
+  const [kept, setKept] = useState("");
+  const backButton = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => { if (back === null && refocus.current) { refocus.current = false; backButton.current?.focus(); } }, [back]);
   const busy = item.keys.some((k) => actions.busy.has(k));
   const meta = [who, now - item.at < 60_000 ? "just now" : `waits ${ago(now - item.at)}`, item.expiresAt ? `until ${clockAt(item.expiresAt)}` : ""].filter(Boolean).join(" · ");
   const leave = (e: MouseEvent) => {
@@ -122,12 +129,17 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
                 {b.label}{b.best && <span className="font-normal opacity-80">recommended</span>}
               </Button>
             ))}
+            {row.back !== undefined && back === null && <Button ref={backButton} type="button" size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>Send back</Button>}
             {tasks && tasks.length > 1 && <Button type="button" size="xs" variant="outline" aria-expanded={showing} onClick={() => setShowing((s) => !s)}>{showing ? "Hide" : "Show"}</Button>}
             {tasks?.length === 1 && <a href={taskHref(`T-${tasks[0]!.id}`)} onClick={onLeave} className={buttonVariants({ size: "xs", variant: "outline" })}>Show</a>}
             {field && !field.open && !writing && <Button type="button" size="xs" variant="outline" onClick={() => setWriting(true)}>Write…</Button>}
             {go}
             <LaterButtons item={item} now={now} busy={busy} onPick={(until) => actions.later(item, until)} />
           </div>
+        )}
+        {!readOnly && row.back !== undefined && back !== null && (
+          <SendBackForm size="xs" note={back} onNote={setBack} busy={busy} onSend={(note) => actions.act(item, { kind: "back", task: row.back!, note })}
+            onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} onCancel={() => { setKept(""); refocus.current = true; setBack(null); }} />
         )}
         {row.buttons.length > 0 && own}
         {tasks && tasks.length > 1 && (showing || readOnly) && (

@@ -14,7 +14,7 @@ export const FLOAT_AWAY_EVENT = "cm:float-away";
 export interface FloatDetail { name: FloatName }
 export interface FloatState extends FloatDetail { open: boolean }
 /** Each panel's name, as its header writes it. */
-export const FLOAT_LABEL: Record<FloatName, string> = { chat: "Chat", notes: "Notes", reminders: "Reminders", jobs: "Schedule" };
+export const FLOAT_LABEL: Record<FloatName, string> = { chat: "Messages", notes: "Notes", reminders: "Reminders", jobs: "Schedule" };
 /** Said in the new panel. */
 export const putAwayText = (name: FloatName): string => `${FLOAT_LABEL[name]} is put away. Nothing is lost.`;
 
@@ -47,7 +47,7 @@ export const jobsMark = (j: { running: number; failed: boolean }): BadgeMark =>
   j.running > 0 ? { text: badgeText(j.running), tone: "neutral" } : j.failed ? { text: "!", tone: "danger" } : null;
 
 /** The triggers' names and tooltips: the totals in words. */
-export const chatWords = (unread: number): string => `Chat: ${unread > 0 ? `${unread} unread` : "nothing new"}`;
+export const chatWords = (unread: number): string => `${FLOAT_LABEL.chat}: ${unread > 0 ? `${unread} unread` : "nothing new"}`;
 export const notesWords = (changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
 export const remindersWords = (r: { open: number; due: number }): string => `Reminders: ${r.open > 0 ? `${r.open} open` : "none open"}${r.due > 0 ? `, ${r.due} due` : ""}`;
 export const jobsWords = (j: { running: number; failed: boolean }): string => `${FLOAT_LABEL.jobs}: ${j.running > 0 ? `${j.running} running` : "none running"}${j.failed ? ", last run failed" : ""}`;

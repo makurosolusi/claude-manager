@@ -1,9 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { projectKeyOf } from "../host/pins.ts";
+import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import { addHistory, applyStep, getTask, updateFields, upsertTask } from "./tasks.store.ts";
-import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
+import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, isOpen, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority, status and comment. Each writes history and
@@ -104,9 +105,17 @@ export function ownerHandlers(d: OwnerDeps) {
     return { task };
   };
 
+  const moveOf = (from: TaskStatus, to: TaskStatus) => `${from}>${to}`;
+  /** Whether moving `t` to `to` takes back the last move, and that was his. */
+  const undoes = (t: Task, to: TaskStatus): boolean => {
+    const last = d.db.query<{ old: string; new: string; by: string }, [number]>("SELECT old, new, by FROM task_history WHERE task_id = ? AND kind = 'status' ORDER BY id DESC LIMIT 1").get(t.id);
+    return !!last && last.old === to && last.new === t.status && BY_RE.test(last.by);
+  };
+
   /**
    * The owner's board move: any status, the owner's choice (no guard). `from` is the status the owner's board showed; when the
-   * task has moved since (the ticker, the manager or another tab), 409 instead of overwriting the newer status.
+   * task has moved since (the ticker, the manager or another tab), 409 instead of overwriting the newer status. A task parked on
+   * him is the team's from then on (tasks.parked.ts).
    */
   const status = (a: Args<"tasks.status">): Result<"tasks.status"> => {
     const by = byOf(a.by);
@@ -118,7 +127,13 @@ export function ownerHandlers(d: OwnerDeps) {
     // Review back to In progress is the owner sending the work back: history why = BOUNCE_WHY, so analytics count it as "sent back".
     const histWhy = t.status === "review" && to === "in_progress" ? BOUNCE_WHY : null;
     const step = { status: to, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: to, why: histWhy }] };
-    if (!applyStep(d.db, t, step, by, d.now())) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
+    d.db.transaction(() => {
+      const undo = undoes(t, to);
+      if (!applyStep(d.db, t, step, by, d.now())) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
+      if (undo && parkAgain(d.db, t.id, moveOf(to, from), by, d.now())) return;
+      // Closed, or his Undo of a close: a task parked on him stays his, so that Undo brings it back.
+      if (isOpen(to) && !(undo && !isOpen(from))) handToTeam(d.db, t.id, moveOf(from, to), by, d.now());
+    }).immediate();
     const task = getTask(d.db, t.id)!;
     if (hasManager(task.managerId)) deliver(task.managerId!, task, statusNote(task, t.status), false);
     return { task };
@@ -128,7 +143,11 @@ export function ownerHandlers(d: OwnerDeps) {
     const by = byOf(a.by);
     const t = taskOf(d.db, a.id);
     const text = cleanText(a.text, "comment", TASK_COMMENT_MAX);
-    const history = addHistory(d.db, t.id, { kind: "comment", new: text }, by, d.now());
+    const history = d.db.transaction(() => {
+      const row = addHistory(d.db, t.id, { kind: "comment", new: text }, by, d.now());
+      handToTeam(d.db, t.id, "comment", by, d.now()); // he said what he had to say; a question of its own stays open
+      return row;
+    }).immediate();
     if (hasManager(t.managerId)) deliver(t.managerId!, t, commentNote(t, text), false);
     return { history };
   };

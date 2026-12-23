@@ -55,13 +55,16 @@ function CardBody({ msg }: { msg: SysMessage }) {
   const rest = lines.slice(lines.findIndex((l) => l.trim()) + 1).join("\n").trim();
   // The first line stands out as a title only when it is short, plain text; anything else renders whole.
   const split = msg.kind !== "notice" && rest !== "" && first.length <= TITLE_LINE_MAX && first === msg.title;
-  const long = msg.body.length > FOLD_CHARS || lines.length > FOLD_LINES;
+  const long = !!msg.lead || msg.body.length > FOLD_CHARS || lines.length > FOLD_LINES;
   return (
     <div className="flex min-w-0 flex-col gap-1 text-sm">
       {split && <p className="font-medium break-words">{msg.title}</p>}
-      <div className={long && !open ? "max-h-28 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]" : undefined}>
-        <Prose text={normalizeInlineLists(split ? rest : msg.body)} />
-      </div>
+      {msg.lead && <p>{msg.lead}</p>}
+      {(open || !msg.lead) && (
+        <div className={long && !open ? "max-h-28 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]" : undefined}>
+          <Prose text={normalizeInlineLists(split ? rest : msg.body)} />
+        </div>
+      )}
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-6 w-fit rounded-sm text-xs font-medium text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
           {open ? "Show less" : "Show more"}

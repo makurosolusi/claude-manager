@@ -134,7 +134,7 @@ export const answerQuestions = (answers: readonly OwnerAnswer[]) => write<{ item
 export const undoAnswers = (ids: readonly number[]) => write<{ items: OwnerQuestion[] }>("undo", { ids });
 /** Puts keys off until tonight or tomorrow, dismisses them until they change, or (null) brings them back; `until` is when they return. */
 export const putOff = (keys: readonly string[], until: "tonight" | "tomorrow" | "dismiss" | null) => write<{ until: number | null }>("snooze", { keys, until });
-export const closeFinished = (ids: readonly number[]) => write<{ batch: string }>("finish", { ids });
+export const closeFinished = (ids: readonly number[]) => write<{ batch: string; tasks: { title: string }[] }>("finish", { ids });
 export const undoFinished = (batch: string) => write<{ batch: string }>("finish", { batch, undo: true });
 /** How long the host holds an answer before the manager gets it. */
 export const UNDO_ANSWER_MS = 5_000;

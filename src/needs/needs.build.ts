@@ -4,6 +4,7 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import type { PolicyRequest } from "../policy/policy.types.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { FinishAsk } from "../tasks/tasks.finish.ts";
+import type { TaskStatus } from "../tasks/tasks.types.ts";
 import { questionsOf, summarizeInput } from "../web/lib/approval.summary.ts";
 import { crashWords } from "../web/lib/host.words.ts";
 import type { NeedItem, NeedKind, NeedsView, OwnerQuestion } from "./needs.types.ts";
@@ -24,6 +25,8 @@ export const DISMISSED = Number.MAX_SAFE_INTEGER;
 /** The answer settles the question only (`answerTurn`), which these questions could make him forget. */
 const PUSHES = /\b(?:(?:di|nge|me|mem)-?)?(?:push|deploy|release|rilis|publish|publikasikan|terbitkan|merge|tag)\b/i;
 export const NOT_A_PERMISSION = "Your answer does not allow a push or release by itself.";
+/** Under the title of a finished request he has to look at. */
+const TO_CHECK = "Finished. Check it, then accept it or send it back.";
 
 /** What he may do with a kind besides acting on it: put it off for a time, or dismiss it until it changes. */
 export const PUT_OFF: Record<NeedKind, { later: boolean; dismiss: boolean }> = {
@@ -50,7 +53,7 @@ export interface NeedsSources {
   /** Open ones. */
   questions: readonly OwnerQuestion[];
   /** Tasks parked on him without a question of their own. */
-  parked: readonly { id: number; managerId: string | null; title: string; why: string | null; at: number }[];
+  parked: readonly { id: number; managerId: string | null; title: string; status: TaskStatus; why: string | null; at: number }[];
   /** `resumes`: it goes on by itself at a known time. */
   chats: readonly { id: string; view: WorkView; resumes: boolean }[];
   friends: readonly { id: string; name: string; at: number }[];
@@ -131,7 +134,7 @@ export function buildNeeds(s: NeedsSources, snoozes: ReadonlyMap<string, number>
     ...s.requests.map((r) => entry("approval", { key: `policy:${r.id}`, at: epoch(r.createdAt), managerId: r.managerId ?? null, taskId: null, title: line(r.reasons.at(-1) ?? "", TITLE_MAX) || "Policy change requested" })),
     ...s.browsers.map((b) => entry("browser", { key: `browser:${b.id}:${b.at}`, at: b.at, managerId: b.managerId, taskId: null, title: `${line(b.name)} needs you`, detail: line(b.why) })),
     ...s.questions.map(questionEntry),
-    ...s.parked.map((t) => entry("question", { key: `task:${t.id}`, at: t.at, managerId: t.managerId, taskId: t.id, title: line(t.title, TITLE_MAX), ...(t.why ? { detail: line(t.why) } : {}) })),
+    ...s.parked.map((t) => entry("question", { key: `task:${t.id}`, at: t.at, managerId: t.managerId, taskId: t.id, title: line(t.title, TITLE_MAX), ...(t.why ? { detail: line(t.why) } : t.status === "review" ? { detail: TO_CHECK } : {}), ...(t.status === "review" ? { review: true as const } : {}) })),
     ...s.chats.flatMap(chatEntry),
     ...s.friends.map((f) => entry("friend", { key: `friend:${f.id}`, at: f.at, managerId: null, taskId: null, title: `${line(f.name)} asks for work` })),
     ...s.jobs.map((j) => entry("job", { key: `job:${j.id}:${j.runId}`, at: j.at, managerId: j.managerId, taskId: null, title: line(`${j.timeout ? "Job timed out" : "Job failed"}: ${j.subject}`, JOB_MAX) })),

@@ -143,6 +143,9 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
   );
 }
 
+/** Another dialog than the palette's `own` is open and waits for his answer: the search does not open on top of it. */
+export const underDialog = (own: Element | null, doc: Pick<Document, "querySelectorAll"> = document): boolean => [...doc.querySelectorAll("dialog[open]")].some((d) => d !== own);
+
 /**
  * ⌘K / Ctrl+K command palette on a native `<dialog>`: the one search box. Pages, settings, managers, agents (by nickname) and divisions in one fuzzy
  * list with projects, chats (title and what was said), tasks, notes, reminders and files.
@@ -154,7 +157,11 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
   const [toast, setToast] = useState<VerbToast | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   useEffect(() => {
-    const on = (e: globalThis.KeyboardEvent) => { if (isSearchKey(e)) { e.preventDefault(); dispatch({ type: "toggle" }); } };
+    const on = (e: globalThis.KeyboardEvent) => {
+      if (!isSearchKey(e)) return;
+      e.preventDefault();
+      if (!underDialog(ref.current)) dispatch({ type: "toggle" });
+    };
     const words = (e: Event) => { dispatch({ type: "open" }); dispatch({ type: "query", query: (e as CustomEvent<string>).detail }); };
     addEventListener("keydown", on);
     addEventListener(SEARCH_EVENT, words);

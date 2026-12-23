@@ -20,7 +20,9 @@ export type NeedAct =
   | { kind: "policy"; ids: string[]; allow: boolean }
   | { kind: "run"; job: string }
   | { kind: "resume"; chat: string }
-  | { kind: "close"; ids: number[] };
+  | { kind: "close"; ids: number[] }
+  | { kind: "accept"; task: number }
+  | { kind: "back"; task: number; note: string };
 export interface NeedButton { label: string; act: NeedAct; /** The manager recommends this answer. */ best?: boolean; /** It cannot be undone: it takes two presses. */ twice?: boolean }
 export interface NeedRow {
   item: NeedItem;
@@ -39,6 +41,8 @@ export interface NeedRow {
   what?: string;
   /** Where it can be seen; `jump`: in the chat itself, at the question. */
   link?: { label: string; href: string; jump?: boolean };
+  /** The finished task that Send back, with his words, returns to the team. */
+  back?: number;
   /** The finished requests behind a grouped card, for Show. */
   tasks?: { id: number; title: string }[];
   /** Requests the host's card counts but does not name. */
@@ -106,7 +110,10 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
     case "approval": return approvalRow(item, x, inChat);
     case "question": {
       const [id] = idsOf(item, "question").map(Number);
-      if (!id) return { item, buttons: [], link: { label: "Open", href: x.taskHref(`T-${item.taskId}`) } }; // a task parked on him, with no question filed
+      if (!id) { // a task parked on him, with no question filed
+        const link = { label: "Open", href: x.taskHref(`T-${item.taskId}`) };
+        return item.review && item.taskId ? { item, buttons: [{ label: "Accept", best: false, act: { kind: "accept", task: item.taskId } }], back: item.taskId, link } : { item, buttons: [], link };
+      }
       const answers = answersOf(item);
       return { item, buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
     }

@@ -19,6 +19,7 @@ import { useProjectSearch } from "./workspace.files.search.ts";
 import { offeredFileOpener } from "./palette.actions.ts";
 import { readNames } from "./workspace.recents.ts";
 import { readLastRoot } from "./workspace.restore.ts";
+import { rowTitle } from "./workspace.title.ts";
 
 /** Shorter queries find half of everything. */
 const MIN_CHARS = 2;
@@ -38,8 +39,8 @@ export function titleRows(q: string, managers: readonly ManagerRow[], sessions: 
   const byId = new Map(managers.map((m) => [m.sessionId ?? m.id, m]));
   const out = new Map<string, PaletteItem>();
   if (needle) for (const [id, name] of Object.entries(names)) if (!byId.has(id) && name.toLowerCase().includes(needle)) out.set(id, row(id, id, name, sessions.find((s) => s.id === id)?.project_cwd));
-  if (needle) for (const [id, m] of byId) { const t = m.name ?? m.title ?? ""; if (t.toLowerCase().includes(needle)) out.set(id, row(id, m.id, t, m.cwd)); }
-  for (const s of sessions) if (!out.has(s.id)) { const m = byId.get(s.id); out.set(s.id, row(s.id, m?.id ?? s.id, names[s.id] ?? m?.name ?? m?.title ?? s.title ?? s.id.slice(0, 8), s.project_cwd)); }
+  if (needle) for (const [id, m] of byId) { const t = rowTitle(m, m.name ?? m.title ?? ""); if (t.toLowerCase().includes(needle)) out.set(id, row(id, m.id, t, m.cwd)); }
+  for (const s of sessions) if (!out.has(s.id)) { const m = byId.get(s.id); out.set(s.id, row(s.id, m?.id ?? s.id, names[s.id] ?? ((m && rowTitle(m, m.name ?? m.title ?? "")) || (s.title ?? s.id.slice(0, 8))), s.project_cwd)); }
   return [...out.values()].slice(0, MAX.titles);
 }
 

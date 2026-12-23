@@ -59,7 +59,7 @@ export function SessionBody({ session: s }: { session: Numbers }) {
   );
 }
 
-/** The line's parts: "Opus 5.6", "memory 90%", "$13.76", and "as of 14:02" for numbers from the last run. A part nobody reported is left out. */
+/** The line's parts: "Opus 5.6", "90% memory left", "$13.76", and "as of 14:02" for numbers from the last run. A part nobody reported is left out. */
 export function sessionParts(s: Numbers, now: number): { model: string; left: number | null; rest: string[] } {
   const left = contextLeft(s.usedPct);
   return { model: s.model ? modelName(s.model) : "", left, rest: [left !== null && s.at ? asOf(s.at) : "", (s.today && todayLine(s.today, now, asOf)) ?? ""].filter(Boolean) };
@@ -77,7 +77,7 @@ export function SessionLine({ chat, session }: { chat?: string; session: Session
         <span className="sr-only">This chat: </span>
         <span className="min-w-0">
           {p.model}
-          {p.left !== null && <>{p.model && " · "}<span className={p.left <= 30 ? leftTone(p.left) : undefined}>memory {p.left}%</span></>}
+          {p.left !== null && <>{p.model && " · "}<span className={p.left <= 30 ? leftTone(p.left) : undefined}>{p.left}% memory left</span></>}
           {(p.model || p.left !== null) && p.rest.length > 0 && " · "}{p.rest.join(" · ")}
         </span>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/session:rotate-90 motion-safe:transition-transform" />

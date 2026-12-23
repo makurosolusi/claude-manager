@@ -98,14 +98,17 @@ export function recordInjected(key: string, at: Date, etag?: string): void {
   store.writeMeta(key, { ...meta, injected: { etag: etag ?? store.readBrain(key).etag, at: at.toISOString() } });
 }
 
+/** Why a new manager takes over: `full` = the owner went on in a new chat because the old one's memory was nearly full (chat.next.ts); `lost` = the old session can't go on. */
+export type TakeoverWhy = "full" | "lost";
+
 /** The takeover turn for a manager replacing `old` (§7.5 one-tap recovery 2); `etag` is set when it carries the summary. */
-export function takeoverTurn(old: ManagerRecord): { text: string; etag: string | null } {
+export function takeoverTurn(old: ManagerRecord, why: TakeoverWhy): { text: string; etag: string | null } {
   const view = store.readBrain(old.brainKey);
   const summary = summaryFor(view, { source: "startup", path: brainFile(old.brainKey), global: upgradedGlobal() });
   const tasks = view.sections.tasks.map((i) => `- ${i.text}`).join("\n") || "- none recorded";
   const last = lastMessages(old) || "(none saved)";
   const parts = [
-    `[claude-manager] You are taking over as manager of ${basename(old.cwd)}; the previous session ${old.id.slice(0, 8)} is unavailable.`,
+    `[claude-manager] You are taking over as manager of ${basename(old.cwd)}; ${why === "full" ? "the owner goes on here because the memory of the previous chat was nearly full" : `the previous session ${old.id.slice(0, 8)} is unavailable`}.`,
     ownerLanguageLine(), summary, `Open tasks:\n${tasks}`, `Last messages:\n${last}`, `${TAKEOVER_TEXT} Confirm in three lines what we're doing, then continue.`,
   ];
   const full = parts.filter(Boolean).join("\n\n");

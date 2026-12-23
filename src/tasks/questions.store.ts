@@ -1,5 +1,6 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { OwnerQuestion, QuestionSource } from "../needs/needs.types.ts";
+import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import { OPEN_STATUSES } from "./tasks.types.ts";
 
 // Reads and writes of `owner_questions` (tasks.db). Every change of state is a compare-and-set, so a question is answered once.
@@ -81,16 +82,29 @@ export function waitsOnAnswer(db: Database, tasks: readonly number[], chats: rea
 export const closedSince = (db: Database, managerId: string, since: number): OwnerQuestion[] => all(db, "WHERE state <> 'open' AND manager_id = ? AND closed_at >= ?", managerId, since);
 
 /** Stores his answer if the question is still open; null = somebody was first. `delivered`: the manager got his message `uuid` already. */
-export const answerQuestion = (db: Database, id: number, answer: string, by: string, now: number, uuid: string | null = null): OwnerQuestion | null =>
-  change(db, "state = 'answered', answer = ?, by = ?, closed_at = ?, delivery_uuid = ?, delivered_at = ? WHERE id = ? AND state = 'open'", answer, by, now, uuid, uuid ? now : null, id)[0] ?? null;
+export const answerQuestion = (db: Database, id: number, answer: string, by: string, now: number, uuid: string | null = null): OwnerQuestion | null => db.transaction(() => {
+  const q = change(db, "state = 'answered', answer = ?, by = ?, closed_at = ?, delivery_uuid = ?, delivered_at = ? WHERE id = ? AND state = 'open'", answer, by, now, uuid, uuid ? now : null, id)[0] ?? null;
+  // Its task waits on him no more, unless another question about it does.
+  if (q?.taskId != null && !all(db, "WHERE state = 'open' AND task_id = ?", q.taskId).length) handToTeam(db, q.taskId, actOf(q.id), by, now);
+  return q;
+}).immediate();
+
+const actOf = (id: number) => `Q-${id}`;
+/** Opens the answered questions of `where` again, each with its task as it was before the answer. */
+const reopen = (db: Database, where: string, now: number, ...binds: SQLQueryBindings[]): OwnerQuestion[] => db.transaction(() => {
+  const was = all(db, `WHERE ${where}`, ...binds);
+  const items = change(db, `state = 'open', answer = NULL, by = NULL, closed_at = NULL, delivery_uuid = NULL, delivered_at = NULL WHERE ${where}`, ...binds);
+  for (const q of was) if (q.taskId !== null) parkAgain(db, q.taskId, actOf(q.id), q.by ?? "host", now);
+  return items;
+}).immediate();
 
 /** Opens an answered question again; null once its answer is on the way to the manager. */
-export const reopenQuestion = (db: Database, id: number): OwnerQuestion | null =>
-  change(db, "state = 'open', answer = NULL, by = NULL, closed_at = NULL WHERE id = ? AND state = 'answered' AND delivery_uuid IS NULL", id)[0] ?? null;
+export const reopenQuestion = (db: Database, id: number, now: number): OwnerQuestion | null =>
+  reopen(db, "id = ? AND state = 'answered' AND delivery_uuid IS NULL", now, id)[0] ?? null;
 
 /** Opens again the questions his message `uuid` in chat `managerId` answered: he took it back before the manager read it. */
-export const reopenAnsweredBy = (db: Database, managerId: string, uuid: string): OwnerQuestion[] =>
-  change(db, "state = 'open', answer = NULL, by = NULL, closed_at = NULL, delivery_uuid = NULL, delivered_at = NULL WHERE state = 'answered' AND delivery_uuid = ? AND manager_id = ?", uuid, managerId);
+export const reopenAnsweredBy = (db: Database, managerId: string, uuid: string, now = Date.now()): OwnerQuestion[] =>
+  reopen(db, "state = 'answered' AND delivery_uuid = ? AND manager_id = ?", now, uuid, managerId);
 
 /** Closes an open question without an answer of his. */
 export const closeQuestion = (db: Database, id: number, by: string, why: string, now: number): OwnerQuestion | null =>

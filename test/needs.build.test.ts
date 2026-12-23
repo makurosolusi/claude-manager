@@ -130,7 +130,7 @@ describe("texts", () => {
     const v = buildNeeds(sources({
       approvals: [approval("a", { input: { command: "curl -H 'Authorization: Bearer abcdef0123456789abcdef' x" } })],
       chats: [chat("m1", "failed", "crash", { detail: "API_TOKEN=supersecretvalue failed\nnext‮ line" })],
-      parked: [{ id: 4, managerId: "m1", title: "x".repeat(500), why: null, at: 1 }],
+      parked: [{ id: 4, managerId: "m1", title: "x".repeat(500), status: "todo", why: null, at: 1 }],
     }), NONE, NOW);
     expect(JSON.stringify(v)).not.toContain("abcdef0123456789");
     expect(JSON.stringify(v)).not.toContain("supersecretvalue");

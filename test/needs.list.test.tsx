@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
-import { runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
+import { ClosedLine, runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
 import { AcceptAllButton, AcceptAllList } from "../src/web/components/needs.all.tsx";
 import { LaterList, NeedsFoot } from "../src/web/components/needs.list.tsx";
 import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
-import type { NeedRow } from "../src/web/lib/overview.suggest.ts";
+import { SendBackForm } from "../src/web/components/tasks.sendback.tsx";
+import { needRow, type NeedRow } from "../src/web/lib/overview.suggest.ts";
 
 // The rows of the "Needs you" list and what their buttons send (IMPROVE B5-B7, W3).
 
@@ -22,8 +23,23 @@ const question: NeedRow = {
   item: item("question", ["question:7"], { detail: "Your answer does not allow a push or release by itself." }), field: { id: 7, open: false }, link: { label: "Open", href: "#/c", jump: true },
   buttons: [{ label: "Yes", best: true, act: { kind: "answer", id: 7, answer: "Yes" } }, { label: "No", best: false, act: { kind: "answer", id: 7, answer: "No" } }],
 };
+/** A finished request parked on him, as the host sends it. */
+const review = needRow(item("question", ["task:76"], { taskId: 76, title: "New colours", review: true, canSnooze: true }), { chats: [], approvals: [], requests: [], taskHref: (id) => `#/tasks/${id}` });
 
 describe("a row", () => {
+  test("a finished request that waits for his check has Accept and Send back in place; any other parked task only Open", () => {
+    const out = html(review);
+    expect(text(out)).toBe("Needs you New colours Checkout · waits 2h Accept Send back Open Later");
+    for (const b of out.match(/<(button|a) [^>]*>/g)!) expect(b).toMatch(/max-sm:min-h-11/);
+    expect(html(review, { readOnly: true })).not.toContain("<button");
+    const { review: _, ...todo } = review.item;
+    expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe("Needs you New colours Checkout · waits 2h Open Later");
+  });
+  test("the Send back box has a visible label", () => {
+    const out = renderToStaticMarkup(createElement(SendBackForm, { note: "", onNote: () => {}, busy: false, onSend: () => {}, onEsc: () => {}, onCancel: () => {} }));
+    const id = /<textarea id="([^"]+)"/.exec(out)![1]!;
+    expect(out).toMatch(new RegExp(`<label for="${id}"[^>]*>What should change\\?</label>`));
+  });
   test("its own words first, then who asks and for how long, the host's note, and the buttons in place", () => {
     const out = html(question);
     expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Open Later");
@@ -100,11 +116,28 @@ describe("what a button sends", () => {
     expect(sent).toEqual([{ path: "/api/jobs/j1/run", body: {} }, { path: "/api/needs/snooze", body: { keys: ["job:j1:r9"], until: "dismiss" } }]);
   });
   test("closing finished requests is one line with Undo for the whole batch", async () => {
-    reply = () => Response.json({ batch: "B1", tasks: [] });
+    reply = () => Response.json({ batch: "B1", tasks: [{ title: "Export button" }, { title: "Login" }] });
     const done = await runNeedAct({ kind: "close", ids: [4, 9] }, item("finished", ["finished:4:1", "finished:9:1"]), []);
-    expect(done.text).toBe("Closed 2 finished requests");
+    expect(done).toMatchObject({ text: "Closed 2 finished requests", closed: ["Export button", "Login"] });
     await done.undo!();
     expect(sent.at(-1)).toEqual({ path: "/api/needs/finish", body: { batch: "B1", undo: true } });
+  });
+  test("Accept and Send back move the task he looked at, each with Undo; the note goes after the move", async () => {
+    const { item: it } = review;
+    const accept = await runNeedAct({ kind: "accept", task: 76 }, it, []);
+    await accept.undo!();
+    const back = await runNeedAct({ kind: "back", task: 76, note: "darker" }, it, []);
+    await back.undo!();
+    expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Sent back “New colours”"]);
+    const path = "/api/tasks/76/status";
+    expect(sent).toEqual([
+      { path, body: { status: "done", from: "review" } }, { path, body: { status: "review", from: "done" } },
+      { path, body: { status: "in_progress", from: "review" } }, { path: "/api/tasks/76/comments", body: { text: "darker" } }, { path, body: { status: "review", from: "in_progress" } },
+    ]);
+  });
+  test("sent back but the note was not saved: that is what he reads", async () => {
+    reply = (p) => (p.endsWith("/comments") ? Response.json({ error: "host is down" }, { status: 500 }) : Response.json({}));
+    await expect(runNeedAct({ kind: "back", task: 76, note: "darker" }, review.item, [])).rejects.toThrow("it is with the team again, but your note was not saved: host is down");
   });
 });
 
@@ -126,6 +159,11 @@ describe("below the list", () => {
     expect(foot({ closed, later: 2 })).toBe("Closed 9 finished requests · Undo 2 later");
     expect(foot({ closed }, true)).toBe("Closed 9 finished requests");
     expect(foot({})).toBe("");
+  });
+  test("one closed request is named; more open to their titles", () => {
+    const one = [{ batch: "B", at: NOW, tasks: [{ id: 1, title: "Export button" }] }];
+    expect(foot({ closed: one })).toBe("Closed “Export button” · Undo");
+    expect(renderToStaticMarkup(createElement(ClosedLine, { titles: ["A", "B"] }))).toMatch(/<button[^>]*aria-expanded="false"[^>]*title="A\nB"/);
   });
   test("opened, it names what the host says was put off, on whatever device, with a way back; read-only without; an older host gives the number only", () => {
     const at = new Date(2026, 11, 23, 19, 0).getTime();
