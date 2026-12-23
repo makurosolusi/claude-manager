@@ -15,6 +15,8 @@ export interface PendingSend {
   error?: string;
   /** The send's outcome is unknown (nobody answered, even when asked again): the list says "Not confirmed", not "Not sent". */
   unconfirmed?: boolean;
+  /** He asked for it back before it was read: no answer yet, gone for sure, read already (it stays), or nobody answered (he may ask again). */
+  back?: "asking" | "done" | "read" | "failed";
   /** How many images go with it (shown until the host answers) and, once it did, their stored refs (names included). */
   imageCount?: number;
   images?: AttachmentRef[];

@@ -40,6 +40,9 @@ const TELEGRAM_PHOTO_TIMEOUT_MS = 100_000;
 /** `telegram.nodes.link|unlink`: one ssh call per remote, in parallel, each up to 30 s, plus a margin. */
 const TELEGRAM_NODES_TIMEOUT_MS = 60_000;
 
+/** `takeBack` waits for a turn being written, then up to `CANCEL_MESSAGE_ACK_MS` for Claude Code's answer. */
+const TAKE_BACK_TIMEOUT_MS = 15_000;
+
 /** Per-verb default for `hostCall`, for the verbs that outlast `HOST_CALL_TIMEOUT_MS`; `opts.timeoutMs` still wins. */
 export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   stop: STOP_TIMEOUT_MS,
@@ -48,6 +51,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   start: SPAWN_TIMEOUT_MS,
   recover: SPAWN_TIMEOUT_MS,
   send: SEND_TIMEOUT_MS,
+  takeBack: TAKE_BACK_TIMEOUT_MS,
   mode: STOP_TIMEOUT_MS + SPAWN_TIMEOUT_MS, // a switch stops the old child, then spawns the new one
   "term.keyboard": SPAWN_TIMEOUT_MS, // taking the keyboard of a suspended manager resumes (spawns) it
   "workers.control": WORKERS_CONTROL_TIMEOUT_MS,

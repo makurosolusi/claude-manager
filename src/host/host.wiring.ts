@@ -69,6 +69,8 @@ import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
 import { createBurst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
+import { uncapture } from "../tasks/tasks.inbox.ts";
+import { reopenAnsweredBy } from "../tasks/questions.store.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { NEEDS_TICK_MS, startNeeds, type Needs } from "../needs/needs.host.ts";
@@ -327,6 +329,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
     ...(tasks.db ? { taskAnchor: (id: string) => anchorFor(tasks.db!, id, reg.workNow(id).working), goOn: (id: string) => goOnInNew({ reg, db: tasks.db!, takeover: (old, next) => brain.takeover(old, next), changed: (ids) => needs?.changed(ids), log }, id) } : {}),
+    ...(tasks.db ? { unfile: (id: string, uuid: string) => {
+      try {
+        uncapture(tasks.db!, id, uuid);
+        reopenAnsweredBy(tasks.db!, id, uuid);
+        needs?.changed([id]);
+      } catch (err) {
+        log(`tasks: the message ${uuid} manager ${id} never read stays in the inbox: ${msg(err)}`);
+      }
+    } } : {}),
     board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log, voiceOwner: (id, text, dictated) => void replies?.ownerText(id, text, "web", dictated),
   });

@@ -93,6 +93,8 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
    */
   /** `now`: the running turn is interrupted first, so the message is the next thing the manager reads. */
   send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[]; now?: boolean; /** An owner channel sent it: may try an exhausted connection. */ owner?: boolean }; result: { accepted: true; /** Refs of the stored images, for the sender's bubble. */ images?: AttachmentRef[] } };
+  /** The owner takes back his message `uuid` while it waits for its turn; false = it was read, or nobody can say it was not: it stays. */
+  takeBack: { args: ById & { uuid: string }; result: { takenBack: boolean } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */
@@ -261,7 +263,7 @@ export type HostVerb = keyof HostVerbs;
 export type HostArgs<V extends HostVerb> = HostVerbs[V]["args"];
 export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
-  "ping", "list", "busy", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
+  "ping", "list", "busy", "start", "send", "takeBack", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "approval.manager", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "claude.recheck", "claude.status", "claude.auth", "workers.list", "workers.control", "board", "board.close", "shells.list", "shells.tail", "shells.stop", "shells.dismiss", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "callname", "title", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv", "connections.checked",

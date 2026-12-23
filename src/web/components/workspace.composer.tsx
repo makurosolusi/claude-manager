@@ -12,6 +12,7 @@ import { AskSwitch } from "@/components/workspace.ask.switch.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { appendTranscript, typedOf } from "@/lib/mic.record.ts";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
+import { NotSentLine } from "@/components/workspace.queue.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
@@ -132,6 +133,8 @@ interface Props {
   blockedReason?: string;
   /** A first message is on its way (the chat is starting): Send waits, without an alert. */
   starting?: boolean;
+  /** He pressed Send while Claude was off: the words in the box say so, and once `ready` one press sends them. `gone`: the box was emptied. */
+  unsent?: { ready: boolean; gone: () => void };
   /** Opens the project's files to mention one (the + menu offers it when set). */
   onBrowse?: () => void;
   /** Told the box's text on every change (the new-chat page carries it into the folder Open folder lands on). */
@@ -158,7 +161,7 @@ export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolea
   s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false }: Props) {
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, unsent }: Props) {
   const readOnly = useWriteMode() === false;
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
@@ -210,6 +213,13 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, [text, live]);
   useEffect(() => onDraft?.(text), [text]);
+  // He wiped the box (or sent it): nothing is left that was not sent.
+  const hadWords = useRef(text.trim() !== "" || attach.items.length > 0);
+  useEffect(() => {
+    const has = text.trim() !== "" || attach.items.length > 0;
+    if (hadWords.current && !has) unsent?.gone();
+    hadWords.current = has;
+  }, [text, attach.items.length]);
   useEffect(() => {
     if (!fill) return;
     setText((cur) => withFill(cur, fill));
@@ -324,6 +334,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
       {refq !== null && <RefMenu listId={listId} query={refq} {...refs} active={Math.min(active, Math.max(count - 1, 0))} onPick={pickRef} onHover={setActive} />}
       {at && <ManagerMenu listId={listId} groups={at.groups} files={files.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickAt} onPickFile={pickAt} onHover={setActive} />}
+      {unsent && (text.trim() !== "" || attach.items.length > 0) && <div className="mb-2"><NotSentLine ready={unsent.ready && !readOnly} busy={!canSend} onSend={() => submit()} /></div>}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />

@@ -17,7 +17,7 @@ import { privateApproval, privateRecord } from "./privacy.state.ts";
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z-]+))?$/;
-const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "callname", "permission-mode"] as const;
+const ACTIONS = ["messages", "take-back", "interrupt", "stop", "pin", "recover", "rename", "callname", "permission-mode"] as const;
 const READ_SUBS = ["transcript", "messages"];
 const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain", "next"];
 export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, forbidden: 403, notFound: 404 } as const;
@@ -132,6 +132,12 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     const sent = await hostSend(managerId, text, uuid, by, imageIds, body.now === true, owner, owner && body.dictated === true);
     if (owner) await captureRequest(managerId, uuid, text, body.question === true); // only the owner's own words: never a manager's or the host's message
     return Response.json(sent, { status: HTTP.accepted });
+  }
+  if (sub === "take-back") {
+    if (!owner) return fail(HTTP.forbidden, "Only the owner takes back a message");
+    const uuid = str(body, "uuid");
+    if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
+    return Response.json(await call({ verb: "takeBack", args: { managerId, uuid } }));
   }
   if (sub === "callname") {
     const name = body.name;

@@ -112,6 +112,9 @@ export async function sendUntilLanded<T>(go: () => Promise<T>, waits: readonly n
     await sleep(waits[i]!);
   }
 }
+/** Asks for a message back before the manager reads it; true only when it will not run. Asking again after a lost answer is safe. */
+export const takeBack = (id: string, uuid: string): Promise<boolean> =>
+  sendUntilLanded(() => call<{ takenBack: boolean }>("POST", `${BASE}/${enc(id)}/take-back`, { uuid })).then((r) => r.takenBack);
 export const interrupt = (id: string) => call<{ accepted: true }>("POST", `${BASE}/${enc(id)}/interrupt`, {});
 export const stop = (id: string) => call("POST", `${BASE}/${enc(id)}/stop`, {});
 export const pin = (id: string, on: boolean) => call("POST", `${BASE}/${enc(id)}/pin`, { on });
