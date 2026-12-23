@@ -12,6 +12,7 @@ import { MODES, modeLabel, modelShort, notASandbox, optionsWords, STILL_GUARDED,
 import { taskModeConfirm, taskModeHint, taskModeLabel } from "@/lib/workspace.task.mode.ts";
 import type { PermissionMode } from "@/lib/workspace.client.ts";
 import { words } from "../../lang/lang.ts";
+import { usePhone } from "@/lib/phone.use.ts";
 
 const BUTTON = "inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 max-sm:min-w-11";
 const ITEM = "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
@@ -90,7 +91,11 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
   const modelName = usualTag(modelShort(model.name), !model.picked && !!model.name);
   const lent = mode.task?.on === true;
   const modeName = lent ? taskModeLabel() : usualTag(modeLabel(mode.shown), mode.isDefault);
-  const words = optionsWords({ role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? taskModeLabel() : mode.shown });
+  const shown = { role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? taskModeLabel() : mode.shown };
+  const words = optionsWords(shown);
+  // On a phone the mode's whole name matters more than the model's, so the model's goes there.
+  const phone = usePhone();
+  const state = phone && shown.mode ? optionsWords({ ...shown, model: undefined }).state : words.state;
   const all = t.all([roleName, modelName, modeName].filter(Boolean).join(", "));
   const pickRole = (key: AgentKey) => (key === pickable?.value ? undefined : pickable?.confirm ? setTo(key) : pickable?.onPick(key));
   const pickMode = (m: PermissionMode) => (needsYes(m, lent ? null : mode.running) ? setAsking("chat") : mode.onPick(m));
@@ -100,7 +105,7 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
         <Tooltip side="top" content={all} suppressed={p["aria-expanded"]}>
           <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={BUTTON}>
             {words.role && <span className="min-w-6 truncate">{words.role} ·</span>}
-            <span className={words.role ? "max-w-full flex-none truncate" : "truncate"}>{words.state}</span>
+            <span className={words.role ? "max-w-full flex-none truncate" : "truncate"}>{state}</span>
             <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
           </button>
         </Tooltip>

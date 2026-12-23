@@ -1,6 +1,7 @@
 import type { PolicyResponse, SleepView } from "../../server/policy.types.ts";
 import { dismissedMark } from "./dismissed.ts";
 import { plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
 import { settingsHref } from "./settings.routes.ts";
 // policy.sleep.ts pulls in node modules, so the browser keeps its own clock format; the constants file is node-free.
 import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_NO_END, SLEEP_NO_END_TEXT } from "../../policy/policy.sleep.constants.ts";
@@ -88,14 +89,22 @@ export function sleepStarter(by: string | undefined): string {
   return by.startsWith("manager:") ? `manager ${by.slice("manager:".length)}` : by;
 }
 
+const CHOICE_SAY = words(
+  { hours: (n: number) => `For ${n} h`, today: (at: string) => `Today ${at}`, tomorrow: (at: string) => `Tomorrow ${at}`, day: "For 1 day", open: "Until I wake it" },
+  { hours: (n) => `Selama ${n} jam`, today: (at) => `Hari ini ${at}`, tomorrow: (at) => `Besok ${at}`, day: "Selama 1 hari", open: "Sampai saya bangunkan" },
+);
+
 /** What the sleep popover offers when awake: `input` goes to PUT /api/policy/sleep as is. */
 export interface SleepChoice { key: string; label: string; input: { for: string } | { until: string } }
-export const sleepChoices = (now: Date = new Date()): SleepChoice[] => [
-  { key: "8h", label: `For ${SLEEP_DEFAULT_HOURS} h`, input: { for: `${SLEEP_DEFAULT_HOURS}h` } },
-  { key: "morning", label: `${now.getHours() < MORNING_HOUR ? "Today" : "Tomorrow"} ${MORNING}`, input: { until: MORNING } },
-  { key: "1d", label: "For 1 day", input: { for: "1d" } },
-  { key: "open", label: "Until I wake it", input: { until: "off" } },
-];
+export const sleepChoices = (now: Date = new Date()): SleepChoice[] => {
+  const t = CHOICE_SAY();
+  return [
+    { key: "8h", label: t.hours(SLEEP_DEFAULT_HOURS), input: { for: `${SLEEP_DEFAULT_HOURS}h` } },
+    { key: "morning", label: (now.getHours() < MORNING_HOUR ? t.today : t.tomorrow)(MORNING), input: { until: MORNING } },
+    { key: "1d", label: t.day, input: { for: "1d" } },
+    { key: "open", label: t.open, input: { until: "off" } },
+  ];
+};
 
 /** How long "+2 h" adds. */
 export const SLEEP_EXTEND_HOURS = 2;

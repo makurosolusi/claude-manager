@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import { personaOf, type Persona } from "../../roles/roles.persona.ts";
 import type { DivisionView, PoolAgent } from "../../server/divisions.types.ts";
 import { divisionSlot, slotPersona } from "./division.persona.ts";
@@ -39,7 +40,8 @@ export function botLabel(name: string, pool: readonly PoolAgent[] = []): string 
 }
 
 /** "a", "a and b", "a, b and c". */
-export const andList = (items: readonly string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+export const andList = (items: readonly string[]): string => (items.length < 2 ? items.join("") : LIST_SAY().both(items.slice(0, -1).join(", "), items.at(-1)!));
+const LIST_SAY = words({ both: (rest: string, last: string) => `${rest} and ${last}` }, { both: (rest, last) => `${rest} dan ${last}` });
 
 /** True for a division manager's agent name (`frontend-manager`); the Default manager is plain `manager`. */
 export const isDivisionManager = (name: string): boolean => name.endsWith(DIVISION_MANAGER) && name.length > DIVISION_MANAGER.length;

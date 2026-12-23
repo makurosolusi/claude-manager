@@ -97,10 +97,11 @@ export function useManagerSession(id: string): SessionData {
       if (!mine(f)) return;
       events.flush();
       setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f));
-      // A later one means the link to the host was lost: the status frames of that time never came (a host that stopped in the middle of a turn).
+      // A later one means the link to the host was lost: the status frames of that time never came (a host that stopped in the
+      // middle of a turn), and a snapshot carries no helpers.
       if (joined) {
         getManager(id).then(
-          (d) => { if (alive) { events.flush(); setManager(d.manager); setHealth(d.health); setView((v) => withStatus(v, d.manager)); } },
+          (d) => { if (alive) { events.flush(); setManager(d.manager); setHealth(d.health); setView((v) => withWorkerViews(withStatus(v, d.manager), d)); } },
           (err: unknown) => console.warn(`chat ${id}: reading it again after a lost link failed: ${(err as Error).message}`),
         );
       }

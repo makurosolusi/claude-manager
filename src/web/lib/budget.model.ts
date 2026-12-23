@@ -1,6 +1,7 @@
 import { BUDGET_OVERRIDE_STEP_USD, type SmartSettings } from "../../config/config.smart.ts";
 import type { RateLimitEvent, TurnModel } from "../../host/chat.events.ts";
 import type { BudgetLevel, BudgetState } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtModel, fmtUsd } from "./format.ts";
 import { FAMILY_LABEL, modelFamily, type ModelFamily } from "./model.tier.ts";
@@ -30,8 +31,12 @@ export const TODAY_OLD_MS = 5 * 60_000;
 /** "today $13.76", "today $13.76 of $20.00", with "as of 14:02" once old; a count of another day is not today's: null. */
 export function todayLine(t: TodayCost, now: number, asOf: (ms: number) => string): string | null {
   if (new Date(t.at).toDateString() !== new Date(now).toDateString()) return null;
-  return `today ${fmtUsd(t.usd)}${t.limitUsd ? ` of ${fmtUsd(t.limitUsd)}` : ""}${now - t.at > TODAY_OLD_MS ? ` ${asOf(t.at)}` : ""}`;
+  return `${TODAY_SAY().today(fmtUsd(t.usd), t.limitUsd ? fmtUsd(t.limitUsd) : "")}${now - t.at > TODAY_OLD_MS ? ` ${asOf(t.at)}` : ""}`;
 }
+const TODAY_SAY = words(
+  { today: (usd: string, limit: string) => `today ${usd}${limit ? ` of ${limit}` : ""}` },
+  { today: (usd, limit) => `hari ini ${usd}${limit ? ` dari ${limit}` : ""}` },
+);
 export const todayText =(s: BudgetState): string => `Today ${spentText(s)}`;
 /** The PUT body that turns pausing on: the switch itself. */
 export const turnOn = (): { enabled: true } => ({ enabled: true });
@@ -45,15 +50,15 @@ export const levelNote = (l: BudgetLevel): string | null => (isPaused(l) ? "Paus
 export interface ModelChoice { value: string | null; label: string; hint: string }
 // ponytail: relative hints, not dollars. Pricing lives server-side (pricing.service.ts, per full model id) and is not served to the web.
 export const MODEL_CHOICES: readonly ModelChoice[] = [
-  { value: "haiku", label: "Haiku", hint: "cheapest" },
-  { value: "sonnet", label: "Sonnet", hint: "balanced" },
-  { value: "opus", label: "Opus", hint: "strongest" },
-  { value: null, label: "Role default", hint: "Opus for managers" },
+  { value: "haiku", label: "Haiku", get hint() { return MODEL_SAY().cheapest; } },
+  { value: "sonnet", label: "Sonnet", get hint() { return MODEL_SAY().balanced; } },
+  { value: "opus", label: "Opus", get hint() { return MODEL_SAY().strongest; } },
+  { value: null, get label() { return MODEL_SAY().roleDefault; }, get hint() { return MODEL_SAY().forManagers; } },
 ];
 export const isChosen = (c: ModelChoice, current: string | undefined): boolean => (c.value === null ? !current : modelFamily(current ?? "") === c.value);
 /** "Opus", "Role default" or the short id of a model outside the three families. */
 export function modelLabel(model: string | undefined): string {
-  if (!model) return "Role default";
+  if (!model) return MODEL_SAY().roleDefault;
   const f = modelFamily(model);
   return f === "other" ? fmtModel(model) : FAMILY_LABEL[f];
 }
@@ -65,15 +70,28 @@ export function offModels(models: readonly TurnModel[] | null | undefined, m: { 
 }
 /** "ran on Sonnet · $0.08" */
 export const offModelText = (off: readonly TurnModel[]): string =>
-  `ran on ${[...new Set(off.map((x) => modelLabel(x.model)))].join(", ")} · ${fmtUsd(off.reduce((a, x) => a + x.costUsd, 0))}`;
+  MODEL_SAY().ranOn([...new Set(off.map((x) => modelLabel(x.model)))].join(", "), fmtUsd(off.reduce((a, x) => a + x.costUsd, 0)));
+const MODEL_SAY = words(
+  {
+    cheapest: "cheapest", balanced: "balanced", strongest: "strongest", roleDefault: "Role default", forManagers: "Opus for managers",
+    ranOn: (models: string, usd: string) => `ran on ${models} · ${usd}`,
+    fiveHours: "5-hour limit", sevenDays: "7-day limit", other: (name: string) => `${name} limit`,
+  },
+  {
+    cheapest: "paling murah", balanced: "seimbang", strongest: "paling kuat", roleDefault: "Bawaan peran", forManagers: "Opus untuk manager",
+    ranOn: (models, usd) => `memakai ${models} · ${usd}`,
+    fiveHours: "Batas 5 jam", sevenDays: "Batas 7 hari", other: (name) => `Batas ${name}`,
+  },
+);
 
 /** Above this share the rate-limit chip warns. */
 export const RATE_WARN_PCT = 80;
-const WINDOW_LABEL: Record<string, string> = { five_hour: "5-hour limit", seven_day: "7-day limit" };
+const WINDOW_KEY: Record<string, "fiveHours" | "sevenDays"> = { five_hour: "fiveHours", seven_day: "sevenDays" };
 /** "5-hour limit 63%" with a tone; null until a reading carries a utilisation. */
 export function rateChip(r: RateLimitEvent | null | undefined): { text: string; tone: ToneKey } | null {
   if (!r || r.usedPct === undefined) return null;
-  const name = WINDOW_LABEL[r.window] ?? `${r.window.replace(/_/g, " ")} limit`;
+  const known = WINDOW_KEY[r.window];
+  const name = known ? MODEL_SAY()[known] : MODEL_SAY().other(r.window.replace(/_/g, " "));
   return { text: `${name} ${Math.round(r.usedPct)}%`, tone: r.usedPct > RATE_WARN_PCT ? "warning" : "neutral" };
 }
 

@@ -22,6 +22,9 @@ import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
 import { useLang } from "@/lib/lang.use.ts";
+import { words } from "../lang/lang.ts";
+
+const SKIP_SAY = words({ skip: "Skip to content" }, { skip: "Lompat ke isi" });
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
@@ -90,7 +93,7 @@ export function App() {
 
   return (
     <div className="flex min-h-dvh">
-      <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>Skip to content</a>
+      <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>{SKIP_SAY().skip}</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
       {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}

@@ -6,6 +6,9 @@ import type { ManagerRecord } from "../host/manager.record.ts";
 /** Error code of a start refused because the project already has a live manager (the body carries `existing`). */
 export const MANAGER_EXISTS = "manager-exists";
 
+/** Error code of a start or message refused at the manager cap with every manager busy. */
+export const MANAGERS_BUSY = "managers-busy";
+
 /** The manager a refused start points at: its id and its permanent label ("<machine> · <project>"). */
 export interface ExistingManager { id: string; label: string }
 

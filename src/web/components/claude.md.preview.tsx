@@ -5,6 +5,7 @@ import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { CodeScroll } from "@/components/code.scroll.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { inlineTokens } from "@/lib/markdown.inline.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Deepest bold/italic/link nesting parsed; deeper text is shown as it is. */
 const INLINE_DEPTH = 4;
@@ -31,6 +32,11 @@ export function renderInline(s: string, depth = 0, links = true): ReactNode[] {
 /** How long the code-block Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
 
+const SAY = words(
+  { copied: "Copied", copy: "Copy", copyWhat: (lang: string) => `Copy ${lang || "code"}`, done: "Done", notDone: "Not done", preview: "Preview" },
+  { copied: "Tersalin", copy: "Salin", copyWhat: (lang) => `Salin ${lang || "kode"}`, done: "Selesai", notDone: "Belum selesai", preview: "Pratinjau" },
+);
+
 /** A fenced code block with its language, Wrap lines when a line is cut, and a Copy button. */
 export function CodeBlock({ code, lang }: { code: string; lang: string }) {
   const [copied, setCopied] = useState(false);
@@ -44,8 +50,8 @@ export function CodeBlock({ code, lang }: { code: string; lang: string }) {
         <div className="flex h-8 items-center gap-1 border-b px-2 text-xs text-muted-foreground">
           <span className="mr-auto font-mono">{lang || "text"}</span>
           {wrap}
-          <button type="button" onClick={copy} aria-label={copied ? "Copied" : `Copy ${lang || "code"}`} className="inline-flex h-6 items-center gap-1 rounded px-1.5 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11">
-            {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}{copied ? "Copied" : "Copy"}
+          <button type="button" onClick={copy} aria-label={copied ? SAY().copied : SAY().copyWhat(lang)} className="inline-flex h-6 items-center gap-1 rounded px-1.5 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11">
+            {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}{copied ? SAY().copied : SAY().copy}
           </button>
         </div>
       )} />
@@ -90,7 +96,7 @@ function listItem(text: string, indent: number, key: number, links: boolean): Re
   const done = task[1] !== " ";
   return (
     <li key={key} style={style} className="flex list-none items-start gap-2 -ml-5">
-      <input type="checkbox" checked={done} disabled readOnly aria-label={done ? "Done" : "Not done"} className="mt-1.5 size-3.5 shrink-0 accent-primary" />
+      <input type="checkbox" checked={done} disabled readOnly aria-label={done ? SAY().done : SAY().notDone} className="mt-1.5 size-3.5 shrink-0 accent-primary" />
       <span className={done ? "text-muted-foreground line-through" : undefined}>{renderInline(task[2]!, 0, links)}</span>
     </li>
   );
@@ -175,5 +181,5 @@ export const Markdown = ({ text, links = true }: { text: string; links?: boolean
 
 /** Rendered view of a markdown text; scrollable, so the outline can scroll it to a heading. */
 export function Preview({ text, id }: { text: string; id?: string }) {
-  return <div id={id} aria-label="Preview" className="flex max-h-[32rem] min-h-64 flex-col gap-2 overflow-auto rounded-md border p-3 text-sm break-words"><Markdown text={text} /></div>;
+  return <div id={id} aria-label={SAY().preview} className="flex max-h-[32rem] min-h-64 flex-col gap-2 overflow-auto rounded-md border p-3 text-sm break-words"><Markdown text={text} /></div>;
 }

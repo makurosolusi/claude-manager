@@ -2,6 +2,7 @@ import { hookPromptOf, wireContent } from "../attachments/picture.marks.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { followSession, keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
+import { MANAGERS_BUSY } from "../managers/manager.live.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { dropMessageLock, readMessageLock } from "../policy/message.lock.ts";
@@ -177,7 +178,7 @@ export abstract class RegistryCore extends RegistryBase {
     const max = this.d.settings.hostMaxManagers;
     for (let tries = 0; this.live.size + this.terms.size + this.reserved >= max; tries++) {
       const quiet = [...this.live, ...this.terms].filter(([id]) => this.quietChild(id)).sort((a, b) => a[1].activeAt - b[1].activeAt)[0]?.[0];
-      if (!quiet || tries > max) throw new CliError(`manager cap reached (${max}) and every manager is busy. Wait for one to finish, or stop one`, 1, "conflict");
+      if (!quiet || tries > max) throw new CliError(`manager cap reached (${max}) and every manager is busy. Wait for one to finish, or stop one`, 1, "conflict", MANAGERS_BUSY);
       if (await this.stopWhenQuiet(quiet, "reaped")) {
         this.log(`manager ${quiet}: suspended to make room at the cap of ${max}`);
         this.madeRoom.push(quiet);

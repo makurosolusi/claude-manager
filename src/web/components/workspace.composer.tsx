@@ -389,7 +389,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           </div>
         </div>
       </div>
-      {!notice && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
+      {!notice && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)_and_(min-width:640px)]:block">
         <kbd className="font-sans">Enter</kbd> {t.toSend} · {working && <><kbd className="font-sans">{t.ctrlEnter}</kbd> {t.sendsNow} · </>}<kbd className="font-sans">{t.shiftEnter}</kbd> {t.newLine}
       </p>}
       {notice && (

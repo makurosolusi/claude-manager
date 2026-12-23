@@ -18,8 +18,14 @@ import { useNavPresence } from "@/lib/use.nav.presence.ts";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
 import { activeNav, itemShown, NAV_GROUPS, SETTINGS_NAV, shownTabs, type NavItem } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
+import { words } from "../../lang/lang.ts";
 
 const FOCUS = "focus-ring-inset";
+
+const SAY = words(
+  { main: "Main", search: "Search", menu: "Menu", expand: "Expand sidebar", collapse: "Collapse sidebar", home: "claude-manager, Workspace" },
+  { main: "Utama", search: "Cari", menu: "Menu", expand: "Lebarkan bilah samping", collapse: "Ciutkan bilah samping", home: "claude-manager, Ruang kerja" },
+);
 
 function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live, to }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive; to?: string }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
@@ -57,7 +63,7 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((item) => itemShown(item, presence, path)) })).filter((g) => g.items.length > 0);
   return (
     <ScrollFade axis="y" className="relative min-h-0 flex-1 overscroll-contain">
-    <nav aria-label="Main" className="py-2">
+    <nav aria-label={SAY().main} className="py-2">
       {groups.map((g, i) => (
         <div key={g.id} className={cn(i > 0 && (rail ? "mt-2 border-t pt-2" : "mt-3"))}>
           <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
@@ -79,15 +85,16 @@ export const SettingsLink = ({ path, range, rail, tall }: { path: string; range:
 
 /** The way to everything else: opens the palette (⌘K). Icon only in the rail, where the label is a tooltip; 44px rows in the drawer. */
 export function SearchRow({ onSearch, rail, tall }: { onSearch: () => void; rail?: boolean; tall?: boolean }) {
+  const t = SAY();
   const button = (
-    <button type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K" onClick={onSearch}
+    <button type="button" aria-label={t.search} aria-keyshortcuts="Control+K Meta+K" onClick={onSearch}
       className={cn("flex w-full items-center gap-2.5 rounded-md border text-[13px] text-muted-foreground hover:bg-surface-hover hover:text-foreground", tall ? "min-h-11" : "h-8", rail ? "justify-center" : "px-2.5", FOCUS)}>
       <UI_ICON.search aria-hidden className="size-4 shrink-0" />
-      {!rail && <span className="truncate">Search</span>}
+      {!rail && <span className="truncate">{t.search}</span>}
       {!rail && <kbd aria-hidden className="ml-auto font-sans text-[11px] text-fg-subtle">{isMac() ? "⌘K" : "Ctrl K"}</kbd>}
     </button>
   );
-  return <div className={cn("shrink-0 pt-2", rail ? "px-2" : "px-3")}>{rail ? <Tooltip side="right" className="w-full" content={`Search (${isMac() ? "⌘K" : "Ctrl K"})`}>{button}</Tooltip> : button}</div>;
+  return <div className={cn("shrink-0 pt-2", rail ? "px-2" : "px-3")}>{rail ? <Tooltip side="right" className="w-full" content={`${t.search} (${isMac() ? "⌘K" : "Ctrl K"})`}>{button}</Tooltip> : button}</div>;
 }
 
 interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined; onSearch: () => void }
@@ -95,7 +102,7 @@ interface Props { path: string; range: Range; rail: boolean; canToggle: boolean;
 /** Collapse / expand, at the top beside the logo (⌘\ or Ctrl+\ does the same). */
 function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => void }) {
   const Icon = rail ? SHELL_ICON.expand : SHELL_ICON.collapse;
-  const label = rail ? "Expand sidebar" : "Collapse sidebar";
+  const label = rail ? SAY().expand : SAY().collapse;
   return (
     <Tooltip side={rail ? "right" : "bottom"} content={`${label} (${isMac() ? "⌘\\" : "Ctrl+\\"})`}>
       <button
@@ -111,9 +118,9 @@ function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => voi
 /** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. Collapsed, the top holds the logo (Workspace) over the expand button. */
 export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onSearch }: Props) {
   return (
-    <aside className={cn(`sticky top-0 ${Z.nav} hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")} aria-label="Menu">
+    <aside className={cn(`sticky top-0 ${Z.nav} hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")} aria-label={SAY().menu}>
       <div className={cn("flex shrink-0 items-center border-b", rail ? "flex-col justify-center gap-1 py-2" : "h-12 pr-2")}>
-        <a href={workspaceNavHref({ range: rangeParam(range) })} aria-label={rail ? "claude-manager, Workspace" : undefined}
+        <a href={workspaceNavHref({ range: rangeParam(range) })} aria-label={rail ? SAY().home : undefined}
           className={cn("flex min-w-0 flex-1 items-center gap-2 px-5", rail && "size-9 flex-none justify-center rounded-md px-0 hover:bg-surface-hover", !rail && "h-full", FOCUS)}>
           <BotFace id="manager" size={20} title="claude-manager" className="shrink-0" />
           <span className={cn("truncate font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>

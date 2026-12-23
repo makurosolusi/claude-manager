@@ -5,9 +5,23 @@ import { clockOf, defaultWake, extendedUntil, SLEEP_EXTEND_HOURS, sleepChoices, 
 import { policyFailure, startSleep, wakeUp } from "@/lib/policy.write.ts";
 import { refreshSleep } from "@/lib/sleep.live.ts";
 import { MENU_ITEM } from "@/components/workspace.header.tsx";
+import { words } from "../../lang/lang.ts";
 import type { SleepState } from "../../server/policy.types.ts";
 
 const SETTINGS_HREF = "#/settings/protection";
+
+const SAY = words(
+  {
+    asleepUntil: (at: string) => `Asleep until ${at}`, over: "Sleep time is over", awake: "Awake", stillNo: "Agents still can't ask you until you wake.",
+    keep: "Agents keep working and save anything that would ask you for the morning report.", more: "More options in Settings", left: (t: string) => `${t} left`,
+    by: (who: string) => `Started by ${who}`, why: (r: string) => `Why: ${r}`, wake: "Wake now", until: "Until", sleep: "Sleep",
+  },
+  {
+    asleepUntil: (at) => `Tidur sampai ${at}`, over: "Waktu tidur sudah habis", awake: "Bangun", stillNo: "Agen masih tidak bisa bertanya sampai Anda bangunkan.",
+    keep: "Agen tetap bekerja, dan hal yang perlu ditanyakan disimpan untuk laporan pagi.", more: "Pilihan lain di Pengaturan", left: (t) => `${t} lagi`,
+    by: (who) => `Dimulai oleh ${who}`, why: (r) => `Alasan: ${r}`, wake: "Bangunkan sekarang", until: "Sampai", sleep: "Tidur",
+  },
+);
 
 interface Props {
   state: SleepState;
@@ -41,21 +55,22 @@ export function SleepPanel({ state, asleep, blockedBy, now = new Date() }: Props
   const off = busy || !!blockedBy;
   // The end has passed but nobody woke it (the dashboard did not finish it yet, or cannot): prompts stay denied, so Wake is the one action.
   const over = !asleep && !!sleep && sleep.state !== "ended";
+  const t = SAY();
   return (
     <div ref={root} className="w-72 max-w-full p-3 text-sm">
       <p className="flex items-center gap-2 font-medium">
         {asleep || over ? <Moon aria-hidden className="size-4 text-brand" /> : <Sunrise aria-hidden className="size-4 text-muted-foreground" />}
-        {asleep ? `Asleep until ${clockOf(sleep!.until)}` : over ? "Sleep time is over" : "Awake"}
+        {asleep ? t.asleepUntil(clockOf(sleep!.until)) : over ? t.over : t.awake}
       </p>
       {asleep && <Details sleep={sleep!} now={now} />}
-      {over && <p className="mt-1 text-muted-foreground">Agents still can't ask you until you wake.</p>}
-      {!asleep && !over && <p className="mt-1 text-muted-foreground">Agents keep working and save anything that would ask you for the morning report.</p>}
+      {over && <p className="mt-1 text-muted-foreground">{t.stillNo}</p>}
+      {!asleep && !over && <p className="mt-1 text-muted-foreground">{t.keep}</p>}
       {blockedBy && <p role="note" className="mt-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5 text-xs text-tone-warning-fg">{blockedBy}</p>}
       {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
       {asleep && <Asleep state={state} off={off} run={run} />}
       {over && <Over state={state} off={off} run={run} />}
       {!asleep && !over && <Awake state={state} off={off} run={run} now={now} />}
-      <a href={SETTINGS_HREF} className="mt-3 block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">More options in Settings</a>
+      <a href={SETTINGS_HREF} className="mt-3 block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">{t.more}</a>
     </div>
   );
 }
@@ -64,9 +79,9 @@ function Details({ sleep, now }: { sleep: NonNullable<SleepState["sleep"]>; now:
   const who = sleepStarter(sleep.by);
   return (
     <ul className="mt-1 space-y-0.5 text-muted-foreground">
-      <li>{timeLeft(sleep.until, now.getTime())} left</li>
-      {who && <li>Started by {who}</li>}
-      {sleep.reason && <li className="[overflow-wrap:anywhere]">Why: {sleep.reason}</li>}
+      <li>{SAY().left(timeLeft(sleep.until, now.getTime()))}</li>
+      {who && <li>{SAY().by(who)}</li>}
+      {sleep.reason && <li className="[overflow-wrap:anywhere]">{SAY().why(sleep.reason)}</li>}
     </ul>
   );
 }
@@ -77,14 +92,14 @@ function Asleep({ state, off, run }: { state: SleepState; off: boolean; run: Run
   const more = extendedUntil(state.sleep!.until);
   return (
     <div className="mt-3 flex gap-2">
-      <Button size="sm" disabled={off} onClick={() => void run(() => wakeUp(state.etag))}>Wake now</Button>
+      <Button size="sm" disabled={off} onClick={() => void run(() => wakeUp(state.etag))}>{SAY().wake}</Button>
       {more && <Button size="sm" variant="outline" disabled={off} onClick={() => void run(() => startSleep({ until: more }, state.etag))}>+{SLEEP_EXTEND_HOURS} h</Button>}
     </div>
   );
 }
 
 function Over({ state, off, run }: { state: SleepState; off: boolean; run: Run }) {
-  return <div className="mt-3 flex gap-2"><Button size="sm" disabled={off} onClick={() => void run(() => wakeUp(state.etag))}>Wake now</Button></div>;
+  return <div className="mt-3 flex gap-2"><Button size="sm" disabled={off} onClick={() => void run(() => wakeUp(state.etag))}>{SAY().wake}</Button></div>;
 }
 
 function Awake({ state, off, run, now }: { state: SleepState; off: boolean; run: Run; now: Date }) {
@@ -98,10 +113,10 @@ function Awake({ state, off, run, now }: { state: SleepState; off: boolean; run:
         ))}
       </div>
       <form className="mt-2 flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void run(() => startSleep({ until: custom }, state.etag)); }}>
-        <label className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">Until
+        <label className="flex min-w-0 flex-1 items-center gap-2 text-muted-foreground">{SAY().until}
           <input type="time" value={custom} required onChange={(e) => setCustom(e.target.value)} disabled={off} className="min-h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-foreground max-sm:min-h-11" />
         </label>
-        <Button type="submit" size="sm" variant="outline" disabled={off || !custom}>Sleep</Button>
+        <Button type="submit" size="sm" variant="outline" disabled={off || !custom}>{SAY().sleep}</Button>
       </form>
     </div>
   );

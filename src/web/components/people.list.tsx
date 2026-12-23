@@ -11,8 +11,20 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { useNow } from "@/lib/now.ts";
 import type { PeopleStore } from "@/lib/people.store.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
-import { badgeText, chatName, lastLine, listTime, NO_CONTACTS, PRIVACY, RECEIPTS_HINT, tickLabel, troubleText } from "@/lib/people.words.ts";
+import { badgeText, chatName, lastLine, listTime, NO_CONTACTS, PRIVACY, receiptsHint, tickLabel, troubleText } from "@/lib/people.words.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    muted: "Muted", unread: (n: number) => `${n} unread`, chats: "Chats", search: "Search chats by name", byName: "Search by name", settings: "Chat settings", receipts: "Read receipts",
+    loading: "Loading chats", invite: "Invite someone", code: "I have a code", noMatch: (q: string) => `No name matches "${q}".`, newest: "Chats, newest first", change: "change read receipts",
+  },
+  {
+    muted: "Disenyapkan", unread: (n) => `${n} belum dibaca`, chats: "Chat", search: "Cari chat menurut nama", byName: "Cari nama", settings: "Pengaturan chat", receipts: "Tanda sudah dibaca",
+    loading: "Memuat chat", invite: "Undang seseorang", code: "Saya punya kode", noMatch: (q) => `Tidak ada nama yang cocok dengan "${q}".`, newest: "Chat, terbaru di atas", change: "mengubah tanda sudah dibaca",
+  },
+);
 
 /** One or two letters for a name: first letters of its first and last word. */
 export function initials(name: string): string {
@@ -54,6 +66,7 @@ export function sortChats(chats: readonly ChatSummary[], query = ""): ChatSummar
 
 function Row({ chat, current, now, onOpen }: { chat: ChatSummary; current: boolean; now: number; onOpen: () => void }) {
   const { last, unread } = chat;
+  const t = SAY();
   return (
     <li>
       <button type="button" onClick={onOpen} aria-current={current ? "true" : undefined} data-people-row={chat.device} data-inbox-row="" data-companion-row=""
@@ -68,9 +81,9 @@ function Row({ chat, current, now, onOpen }: { chat: ChatSummary; current: boole
             {last?.mine && last.state && <PeopleTick state={last.state} />}
             {last?.fileName && last.kind === "msg" && <Paperclip aria-hidden className="size-3.5 shrink-0" />}
             <span dir="auto" className={cn("min-w-0 flex-1 truncate text-left", !last && "italic", last && last.kind !== "msg" && "italic")}>{lastLine(last)}</span>
-            {chat.muted && <span role="img" aria-label="Muted" title="Muted"><BellOff aria-hidden className="size-3.5" /></span>}
+            {chat.muted && <span role="img" aria-label={t.muted} title={t.muted}><BellOff aria-hidden className="size-3.5" /></span>}
             {unread > 0 && (
-              <span role="img" aria-label={`${unread} unread`} className={cn("ml-1 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums", chat.muted ? "bg-muted-foreground text-background" : "bg-brand text-background")}>{badgeText(unread)}</span>
+              <span role="img" aria-label={t.unread(unread)} className={cn("ml-1 inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums", chat.muted ? "bg-muted-foreground text-background" : "bg-brand text-background")}>{badgeText(unread)}</span>
             )}
           </span>
         </span>
@@ -114,23 +127,24 @@ export function PeopleList({ current = null, onOpen, inviteHref, codeHref, class
   const now = useNow();
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
-  if (trouble?.kind === "privacy") return <section aria-label="Chats" data-drive="private" className={cn("flex h-full min-h-0 flex-col", className)}><PeopleHidden /></section>;
+  const t = SAY();
+  if (trouble?.kind === "privacy") return <section aria-label={t.chats} data-drive="private" className={cn("flex h-full min-h-0 flex-col", className)}><PeopleHidden /></section>;
   const rows = sortChats(chats ?? [], query);
-  const setReceipts = (on: boolean) => { setError(null); people.receipts(on).catch((e: unknown) => setError(couldnt("change read receipts", whyFailed(e)))); };
+  const setReceipts = (on: boolean) => { setError(null); people.receipts(on).catch((e: unknown) => setError(couldnt(t.change, whyFailed(e)))); };
   return (
-    <section aria-label="Chats" data-drive="private" className={cn("flex h-full min-h-0 flex-col", className)}>
+    <section aria-label={t.chats} data-drive="private" className={cn("flex h-full min-h-0 flex-col", className)}>
       {!!chats?.length && (
         <div className="flex shrink-0 items-center gap-1 p-2">
           <div role="search" className="relative min-w-0 flex-1">
             <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input type="search" aria-label="Search chats by name" placeholder="Search by name" value={query} maxLength={100} onChange={(e) => setQuery(e.target.value)}
+            <Input type="search" aria-label={t.search} placeholder={t.byName} value={query} maxLength={100} onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} className="rounded-full pl-9" />
           </div>
           {settings && (
-            <Popover align="end" label="Chat settings" trigger={(t) => <IconButton label="Chat settings" {...t}><MoreVertical aria-hidden className="size-4" /></IconButton>}>
+            <Popover align="end" label={t.settings} trigger={(p) => <IconButton label={t.settings} {...p}><MoreVertical aria-hidden className="size-4" /></IconButton>}>
               <label className="flex max-w-72 cursor-pointer items-start gap-3 p-3 text-sm">
                 <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={settings.receipts} onChange={(e) => setReceipts(e.target.checked)} />
-                <span className="flex flex-col gap-0.5"><span className="font-medium">Read receipts</span><span className="text-xs text-muted-foreground">{RECEIPTS_HINT}</span></span>
+                <span className="flex flex-col gap-0.5"><span className="font-medium">{t.receipts}</span><span className="text-xs text-muted-foreground">{receiptsHint()}</span></span>
               </label>
             </Popover>
           )}
@@ -138,13 +152,13 @@ export function PeopleList({ current = null, onOpen, inviteHref, codeHref, class
       )}
       {(error || trouble) && <p role={error ? "alert" : "status"} className={cn("shrink-0 px-3 py-2 text-xs", error || trouble?.kind === "error" ? "text-tone-danger-fg" : "bg-tone-warning-bg text-tone-warning-fg")}>{error ?? troubleText(trouble!)}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
-        {!chats ? !trouble && <PeopleLoading label="Loading chats" />
+        {!chats ? !trouble && <PeopleLoading label={t.loading} />
           : !chats.length ? (
             <EmptyState size="compact" icon={MessagesSquare} className="py-12" title={NO_CONTACTS.title} line={NO_CONTACTS.line}
-              action={{ label: "Invite someone", href: inviteHref }} secondary={{ label: "I have a code", href: codeHref }} />
+              action={{ label: t.invite, href: inviteHref }} secondary={{ label: t.code, href: codeHref }} />
           )
-          : !rows.length ? <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">No name matches "{query.trim()}".</p>
-          : <ul aria-label="Chats, newest first">{rows.map((c) => <Row key={c.device} chat={c} current={c.device === current} now={now} onOpen={() => onOpen(c.device)} />)}</ul>}
+          : !rows.length ? <p role="status" className="px-4 py-6 text-center text-sm text-muted-foreground">{t.noMatch(query.trim())}</p>
+          : <ul aria-label={t.newest}>{rows.map((c) => <Row key={c.device} chat={c} current={c.device === current} now={now} onOpen={() => onOpen(c.device)} />)}</ul>}
       </div>
     </section>
   );

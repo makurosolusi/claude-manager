@@ -1,6 +1,8 @@
 import type { Board, Step } from "../../board/board.types.ts";
 import type { NeedItem } from "../../needs/needs.types.ts";
+import { currentLang, words } from "../../lang/lang.ts";
 import { hashHref } from "./hash.route.ts";
+import { sayOf } from "./host.say.ts";
 import type { NeedsState } from "./needs.store.ts";
 import { needRow, type RowInputs } from "./overview.suggest.ts";
 import { stripTaskId } from "./task.title.ts";
@@ -33,10 +35,28 @@ export interface StepFacts {
 const LEAVES = /\b(?:push\w*|releas\w*|publish\w*|deploy\w*|rilis\w*|terbit\w*|diterbitkan|menerbitkan)\b/i;
 /** Said right over the box already, by their own card or strip. */
 const OVER_THE_BOX: ReadonlySet<NeedItem["kind"]> = new Set(["approval", "crash", "budget"]);
-const HEAD: Record<NeedItem["kind"], string> = {
-  question: "Waits for your answer:", approval: "Waits for your permission:", finished: "Finished, for you to look at:",
-  browser: "Needs you:", crash: "Needs you:", budget: "Needs you:", friend: "Needs you:", job: "Needs you:",
-};
+const SAY = words(
+  {
+    head: {
+      question: "Waits for your answer:", approval: "Waits for your permission:", finished: "Finished, for you to look at:",
+      browser: "Needs you:", crash: "Needs you:", budget: "Needs you:", friend: "Needs you:", job: "Needs you:",
+    },
+    open: "Open", notDone: "Not finished yet:", goOn: "Go on", unchecked: "Finished, not checked yet:", check: "Check it", next: "Next:",
+    goOnText: (ids: string) => `Go on with what is not finished yet: ${ids}.`, checkText: (ids: string) => `Check the work that is finished: ${ids}.`,
+    nextText: (id: string) => `Go on with the next task, ${id}.`,
+  },
+  {
+    head: {
+      question: "Menunggu jawaban Anda:", approval: "Menunggu izin Anda:", finished: "Selesai, untuk Anda lihat:",
+      browser: "Menunggu Anda:", crash: "Menunggu Anda:", budget: "Menunggu Anda:", friend: "Menunggu Anda:", job: "Menunggu Anda:",
+    },
+    open: "Buka", notDone: "Belum selesai:", goOn: "Lanjutkan", unchecked: "Selesai, belum dicek:", check: "Cek", next: "Berikutnya:",
+    goOnText: (ids) => `Lanjutkan yang belum selesai: ${ids}.`, checkText: (ids) => `Cek pekerjaan yang sudah selesai: ${ids}.`,
+    nextText: (id) => `Lanjutkan ke tugas berikutnya, ${id}.`,
+  },
+);
+/** Titles that are a whole Indonesian sentence about what waits: a head before one would say it twice. */
+const SAYS_IT: ReadonlySet<string> = new Set(["tool-waits", "plan-waits", "question-waits"]);
 /** Task numbers named in the words for the box. */
 const NAMED_MAX = 5;
 
@@ -49,8 +69,10 @@ function needStep(f: StepFacts): NextStep | null {
   const row = rows.find((r) => own(r.item)) ?? rows[0];
   if (!row) return null;
   const { item, link } = row;
+  const t = SAY();
+  const bare = currentLang() === "id" && SAYS_IT.has(item.say?.code ?? "");
   return {
-    key: item.key, head: HEAD[item.kind], title: item.title, more: 0, label: link?.label ?? "Open",
+    key: item.key, head: bare ? "" : t.head[item.kind], title: sayOf(item).title, more: 0, label: link?.label ?? t.open,
     act: { kind: "open", href: link?.href ?? hashHref("/managers/needs-you"), ...(link?.jump ? { jump: item } : {}) },
   };
 }
@@ -65,9 +87,10 @@ function workStep(f: StepFacts): NextStep | null {
     return { key: `${first.state}:${first.id}`, head, title: stripTaskId(first.text), more: list.length - 1, label, act: { kind: "write", text: words(ids) } };
   };
   const next = of("next");
-  return step(of("doing"), "Not finished yet:", "Go on", (ids) => `Go on with what is not finished yet: ${ids}.`)
-    ?? step(of("review"), "Finished, not checked yet:", "Check it", (ids) => `Check the work that is finished: ${ids}.`)
-    ?? step(next, "Next:", "Go on", () => `Go on with the next task, ${next[0]!.id}.`);
+  const t = SAY();
+  return step(of("doing"), t.notDone, t.goOn, t.goOnText)
+    ?? step(of("review"), t.unchecked, t.check, t.checkText)
+    ?? step(next, t.next, t.goOn, () => t.nextText(next[0]!.id));
 }
 
 /** The one step worth offering now, or null. What waits on him comes before what is left to do. */

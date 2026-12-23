@@ -1,6 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import { hashHref, withParams } from "./hash.route.ts";
 import { NAV_ICON } from "./icon.map.ts";
+import { words } from "../../lang/lang.ts";
+
+/** The left bar's own names, in the page's language when drawn. */
+const SAY = words(
+  { work: "Work", workspace: "Workspace", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings" },
+  { work: "Kerja", workspace: "Ruang kerja", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan" },
+);
 
 /** Facts the shell asks once: a remote machine exists (its tab hides when false; unknown shows it), this computer reads feedback reports. */
 export type PresenceKey = "remotes" | "feedback";
@@ -35,34 +42,34 @@ export function inboxRedirect(path: string, params: URLSearchParams): string | n
 
 /** Sidebar and drawer destinations, grouped by what the owner does there: start work, run the team, see what happened. Workspace is the landing page. */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "work", label: "Work", items: [
-    { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
+  { id: "work", get label() { return SAY().work; }, items: [
+    { path: "/workspace", get label() { return SAY().workspace; }, icon: NAV_ICON.workspace },
     { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
-    { path: INBOX_PATH, label: "Inbox", icon: NAV_ICON.messages },
+    { path: INBOX_PATH, get label() { return SAY().inbox; }, icon: NAV_ICON.messages },
   ] },
-  { id: "manage", label: "Manage", items: [
-    { path: "/managers", label: "Team", icon: NAV_ICON.agents, badge: "needs", action: { label: "Hire", path: "/market" }, tabs: [
+  { id: "manage", get label() { return SAY().manage; }, items: [
+    { path: "/managers", get label() { return SAY().team; }, icon: NAV_ICON.agents, badge: "needs", action: { label: "Hire", path: "/market" }, tabs: [
       { path: "/managers", label: "Managers", also: ["/live", "/managers/needs-you", "/managers/work"] },
       { path: "/agents", label: "Agents", also: ["/roles"] },
       { path: "/divisions", label: "Divisions" },
     ] },
-    { path: "/reminders", label: "Schedule", icon: NAV_ICON.reminders, badge: "reminders", tabs: [
+    { path: "/reminders", get label() { return SAY().schedule; }, icon: NAV_ICON.reminders, badge: "reminders", tabs: [
       { path: "/reminders", label: "Reminders" },
       { path: "/jobs", label: "Jobs" },
     ] },
-    { path: "/notes", label: "Knowledge", icon: NAV_ICON.notes, tabs: [
+    { path: "/notes", get label() { return SAY().knowledge; }, icon: NAV_ICON.notes, tabs: [
       { path: "/notes", label: "Notes" },
       { path: "/memory", label: "Memory", also: ["/managers/brain"] },
     ] },
   ] },
-  { id: "insight", label: "Insight", items: [
-    { path: "/logs", label: "Activity", icon: NAV_ICON.logs },
-    { path: "/analytics", label: "Usage", icon: NAV_ICON.overview, tabs: [
+  { id: "insight", get label() { return SAY().insight; }, items: [
+    { path: "/logs", get label() { return SAY().activity; }, icon: NAV_ICON.logs },
+    { path: "/analytics", get label() { return SAY().usage; }, icon: NAV_ICON.overview, tabs: [
       { path: "/analytics", label: "Overview" },
       { path: "/projects", label: "Projects" },
       { path: "/sessions", label: "Sessions" },
     ] },
-    { path: "/machine", label: "Devices", icon: NAV_ICON.machine, action: { label: "Connect a device", path: INBOX_PATH, params: { people: "1", add: "1" } }, tabs: [
+    { path: "/machine", get label() { return SAY().devices; }, icon: NAV_ICON.machine, action: { label: "Connect a device", path: INBOX_PATH, params: { people: "1", add: "1" } }, tabs: [
       { path: "/machine", label: "Machine" },
       { path: "/remotes", label: "Remotes", also: ["/nodes"], hideWhenEmpty: "remotes" },
     ] },
@@ -70,10 +77,10 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /** Every sidebar page by path: untabbed items and the tabs of tabbed ones (a tabbed item's own name is not here; its first tab holds the path). */
-export const NAV_PAGES: { path: string; label: string }[] = NAV_GROUPS.flatMap((g) => g.items).flatMap((i): { path: string; label: string }[] => i.tabs ?? [i]).map((t) => ({ path: t.path, label: t.label }));
+export const NAV_PAGES: { path: string; label: string }[] = NAV_GROUPS.flatMap((g) => g.items).flatMap((i): { path: string; label: string }[] => i.tabs ?? [i]).map((t) => ({ path: t.path, get label() { return t.label; } }));
 
 /** Settings: pinned in the sidebar footer and the drawer, outside the groups. */
-export const SETTINGS_NAV: NavItem = { path: "/settings", label: "Settings", icon: NAV_ICON.settings };
+export const SETTINGS_NAV: NavItem = { path: "/settings", get label() { return SAY().settings; }, icon: NAV_ICON.settings };
 
 /** Routed pages kept out of the sidebar groups on purpose (reached from elsewhere and the palette); they keep their title. `hint` and `keywords` are for the palette. */
 export const OFF_NAV_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [

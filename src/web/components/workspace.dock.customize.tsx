@@ -15,7 +15,7 @@ const SAY = words(
     up: (title: string) => `Move ${title} up`, down: (title: string) => `Move ${title} down`, reset: "Reset to default", done: "Done",
   },
   {
-    overview: "Ringkasan", news: (n) => `${fmtInt(n)} baru`, customize: "Atur widget", states: { shown: "tampil", soon: "segera tampil", empty: "sedang kosong" },
+    overview: "Ringkasan", news: (n) => `${fmtInt(n)} baru`, customize: "Atur widget", states: { shown: "tampil", soon: "segera tampil", empty: "kosong" },
     counts: (shown, empty, off) => [shown && `${shown} tampil`, empty && `${empty} kosong`, off && `${off} nonaktif`].filter(Boolean).join(", "),
     lineAbove: "baris di atas", always: "selalu tampil", hint: "Yang kosong disembunyikan, kecuali yang Anda nyalakan atau pindahkan.",
     up: (title) => `Naikkan ${title}`, down: (title) => `Turunkan ${title}`, reset: "Kembalikan ke bawaan", done: "Selesai",
@@ -103,7 +103,7 @@ export function CustomizePanel({ id, widgets, hidden, kept, states = {}, onShow,
           const title = dockTitles()[w];
           return (
             <li key={w} className="flex items-center gap-2">
-              <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm max-sm:min-h-11">
+              <label className="flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 text-sm whitespace-nowrap max-sm:min-h-11">
                 <input type="checkbox" className={cn("size-4 shrink-0", FOCUS)} checked={!hidden.includes(w)} onChange={(e) => onShow(w, e.target.checked)} />
                 {title}
                 {word(w) && <span className="text-xs text-muted-foreground">{word(w)}</span>}

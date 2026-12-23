@@ -53,7 +53,7 @@ const SAY = words(
     chats: "Chat", fold: "Lipat chat", show: "Tampilkan chat", chatsIn: "Chat di ", newIn: (name) => `Chat baru${name ? ` di ${name}` : ""}`, newChat: "Chat baru", search: "Cari chat",
     loading: "Memuat chat", empty: "Chat Anda akan muncul di sini.", more: "Tampilkan lagi",
     blocked: (n) => `${fmtInt(n)} chat terpilih tidak bisa dihapus selama masih bekerja atau menunggu Anda. Lepas pilihannya.`,
-    back: "Kembali ke chat", archived: "Arsip", older: "Arsipkan chat lama…", menu: "Menu",
+    back: "Ke chat", archived: "Arsip", older: "Arsipkan chat lama…", menu: "Menu",
     askTitle: (n) => `Hapus ${fmtInt(n)} chat selamanya?`, del: "Hapus selamanya", cancel: "Tidak jadi",
   },
 );
