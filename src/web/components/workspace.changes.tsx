@@ -9,7 +9,7 @@ import { DiffView } from "@/components/workspace.changes.diff.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { fmtRelative } from "@/lib/format.ts";
-import { groupByReply, pillText, undoChange, UNTRACKED_REPLY_NOTE, type ChangesState } from "@/lib/workspace.changes.ts";
+import { groupByReply, pillText, undoChange, undoReach, UNTRACKED_REPLY_NOTE, type ChangesState } from "@/lib/workspace.changes.ts";
 import { baseName, FilesError, parentOf, whyFailed } from "@/lib/workspace.files.ts";
 
 const MINUS = "−";
@@ -23,6 +23,9 @@ const STATUS_MARK: Record<ChangedFile["status"], { letter: string; cls: string }
 const KIND_LABEL: Record<ChangeEntry["kind"], string> = { turn: "Claude's reply", worker: "Background helper", manual: "Your edit", undo: "Undo" };
 /** The whole-entry Undo button: a reply, a helper's work, one of your own saves, or an earlier undo. */
 const UNDO_ALL_LABEL: Record<ChangeEntry["kind"], string> = { turn: "Undo reply", worker: "Undo helper's changes", manual: "Undo this change", undo: "Undo the undo" };
+/** One of several entries of a reply: its Undo reaches this entry only, so it never says "reply". */
+const UNDO_PART_LABEL = "Undo this part";
+const isWork = (e: ChangeEntry) => e.kind === "turn" || e.kind === "worker";
 const SHOWN_CONFLICTS = 5;
 /** The one command the guidance names, set apart as code. */
 const COMMAND = /(xcode-select --install)/;
@@ -63,10 +66,10 @@ function useUndo(root: string, onEntry: (e: ChangeEntry) => void, onToast: (text
       setBusy(null);
     }
   };
-  /** Asks first: a whole entry by its files, or one file by name. */
-  const ask = (e: ChangeEntry, path?: string) => setAsking(path
+  /** Asks first: a whole entry (`label`, its button) by its reach, or one file by name. */
+  const ask = (e: ChangeEntry, path?: string, label: string = UNDO_ALL_LABEL[e.kind]) => setAsking(path
     ? { entryId: e.id, path, title: `Undo changes to ${baseName(path)}?`, body: `${path} goes back to how it was before this change. Other files stay as they are.` }
-    : { entryId: e.id, title: `${UNDO_ALL_LABEL[e.kind]}?`, body: `${e.files.length === 1 ? "1 file goes back to how it was" : `${e.files.length} files go back to how they were`} before this change. You can undo the undo afterwards.` });
+    : { entryId: e.id, title: `${label}?`, body: `${undoReach(e)} You can undo the undo afterwards.` });
   const confirm = () => { const a = asking; setAsking(null); if (a) void run(a.entryId, a.path); };
   return { busy, pending, asking, message, run, ask, confirm, dismissAsk: () => setAsking(null), cancel: () => setPending(null) };
 }
@@ -103,10 +106,11 @@ function FileRow({ f, disabled, busy, onView, onUndo }: { f: ChangedFile; disabl
   );
 }
 
-function EntryCard({ e, focused, undo, onView }: { e: ChangeEntry; focused: boolean; undo: ReturnType<typeof useUndo>; onView: (path: string) => void }) {
+function EntryCard({ e, part, focused, undo, onView }: { e: ChangeEntry; /** Its reply has more entries than this one. */ part: boolean; focused: boolean; undo: ReturnType<typeof useUndo>; onView: (path: string) => void }) {
   const open = e.state === "open";
   const untracked = e.state === "untracked";
   const stats = pillText(e);
+  const undoLabel = part && e.kind === "turn" ? UNDO_PART_LABEL : UNDO_ALL_LABEL[e.kind];
   return (
     <section id={`change-${e.id}`} aria-label={`${KIND_LABEL[e.kind]}, ${fmtRelative(e.at, Date.now())}`} className={`overflow-hidden rounded-[10px] border bg-card ${focused ? "ring-2 ring-ring" : ""}`}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pr-1.5 pl-3">
@@ -115,8 +119,8 @@ function EntryCard({ e, focused, undo, onView }: { e: ChangeEntry; focused: bool
           <span className="text-xs font-normal text-muted-foreground">{fmtRelative(e.at, Date.now())}{stats && <> · {stats}</>}</span>
         </h3>
         {!open && !untracked && e.files.length > 0 && (
-          <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11" disabled={undo.busy !== null} onClick={() => undo.ask(e)}>
-            {undo.busy === `${e.id}:` ? <LoaderCircle aria-hidden className="animate-spin" /> : <Undo2 aria-hidden />}{UNDO_ALL_LABEL[e.kind]}
+          <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11" disabled={undo.busy !== null} onClick={() => undo.ask(e, undefined, undoLabel)}>
+            {undo.busy === `${e.id}:` ? <LoaderCircle aria-hidden className="animate-spin" /> : <Undo2 aria-hidden />}{undoLabel}
           </Button>
         )}
       </header>
@@ -158,7 +162,7 @@ export function ChangesTab({ root, state, focusEntry, onToast }: { root: string;
   if (list.entries.length === 0) return <Notice icon="history" title="No changes yet" body="When Claude edits your files, each reply shows up here. You can look at what changed and undo it." />;
   const first = undo.pending?.conflicts.slice(0, SHOWN_CONFLICTS) ?? [];
   const more = (undo.pending?.conflicts.length ?? 0) - first.length;
-  const fileCount = list.entries.reduce((n, e) => n + e.files.length, 0);
+  const fileCount = new Set(list.entries.flatMap((e) => e.files.map((f) => f.path))).size;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <p className="sticky top-0 z-10 border-b bg-background/95 px-3 py-2 text-xs text-muted-foreground backdrop-blur">
@@ -168,7 +172,7 @@ export function ChangesTab({ root, state, focusEntry, onToast }: { root: string;
       <div className="flex flex-col gap-2 p-3">
         {groupByReply(list.entries).map((g) => (
           <div key={g.key} className="flex flex-col gap-2">
-            {g.entries.map((e) => <EntryCard key={e.id} e={e} focused={focusEntry === e.id} undo={undo} onView={(path) => setViewing({ entry: e, path })} />)}
+            {g.entries.map((e) => <EntryCard key={e.id} e={e} part={g.entries.filter(isWork).length > 1} focused={focusEntry === e.id} undo={undo} onView={(path) => setViewing({ entry: e, path })} />)}
           </div>
         ))}
         {list.next && <Button variant="outline" size="sm" onClick={state.loadMore}>Show older changes</Button>}

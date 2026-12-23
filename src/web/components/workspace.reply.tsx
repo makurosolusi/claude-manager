@@ -8,7 +8,7 @@ import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { ACTION, CopyText, RetryReply } from "@/components/workspace.message.tsx";
 import { Face } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
+import { fmtUsd, plural } from "@/lib/format.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import { modelShort } from "@/lib/workspace.model.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
@@ -74,6 +74,7 @@ interface Props {
   model?: string;
   ms?: number;
   costUsd?: number;
+  /** The last turn's tokens only, so not shown: time and cost cover the whole reply. */
   tokens?: number;
   tools: { name: string; count: number }[];
   copyText?: string;
@@ -86,9 +87,9 @@ interface Props {
   changes?: ReactNode;
 }
 
-/** Under a reply: Copy, Retry, ask a bot, the changes; then the model, time, tokens, cost and the tools used as icons. */
-export function ReplyFooter({ model, ms, costUsd, tokens, tools, copyText, onRetry, bots, pool, onAsk, changes }: Props) {
-  const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", tokens ? `${fmtTokens(tokens)} tokens` : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean);
+/** Under a reply: Copy, Retry, ask a bot, the changes; then the model, time, cost (both of the whole reply) and the tools used as icons. */
+export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, bots, pool, onAsk, changes }: Props) {
+  const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean);
   return (
     <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
       {copyText && <CopyText text={copyText} />}

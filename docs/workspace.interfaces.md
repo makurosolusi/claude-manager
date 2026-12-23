@@ -64,8 +64,10 @@ Decision 2: a read-only dashboard has no Files panel (403).
 
 ## Shapes (`shadow.types.ts`)
 - `ChangeKind = "turn"|"worker"|"manual"|"undo"`; `ChangedFile {path,status:"added"|"modified"|"deleted",added,removed,binary}`.
-- `ChangeEntry {id,kind,managerId|null,turnId|null,undoOf?,label?,at(ISO, after-snapshot),state:"open"|"done"|"untracked",files,added,removed}`;
-  `id` = user message uuid (turn), `task:<taskId>` (worker), uuid (manual/undo).
+- `ChangeEntry {id,kind,managerId|null,turnId|null,undoOf?,label?,at(ISO, after-snapshot),state:"open"|"done"|"untracked",files,added,removed,reply?,kept?}`;
+  `id` = user message uuid (turn), `task:<taskId>` (worker), uuid (manual/undo, and a turn Claude started by itself); `turnId` = the owner message of the reply it belongs to.
+  `reply {files,added,removed}` = the whole reply so far, each file once with its net change; `kept {merges,commits,messages}` = what Undo leaves.
+- Worktrees and nested git repos inside the project are never in a snapshot, a count or an undo.
 - `ChangesList = {available:true,entries,next|null} | {available:false,reason:"git-missing",guidance}`.
 - `ChangeDiff {path,status,before|null,after|null,binary,tooLarge}`; `UndoResult {undone,conflicts,entry|null}`.
 
@@ -75,7 +77,7 @@ Decision 2: a read-only dashboard has no Files panel (403).
 |---|---|---|---|
 | `changes.list` | `{cwd, limit?: 1-200 (50), before?: at}` | `ChangesList`, newest first | 400 |
 | `changes.diff` | `{cwd, entryId, path}` | `ChangeDiff` (each text <=2 MB, else `tooLarge`) | 404 entry/path, 409 `code:"open"` |
-| `changes.undo` | `{cwd, entryId, path?, force?, by}` | `UndoResult`; conflicts and no `force` -> nothing written, `entry:null` | 404, 409 `code` `open`/`untracked`/`git-missing` |
+| `changes.undo` | `{cwd, entryId, path?, force?, by}` | `UndoResult`; conflicts and no `force` -> nothing written, `entry:null` | 404, 409 `code` `open`/`untracked`/`git-missing`/`nested-repo` |
 | `changes.mark` | `{cwd, id, phase:"before"\|"after", label?}` | `{tracked: boolean; entry?: ChangeEntry}` (`entry` on "after") | 400 |
 
 ## Event

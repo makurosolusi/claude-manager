@@ -1,18 +1,17 @@
 import { FileDiff } from "lucide-react";
-import type { ChangeEntry } from "../../host/shadow.types.ts";
-import { pillText, UNTRACKED_REPLY_NOTE } from "@/lib/workspace.changes.ts";
+import { PARTLY_TRACKED_NOTE, pillText, UNTRACKED_REPLY_NOTE, type ReplyEntry } from "@/lib/workspace.changes.ts";
 
 const MINUS = "−";
 
 /** Under a reply: "3 files changed +12 −4" opening the Changes tab; hidden at 0 files or while the reply is still open. */
-export function ChangesPill({ entry, onOpen }: { entry: ChangeEntry | undefined; onOpen: (entryId: string) => void }) {
+export function ChangesPill({ entry, onOpen }: { entry: ReplyEntry | undefined; onOpen: (entryId: string) => void }) {
   if (!entry || entry.state === "open") return null;
   if (entry.state === "untracked") return <p className="text-xs text-muted-foreground">{UNTRACKED_REPLY_NOTE}</p>;
   const text = pillText(entry);
   if (!text) return null;
   const n = entry.files.length;
   return (
-    <div>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <button
         type="button"
         aria-label={`${text}. View changes`}
@@ -24,6 +23,7 @@ export function ChangesPill({ entry, onOpen }: { entry: ChangeEntry | undefined;
         <span className="text-tone-success-fg">+{entry.added}</span>
         <span className="text-tone-danger-fg">{MINUS}{entry.removed}</span>
       </button>
+      {entry.partial && <span className="text-xs text-muted-foreground">{PARTLY_TRACKED_NOTE}</span>}
     </div>
   );
 }

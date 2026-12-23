@@ -2,10 +2,10 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ChangeEntry } from "./shadow.types.ts";
 
-/** A history entry plus the two snapshot trees Undo needs (never sent to clients). */
-export interface LedgerRow extends ChangeEntry { before: string | null; after: string | null }
+/** A history entry plus the two snapshot trees Undo needs and when the first was taken (never sent to clients; `began` is missing on older rows). */
+export interface LedgerRow extends ChangeEntry { before: string | null; after: string | null; began?: string }
 
-export const entryOf = ({ before: _b, after: _a, ...entry }: LedgerRow): ChangeEntry => entry;
+export const entryOf = ({ before: _b, after: _a, began: _s, ...entry }: LedgerRow): ChangeEntry => entry;
 
 /** Append-only `changes.jsonl`: a later line with the same id replaces the earlier one. Cheap enough to re-read; ponytail: index it if histories pass ~10k rows. */
 export class Ledger {
