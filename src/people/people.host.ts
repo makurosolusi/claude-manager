@@ -10,14 +10,14 @@ import type { FreeBytes } from "./people.files.ts";
 import { prunePeople } from "./people.prune.ts";
 import { queueReports, REPORT_IDLE_MS, newReceiveMemory, resumeReceiving, takeEnvelope, waitsForSpace } from "./people.receive.ts";
 import { newSendState, sendRound, type SendCtx } from "./people.send.ts";
-import { noteName } from "./people.store.ts";
+import { noteName, storeJoined } from "./people.store.ts";
 
 // The host's side of the people chat. It has its own loop for sending; receiving is called by the managers' inbox (peers.inbox.ts),
 // which fetches everything the relay holds for this device. Only the host sends; the dashboard server writes to the database and
 // kicks the loop. A device without a linked contact does nothing: no file is made, no request is sent.
 
+/** Also with nobody linked: the first contact gets our keys within seconds. */
 const IDLE_MS = 5_000;
-const NO_CONTACT_MS = 30_000;
 const DOWN_MS = 30_000;
 /** Receipts of messages that arrive together share one frame. */
 const RECEIPT_WAIT_MS = 3_000;
@@ -42,6 +42,8 @@ export function onPeopleChange(fn: (c: PeopleChange) => void): () => void {
 export interface PeopleInbox {
   /** One `v: 2` envelope of a linked, unblocked contact. Never throws: what can't be taken is logged without content and dropped. */
   receive(c: Contact, env: Envelope): Promise<void>;
+  /** This contact joined with the owner's code just now: shown in their chat like a new message. Never throws. */
+  joined(c: Contact): void;
   /** The inbox was read once: old keys and messages may be pruned now. */
   polled(): void;
 }
@@ -52,6 +54,7 @@ export interface People extends PeopleInbox {
   wake: (ms: number) => void;
 }
 
+const isMuted = (db: Database, device: string): boolean => (db.query("SELECT muted FROM chats WHERE device = ?").get(device) as { muted: number } | null)?.muted === 1;
 const codeOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function createPeople(ctx: PeopleCtx): People {
@@ -75,14 +78,29 @@ export function createPeople(ctx: PeopleCtx): People {
       try {
         const got = await takeEnvelope(await received(db), c, env, log);
         noteName(db, c.deviceId, c.name);
-        const muted = got === "message" && (db.query("SELECT muted FROM chats WHERE device = ?").get(c.deviceId) as { muted: number } | null)?.muted === 1;
-        if (got !== "quiet") tell({ message: got === "message", muted });
+        if (got !== "quiet") tell({ message: got === "message", muted: got === "message" && isMuted(db, c.deviceId) });
         people.wake(got === "changed" ? 0 : RECEIPT_WAIT_MS);
       } finally {
         db.close();
       }
     } catch (err) {
       log(`people chat: an envelope was dropped: ${codeOf(err)}`);
+    }
+  }
+
+  function joined(c: Contact): void {
+    try {
+      const db = openPeopleDb(dir, log);
+      try {
+        noteName(db, c.deviceId, c.name);
+        storeJoined(db, c.deviceId, c.name, clock());
+        tell({ message: true, muted: isMuted(db, c.deviceId) });
+        people.wake(0); // our keys go out now, so they can write at once
+      } finally {
+        db.close();
+      }
+    } catch (err) {
+      log(`people chat: a join was not noted: ${codeOf(err)}`);
     }
   }
 
@@ -106,12 +124,12 @@ export function createPeople(ctx: PeopleCtx): People {
   }
 
   async function round(): Promise<number> {
-    if (!existsSync(peersDbPath(dir))) return NO_CONTACT_MS;
+    if (!existsSync(peersDbPath(dir))) return IDLE_MS;
     const peers = openPeersDb(dir);
     const contactsNow = () => listContacts(peers);
     let db: Database | undefined;
     try {
-      if (!contactsNow().length && !existsSync(`${dir}/people-chat/chat.db`)) return NO_CONTACT_MS;
+      if (!contactsNow().length && !existsSync(`${dir}/people-chat/chat.db`)) return IDLE_MS;
       db = openPeopleDb(dir, log);
       forgetUnlinked(db, contactsNow());
       let waiting = false;
@@ -144,7 +162,7 @@ export function createPeople(ctx: PeopleCtx): People {
     }
   }
 
-  const people: People = { receive, round, polled: () => void (readAt = clock()), wake: () => undefined };
+  const people: People = { receive, joined, round, polled: () => void (readAt = clock()), wake: () => undefined };
   return people;
 }
 

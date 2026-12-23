@@ -4,7 +4,7 @@ import { sign } from "../src/peers/peers.crypto.ts";
 import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, INVITE_TTL_MS, joinLink } from "../src/peers/peers.invite.ts";
-import { acceptDevice, unlinkDevice } from "../src/peers/peers.link.ts";
+import { unlinkDevice } from "../src/peers/peers.link.ts";
 import { expireMesh, ROSTER_SKEW_MS, sendRosters } from "../src/peers/peers.mesh.ts";
 import { sendTo } from "../src/peers/peers.send.ts";
 import { cleanDirs, makeDevice, startRelay, type Device } from "./peers.link.helpers.ts";
@@ -29,11 +29,10 @@ async function own(a: Dev, b: Dev): Promise<void> {
   await pollOnce(a.ctx, a.db);
 }
 
-/** Links `friend` to `a` as a friend the owner of `a` accepted. */
+/** Links `friend` to `a` as a friend. */
 async function befriend(a: Dev, friend: Dev): Promise<void> {
   await joinLink(friend.ctx, friend.db, (await createInvite(a.ctx, a.db)).link);
   await pollOnce(a.ctx, a.db);
-  acceptDevice(a.db, friend.id);
 }
 
 /** Every device reads its inbox, `rounds` times over (an intro takes three hops, the join answer a fourth). */

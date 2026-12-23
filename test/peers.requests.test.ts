@@ -24,26 +24,33 @@ async function setup() {
 }
 const rows = (d: { db: ReturnType<typeof import("../src/peers/peers.db.ts").openPeersDb> }, table: string) => (d.db.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 const chat = (text: string) => JSON.stringify({ k: "msg", thread: "t1", text });
+type Dev = Awaited<ReturnType<typeof makeDevice>>;
+/** `b` joined `a` under a version up to 3.31.1 and still waits for Accept. */
+async function joinWaiting(a: Dev, b: Dev): Promise<void> {
+  await joinLink(b.ctx, b.db, (await createInvite(a.ctx, a.db)).link);
+  await pollOnce(a.ctx, a.db);
+  a.db.run("UPDATE contacts SET state = 'pending'");
+}
 
 describe("friend requests", () => {
-  test("a friend who joins is pending; an own device who joins is active", async () => {
+  test("a friend who joins is active at once, like an own device", async () => {
     const { a, b, idB } = await setup();
     const c = await makeDevice("gamma", a.ctx.url!, dirs);
     const idC = (await ensureIdentity(c.dir)).deviceId;
     await joinLink(b.ctx, b.db, (await createInvite(a.ctx, a.db)).link);
     await joinLink(c.ctx, c.db, (await createInvite(a.ctx, a.db, "mine")).link, { mine: true });
     expect((await pollOnce(a.ctx, a.db)).linked.sort()).toEqual([idB, idC].sort());
-    expect(getContact(a.db, idB)).toMatchObject({ trust: "contact", state: "pending" });
+    expect(getContact(a.db, idB)).toMatchObject({ trust: "contact", state: "active" });
     expect(getContact(a.db, idC)).toMatchObject({ trust: "mine", state: "active" });
   });
 
-  test("a pending friend's messages are dropped, not stored, and reach nothing", async () => {
+  test("a pending friend's messages are kept sealed, not stored, and reach nothing", async () => {
     const { a, b, idA, idB } = await setup();
-    await joinLink(b.ctx, b.db, (await createInvite(a.ctx, a.db)).link);
-    await pollOnce(a.ctx, a.db);
+    await joinWaiting(a, b);
     expect(await sendTo(b.ctx, b.db, idA, chat("hello"))).toBe("sent");
     const p = await pollOnce(a.ctx, a.db);
-    expect([p.received, p.stored, p.dropped]).toEqual([1, 0, 1]);
+    expect([p.received, p.stored, p.dropped]).toEqual([1, 0, 0]);
+    expect(rows(a, "early")).toBe(1);
     expect([rows(a, "messages"), rows(a, "work"), rows(a, "threads")]).toEqual([0, 0, 0]);
     expect((await pollOnce(a.ctx, a.db)).received).toBe(0); // acknowledged, not fetched again
     expect(getContact(a.db, idB)!.state).toBe("pending");
@@ -51,8 +58,7 @@ describe("friend requests", () => {
 
   test("accept makes the friend active and chat works", async () => {
     const { a, b, idA, idB } = await setup();
-    await joinLink(b.ctx, b.db, (await createInvite(a.ctx, a.db)).link);
-    await pollOnce(a.ctx, a.db);
+    await joinWaiting(a, b);
     expect(acceptDevice(a.db, "beta").state).toBe("active");
     expect(getContact(a.db, idB)!.state).toBe("active");
     expect(await sendTo(b.ctx, b.db, idA, chat("hi"))).toBe("sent");
@@ -61,23 +67,20 @@ describe("friend requests", () => {
     expect(() => acceptDevice(a.db, "beta")).toThrow(/not waiting/);
   });
 
-  test("a pending friend's dir?, call and repeated joined are dropped too, and nothing is answered", async () => {
+  test("a pending friend's dir?, call and repeated joined are only kept too, and nothing is answered", async () => {
     const { a, b, idA } = await setup();
-    const { link } = await createInvite(a.ctx, a.db);
-    await joinLink(b.ctx, b.db, link);
-    await pollOnce(a.ctx, a.db);
+    await joinWaiting(a, b);
     const msgs = [{ v: 1, k: "dir?", id: "d1", thread: "d1", members: [], from: {} }, { v: 1, k: "call", id: "c1", thread: "c1", members: [], from: {}, to: "x" }, { v: 1, k: "joined", inviteId: "x", card: "x" }];
     for (const m of msgs) expect(await sendTo(b.ctx, b.db, idA, JSON.stringify(m))).toBe("sent");
     const p = await pollOnce(a.ctx, a.db);
-    expect([p.received, p.stored, p.dropped, p.linked]).toEqual([3, 0, 3, []]);
+    expect([p.received, p.stored, p.dropped, p.linked]).toEqual([3, 0, 0, []]);
     expect([rows(a, "messages"), rows(a, "work"), rows(a, "threads"), rows(a, "outbox")]).toEqual([0, 0, 0, 0]);
     expect(listContacts(a.db)).toHaveLength(1);
   });
 
   test("refreshDirectories asks active friends only", async () => {
     const { a, b } = await setup();
-    await joinLink(b.ctx, b.db, (await createInvite(a.ctx, a.db)).link);
-    await pollOnce(a.ctx, a.db);
+    await joinWaiting(a, b);
     const me = await ensureIdentity(a.dir);
     expect(await refreshDirectories(a.ctx, a.db, terminalSender(me), 50, 10)).toEqual([]);
     expect((await pollOnce(b.ctx, b.db)).received).toBe(0); // nothing was queued for the pending friend
@@ -88,8 +91,7 @@ describe("friend requests", () => {
 
   test("accept never re-creates a friend that was declined meanwhile", async () => {
     const { a, b, idB } = await setup();
-    await joinLink(b.ctx, b.db, (await createInvite(a.ctx, a.db)).link);
-    await pollOnce(a.ctx, a.db);
+    await joinWaiting(a, b);
     await unlinkDevice(a.ctx, a.db, idB);
     expect(() => acceptDevice(a.db, idB)).toThrow(/no linked device/);
     expect(a.db.query("UPDATE contacts SET state = 'active' WHERE device_id = ? AND state = 'pending'").run(idB).changes).toBe(0);
@@ -121,8 +123,7 @@ describe("friend requests", () => {
 
   test("decline is unlink: the contact and the relay link are gone", async () => {
     const { a, b, idA, idB } = await setup();
-    await joinLink(b.ctx, b.db, (await createInvite(a.ctx, a.db)).link);
-    await pollOnce(a.ctx, a.db);
+    await joinWaiting(a, b);
     const un = await unlinkDevice(a.ctx, a.db, idB);
     expect(un.relay).toBe("done");
     expect(listContacts(a.db)).toEqual([]);

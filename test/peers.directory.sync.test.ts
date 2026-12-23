@@ -55,10 +55,17 @@ async function twoHosts() {
   const B = await host("beta", r.url, [mgr("rusa", "beta", "web")]);
   return { A, B, relay: r };
 }
-/** Linked by an invite of A; a friend still waits for A's Accept. */
+/** Linked by an invite of A. */
 async function linked(mine: boolean) {
   const s = await twoHosts();
   await joinLink(s.B.dev.ctx, s.B.dev.db, (await createInvite(s.A.dev.ctx, s.A.dev.db, mine ? "mine" : "contact")).link, { mine });
+  return s;
+}
+/** B joined A as a friend under a version up to 3.31.1 and still waits for A's Accept. */
+async function waiting() {
+  const s = await linked(false);
+  await pollOnce(s.A.dev.ctx, s.A.dev.db);
+  s.A.dev.db.run("UPDATE contacts SET state = 'pending'");
   return s;
 }
 
@@ -73,8 +80,14 @@ async function atMenu(h: Host): Promise<string[]> {
 }
 
 describe("a linked device's managers come by themselves", () => {
-  test("after join and accept each side's @ has the other's managers, hidden projects left out", async () => {
+  test("a friend's join alone fills both menus", async () => {
     const { A, B } = await linked(false);
+    await rounds(3, A, B);
+    expect([await atMenu(A), await atMenu(B)]).toEqual([["Rusa web"], ["Owl secret", "Peacock shop"]]);
+  });
+
+  test("a friend pending from before: after accept each side's @ has the other's managers, hidden projects left out", async () => {
+    const { A, B } = await waiting();
     await setHiddenProjects(["secret"], A.dev.dir);
     let changes = 0;
     closers.push(onDirectoryChange(() => { changes++; }));
@@ -93,8 +106,7 @@ describe("a linked device's managers come by themselves", () => {
     const own = await linked(true);
     await rounds(3, own.A, own.B);
     expect([await atMenu(own.A), await atMenu(own.B)]).toEqual([["Rusa web"], ["Owl secret", "Peacock shop"]]);
-    const friend = await linked(false);
-    await pollOnce(friend.A.ctx, friend.A.dev.db);
+    const friend = await waiting();
     acceptDevice(friend.A.dev.db, friend.B.id);
     await localChat(friend.A.ctx);
     expect(friend.A.sent()).toBe(1);
@@ -166,7 +178,7 @@ describe("a linked device's managers come by themselves", () => {
   });
 
   test("blocked and pending contacts are neither asked nor told", async () => {
-    const { A, B } = await linked(false);
+    const { A, B } = await waiting();
     await rounds(3, A, B);
     expect(getContact(A.dev.db, B.id)?.state).toBe("pending");
     acceptDevice(A.dev.db, B.id);
@@ -232,8 +244,6 @@ describe("a change of our own managers is told", () => {
     for (const mine of [true, false]) {
       const { A, B } = await linked(mine);
       A.managers = [mgr("central", "alpha", "home", { central: true }), mgr("rusa", "alpha", "shop")];
-      await rounds(1, A);
-      if (!mine) acceptDevice(A.dev.db, B.id);
       await rounds(3, A, B);
       expect(await atMenu(B)).toEqual(mine ? ["Central home", "Rusa shop"] : ["Rusa shop"]);
     }

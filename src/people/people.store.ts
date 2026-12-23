@@ -24,7 +24,7 @@ export interface MessageRow {
   at: number; arrived: number; n: number; late: number;
   /** Own message: a copy was sealed without a one-time key (people.out.ts `outSealed`). */
   weak: number;
-  kind: "msg" | "unknown"; text: string; re: string | null; file: string | null;
+  kind: "msg" | "unknown" | "joined"; text: string; re: string | null; file: string | null;
   state: SendState | null; told: "" | "delivered" | "read"; read_at: number | null; quiet: number; gone: Gone;
 }
 
@@ -125,6 +125,10 @@ export function storeIncoming(db: Database, device: string, m: { id: string; opk
     return "new";
   }).immediate();
 }
+
+/** Notes that this contact joined with the owner's code, as an unread row of their chat. It is no message of theirs: `told` is final, so no receipt goes out. */
+export const storeJoined = (db: Database, device: string, name: string, now: number): void =>
+  void db.query("INSERT INTO messages (device, mine, id, at, arrived, kind, text, told) VALUES (?, 0, ?, ?, ?, 'joined', ?, 'read')").run(device, newMessageId(), now, now, cleanDeviceName(name));
 
 /** Opens and stores a content frame from a linked, unblocked contact. Throws a PeopleCryptoError when it is not authentic; no key is used up then. */
 export async function receiveContent(db: Database, me: Identity, from: PeerKeys, env: Envelope, now: number, o: IncomingPlace = {}): Promise<Received> {

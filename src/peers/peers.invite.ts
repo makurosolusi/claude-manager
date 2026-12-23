@@ -3,6 +3,8 @@ import { userInfo } from "node:os";
 import { CliError } from "../cli.error.ts";
 import { saveContact, type Contact } from "./peers.contacts.ts";
 import { deviceIdOf, sign, verify } from "./peers.crypto.ts";
+import { forgetSync } from "./peers.directory.ts";
+import { clearUnheard, markUnheard } from "./peers.early.ts";
 import { cleanDeviceName, ensureIdentity } from "./peers.identity.ts";
 import { acceptProof, joinedText, LINK_PREFIX, newInviteId, newSecret, openCard, parseLink, sealCard, secretHash } from "./peers.invite.crypto.ts";
 import { boxBinding, deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
@@ -65,6 +67,8 @@ export async function joinLink(ctx: PeersCtx, db: Database, text: string, opts: 
   const trust: Trust = opts.mine === true ? "mine" : "contact";
   const inviteId = str(card.inviteId);
   saveContact(db, { deviceId: dev.id, name: str(card.name) || dev.name, signPub: dev.signPub, boxPub: dev.boxPub, trust, via: opts.via ?? null });
+  markUnheard(db, dev.id);
+  forgetSync(db, dev.id); // joined again: its managers are asked for now, and the answer ends the mark
   const answer = await sealCard(link.secret, link.inviter, `joined|${inviteId}|${link.inviter}|${me.deviceId}`, {
     v: 1, inviteId, inviter: link.inviter, joiner: me.deviceId, signPub: me.signPub, boxPub: me.boxPub,
     boxSig: await sign(me, boxBinding(me.deviceId, me.boxPub)), name: me.name, user: osUser(), sig: await sign(me, joinedText(inviteId, link.inviter, me.deviceId)),
@@ -75,7 +79,8 @@ export async function joinLink(ctx: PeersCtx, db: Database, text: string, opts: 
 
 /**
  * The inviter's side: a "joined" message arrived from `from` (opened with `fromBoxPub`, the key the relay gave). The device
- * becomes a contact only when its card opens with an open invite's secret and every field and signature in it holds.
+ * becomes a contact only when its card opens with an open invite's secret and every field and signature in it holds. It is active at
+ * once: the owner made the code, it works once and ends in 24 hours, so giving it away was the consent. The caller handles blocked devices.
  * Returns the contact, or the reason it was refused.
  */
 export async function acceptJoined(db: Database, myId: string, from: string, fromBoxPub: string, msg: Record<string, unknown>): Promise<{ ok: true; contact: Contact } | { ok: false; reason: string }> {
@@ -91,8 +96,9 @@ export async function acceptJoined(db: Database, myId: string, from: string, fro
   if (c.inviteId !== inv.id || c.inviter !== myId || dev.id !== from || dev.boxPub !== fromBoxPub) return { ok: false, reason: "the answer names other devices than the message came from" };
   if ((await deviceIdOf(dev.signPub)) !== dev.id || !(await verify(dev.signPub, joinedText(inv.id, myId, dev.id), str(c.sig)))) return { ok: false, reason: "the joiner's signature does not verify" };
   if (!(await deviceKeysValid(dev))) return { ok: false, reason: "the joiner's keys do not verify" };
-  const contact: Contact = { deviceId: dev.id, name: cleanDeviceName(dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust: inv.trust, blocked: false, lastSeen: null, state: inv.trust === "mine" ? "active" : "pending", perms: null, via: null };
+  const contact: Contact = { deviceId: dev.id, name: cleanDeviceName(dev.name) || dev.id.slice(0, 8), signPub: dev.signPub, boxPub: dev.boxPub, trust: inv.trust, blocked: false, lastSeen: null, state: "active", perms: null, via: null };
   saveContact(db, contact);
+  clearUnheard(db, contact.deviceId); // left from an earlier link the other way round
   db.query("UPDATE invites SET used_at = ? WHERE id = ?").run(Date.now(), inv.id);
   return { ok: true, contact };
 }

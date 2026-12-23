@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { deleteContact, findContact, getContact, markUnlinked, saveContact, setBlocked, setPerms, type Contact } from "./peers.contacts.ts";
+import { deleteContact, findContact, getContact, listContacts, markUnlinked, saveContact, setBlocked, setPerms, type Contact } from "./peers.contacts.ts";
 import { forgetSync } from "./peers.directory.ts";
+import { clearUnheard, forgetEarly } from "./peers.early.ts";
 import type { Perms } from "./peers.perms.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
 import { expectOk, relayCall, RelayError, type PeersCtx } from "./peers.relay.ts";
@@ -30,6 +31,7 @@ export async function blockDevice(ctx: PeersCtx, db: Database, text: string): Pr
   const c = findContact(db, text);
   setBlocked(db, c.deviceId, true);
   cutOffDevice(db, c.deviceId);
+  forgetEarly(db, c.deviceId);
   return { contact: { ...c, blocked: true }, relay: await tellRelay(ctx, "POST", `/blocks/${c.deviceId}`, [200]) };
 }
 
@@ -47,6 +49,8 @@ export async function unlinkDevice(ctx: PeersCtx, db: Database, text: string): P
   forgetSync(db, c.deviceId);
   markUnlinked(db, c.deviceId);
   cutOffDevice(db, c.deviceId);
+  forgetEarly(db, c.deviceId);
+  clearUnheard(db, c.deviceId);
   return { contact: c, relay };
 }
 
@@ -61,7 +65,10 @@ export function allowDevice(db: Database, text: string, grant: Perms): Contact {
 export const CANCELLED_PREFIX = "cancelled-invite:";
 const cancelledKey = (inviteId: string): string => `${CANCELLED_PREFIX}${inviteId}`;
 
-/** Accepts a pending friend: from now on their messages are stored and their grants apply. Declining is `unlinkDevice`. */
+/**
+ * Accepts a friend still pending from version 3.31.1 or older (joining connects at once now): their grants apply, and the host takes in what
+ * they wrote so far (peers.early.ts). Declining is `unlinkDevice`.
+ */
 export function acceptDevice(db: Database, text: string): Contact {
   const c = findContact(db, text);
   // Guarded: a decline (unlink) in another process may have removed the contact since it was read; never re-create it.
@@ -70,7 +77,7 @@ export function acceptDevice(db: Database, text: string): Contact {
   return { ...c, state: "active" };
 }
 
-/** Deletes an unused invite here. It is remembered by id so a friend who joins with it later is unlinked, not made a pending contact. */
+/** Deletes an unused invite here. It is remembered by id so a friend who joins with it later is unlinked, not made a contact. */
 export function cancelInvite(db: Database, inviteId: string): void {
   const r = db.query("DELETE FROM invites WHERE id = ? AND used_at IS NULL").run(inviteId);
   if (r.changes === 0) throw new CliError("no open invite with this id", 1, "not_found");
@@ -100,6 +107,7 @@ export async function dropRelayLink(ctx: PeersCtx, from: string, why: string): P
  * that is not a contact is ignored: only an invite proof makes a contact. Returns the contacts that are online-listed.
  */
 export async function syncLinks(ctx: PeersCtx, db: Database): Promise<number> {
+  const before = listContacts(db); // one linked while the relay answers is not in its list yet
   const list = expectOk(await relayCall(ctx, "GET", "/links"), "relay links").links as (RelayDevice & { blocked?: boolean })[];
   let seen = 0;
   for (const d of list) {
@@ -109,5 +117,7 @@ export async function syncLinks(ctx: PeersCtx, db: Database): Promise<number> {
     if (d.boxPub !== c.boxPub && !(await deviceKeysValid(d))) continue; // a changed box key is accepted only with the device's own signature on it
     saveContact(db, { ...c, name: d.name || c.name, boxPub: d.boxPub, lastSeen: d.lastSeen ?? null });
   }
+  // The other side removed the link before it ever answered: what waits for it goes out now, so the relay's "not-linked" is shown.
+  for (const c of before) if (!list.some((d) => d.id === c.deviceId)) clearUnheard(db, c.deviceId);
   return seen;
 }

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { getContact } from "./peers.contacts.ts";
 import { open } from "./peers.crypto.ts";
+import { deliverEarly, heardNow, keepEarly, type EarlyEnvelope } from "./peers.early.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { acceptJoined } from "./peers.invite.ts";
 import { deviceKeysValid, type RelayDevice } from "./peers.keys.ts";
@@ -13,12 +14,12 @@ import { PEOPLE_VERSION } from "../people/people.types.ts";
 import { dropRelayLink, refuseCancelledJoin } from "./peers.link.ts";
 import { handleMesh, isMeshKind, meshJoined, refuseMeshJoin } from "./peers.mesh.ts";
 import { ctxDir, expectOk, INBOX_WAIT_MAX_S, relayCall, type PeersCtx } from "./peers.relay.ts";
-import type { Envelope, Identity } from "./peers.types.ts";
+import type { Identity } from "./peers.types.ts";
 
 // Receiving: fetch what the relay holds, drop what is not from a trusted, unblocked contact, open the rest.
 // A message from a device that is not a contact is only read as an invite answer (see acceptJoined).
 
-interface Queued extends Envelope { seq: number; at: number }
+interface Queued extends EarlyEnvelope { seq: number }
 export interface PollResult { received: number; stored: number; linked: string[]; dropped: number }
 
 /** The verified relay record of a linked device (its keys checked), or null. */
@@ -42,10 +43,15 @@ const parse = (text: string): Record<string, unknown> | null => {
 
 type InboxCtx = PeersCtx & Pick<ChatCtx, "people">;
 
-async function handle(ctx: InboxCtx, db: Database, me: Identity, m: Queued, out: PollResult): Promise<void> {
+async function handle(ctx: InboxCtx, db: Database, me: Identity, m: EarlyEnvelope, out: PollResult): Promise<void> {
   if (envelopeTooLarge(m.ct)) return void out.dropped++; // never decrypted or stored
   const c = getContact(db, m.from);
-  if (c?.blocked || c?.state === "pending") return void out.dropped++; // a pending friend waits for the owner's Accept: nothing is opened or stored
+  if (c?.blocked) return void out.dropped++;
+  if (c?.state === "pending") { // it waits for the owner's Accept: kept sealed until then, nothing is opened, shown or answered
+    if (!keepEarly(db, m)) out.dropped++;
+    return;
+  }
+  if (c) heardNow(db, c.deviceId);
   if (m.v === PEOPLE_VERSION && ctx.people) { // the private chat between people: never opened, stored, logged or routed here; it never throws
     if (!c) return void out.dropped++;
     return ctx.people.receive(c, m);
@@ -73,6 +79,7 @@ async function handle(ctx: InboxCtx, db: Database, me: Identity, m: Queued, out:
     if (r.ok) {
       meshJoined(db, m.from, msg.inviteId);
       out.linked.push(m.from);
+      if (r.contact.trust === "contact") ctx.people?.joined(r.contact);
     } else {
       ctx.log?.(`peers: refused link from ${m.from}: ${r.reason}`);
       out.dropped++;
@@ -93,6 +100,12 @@ async function handle(ctx: InboxCtx, db: Database, me: Identity, m: Queued, out:
   if (msg.k === "msg" && review !== "limited" && review !== "rejected") keepAttachment(msg.data, ctxDir(ctx));
 }
 
+/** Handles what a contact wrote while it was pending, once the owner accepted it. Asks the relay nothing. */
+export async function receiveEarly(ctx: InboxCtx, db: Database): Promise<void> {
+  const me = await ensureIdentity(ctxDir(ctx));
+  await deliverEarly(db, (m) => handle(ctx, db, me, m, { received: 0, stored: 0, linked: [], dropped: 0 }));
+}
+
 /**
  * One inbox fetch (waiting up to `waitS` seconds for a message), every message handled, then acknowledged so the relay drops them.
  * A message that cannot be opened is acknowledged too, so it is not fetched again forever.
@@ -102,6 +115,7 @@ export async function pollOnce(ctx: InboxCtx, db: Database, waitS = 0): Promise<
   const wait = Math.min(Math.max(waitS, 0), INBOX_WAIT_MAX_S);
   const { messages } = expectOk(await relayCall(ctx, "GET", `/inbox?wait=${wait}`, undefined, { waitS: wait }), "relay inbox") as { messages: Queued[] };
   const out: PollResult = { received: messages.length, stored: 0, linked: [], dropped: 0 };
+  await deliverEarly(db, (m) => handle(ctx, db, me, m, out)); // written before what was just fetched
   for (const m of messages) await handle(ctx, db, me, m, out);
   if (messages.length) expectOk(await relayCall(ctx, "POST", "/ack", { seqs: messages.map((m) => m.seq) }), "relay ack");
   return out;

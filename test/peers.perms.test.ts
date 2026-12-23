@@ -11,7 +11,7 @@ import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.t
 import { peersTick } from "../src/peers/peers.host.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
-import { acceptDevice } from "../src/peers/peers.link.ts";
+import { heardNow } from "../src/peers/peers.early.ts";
 import { effectivePerms, mayReach, parsePerms } from "../src/peers/peers.perms.ts";
 import { newId, routeMessage } from "../src/peers/peers.thread.ts";
 import { chatTick } from "../src/peers/peers.wake.ts";
@@ -140,7 +140,7 @@ async function owner() {
   const B = host(b, [mgr("mb", "beta · web", "web")]);
   const idA = await ensureIdentity(a.dir);
   const idB = await ensureIdentity(b.dir);
-  acceptDevice(a.db, idB.deviceId);
+  heardNow(b.db, idA.deviceId); // alpha's host has answered: beta's messages go straight out
   expect(getContact(a.db, idB.deviceId)?.trust).toBe("contact");
   // The friend already holds alpha's full directory (an old answer, or handles learned elsewhere): only alpha's answers decide.
   cacheDirectory(b.db, idA.deviceId, buildDirectory(idA, A.managers, false));

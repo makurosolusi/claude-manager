@@ -48,7 +48,7 @@ describe("two devices over the relay", () => {
     quiet(a, b);
   });
 
-  test("a friend's first hello is lost while he waits to be accepted: `ack` brings it back", async () => {
+  test("a friend's hello from before he was accepted is kept unopened, and opens the chat after it", async () => {
     const r = relay();
     const [a, b] = await linkedPair(r, false);
     await b.people.round();
@@ -56,12 +56,9 @@ describe("two devices over the relay", () => {
     expect(a.chat.query("SELECT COUNT(*) AS n FROM hello").get()).toEqual({ n: 0 }); // nothing of him was opened
     acceptDevice(a.db, b.id);
     say(a, b, "hi");
+    await read(a);
     await talk(a, b);
-    expect([ready(b, a), ready(a, b), texts(b, a).length]).toEqual(["ready", "waiting", 0]);
-    b.skew = 61_000;
-    await talk(a, b);
-    expect(ready(a, b)).toBe("ready");
-    expect(texts(b, a)).toEqual(["hi"]);
+    expect([ready(b, a), ready(a, b), texts(b, a)]).toEqual(["ready", "ready", ["hi"]]);
   });
 
   test("our hello gets lost: it is sent again once theirs says so", async () => {
