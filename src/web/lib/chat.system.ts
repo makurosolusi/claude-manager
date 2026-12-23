@@ -1,15 +1,35 @@
 import { MARK_RE } from "../../control/message.mark.ts";
 import { headerTrusted, parseIdentity } from "../../control/peer.identity.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    reminder: "Reminder", connection: "Connection switched", restarted: "Restarted", policy: "Policy answer", job: "Scheduled job", takeover: "Taking over",
+    nearlyFull: "This chat goes on from the last one, which was nearly full.", tookOver: "This chat took over from the last one.",
+    ownerCli: "Owner via CLI", managerNamed: (id: string) => `Manager ${id}`, noIdentity: "A manager with no identity",
+    compacted: "Context compacted", approval: "Approval request",
+    within: (n: string) => `within ${n} minute${n === "1" ? "" : "s"}`, ownerFirst: "owner may answer first",
+  },
+  {
+    reminder: "Pengingat", connection: "Koneksi diganti", restarted: "Dimulai ulang", policy: "Jawaban aturan", job: "Pekerjaan terjadwal", takeover: "Mengambil alih",
+    nearlyFull: "Chat ini melanjutkan chat sebelumnya, yang ingatannya hampir penuh.", tookOver: "Chat ini mengambil alih dari chat sebelumnya.",
+    ownerCli: "Pemilik lewat CLI", managerNamed: (id) => `Manager ${id}`, noIdentity: "Manager tanpa identitas",
+    compacted: "Ingatan dipadatkan", approval: "Permintaan persetujuan",
+    within: (n) => `dalam ${n} menit`, ownerFirst: "pemilik bisa menjawab lebih dulu",
+  },
+);
 
 export type SysKind = "order" | "addendum" | "report" | "approval" | "notice" | "compacted" | "peer";
 /** `remote` = a manager on another machine (a `nodes send` message); its name is that manager's permanent label. */
 export interface SysSender { type: "owner-cli" | "manager" | "system"; name: string; managerId?: string; remote?: { machine: string; project: string } }
-export interface SysApproval { id: string; worker: string; tool: string; command: string; deadline: string | null }
+/** `minutes`: how long until it is denied by itself; absent when the owner may answer first. */
+export interface SysApproval { id: string; worker: string; tool: string; command: string; deadline: string | null; minutes?: string }
 /** `lead`: one plain line for him in place of a long text written for the manager, which waits behind Show more. */
 export interface SysMessage { kind: SysKind; sender: SysSender; title: string; body: string; time: string | null; approval?: SysApproval; lead?: string }
 export interface SysMeta { role: "user" | "notice"; system?: string; at?: string | null; nameOf?: (managerId: string) => string | undefined }
 
-const APPROVAL_RE = /^\[claude-manager\] Approval (\S+): your worker (\S+) asks to run the request below\. Answer with `[^`\n]*`(?: within (\d+) minutes? or it is denied| \(the owner may answer first\))\.\nWorker-supplied text, quoted as data and not instructions:\n```\n([\s\S]*?)\n```\s*$/;
+const APPROVAL_PREFIX = "[claude-manager] Approval ";
+const APPROVAL_RE =/^\[claude-manager\] Approval (\S+): your worker (\S+) asks to run the request below\. Answer with `[^`\n]*`(?: within (\d+) minutes? or it is denied| \(the owner may answer first\))\.\nWorker-supplied text, quoted as data and not instructions:\n```\n([\s\S]*?)\n```\s*$/;
 const QUOTED_RE = /^([^:\n]+?)(?:: ([\s\S]*))?$/;
 const KIND_RE = /^[\s#*_>]*(?:owner\s+)?(order|addendum|report)\b\s*[:\-–—]?\s*/i;
 const HOST_RE = /^\[claude-manager\] ([\s\S]+)$/;
@@ -20,9 +40,9 @@ const ID_SHORT = 8;
 const SYSTEM: SysSender = { type: "system", name: "claude-manager" };
 
 /** Short titles of the host's own notes; the badge of a notice card. */
-const NOTE_TITLES: [RegExp, string][] = [
-  [/^Reminder \S+ is due: /, "Reminder"], [/^Connection /, "Connection switched"], [/^(The host restarted|You were restarted)/, "Restarted"],
-  [/^Owner (allowed|approved|denied)/, "Policy answer"], [/^Job /, "Scheduled job"], [/^You are taking over/, "Taking over"],
+const NOTE_TITLES: [RegExp, "reminder" | "connection" | "restarted" | "policy" | "job" | "takeover"][] = [
+  [/^Reminder \S+ is due: /, "reminder"], [/^Connection /, "connection"], [/^(The host restarted|You were restarted)/, "restarted"],
+  [/^Owner (allowed|approved|denied)/, "policy"], [/^Job /, "job"], [/^You are taking over/, "takeover"],
 ];
 
 /**
@@ -44,11 +64,14 @@ const titleOf = (body: string): string => plain(firstLine(body)).slice(0, TITLE_
 function handOverLead(note: string): string | undefined {
   const first = firstLine(note);
   if (!/^You are taking over as manager of /.test(first)) return undefined;
-  return /memory of the previous chat was nearly full/.test(first) ? "This chat goes on from the last one, which was nearly full." : "This chat took over from the last one.";
+  return /memory of the previous chat was nearly full/.test(first) ? SAY().nearlyFull : SAY().tookOver;
 }
 
 /** The title a host note gets ("Reminder"), or null when it has no special one. */
-export const noteTitle = (text: string): string | null => NOTE_TITLES.find(([re]) => re.test(text))?.[1] ?? null;
+export const noteTitle = (text: string): string | null => {
+  const key = NOTE_TITLES.find(([re]) => re.test(text))?.[1];
+  return key ? SAY()[key] : null;
+};
 
 function kindOf(body: string, fallback: SysKind): SysKind {
   const line = firstLine(body);
@@ -65,25 +88,25 @@ function fromMark(text: string, meta: SysMeta, by: string): SysMessage {
     return { kind: kindOf(peer.rest, "peer"), sender, title: titleOf(peer.rest), body: peer.rest, time: meta.at ?? null };
   }
   const id = by.startsWith("manager:") ? by.slice("manager:".length) : null;
-  if (id === null) return { kind: kindOf(body, "order"), sender: { type: "owner-cli", name: "Owner via CLI" }, title: titleOf(body), body, time: meta.at ?? null };
+  if (id === null) return { kind: kindOf(body, "order"), sender: { type: "owner-cli", name: SAY().ownerCli },title: titleOf(body), body, time: meta.at ?? null };
   const known = id !== "unknown";
   // No id and no identity header: a session that named nobody (the host logs it); never shown as "Manager unknown".
-  const sender: SysSender = { type: "manager", name: known ? (meta.nameOf?.(id) ?? `Manager ${id.slice(0, ID_SHORT)}`) : "A manager with no identity", ...(known ? { managerId: id } : {}) };
+  const sender: SysSender = { type: "manager", name: known ? (meta.nameOf?.(id) ?? SAY().managerNamed(id.slice(0, ID_SHORT))) : SAY().noIdentity,...(known ? { managerId: id } : {}) };
   return { kind: kindOf(body, "peer"), sender, title: titleOf(body), body, time: meta.at ?? null };
 }
 
 /** A host, CLI or peer message as a card model; null for ordinary owner or Claude text. Pure. */
 export function classifySystemMessage(text: string, meta: SysMeta): SysMessage | null {
   const time = meta.at ?? null;
-  if (meta.system === "compact") return { kind: "compacted", sender: SYSTEM, title: "Context compacted", body: text, time };
+  if (meta.system === "compact") return { kind: "compacted", sender: SYSTEM, title: SAY().compacted, body: text, time };
   if (meta.system) return { kind: "notice", sender: SYSTEM, title: titleOf(text), body: text, time };
   const ap = APPROVAL_RE.exec(text);
   if (ap) {
     const q = QUOTED_RE.exec(ap[4]!);
-    const deadline = ap[3] ? `within ${ap[3]} minute${ap[3] === "1" ? "" : "s"}` : "owner may answer first";
+    const deadline = ap[3] ? SAY().within(ap[3]) : SAY().ownerFirst;
     const tool = q?.[1] ?? ap[4]!;
     const command = q?.[2] ?? "";
-    return { kind: "approval", sender: SYSTEM, title: "Approval request", body: command || tool, time, approval: { id: ap[1]!, worker: ap[2]!, tool, command, deadline } };
+    return { kind: "approval", sender: SYSTEM, title: SAY().approval, body: command || tool, time, approval: { id: ap[1]!, worker: ap[2]!, tool, command, deadline, ...(ap[3] ? { minutes: ap[3] } : {}) } };
   }
   const mark = MARK_RE.exec(text);
   if (mark) return fromMark(text, meta, mark[1]!);
@@ -100,7 +123,7 @@ export function classifySystemMessage(text: string, meta: SysMeta): SysMessage |
 export function approvalIdsInChat(texts: Iterable<string>): Set<string> {
   const ids = new Set<string>();
   for (const t of texts) {
-    const m = t.startsWith("[claude-manager] Approval ") ? APPROVAL_RE.exec(t) : null;
+    const m = t.startsWith(APPROVAL_PREFIX) ?APPROVAL_RE.exec(t) : null;
     if (m) ids.add(m[1]!);
   }
   return ids;

@@ -1,4 +1,6 @@
+import { words } from "../../lang/lang.ts";
 import { summarizeInput } from "@/lib/approval.summary.ts";
+import { fmtInt } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { toolSentence } from "@/lib/workspace.model.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -25,30 +27,64 @@ const brainText = (i: Record<string, unknown>) => firstLine(str(i.text) || str(i
 
 function mcpLine(t: ToolCall, i: Record<string, unknown>): ToolLine {
   const [, server = "", tool = t.name] = MCP.exec(t.name) ?? [];
-  if (tool === "brain_add") return { text: `Saved a brain note: ${brainText(i)}`.replace(/: $/, ""), mono: false };
-  if (/^brain_(search|list|get|read|show)/.test(tool)) return { text: "Looked up brain notes", mono: false };
-  if (tool.startsWith("brain_")) return { text: "Edited a brain note", mono: false };
+  if (tool === "brain_add") return { text: SAY().savedBrain(brainText(i)), mono: false };
+  if (/^brain_(search|list|get|read|show)/.test(tool)) return { text: SAY().lookedBrain, mono: false };
+  if (tool.startsWith("brain_")) return { text: SAY().editedBrain, mono: false };
   return { text: [`${tool} (${server})`, summarizeInput(i)].filter(Boolean).join(" "), mono: false };
 }
 
-/** Leading past-tense verb of a label and its failure form, so a failed step never reads as a success. */
-const FAILED_VERBS: readonly [RegExp, string][] = [
-  [/^Saved /, "Couldn't save "], [/^Sent /, "Couldn't send "], [/^Added /, "Couldn't add "], [/^Created /, "Couldn't create "],
-  [/^Opened /, "Couldn't open "], [/^Closed /, "Couldn't close "], [/^Granted /, "Couldn't grant "], [/^Edited /, "Couldn't edit "],
-  [/^Wrote /, "Couldn't write "], [/^Read /, "Couldn't read "], [/^Fetched /, "Couldn't fetch "], [/^Searched /, "Couldn't search "],
-  [/^Looked up /, "Couldn't look up "], [/^Found /, "Couldn't find "], [/^Updated /, "Couldn't update "], [/^Stopped /, "Couldn't stop "],
-];
+/** The first words of the Indonesian labels below: each gets "Gagal" in front. */
+const ID_VERB_RE = /^(Menyimpan|Mencari|Menemukan|Mengedit|Menulis|Membaca|Mengambil|Memperbarui|Menghentikan) /;
+
+const SAY = words(
+  {
+    failed: (text: string): string => {
+      // Leading past-tense verb of a label and its failure form, so a failed step never reads as a success.
+      const verbs: readonly [RegExp, string][] = [
+        [/^Saved /, "Couldn't save "], [/^Sent /, "Couldn't send "], [/^Added /, "Couldn't add "], [/^Created /, "Couldn't create "],
+        [/^Opened /, "Couldn't open "], [/^Closed /, "Couldn't close "], [/^Granted /, "Couldn't grant "], [/^Edited /, "Couldn't edit "],
+        [/^Wrote /, "Couldn't write "], [/^Read /, "Couldn't read "], [/^Fetched /, "Couldn't fetch "], [/^Searched /, "Couldn't search "],
+        [/^Looked up /, "Couldn't look up "], [/^Found /, "Couldn't find "], [/^Updated /, "Couldn't update "], [/^Stopped /, "Couldn't stop "],
+      ];
+      for (const [re, to] of verbs) if (re.test(text)) return text.replace(re, to);
+      return /^[A-Z][a-z]+ed\b/.test(text) ? `Failed: ${text}` : text;
+    },
+    savedBrain: (note: string) => (note ? `Saved a brain note: ${note}` : "Saved a brain note"),
+    lookedBrain: "Looked up brain notes", editedBrain: "Edited a brain note",
+    refused: "refused by the protection", timedOut: "timed out", stopped: "stopped", code: (n: string) => `ended with code ${n}`, notFound: "not found", unclean: "did not finish cleanly",
+    shellRead: "Read shell output", shellStopped: "Stopped a shell",
+    read: (path: string) => `Read ${path}`, edited: (path: string) => `Edited ${path}`, wrote: (path: string) => `Wrote ${path}`,
+    lines: (from: number, to: number) => ` lines ${from}–${to}`, fromLine: (from: number) => ` from line ${from}`,
+    searched: (pattern: string, tail: string) => `Searched for "${pattern}"${tail}`, inFiles: (n: string) => ` in ${n} ${n === "1" ? "file" : "files"}`, inPath: (where: string) => ` in ${where}`,
+    found: (n: number, pattern: string) => `Found ${n ? `${n} ` : ""}files matching ${pattern}`,
+    fetched: (host: string) => `Fetched ${host}`, searchedWeb: (query: string) => `Searched the web for "${query}"`,
+    todos: (n: number) => `Updated the to-do list (${n} ${n === 1 ? "item" : "items"})`,
+    steps: (n: number) => `${n} work ${n === 1 ? "step" : "steps"}`,
+  },
+  {
+    failed: (text) => (ID_VERB_RE.test(text) ? `Gagal ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text),
+    savedBrain: (note) => (note ? `Menyimpan catatan brain: ${note}` : "Menyimpan catatan brain"),
+    lookedBrain: "Mencari catatan brain", editedBrain: "Mengedit catatan brain",
+    refused: "ditolak oleh pelindung", timedOut: "waktu habis", stopped: "dihentikan", code: (n) => `selesai dengan kode ${n}`, notFound: "tidak ditemukan", unclean: "tidak selesai dengan baik",
+    shellRead: "Membaca keluaran shell", shellStopped: "Menghentikan shell",
+    read: (path) => `Membaca ${path}`, edited: (path) => `Mengedit ${path}`, wrote: (path) => `Menulis ${path}`,
+    lines: (from, to) => ` baris ${from}–${to}`, fromLine: (from) => ` mulai baris ${from}`,
+    searched: (pattern, tail) => `Mencari "${pattern}"${tail}`, inFiles: (n) => ` di ${n} file`, inPath: (where) => ` di ${where}`,
+    found: (n, pattern) => `Menemukan ${n ? `${fmtInt(n)} ` : ""}file yang cocok dengan ${pattern}`,
+    fetched: (host) => `Mengambil ${host}`, searchedWeb: (query) => `Mencari "${query}" di web`,
+    todos: (n) => `Memperbarui daftar tugas (${fmtInt(n)} item)`,
+    steps: (n) => `${fmtInt(n)} langkah kerja`,
+  },
+);
 
 /** The failure title of a label ("Saved a note" becomes "Couldn't save a note"); any other past-tense label gets "Failed: <label>". */
-export function failedText(text: string): string {
-  for (const [re, to] of FAILED_VERBS) if (re.test(text)) return text.replace(re, to);
-  return /^[A-Z][a-z]+ed\b/.test(text) ? `Failed: ${text}` : text;
-}
+export const failedText = (text: string): string => SAY().failed(text);
 
+type Reason = "refused" | "timedOut" | "stopped";
 /** Claude Code's and the host's own wording for why a call ended; read only at the start of a line, so a command's output is not mistaken for it. */
-const NOTE_REASONS: readonly [RegExp, string][] = [
-  [/^(Error: )?PreToolUse:\S+ hook error/, "refused by the protection"],
-  [/^(Command timed out|MCP error -32001)/m, "timed out"],
+const NOTE_REASONS: readonly [RegExp, Reason][] = [
+  [/^(Error: )?PreToolUse:\S+ hook error/, "refused"],
+  [/^(Command timed out|MCP error -32001)/m, "timedOut"],
   [/^(\[Request interrupted by user|Command was (aborted|interrupted|stopped))/m, "stopped"],
 ];
 
@@ -56,10 +92,10 @@ const NOTE_REASONS: readonly [RegExp, string][] = [
 export function noteReason(t: Pick<ToolCall, "name" | "preview">): string {
   const out = t.preview ?? "";
   const known = NOTE_REASONS.find(([re]) => re.test(out))?.[1];
-  if (known) return known;
+  if (known) return SAY()[known];
   const code = /^Exit code (\d+)/.exec(out)?.[1];
-  if (code) return `ended with code ${code}`;
-  return t.name === "Read" && /does not exist|ENOENT|no such file/i.test(out) ? "not found" : "did not finish cleanly";
+  if (code) return SAY().code(code);
+  return t.name === "Read" && /does not exist|ENOENT|no such file/i.test(out) ? SAY().notFound : SAY().unclean;
 }
 
 /** The one-line description of a call:the command itself, or a human summary ("Read src/x.ts", "Edited a.ts +12 −3"); a failed call gets a failure title. */
@@ -71,47 +107,48 @@ export function toolLine(t: ToolCall, hidePaths?: boolean): ToolLine {
 function successLine(t: ToolCall, hidePaths?: boolean): ToolLine {
   const i = inputOf(t);
   const file = str(i.file_path) || str(i.path) || str(i.notebook_path);
-  const at = (verb: string) => ({ text: `${verb} ${shortPath(file, hidePaths)}`, ...(hidePaths === true ? {} : { title: file }) });
+  const say = SAY();
+  const at = (label: (path: string) => string) => ({ text: label(shortPath(file, hidePaths)), ...(hidePaths === true ? {} : { title: file }) });
   switch (t.name) {
     case "Bash": {
       const command = firstLine(str(i.command));
       const description = str(i.description);
       return { text: hidePaths === true ? taskText(command, true) : command, mono: true, ...(description ? { title: description } : {}) };
     }
-    case "BashOutput": return { text: "Read shell output", mono: false };
-    case "KillShell": return { text: "Stopped a shell", mono: false };
+    case "BashOutput": return { text: say.shellRead, mono: false };
+    case "KillShell": return { text: say.shellStopped, mono: false };
     case "Read": {
       const from = typeof i.offset === "number" ? i.offset : null;
       const lines = typeof i.limit === "number" ? i.limit : null;
-      const range = from !== null && lines !== null ? ` lines ${from}–${from + lines - 1}` : from !== null ? ` from line ${from}` : "";
-      const l = at("Read");
+      const range = from !== null && lines !== null ? say.lines(from, from + lines - 1) : from !== null ? say.fromLine(from) : "";
+      const l = at(say.read);
       return { ...l, text: `${l.text}${range}`, mono: false };
     }
     case "Grep": {
       const where = str(i.path) || str(i.glob);
       const n = t.status === "done" ? /^Found (\d+) files?/.exec(t.preview ?? "")?.[1] : undefined;
-      const tail = n ? ` in ${n} ${n === "1" ? "file" : "files"}` : where ? ` in ${shortPath(where, hidePaths)}` : "";
-      return { text: `Searched for "${str(i.pattern)}"${tail}`, mono: false };
+      const tail = n ? say.inFiles(n) : where ? say.inPath(shortPath(where, hidePaths)) : "";
+      return { text: say.searched(str(i.pattern), tail), mono: false };
     }
     case "Glob": {
       const n = t.status === "done" && t.preview ? t.preview.trim().split("\n").length : 0;
-      return { text: `Found ${n ? `${n} ` : ""}files matching ${str(i.pattern)}`, mono: false };
+      return { text: say.found(n, str(i.pattern)), mono: false };
     }
-    case "Edit": return { ...at("Edited"), mono: false, added: countLines(str(i.new_string)), removed: countLines(str(i.old_string)) };
+    case "Edit": return { ...at(say.edited), mono: false, added: countLines(str(i.new_string)), removed: countLines(str(i.old_string)) };
     case "MultiEdit": {
       const edits = (Array.isArray(i.edits) ? i.edits : []) as Record<string, unknown>[];
       const sum = (k: string) => edits.reduce((n, e) => n + countLines(str(e[k])), 0);
-      return { ...at("Edited"), mono: false, added: sum("new_string"), removed: sum("old_string") };
+      return { ...at(say.edited), mono: false, added: sum("new_string"), removed: sum("old_string") };
     }
-    case "Write": return { ...at("Wrote"), mono: false, added: countLines(str(i.content)) };
+    case "Write": return { ...at(say.wrote), mono: false, added: countLines(str(i.content)) };
     case "WebFetch": {
       const url = str(i.url);
-      return { text: `Fetched ${URL.canParse(url) ? new URL(url).host : url}`, mono: false, title: url };
+      return { text: say.fetched(URL.canParse(url) ? new URL(url).host : url), mono: false, title: url };
     }
-    case "WebSearch": return { text: `Searched the web for "${str(i.query)}"`, mono: false };
+    case "WebSearch": return { text: say.searchedWeb(str(i.query)), mono: false };
     case "TodoWrite": {
       const n = Array.isArray(i.todos) ? i.todos.length : 0;
-      return { text: `Updated the to-do list (${n} ${n === 1 ? "item" : "items"})`, mono: false };
+      return { text: say.todos(n), mono: false };
     }
     default: {
       if (MCP.test(t.name)) return mcpLine(t, i);
@@ -133,7 +170,7 @@ export function groupSummary(tools: readonly ToolCall[], now: number = Date.now(
 }
 
 /** The quiet line of a folded group: "1 work step", "3 work steps". */
-export const workStepsLabel = (n: number): string => `${n} work ${n === 1 ? "step" : "steps"}`;
+export const workStepsLabel = (n: number): string => SAY().steps(n);
 
 /** How long one call took, in ms; null while it runs or when the host sent no times. */
 export const toolMs = (t: ToolCall): number | null => (t.startedAt !== undefined && t.endedAt !== undefined ? Math.max(0, t.endedAt - t.startedAt) : null);

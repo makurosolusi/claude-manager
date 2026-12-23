@@ -3,10 +3,16 @@ import { Check, ChevronRight, CircleAlert, Info } from "lucide-react";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { groupSummary, workStepsLabel } from "@/lib/chat.tool.line.ts";
-import { plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { groupHolds, REVEAL_TOOL_EVENT } from "@/lib/shells.view.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
+
+const SAY = words(
+  { failed: "failed", done: "done", oneFailed: "1 failed", notes: (n: number) => plural(n, "note") },
+  { failed: "gagal", done: "selesai", oneFailed: "1 gagal", notes: (n) => `${fmtInt(n)} catatan` },
+);
 
 /**
  * Consecutive tool calls between the manager's messages as one quiet line: "3 work steps · 13s", collapsed by default.
@@ -31,16 +37,16 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId }: {
   const shown = open ? tools : tools.filter((t) => t.status === "running" || (broke && t.id === failedId));
   // A running call stands right under this line with its own spinner and time: one sign, not two.
   const Status = s.running > 0 ? null
-    : broke ? <CircleAlert aria-label="failed" className="size-3.5 shrink-0 text-tone-danger-fg" />
+    : broke ? <CircleAlert aria-label={SAY().failed}className="size-3.5 shrink-0 text-tone-danger-fg" />
     : notes > 0 ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-    : <Check aria-label="done" className="size-3.5 shrink-0 text-tone-success-fg" />;
+    : <Check aria-label={SAY().done}className="size-3.5 shrink-0 text-tone-success-fg" />;
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border border-border/60">
       <button type="button" aria-expanded={open} title={s.text} onClick={() => setOpen((o) => !o)} className="flex min-h-8 w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
         <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform ${open ? "rotate-90" : ""}`} />
         <span className="min-w-0 truncate">{workStepsLabel(tools.length)}</span>
-        {broke && <ToneBadge tone="danger">1 failed</ToneBadge>}
-        {notes > 0 && <span className="shrink-0">{plural(notes, "note")}</span>}
+        {broke && <ToneBadge tone="danger">{SAY().oneFailed}</ToneBadge>}
+        {notes > 0 && <span className="shrink-0">{SAY().notes(notes)}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {s.ms !== null && s.running === 0 && <span>· {fmtSpan(s.ms)}</span>}
           {Status}

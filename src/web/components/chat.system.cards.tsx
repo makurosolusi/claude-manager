@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Shield, Shrink } from "lucide-react";
+import { currentLang, words } from "../../lang/lang.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
@@ -18,11 +19,22 @@ import { needAnchor } from "@/lib/needs.jump.ts";
 /** What an approval card needs from the page (a subset of SysCtx, kept here so the two files do not import each other). */
 export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean }
 
-const DENY_FIRST_WORDS = "Denied automatically if nobody answers";
-const deadlineText = (d: string): string => (d.startsWith("within") ? `${DENY_FIRST_WORDS} ${d}` : "The owner may answer first");
+const SAY = words(
+  {
+    auto: (deadline: string) => `Denied automatically if nobody answers ${deadline}`, ownerFirst: "The owner may answer first",
+    region: (helper: string) => `Approval request for ${helper}`, approval: "Approval request", wants: "wants to run", copyCommand: "Copy command", refused: "Refused by itself",
+    compacted: "Context compacted", summary: "View summary",
+  },
+  {
+    auto: (deadline) => `Ditolak otomatis jika tidak ada yang menjawab ${deadline}`, ownerFirst: "Pemilik bisa menjawab lebih dulu",
+    region: (helper) => `Permintaan persetujuan untuk ${helper}`, approval: "Permintaan persetujuan", wants: "ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
+    compacted: "Ingatan dipadatkan", summary: "Lihat ringkasan",
+  },
+);
 
 /** A worker's request to run something: what it does in a sentence, the reason, and its two buttons inline until someone answers. */
 export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: ApprovalCtx; at: string | null }) {
+  const t = SAY();
   const ap = msg.approval!;
   const mode = useWriteMode();
   const readOnly = ctx?.readOnly ?? mode !== true; // unknown (null) counts as read-only
@@ -38,11 +50,12 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   // From the request itself, never from the message, whose command may be cut.
   const words = pending ? actionWords(live) : null;
   return (
-    <article id={needAnchor(`approval:${ap.id}`)} aria-label={`Approval request for ${ap.worker}`} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
+    <article id={needAnchor(`approval:${ap.id}`)} aria-label={t.region(ap.worker)} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
       <header className="flex flex-wrap items-center gap-2 text-sm">
-        <ToneBadge tone="warning" icon={Shield}>Approval request</ToneBadge>
-        <span className="min-w-0 break-words">Worker <strong className="font-medium">{ap.worker}</strong> wants to run</span>
-        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label="Copy command" /></span>
+        <ToneBadge tone="warning" icon={Shield}>{t.approval}</ToneBadge>
+        {/* Outside the table: English still says "Worker", which the word list allows no table (F10). */}
+        <span className="min-w-0 break-words">{currentLang() === "id" ? "Pembantu" : "Worker"} <strong className="font-medium">{ap.worker}</strong> {t.wants}</span>
+        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label={t.copyCommand} /></span>
       </header>
       {words ? (
         <>
@@ -60,8 +73,8 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
         </div>
       )}
       {pending && readOnly && <ApprovalReadOnlyHint />}
-      {pending && live.expiresAt ? <EndsLine expiresAt={live.expiresAt} what="Refused by itself" />
-        : !settled && !gone && ap.deadline && <p className="text-xs text-muted-foreground">{deadlineText(ap.deadline)}</p>}
+      {pending && live.expiresAt ? <EndsLine expiresAt={live.expiresAt} what={t.refused} />
+        : !settled && !gone && ap.deadline && <p className="text-xs text-muted-foreground">{ap.minutes ? t.auto(ap.deadline) : t.ownerFirst}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </article>
   );
@@ -71,14 +84,14 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
 export function CompactedDivider({ at, summary }: { at: string | null; summary?: string }) {
   return (
     <div className="flex flex-col gap-1.5 py-1 text-xs text-muted-foreground">
-      <div role="separator" aria-label="Context compacted" className="flex items-center gap-3">
+      <div role="separator" aria-label={SAY().compacted} className="flex items-center gap-3">
         <span aria-hidden className="h-px flex-1 bg-border" />
-        <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />Context compacted{at && <> · <RelativeTime iso={at} /></>}</span>
+        <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{SAY().compacted}{at &&<> · <RelativeTime iso={at} /></>}</span>
         <span aria-hidden className="h-px flex-1 bg-border" />
       </div>
       {summary && (
         <details className="group/sum mx-auto w-full max-w-prose">
-          <summary className="mx-auto flex min-h-6 w-fit cursor-pointer list-none items-center rounded-md px-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden">View summary</summary>
+          <summary className="mx-auto flex min-h-6 w-fit cursor-pointer list-none items-center rounded-md px-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden">{SAY().summary}</summary>
           <p className="mt-1 max-h-60 overflow-auto rounded-md bg-muted/50 p-2 text-xs whitespace-pre-wrap">{summary}</p>
         </details>
       )}
