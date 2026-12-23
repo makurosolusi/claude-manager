@@ -1,6 +1,12 @@
 import { useEffect, useRef } from "react";
 import { keepLitInView, LitWords, useWordIndex } from "@/components/subtitle.bar.tsx";
 import type { SubtitleLine } from "@/lib/subtitle.store.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { region: "Companion speech", you: "You:" },
+  { region: "Ucapan pendamping", you: "Anda:" },
+);
 
 // The companion's speech bubble (T-879): the same subtitle line as the Workspace's SubtitleBar (subtitle.store.ts) with the same word
 // highlight as the voice reaches it, on every page, and under it the owner's own live words while he speaks (T-911). Each is two lines
@@ -23,9 +29,9 @@ export function SpeechBubble({ cur, live }: { cur: SubtitleLine | null; live: st
   useEffect(() => { if (heard.current) heard.current.scrollTop = heard.current.scrollHeight; }, [live]); // the owner's newest words
   if (!cur && !live) return null;
   return (
-    <div role="region" aria-label="Companion speech" className="relative flex max-w-64 flex-col gap-1 rounded-2xl border border-tone-info-border bg-card/95 px-3 py-1.5 text-sm text-foreground shadow-lg backdrop-blur-sm">
+    <div role="region" aria-label={SAY().region} className="relative flex max-w-64 flex-col gap-1 rounded-2xl border border-tone-info-border bg-card/95 px-3 py-1.5 text-sm text-foreground shadow-lg backdrop-blur-sm">
       {cur && <span ref={said} aria-live="off" data-line="manager" className={LINE}><LitWords text={cur.text} lit={word} /></span>}
-      {live && <span ref={heard} aria-live="off" data-line="owner" className={`${LINE} italic text-muted-foreground`}><span className="sr-only">You: </span>{live}</span>}
+      {live && <span ref={heard} aria-live="off" data-line="owner" className={`${LINE} italic text-muted-foreground`}><span className="sr-only">{SAY().you} </span>{live}</span>}
     </div>
   );
 }

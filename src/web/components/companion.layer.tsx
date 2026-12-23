@@ -22,6 +22,7 @@ import { useViewport } from "@/lib/notes.float.use.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { ENTRIES } from "@/lib/settings.registry.ts";
 import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtitle.store.ts";
+import { words } from "../../lang/lang.ts";
 
 // The floating manager companion (T-857): on every page, draggable, its place remembered. Click it for its radial menu of icon buttons
 // (start or end the conversation, resume, open the chat, pop out, minimize: companion.menu.tsx); Esc closes the menu. Its speech bubble
@@ -29,6 +30,23 @@ import { useSubtitle, type SubtitleLine, type SubtitleState } from "@/lib/subtit
 // that line, so the bubble stays hidden there and the two never show at once; it also shows the owner's live words as he speaks. Minimize
 // (T-879) tucks it into the header's manager menu (presence.pill.tsx), where Central's row brings it back. It sits in the top layer, inside
 // a full-screen view or open modal dialog when there is one, so it stays on top and clickable on every page (T-911).
+
+const SAY = words(
+  {
+    companion: "Companion", status: (what: string) => `Companion, ${what}`, sendingIn: (n: number) => `sending in ${n}`,
+    end: "End conversation (Esc)", start: "Start conversation", startWhy: "Start conversation: open a chat first, the companion talks with its manager",
+    resume: "Resume listening", pause: "Pause", pauseTip: "Pause: stop sending for now; nothing you say is sent until you resume", sendNow: "Send now", openChat: "Open chat",
+    pipBack: "Back into the page", pipOut: "Pop out (stays on top)", minimize: "Minimize", minimizeTip: "Minimize into the header: Central's row in the managers menu brings it back",
+    endShort: "End", talk: "Talk",
+  },
+  {
+    companion: "Pendamping", status: (what) => `Pendamping, ${what}`, sendingIn: (n) => `mengirim dalam ${n}`,
+    end: "Hentikan percakapan (Esc)", start: "Mulai percakapan", startWhy: "Mulai percakapan: buka chat dulu, pendamping berbicara dengan manager-nya",
+    resume: "Lanjut mendengarkan", pause: "Jeda", pauseTip: "Jeda: berhenti mengirim dulu; ucapan Anda tidak dikirim sampai dilanjutkan", sendNow: "Kirim sekarang", openChat: "Buka chat",
+    pipBack: "Kembalikan ke halaman", pipOut: "Keluarkan jendela (tetap di atas)", minimize: "Ciutkan", minimizeTip: "Ciutkan ke header: baris Central di menu manager memunculkannya lagi",
+    endShort: "Akhiri", talk: "Bicara",
+  },
+);
 
 export const COMPANION_KEY = "cm.voice.companion";
 export const COMPANION_EVENT = "cm-voice-companion-pref";
@@ -271,8 +289,8 @@ function useSpot(size: number) {
 
 /** The status the avatar's label reads out. */
 export function statusOf(c: Pick<AppConversation, "state" | "hearing" | "pause">): string {
-  if (c.state === "off") return "Companion";
-  return `Companion, ${c.pause !== null ? `sending in ${c.pause}` : liveLabel(c.state, c.hearing).replace(/…$/, "").toLowerCase()}`;
+  if (c.state === "off") return SAY().companion;
+  return SAY().status(c.pause !== null ? SAY().sendingIn(c.pause) : liveLabel(c.state, c.hearing).replace(/…$/, "").toLowerCase());
 }
 
 /** The sentence the bubble shows: none on the open chat (its subtitle bar shows it), when subtitles are off or hidden, or when none plays. */
@@ -325,17 +343,18 @@ const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-r
 export function companionActions(conv: AppConversation, o: { micBusy: boolean; chatHref: string | null; pip: { supported: boolean; open: boolean }; togglePip: () => void; minimize: () => void }): MenuAction[] {
   const on = isRunning(conv);
   const target = targetOf(conv);
+  const t = SAY();
   const a: MenuAction[] = [on
-    ? { id: "talk", label: "End conversation (Esc)", icon: PhoneOff, pressed: true, onSelect: stopConversation }
-    : { id: "talk", label: "Start conversation", icon: Mic, disabled: !target || o.micBusy, onSelect: () => startConversation(target),
-      title: target ? undefined : "Start conversation: open a chat first, the companion talks with its manager" }];
-  if (conv.state === "paused") a.push({ id: "resume", label: "Resume listening", icon: Play, onSelect: resumeConversation });
-  else if (on) a.push({ id: "pause", label: "Pause", title: "Pause: stop sending for now; nothing you say is sent until you resume", icon: Pause, onSelect: pauseConversation });
-  if (conv.pause !== null) a.push({ id: "send", label: "Send now", icon: Send, onSelect: sendNowConversation });
+    ? { id: "talk", label: t.end, icon: PhoneOff, pressed: true, onSelect: stopConversation }
+    : { id: "talk", label: t.start, icon: Mic, disabled: !target || o.micBusy, onSelect: () => startConversation(target),
+      title: target ? undefined : t.startWhy }];
+  if (conv.state === "paused") a.push({ id: "resume", label: t.resume, icon: Play, onSelect: resumeConversation });
+  else if (on) a.push({ id: "pause", label: t.pause, title: t.pauseTip, icon: Pause, onSelect: pauseConversation });
+  if (conv.pause !== null) a.push({ id: "send", label: t.sendNow, icon: Send, onSelect: sendNowConversation });
   const href = o.chatHref;
-  if (href) a.push({ id: "chat", label: "Open chat", icon: MessageSquare, onSelect: () => { location.hash = href; } });
-  if (o.pip.supported) a.push(o.pip.open ? { id: "pip", label: "Back into the page", icon: PictureInPicture, onSelect: o.togglePip } : { id: "pip", label: "Pop out (stays on top)", icon: PictureInPicture2, onSelect: o.togglePip });
-  a.push({ id: "minimize", label: "Minimize", title: "Minimize into the header: Central's row in the managers menu brings it back", icon: Minimize2, onSelect: o.minimize });
+  if (href) a.push({ id: "chat", label: t.openChat, icon: MessageSquare, onSelect: () => { location.hash = href; } });
+  if (o.pip.supported) a.push(o.pip.open ? { id: "pip", label: t.pipBack, icon: PictureInPicture, onSelect: o.togglePip } : { id: "pip", label: t.pipOut, icon: PictureInPicture2, onSelect: o.togglePip });
+  a.push({ id: "minimize", label: t.minimize, title: t.minimizeTip, icon: Minimize2, onSelect: o.minimize });
   return a;
 }
 
@@ -438,8 +457,8 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
       <CompanionFace mood={moodOf(conv.state)} hearing={conv.hearing} size={SIZE_PX} />
       <div className="flex gap-2">
         <button type="button" onClick={() => (isRunning(conv) ? stopConversation() : startConversation(target))} disabled={!isRunning(conv) && !target}
-          className={`rounded-full border px-3 py-1 text-xs ${isRunning(conv) ? SELECTED : ""}`}>{isRunning(conv) ? "End" : "Talk"}</button>
-        <button type="button" onClick={pip.close} className="rounded-full border px-3 py-1 text-xs">Back into the page</button>
+          className={`rounded-full border px-3 py-1 text-xs ${isRunning(conv) ? SELECTED : ""}`}>{isRunning(conv) ? SAY().endShort : SAY().talk}</button>
+        <button type="button" onClick={pip.close} className="rounded-full border px-3 py-1 text-xs">{SAY().pipBack}</button>
       </div>
     </div>, pip.win.document.body);
 
@@ -458,7 +477,7 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
       <Avatar conv={conv} size={size} label={label} open={open} onPress={press} onPointerDown={begin} />
       <CompanionBalloon size={size} toward={spot.right + size / 2 < vw / 2 ? "left" : "right"} open={open} greet={greet} />
       <RadialMenu open={open} actions={actions} anchor={button} size={size} touch={touch} vw={vw} vh={vh} />
-      <span className="sr-only" role="status" aria-live="polite">{conv.state === "off" ? "" : MOOD_SAY[moodOf(conv.state)]}</span>
+      <span className="sr-only" role="status" aria-live="polite">{conv.state === "off" ? "" : MOOD_SAY()[moodOf(conv.state)]}</span>
     </div>, host);
 }
 
@@ -469,7 +488,7 @@ export function CompanionSetting() {
   const name = useId();
   const on = useCompanionPref();
   return (
-    <SettingGroup title="Companion">
+    <SettingGroup title={SAY().companion}>
       <SettingBlock entry={entry}>
         <input id={name} type="checkbox" role="switch" aria-label={entry.label} className="size-4 max-sm:size-6" checked={on} onChange={(e) => setCompanionOn(e.target.checked)} />
       </SettingBlock>

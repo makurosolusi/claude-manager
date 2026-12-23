@@ -5,6 +5,12 @@ import { cn } from "@/lib/cn.ts";
 import { dismissConversationNote, type AppConversation } from "@/lib/conversation.app.ts";
 import { CONV_SAY } from "@/lib/conversation.vad.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { menu: "Companion", setUp: "Set up voice", openVoice: "Open Settings › Voice", dismiss: "Dismiss" },
+  { menu: "Pendamping", setUp: "Siapkan suara", openVoice: "Buka Pengaturan › Suara", dismiss: "Tutup" },
+);
 
 // The companion's radial menu (T-879): round icon buttons fanned on an arc around the avatar, opening toward the page centre so they
 // stay on screen. They pop out of the avatar one after another and fold back into it on close; under prefers-reduced-motion they just
@@ -107,7 +113,7 @@ export function RadialMenu({ open, actions, anchor, size, touch, vw, vh }: {
     all[next]!.focus();
   };
   return (
-    <div ref={box} popover="manual" role="menu" aria-label="Companion" aria-hidden={closing || undefined} onKeyDown={onKey} style={place} className="fixed">
+    <div ref={box} popover="manual" role="menu" aria-label={SAY().menu} aria-hidden={closing || undefined} onKeyDown={onKey} style={place} className="fixed">
       <style>{FAN_CSS}</style>
       {actions.map((a, i) => {
         const Icon = a.icon;
@@ -132,11 +138,11 @@ const MISSING_KEY: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noLi
 /** The conversation's status line ("Conversation ended.") as a small pill beside the avatar, with its ✕. */
 export function StatusPill({ note }: { note: AppConversation["note"] }) {
   if (!note) return null;
-  const link = MISSING_KEY.has(note.text) ? "Set up voice" : "Open Settings › Voice";
+  const link = MISSING_KEY.has(note.text) ? SAY().setUp : SAY().openVoice;
   return (
     <p role="status" className="flex max-w-64 items-center gap-1 rounded-2xl border bg-popover py-1.5 pr-1.5 pl-3 text-xs text-muted-foreground shadow-sm">
       <span className="min-w-0 flex-1">{note.text}{note.href && <> <a href={note.href} className="underline">{link}</a></>}</span>
-      <button type="button" aria-label="Dismiss" title="Dismiss" onClick={dismissConversationNote}
+      <button type="button" aria-label={SAY().dismiss} title={SAY().dismiss} onClick={dismissConversationNote}
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11">
         <X aria-hidden className="size-3.5" />
       </button>
