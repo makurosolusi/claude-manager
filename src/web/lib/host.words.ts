@@ -72,10 +72,12 @@ export function restartWords(line: string): string {
 }
 
 /** `HOST_RESTART_NOTE` (src/host/crash.recovery.ts) without its "[claude-manager]" mark: the manager gets it in English. */
-const RESTART_NOTE = "The host restarted while you were working; check the last step before redoing anything.";
-const NOTE_SAY = words({ restart: RESTART_NOTE }, { restart: "Dimulai ulang di tengah pekerjaan; langkah terakhir diperiksa dulu sebelum ada yang diulang." });
+const NOTE_SAY = words(
+  { restart: "The host restarted while you were working; check the last step before redoing anything." },
+  { restart: "Dimulai ulang di tengah pekerjaan; langkah terakhir diperiksa dulu sebelum ada yang diulang." },
+);
 /** A host note as the chat draws it: that sentence in the page's words, the rest of the text as it is. */
-export const restartNoteWords = (note: string): string => note.replace(RESTART_NOTE, () => NOTE_SAY().restart);
+export const restartNoteWords = (note: string): string => note.replace(NOTE_SAY("en").restart, () => NOTE_SAY().restart);
 
 /** Why a task stands still,when the host wrote it for itself (`track` in src/tasks/tasks.sync.ts). */
 const TASK_SAY = words(
