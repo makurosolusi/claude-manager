@@ -4,7 +4,7 @@ import { callerOf } from "../control/control.caller.ts";
 import { callText, contactsText, findText, ownerSender, readText, sendText } from "./peers.chat.actions.ts";
 import { terminalSender } from "./peers.chat.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
-import type { LocalManager } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, AUTO_TURN_SLOW, type LocalManager } from "./peers.chat.types.ts";
 import { managerHandle, stateManagers } from "./peers.directory.ts";
 import { openPeersDb } from "./peers.db.ts";
 import { ensureIdentity } from "./peers.identity.ts";
@@ -22,7 +22,8 @@ export const CHAT_USAGE = `  peers contacts                      Devices -> proj
                                       other devices that were not passed on to a manager.
   peers post <id> --text <text>       (owner only) Write as a person: joins the thread and resumes a paused one.
   <manager> is its address (device:project), its name, or part of either. Managers open threads and write with the
-  peer_open and peer_send tools; a thread pauses after 20 automatic turns until a person posts.`;
+  peer_open and peer_send tools; a thread slows down after ${AUTO_TURN_SLOW} messages in a row that no person wrote,
+  and stops after ${AUTO_TURN_LIMIT} until a person posts.`;
 
 /**
  * Why `open` and `send` are not command-line verbs: a command learns who runs it from environment variables the caller can
