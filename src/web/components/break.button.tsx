@@ -1,15 +1,13 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState,useSyncExternalStore } from "react";
 import { Check, ChevronDown, Clapperboard, EyeOff } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
-import { sendJson } from "@/lib/api.write.ts";
-import { breakState, endBreak, hideBreak, lastBreak, openBreak, ROOM_KEY, showBreak, SITES, subscribeBreak, takeRoom, type BreakMode, type BreakSite, type BreakState } from "@/lib/break.window.ts";
+import { breakState, endBreak, hideBreak, lastBreak, openBreak, showBreak, SITES, subscribeBreak, type BreakMode, type BreakSite, type BreakState } from "@/lib/break.window.ts";
 import { cn } from "@/lib/cn.ts";
 import { isAppWindow } from "@/lib/install.app.ts";
 import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { usePhone } from "@/lib/phone.use.ts";
-import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -26,6 +24,8 @@ const MODES: BreakMode[] = ["beside", "small"];
 const CHECK = "size-4 flex-none";
 
 export interface BreakMenuProps {
+  /** A tab can't make room, so there only the sites are offered: no place to choose, nothing to end. */
+  app: boolean;
   state: BreakState | null;
   mode: BreakMode;
   onSite: (site: BreakSite) => void;
@@ -33,25 +33,27 @@ export interface BreakMenuProps {
   onEnd: () => void;
 }
 
-export function BreakMenu({ state, mode, onSite, onMode, onEnd }: BreakMenuProps) {
+export function BreakMenu({ app, state, mode, onSite, onMode, onEnd }: BreakMenuProps) {
   const t = SAY();
   return (
     <div role="menu" aria-label={t.video} className="w-64 max-w-full">
-      <div role="group" aria-label={t.sites} className="border-b py-1">
+      <div role="group" aria-label={t.sites} className={cn("py-1", app && "border-b")}>
         {(Object.keys(SITES) as BreakSite[]).map((site) => (
           <button key={site} type="button" role="menuitemradio" aria-checked={state?.site === site} className={MENU_ITEM} onClick={(e) => closeMenu(e, () => onSite(site))}>
             <Check aria-hidden className={cn(CHECK, state?.site !== site && "invisible")} />{SITES[site].name}
           </button>
         ))}
       </div>
-      <div role="group" aria-label={t.where} className="py-1">
-        {MODES.map((m) => (
-          <button key={m} type="button" role="menuitemradio" aria-checked={mode === m} className={MENU_ITEM} onClick={(e) => closeMenu(e, () => onMode(m))}>
-            <Check aria-hidden className={cn(CHECK, mode !== m && "invisible")} />{t[m]}
-          </button>
-        ))}
-      </div>
-      {state && (
+      {app && (
+        <div role="group" aria-label={t.where} className="py-1">
+          {MODES.map((m) => (
+            <button key={m} type="button" role="menuitemradio" aria-checked={mode === m} className={MENU_ITEM} onClick={(e) => closeMenu(e, () => onMode(m))}>
+              <Check aria-hidden className={cn(CHECK, mode !== m && "invisible")} />{t[m]}
+            </button>
+          ))}
+        </div>
+      )}
+      {app && state && (
         <div role="group" aria-label={t.done} className="border-t py-1">
           <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onEnd)}><span aria-hidden className={CHECK} />{t.done}</button>
           <p className="px-3 py-1 text-xs text-muted-foreground">{t.stays}</p>
@@ -66,26 +68,16 @@ const never = () => () => {};
 function Button() {
   const t = SAY();
   const phone = usePhone();
-  const { local } = useDashboardPlace();
   const state = useSyncExternalStore(subscribeBreak, breakState, () => null);
   const [picked, setPicked] = useState<BreakMode | null>(null);
   const last = lastBreak();
   const mode = state?.mode ?? picked ?? last?.mode ?? "beside";
   const app = isAppWindow();
 
-  useEffect(() => {
-    if (!isAppWindow()) return;
-    takeRoom();
-    const onStorage = (e: StorageEvent) => { if (e.key === ROOM_KEY && e.newValue) takeRoom(); };
-    addEventListener("storage", onStorage);
-    return () => removeEventListener("storage", onStorage);
-  }, []);
-
   // A dashboard narrowed beside the video may be phone-wide: the way back stays.
   if (phone && !state) return null;
 
-  // The app window opens at 127.0.0.1; a tab under another name shares no storage with it, so it could never be told to make room.
-  const open = (site: BreakSite, where: BreakMode) => void openBreak(site, where, { app, local: local === true && location.hostname === "127.0.0.1", post: () => sendJson("POST", "/api/app-window", {}, "") });
+  const open = (site: BreakSite, where: BreakMode) => void openBreak(site, where, app);
   const toggles = app && state !== null;
   const name = !toggles ? t.video : state.hidden ? t.show : t.hide;
   const act = () => {
@@ -105,7 +97,7 @@ function Button() {
         )}
       </span>
     )}>
-      <BreakMenu state={state} mode={mode}
+      <BreakMenu app={app} state={state} mode={mode}
         onSite={(site) => open(site, mode)}
         onMode={(next) => {
           setPicked(next);

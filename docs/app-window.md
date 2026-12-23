@@ -28,8 +28,6 @@ It starts the dashboard when it is off, waits until the page answers, then opens
 2. a window without browser bars in Chrome, Edge or Brave. The browser owns this window: its icon is the browser's, and running the command again opens another one;
 3. your normal browser, with one line saying why.
 
-The [Video button](break.md) opens this window by itself when you use it in a browser tab, because a tab cannot resize itself to make room.
-
 ## In the window
 
 - The title is the chat on screen, with the number of things that need you. The title bar follows the theme.
