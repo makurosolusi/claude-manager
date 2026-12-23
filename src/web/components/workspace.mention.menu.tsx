@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { Folder } from "lucide-react";
 import { Face } from "@/components/inbox.list.tsx";
+import { PeopleFace } from "@/components/people.list.tsx";
 import { fbOptionId, ListOption } from "@/components/workspace.feedback.menu.tsx";
 import { cn } from "@/lib/cn.ts";
 import { HOST_STATUS_WORDS } from "@/lib/plain.words.ts";
-import { THIS_COMPUTER, type ChoiceGroup, type ManagerChoice } from "@/lib/workspace.mention.manager.ts";
+import type { DeviceSection, ManagerChoice } from "@/lib/workspace.mention.manager.ts";
 
-interface Props { listId: string; groups: readonly ChoiceGroup[]; lines: readonly string[]; active: number; onPick: (c: ManagerChoice) => void; onHover: (i: number) => void }
+interface Props { listId: string; groups: readonly DeviceSection[]; lines: readonly string[]; active: number; onPick: (c: ManagerChoice) => void; onHover: (i: number) => void }
 
 /** Tallest the menu grows, in px (24 rem), and the room it leaves under the window's top edge. */
 const MAX_HEIGHT_PX = 384;
@@ -37,7 +39,7 @@ function useFitAbove() {
   return ref;
 }
 
-/** The `@` menu: managers to mention, grouped by project and device, and under them lines that only say something. */
+/** The `@` menu: managers to mention as a tree of device, project, manager, and under it lines that only say something. */
 export function ManagerMenu({ listId, groups, lines, active, onPick, onHover }: Props) {
   const box = useFitAbove();
   // A row the pointer is on is in view already; scrolling then would move the list under the pointer.
@@ -53,29 +55,44 @@ export function ManagerMenu({ listId, groups, lines, active, onPick, onHover }: 
       <p id={titleId} className="shrink-0 border-b px-4 py-2 text-xs font-medium text-muted-foreground">Mention a manager</p>
       <ul id={listId} role="listbox" aria-labelledby={titleId} className="min-h-0 overflow-y-auto px-1 pb-1">
         {groups.map((g, gi) => (
-          <li key={g.key} role="presentation">
-            <ul role="group" aria-labelledby={`${listId}-group-${gi}`}>
-              <li id={`${listId}-group-${gi}`} role="presentation" className="sticky top-0 z-10 flex h-8 items-center gap-2 bg-popover px-3 text-xs whitespace-nowrap">
-                <span title={g.project} className="min-w-0 truncate font-semibold">{g.project}</span>
-                {g.presence !== THIS_COMPUTER &&<span title={g.device} className="min-w-0 truncate text-muted-foreground">{g.device}</span>}
-                <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
-                  <span aria-hidden className={cn("size-1.5 rounded-full", g.online ? "bg-tone-success" : "bg-muted-foreground/40")} />
-                  {g.presence}
-                </span>
+          <li key={g.key} role="presentation" className={cn(gi > 0 && "mt-1 border-t pt-1")}>
+            <ul role="group" aria-labelledby={`${listId}-device-${gi}`}>
+              <li role="presentation" className="sticky top-0 z-10 flex h-10 items-center gap-2 bg-popover px-3 text-xs whitespace-nowrap">
+                <PeopleFace chat={{ device: g.key, name: g.face, nickname: null }} size={24} />
+                <span id={`${listId}-device-${gi}`} title={g.device} className="min-w-0 truncate text-sm font-semibold">{g.device}</span>
+                {g.trust && <span className="shrink-0 text-muted-foreground">{g.trust}</span>}
+                {g.presence && (
+                  <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
+                    <span aria-hidden className={cn("size-1.5 rounded-full", g.online ? "bg-tone-success" : "bg-muted-foreground/40")} />
+                    {g.presence}
+                  </span>
+                )}
               </li>
-              {g.items.map((c) => {
-                const i = next++;
-                const state = Object.hasOwn(HOST_STATUS_WORDS, c.status) ? HOST_STATUS_WORDS[c.status as keyof typeof HOST_STATUS_WORDS] : null;
-                return (
-                  <ListOption key={c.handle} id={fbOptionId(listId, i)} active={i === active} className="scroll-mt-8 max-sm:gap-1.5" onPick={() => onPick(c)} onHover={() => { if (i !== active) { hovered.current = i; onHover(i); } }}>
-                    <Face animal={c.animal} name={c.name} size={20} />
-                    <span title={c.name} className="max-w-[40%] shrink-0 truncate">{c.name}</span>
-                    <span title={c.task ?? undefined} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{c.task}</span>
-                    {state && <span className="shrink-0 text-xs text-muted-foreground">{state}</span>}
-                  </ListOption>
-                );
-              })}
-              {g.more > 0 && <li role="presentation" className="px-3 py-1 text-xs text-muted-foreground">{g.more} more: type a name</li>}
+              {g.waiting && <li role="presentation" className="pr-3 pb-1.5 pl-11 text-xs text-muted-foreground"><p role="status">{g.waiting}</p></li>}
+              {g.projects.map((p, pi) => (
+                <li key={p.project} role="presentation">
+                  <ul role="group" aria-labelledby={`${listId}-project-${gi}-${pi}`}>
+                    <li role="presentation" className="flex h-7 items-center gap-1.5 pr-3 pl-7 text-xs text-muted-foreground">
+                      <Folder aria-hidden className="size-3.5 shrink-0" />
+                      <span id={`${listId}-project-${gi}-${pi}`} title={p.project} className="min-w-0 truncate font-medium">{p.project}</span>
+                    </li>
+                    {p.items.map((c, n) => {
+                      const i = next++;
+                      const state = Object.hasOwn(HOST_STATUS_WORDS, c.status) ? HOST_STATUS_WORDS[c.status as keyof typeof HOST_STATUS_WORDS] : null;
+                      return (
+                        <ListOption key={c.handle} id={fbOptionId(listId, i)} active={i === active} // Scrolled to, a row stays below the sticky header; a project's first row brings its project line along.
+                          className={cn("pl-11 max-sm:gap-1.5", n === 0 ? "scroll-mt-17" : "scroll-mt-10")} onPick={() => onPick(c)} onHover={() => { if (i !== active) { hovered.current = i; onHover(i); } }}>
+                          <Face animal={c.animal} name={c.name} size={20} />
+                          <span title={c.name} className="max-w-[40%] shrink-0 truncate">{c.name}</span>
+                          <span title={c.task ?? undefined} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{c.task}</span>
+                          {state && <span className="shrink-0 text-xs text-muted-foreground">{state}</span>}
+                        </ListOption>
+                      );
+                    })}
+                    {p.more > 0 && <li role="presentation" className="py-1 pr-3 pl-11 text-xs text-muted-foreground">{p.more} more: type a name</li>}
+                  </ul>
+                </li>
+              ))}
             </ul>
           </li>
         ))}
