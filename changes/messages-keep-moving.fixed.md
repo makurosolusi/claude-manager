@@ -1,0 +1,1 @@
+**One bad message no longer holds up the others.** A message that can't be handled is tried again on its own, you always hear when a friend joins with your code, and a message that could not be delivered in 14 days says so. [Open Inbox](#/inbox)

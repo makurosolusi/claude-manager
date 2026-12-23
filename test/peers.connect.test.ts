@@ -42,7 +42,11 @@ async function write(b: Person, a: Person, text: string) {
   const thread = openThread(b.db, from.handle, [`${a.id}/shop`], "t");
   return postMessage(ctxOf(b), b.db, thread.id, from, text);
 }
-const pending = (p: Person, other: Person): void => void p.db.query("UPDATE contacts SET state = 'pending' WHERE device_id = ?").run(other.id);
+/** As a version up to 3.31.1 left it. */
+const pending = (p: Person, other: Person): void => {
+  p.db.query("UPDATE contacts SET state = 'pending' WHERE device_id = ?").run(other.id);
+  p.db.run("DELETE FROM meta WHERE key LIKE 'joined:%'");
+};
 /** What an older version does with a pending friend's messages: fetched, dropped, acknowledged. */
 async function oldDropsAll(p: Person): Promise<number> {
   const { messages } = (await relayCall(p.ctx, "GET", "/inbox?wait=0")).body as { messages: { seq: number }[] };

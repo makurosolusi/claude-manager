@@ -223,7 +223,7 @@ describe("what the page gets", () => {
   });
 
   test("a joined row: unread with the cleaned name, no receipt goes out for it, and it can be deleted", () => {
-    storeJoined(b.db, id(a), " Ana\nLaptop ", T);
+    expect([1, 2].map(() => storeJoined(b.db, id(a), " Ana\nLaptop ", T, "joined-1"))).toEqual([true, false]); // once per id
     const { messages: [row], firstUnread } = chatPage(b.db, id(a));
     expect(row).toMatchObject({ kind: "joined", mine: false, at: T, state: null });
     expect(row!.text).toMatch(/^Ana.*Laptop$/); // one line

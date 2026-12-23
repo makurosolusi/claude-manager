@@ -5,7 +5,7 @@ import { claudeCmd } from "../claude/claude.bin.ts";
 import { oneshot, OneshotError, type OneshotRun } from "../claude/claude.oneshot.ts";
 import { cleanLine, stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { bodyOf, finish, gate, openJobs, type Gate, type Job } from "./peers.auto.ts";
+import { bodyOf, fairly, finish, gate, openJobs, type Gate, type Job } from "./peers.auto.ts";
 import { managerSender, postMessage } from "./peers.chat.ts";
 import type { ChatCtx, LocalManager } from "./peers.chat.types.ts";
 import { listContacts, type Contact } from "./peers.contacts.ts";
@@ -144,15 +144,16 @@ export async function deskRecover(ctx: DeskCtx, db: Database): Promise<void> {
   if (db.query("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(FIRST_USE_KEY, String(Date.now())).changes === 1 && listContacts(db).some((c) => c.trust !== "mine" && c.state === "active")) ctx.firstUse?.();
 }
 
-/** Answers every group of messages that waits for the desk and whose pace lets it go (peers.pace.ts), one run at a time. What gets no reply anyway is not kept waiting to say so. */
+/**
+ * Answers one group of messages that waits for the desk and whose pace lets it go (peers.pace.ts): one a round, since a run can take a
+ * minute and the message turns wait for it. What gets no reply anyway is not kept waiting to say so.
+ */
 export async function deskTick(ctx: DeskCtx, db: Database, now = Date.now()): Promise<void> {
+  if (ctx.signal?.aborted) return;
   const me = await ensureIdentity(ctxDir(ctx));
-  while (!ctx.signal?.aborted) {
-    const jobs = openJobs(db, ["desk", "reply"]).filter((j) => j.kind === "reply" || !ctx.message || !forManager(db, j));
-    const f = jobs.find((j) => paceOf(db, j.from_device, j.thread_id, now).at <= now || !gate(ctx, db, me, j, "desk").ok);
-    if (!f) return;
-    await answerGroup(ctx, db, me, jobs.filter((j) => j.thread_id === f.thread_id && j.from_device === f.from_device && j.target === f.target), now);
-  }
+  const jobs = fairly(db, openJobs(db, ["desk", "reply"]).filter((j) => j.kind === "reply" || !ctx.message || !forManager(db, j)), now);
+  const f = jobs.find((j) => paceOf(db, j.from_device, j.thread_id, now).at <= now || !gate(ctx, db, me, j, "desk").ok);
+  if (f) await answerGroup(ctx, db, me, jobs.filter((j) => j.thread_id === f.thread_id && j.from_device === f.from_device && j.target === f.target), now);
 }
 
 /** Runs the message turns and the desk inside the host, in a loop of its own: a run can take a minute and must not hold up the relay loop. Never throws. */

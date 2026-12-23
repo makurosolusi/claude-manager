@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { recordMessage } from "../src/peers/peers.db.ts";
-import { REVIEW_RATE_PER_HOUR, type ChatCtx, type ChatMsg, type LocalManager } from "../src/peers/peers.chat.types.ts";
+import { OPEN_WORK_MAX, type ChatCtx, type ChatMsg, type LocalManager } from "../src/peers/peers.chat.types.ts";
 import { saveContact } from "../src/peers/peers.contacts.ts";
 import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.ts";
 import { forward, getReview, redirect, saveMessageSettings } from "../src/peers/peers.review.ts";
@@ -125,11 +125,11 @@ describe("friend's message", () => {
   };
   const times = (n: number, state: string): string[] => Array<string>(n).fill(state);
 
-  test("no message is refused for its number: up to 300 in an hour go on to the pace, the rest waits; message turns on or off", async () => {
+  test("no message is refused for its number: up to 50 are queued, the rest waits; message turns on or off", async () => {
     for (const direct of [true, false]) {
       const s = await setup();
       saveMessageSettings(s.dev.db, { direct });
-      expect(statesOf(s, FRIEND, REVIEW_RATE_PER_HOUR + 2)).toEqual([...times(REVIEW_RATE_PER_HOUR, "direct"), ...times(2, "waiting")]);
+      expect(statesOf(s, FRIEND, OPEN_WORK_MAX + 2)).toEqual([...times(OPEN_WORK_MAX, "direct"), ...times(2, "waiting")]);
       expect(await s.tick()).toEqual([]);
     }
   });

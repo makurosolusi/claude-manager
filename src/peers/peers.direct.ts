@@ -3,7 +3,7 @@ import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { readMessageLock } from "../policy/message.lock.ts";
 import { CliError } from "../cli.error.ts";
-import { bodyOf, finish, gate, openJobs, type Job } from "./peers.auto.ts";
+import { bodyOf, fairly, finish, gate, openJobs, type Job } from "./peers.auto.ts";
 import { isAuto, isThreadId, type ChatCtx, type LocalManager } from "./peers.chat.types.ts";
 import { getContact } from "./peers.contacts.ts";
 import { openPeersDb } from "./peers.db.ts";
@@ -194,7 +194,7 @@ export async function directTick(ctx: ChatCtx, db: Database, running: Set<string
   const me = await ensureIdentity(ctxDir(ctx));
   settle(ctx, db, me, running);
   giveWaiting(ctx, db, me, now);
-  const jobs = openJobs(db, ["desk", "wake", "talk"], true).filter((j) => j.from_device !== me.deviceId && !running.has(j.target) && forManager(db, j))
+  const jobs = fairly(db, openJobs(db, ["desk", "wake", "talk"], true).filter((j) => j.from_device !== me.deviceId && !running.has(j.target) && forManager(db, j)), now)
     .sort((a, b) => Number(b.kind === "talk") - Number(a.kind === "talk")); // what the owner lets in now goes first
   const started: Promise<void>[] = [];
   const later = new Set<string>(); // conversations found to wait for their pace: their other messages wait too
