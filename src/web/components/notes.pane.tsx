@@ -1,25 +1,26 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Mic, Plus, X } from "lucide-react";
 import { decisionsOf } from "../../notes/notes.parse.ts";
+import { clockOf } from "../../notes/notes.rec.lines.ts";
 import { NoteActions } from "@/components/notes.actions.tsx";
 import { NoteAuthorLine } from "@/components/notes.author.tsx";
+import { NoteBody, NoteTitle } from "@/components/notes.body.tsx";
 import { NoteConflictBanner } from "@/components/notes.conflict.tsx";
 import { NoteDecisions } from "@/components/notes.decisions.tsx";
-import { NotesEditor } from "@/components/notes.editor.tsx";
 import { NoteHistory } from "@/components/notes.history.tsx";
 import { NoteItems } from "@/components/notes.items.tsx";
-import { canRewrite, RecordingHead, RecordingText, usePlayer, useRecording } from "@/components/recording.panel.tsx";
+import { canRewrite, DeleteAudioDialog, hasAudio, lengthText, useRecording } from "@/components/recording.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import type { SaveState } from "@/lib/notes.autosave.ts";
+import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import type { useNoteActions } from "@/lib/notes.actions.use.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
-import { actionItems, parseTags, stamp } from "@/lib/notes.view.ts";
+import { actionItems, parseTags, timesTitle } from "@/lib/notes.view.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
+import { whyFailed } from "@/lib/workspace.files.ts";
 
-/** The words next to the title for where the text stands. */
-export const SAVE_TEXT: Record<SaveState, string> = { saved: "Saved", dirty: "Unsaved changes…", saving: "Saving…", conflict: "Not saved: the note changed", error: "Not saved" };
+const SAID_MS = 2500;
 
 interface Props {
   open: OpenNote;
@@ -28,51 +29,92 @@ interface Props {
   onBack: () => void;
 }
 
-/** The open note: title, tags, actions, the player of its recording, the editor, its action items and decisions, the full text of the recording, and the history. */
+/** "Today 14:02", "Yesterday 09:15", "22 Dec 09:15", or with the year when it is another one. */
+export function dayAndTime(iso: string, now: number): string {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return "";
+  const today = new Date(now), yesterday = new Date(now);
+  yesterday.setDate(today.getDate() - 1);
+  const day = t.toDateString() === today.toDateString() ? "Today" : t.toDateString() === yesterday.toDateString() ? "Yesterday"
+    : t.toLocaleDateString(undefined, { day: "numeric", month: "short", year: t.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  return `${day} ${clockOf(t.getTime())}`;
+}
+
+/** A small chip on a phone still takes a finger: the touch area is 44 px high, the chip is not. */
+const TOUCH = "max-sm:relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2";
+/** The tags as chips, each with its ×, and a field that adds more. */
+export function NoteTags({ tags, readOnly, onChange }: { tags: readonly string[]; readOnly: boolean; onChange: (tags: string[]) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const add = () => { const next = parseTags([...tags, draft ?? ""].join(" ")); setDraft(null); if (next.length !== tags.length) onChange(next); };
+  return (
+    <span role="group" aria-label="Tags" className="inline-flex min-w-0 flex-wrap items-center gap-1">
+      {tags.map((t) => (
+        <span key={t} className="inline-flex max-w-40 min-w-0 items-center rounded-full bg-muted pl-2 text-meta text-foreground">
+          <span className={readOnly ? "truncate py-0.5 pr-2" : "truncate py-0.5"}>#{t}</span>
+          {!readOnly && <button type="button" aria-label={`Remove #${t}`} title={`Remove #${t}`} onClick={() => onChange(tags.filter((x) => x !== t))} className={cn("focus-ring inline-flex size-5 flex-none items-center justify-center rounded-full text-muted-foreground hover:text-foreground max-sm:h-7 max-sm:w-8", TOUCH)}><X aria-hidden className="size-3" /></button>}
+        </span>
+      ))}
+      {!readOnly && (draft === null
+        ? <button type="button" onClick={() => setDraft("")} className={cn("focus-ring inline-flex h-5 items-center gap-0.5 rounded-full border border-dashed px-2 text-meta text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:h-7 max-sm:px-3", TOUCH)}><Plus aria-hidden className="size-3" />Tag</button>
+        : <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={add} placeholder="work, ideas" aria-label="Add tags"
+            onKeyDown={(e) => { if (e.key === "Enter") add(); else if (e.key === "Escape") { e.stopPropagation(); setDraft(null); } }}
+            className="focus-ring h-6 w-32 rounded-full border bg-transparent px-2 text-meta text-foreground max-sm:h-touch max-sm:text-base" />)}
+    </span>
+  );
+}
+
+/** The open note: title and actions, its facts and tags, then the body (notes.body.tsx) with action items and decisions beside it. */
 export function NotesPane({ open, actions, taskHref, onBack }: Props) {
   const { note } = open;
   const [history, setHistory] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [tagText, setTagText] = useState("");
+  const [said, setSaid] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   // Privacy mode serves the note masked: read-only while it is on (unknown counts as on), and read again when it flips so a masked text is never what gets saved.
   const privacy = usePrivacy();
   const readOnly = privacy !== false;
   const seen = useRef(privacy);
   useEffect(() => { if (seen.current !== undefined && privacy !== undefined && seen.current !== privacy) void open.reload().catch((e) => setProblem(`Could not read the note again: ${e instanceof Error ? e.message : String(e)}`)); seen.current = privacy; }, [privacy]);
-  useEffect(() => { setTagText(note?.tags.map((t) => `#${t}`).join(" ") ?? ""); setHistory(false); setProblem(null); }, [note?.id]);
+  useEffect(() => { setHistory(false); setProblem(null); setAsking(false); }, [note?.id]);
+  useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(null), SAID_MS); return () => clearTimeout(t); }, [said]);
   const hasRecording = !!note?.recording;
   const rec = useRecording(hasRecording && !readOnly ? note.id : null, open); // privacy mode also takes away what was already read, and stops the player
-  const player = usePlayer(rec.detail);
   if (open.loadError) return <p role="alert" className="text-sm text-tone-danger-fg">{open.loadError}</p>;
   if (!note) return open.loading ? <div className="flex flex-col gap-3"><Skeleton label="Loading the note" className="h-9" /><Skeleton label="Loading the note" className="h-64" /></div> : null;
   const canAct = open.save !== "conflict"; // an action saves the pending edits first; it cannot while a conflict waits for a choice
-  const commitTags = () => { const next = parseTags(tagText); if (next.join(" ") !== note.tags.join(" ")) open.edit({ tags: next }); setTagText(next.map((t) => `#${t}`).join(" ")); };
+  const copyLink = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}${hashHref("/notes", { id: note.id })}`).then(() => setSaid("Link copied."), (e: unknown) => setProblem(`Could not copy the link: ${whyFailed(e)}`));
+  const items = actionItems(open.body), decisions = decisionsOf(open.body);
+  const seconds = rec.detail?.seconds ?? note.recording?.seconds ?? 0;
   return (
-    <article className="flex min-w-0 flex-col gap-4" aria-label={`Note: ${open.title}`}>
-      <div className="flex items-center justify-between gap-2">
-        <Button size="sm" variant="ghost" className="md:hidden" onClick={onBack}><ArrowLeft aria-hidden />All notes</Button>
-        <p role="status" aria-live="polite" className={`ml-auto text-meta ${open.save === "saved" ? "text-muted-foreground" : open.save === "dirty" || open.save === "saving" ? "text-fg-subtle" : "text-tone-danger-fg"}`}>{SAVE_TEXT[open.save]}{open.saveError ? `: ${open.saveError}` : ""}</p>
-      </div>
-      {/* A text area only so that a long title wraps; a title has no line breaks. */}
-      <textarea rows={1} value={open.title} readOnly={readOnly} onChange={(e) => open.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-        aria-label="Title" placeholder="Untitled note" maxLength={200}
-        className="field-sizing-content w-full min-w-0 resize-none border-0 bg-transparent py-1 text-title font-semibold outline-hidden placeholder:text-muted-foreground" />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted-foreground">
-        <NoteAuthorLine note={note} now={Date.now()} />
-        <span title={stamp(note.created)}>Created {new Date(note.created).toLocaleDateString()}</span>
-        <span title={stamp(note.updated)}>Updated {new Date(note.updated).toLocaleString()}</span>
-        <Input value={tagText} readOnly={readOnly} onChange={(e) => setTagText(e.target.value)} onBlur={commitTags} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget.blur())} placeholder="#tags, separated by spaces" aria-label="Tags" className="h-7 max-w-64 flex-1 text-meta md:text-meta" />
-      </div>
-      <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
-        onSummarise={() => void actions.summarise()} rewrite={hasRecording ? { disabled: readOnly || !canAct || !canRewrite(rec.detail), onClick: () => void actions.rewriteSummary().then(rec.refresh) } : undefined} onPromote={(k) => void actions.promote(k)} onTrash={() => void actions.trash()} />
+    <article className="flex min-w-0 flex-col gap-3" aria-label={`Note: ${open.title}`}>
+      <header className="flex min-w-0 flex-col gap-1.5">
+        {/* On a phone "All notes" and the actions share the first row and the title follows under them. */}
+        <div className="flex min-w-0 items-start gap-2 max-md:flex-wrap">
+          <Button size="sm" variant="ghost" className="-ml-2 md:hidden" onClick={onBack}><ArrowLeft aria-hidden />All notes</Button>
+          <NoteTitle open={open} readOnly={readOnly} className="text-2xl leading-8 tracking-tight max-md:order-last max-md:text-title md:flex-1" />
+          <div className="ml-auto flex-none">
+            <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
+              onSummarise={() => void actions.summarise()} rewrite={hasRecording ? { disabled: readOnly || !canAct || !canRewrite(rec.detail), onClick: () => void actions.rewriteSummary().then(rec.refresh) } : undefined}
+              onCopyLink={() => void copyLink()} onPromote={(k) => void actions.promote(k)} deleteAudio={hasAudio(rec.detail) ? { disabled: readOnly || rec.busy, onClick: () => setAsking(true) } : undefined} onTrash={() => void actions.trash()} />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-muted-foreground">
+          <time dateTime={note.updated} title={timesTitle(note)}>{dayAndTime(note.updated, Date.now())}</time>
+          {hasRecording && seconds > 0 && <span className="inline-flex items-center gap-1 tabular-nums"><Mic aria-hidden className="size-3" />{lengthText(seconds)}</span>}
+          <NoteAuthorLine note={note} now={Date.now()} />
+          <NoteTags key={note.id} tags={note.tags} readOnly={readOnly} onChange={(tags) => open.edit({ tags })} />
+          <span role="status" className="text-foreground">{said}</span>
+        </div>
+      </header>
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {open.save === "conflict" && <NoteConflictBanner busy={actions.busy} onUseDisk={() => void open.reload()} onKeepMine={() => void open.keepMine()} />}
       {history && <NoteHistory noteId={note.id} refresh={note.etag} onRestore={actions.restoreVersion} onClose={() => setHistory(false)} />}
-      {hasRecording && <RecordingHead rec={rec} player={player} readOnly={readOnly} hidden={privacy === true} />}
-      <NotesEditor key={`${note.id}:${open.rev}`} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={setProblem} />
-      <NoteItems items={actionItems(open.body)} canMake={canAct} onMake={actions.makeTask} taskHref={taskHref} />
-      <NoteDecisions items={decisionsOf(open.body)} canSave={canAct} onSave={actions.saveDecision} />
-      {hasRecording && <RecordingText detail={rec.detail} player={player} />}
+      <NoteBody key={note.id} open={open} note={note} rec={rec} privacy={privacy} onProblem={setProblem}
+        side={items.length || decisions.length ? <>
+          <NoteItems items={items} canMake={canAct} onMake={actions.makeTask} taskHref={taskHref} />
+          <NoteDecisions items={decisions} canSave={canAct} onSave={actions.saveDecision} />
+        </> : undefined} />
+      <DeleteAudioDialog rec={rec} open={asking} onClose={() => setAsking(false)} />
     </article>
   );
 }

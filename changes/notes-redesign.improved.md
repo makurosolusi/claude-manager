@@ -1,0 +1,1 @@
+**Notes are easier to find and read.** Show only recordings, voice notes or text, see your notes in clear groups with counts, and read what was really said in its own Original text tab. [Open Notes](#/notes)

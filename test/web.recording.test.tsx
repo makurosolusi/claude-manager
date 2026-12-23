@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { RecDetail, Recording, RecSegment } from "../src/notes/notes.rec.types.ts";
 import { NoteItems } from "../src/web/components/notes.items.tsx";
 import { kindOf, RecordingBarView, warningOf, type BarProps } from "../src/web/components/recording.bar.tsx";
-import { noticesOf, RecordingHead, RecordingText, trackAt, type PlayerState } from "../src/web/components/recording.panel.tsx";
+import { factsOf, lengthText, noticesOf, RecordingHead, RecordingPlayer, trackAt, type PlayerState } from "../src/web/components/recording.panel.tsx";
 import { StartFacts } from "../src/web/components/recording.start.tsx";
 import type { Note } from "../src/notes/notes.types.ts";
 import { BULK_BAR_PLACE } from "../src/web/components/reminder.bars.tsx";
@@ -31,8 +31,6 @@ const player = (d: RecDetail, over: Partial<PlayerState> = {}): PlayerState => {
   const tracks = tracksOf(d.recording.segs), last = tracks.at(-1)!;
   return { tracks, total: last.start + last.ms, pos: 0, playing: false, loading: false, speed: 1, error: null, toggle: noop, seek: noop, setSpeed: noop, ...over };
 };
-const head = (d: RecDetail, over: Partial<PlayerState> = {}, error: string | null = null) =>
-  <RecordingHead rec={{ detail: d, error, busy: false, refresh: noop, act: noop }} player={player(d, over)} readOnly={false} />;
 const words = (d: RecDetail) => noticesOf(d).map((n) => html(<>{n.text}</>).replace(/<[^>]+>/g, ""));
 const actions = (d: RecDetail) => noticesOf(d).map((n) => n.action);
 
@@ -102,8 +100,8 @@ describe("what the note says about its recording", () => {
     ["provider down", detail({ state: "waiting", why: "retry" }), ["The audio is saved. The text could not be written yet; it is tried again every 5 minutes."], ["Try again"]],
     ["private", detail({ state: "held", why: "private" }), ["This project is private. Writing the text sends the audio to OpenRouter and the text to Claude."], ["Write the text"]],
     ["failed parts", detail({ segs: [seg(1), seg(2, { state: "failed", text: null }), seg(3, { state: "failed", text: null })] }), ["2 parts could not be written. The audio is saved."], ["Try again"]],
-    ["failed summary", detail({ summary: { state: "failed", hash: null, usd: null } }), ["The summary could not be written. The full text is below."], ["Try again"]],
-    ["too long", detail({ why: "too-long", summary: { state: "failed", hash: null, usd: null } }), ["The text is too long for a summary. The full text is below."], [undefined]],
+    ["failed summary", detail({ summary: { state: "failed", hash: null, usd: null } }), ["The summary could not be written. The original text is in its tab."], ["Try again"]],
+    ["too long", detail({ why: "too-long", summary: { state: "failed", hash: null, usd: null } }), ["The text is too long for a summary. The original text is in its tab."], [undefined]],
     ["nobody spoke", detail({ segs: [seg(1, { state: "silent", text: null })] }), ["No words were heard in this recording."], [undefined]],
     ["all done", detail(), [], []],
   ];
@@ -118,25 +116,21 @@ describe("what the note says about its recording", () => {
   });
   test("a private project with no key: nothing to click yet", () => expect(actions(detail({ state: "held", why: "private" }, { price: null }))[0]).toMatchObject({ disabled: true }));
   test("length, size and cost; a cost nobody knows says so", () => {
-    expect(text(head(detail()))).toContain("1:30 · 5.0 MB · Text and summary cost $0.06");
-    expect(text(head(detail({}, { usd: null })))).toContain("Cost unknown");
-  });
-  test("deleted audio: no player, no second Delete", () => {
-    const out = html(head(detail({ audio: "deleted" }, { bytes: 0 }), { tracks: [] }));
-    expect(out).toContain("Audio deleted");
-    expect(out).not.toContain('aria-label="Player"');
-    expect(out).not.toContain("lucide-trash");
+    expect(factsOf(detail())).toBe("1:30 · 5.0 MB · Text and summary cost $0.06");
+    expect(factsOf(detail({}, { usd: null }))).toContain("Cost unknown");
+    expect(factsOf(detail({ audio: "deleted" }, { bytes: 0 }))).toContain("Audio deleted");
   });
   test("privacy mode shows nothing of it; a recording that can't be read says why", () => {
     const rec = { detail: detail(), error: null, busy: false, refresh: noop, act: noop };
-    expect(text(<RecordingHead rec={rec} player={player(detail())} readOnly hidden />)).toBe("|The recording is hidden in privacy mode.|");
-    expect(text(<RecordingHead rec={{ ...rec, detail: null, error: "The host is off." }} player={player(detail())} readOnly={false} />)).toContain("The recording could not be read: The host is off.");
+    expect(text(<RecordingHead rec={rec} readOnly hidden />)).toBe("|The recording is hidden in privacy mode.|");
+    expect(text(<RecordingHead rec={{ ...rec, detail: null, error: "The host is off." }} readOnly={false} />)).toContain("The recording could not be read: The host is off.");
+    expect(text(<RecordingHead rec={{ ...rec, detail: detail({ state: "waiting", why: "retry" }) }} readOnly={false} />)).toContain("|Try again|");
   });
 });
 
-describe("player and full text", () => {
+describe("player", () => {
   test("position and speed are native controls with names and a spoken time", () => {
-    const out = html(head(detail(), { pos: 31_000 }));
+    const out = html(<RecordingPlayer p={player(detail(), { pos: 31_000 })} />);
     expect(out).toContain('type="range"');
     expect(out).toContain('aria-valuetext="0:31 of 1:30"');
     expect(out).toContain('aria-label="Speed"');
@@ -146,23 +140,8 @@ describe("player and full text", () => {
     const tracks = tracksOf([seg(1), seg(2), seg(3)]);
     expect([0, 29_999, 30_000, 89_999, 90_000].map((ms) => trackAt(tracks, ms))).toEqual([0, 0, 1, 2, 2]);
   });
-  test("a paragraph per part with the time it starts at; repeated words once; holes named", () => {
-    const d = detail({ segs: [
-      seg(1, { cut: "hard", text: "we ship on Friday" }), seg(2, { at: T0 + 29_000, text: "on Friday if the tests pass" }),
-      seg(3, { at: T0 + 20 * 60_000, state: "failed", text: null }), seg(4, { at: T0 + 20 * 60_000 + 30_000, state: "silent", text: null }),
-    ] });
-    const out = text(<RecordingText detail={d} player={player(d)} />);
-    expect(out).toMatch(/\|0:00\|we ship on Friday\|0:30\|if the tests pass\|Not recorded \d\d:\d\d-\d\d:\d\d\|0:59\|This part could not be written\.\|/);
-    expect(html(<RecordingText detail={d} player={player(d)} />)).toContain('aria-label="Play from 0:30"');
-  });
-  test("people's words are text, never HTML", () => {
-    const d = detail({ segs: [seg(1, { text: "<img src=x onerror=alert(1)>" })] });
-    expect(html(<RecordingText detail={d} player={player(d)} />)).not.toContain("<img");
-  });
-  test("deleted audio: the times stay, but there is nothing to click", () => {
-    const d = detail({ audio: "deleted" });
-    expect(html(<RecordingText detail={d} player={player(d)} />)).not.toContain("<button");
-  });
+  test("no audio, no player", () => expect(html(<RecordingPlayer p={player(detail(), { tracks: [] })} />)).toBe(""));
+  test("the length in words", () => expect([40, 90, 724, 3600, 3900].map(lengthText)).toEqual(["40 s", "2 min", "12 min", "1 h", "1 h 5 min"]));
 });
 
 describe("Send to chat of a recorded note", () => {

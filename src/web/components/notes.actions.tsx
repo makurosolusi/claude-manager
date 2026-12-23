@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { FileSearch, History, MessageSquareText, Pin, PinOff, RefreshCw, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button.tsx";
+import { FileSearch, History, Link2, ListChecks, MessageSquareText, MoreHorizontal, Pin, RefreshCw, Trash2, VolumeX } from "lucide-react";
+import { MenuRows, type MenuAction } from "@/components/people.menu.tsx";
+import { IconButton } from "@/components/ui/icon.button.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
+import { cn } from "@/lib/cn.ts";
 
 interface Props {
   pinned: boolean;
@@ -12,32 +14,32 @@ interface Props {
   onSummarise: () => void;
   /** Set on a recorded note, instead of Summarise with manager: what people said never goes to a manager that can act on it. */
   rewrite?: { disabled: boolean; onClick: () => void };
+  onCopyLink: () => void;
   onPromote: (kind: "research" | "plan") => void;
+  /** Set while the note has audio that can be deleted; asks first. */
+  deleteAudio?: { disabled: boolean; onClick: () => void };
   onTrash: () => void;
 }
 
-/** What the owner can do with the open note beyond writing in it. */
-export function NoteActions({ pinned, historyOpen, busy, onPin, onHistory, onSummarise, rewrite, onPromote, onTrash }: Props) {
-  const [promoting, setPromoting] = useState(false);
+/** What the owner can do with the open note beyond writing in it: Pin, and the rest under More with Move to trash set apart. */
+export function NoteActions({ pinned, historyOpen, busy, onPin, onHistory, onSummarise, rewrite, onCopyLink, onPromote, deleteAudio, onTrash }: Props) {
+  const more: MenuAction[] = [
+    { label: historyOpen ? "Hide history" : "History", icon: History, onClick: onHistory },
+    rewrite
+      ? { label: "Write the summary again", icon: RefreshCw, hint: "From the original text of the recording", disabled: busy || rewrite.disabled, onClick: rewrite.onClick }
+      : { label: "Summarise with manager", icon: MessageSquareText, hint: "Sends the note to the manager of your chat", disabled: busy, onClick: onSummarise },
+    { label: "Copy link", icon: Link2, onClick: onCopyLink },
+    { label: "Make a research file", icon: FileSearch, disabled: busy, onClick: () => onPromote("research") },
+    { label: "Make a plan", icon: ListChecks, disabled: busy, onClick: () => onPromote("plan") },
+    ...(deleteAudio ? [{ label: "Delete audio", icon: VolumeX, hint: "Text and summary stay", disabled: busy || deleteAudio.disabled, onClick: deleteAudio.onClick }] : []),
+  ];
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Note actions">
-      <Button size="sm" variant="outline" disabled={busy} onClick={onPin} aria-pressed={pinned}>
-        {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}{pinned ? "Unpin" : "Pin"}
-      </Button>
-      <Button size="sm" variant={historyOpen ? "secondary" : "outline"} aria-pressed={historyOpen} onClick={onHistory}><History aria-hidden />History</Button>
-      {rewrite
-        ? <Button size="sm" variant="outline" disabled={busy || rewrite.disabled} onClick={rewrite.onClick} title="Write a new summary from the full text of the recording"><RefreshCw aria-hidden />Write the summary again</Button>
-        : <Button size="sm" variant="outline" disabled={busy} onClick={onSummarise} title="Send the note to the manager of your chat and ask for a summary and follow-ups"><MessageSquareText aria-hidden />Summarise with manager</Button>}
-      {promoting ? (
-        <span className="flex items-center gap-1.5" role="group" aria-label="Promote to">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => { setPromoting(false); onPromote("research"); }}>Research</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => { setPromoting(false); onPromote("plan"); }}>Plan</Button>
-          <Button size="sm" variant="ghost" onClick={() => setPromoting(false)}>Cancel</Button>
-        </span>
-      ) : (
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => setPromoting(true)} title="Make a research or plan file and board card from this note"><FileSearch aria-hidden />Promote…</Button>
-      )}
-      <Button size="sm" variant="ghost" disabled={busy} onClick={onTrash} className="text-destructive hover:text-destructive"><Trash2 aria-hidden />Delete</Button>
+    <div className="flex flex-none items-center gap-1" role="group" aria-label="Note actions">
+      <IconButton label={pinned ? "Unpin" : "Pin"} pressed={pinned} disabled={busy} onClick={onPin}><Pin aria-hidden className={cn("size-4", pinned && "fill-current")} /></IconButton>
+      <Popover align="end" label="More actions" trigger={(t) => <IconButton label="More" {...t}><MoreHorizontal aria-hidden className="size-5" /></IconButton>}>
+        <MenuRows label="More actions" items={more} />
+        <div className="border-t"><MenuRows label="Remove" items={[{ label: "Move to trash", icon: Trash2, danger: true, disabled: busy, onClick: onTrash }]} /></div>
+      </Popover>
     </div>
   );
 }

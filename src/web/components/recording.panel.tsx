@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { LoaderCircle, Mic, Pause, Play, ScrollText, Trash2 } from "lucide-react";
-import { clockOf, gapText, textLines } from "../../notes/notes.rec.lines.ts";
+import { LoaderCircle, Pause, Play } from "lucide-react";
 import type { RecDetail } from "../../notes/notes.rec.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -16,7 +15,7 @@ import { deleteAudio, recordingOf, retryRecording, segmentBlob } from "@/lib/rec
 import { fmtRecTime, tracksOf, type RecTrack } from "@/lib/rec.cut.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
-// The recording of an open note: player and state above the text (RecordingHead), the timed full text below it (RecordingText).
+// The recording of an open note: how far its text is (RecordingHead) and its player (RecordingPlayer). What was said is in recording.text.tsx.
 
 const POLL_MS = 3000;
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2] as const;
@@ -191,11 +190,13 @@ export function usePlayer(detail: RecDetail | null): PlayerState {
   };
 }
 
-function Player({ p }: { p: PlayerState }) {
+/** The recording in one row: play, position, time and speed. Nothing without audio. */
+export function RecordingPlayer({ p }: { p: PlayerState }) {
+  if (p.tracks.length === 0) return null;
   const time = `${fmtRecTime(p.pos)} of ${fmtRecTime(p.total)}`;
   return (
-    <div role="group" aria-label="Player" className="flex min-w-0 items-center gap-2 sm:gap-3">
-      <Button variant="outline" className="size-11 flex-none rounded-full p-0 has-[>svg]:px-0" aria-label={p.playing ? "Pause" : "Play"} onClick={p.toggle}>
+    <div role="group" aria-label="Player" className="flex min-w-0 items-center gap-2 rounded-lg border bg-card py-1 pr-1.5 pl-1.5 sm:gap-3">
+      <Button className="size-9 flex-none rounded-full p-0 has-[>svg]:px-0 max-sm:size-11" aria-label={p.playing ? "Pause" : "Play"} title={p.playing ? "Pause" : "Play"} onClick={p.toggle}>
         {p.loading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : p.playing ? <Pause aria-hidden className="fill-current" /> : <Play aria-hidden className="fill-current" />}
       </Button>
       <input type="range" min={0} max={Math.ceil(p.total / 1000)} step={1} value={Math.round(p.pos / 1000)} aria-label="Position" aria-valuetext={time} onChange={(e) => p.seek(Number(e.target.value) * 1000)}
@@ -215,6 +216,15 @@ interface Notice { text: ReactNode; work?: boolean; action?: { label: string; wh
 
 const KEY_LINK = <a href={SPEECH_SETTINGS_HREF} className="focus-ring rounded-sm underline underline-offset-2">Settings › Voice</a>;
 
+export const REC_HIDDEN = "The recording is hidden in privacy mode.";
+export const NO_WORDS = "No words were heard in this recording.";
+
+/** How many parts with audio the text writer is done with (written, silent or given up), of how many. */
+export function writtenOf(d: RecDetail): { written: number; parts: number } {
+  const parts = d.recording.segs.filter((s) => s.bytes > 0);
+  return { written: parts.filter((s) => s.state !== "new").length, parts: parts.length };
+}
+
 /** What the note says about the state of its recording; empty when all is done. */
 export function noticesOf(d: RecDetail): Notice[] {
   const { state, why, segs, summary, audio } = d.recording;
@@ -225,7 +235,7 @@ export function noticesOf(d: RecDetail): Notice[] {
     case "held": return d.price
       ? [{ text: `This project is private. Writing the text sends the audio to ${d.price.provider} and the text to Claude.`, action: { label: "Write the text", what: "text" } }]
       : [{ text: <>This project is private, so nothing was sent. To get the text, first add an OpenAI or OpenRouter key in {KEY_LINK}.</>, action: { label: "Write the text", what: "text", disabled: true } }];
-    case "writing": return [{ work: true, text: `Writing the text: ${parts.filter((s) => s.state !== "new").length} of ${plural(parts.length, "part")}` }];
+    case "writing": return [{ work: true, text: `Writing the text: ${writtenOf(d).written} of ${plural(parts.length, "part")}` }];
     case "summarising": return [{ work: true, text: "Writing the summary…" }];
     case "waiting":
       if (why === "no-key") return [{ text: <>The audio is saved. Add an OpenAI or OpenRouter key in {KEY_LINK} and the text starts by itself.</> }];
@@ -233,12 +243,12 @@ export function noticesOf(d: RecDetail): Notice[] {
       return [{ text: "The audio is saved. The text could not be written yet; it is tried again every 5 minutes.", action: { label: "Try again", what: "text" } }];
     case "ready": {
       const out: Notice[] = [];
-      if (!parts.some((s) => s.state !== "silent")) return [{ text: "No words were heard in this recording." }];
+      if (!parts.some((s) => s.state !== "silent")) return [{ text: NO_WORDS }];
       if (failed) out.push(audio === "kept"
         ? { text: `${plural(failed, "part")} could not be written. The audio is saved.`, action: { label: "Try again", what: "text" } }
         : { text: `${plural(failed, "part")} ${failed === 1 ? "has" : "have"} no text, and the audio is deleted.` });
-      if (why === "too-long") out.push({ text: "The text is too long for a summary. The full text is below." });
-      else if (summary.state === "failed") out.push({ text: "The summary could not be written. The full text is below.", action: { label: "Try again", what: "summary" } });
+      if (why === "too-long") out.push({ text: "The text is too long for a summary. The original text is in its tab." });
+      else if (summary.state === "failed") out.push({ text: "The summary could not be written. The original text is in its tab.", action: { label: "Try again", what: "summary" } });
       return out;
     }
   }
@@ -249,79 +259,54 @@ export const canRewrite = (d: RecDetail | null): boolean => d?.recording.state =
 
 const DONE = new Set(["writing", "waiting", "summarising", "ready"]);
 /** "12:04 · 5.2 MB · Text and summary cost $0.06" */
-function factsOf(d: RecDetail): string {
+export function factsOf(d: RecDetail): string {
   const { recording: r } = d;
   const spent = r.segs.some((s) => s.state === "done") || r.summary.state === "done";
   const cost = !DONE.has(r.state) || !spent ? null : d.usd === null ? "Cost unknown" : `Text and summary cost ${fmtUsd(d.usd)}`;
   return [fmtRecTime(d.seconds * 1000), r.audio === "deleted" ? "Audio deleted" : d.bytes > 0 ? fmtBytes(d.bytes) : null, cost].filter(Boolean).join(" · ");
 }
 
-interface HeadProps { rec: RecordingState; player: PlayerState; readOnly: boolean; /** Privacy mode is on: voices and words stay off the screen. */ hidden?: boolean }
-/** Above the note's text: the player, how far the text is, and "Delete audio". */
-export function RecordingHead({ rec, player, readOnly, hidden }: HeadProps) {
-  const [asking, setAsking] = useState(false);
+/** True while the note has audio that can be deleted. */
+export const hasAudio = (d: RecDetail | null): boolean => !!d && d.recording.audio === "kept" && !isRunning(d) && d.bytes > 0;
+
+/** How long a recording is, in words: "40 s", "12 min", "1 h 5 min". */
+export function lengthText(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const min = Math.round(seconds / 60);
+  return min < 60 ? `${min} min` : [`${Math.floor(min / 60)} h`, min % 60 ? `${min % 60} min` : ""].filter(Boolean).join(" ");
+}
+
+const NOTE_LINE = "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm";
+/** Above the player: how far the text and the summary are, and what went wrong. Nothing when all is done. */
+export function RecordingHead({ rec, readOnly, hidden }: { rec: RecordingState; readOnly: boolean; /** Privacy mode is on: voices and words stay off the screen. */ hidden?: boolean }) {
   const { detail: d, error } = rec;
-  if (hidden) return <p className="text-sm text-muted-foreground">The recording is hidden in privacy mode.</p>;
-  if (!d) return error ? <p role="alert" className="text-sm text-tone-danger-fg">The recording could not be read: {error}</p> : <Skeleton label="Loading the recording" className="h-24" />;
-  const { note, audio, segs } = d.recording;
-  const running = isRunning(d);
-  const unwritten = segs.some((s) => s.state === "new" && s.bytes > 0);
+  if (hidden) return <p className={cn(NOTE_LINE, "text-muted-foreground")}>{REC_HIDDEN}</p>;
+  if (!d) return error ? <p role="alert" className="text-sm text-tone-danger-fg">The recording could not be read: {error}</p> : <Skeleton label="Loading the recording" className="h-12" />;
+  const { note } = d.recording;
   return (
-    <section aria-label="Recording of this note" className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="flex items-center gap-1.5 text-ui font-medium"><Mic aria-hidden className="size-4 text-muted-foreground" />Recording</h2>
-        <span className="text-meta text-muted-foreground tabular-nums">{factsOf(d)}</span>
-        {audio === "kept" && !running && d.bytes > 0 && (
-          <Button size="sm" variant="ghost" disabled={readOnly || rec.busy} className="ml-auto text-muted-foreground" onClick={() => setAsking(true)}><Trash2 aria-hidden />Delete audio</Button>
-        )}
-      </div>
-      {player.tracks.length > 0 && <Player p={player} />}
-      {player.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{player.error}</p>}
+    <>
       <div role="status" className="flex flex-col gap-1 empty:hidden">
         {noticesOf(d).map((n, i) => (
-          <div key={i} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <p className="flex min-w-0 items-center gap-2">{n.work && <LoaderCircle aria-hidden className="size-4 flex-none text-muted-foreground motion-safe:animate-spin" />}<span className="min-w-0">{n.text}</span></p>
+          <div key={i} className={NOTE_LINE}>
+            <p className="flex min-w-0 flex-1 items-center gap-2">{n.work && <LoaderCircle aria-hidden className="size-4 flex-none text-muted-foreground motion-safe:animate-spin" />}<span className="min-w-0">{n.text}</span></p>
             {n.action && <Button size="sm" variant="outline" disabled={readOnly || rec.busy || n.action.disabled}
               onClick={() => { const { what, overCap } = n.action!; rec.act(() => retryRecording(note, { what, ...(overCap ? { overCap } : {}) })); }}>{n.action.label}</Button>}
           </div>
         ))}
       </div>
-      {error && !running && <p role="alert" className="text-sm break-words text-tone-danger-fg">{error}</p>}
-      <ConfirmDialog open={asking} title="Delete audio" destructive confirmLabel="Delete audio" busy={rec.busy}
-        body={unwritten ? "Delete the audio? Part of it has no text yet and never will. This can't be undone." : "Delete the audio? The text and summary stay. This can't be undone."}
-        onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); rec.act(() => deleteAudio(note)); }} />
-    </section>
+      {error && !isRunning(d) && <p role="alert" className="text-sm break-words text-tone-danger-fg">{error}</p>}
+    </>
   );
 }
 
-/** Below the note: what was said, a paragraph per segment. A click on its time plays from there. */
-export function RecordingText({ detail, player }: { detail: RecDetail | null; player: PlayerState }) {
-  if (!detail || !detail.recording.segs.some((s) => s.text || s.state === "failed")) return null;
-  const { audio, segs } = detail.recording;
-  const tracks = tracksOf(segs);
+/** Asks before the audio goes; the text and the summary stay. */
+export function DeleteAudioDialog({ rec, open, onClose }: { rec: RecordingState; open: boolean; onClose: () => void }) {
+  if (!rec.detail) return null;
+  const { note, segs } = rec.detail.recording;
+  const unwritten = segs.some((s) => s.state === "new" && s.bytes > 0);
   return (
-    <section aria-label="Full text" className="min-w-0 rounded-lg border bg-card p-3">
-      <h2 className="mb-2 flex items-center gap-1.5 text-ui font-medium"><ScrollText aria-hidden className="size-4 text-muted-foreground" />Full text</h2>
-      <ol className="flex flex-col gap-2 sm:gap-1">
-        {textLines(detail.recording).map((l) => {
-          if (l.kind === "gap") return <li key={`gap-${l.from}`} className="py-1 text-meta text-muted-foreground">{gapText(l)}</li>;
-          const t = tracks[l.n - 1]!;
-          if (l.kind === "missing" && t.seg.state !== "failed") return null; // not written yet: the line above the note says how far it is
-          const at = fmtRecTime(t.start);
-          const now = player.playing && player.pos >= t.start && player.pos < t.start + t.ms;
-          return (
-            <li key={l.n} className="flex min-w-0 items-start gap-2 sm:gap-3">
-              {audio === "kept" && t.ms > 0
-                ? <button type="button" aria-label={`Play from ${at}`} title={`Said at ${clockOf(l.at)}`} onClick={() => player.seek(t.start, true)}
-                    className="focus-ring inline-flex min-h-touch w-16 flex-none items-center justify-start gap-1 rounded-sm text-meta text-primary tabular-nums underline-offset-4 hover:underline sm:min-h-6"><Play aria-hidden className="size-2.5 flex-none fill-current" />{at}</button>
-                : <span title={`Said at ${clockOf(l.at)}`} className="inline-flex min-h-6 w-16 flex-none items-center text-meta text-muted-foreground tabular-nums max-sm:min-h-touch">{at}</span>}
-              <p className={cn("min-w-0 flex-1 text-sm leading-6 [overflow-wrap:anywhere] max-sm:pt-2.5", l.kind === "missing" && "text-muted-foreground", now && "rounded-sm bg-accent")}>
-                {l.kind === "text" ? l.text : "This part could not be written."}
-              </p>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
+    <ConfirmDialog open={open} title="Delete audio" destructive confirmLabel="Delete audio" busy={rec.busy}
+      body={unwritten ? "Delete the audio? Part of it has no text yet and never will. This can't be undone." : "Delete the audio? The text and summary stay. This can't be undone."}
+      onCancel={onClose} onConfirm={() => { onClose(); rec.act(() => deleteAudio(note)); }} />
   );
 }
