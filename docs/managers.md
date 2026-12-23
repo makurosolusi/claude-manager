@@ -295,6 +295,7 @@ The app holds these in every project; nobody has to set them.
 - Every chat condenses at 200,000 tokens and keeps its prompt cache for one hour, unless you chose your own window or cache lifetime.
 - A coder, tester, writer or debugger runs on opus only when its brief has a line `Why opus:` with a reason of at least 15 characters. Architect, reviewer and your own agents are free.
 - A helper past 150,000 tokens of context is told once to commit what is done and report the rest as open. Past 250,000 only `git add`, `commit`, `status`, `diff`, a test run that names what it runs, and the report go through.
+- Every ten minutes the host compares each project's last hour with its own usual busy hour (median of seven days, from 20 busy hours on). At three times that, or when a chat or helper averages more than 250,000 tokens of context, opus needs `Why opus:` for every helper but architect and reviewer until midnight, and the project's manager gets one note with the cause and the numbers. Nothing is stopped. The findings are kept in `token-watch.json` in the app folder.
 
 ## Self-work meter
 

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import type { Pressure } from "../server/machine.types.ts";
+import { saverOn } from "../supervise/token.state.ts";
 import { availableMemory, memoryPressure } from "../storage/machine.memory.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { noteHold } from "./worker.held.ts";
@@ -82,17 +83,35 @@ const REASON_ROLES: ReadonlySet<unknown> = new Set(["coder", "tester", "writer",
 const WHY_OPUS_RE = /^[ \t]*Why opus:[ \t]*\S.{13,}\S/m;
 export const OPUS_REASON = 'claude-manager: opus costs several times more. Leave the model out (sonnet), or add a line "Why opus: <reason>" to the brief.';
 
+/** While the token watch holds a project (supervise/token.state.ts), only these run on opus without a reason. */
+const SAVER_FREE_ROLES: ReadonlySet<unknown> = new Set(["architect", "reviewer"]);
+export const SAVER_REASON = 'claude-manager: this project used far more tokens than usual today. Leave the model out (sonnet), or add a line "Why opus: <reason>" to the brief.';
+
+/** True when the token watch holds `cwd` today. Fails open: a file we cannot read must never block a launch. */
+function saving(cwd: unknown, now: number): boolean {
+  try {
+    return typeof cwd === "string" && saverOn(cwd, now);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: worker governor skipped the token watch: ${(err as Error).message}\n`);
+    return false;
+  }
+}
+
 /** The denial for a helper asked to run on opus with no reason, or null. */
-function opusResult(input: HookInput): PolicyResult | null {
+function opusResult(input: HookInput, now: number): PolicyResult | null {
   const ti = (input.tool_input ?? {}) as { model?: unknown; subagent_type?: unknown; prompt?: unknown };
-  if (ti.model !== "opus" || !REASON_ROLES.has(ti.subagent_type) || WHY_OPUS_RE.test(String(ti.prompt ?? ""))) return null;
-  return { decision: "deny", row: "unknown", cap: null, rule: "worker:opus", reason: OPUS_REASON };
+  if (ti.model !== "opus" || WHY_OPUS_RE.test(String(ti.prompt ?? ""))) return null;
+  let reason: string;
+  if (REASON_ROLES.has(ti.subagent_type)) reason = OPUS_REASON;
+  else if (!SAVER_FREE_ROLES.has(ti.subagent_type) && saving(input.cwd, now)) reason = SAVER_REASON;
+  else return null;
+  return { decision: "deny", row: "unknown", cap: null, rule: "worker:opus", reason };
 }
 
 /** The denial for an Agent launch: opus with no reason, or (a manager's) too many workers for this machine; else null. `machine` is a test seam. */
 export function governorResult(input: HookInput, env: Record<string, string | undefined>, now = Date.now(), machine: () => MachineLoad = readMachine): PolicyResult | null {
   if (input.tool_name !== "Agent" && input.tool_name !== "Task") return null;
-  const opus = opusResult(input);
+  const opus = opusResult(input, now);
   if (opus) return opus;
   if (input.agent_id !== undefined && input.agent_id !== null) return null;
   const managerId = env[HOST_SESSION_ENV] || input.session_id;
