@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowUp, AtSign, FolderSearch, Hash, Paperclip, Plus, Square, SquareSlash } from "lucide-react";
 import { ACCEPT_ALL_MIN, AcceptAllOf } from "@/components/needs.all.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -15,9 +15,7 @@ import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { NotSentLine } from "@/components/workspace.queue.tsx";
 import { PointingChip } from "@/components/pointing.chip.tsx";
 import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
-import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
-import { fbOptionId, RefMenu } from "@/components/workspace.feedback.menu.tsx";
-import { refQuery, useRefs, withRef, type Ref } from "@/lib/workspace.refs.ts";
+import { useBoxLists } from "@/components/workspace.composer.lists.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { getNeeds } from "@/lib/needs.store.ts";
 import { acceptAll } from "@/lib/overview.suggest.ts";
@@ -25,15 +23,10 @@ import type { NeedsView } from "../../needs/needs.types.ts";
 import { isYesToAll } from "../../tasks/questions.detect.ts";
 import { onPictureAgain, pictureFile, type OldPicture } from "@/lib/picture.again.ts";
 import { charsOver, textToFile, withTextFile } from "@/lib/workspace.attach.text.ts";
-import { useFileRows, type FileChoice } from "@/lib/workspace.mention.files.ts";
-import { ManagerMenu } from "@/components/workspace.mention.menu.tsx";
-import { atMenu, atQuery, useMentionPeers, useOwnLabel, withChoice, type ManagerChoice } from "@/lib/workspace.mention.manager.ts";
-import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import type { DraftImage } from "@/lib/chat.draft.ts";
 import { usePictureMarks } from "@/lib/picture.marks.use.ts";
-import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.slash.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
 import { Z } from "@/lib/layers.ts";
@@ -151,16 +144,6 @@ export interface ComposerFill { text: string; n: number; prefix?: boolean; /** P
 /** The box after a fill: a starter replaces the text; a prefix ("Ask the coder agent to follow up…: ") keeps the draft after it. */
 export const withFill = (cur: string, fill: Pick<ComposerFill, "text" | "prefix" | "gap">): string => (fill.prefix && cur.trim() ? `${fill.text}${fill.gap ?? ""}${cur.trimStart()}` : fill.text);
 
-/** What a key does to a menu over the box: `count` options can be moved over and picked; an `open` menu without any only closes on Esc. */
-export function menuKey(key: string, active: number, count: number, open: boolean): { do: "move" | "pick"; index: number } | { do: "close" } | null {
-  if (count > 0) {
-    const step = slashStep(key, active, count);
-    if (step !== null) return { do: "move", index: step };
-    if (key === "Enter" || key === "Tab") return { do: "pick", index: Math.min(active, count - 1) };
-  }
-  return open && key === "Escape" ? { do: "close" } : null;
-}
-
 /** What a free Esc does here. Stopping a turn also denies what it waits on, so while an approval or a question is open only the Stop button stops it. */
 export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolean }): "close-list" | "stop" | null =>
   s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
@@ -176,31 +159,14 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const [live, setLive] = useState("");
   useEffect(() => { if (!text.trim()) setDictated(false); }, [text]);
   const draft = useChatDraft(draftKey, text, attach);
-  const [dismissed, setDismissed] = useState(false);
-  const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const marks = usePictureMarks({ box: ref, text, setText, dictating: live !== "", attach });
-  const listId = useId();  const over = useDropFiles(marks.add);
+  const over = useDropFiles(marks.add);
   const mentions = useMentions();
   const drag = useMentionDrop(mentions.add);
-
-  const query = dismissed ? null : slashQuery(text);
-  const matches = query === null ? [] : filterSlash(slashItems(meta), query);
-  const withReports = useNavPresenceValue().feedback === true;
-  const refq = dismissed ? null : refQuery(text, withReports);
-  const refs = useRefs(refq, attach.rootId, withReports, managerId);
-  const atq = dismissed || query !== null || refq !== null ? null : atQuery(text);
-  const [peersFailed, setPeersFailed] = useState(false);
-  const peers = useMentionPeers(atq !== null, true, setPeersFailed);
-  const ownLabel = useOwnLabel(atq !== null, managerId);
-  const files = useFileRows(onBrowse && attach.rootId, atq);
-  // With nothing to pick a menu only says why, so an Enter after `@Nobody` or `#nothing` still sends.
-  const at = atq === null ? null : atMenu(peers, ownLabel, atq, Date.now(), files, peersFailed);
-  const atMatches = at?.items ?? [];
-  const count = refq !== null ? refs.items.length : at ? atMatches.length + files.items.length : matches.length;
-  const menu = query !== null || refq !== null || count > 0;
-  const optionId = (i: number) => (query === null ? fbOptionId : slashOptionId)(listId, i);
+  const clear = () => { setText(""); onNewChat(); };
+  const lists = useBoxLists({ text, setText, box: ref, meta, rootId: attach.rootId, filesRootId: onBrowse && attach.rootId, managerId, onClear: clear });
   /** He typed "ya semua": the answers it gives are shown, and nothing is sent yet. */
   const [accepting, setAccepting] = useState(false);
   const [againError, setAgainError] = useState<string | null>(null);
@@ -250,8 +216,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   // An Esc nothing else on the page used (lib/escape.ts): closes this box's own list, else stops a running turn.
   const onEsc = useRef<() => boolean>(() => false);
   onEsc.current = () => {
-    const does = escapeDoes({ list: accepting || menu || at !== null, working, waiting });
-    if (does === "close-list") { setDismissed(true); if (accepting) { setAccepting(false); focusComposer(); } }
+    const does = escapeDoes({ list: accepting || lists.open, working, waiting });
+    if (does === "close-list") { lists.close(); if (accepting) { setAccepting(false); focusComposer(); } }
     else if (does === "stop") { onStop(); focusComposer(); }
     return does === "close-list";
   };
@@ -277,7 +243,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
   const submit = (now = false) => {
-    if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
+    if (text.trim() === "/clear") { clear(); return; }
     if (!canSend) return;
     if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return; }
     setAccepting(false);
@@ -291,40 +257,13 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     attach.clear();
     mentions.clear();
   };
-  const pick = (it: SlashItem) => {
-    if (it.name === "clear") { setText(""); onNewChat(); return; }
-    setText(`/${it.name} `);
-    setActive(0);
-    ref.current?.focus();
-  };
-  const pickRef = (r: Ref) => {
-    setText((cur) => withRef(cur, r));
-    setActive(0);
-    ref.current?.focus();
-  };
-  const pickAt = (c: ManagerChoice | FileChoice) => {
-    setText((cur) => withChoice(cur, c));
-    setActive(0);
-    ref.current?.focus();
-  };
   const typeSign = (sign: string) => {
     setText((cur) => withSign(cur, sign) ?? cur);
-    setDismissed(false);
-    setActive(0);
+    lists.typed();
     requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
-    const act = menuKey(e.key, active, menu ? count : 0, menu || at !== null);
-    if (act) {
-      e.preventDefault();
-      if (act.do === "close") setDismissed(true);
-      else if (act.do === "move") setActive(act.index);
-      else if (refq !== null) pickRef(refs.items[act.index]!);
-      else if (at) pickAt(atMatches[act.index] ?? files.items[act.index - atMatches.length]!);
-      else pick(matches[act.index]!);
-      return;
-    }
+    if (e.nativeEvent.isComposing || lists.onKey(e)) return;
     if (e.key !== "Enter" || e.shiftKey || isTouch()) return;
     e.preventDefault();
     submit(working && (e.metaKey || e.ctrlKey));
@@ -338,9 +277,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         </div>
       )}
       <MentionDropZone {...drag} />
-      {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
-      {refq !== null && <RefMenu listId={listId} query={refq} {...refs} active={Math.min(active, Math.max(count - 1, 0))} onPick={pickRef} onHover={setActive} />}
-      {at && <ManagerMenu listId={listId} groups={at.groups} files={files.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickAt} onPickFile={pickAt} onHover={setActive} />}
+      {lists.node}
       {unsent && (text.trim() !== "" || attach.items.length > 0) && <div className="mb-2"><NotSentLine ready={unsent.ready && !readOnly} busy={!canSend} onSend={() => submit()} /></div>}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
@@ -359,12 +296,10 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           role="combobox"
           aria-label={placeholder}
           aria-autocomplete="list"
-          aria-expanded={menu}
-          aria-controls={menu ? listId : undefined}
-          aria-activedescendant={menu && count > 0 ? optionId(Math.min(active, count - 1)) : undefined}
+          {...lists.aria}
           placeholder={placeholder}
           enterKeyHint="enter"
-          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); setDismissed(false); setAccepting(false); setAgainError(null); setActive(0); }}
+          onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); lists.typed(); setAccepting(false); setAgainError(null); }}
           onKeyDown={onKey}
           onPaste={marks.onPaste}
           onFocus={marks.onFocus}

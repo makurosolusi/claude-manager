@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { menuKey, WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
+import { menuKey } from "../src/web/components/workspace.composer.lists.tsx";
+import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { ContactRows, messageHref } from "../src/web/components/workspace.dock.contacts.tsx";
 import { useAttachments } from "../src/web/lib/workspace.attach.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
