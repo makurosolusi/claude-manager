@@ -3,11 +3,11 @@ import { NOTE_TEMPLATES, type NoteMeta } from "../src/notes/notes.types.ts";
 import { templateBody } from "../src/notes/notes.templates.ts";
 import { listError, readGroups, toggleGroup, writeGroups } from "../src/web/lib/notes.list.use.ts";
 import {
-  actionItems, ago, cutGroups, EMPTY_NOTE, filterOf, groupNotes, isFiltered, NO_FILTER, parseTags, previewOf, projectNamer, projectOf, projectOptions, projectSlug, recordingWords, rowTime, scopeOf, sortNotes, tagCounts,
+  actionItems, ago, atOf, cutGroups, EMPTY_NOTE, filterOf, groupNotes, heardParts, isFiltered, NO_FILTER, parseTags, previewOf, projectNamer, projectOf, projectOptions, projectSlug, recordingWords, rowTime, scopeOf, sortNotes, tagCounts,
   TEMPLATE_CHOICES, timesTitle, titleOf, type NoteFilter,
 } from "../src/web/lib/notes.view.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
-import { cwdFor, filterHref } from "../src/web/pages/notes.page.tsx";
+import { cwdFor, filterHref, notesHref, openPatch } from "../src/web/pages/notes.page.tsx";
 import { activeChat } from "../src/web/lib/notes.actions.use.ts";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
@@ -144,6 +144,42 @@ describe("filters in the link", () => {
   test("another project closes the open note", () => {
     expect(filterHref(new URLSearchParams("id=note0001"), { scope: { kind: "project", id: "p1" } })).toBe("#/notes?root=p1");
     expect(filterHref(new URLSearchParams("id=note0001&root=p1&q=x"), { scope: { kind: "all" } })).toBe("#/notes?q=x");
+  });
+});
+
+describe("opening a note at what was said", () => {
+  const params = new URLSearchParams("id=note0001&q=budget&at=3");
+  test("a row with a spoken hit puts `at` in the link; every other way of opening drops it", () => {
+    expect(notesHref(new URLSearchParams("q=budget"), openPatch("note0002", 4))).toBe("#/notes?q=budget&at=4&id=note0002");
+    expect(notesHref(params, openPatch("note0002"))).toBe("#/notes?q=budget&id=note0002");
+    expect(notesHref(params, { id: undefined })).toBe("#/notes?q=budget");
+  });
+  test("a changed search drops `at`; another filter keeps it", () => {
+    expect(filterHref(params, { q: "budge" })).toBe("#/notes?id=note0001&q=budge");
+    expect(filterHref(params, NO_FILTER)).toBe("#/notes?id=note0001");
+    expect(filterHref(params, { kind: "voice" })).toBe("#/notes?id=note0001&at=3&kind=voice&q=budget");
+  });
+  test("`at` is a line number from 1, else nothing", () => {
+    expect(atOf(params)).toBe(3);
+    for (const bad of ["", "at=", "at=0", "at=-1", "at=1.5", "at=x"]) expect(atOf(new URLSearchParams(bad))).toBeUndefined();
+  });
+});
+
+describe("the searched words in a spoken piece", () => {
+  const marked = (text: string, q: string) => heardParts(text, q).filter((p) => p.hit).map((p) => p.text);
+  test("from the start of a word, without regard to case or accents, and every word of the search", () => {
+    expect(marked("The budget, then the Budgets.", "budg")).toEqual(["budg", "Budg"]);
+    expect(marked("Ketemu di Café Déjà", "cafe deja")).toEqual(["Café", "Déjà"]);
+    expect(marked("Café lagi", "café")).toEqual(["Café"]);
+    expect(marked("release the list", "lis rel")).toEqual(["rel", "lis"]);
+  });
+  test("nothing rather than the wrong thing: no mark inside a word or for an empty search", () => {
+    expect(marked("rebudget the plan", "budget")).toEqual([]);
+    expect(marked("budget", "  ")).toEqual([]);
+    expect(heardParts("a b", "zz")).toEqual([{ text: "a b", hit: false }]);
+  });
+  test("the parts put the text back together", () => {
+    expect(heardParts("…so the Café budget…", "cafe bud").map((p) => p.text).join("")).toBe("…so the Café budget…");
   });
 });
 

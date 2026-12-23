@@ -24,13 +24,35 @@ describe("notes list", () => {
   const items = [meta({ id: "id000001", title: "Plain note", tags: ["work"] }), meta({ id: "id000002", title: "Pinned note", pinned: true, tags: ["work", "idea"] }), meta({ id: "id000003", title: "Newer note", updated: "2026-12-18T11:50:00Z" })];
   test("shows search, tags, the pinned note first and when each changed", () => {
     const out = html(createElement(NotesList, { ...listProps, items }));
-    expect(out).toContain('aria-label="Search notes"');
+    expect(out).toContain('aria-label="Search notes and recordings"');
+    expect(out).toContain('placeholder="Notes and recordings"');
     expect(out).toContain("#work");
     expect(out).toContain("Pinned");
     expect(out.indexOf("Pinned note")).toBeLessThan(out.indexOf("Newer note"));
     expect(out.indexOf("Newer note")).toBeLessThan(out.indexOf("Plain note"));
     expect(out).toContain("10 min ago");
     expect(out).toContain("Created");
+  });
+  describe("a search hit in what was said", () => {
+    const said = (text: string, q: string) => html(createElement(NotesList, { ...listProps, filter: { ...NO_FILTER, q }, items: [meta({ title: "Budget call", excerpt: "Written text", heard: { in: "recording", n: 2, text } })] }));
+    test("shows the spoken piece with the words marked, labelled Said, also when the title matched", () => {
+      const out = said("so the budget is agreed", "budget");
+      expect(out).toContain('<span class="sr-only">Said: </span>');
+      expect(out).toMatch(/so the <mark[^>]*>budget<\/mark> is agreed/);
+      expect(out).not.toContain("Written text");
+      expect(out).toContain("Budget call");
+    });
+    test("markup in the spoken piece stays text", () => {
+      const out = said('<img src=x onerror="go()"> budget <b>', "budget");
+      expect(out).not.toContain("<img");
+      expect(out).not.toContain("<b>");
+      expect(out).toContain("&lt;img src=x");
+    });
+    test("without a search the row is as usual", () => {
+      const out = said("so the budget is agreed", "");
+      expect(out).toContain("Written text");
+      expect(out).not.toContain("Said:");
+    });
   });
   test("an empty list says so, and a long one says how many are shown", () => {
     expect(html(createElement(NotesList, { ...listProps, items: [], total: 0 }))).toContain("No notes yet");
