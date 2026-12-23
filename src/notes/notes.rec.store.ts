@@ -7,7 +7,7 @@ import { freeDiskBytes } from "../nodes/nodes.disk.ts";
 import { UUID_RE } from "./notes.assets.ts";
 import { NOTE_ID_RE, NOTES_FILE_MODE } from "./notes.paths.ts";
 import {
-  REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_SEGMENTS_MAX, REC_STAGED_KEEP_MS, REC_START_FREE_BYTES,
+  REC_FIX_MAX, REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_SEGMENTS_MAX, REC_STAGED_KEEP_MS, REC_START_FREE_BYTES,
   type RecBrief, type RecEnd, type RecErrorCode, type Recording, type RecordingVerbs, type RecPartResult, type RecSegment, type RecState,
 } from "./notes.rec.types.ts";
 
@@ -103,11 +103,13 @@ function diskError(what: string, err: unknown): Error {
   return new Error(`${what}: ${(err as Error).message}`, { cause: err });
 }
 
-const briefs = new Map<string, { stamp: string; brief: RecBrief }>();
+/** What was taken from each rec.json, by its path; `stamp` tells whether the file changed since. */
+export type RecCache<T> = Map<string, { stamp: string; value: T }>;
 
-/** State and length of every recording by note id. rec.json is read again only after it changed; one that can't be read goes to `onBad`. */
-export function listBriefs(onBad: (note: string, err: Error) => void): Map<string, RecBrief> {
-  const out = new Map<string, RecBrief>();
+/** What `take` makes of every recording, by note id. rec.json is read again only after it changed; one that can't be read goes to `onBad`. */
+export function scanRecordings<T>(cache: RecCache<T>, take: (rec: Recording) => T, onBad: (note: string, err: Error) => void): Map<string, T> {
+  const out = new Map<string, T>();
+  const seen = new Set<string>();
   let names: string[];
   try {
     statNoLink(recordingsRoot());
@@ -122,19 +124,24 @@ export function listBriefs(onBad: (note: string, err: Error) => void): Map<strin
       const st = statNoLink(path);
       if (!st) continue; // the host died between making the folder and rec.json: there is no recording
       const stamp = `${st.ino}:${st.mtimeMs}:${st.size}`;
-      let hit = briefs.get(path);
+      let hit = cache.get(path);
       if (hit?.stamp !== stamp) {
-        const rec = readRecording(note);
-        hit = { stamp, brief: { seconds: secondsOf(rec), state: rec.state } };
-        briefs.set(path, hit);
+        hit = { stamp, value: take(readRecording(note)) };
+        cache.set(path, hit);
       }
-      out.set(note, hit.brief);
+      seen.add(path);
+      out.set(note, hit.value);
     } catch (err) {
       onBad(note, err as Error);
     }
   }
+  for (const path of cache.keys()) if (!seen.has(path)) cache.delete(path);
   return out;
 }
+
+const briefs: RecCache<RecBrief> = new Map();
+/** State and length of every recording by note id. */
+export const listBriefs = (onBad: (note: string, err: Error) => void): Map<string, RecBrief> => scanRecordings(briefs, (rec) => ({ seconds: secondsOf(rec), state: rec.state }), onBad);
 
 /** The recording that runs or is paused, or null. */
 export function activeRecording(onBad: (note: string, err: Error) => void): Recording | null {
@@ -300,6 +307,7 @@ export function appendPart(p: PartArgs, nextOf: NextOf, now: number, free: FreeB
     seg.ms = Math.max(seg.ms, p.ms);
     // a segment the host closed at an idle end can still grow; its text then has to be written again
     Object.assign(seg, { closed: p.cut !== undefined, cut: p.cut ?? null, state: "new", tries: 0, text: null, usd: null } satisfies Partial<RecSegment>);
+    delete seg.fixed; // it corrected the old text
     if (!active) reopen(rec);
     rec.lastAt = new Date(now).toISOString();
     const left = free(recordingsRoot());
@@ -366,6 +374,21 @@ export function saveSegmentText(note: string, n: number, bytes: number, r: Pick<
   Object.assign(seg, { state: r.state, tries: r.tries, text: r.text, usd: r.usd });
   save(rec);
   return rec;
+}
+
+/** Stores the owner's correction beside the text of segment `n` (null takes it away) and returns the segment. 409 when it has no text. */
+export function fixSegment(note: string, n: unknown, text: unknown): RecSegment {
+  if (!Number.isSafeInteger(n) || (n as number) < 1) throw invalid("n: expected a segment number");
+  const fixed = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : text;
+  if (fixed !== null && (typeof fixed !== "string" || !fixed || fixed.length > REC_FIX_MAX)) throw invalid(`text: expected 1 to ${REC_FIX_MAX} characters, or null`);
+  const rec = readRecording(note);
+  const seg = rec.segs[(n as number) - 1];
+  if (!seg) throw new CliError(`note ${note} has no segment ${n}`, 1, "not_found");
+  if (seg.state !== "done" || !seg.text) throw new CliError("This part has no text to correct.", 1, "conflict");
+  if (fixed === null) delete seg.fixed;
+  else seg.fixed = fixed;
+  save(rec);
+  return seg;
 }
 
 /** The audio of segment `n`: only its first `bytes` bytes count. Null when there is none (unknown, empty or deleted). */

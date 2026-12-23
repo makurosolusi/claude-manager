@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { commandSummary } from "../src/policy/secret.redact.ts";
 
 // test-only: processes a test left running under its temp HOME. Host children outlive the host by design (handoff), so
 // a test that starts a real host or child must stop it; this finds the ones it didn't, by argv or environment.
@@ -6,8 +7,11 @@ import { readdirSync, readFileSync } from "node:fs";
 export interface LeftProc {
   pid: number;
   pgid: number;
+  /** For the failure message: argv only, never the environment (it holds tokens), secrets redacted, cut. */
   command: string;
 }
+
+const COMMAND_MAX = 200;
 
 const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
 
@@ -36,25 +40,30 @@ export async function procsUnder(dir: string): Promise<LeftProc[]> {
         const cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
         const env = readFileSync(`/proc/${pid}/environ`, "utf8");
         const pgid = Number(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]!.split(" ")[2]);
-        if (cmd.includes(dir) || env.includes(dir)) out.push({ pid, pgid, command: cmd });
+        if (cmd.includes(dir) || env.includes(dir)) out.push({ pid, pgid, command: commandSummary(cmd, COMMAND_MAX) });
       } catch (err) {
         if (errCode(err) !== "ENOENT" && errCode(err) !== "EACCES" && errCode(err) !== "ESRCH") throw err; // gone, or not ours
       }
     }
     return out;
   }
-  // macOS: -E appends the environment the process started with.
-  const r = realSpawn(["ps", "-axEww", "-o", "pid=,pgid=,command="], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  // macOS: -E appends the environment the process started with. Match on that, but report from a listing without it.
+  const found = (await ps("-axEww")).filter((p) => p.command.includes(dir) && !p.command.startsWith("ps "));
+  if (!found.length) return [];
+  const argv = new Map((await ps("-axww")).map((p) => [p.pid, p.command]));
+  return found.map((p) => ({ ...p, command: commandSummary(argv.get(p.pid) ?? "(exited)", COMMAND_MAX) }));
+}
+
+/** Every process as `ps` lists it, without this one and the `ps` itself. */
+async function ps(flags: string): Promise<LeftProc[]> {
+  const r = realSpawn(["ps", flags, "-o", "pid=,pgid=,command="], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([new Response(r.stdout).text(), new Response(r.stderr).text(), r.exited]);
   if (code !== 0) throw new Error(`ps exited ${code}: ${stderr.trim()}`);
-  for (const line of stdout.split("\n")) {
+  return stdout.split("\n").flatMap((line) => {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    if (!m || !m[3]!.includes(dir)) continue;
-    const pid = Number(m[1]);
-    if (pid === process.pid || pid === r.pid || m[3]!.startsWith("ps ")) continue;
-    out.push({ pid, pgid: Number(m[2]), command: m[3]!.split(" HOME=")[0]!.slice(0, 200) });
-  }
-  return out;
+    const pid = Number(m?.[1]);
+    return m && pid !== process.pid && pid !== r.pid ? [{ pid, pgid: Number(m[2]), command: m[3]! }] : [];
+  });
 }
 
 const signal = (p: LeftProc, sig: NodeJS.Signals) => {

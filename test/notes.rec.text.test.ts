@@ -321,6 +321,17 @@ describe("reading the text", () => {
     expect(paragraphs(seg(1, { cut: "hard", text: "kirim besok" }), seg(2, { at: T0 + 59_000, text: "Besok." }))).toEqual(["kirim besok"]);
   });
 
+  test("a corrected line reads as the owner wrote it, whole, with the original beside it; the next line stays as it was", () => {
+    const list = { segs: [seg(1, { cut: "hard", text: "kirim besok" }), seg(2, { at: T0 + 59_000, text: "besok pigi", fixed: "besok pagi", cut: "hard" }), seg(3, { at: T0 + 118_000, text: "pigi ya" })] };
+    expect(textLines(list)).toEqual([
+      { kind: "text", n: 1, at: T0, text: "kirim besok" }, { kind: "text", n: 2, at: T0 + 59_000, text: "besok pagi", original: "besok pigi" }, { kind: "text", n: 3, at: T0 + 118_000, text: "ya" },
+    ]);
+    expect(fullText(list)).toBe("14:00 kirim besok\n\n14:00 besok pagi\n\n14:01 ya");
+    // the whole line repeated the one before, so it was not shown; a correction shows it
+    expect(paragraphs(seg(1, { cut: "hard", text: "kirim besok" }), seg(2, { at: T0 + 59_000, text: "Besok.", fixed: "Besok!" }))).toEqual(["kirim besok", "Besok!"]);
+    expect(paragraphs(seg(1, { state: "new", text: null, fixed: "stale" }))).toEqual(["missing"]);
+  });
+
   test("a time per paragraph, holes, and parts without text", () => {
     const back = T0 + 20 * 60_000;
     expect(fullText({ segs: [seg(1, {}), seg(2, {}), seg(3, { at: back }), seg(4, { at: back + 60_000, state: "silent", text: null }), seg(5, { at: back + 125_000, state: "failed", text: null })] }))

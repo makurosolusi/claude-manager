@@ -23,8 +23,7 @@ beforeEach(async () => {
   site = await startPage();
 });
 afterEach(async () => {
-  for (const fn of cleanups.splice(0).reverse()) fn();
-  await Bun.sleep(50); // let the broker's `stream disable` calls finish before the fake goes
+  for (const fn of cleanups.splice(0).reverse()) await fn(); // the hub's own waits for its `stream disable` calls
   await site.stop();
   rig.stop();
 });

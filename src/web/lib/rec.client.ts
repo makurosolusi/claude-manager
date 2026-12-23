@@ -1,6 +1,6 @@
 // The recording routes (/api/recordings, notes.rec.types.ts), and the words for a price.
 import type {
-  RecAction, RecActive, RecActiveResult, RecDetail, RecDropResult, RecErrorCode, RecPartQuery, RecPartResult, RecPrice, RecRetryBody, RecStartBody, RecStateResult,
+  RecAction, RecActive, RecActiveResult, RecDetail, RecDropResult, RecErrorCode, RecFixBody, RecFixResult, RecPartQuery, RecPartResult, RecPrice, RecRetryBody, RecStartBody, RecStateResult,
 } from "../../notes/notes.rec.types.ts";
 import { withQuery } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
@@ -22,6 +22,8 @@ export const startRecording = (body: RecStartBody) => write<RecActive>("POST", R
 export const recordingState = (note: string, action: RecAction) => write<RecStateResult>("POST", `${of(note)}/state`, { action });
 export const recordingOf = (note: string) => apiJson<RecDetail>("GET", of(note));
 export const retryRecording = (note: string, body: RecRetryBody) => write<RecStateResult>("POST", `${of(note)}/retry`, body);
+/** Corrects the text of segment `n`; `text` null takes the correction back. */
+export const fixLine = (note: string, n: number, text: string | null) => write<RecFixResult>("POST", `${of(note)}/fix`, { n, text } satisfies RecFixBody);
 export const deleteAudio = (note: string) => write<RecDropResult>("DELETE", `${of(note)}/audio`);
 
 /** True when a call was refused with this recording code. */

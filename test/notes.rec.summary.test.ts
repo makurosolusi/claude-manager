@@ -8,7 +8,12 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const T0 = new Date(2026, 11, 22, 14, 0, 0).getTime();
 const SECRET = ["sk", "ant", "abcdefghijklmnopqrstuvwx"].join("-"); // made up; joined so a secret scan of this file stays quiet
-const GOOD: RecSummary = { title: "Rapat rilis", discussed: ["Jadwal rilis dibahas."], decisions: ["Rilis hari Jumat."], tasks: [{ text: "Siapkan catatan rilis", who: "Budi" }] };
+const GOOD: RecSummary = { title: "Rapat rilis", discussed: ["Jadwal rilis dibahas."], decisions: ["Rilis hari Jumat."], tasks: [{ text: "Siapkan catatan rilis", who: "Budi" }], sources: [] };
+/** `s` as the model returns it: every entry with the numbers of its lines (`segs`, the same for each). */
+const answered = (s: RecSummary, segs: unknown = []) => ({
+  title: s.title, discussed: s.discussed.map((text) => ({ text, segs })), decisions: s.decisions.map((text) => ({ text, segs })), tasks: s.tasks.map((t) => ({ ...t, segs })),
+});
+const NONE: ReadonlySet<number> = new Set();
 
 let runs: { argv: string[]; opts: RunOptions }[];
 let logs: string[];
@@ -28,7 +33,7 @@ const flag = (name: string) => runs[0]!.argv[runs[0]!.argv.indexOf(name) + 1];
 beforeEach(() => {
   runs = [];
   logs = [];
-  value = GOOD;
+  value = answered(GOOD);
   cost = 0.12;
 });
 
@@ -51,8 +56,8 @@ describe("the call", () => {
     const json = stdin.trim().split("\n").slice(1).map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(json).toHaveLength(lines.length + 1);
     expect(json.map((l) => l.said)).toEqual([...lines.map((l) => l.replaceAll("\n", " ")), undefined]);
-    expect(json[0]).toEqual({ at: "14:00", said: lines[0] });
-    expect(json.at(-1)).toEqual({ at: "14:05", noText: true });
+    expect(json[0]).toEqual({ n: 1, at: "14:00", said: lines[0] });
+    expect(json.at(-1)).toEqual({ n: 6, at: "14:05", noText: true });
     expect(stdin).not.toContain("<");
     expect(stdin).not.toContain("@");
     expect(stdin.startsWith("The transcript")).toBe(true);
@@ -61,17 +66,38 @@ describe("the call", () => {
 
   test("too much text is refused and no words cost nothing, both without a run", async () => {
     expect(await writeSummary(said("a".repeat(REC_TEXT_MAX_CHARS), "b"), deps())).toEqual({ tooLong: true });
-    expect(await writeSummary(said(null), deps())).toEqual({ summary: { title: "", discussed: [], decisions: [], tasks: [] }, usd: 0 });
+    expect(await writeSummary(said(null), deps())).toEqual({ summary: { title: "", discussed: [], decisions: [], tasks: [], sources: [] }, usd: 0 });
     expect(runs).toHaveLength(0);
   });
 
+  test("a corrected line is what the model reads, not the misheard one", async () => {
+    const rec = said("Rilis Jumad ya.", "Oke.");
+    rec.segs[0]!.fixed = "Rilis Jumat ya.";
+    await writeSummary(rec, deps());
+    expect(runs[0]!.opts.stdin).toContain('{"n":1,"at":"14:00","said":"Rilis Jumat ya."}');
+    expect(runs[0]!.opts.stdin).not.toContain("Jumad");
+  });
+
+  test("each entry says which parts it comes from, in the words of the note; numbers without text are dropped", async () => {
+    value = {
+      title: "t", discussed: [{ text: "**Jadwal** dibahas.", segs: [3, 1, 3] }, { text: "Tanpa sumber.", segs: [2, 9, 0, -1, 1.5, "1", null] }],
+      decisions: [{ text: "Rilis Jumat.", segs: "1" }, { text: "Banyak.", segs: [1, 3, 4, 5, 6, 7, 8] }], tasks: [{ text: "Kirim (T-3)", who: "Budi", segs: [4] }, { text: "Tes", who: null, segs: [1] }],
+    };
+    const r = await writeSummary(said("a", null, "c", "d", "e", "f", "g", "h"), deps());
+    expect(runs).toHaveLength(1);
+    expect("summary" in r && r.summary).toEqual({
+      title: "t", discussed: ["Jadwal dibahas.", "Tanpa sumber."], decisions: ["Rilis Jumat.", "Banyak."], tasks: [{ text: "Kirim", who: "Budi" }, { text: "Tes", who: null }],
+      sources: [{ text: "Jadwal dibahas.", segs: [1, 3] }, { text: "Banyak.", segs: [1, 3, 4, 5, 6] }, { text: "Kirim (Budi)", segs: [4] }, { text: "Tes", segs: [1] }],
+    });
+  });
+
   test("a failed run and a wrong shape are `failed`, tried once; an unknown cost is null", async () => {
-    value = { ...GOOD, tasks: "none" };
+    value = { ...answered(GOOD), tasks: "none" };
     expect(await writeSummary(said("a"), deps())).toEqual({ failed: true });
     expect(logs[0]).toContain("$0.1200");
     expect(await writeSummary(said("a"), deps({ run: async () => { throw new Error("gone"); } }))).toEqual({ failed: true });
     expect(runs).toHaveLength(1);
-    value = GOOD;
+    value = answered(GOOD);
     cost = undefined;
     expect(await writeSummary(said("a"), deps())).toEqual({ summary: GOOD, usd: null });
   });
@@ -99,7 +125,8 @@ describe("cleaning what the model wrote", () => {
   });
 
   test("length and number are limited, empty entries go, a name holds no card number", () => {
-    const r = parseSummary({ title: "# Rapat", discussed: ["", "**"], decisions: ["x".repeat(500)], tasks: [{ text: "(T-1)", who: null }, { text: "Kirim", who: "T-12" }, ...Array.from({ length: 40 }, () => ({ text: "Tes", who: "*Sari*" }))] })!;
+    const r = parseSummary(answered({ title: "# Rapat", discussed: ["", "**"], decisions: ["x".repeat(500)], tasks: [{ text: "(T-1)", who: null }, { text: "Kirim", who: "T-12" }, ...Array.from({ length: 40 }, () => ({ text: "Tes", who: "*Sari*" }))], sources: [] }, [1]), new Set([1]))!;
+    expect(r.sources).toHaveLength(1 + SUMMARY_ITEMS_MAX); // none for an entry that went
     expect(r.title).toBe("Rapat");
     expect(r.discussed).toEqual([]);
     expect(r.decisions[0]).toHaveLength(SUMMARY_LINE_MAX);
@@ -108,6 +135,8 @@ describe("cleaning what the model wrote", () => {
   });
 
   test("another shape is refused", () => {
-    for (const bad of [null, "text", [], {}, { ...GOOD, title: 1 }, { ...GOOD, discussed: [1] }, { ...GOOD, decisions: null }, { ...GOOD, tasks: [{ text: "a" }] }, { ...GOOD, tasks: [null] }]) expect(parseSummary(bad)).toBeNull();
+    const good = answered(GOOD);
+    expect(parseSummary(good, NONE)).toEqual(GOOD);
+    for (const bad of [null, "text", [], {}, { ...good, title: 1 }, { ...good, discussed: [1] }, { ...good, discussed: [{ text: 1, segs: [] }] }, { ...good, decisions: null }, { ...good, tasks: [{ text: "a" }] }, { ...good, tasks: [null] }]) expect(parseSummary(bad, NONE)).toBeNull();
   });
 });

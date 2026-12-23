@@ -144,13 +144,15 @@ export const kindOf = (id: string, k: KindIds): NoteKind => (k.recording.has(id)
 type Facet = "project" | "by" | "tag" | "kind";
 interface Clause { facet?: Facet; sql: string; args: (string | number)[] }
 
+/** Its argument is a JSON list of note ids. */
+const IN_IDS = "n.id IN (SELECT value FROM json_each(?))";
+
 function kindClause(kind: NoteKind, k: KindIds): Clause {
-  const IN = "n.id IN (SELECT value FROM json_each(?))";
   const rec = JSON.stringify([...k.recording]);
   const voice = JSON.stringify([...k.voice]);
-  if (kind === "recording") return { facet: "kind", sql: IN, args: [rec] };
-  if (kind === "voice") return { facet: "kind", sql: `${IN} AND NOT ${IN}`, args: [voice, rec] };
-  return { facet: "kind", sql: `NOT ${IN} AND NOT ${IN}`, args: [rec, voice] };
+  if (kind === "recording") return { facet: "kind", sql: IN_IDS, args: [rec] };
+  if (kind === "voice") return { facet: "kind", sql: `${IN_IDS} AND NOT ${IN_IDS}`, args: [voice, rec] };
+  return { facet: "kind", sql: `NOT ${IN_IDS} AND NOT ${IN_IDS}`, args: [rec, voice] };
 }
 
 /** WHERE and its arguments for every clause but those of facet `skip`. */
@@ -178,8 +180,11 @@ function facetsOf(ix: NotesIndex, clauses: readonly Clause[], k: KindIds): NoteF
   };
 }
 
-/** Filtered, paged note list: project, tag, pinned, kind, author kind (`by`), one author, and `q` (FTS5 or LIKE). Pinned first, then newest. */
-export function queryNotes(ix: NotesIndex, a: NotesListArgs, kinds: KindIds = NO_KINDS): NotesPage {
+/**
+ * Filtered, paged note list: project, tag, pinned, kind, author kind (`by`), one author, and `q` (FTS5 or LIKE). Pinned first, then newest.
+ * `heard`: ids that match `q` by what was said in them (notes.heard.ts); only the ids come here, never the words.
+ */
+export function queryNotes(ix: NotesIndex, a: NotesListArgs, kinds: KindIds = NO_KINDS, heard: readonly string[] = []): NotesPage {
   const clauses: Clause[] = [];
   const add = (sql: string, args: (string | number)[] = [], facet?: Facet) => void clauses.push({ sql, args, facet });
   if (a.project) add("n.project = ?", [a.project], "project");
@@ -193,14 +198,15 @@ export function queryNotes(ix: NotesIndex, a: NotesListArgs, kinds: KindIds = NO
   const q = a.q?.trim();
   let search: NotesPage["search"] = null;
   if (q) {
+    const match = (sql: string, args: (string | number)[]) => add(`(${sql} OR ${IN_IDS})`, [...args, JSON.stringify(heard)]);
     if (ix.fts) {
       search = "fts5";
       const m = ftsQuery(q);
-      add(m ? "n.id IN (SELECT id FROM notes_fts WHERE notes_fts MATCH ?)" : "0 = ?", [m || 1]);
+      match(m ? "n.id IN (SELECT id FROM notes_fts WHERE notes_fts MATCH ?)" : "0 = ?", [m || 1]);
     } else {
       search = "like";
       const like = `%${likeEscape(q)}%`;
-      add("(n.title LIKE ? ESCAPE '\\' OR n.body LIKE ? ESCAPE '\\' OR n.tags LIKE ? ESCAPE '\\')", [like, like, like]);
+      match("n.title LIKE ? ESCAPE '\\' OR n.body LIKE ? ESCAPE '\\' OR n.tags LIKE ? ESCAPE '\\'", [like, like, like]);
     }
   }
   const { cond, args } = condOf(clauses);

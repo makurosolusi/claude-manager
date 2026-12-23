@@ -22,14 +22,15 @@ import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
 //   POST   /api/recordings/:note/parts       ?RecPartQuery, raw audio body -> RecPartTaken | 409 RecPartRefused
 //   POST   /api/recordings/:note/state       { action } -> RecStateResult | 409 rec-over
 //   POST   /api/recordings/:note/retry       RecRetryBody -> RecStateResult | 409
-//   DELETE /api/recordings/:note/audio       -> RecDropResult | 409 rec-active
+//   POST   /api/recordings/:note/fix         RecFixBody -> RecFixResult | 409 no text there (403 in privacy mode)
+//   DELETE /api/recordings/:note/audio      -> RecDropResult | 409 rec-active
 
 const BASE = "/api/recordings";
 const ACTIVE = `${BASE}/active`;
 const NOTE = /^\/api\/recordings\/(\w{8,32})$/;
 const AUDIO = /^\/api\/recordings\/(\w{8,32})\/audio$/;
 const SEGMENT = /^\/api\/recordings\/(\w{8,32})\/audio\/(\d{1,4})$/;
-const ACTION = /^\/api\/recordings\/(\w{8,32})\/(parts|state|retry)$/;
+const ACTION = /^\/api\/recordings\/(\w{8,32})\/(parts|state|retry|fix)$/;
 const HTTP = { created: 201, badRequest: 400, forbidden: 403, notFound: 404, conflict: 409 } as const;
 export const REC_AGENT_REFUSED = "Only the owner can do this: recordings hold people's voices. Ask them.";
 export const REC_PRIVACY_REFUSED = "Recordings are hidden in privacy mode.";
@@ -76,8 +77,9 @@ export function makeRecordingsModule(call: RecHostCaller): ApiModule {
       return json(maskNotes(await call("notes.rec.start", { project: projectParam((b.project as string | undefined) ?? null), title, by: noteAuthorOf(req) })), HTTP.created);
     }
     const [, note, action] = ACTION.exec(path) as unknown as [string, string, string];
-    if (action === "state") return json(await call("notes.rec.state", { note, action: b.action as never })); // the host checks both bodies' words
+    if (action === "state") return json(await call("notes.rec.state", { note, action: b.action as never })); // the host checks what these bodies say
     if (action === "retry") return json(await call("notes.rec.retry", { note, what: b.what as never, overCap: b.overCap === true }));
+    if (action === "fix") return isPrivacy() ? fail(REC_PRIVACY_REFUSED, HTTP.forbidden) : json(await call("notes.rec.fix", { note, n: b.n as never, text: b.text as never }));
     const query = partQuery(new URL(req.url).searchParams);
     if (query instanceof Response) return query;
     const r: RecPartResult = await call("notes.rec.part", { ...query, note, mime: (req.headers.get("content-type") ?? "").trim(), staged: stagePart(body as Uint8Array) });

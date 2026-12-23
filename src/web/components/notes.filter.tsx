@@ -78,7 +78,7 @@ function SearchBox({ q, surface, onChange }: { q: string; surface: ListSurface; 
   return (
     <div className="relative min-w-0 flex-1">
       <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input ref={box} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search notes" aria-label="Search notes" aria-keyshortcuts="/" className="pl-9"
+      <Input ref={box} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Notes and recordings" aria-label="Search notes and recordings" aria-keyshortcuts="/" className="pl-9"
         onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); e.stopPropagation(); setText(""); } }} />
     </div>
   );

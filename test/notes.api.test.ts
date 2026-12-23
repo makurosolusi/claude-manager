@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { HostCallError } from "../src/host/host.client.ts";
 import { notesDbPath, openNotesIndex } from "../src/notes/notes.index.ts";
 import { startNotes } from "../src/notes/notes.host.ts";
-import { NOTE_IMAGE_MAX_BYTES } from "../src/notes/notes.types.ts";
+import { NOTE_IMAGE_MAX_BYTES, type NotesPage } from "../src/notes/notes.types.ts";
 import { startRecording } from "../src/notes/notes.rec.store.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
@@ -172,6 +172,30 @@ describe("notes routes", () => {
     expect((await as(false, "GET", "/api/notes?kind=voice")).body).toMatchObject({ total: 1, facets: { kind: { voice: 1 } } });
     expect((await as(false, "GET", "/api/notes?kind=text")).body.total).toBe(0);
     expect((await as(false, "GET", "/api/notes?kind=audio")).status).toBe(400);
+    host.dispose();
+  });
+  test("the owner finds spoken words; an agent gets the same answer whether they were spoken or not, also when it asks for them", async () => {
+    const { mod, host, sent } = setup();
+    const { note } = (await (await send(mod, "POST", "/api/notes", { title: "Idea", tags: ["work"] })).json()) as { note: { id: string } };
+    const list = async (agent: boolean, query: string) => {
+      const req = new Request(`${BASE}/api/notes?${query}`, { headers: H });
+      if (agent) markActor(req, "manager:abc");
+      return (await (await mod.read(db, new URL(req.url), req, RW))!.json()) as NotesPage;
+    };
+    const queries = ["q=zebra", "q=zebra&spoken=true", "q=zebra&spoken=1&heard=true", "q=zebra&kind=voice", "q=zebra&tag=work&limit=1", "spoken=true"];
+    const answers = async () => JSON.stringify(await Promise.all(queries.map((q) => list(true, q))));
+    await send(mod, "POST", `/api/notes/${note.id}/voice`, { text: "about a horse" });
+    const horse = await answers();
+    await send(mod, "POST", `/api/notes/${note.id}/voice`, { text: "about a zebra" });
+    expect(await answers()).toBe(horse);
+    expect(horse).not.toContain("heard");
+    expect(await list(true, queries[1]!)).toMatchObject({ items: [], total: 0, facets: { kind: { voice: 0 }, tags: [], projects: [] } });
+    expect(await list(false, "q=zebra")).toMatchObject({ total: 1, facets: { kind: { voice: 1 }, tags: [{ tag: "work", count: 1 }] }, items: [{ id: note.id, heard: { in: "voice", n: 2, text: "about a zebra" } }] });
+    // the flag is the server's word, never the query's
+    sent.length = 0;
+    await list(true, "q=zebra&spoken=true");
+    await list(false, "q=zebra&spoken=false");
+    expect(sent.map((s) => (s.args as { spoken?: unknown }).spoken)).toEqual([undefined, true]);
     host.dispose();
   });
   test("the route table knows the write routes and nothing else", () => {

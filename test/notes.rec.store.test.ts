@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  activeRecording, appendPart, deleteAudio, finishRecording, finishStale, listBriefs, readRecording, recordingsRoot, recStagingDir, saveSegmentText, segmentAudio,
+  activeRecording, appendPart, deleteAudio, finishRecording, finishStale, fixSegment, listBriefs, readRecording, recordingsRoot, recStagingDir, saveSegmentText, segmentAudio,
   setPaused, stagePart, startRecording, sweepStagedParts, updateRecording,
 } from "../src/notes/notes.rec.store.ts";
-import { REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_STAGED_KEEP_MS, REC_START_FREE_BYTES, type RecPartQuery } from "../src/notes/notes.rec.types.ts";
+import { REC_FIX_MAX, REC_IDLE_MS, REC_KEEP_FREE_BYTES, REC_MAX_MS, REC_PART_MAX_BYTES, REC_PAUSE_MAX_MS, REC_STAGED_KEEP_MS, REC_START_FREE_BYTES, type RecPartQuery } from "../src/notes/notes.rec.types.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode, posixOnly } from "./test.platform.ts";
 
@@ -366,6 +366,45 @@ describe("text, list and deleting", () => {
     saveSegmentText(NOTE, 1, 4, { state: "done", tries: 1, text: "hello", usd: null });
     deleteAudio(NOTE);
     expect(readRecording(NOTE)).toMatchObject({ state: "ready", segs: [{ state: "done", text: "hello" }, { state: "failed", text: null }] });
+  });
+
+  test("a correction lies beside the text, which never changes; null takes it away and leaves the file as before", () => {
+    ended();
+    saveSegmentText(NOTE, 1, 4, { state: "done", tries: 1, text: "on Fryday", usd: 0.01 });
+    const before = readFileSync(file("rec.json"), "utf8");
+    expect(before).not.toContain("fixed"); // as 3.31.1 writes it
+    expect(fixSegment(NOTE, 1, "  on\n Friday ")).toMatchObject({ text: "on Fryday", fixed: "on Friday" });
+    expect(readRecording(NOTE).segs[0]).toMatchObject({ state: "done", text: "on Fryday", fixed: "on Friday", usd: 0.01, bytes: 4 });
+    expect(fixSegment(NOTE, 1, null)).not.toHaveProperty("fixed");
+    expect(readFileSync(file("rec.json"), "utf8")).toBe(before);
+  });
+
+  test("a correction needs words, a limit, and a segment with text", () => {
+    ended();
+    saveSegmentText(NOTE, 1, 4, { state: "done", tries: 1, text: "hello", usd: null });
+    for (const text of ["", "  \n", "a".repeat(REC_FIX_MAX + 1), 5, undefined]) expect(reasonOf(() => fixSegment(NOTE, 1, text))).toBe("invalid:");
+    for (const n of [0, 1.5, "1", undefined]) expect(reasonOf(() => fixSegment(NOTE, n, "x"))).toBe("invalid:");
+    expect(reasonOf(() => fixSegment(NOTE, 2, "x"))).toBe("conflict:"); // no text yet
+    expect(reasonOf(() => fixSegment(NOTE, 3, "x"))).toBe("not_found:");
+    expect(reasonOf(() => fixSegment(OTHER, 1, "x"))).toBe("not_found:");
+    expect(readFileSync(file("rec.json"), "utf8")).not.toContain("fixed");
+    expect(fixSegment(NOTE, 1, "a".repeat(REC_FIX_MAX)).fixed).toHaveLength(REC_FIX_MAX);
+  });
+
+  test("a new part of a corrected segment clears its correction, not that of another", () => {
+    start();
+    send(1, 1, "aa", { cut: "pause" });
+    send(2, 1, "bb");
+    finishStale(WRITING, T0 + REC_IDLE_MS, 0, never);
+    for (const n of [1, 2]) {
+      saveSegmentText(NOTE, n, 2, { state: "done", tries: 1, text: `t${n}`, usd: null });
+      fixSegment(NOTE, n, `fixed ${n}`);
+    }
+    expect(send(2, 2, "cc")).toMatchObject({ ok: true, repeated: false });
+    const [one, two] = readRecording(NOTE).segs;
+    expect(one).toMatchObject({ text: "t1", fixed: "fixed 1" });
+    expect(two).toMatchObject({ state: "new", text: null });
+    expect(two).not.toHaveProperty("fixed");
   });
 
   test("segmentAudio gives the file and the bytes that count", () => {

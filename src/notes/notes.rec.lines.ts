@@ -1,4 +1,4 @@
-import type { Recording } from "./notes.rec.types.ts";
+import type { Recording, RecSummary } from "./notes.rec.types.ts";
 
 // How a recording reads as text. Pure, so the page, the summary and an export show the same: words a forced cut repeated once, holes once.
 
@@ -23,7 +23,8 @@ export function dropRepeated(prev: string, next: string): string {
 }
 
 export type RecLine =
-  | { kind: "text"; n: number; at: number; text: string }
+  /** `original`: only on a line the owner corrected, what was heard (RecSegment.text). */
+  | { kind: "text"; n: number; at: number; text: string; original?: string }
   /** Recorded, but without text: not written yet or given up. */
   | { kind: "missing"; n: number; at: number }
   /** Nothing was recorded between these times. */
@@ -42,12 +43,19 @@ export function textLines(rec: Pick<Recording, "segs">): RecLine[] {
       out.push({ kind: "missing", n: s.n, at: s.at });
       return;
     }
+    if (s.fixed) { // the owner wrote the whole line, so nothing is cut from it; the line after it is still compared with what was heard
+      out.push({ kind: "text", n: s.n, at: s.at, text: s.fixed, original: s.text });
+      return;
+    }
     const follows = prev?.cut === "hard" && s.at <= prev.at + prev.ms + OVERLAP_SLACK_MS;
     const text = follows && prev.text ? dropRepeated(prev.text, s.text) : s.text;
     if (text) out.push({ kind: "text", n: s.n, at: s.at, text });
   });
   return out;
 }
+
+/** A task as its bullet in the note reads: "Send the offer (Ana)". Its source names it the same way. */
+export const taskLine = (t: RecSummary["tasks"][number]): string => (t.who ? `${t.text} (${t.who})` : t.text);
 
 /** "14:02", in this computer's time zone. */
 export function clockOf(ms: number): string {
