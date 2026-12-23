@@ -1,3 +1,4 @@
+import { words } from "../../lang/lang.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { EMPTY_FORM, jobBody } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
@@ -7,9 +8,12 @@ import { BRIEF_MAX, CAP_CEILINGS, DAY_MS, MAX_EXPIRY_DAYS } from "../../jobs/job
 
 /** How a reminder repeats; "once" is the plain reminder. */
 export type Repeat = "once" | "hourly" | "daily" | "weekly";
-export const REPEATS: readonly { id: Repeat; label: string }[] = [
-  { id: "once", label: "Once" }, { id: "hourly", label: "Every hour" }, { id: "daily", label: "Every day" }, { id: "weekly", label: "Every week" },
-];
+const SAY = words(
+  { once: "Once", hourly: "Every hour", daily: "Every day", weekly: "Every week", repeat: "Repeat" },
+  { once: "Sekali", hourly: "Tiap jam", daily: "Tiap hari", weekly: "Tiap minggu", repeat: "Ulangi" },
+);
+export const REPEATS: readonly { id: Repeat; label: string }[] = (["once", "hourly", "daily", "weekly"] as const)
+  .map((id) => ({ id, get label() { return SAY()[id]; } }));
 export const REPEAT_PREFIX = "Repeating reminder: ";
 const HOUR_MS = 3_600_000;
 const pad =(n: number) => String(n).padStart(2, "0");
@@ -59,7 +63,7 @@ export function useRepeatJob(): { project: string | undefined; create: (r: Exclu
 /** "Once · Every hour · Every day · Every week": one choice, Once by default; 44px targets below sm and it wraps instead of overflowing. */
 export function RepeatChip({ value, onChange }: { value: Repeat; onChange: (r: Repeat) => void }) {
   return (
-    <ul aria-label="Repeat" className="flex flex-wrap gap-1.5">
+    <ul aria-label={SAY().repeat} className="flex flex-wrap gap-1.5">
       {REPEATS.map((r) => (
         <li key={r.id}>
           <button type="button" aria-pressed={value === r.id} onClick={() => onChange(r.id)}

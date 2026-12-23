@@ -3,15 +3,18 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
+import { words } from "../../lang/lang.ts";
 
 const FOCUS = "focus-ring-inset";
+const SAY = words({ news: "What's new", unread: (n: number) => `${n} unread` }, { news: "Yang baru", unread: (n) => `${n} belum dibaca` });
 
 /** The unread dot; it clears only with Mark all as seen. */
 export const UnreadDot = ({ className }: { className?: string }) => <span aria-hidden data-unread-dot className={cn("size-2 shrink-0 rounded-full bg-tone-info", className)} />;
 
 /** The link itself, without data hooks (tests render it). `rail` shows the icon only, `tall` gives 44px rows. */
 export function WhatsnewLink({ unread, rail, tall }: { unread: number; rail?: boolean; tall?: boolean }) {
-  const label = unread ? `What's new, ${unread} unread` : "What's new";
+  const t = SAY();
+  const label = unread ? `${t.news}, ${t.unread(unread)}` : t.news;
   const link = (
     <a
       href={hashHref(WHATSNEW_PATH)} aria-label={rail ? label : undefined}
@@ -21,8 +24,8 @@ export function WhatsnewLink({ unread, rail, tall }: { unread: number; rail?: bo
       )}
     >
       <Gift aria-hidden className="size-4 shrink-0" />
-      <span className={rail ? "sr-only" : "truncate"}>What's new</span>
-      {unread > 0 && !rail && <span className="sr-only">, {unread} unread</span>}
+      <span className={rail ? "sr-only" : "truncate"}>{t.news}</span>
+      {unread > 0 && !rail && <span className="sr-only">, {t.unread(unread)}</span>}
       {unread > 0 && <UnreadDot className={rail ? "absolute top-1.5 right-2" : "ml-auto"} />}
     </a>
   );

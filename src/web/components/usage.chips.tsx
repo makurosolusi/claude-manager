@@ -4,11 +4,18 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { offModels, offModelText, modelLabel, rateChip } from "@/lib/budget.model.ts";
 import type { ChatState } from "@/lib/managers.model.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { tip: "Uses the model set for this role on the Roles page.", chip: "Model: role default" },
+  { tip: "Memakai model yang diatur untuk peran ini di halaman Peran.", chip: "Model: bawaan peran" },
+);
 
 /** The manager's chosen model ("Opus", "Role default"); the picker in the session menu changes it. */
 export function ModelChip({ model }: { model: string | undefined }) {
   if (model) return <ToneBadge icon={Cpu}>{modelLabel(model)}</ToneBadge>;
-  return <Tooltip content="Uses the model set for this role on the Roles page." focusable><ToneBadge icon={Cpu}>Model: role default</ToneBadge></Tooltip>;
+  const t = SAY();
+  return <Tooltip content={t.tip} focusable><ToneBadge icon={Cpu}>{t.chip}</ToneBadge></Tooltip>;
 }
 
 /** The chips under the session title: model, "ran on Sonnet · $0.08" when the last turn used another model, and the account rate limit. */

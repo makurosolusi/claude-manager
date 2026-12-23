@@ -1,5 +1,6 @@
 import { FILE_MAX_BYTES, type ChatSummary, type FilePause, type FileView, type KeepDays, type MessageView, type SendState } from "../../people/people.types.ts";
 import { fmtBytes } from "@/components/chat.images.tsx";
+import { words } from "../../lang/lang.ts";
 import { shown } from "./inbox.thread.view.ts";
 import type { Trouble } from "./people.client.ts";
 import { daysAgo, timeLabel } from "./telegram.history.client.ts";
@@ -15,7 +16,11 @@ const HOUR_MB = 11;
 export const chatName = (c: Pick<ChatSummary, "name" | "nickname">): string => shown(c.nickname?.trim() || c.name.trim() || "Unnamed device").replace(/\s+/g, " ");
 
 export const ONLY_YOU = (name: string): string => `Only you and ${name}. Your managers don't see this.`;
-export const NO_CONTACTS = { title: "Connect someone first", line: "Send them a code. Once they join, you can chat here." } as const;
+const EMPTY_SAY = words(
+  { title: "Connect someone first", line: "Send them a code. Once they join, you can chat here.", receipts: "Works both ways: off also hides when they read yours." },
+  { title: "Hubungkan seseorang dulu", line: "Kirim kode kepadanya. Setelah ia bergabung, Anda bisa mengobrol di sini.", receipts: "Berlaku dua arah: jika mati, waktu dia membaca pesan Anda juga tidak terlihat." },
+);
+export const NO_CONTACTS = { get title() { return EMPTY_SAY().title; }, get line() { return EMPTY_SAY().line; } };
 export const DELETED = "This message was deleted";
 export const UNKNOWN = "Update claude-manager to open this message.";
 const JOINED = "Joined with your code";
@@ -25,7 +30,7 @@ export const PRIVACY = "Chat is hidden in privacy mode.";
 export const OFFLINE = "Can't reach claude-manager on your computer. Trying again…";
 export const NOT_SENT = "Not sent. Try again";
 export const EXPORT_WARNING = "Anyone who opens this file can read the chat.";
-export const RECEIPTS_HINT = "Works both ways: off also hides when they read yours.";
+export const receiptsHint = (): string => EMPTY_SAY().receipts;
 export const programWarning = (name: string): string => `This file can run programs. Open it only if you expected it from ${name}.`;
 export const deleteBothText = (name: string): string => `Deleted here. ${name}'s copy goes when their claude-manager gets this. They may have read or saved it.`;
 export const deleteChatText = (name: string): string => `The messages and files on this computer are deleted. ${name} keeps their copy.`;

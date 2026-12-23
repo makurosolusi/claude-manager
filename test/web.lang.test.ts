@@ -62,6 +62,7 @@ const DONE: readonly string[] = [
   "components/manager.chat.list.tsx",
   "components/manager.chat.text.tsx",
   "components/manager.chat.tool.tsx",
+  "components/manager.model.picker.tsx",
   "components/manager.session.actions.tsx",
   "components/manager.session.brain.tsx",
   "components/manager.session.cards.tsx",
@@ -102,6 +103,8 @@ const DONE: readonly string[] = [
   "components/notes.float.note.tsx",
   "components/notes.list.tsx",
   "components/paginated.list.tsx",
+  "components/people.list.tsx",
+  "components/people.view.tsx",
   "components/policy.request.card.tsx",
   "components/presence.menu.tsx",
   "components/presence.pill.tsx",
@@ -128,6 +131,7 @@ const DONE: readonly string[] = [
   "components/requests.columns.tsx",
   "components/requests.grouped.tsx",
   "components/requests.table.tsx",
+  "components/shell.sidebar.tsx",
   "components/show.more.tsx",
   "components/show.toast.tsx",
   "components/tasks.activity.tsx",
@@ -147,7 +151,10 @@ const DONE: readonly string[] = [
   "components/tasks.toggle.tsx",
   "components/tasks.toolbar.tsx",
   "components/tasks.view.tsx",
+  "components/theme.toggle.tsx",
   "components/turn.error.line.tsx",
+  "components/usage.chips.tsx",
+  "components/whatsnew.entry.tsx",
   "components/work.card.debt.tsx",
   "components/work.card.tsx",
   "components/workspace.active.body.tsx",
@@ -414,7 +421,7 @@ const DONE: readonly string[] = [
 ];
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
-  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "claude-manager run", "claude auth login", "claude --resume 9"]);
+  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "Meta+, Control+,", "Ctrl+,", "Ctrl+\\", "Ctrl K", "claude-manager run", "claude auth login", "claude --resume 9"]);
 const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));
