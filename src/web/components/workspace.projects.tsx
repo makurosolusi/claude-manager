@@ -252,7 +252,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full flex-col">
       {mounted && <LiveStatus onStatus={onStatus} />}
       <section ref={tree} aria-label="Projects" style={chats?.open && wide && chats.height !== null ? { height: chats.height } : undefined}
-        className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[58%] flex-none"}`}>
+        className={`flex min-h-0 flex-col border-b ${chats && !chats.open ? "flex-1" : chats?.height != null && wide ? "flex-none" : "max-h-[50%] flex-none max-sm:max-h-[42%]"}`}>
         <ProjectsHeader attention={model.attention} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onBoard={() => setBoard(true)} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}

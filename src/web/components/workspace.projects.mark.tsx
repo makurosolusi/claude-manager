@@ -30,8 +30,8 @@ export const UnreadDot = () => <span role="img" aria-label="Unread" className="s
 export function RowMeta({ mark, words, facts, at }: { mark: Mark | null; words: string; facts: readonly (string | undefined | null | false)[]; at: string | null }) {
   const rest = facts.filter((f): f is string => !!f).join(" · ");
   const parts = [
-    words && <span key="state" className={cn("flex min-w-0 flex-none items-center gap-1", mark && TEXT[mark])}>{mark && <StateMark mark={mark} />}{words}</span>,
-    rest && <span key="facts" className="min-w-0 truncate">{rest}</span>,
+    words && <span key="state" className={cn("flex min-w-0 items-center gap-1", mark && TEXT[mark])}>{mark && <StateMark mark={mark} />}<span className="truncate">{words}</span></span>,
+    rest && <span key="facts" className="min-w-0 shrink-[9999] truncate">{rest}</span>,
     at && <span key="at" className="flex-none"><RelativeTime iso={at} /></span>,
   ].filter(Boolean);
   if (!parts.length) return null;

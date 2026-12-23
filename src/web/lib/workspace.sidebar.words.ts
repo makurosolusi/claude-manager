@@ -6,7 +6,7 @@ import type { ChatLine } from "./workspace.sidebar.model.ts";
 // three states that mean something at a glance. An idle or sleeping chat says nothing.
 
 export type Mark = "working" | "waiting" | "failed";
-export const MARKS: readonly Mark[] = ["waiting", "failed", "working"]; // the most urgent first
+const MARKS: readonly Mark[] = ["waiting", "failed", "working"];
 export const markOf = (v: WorkView): Mark | null => MARKS.find((m) => m === v.state) ?? null;
 
 const PAUSED: Partial<Record<WorkReason, string>> = {

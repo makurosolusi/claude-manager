@@ -106,7 +106,7 @@ export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId
       {past.map((g) => (
         <Section key={g.group} title={g.group} action={
           <button type="button" aria-label={`Clear ${g.group}`} onClick={() => onClear(g.group, g.items)}
-            className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:flex max-sm:h-11 max-sm:items-center ${FOCUS}`}>Clear</button>}>
+            className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:flex max-sm:size-11 max-sm:items-center max-sm:justify-center ${FOCUS}`}>Clear</button>}>
           {g.items.map((i) => <PastRow key={i.o.sessionId} id={i.o.sessionId} title={i.title} by={byOf(i.o)} lastTs={i.o.lastTs} busy={busyId === i.o.sessionId} disabled={busyId !== null} onOpen={() => onOpenPast(i.o)} {...actions(i)} />)}
         </Section>
       ))}

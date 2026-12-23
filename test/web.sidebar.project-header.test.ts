@@ -83,7 +83,7 @@ describe("project row layout", () => {
 
   test("the branch gives way on the small line under the name; the age keeps its room; hovering tells path, branch and changes", () => {
     const html = rows(true, 0);
-    expect(html).toMatch(/>api<\/span>.*<span data-slot="meta".*<span class="min-w-0 truncate">feature\/a-very-long-branch-name<\/span>.*<span class="flex-none"><time /);
+    expect(html).toMatch(/>api<\/span>.*<span data-slot="meta".*<span class="min-w-0 shrink-\[9999\] truncate">feature\/a-very-long-branch-name<\/span>.*<span class="flex-none"><time /);
     expect(html).toContain('title="api\n/p/api\nBranch feature/a-very-long-branch-name, uncommitted changes"');
     expect(html).toContain("min-w-0 flex-1 flex-col"); // name and small line share one shrinking column
   });

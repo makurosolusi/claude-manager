@@ -16,6 +16,8 @@ export const SWATCH: Record<GroupColor, string> = {
   gray: "bg-zinc-400", red: "bg-red-500", orange: "bg-orange-500", amber: "bg-amber-500", green: "bg-green-500",
   teal: "bg-teal-500", blue: "bg-blue-500", violet: "bg-violet-500", pink: "bg-pink-500",
 };
+/** A branch that says nothing on a row; hovering still tells it. */
+const USUAL_BRANCH = /^(main|master)$/;
 /** Row base: 32 px (44 px touch), a left accent bar when selected. */
 export const TREE_ROW = "group/row relative flex h-8 w-full cursor-default select-none items-center gap-2 rounded-md px-2 text-[13px] hover:bg-surface-hover max-sm:h-11";
 /** A treeitem `li` holds focus; its own row (first child) shows the ring, never a nested item's row. */
@@ -87,7 +89,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     worktree && git?.merged && "Merged: its work is already in the main branch", node.synthetic && "This repo is not in your project list; its worktrees are",
     node.costToday > 0 && `Spent today ${fmtUsd(node.costToday)}`,
   ].filter(Boolean).join("\n");
-  const facts = [node.pinned && "Pinned", node.synthetic && "Not opened", ...(worktree ? [git?.dirty && "Uncommitted changes", git?.merged && "Merged"] : [git?.branch])];
+  const facts = [node.pinned && "Pinned", node.synthetic && "Not opened", ...(worktree ? [git?.dirty && "Uncommitted changes", git?.merged && "Merged"] : [git?.branch && !USUAL_BRANCH.test(git.branch) && git.branch])];
   const unread = node.markers.unread;
   const kids = node.worktrees.length > 0 ? (
     <ul role="group" className="flex flex-col pb-0.5">

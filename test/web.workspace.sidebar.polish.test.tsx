@@ -22,13 +22,12 @@ const NOW = Date.parse("2026-12-06T12:00:00Z");
 const out = (over: Partial<OutsideSession>) => ({ sessionId: "s1", title: "T", cwd: "/p", status: "idle", workers: 0, lastTs: null, mainAgent: null, kind: "session", ...over }) as OutsideSession;
 
 describe("manager mark", () => {
-  test("Default manager is on Default; a division manager has its own name, division and colour", () => {
+  test("Default manager is on Default; a division manager has its own name and division", () => {
     const max = managerMarkOf("manager", [DEFAULT, FRONT])!;
     expect(max.label).toMatch(/^Run by .+ · Default$/);
     const f = managerMarkOf("frontend-manager", [DEFAULT, FRONT])!;
     expect(f.label).toMatch(/^Run by .+ · Frontend$/);
     expect(f.label).not.toBe(max.label);
-    expect(f.dot).toMatch(/^bg-/);
     expect(managerMarkOf("rnd-manager", [])!.label).toMatch(/ · rnd$/); // teams not loaded yet: the id names it
   });
   test("plain Claude and unknown agents have no manager mark", () => {

@@ -7,7 +7,9 @@ import { ProjectsHeader } from "../src/web/components/workspace.projects.header.
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import type { WorkspaceRoot } from "../src/web/lib/workspace.client.ts";
-import { buildSidebar, isWorking, NO_FILTERS, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
+import { patched } from "../src/web/components/workspace.projects.tsx";
+import { buildSidebar, isWorking, NO_FILTERS, stateOfRow, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
+import { inSight, neighboursOf } from "../src/web/lib/workspace.sidebar.others.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { parsePrefs } from "../src/web/lib/workspace.sidebar.use.ts";
 
@@ -47,6 +49,12 @@ describe("true states", () => {
     expect(words(view("failed", "crash"))).toContain("|Stopped by an error|");
     expect(words(view("paused", "budget"))).toContain("|Paused: daily limit|");
     expect(words(view("idle", "ready"))).not.toMatch(/working|Waiting|Stopped|Paused/);
+  });
+
+  test("a fresher status frame drops the host's older word, one that changes nothing keeps it", () => {
+    const m = mgr("a", "/p/api", {}, view("waiting", "question"));
+    expect(stateOfRow(patched(m, { ...m, status: "working" })).state).toBe("working");
+    expect(stateOfRow(patched(m, { ...m, lastEventAt: ago(0) })).state).toBe("waiting");
   });
 
   test("a chat waiting on a filed question rings the bell, though its raw status is idle", () => {
@@ -172,6 +180,14 @@ describe("D15 projects left alone for long", () => {
     expect(html).toMatch(/aria-label="Others, 2 projects"[^>]*aria-expanded="false"|aria-expanded="false"[^>]*aria-label="Others, 2 projects"/);
     expect(text(html)).toContain("Others (2)");
     expect(names(html)).toEqual(["busy", "failed", "now", "opened", "pinned", "waits"]);
+  });
+  test("the strip and ⌘1-9 take the folded ones last; Move up/down steps over rows of the same part only", () => {
+    const m = buildSidebar(i);
+    const order = (open: boolean) => inSight(m, () => open, undefined).map((p) => p.root.name);
+    expect(order(false).slice(-2)).toEqual(["old1", "old2"]);
+    expect(order(false)).toHaveLength(roots.length);
+    expect(neighboursOf(m, "/p/old1")).toEqual(["/p/old1", "/p/old2"]);
+    expect(neighboursOf(m, "/p/now")).not.toContain("/p/old1");
   });
   test("the project in view stays in sight; what he unfolds is listed; nothing folds before the activity is known", () => {
     expect(names(tree(input({ ...i, roots: [...roots, root("/p/old3")] }), { selected: "/p/old1" }))).toContain("old1");
