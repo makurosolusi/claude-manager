@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Shield, Shrink } from "lucide-react";
 import { words } from "../../lang/lang.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
@@ -23,12 +24,12 @@ const SAY = words(
   {
     auto: (deadline: string) => `Denied automatically if nobody answers ${deadline}`, ownerFirst: "The owner may answer first",
     region: (helper: string) => `Approval request for ${helper}`, approval: "Approval request", helper: "Helper", wants: "wants to run", copyCommand: "Copy command", refused: "Refused by itself",
-    compacted: "Context compacted", summary: "View summary",
+    compacted: "Memory tidied", tidying: "Tidying memory…", carried: (n: number) => `${plural(n, "open thing")} carried over`,
   },
   {
     auto: (deadline) => `Ditolak otomatis jika tidak ada yang menjawab ${deadline}`, ownerFirst: "Pemilik bisa menjawab lebih dulu",
     region: (helper) => `Permintaan persetujuan untuk ${helper}`, approval: "Permintaan persetujuan", helper: "Pembantu", wants:"ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
-    compacted: "Ingatan dipadatkan", summary: "Lihat ringkasan",
+    compacted: "Ingatan dirapikan", tidying: "Merapikan ingatan…", carried: (n) => `${fmtInt(n)} hal terbuka ikut terbawa`,
   },
 );
 
@@ -79,21 +80,25 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   );
 }
 
-/** "Context compacted · 2m ago", a slim divider of its own, with the summary behind a disclosure. Never merged with a message. */
-export function CompactedDivider({ at, summary }: { at: string | null; summary?: string }) {
+/**
+ * "Memory tidied · 2m ago", one quiet line of its own; a click opens the summary. Never merged with a message.
+ * `carried` (open things taken along) and `running` wait for the host to report them: nothing shows without them.
+ */
+export function CompactedDivider({ at, summary, carried, running }: { at: string | null; summary?: string; carried?: number; running?: boolean }) {
+  const t = SAY();
+  const label = running ? t.tidying : t.compacted;
+  const line = (
+    <>
+      <span aria-hidden className="h-px flex-1 bg-border" />
+      <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{label}{!!carried && ` · ${t.carried(carried)}`}{!running && at && <> · <RelativeTime iso={at} /></>}</span>
+      <span aria-hidden className="h-px flex-1 bg-border" />
+    </>
+  );
+  if (!summary) return <div role="separator" aria-label={label} className="flex items-center gap-3 py-1 text-xs text-muted-foreground">{line}</div>;
   return (
-    <div className="flex flex-col gap-1.5 py-1 text-xs text-muted-foreground">
-      <div role="separator" aria-label={SAY().compacted} className="flex items-center gap-3">
-        <span aria-hidden className="h-px flex-1 bg-border" />
-        <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{SAY().compacted}{at &&<> · <RelativeTime iso={at} /></>}</span>
-        <span aria-hidden className="h-px flex-1 bg-border" />
-      </div>
-      {summary && (
-        <details className="group/sum mx-auto w-full max-w-prose">
-          <summary className="mx-auto flex min-h-6 w-fit cursor-pointer list-none items-center rounded-md px-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden">{SAY().summary}</summary>
-          <p className="mt-1 max-h-60 overflow-auto rounded-md bg-muted/50 p-2 text-xs whitespace-pre-wrap">{summary}</p>
-        </details>
-      )}
-    </div>
+    <details className="py-1 text-xs text-muted-foreground">
+      <summary className="flex min-h-6 cursor-pointer list-none items-center gap-3 rounded-md outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden">{line}</summary>
+      <p className="mx-auto mt-1 max-h-60 max-w-prose overflow-auto rounded-md bg-muted/50 p-2 whitespace-pre-wrap">{summary}</p>
+    </details>
   );
 }

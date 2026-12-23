@@ -139,5 +139,5 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
   );
 }
 
-/** Text colour of the context left: red under 10 %, amber under 30 %, green above, muted when unknown. */
-export const leftTone = (left: number | null) => (left === null ? "text-muted-foreground" : left <= 10 ? "text-tone-danger-fg" : left <= 30 ? "text-tone-warning-fg" : "text-tone-success-fg");
+/** Text colour of the memory left: a plain number, never a warning; muted when unknown. */
+export const leftTone = (left: number | null) => (left === null ? "text-muted-foreground" : "text-foreground");

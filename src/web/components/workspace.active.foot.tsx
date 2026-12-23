@@ -11,7 +11,6 @@ import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { ComposerFold } from "@/components/workspace.composer.fold.tsx";
 import { focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { HostDownBar } from "@/components/workspace.host.bar.tsx";
-import { NearlyFull } from "@/components/workspace.next.chat.tsx";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { SideQuestion } from "@/components/workspace.side.question.tsx";
@@ -62,7 +61,6 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
           modeError={modePick.error} onDismissModeError={modePick.clearError}
         />
-        {m.mode === "chat" && <NearlyFull manager={m} usedPct={chat.contextPct} root={root?.id} working={live || waiting > 0} readOnly={readOnly} />}
         <PinnedCards {...f.cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
         {strip && !(f.joined && d.cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(d.runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
         {readOnly && <ApprovalReadOnlyHint />}

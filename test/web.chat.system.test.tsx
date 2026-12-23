@@ -7,6 +7,7 @@ import { failoverNote } from "../src/host/connection.failover.ts";
 import { approvalNoticeText } from "../src/host/manager.permission.ts";
 import { markMessage } from "../src/control/message.mark.ts";
 import { SystemMessage } from "../src/web/components/chat.system.tsx";
+import { CompactedDivider } from "../src/web/components/chat.system.cards.tsx";
 import { approvalIdsInChat, classifySystemMessage } from "../src/web/lib/chat.system.ts";
 import { normalizeInlineLists } from "../src/web/lib/markdown.lists.ts";
 
@@ -180,10 +181,29 @@ describe("SystemMessage", () => {
   test("the compact divider is a separator of its own; the next CLI card stays a separate item", () => {
     const out = renderToStaticMarkup(<ul><li><SystemMessage text="Context compacted" role="notice" system="compact" at={1} summary="the summary" /></li><li><SystemMessage text={markMessage("hi", cli)} role="user" /></li></ul>);
     const [first, second] = out.split("</li><li>");
-    expect(first).toContain('role="separator"');
+    expect(first).toContain("Memory tidied");
     expect(first).toContain("the summary");
     expect(first).not.toContain("Owner via CLI");
     expect(second).toContain("Owner via CLI");
+  });
+  test("condensing is one quiet line that opens what was kept; a count shows only when known", () => {
+    const line = (p: Parameters<typeof CompactedDivider>[0]) => renderToStaticMarkup(<CompactedDivider {...p} />);
+    const kept = line({ at: null, summary: "the summary" });
+    expect(kept).toMatch(/<summary[^>]*>.*Memory tidied.*<\/summary>.*the summary/);
+    expect(kept).not.toContain("View summary");
+    expect(kept).not.toContain("carried over");
+    expect(line({ at: null })).toContain('role="separator"');
+    expect(line({ at: null })).not.toContain("<summary");
+    expect(line({ at: null, carried: 12 })).toContain("Memory tidied · 12 open things carried over");
+    expect(line({ at: null, carried: 1 })).toContain("1 open thing carried over");
+    expect(line({ at: null, running: true })).toContain("Tidying memory…");
+    setCurrentLang("id");
+    try {
+      expect(line({ at: null, carried: 12 })).toContain("Ingatan dirapikan · 12 hal terbuka ikut terbawa");
+      expect(line({ at: null, running: true })).toContain("Merapikan ingatan…");
+    } finally {
+      setCurrentLang("en");
+    }
   });
   test("plain text keeps the old centred line", () => {
     expect(html("just text")).toContain("just text");
