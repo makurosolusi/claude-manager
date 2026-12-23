@@ -69,7 +69,7 @@ const SAY = words(
 const ICON = "inline-flex size-8 items-center justify-center text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
 const SEND = "inline-flex size-8 items-center justify-center rounded-lg outline-hidden transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none max-sm:size-11";
 const TEXT_ACT = "inline-flex h-8 items-center justify-center rounded-lg px-2.5 text-[13px] font-medium whitespace-nowrap text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 @max-[26rem]/box:px-1 @max-[26rem]/box:text-xs @max-[26rem]/box:leading-tight @max-[26rem]/box:whitespace-normal";
-/**Tallest the box grows before it scrolls, in px. */
+/** Tallest the box grows before it scrolls, in px. */
 const MAX_HEIGHT_PX = 200;
 const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
