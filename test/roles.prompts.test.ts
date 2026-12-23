@@ -136,7 +136,7 @@ describe("central (T-854)", () => {
     for (const t of ["Edit", "Write", "Bash", "Agent"]) expect(c.tools).not.toContain(t);
     const text = renderRole(c, PRESET_ROLES);
     expect(text).toContain("model: opus");
-    for (const needle of ["thinking partner and strategist", "## Think with the owner first", "## Route second", "## Never act inside a project", "central_overview", "brain_recall", "central_delegate", "ask him which one before you route", "central_report", "brain_add` scope global", "drive_dashboard", "show_owner", "plain Indonesian"]) {
+    for (const needle of ["thinking partner and strategist", "## Think with the owner first", "## Route second", "## Never act inside a project", "central_overview", "brain_recall", "central_delegate", "ask him which one before you route", "central_report", "brain_add` scope global", "drive_dashboard", "show_owner", "plain Indonesian", "read them, don't answer them, unless he orders it"]) {
       expect([needle, text.includes(needle)]).toEqual([needle, true]);
     }
     expect(text.indexOf("## Think with the owner first")).toBeLessThan(text.indexOf("## Route second"));
@@ -166,8 +166,9 @@ describe("prompt size", () => {
     // manager was 15320 before the file-every-request line (+~420)
     // manager was 15760 before the re-check-live-state, measured-estimates and catat lines (+~930, then tightened to 16094)
     // manager was 16100 and central 3600 before the other-device-words line (#294, +~235 and +~95)
+    // central was 3670 before the line that it reads other devices' messages and does not answer them (#326, +81)
     // central (T-854) is new: its cap is its size when added
-    const caps: Record<string, number> = { manager: 16335, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 3670 };
+    const caps: Record<string, number> = { manager: 16335, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 3751 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 

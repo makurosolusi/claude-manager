@@ -9,6 +9,7 @@ import { useSubtitlesPref } from "@/components/subtitle.bar.tsx";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { raiseRegion } from "@/components/toaster.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
+import { GREET_MS, watchVoiceReady } from "@/lib/companion.ready.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
 import { centralOf } from "@/lib/central.ts";
 import { bindCentral, COMPANION_ATTR, interruptConversation, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
@@ -33,6 +34,8 @@ export const COMPANION_KEY = "cm.voice.companion";
 export const COMPANION_EVENT = "cm-voice-companion-pref";
 /** Set once the companion's state was written by this version: from then on a stored "off" means the Settings switch, not the old Hide. */
 export const COMPANION_MIGRATED_KEY = "cm.voice.companion.v2";
+/** Set once voice was usable while the owner had not chosen: the companion then stays open in this browser. Not his choice. */
+export const COMPANION_OPENED_KEY = "cm.voice.companion.opened";
 const POS_KEY = "cm-companion-pos";
 /** The chat's whole bottom block (workspace.active.tsx; the new chat's hint strip to composer, workspace.new.tsx): banners, strips, cards and the composer. The companion must not cover any of it. */
 export const COMPOSER_STACK_SELECTOR = "[data-composer-stack]";
@@ -50,12 +53,14 @@ const DODGE_CHECK_MS = 1000;
 /** The companion in this browser: shown, minimized into the header, or off (the Settings switch). */
 export type CompanionMode = "on" | "min" | "off";
 
-/** The per-browser companion state. The old "Hide companion" stored "off" like the Settings switch, with no way back in sight; a stored
- * "off" from before this version (no COMPANION_MIGRATED_KEY) therefore reads as minimized, so the header brings it back. */
+/** The per-browser companion state. With nothing chosen it is minimized until voice was usable once. The old "Hide companion" stored
+ * "off" like the Settings switch, with no way back in sight; a stored "off" from before this version (no COMPANION_MIGRATED_KEY)
+ * therefore reads as minimized, so the header brings it back. */
 export function companionMode(store?: Pick<Storage, "getItem">): CompanionMode {
   try {
     const s = store ?? localStorage;
     const v = s.getItem(COMPANION_KEY);
+    if (v === null) return s.getItem(COMPANION_OPENED_KEY) ? "on" : "min";
     if (v === "min") return "min";
     if (v !== "off") return "on";
     return s.getItem(COMPANION_MIGRATED_KEY) ? "off" : "min";
@@ -68,6 +73,20 @@ function writeMode(mode: CompanionMode, store?: Pick<Storage, "setItem">): void 
     s.setItem(COMPANION_MIGRATED_KEY, "1");
   } catch { /* storage blocked: the choice holds for this page view only */ }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(COMPANION_EVENT));
+}
+/** Nothing chosen and not opened yet: voice becoming usable may still open the companion. */
+function awaitsVoice(store?: Pick<Storage, "getItem">): boolean {
+  try {
+    const s = store ?? localStorage;
+    return s.getItem(COMPANION_KEY) === null && !s.getItem(COMPANION_OPENED_KEY);
+  } catch { return false; } // storage off: companionMode already reads "on"
+}
+/** Voice is usable: opens a companion the owner never chose about, once per browser. True when it did. */
+export function openByReadiness(store?: Pick<Storage, "getItem" | "setItem">): boolean {
+  if (!awaitsVoice(store)) return false;
+  try { (store ?? localStorage).setItem(COMPANION_OPENED_KEY, "1"); } catch { return false; /* storage full or blocked: it stays in the header */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(COMPANION_EVENT));
+  return true;
 }
 /** The Settings switch: on unless turned off here (minimized counts as on). */
 export const companionOn = (store?: Pick<Storage, "getItem">): boolean => companionMode(store) !== "off";
@@ -342,12 +361,20 @@ function Avatar({ conv, size, label, open, onPress, onPointerDown }: { conv: App
 /** Mounted once in the app shell: the floating companion, or its pop-out window. */
 export function CompanionLayer({ route }: { route: Route }) {
   const mode = useCompanionMode();
-  return mode === "off" ? null : <Companion route={route} minimized={mode === "min"} />;
+  const [greet, setGreet] = useState(false);
+  const waiting = mode === "min" && awaitsVoice();
+  useEffect(() => (waiting ? watchVoiceReady((late) => { if (openByReadiness() && late) setGreet(true); }) : undefined), [waiting]);
+  useEffect(() => {
+    if (!greet) return;
+    const t = setTimeout(() => setGreet(false), GREET_MS);
+    return () => clearTimeout(t);
+  }, [greet]);
+  return mode === "off" ? null : <Companion route={route} minimized={mode === "min"} greet={greet} onGreeted={() => setGreet(false)} />;
 }
 
 const coarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
-function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
+function Companion({ route, minimized, greet, onGreeted }: { route: Route; minimized: boolean; greet: boolean; onGreeted: () => void }) {
   const rows = useManagerRows(); // kept fresh: `working` off the chat page comes from it
   const central = (rows && centralOf(rows)?.id) ?? null;
   useEffect(() => bindCentral(central), [central]); // Central, when there is one, is who the companion talks to
@@ -398,7 +425,7 @@ function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
     else if (isRunning(conv)) { e.preventDefault(); stopConversation(); }
   };
   // A tap while a reply plays cuts it and listens (T-877); otherwise it opens the menu.
-  const press = () => { if (moved.current) { moved.current = false; return; } if (!interruptConversation()) setOpen((o) => !o); };
+  const press = () => { if (moved.current) { moved.current = false; return; } onGreeted(); if (!interruptConversation()) setOpen((o) => !o); };
   const below = spot.bottom > vh / 2; // high on the screen: the bubble and status pill sit below the face
   const touch = coarse();
 
@@ -425,7 +452,7 @@ function Companion({ route, minimized }: { route: Route; minimized: boolean }) {
         {!open && (said || live) && <SpeechBubble cur={said} live={live} />}
       </div>
       <Avatar conv={conv} size={size} label={label} open={open} onPress={press} onPointerDown={begin} />
-      <CompanionBalloon size={size} toward={spot.right + size / 2 < vw / 2 ? "left" : "right"} open={open} />
+      <CompanionBalloon size={size} toward={spot.right + size / 2 < vw / 2 ? "left" : "right"} open={open} greet={greet} />
       <RadialMenu open={open} actions={actions} anchor={button} size={size} touch={touch} vw={vw} vh={vh} />
       <span className="sr-only" role="status" aria-live="polite">{conv.state === "off" ? "" : MOOD_SAY[moodOf(conv.state)]}</span>
     </div>, host);

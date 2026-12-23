@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { CrashResumer, markHostRestarts } from "../src/host/crash.resume.ts";
 import { DriveWake } from "../src/host/drive.wake.ts";
 import type { HostState } from "../src/host/host.types.ts";
+import { READ_DENY } from "../src/host/manager.message.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { one, projectIn, regs, setup } from "./manager.registry.fixture.ts";
@@ -36,6 +37,7 @@ describe("a message turn", () => {
     let atStart: unknown;
     expect(await s.message("hello", () => { atStart = s.lock(); })).toBe("answered");
     expect(atStart).toMatchObject({ thread: THREAD, msgs: MSGS });
+    expect(atStart).not.toHaveProperty("readOnly"); // any manager but Central may answer
     expect(s.lock()).toBeNull();
     await s.reg.send(s.id, "now work", "u-1", "owner");
     await s.turnEnd("u-1");
@@ -89,15 +91,16 @@ describe("a message turn", () => {
     expect(s.events.some((e) => e.type === "approval")).toBe(false);
   }, 15_000);
 
-  test("Central gets the same lock: the deny rules stand and the host refuses its own tools too", async () => {
+  test("Central gets the lock that only reads: peer_send is off in the file, the deny rules and the host's own answer (#326)", async () => {
     const s = await manager();
     await s.reg.markCentral(s.id);
     let atStart: unknown;
-    expect(await s.message("ASK mcp__cm__central_delegate ASK Agent ASK mcp__cm__brain_note ASK mcp__cm__peer_send", () => { atStart = s.lock(); })).toBe("answered");
+    expect(await s.message("ASK mcp__cm__central_delegate ASK Agent ASK mcp__cm__peer_send ASK mcp__cm__peer_read ASK mcp__cm__peer_ask_owner", () => { atStart = s.lock(); })).toBe("answered");
     expect(one(s.reg, s.id).central).toBe(true);
-    expect(atStart).toMatchObject({ thread: THREAD });
-    expect(s.lines()[0]).toBe(DENY);
-    expect(s.lines().filter((l) => l.startsWith("perm"))).toEqual(["perm mcp__cm__central_delegate deny", "perm Agent deny", "perm mcp__cm__brain_note deny", "perm mcp__cm__peer_send allow"]);
+    expect(atStart).toMatchObject({ thread: THREAD, readOnly: true });
+    expect(READ_DENY.length).not.toBe(MESSAGE_DENY.length);
+    expect(s.lines()[0]).toBe(`flags ${READ_DENY.length}`);
+    expect(s.lines().filter((l) => l.startsWith("perm"))).toEqual(["perm mcp__cm__central_delegate deny", "perm Agent deny", "perm mcp__cm__peer_send deny", "perm mcp__cm__peer_read allow", "perm mcp__cm__peer_ask_owner allow"]);
   }, 15_000);
 
   test("a Claude Code that takes no deny rules gets no message turn, and works on", async () => {

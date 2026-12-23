@@ -101,7 +101,7 @@ export function buildConversations(i: { threads: readonly CountedThread[]; waiti
 async function readThreads(): Promise<CountedThread[]> {
   const { threads } = await fetchThreads();
   const unanswered = (t: PeerThread) => (t.desk === "failed" || t.desk === "off") && !t.last?.mine;
-  const running = (t: PeerThread) => t.desk === "running" && (t.waiting ?? 0) > 0;
+  const running = (t: PeerThread) => (t.desk === "running" || t.desk === "manager-running") && (t.waiting ?? 0) > 0;
   if (!threads.some((t) => unanswered(t) || running(t))) return threads;
   const open = Map.groupBy((await fetchReview("direct")).items, (i) => i.threadId);
   return threads.map((t) => {

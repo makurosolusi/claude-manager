@@ -38,44 +38,18 @@ const leftWaiting = (s: Setup, m: ChatMsg, desk: string | null = null) => {
 const texts = (s: Setup) => s.turns.map((t) => t.m.text);
 
 describe("Central and a friend", () => {
-  test("a conversation the friend started: Central's own words open it, a reply the owner wrote himself doesn't", async () => {
-    for (const who of ["central", "owner"] as const) {
-      const s = await setup({ central: true });
-      s.host.act = s.reply("waalaikum salam");
-      const first = s.send({ text: "salam" });
-      await s.tick();
-      expect(s.turns).toEqual([]);
-      await write(s, first.thread, who);
-      await s.tick();
-      // Written after it: the first one never goes to Central. It still waits, unless the owner answered it himself.
-      expect([who, s.turns.length, s.row(first)?.state]).toEqual([who, 0, who === "owner" ? "direct" : "waiting"]);
-      const next = s.send({ text: "kabar baik", thread: first.thread });
-      await s.tick();
-      expect(s.runs).toEqual([]);
-      if (who === "owner") {
-        expect(s.turns).toEqual([]);
-        expect(s.row(next)).toMatchObject({ state: "waiting", held: "first" });
-        continue;
-      }
-      expect(s.turns.map((t) => [t.id, t.m.msgs.map((x) => x.id)])).toEqual([["m1", [next.id]]]);
-      expect(s.row(next)).toMatchObject({ state: "direct", desk: "manager" });
-      expect(texts(s)[0]).not.toContain("> salam");
-    }
-  });
-
-  test("the owner's Send to Central opens a conversation the friend started, also when Central wrote nothing back", async () => {
+  test("a message an older version held because a friend started the conversation goes in by itself, once (#326)", async () => {
     const s = await setup({ central: true });
-    const first = s.send();
-    await s.tick();
-    await reviewAct(s.ctx, s.db, "message", { device: s.friend.deviceId, msg: first.id });
-    await s.tick();
-    expect(s.turns).toHaveLength(1);
-    const next = s.send({ thread: first.thread });
-    await s.tick();
-    expect(s.turns.map((t) => t.m.msgs.map((x) => x.id))).toEqual([[first.id], [next.id]]);
+    const m = s.send({ text: "salam" });
+    leftWaiting(s, m, "off");
+    s.db.query("UPDATE review SET held = 'first' WHERE msg_id = ?").run(m.id);
+    for (let i = 0; i < 3; i++) await s.tick();
+    expect(s.turns.map((t) => [t.id, t.m.msgs.map((x) => x.id)])).toEqual([["m1", [m.id]]]);
+    expect(s.row(m)).toMatchObject({ state: "direct", desk: "manager", held: null });
+    expect([reviewList(s.db), s.runs]).toEqual([[], []]);
   });
 
-  test("a conversation the owner or Central started is open from its first answer", async () => {
+  test("a conversation the owner or Central started reaches it from its first answer", async () => {
     for (const who of ["central", "owner"] as const) {
       const s = await setup({ central: true });
       const from = who === "owner" ? humanSender(s.me) : managerSender(s.me, s.managers[0]!);
@@ -87,17 +61,16 @@ describe("Central and a friend", () => {
     }
   });
 
-  test("an automatic reply, and another manager's words, open nothing", async () => {
-    const s = await setup({ central: true });
+  test("an own device's message it can't take waits too, with no automatic reply; the owner's Yes on it still works (#326)", async () => {
+    const s = await setup({ central: true, trust: "mine" });
+    s.host.refuse = "unable";
     const m = s.send();
+    for (let i = 0; i < 3; i++) await s.tick();
+    expect([s.turns.length, s.runs.length, s.wakes.length]).toEqual([0, 0, 0]);
+    expect(s.row(m)).toMatchObject({ state: "waiting", held: "unable" });
+    await reviewAct(s.ctx, s.db, "forward", { device: s.friend.deviceId, msg: m.id });
     await s.tick();
-    await write(s, m.thread, "desk");
-    s.db.query("INSERT INTO members (thread_id, handle) VALUES (?, ?)").run(m.thread, s.api);
-    await postMessage(s.ctx, s.db, m.thread, managerSender(s.me, s.managers[1]!), "from another manager");
-    const next = s.send({ thread: m.thread });
-    await s.tick();
-    expect(s.turns).toEqual([]);
-    expect(s.row(next)).toMatchObject({ state: "waiting", held: "first" });
+    expect(s.wakes).toHaveLength(1);
   });
 
   test("no automatic reply in Central's name: it can't take it, or the switch is off; both wait for the owner, told once", async () => {
@@ -124,18 +97,16 @@ describe("Central and a friend", () => {
     }
   });
 
-  /** Central refused `m`, an answer to its own words. */
+  /** Central refused `m`. */
   const refused = async (shut?: true) => {
     const s = await setup({ central: true });
     if (shut) s.managers[0]!.shut = true;
     const now = Date.now();
-    const first = s.send();
-    await write(s, first.thread, "central");
     s.host.refuse = "unable";
     let tries = 0;
     const give = s.ctx.message!;
     s.ctx.message = (...a) => (tries++, give(...a));
-    const m = s.send({ thread: first.thread });
+    const m = s.send();
     await s.tick(now);
     s.kinds.length = 0;
     expect([tries, s.row(m)?.held]).toEqual([1, "unable"]);
@@ -377,14 +348,15 @@ test("two devices, the owner's case: Central writes, the friend's manager answer
   expect(reviewList(home.db)).toEqual([]);
   expect(desks).toEqual([]);
 
-  // A conversation the friend starts with Central waits, and nothing tells the friend why.
+  // A conversation the friend starts with Central goes in too, and nothing goes back.
   const heard = () => (office.db.query("SELECT COUNT(*) AS n FROM messages WHERE from_device = ? AND json_extract(body, '$.k') = 'msg'").get(me.deviceId) as { n: number }).n;
   const before = heard();
   const second = openThread(office.db, `${them.deviceId}/office-site`, [`${me.deviceId}/home-central`], "Apa kabar");
   await postMessage(office.ctx, office.db, second.id, managerSender(them, peacock), "Apa kabar? Salam dari Bagas.");
   for (let i = 0; i < 3; i++) await round();
-  expect(turns).toHaveLength(1);
-  expect(reviewList(home.db)).toEqual([expect.objectContaining({ held: "first" })]);
+  expect(turns).toHaveLength(2);
+  expect(reviewList(home.db)).toEqual([]);
+  expect(desks).toEqual([]);
   await pollOnce(office.ctx, office.db);
   expect(heard()).toBe(before);
 });

@@ -27,7 +27,7 @@ export const REVIEW_USAGE = `  peers review [--state waiting|direct|forwarded|re
                                       (owner only) Requests from other devices that wait for your yes; --state direct lists the other messages.
                                       A manager only answers them; nothing is done before your yes. Each shows as <device>/<id>.
   peers forward <device>/<id>         (owner only) Yes: give one message to the manager it was written to, which then does what it asks.
-  peers message <device>/<id>         (owner only) Give one message to its manager as a message: it can answer it, not act on it.
+  peers message <device>/<id>         (owner only) Give one message to its manager as a message: it can answer it, not act on it (Central only reads).
   peers redirect <device>/<id> --to <manager>
                                       (owner only) Give a message to another manager instead; --to is its handle (<device>/<name>).
   peers reject <device>/<id> [--block]
@@ -254,9 +254,8 @@ const onOff = (v: string | undefined, flag: string): boolean | undefined => {
   return v === "on";
 };
 const ASK_SHOW = 200;
-const HELD_TEXT = { first: "a friend started it with Central", unable: "Central can't take it now" } as const;
 const age = (ms: number): string => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
-const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, ${r.held === "limit" ? "over the hourly limit: goes to the manager by itself" : `${r.held ? `${HELD_TEXT[r.held]}, ` : ""}expires in ${age(r.expiresAt - now)}`}` : ""}${r.ask ? `  asks: ${cleanLine(r.ask, ASK_SHOW)}` : ""}${givenToManager(r) ? "  answered by the manager itself" : r.desk ? `  automatic reply: ${r.desk}` : ""}`;
+const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, ${r.held === "limit" ? "over the hourly limit: goes to the manager by itself" : `${r.held === "unable" ? "Central can't take it now, " : ""}expires in ${age(r.expiresAt - now)}`}` : ""}${r.ask ? `  asks: ${cleanLine(r.ask, ASK_SHOW)}` : ""}${givenToManager(r) ? "  given to the manager itself" : r.desk ? `  automatic reply: ${r.desk}` : ""}`;
 /** The friend's own words under an item, whole: the ask is a model's line that the friend may have steered, these are what a yes covers. */
 const words = (db: Database, r: ReviewRow): string => {
   const m = storedMessage(db, r.fromDevice, r.msgId);
@@ -302,7 +301,7 @@ export async function runReview(verb: string, args: string[], ctx: ChatCtx = {})
     const ref = need(positionals[0], "<device>/<msg>");
     const r = await reviewAct(ctx, db, (verb === "reject" && values.block ? "reject-block" : verb) as ReviewVerb, parseReviewId(db, ref, "/"), values.to);
     const past = { forward: "Let through", message: "Passed on as a message", redirect: `Redirected to ${values.to}`, reject: "Rejected", "reject-block": "Rejected and blocked" }[verb === "reject" && values.block ? "reject-block" : (verb as ReviewVerb)];
-    const note = verb === "message" ? " The manager reads it in a turn of its own once it is idle, and can only answer it." : r.delivered ? " The manager is woken." : verb === "forward" || verb === "redirect" ? " It lives on another device or is not running here: nothing was woken." : "";
+    const note = verb === "message" ? " The manager reads it in a turn of its own once it is idle, and can only answer it (Central only reads it)." : r.delivered ? " The manager is woken." : verb === "forward" || verb === "redirect" ? " It lives on another device or is not running here: nothing was woken." : "";
     return out({ ...r, id: reviewId(r.item) }, `${past}: ${showId(r.item.fromDevice)}/${r.item.msgId}.${note}${r.relay === "local-only" ? " The relay could not be told now; this device ignores that device either way." : ""}`), 0;
   } catch (err) {
     if (err instanceof RelayError) throw new CliError(`peers: ${err.message}`, 1, err.kind === "unreachable" ? "server" : "conflict");

@@ -103,6 +103,7 @@ describe("menu actions", () => {
 
 describe("minimize", () => {
   test("minimize and restore; minimized still counts as on for the Settings switch", () => {
+    setCompanionMinimized(false);
     expect(companionMode()).toBe("on");
     setCompanionMinimized(true);
     expect(companionMode()).toBe("min");

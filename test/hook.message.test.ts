@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lockDecision, MESSAGE_TURN_DENY } from "../src/commands/hook.message.ts";
+import { READ_DENY } from "../src/host/manager.message.ts";
 import { buildTools } from "../src/mcp/mcp.tools.ts";
 import { denyAllBut, dropMessageLock, MESSAGE_DENY, MESSAGE_TOOLS, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { useTempHome } from "./test.home.ts";
@@ -35,6 +36,27 @@ describe("while the lock stands", () => {
       expect(decision(lockDecision(lock, call(t, { thread: THREAD }, { agent_id: "a1" })))).toBe("deny");
     }
   });
+
+  test("a turn that only reads (Central's): peer_send is denied in plain words, reading and asking the owner work (#326)", async () => {
+    const reads = { ...lock, readOnly: true as const };
+    for (const t of MESSAGE_TOOLS) {
+      const out = lockDecision(reads, call(t, { thread: THREAD }));
+      expect([t, decision(out)]).toEqual([t, t === "mcp__cm__peer_send" ? "deny" : "allow"]);
+      expect(decision(lockDecision(reads, call(t, { thread: "ZZZZZZZZZZZZZZZZ" })))).toBe("deny");
+      if (decision(out) === "deny") expect(out).toContain("Central only reads");
+    }
+    writeMessageLock(ID, reads);
+    expect(decision(await hook("message-lock", call("mcp__cm__peer_send", { thread: THREAD })))).toBe("deny");
+    expect(decision(await hook("pre-tool-use", call("mcp__cm__peer_read", { thread: THREAD })))).toBe("allow");
+    // An odd value is no way back to answering.
+    for (const readOnly of [false, null, 0, "no"]) {
+      writeFileSync(join(home.app, "host", "message-turn", `${ID}.json`), JSON.stringify({ ...lock, readOnly }));
+      expect(readMessageLock(ID)).toBe("broken");
+    }
+    dropMessageLock(ID);
+    const hit = (name: string) => READ_DENY.some((r) => name.startsWith(r.slice(0, -1)));
+    expect(MESSAGE_TOOLS.filter(hit)).toEqual(["mcp__cm__peer_send"]);
+  }, 20_000);
 
   test("a call that can't be read is denied, and so is everything under a lock that can't be read", () => {
     for (const raw of [null, "", "not json", "[]", "7"]) expect(decision(lockDecision(lock, raw))).toBe("deny");

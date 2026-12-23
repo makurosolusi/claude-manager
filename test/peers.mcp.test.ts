@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { openPeersDb } from "../src/peers/peers.db.ts";
 import { peerTools } from "../src/peers/peers.mcp.ts";
-import { writeMessageLock } from "../src/policy/message.lock.ts";
+import type { ManagerRecord } from "../src/host/manager.record.ts";
+import { saveState } from "../src/host/host.state.ts";
+import { dropMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -35,6 +37,27 @@ test("in a message turn every peer tool but the three, and any other thread, is 
     expect(await said(name, args)).toContain("answering a message from another device");
   }
   expect(await said("peer_send", { thread: "ABCDEFGHJKMNPQRS", text: "hi" })).toContain("not a manager the host knows"); // past the lock
+});
+
+test("a message turn that only reads: the server refuses peer_send, by the lock or by the host's record of Central alone (#326)", async () => {
+  openPeersDb().close();
+  const thread = "ABCDEFGHJKMNPQRS";
+  const lock = { turn: "t", thread, at: 1, msgs: [] };
+  const record = (id: string, central?: true) => ({ id, label: `home · ${id}`, cwd: `/w/${id}`, status: "waiting", mode: "chat", ...(central ? { central } : {}) }) as unknown as ManagerRecord;
+  saveState({ version: 1, pins: {}, managers: [record("central-1", true), record("web-1")] });
+  const said = async (id: string, name: string) => JSON.stringify(await peerTools({ ...deps, managerId: id }).find((t) => t.name === name)!.handler({ thread, text: "hi", ask: "x" }));
+  writeMessageLock("central-1", lock); // as a host from before the update writes it
+  writeMessageLock("web-1", { ...lock, readOnly: true });
+  for (const id of ["central-1", "web-1"]) {
+    expect(await said(id, "peer_send")).toContain("Central only reads");
+    for (const t of ["peer_read", "peer_ask_owner"]) expect(await said(id, t)).not.toContain("Central only reads");
+  }
+  writeMessageLock("web-1", lock);
+  expect(await said("web-1", "peer_send")).toContain("no such thread"); // any other manager gets past the lock
+  dropMessageLock("central-1");
+  expect(await said("central-1", "peer_send")).toContain("no such thread"); // a normal turn may write
+  for (const id of ["central-1", "web-1"]) dropMessageLock(id);
+  saveState({ version: 1, pins: {}, managers: [] });
 });
 
 test("a session the host does not know as a manager cannot send or open", async () => {

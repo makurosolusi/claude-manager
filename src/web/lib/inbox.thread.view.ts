@@ -9,18 +9,21 @@ import { whyFailed } from "./workspace.files.ts";
 
 export const MESSAGE_ONLY = "Message only";
 export const MESSAGE_ONLY_HINT = "They can only talk. Nothing runs on your computer unless you say Yes.";
-export const DIRECT_HINT = "On: the manager reads and answers their messages itself, but starts no work. Off: their messages wait for you.";
+export const DIRECT_HINT = "On: the manager reads and answers their messages itself (Central only reads them), but starts no work. Off: their messages wait for you.";
 export const SEND_HINT = "It can answer, but it starts no work.";
+/** The same for Central, which reads messages and does not answer them. */
+export const READ_HINT = "It only reads it: no answer, no work.";
 export const sentLine = (manager: string): string => `Sent to ${manager} as a message.`;
 export const readingLine = (manager: string): string => `${manager} is reading it…`;
+export const readLine = (manager: string): string => `Read by ${manager}.`;
 export const PAUSED_LINE = "Automatic replies paused after 20 messages. Write something to continue.";
 export const PHONE_DECIDE_HINT = "Reviewing messages works on your computer. This phone can only look.";
 export const HIDDEN_NOTE = "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
-export const failedLine = (manager: string): string => `${manager} couldn't reply. Write back yourself, or send it to ${manager}.`;
+export const failedLine = (manager: string, reads = false): string => `${manager} couldn't ${reads ? "read it" : "reply"}. Write back yourself, or send it to ${manager}.`;
 export const offLine = (manager: string): string => `Automatic replies are off here. Write back yourself, or send it to ${manager}.`;
 
 /** A waiting message with why it waits although messages go straight to the manager (server: peers.review.ts HeldWhy); an older server leaves it out. */
-export interface WaitingItem extends ReviewItem { held?: "first" | "unable" | "limit" | null; /** When the hourly limit lets it in (ms). */ heldUntil?: number }
+export interface WaitingItem extends ReviewItem { held?: "unable" | "limit" | null; /** When the hourly limit lets it in (ms). */ heldUntil?: number }
 /** It goes to the manager by itself once the hour is over: nothing for the owner to do. */
 export const goesByItself = (i: WaitingItem): boolean => i.state === "waiting" && i.held === "limit";
 const clock = (ms = Date.now()): string => timeLabel(new Date(ms).toISOString());
@@ -32,7 +35,6 @@ export function waitsLine(items: readonly WaitingItem[], manager: string): strin
   const it = plain.find((i) => !goesByItself(i)) ?? plain[0];
   if (!it) return null;
   switch (it.held) {
-    case "first": return `They started this, so it waits for you. ${manager} takes over once you send it a message.`;
     case "unable": return `${manager} can't take messages now, so this waits for you.`;
     case "limit": return `Hourly limit reached. The rest goes to ${manager} at ${clock(it.heldUntil)}.`;
     default: return "A message here waits for you.";

@@ -30,7 +30,7 @@ const WIDE = `${TAP} h-auto max-w-full whitespace-normal`;
 /** Whether the card counts down: only one that was answered, or needed no answer, with nothing left to decide. */
 export const closesItself = (m: PeerMessage, review: CardDetails["review"]): boolean => !needsOwner(m) && !waitsForDecision(m, review);
 
-export const cardTitle =(d: CardDetails): string => (d.review?.ask ? `${d.name} asks for work` : `${d.name} wrote to ${d.manager?.name ?? "you"}`);
+export const cardTitle = (d: CardDetails): string => (d.review?.ask ? `${d.name} asks for work` : `${d.name} wrote to ${d.manager?.name ?? "you"}`);
 
 export interface MessagePopupViewProps {
   card: PopupCard;

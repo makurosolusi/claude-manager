@@ -17,7 +17,7 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import {
-  decide, failedLine, findManager, goesByItself, laterLine, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, PHONE_DECIDE_HINT, readingLine, shown, THREAD_PAGE, tickText, waitsLine,
+  decide, failedLine, findManager, goesByItself, laterLine, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, PHONE_DECIDE_HINT, readingLine, readLine, shown, THREAD_PAGE, tickText, waitsLine,
   type DeliveryView, type ThreadManager, type WaitingItem,
 } from "@/lib/inbox.thread.view.ts";
 import { actOn, fetchReview, managerChoices, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
@@ -129,6 +129,9 @@ export function ThreadBody(p: ThreadBodyProps) {
   const unanswered = data.messages.slice(lastMine + 1);
   // The newest message no automatic reply came for; once decided, its own line says how it ended.
   const open = unanswered.findLast((m) => !m.mine && (m.desk === "failed" || m.desk === "off") && (!m.review || m.review.state === "direct"));
+  // Central has read the newest message and asks nothing about it: said, as no answer follows.
+  const newest = data.messages.at(-1);
+  const read = newest?.reads && newest.desk === "manager" && newest.review?.state === "direct";
   // The reply desk's own messages don't end the manager's work on a Yes.
   const sinceManager = data.messages.slice(data.messages.reduce((n, m, i) => (m.mine && !m.auto ? i : n), -1) + 1);
   const replying = data.messages.some((m) => m.desk === "running") || meta.thread?.desk === "running";
@@ -143,7 +146,7 @@ export function ThreadBody(p: ThreadBodyProps) {
     const later = m.review.state === "waiting" ? data.waits?.find((i) => i.id === m.review!.id && goesByItself(i)) : undefined;
     const yes = m.review.state === "forwarded" || m.review.state === "redirected";
     return (
-      <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} manager={manager}
+      <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} manager={manager} reads={m.reads}
         givenTo={target} working={yes && target?.status === "working" && sinceManager.includes(m)} choices={choices} phone={p.phone}
         busy={p.busy === m.review.id} note={p.notes[m.review.id]} onDecide={(action, to) => p.onDecide(m, action, to)}
         handled={m.desk === "manager" || m.desk === "manager-running"} sent={p.sent?.has(m.review.id)}
@@ -170,8 +173,9 @@ export function ThreadBody(p: ThreadBodyProps) {
       <div className={cn(CHAT_COLUMN, "flex flex-col gap-1 text-xs max-sm:px-2")}>
         {replying && <p role="status" className="animate-pulse py-1 text-muted-foreground motion-reduce:animate-none">{who} is replying…</p>}
         {reading && <p role="status" className="animate-pulse py-1 text-muted-foreground motion-reduce:animate-none">{readingLine(who)}</p>}
+        {read && <p role="status" className="py-1 text-muted-foreground">{readLine(who)}</p>}
         {friend && data.thread.paused && <p role="status" className="py-1 text-tone-warning-fg">{PAUSED_LINE}</p>}
-        {open && <p role="status" className={cn("py-1", open.desk === "failed" ? "text-tone-danger-fg" : "text-muted-foreground")}>{open.desk === "failed" ? failedLine(who) : offLine(who)}</p>}
+        {open && <p role="status" className={cn("py-1", open.desk === "failed" ? "text-tone-danger-fg" : "text-muted-foreground")}>{open.desk === "failed" ? failedLine(who, open.reads) : offLine(who)}</p>}
       </div>
     </>
   );

@@ -88,7 +88,7 @@ describe("a new message of a person", () => {
       await settled();
       h.later(BURST_MS);
     }
-    expect(h.log).toEqual(["people chat: the chat sound did not play:exited with code 1", "people chat: the system notice did not show: no notifier"]);
+    expect(h.log).toEqual(["people chat: the chat sound did not play: exited with code 1", "people chat: the system notice did not show: no notifier"]);
     expect(await after({ busy: async () => { throw new Error("unreadable"); } })).toEqual([[true], 1, 1]);
   });
 });
