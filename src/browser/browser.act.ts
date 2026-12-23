@@ -53,7 +53,7 @@ export async function beforeAction(id: string, verb: string, args: string[], typ
     if (verdict !== "pass") return;
     named = maskedName(s, info?.name ?? "");
     if (info) s.cursor = cursorOf(s, verb, info, now);
-    speak = claimNarration(s, now);
+    speak = claimNarration(s, now, deps.ownerAsked);
   });
   if (verdict === "hold") return { stop: { code: HELD_EXIT, err: heldMessage(verb, asked), note: "held" }, password };
   if (verdict === "no") return { stop: { code: 1, err: refusedMessage(verb, asked), note: "owner-no" }, password };

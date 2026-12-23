@@ -190,11 +190,11 @@ async function runOp(op: string, id: string, a: Record<string, unknown>, caller:
 
 export function browserPageTool(d: BrowserToolDeps, seams: BrowserSeams = {}): McpTool {
   const caller = managerCaller(d.managerId);
-  const wiring = (): BrowserDeps => {
-    if (seams.deps) return seams.deps();
+  const realWiring = (): BrowserDeps => {
     const say = (line: string) => narrate(line, { call: d.call, env: { [HOST_SESSION_ENV]: d.managerId }, warn: (l) => console.error(l) });
     return { ...realDeps(), narrate: say };
   };
+  const wiring = (): BrowserDeps => ({ ...(seams.deps ?? realWiring)(), ownerAsked: true });
   return {
     name: "browser_page",
     description:

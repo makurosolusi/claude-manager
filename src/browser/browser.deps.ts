@@ -34,6 +34,8 @@ export interface BrowserDeps {
   now: () => number;
   /** Speaks one step line to the owner when voice replies are on (browser.narrate.ts); absent = silent (tests). */
   narrate?: (line: string) => Promise<void>;
+  /** Set by the browser_page tool: the owner asked for this step, so it is narrated on any session. */
+  ownerAsked?: boolean;
 }
 
 /** The command line of one pid via `ps`; "" when there is no such process. */
