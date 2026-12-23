@@ -31,6 +31,15 @@ describe("tasks close", () => {
   });
 });
 
+test("chat_recall never prompts in the host's manager and is refused for a helper at every protection level", () => {
+  const input = { tool_name: "mcp__cm__chat_recall", tool_input: { query: "port" }, session_id: SID };
+  const env = { CLAUDE_MANAGER_HOST_SESSION: SID };
+  expect(decide(input, snapshotFor("ask"), nodePolicyFs, env).decision).toBe("allow");
+  for (const protect of ["ask", "manager", "off"] as const) {
+    expect(decide({ ...input, agent_id: "a", agent_type: "researcher" }, snapshotFor(protect), nodePolicyFs, env)).toMatchObject({ decision: "deny", rule: "worker:chat-recall" });
+  }
+});
+
 test("owner_question never prompts in the host's manager and is refused for a worker at every protection level", () => {
   const input = { tool_name: "mcp__cm__owner_question", tool_input: { action: "ask", question: "x" }, session_id: SID };
   const env = { CLAUDE_MANAGER_HOST_SESSION: SID };
