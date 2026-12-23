@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, ChevronRight, CircleAlert, Copy, Info, LoaderCircle } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { ToolBlocks } from "@/components/chat.tool.blocks.tsx";
 import { cn } from "@/lib/cn.ts";
 import { copyOf, noteReason, toolLine, toolMs }from "@/lib/chat.tool.line.ts";
@@ -14,9 +15,14 @@ const COPIED_MS = 1500;
 const FOCUS = "focus-ring-inset";
 const HOVER_ACTION = `inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 max-sm:size-11 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/tool:opacity-100 [@media(hover:hover)]:group-hover/tool:opacity-100 ${FOCUS}`;
 
-const Running = ({ since }: { since: number | undefined }) => {
+const SAY = words(
+  { running: "running", copied: "Copied", copy: "Copy", waiting: "Waiting for output…", failed: "failed", done: "done" },
+  { running: "berjalan", copied: "Tersalin", copy: "Salin", waiting: "Menunggu keluaran…", failed: "gagal", done: "selesai" },
+);
+
+const Running =({ since }: { since: number | undefined }) => {
   const now = useNow(SECOND_TICK_MS);
-  return <>{since !== undefined && <span className="text-xs tabular-nums">{fmtSpan(now - since)}</span>}<LoaderCircle aria-label="running" className="size-3.5 shrink-0 motion-safe:animate-spin" /></>;
+  return <>{since !== undefined && <span className="text-xs tabular-nums">{fmtSpan(now - since)}</span>}<LoaderCircle aria-label={SAY().running}className="size-3.5 shrink-0 motion-safe:animate-spin" /></>;
 };
 
 function CopyInput({ text }: { text: string }) {
@@ -27,7 +33,7 @@ function CopyInput({ text }: { text: string }) {
       (err: unknown) => console.warn(`copy tool input failed: ${err instanceof Error ? err.message : String(err)}`),
     );
   return (
-    <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy"} className={HOVER_ACTION}>
+    <button type="button" onClick={copy} aria-label={copied ? SAY().copied : SAY().copy}className={HOVER_ACTION}>
       {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
     </button>
   );
@@ -55,13 +61,13 @@ export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false, br
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className={cn("truncate", line.mono && "font-mono text-xs", failed && "text-tone-danger-fg", note && "text-muted-foreground")}>{line.text}</span>
             {note && <span className="truncate text-xs text-muted-foreground">{noteReason(tool)}</span>}
-            {tool.status === "running" && <span className="truncate text-xs text-muted-foreground">{typeof wait === "string" && wait ? wait : "Waiting for output…"}</span>}
+            {tool.status === "running" && <span className="truncate text-xs text-muted-foreground">{typeof wait === "string" && wait ? wait : SAY().waiting}</span>}
           </span>
           {!!line.added && <span className="shrink-0 text-xs text-tone-success-fg tabular-nums">+{line.added}</span>}
           {!!line.removed && <span className="shrink-0 text-xs text-tone-danger-fg tabular-nums">−{line.removed}</span>}
           <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
             {tool.status === "running" ? <Running since={tool.startedAt} />
-              : <>{took !== null && <span className="text-xs tabular-nums">{fmtSpan(took)}</span>}{failed ? <CircleAlert aria-label="failed" className="size-3.5 text-tone-danger-fg" /> : note ? <Info aria-hidden className="size-3.5" /> : <Check aria-label="done" className="size-3.5 text-tone-success-fg" />}</>}
+              : <>{took !== null && <span className="text-xs tabular-nums">{fmtSpan(took)}</span>}{failed ? <CircleAlert aria-label={SAY().failed} className="size-3.5 text-tone-danger-fg" /> : note ? <Info aria-hidden className="size-3.5" /> : <Check aria-label={SAY().done}className="size-3.5 text-tone-success-fg" />}</>}
           </span>
         </button>
         <span className="px-2"><CopyInput text={copyOf(tool)} /></span>
