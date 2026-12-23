@@ -13,6 +13,7 @@ import { capsule, runningWorkers } from "../policy/resume.capsule.ts";
 import { settleTaskStops } from "../policy/heartbeat.stop.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
 import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
+import { FOUNDATION } from "../roles/foundation.ts";
 import { spawnContext } from "../roles/spawn.context.ts";
 import type { HookInput } from "../policy/policy.types.ts";
 import { housekeepDue, spawnHousekeep, touchHousekeepStamp } from "../machine/housekeep.stamp.ts";
@@ -144,11 +145,28 @@ function eventsOf(input: LifecycleInput, env: Env): string {
   }
 }
 
+/** `read()`, or "" with one stderr line when it fails: a broken part never costs the foundation. */
+function orNone(what: string, read: () => string): string {
+  try {
+    return read();
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: ${what} left out of the start context (${(err as Error).message})\n`);
+    return "";
+  }
+}
+
 /**
- * SessionStart `additionalContext`: the brain summary (managers only), the resume capsule, then who this session is (every main session). Read only: the host records `meta.injected` (at the child's init, after this hook ran), so the
+ * SessionStart `additionalContext`: the brain summary (managers only), the resume capsule, then who this session is and the foundation (every main session). Read only: the host records `meta.injected` (at the child's init, after this hook ran), so the
  * hook and the host never race on meta.json.
  */
 function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string {
+  // The feature map and the foundation ride in the protected tail with the identity, so a long brain never cuts them.
+  const tail = [manager ? orNone("the feature map", featureMapBlock) : "", orNone("the identity", () => managerIdentity(loadSnapshot(), env)), FOUNDATION].filter(Boolean).join("\n\n");
+  return startOutput(startTitle(input, env), fitContext([orNone("the notes", () => startBlocks(input, env, manager))], tail));
+}
+
+/** What a session start tells beyond the tail; the size limit cuts its end. */
+function startBlocks(input: LifecycleInput, env: Env, manager: boolean): string {
   let summary = "";
   if (manager) {
     const key = projectKey(input, env);
@@ -156,10 +174,7 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  const blocks = [manager ? identityLine({ cwd: cwdOf(input, env) }) : "", ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), manager ? deviceMapBlock(cwdOf(input, env)) : ""];
-  // The feature map rides in the protected tail with the identity, so a long brain never cuts it.
-  const tail = [manager ? featureMapBlock() : "", managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n");
-  return startOutput(startTitle(input, env), fitContext(blocks, tail));
+  return [manager ? identityLine({ cwd: cwdOf(input, env) }) : "", ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), manager ? deviceMapBlock(cwdOf(input, env)) : ""].filter(Boolean).join("\n\n");
 }
 
 /** The blocks then `tail` (who this session is), within `max`: the blocks are cut to make room, never `tail`. */
@@ -218,7 +233,7 @@ export async function maybeHousekeep(due: () => boolean = housekeepDue, spawn: (
 /** Stdout for one lifecycle event; throws on any failure (the caller fails open). */
 export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, env: Env, owned: OwnedMap, mainAgent?: string): string {
   if (env[BRAIN_RUN_ENV]) return "";
-  if (event === "subagent-start") return context("SubagentStart", spawnContext(input, env, [workerIdentity(loadSnapshot(), input), ownerLanguageLine()].filter(Boolean).join("\n")));
+  if (event === "subagent-start") return context("SubagentStart", spawnContext(input, env, [workerIdentity(loadSnapshot(), input), ownerLanguageLine(), FOUNDATION].filter(Boolean).join("\n")));
   const manager = isManagerSession(input, env, owned, mainAgent);
   if (event === "session-start") {
     if (isSubagent(input)) return "";
