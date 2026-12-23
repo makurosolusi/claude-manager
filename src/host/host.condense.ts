@@ -196,8 +196,9 @@ export abstract class RegistryCondense extends TerminalLedger {
     const ev = e.ev as UiEvent;
     const quiet = this.live.get(id)?.child.mapState.quiet;
     const ours = (ev.type === "turn_end" && !!ev.quiet) || (ev.type === "lifecycle" && !!quiet && ev.commandUuid === quiet.uuid);
-    const before = this.before.get(id);
-    if ((ours || quiet?.on) && before) this.get(id).lastEventAt = before.lastEventAt;
+    const rec = this.state.managers.find((m) => m.id === id); // unset for a chat forgotten meanwhile
+    const before = rec && this.before.get(id);
+    if ((ours || quiet?.on) && before) rec.lastEventAt = before.lastEventAt;
     if (ev.type === "system" && ev.kind === "compact") {
       this.unchecked.set(id, Date.now());
       const job = this.condensing.get(id);
@@ -206,7 +207,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     if (ev.type === "turn_end") {
       if (ours) {
         if (before && ev.cut?.by !== "owner") {
-          Object.assign(this.get(id), { ownerStopHeld: before.ownerStopHeld, hostStopHeld: before.hostStopHeld });
+          Object.assign(rec, { ownerStopHeld: before.ownerStopHeld, hostStopHeld: before.hostStopHeld });
           this.persist();
         }
         const job = this.condensing.get(id);
