@@ -2,6 +2,8 @@ import { useState, type ReactNode } from "react";
 import { Brain, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import { ImageGrid } from "@/components/chat.images.tsx";
+import { PictureContext } from "@/components/chat.picture.mark.tsx";
+import { picturesOf } from "@/lib/picture.trail.ts";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { PathsProvider } from "@/components/chat.path.tsx";
@@ -20,11 +22,11 @@ export const Prose = ({ text, caret = false }: { text: string; caret?: boolean }
   </div>
 );
 
-/** What the owner said: a right-aligned bubble, with the images attached to it above; `owner` is the message uuid once it is stored. */
+/** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open; `owner` is the message uuid once it is stored. */
 export const UserBubble = ({ children, images, owner }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string }) => (
   <div className="flex w-full min-w-0 flex-col items-end gap-2">
-    {images && images.length > 0 && <div className="max-w-[85%]"><ImageGrid images={images} align="end" owner={owner} /></div>}
-    <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground">{children}</div>
+    {images && images.length > 0 && <div className="max-w-[85%]"><ImageGrid images={images} align="end" owner={owner} numbered /></div>}
+    <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground"><PictureContext.Provider value={picturesOf(images, owner)}>{children}</PictureContext.Provider></div>
   </div>
 );
 

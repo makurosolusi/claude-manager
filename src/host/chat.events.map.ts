@@ -1,5 +1,6 @@
 /** Line mappers for `chat.events.ts`: subagent, stream and user lines, and the context fill of a result. Pure. */
 import { eventImageOf, imagesOfContent, type EventImage } from "../attachments/attachments.blocks.ts";
+import { withoutLabels } from "../attachments/picture.marks.ts";
 import { parsePeer, peerText } from "../managers/peer.message.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
 import { contextWindow } from "../server/context.window.ts";
@@ -88,7 +89,8 @@ export const isImageHint = (text: string): boolean => {
 };
 
 export function mapUser(m: Json, st: MapState): UiEvent | null {
-  const content = m.message?.content;
+  const raw = m.message?.content;
+  const content = withoutLabels(raw); // the picture labels are the host's words, not the owner's
   const command = mapCommandUser(m, textOf(content), st);
   if (command !== undefined) return command;
   const peer = peerText(m.origin) ?? (parsePeer(textOf(content)) ? textOf(content) : null);
@@ -96,7 +98,7 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
   if (m.isReplay) {
     const uuid = str(m.uuid);
     // The echo carries the images as sent; a child that echoes text only still gets the refs the host noted at send.
-    const found = imagesOfContent(content).filter((f) => f.toolUseId === null);
+    const found = imagesOfContent(raw).filter((f) => f.toolUseId === null);
     const noted = st.sent?.[uuid] ?? [];
     const named = (i: EventImage): EventImage => { const name = noted.find((n) => n.key === i.key)?.name; return name ? { ...i, name } : i; };
     const images: EventImage[] = found.length ? found.map(eventImageOf).map(named) : noted;

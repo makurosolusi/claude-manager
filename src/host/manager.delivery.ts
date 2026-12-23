@@ -121,10 +121,10 @@ export abstract class RegistryDelivery extends TerminalChildren {
     if (t.ready) this.noteFlushed(rec, t);
   }
 
-  /** The stored images of earlier turns for a resend under `uuid`; a store failure is logged and the turn goes without them. */
-  private resent(rec: ManagerRecord, fromUuids: readonly string[], uuid: string): ImageBlock[] | undefined {
+  /** The stored images of earlier turns for a resend under `uuid` (`again`: that very turn goes out once more); a store failure is logged and the turn goes without them. */
+  private resent(rec: ManagerRecord, fromUuids: readonly string[], uuid: string, again?: { earlier: number }): ImageBlock[] | undefined {
     try {
-      return resendImages(fromUuids, { uuid, managerId: rec.id, sessionId: rec.sessionId ?? rec.id }, this.log);
+      return resendImages(fromUuids, { uuid, managerId: rec.id, sessionId: rec.sessionId ?? rec.id, ...(again ? { again } : {}) }, this.log);
     } catch (err) {
       this.log(`manager ${rec.id}: reading the images of ${fromUuids.length} earlier turns failed, resent without them: ${msg(err)}`);
       return undefined;
@@ -218,7 +218,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.cancelResume(id);
       const live = await this.ensureLive(rec);
       const uuid = crypto.randomUUID();
-      if (first) this.sendLive(rec, live, first.text, uuid, first.app, first.uuid ? this.resent(rec, [first.uuid], uuid) : undefined);
+      if (first) this.sendLive(rec, live, first.text, uuid, first.app, first.uuid ? this.resent(rec, [first.uuid], uuid, { earlier: first.earlierImages ?? 0 }) : undefined);
       return true;
     });
   }

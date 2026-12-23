@@ -10,7 +10,7 @@ type Json = Record<string, any>; // transcript entries are untyped, internal to 
 export const IMAGE_MARK = '"type":"image"';
 
 const refsOf = (e: Json, sessionId: string, offset: number) =>
-  imagesOfContent(e.message?.content).map((f, n) => ({ toolUseId: f.toolUseId, ref: { key: transcriptKey(sessionId, offset, n), mime: f.mime, size: base64Size(f.data) } as AttachmentRef }));
+  imagesOfContent(e.message?.content).map((f, n) => ({ toolUseId: f.toolUseId, ref: { key: transcriptKey(sessionId, offset, n), mime: f.mime, size: base64Size(f.data), ...(f.earlier ? { earlier: true } : {}) } as AttachmentRef }));
 
 /** The images the owner attached to a user entry, in order. */
 export const userImagesOf = (e: Json, sessionId: string, offset: number): AttachmentRef[] =>

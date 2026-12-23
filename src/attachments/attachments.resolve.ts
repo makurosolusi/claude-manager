@@ -22,7 +22,7 @@ function pick(rows: ReturnType<typeof rowsFor>, dead: ReturnType<typeof tombston
     if (!r) return gone?.has(i) ? refOfTombstone(gone.get(i)!) : alt;
     const ref = refOfRow(r);
     return ref.missing && alt ? { ...alt, ...(ref.name ? { name: ref.name } : {}) } : ref;
-  }).flatMap((x, idx) => (x ? [{ ...x, idx }] : [])); // the index, not the position: a gap shifts every later position
+  }).flatMap((x, idx) => (x ? [{ ...x, idx, ...(fromTranscript?.[idx]?.earlier ? { earlier: true } : {}) }] : [])); // the index, not the position: a gap shifts every later position
 }
 
 /**

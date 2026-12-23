@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { shiftMarks } from "../../attachments/picture.marks.ts";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { ScrollPane } from "@/components/scroll.pane.tsx";
@@ -93,7 +94,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const teamData = useTeamData(s.manager?.sessionId ?? s.manager?.id, !!s.manager && s.manager.agent !== "claude");
   const [fill, setFill] = useState<ComposerFill>();
   // A message handed over by Open on the "already running" confirm waits in the box, unsent.
-  useEffect(() => { const d = takeDraft(id); if (d) { setFill({ text: d.text, n: 1 }); attach.restore(d.images); } }, [id]);
+  useEffect(() => { const d = takeDraft(id); if (d) { const before = attach.restore(d.images); setFill({ text: shiftMarks(d.text, d.images.length, before), n: 1 }); } }, [id]);
   const [mode, setMode] = useState<string | null>(null);
   // The host's own `mode` event is the truth once it arrives.
   useEffect(() => { setMode(null); }, [meta.permissionMode]);

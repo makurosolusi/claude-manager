@@ -1,3 +1,4 @@
+import { wireContent } from "../attachments/picture.marks.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { ControlChannel, successAck } from "./chat.control.ts";
 import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
@@ -128,11 +129,11 @@ export class ChatProcess {
     return [...this.pending.values()];
   }
 
-  /** Sends one user turn, with `images` as content blocks before the text. Never waits for `init` (the CLI emits it only after this line, spike F2). */
+  /** Sends one user turn, with `images` as labelled content blocks before the text (`wireContent`). Never waits for `init` (the CLI emits it only after this line, spike F2). */
   send(text: string, uuid: string, images: readonly ImageBlock[] = []): void {
     const bytes = Buffer.byteLength(text);
     if (bytes > USER_MESSAGE_MAX_BYTES) throw new Error(`chat: message ${uuid} is ${bytes} bytes; the limit is ${USER_MESSAGE_MAX_BYTES}`);
-    const content = images.length ? [...images, { type: "text", text }] : text;
+    const content = wireContent(text, images);
     if (this.port.files) this.unechoed.set(uuid, text);
     this.write({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
   }

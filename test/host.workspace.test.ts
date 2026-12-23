@@ -172,6 +172,7 @@ describe("workspace wiring on the real registry", () => {
     await s.until(() => s.events.some((e) => e.type === "ev" && (e.ev as { type?: string }).type === "message"));
     const msg = s.events.flatMap((e) => (e.type === "ev" && (e.ev as { type?: string }).type === "message" ? [(e.ev as { text: string }).text] : []))[0]!;
     expect(JSON.parse(msg).message.content).toEqual([
+      { type: "text", text: "Image 1:" },
       { type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } },
       { type: "text", text: "what is this?" },
     ]);

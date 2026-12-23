@@ -1,3 +1,4 @@
+import { hookPromptOf, wireContent } from "../attachments/picture.marks.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { followSession, keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
@@ -251,7 +252,8 @@ export abstract class RegistryCore extends RegistryBase {
     if (live.message) throw new CliError(`manager ${rec.id} is answering a message; this turn is not joined with it`, 1, "conflict");
     this.clearStaleLock(rec.id);
     delete rec.afterMessage;
-    if (!live.sent) live.first = { text, app, uuid };
+    const earlierImages = images?.filter((b) => b.tag?.earlier).length;
+    if (!live.sent) live.first = { text, app, uuid, ...(earlierImages ? { earlierImages } : {}) };
     let body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     // Workers the outage stopped (host restart, suspension) ride on the first turn, once each.
     let outage = "";
@@ -263,7 +265,8 @@ export abstract class RegistryCore extends RegistryBase {
       }
     }
     if (outage) body = `${outage}\n\n${body}`;
-    if (app || body !== text) this.recordApp(rec, body);
+    // With pictures the prompt hook sees their labels ahead of the body: both forms are recorded as the app's.
+    if (app || body !== text) for (const seen of new Set([body, hookPromptOf(wireContent(body, images ?? []))])) this.recordApp(rec, seen);
     if (images?.length) this.guard(rec.id, "noting the turn's images", () => noteSentImages(live.child.mapState, uuid, images));
     live.child.send(body, uuid, images);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });

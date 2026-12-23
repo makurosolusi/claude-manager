@@ -20,6 +20,7 @@ import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import type { DraftImage } from "@/lib/chat.draft.ts";
+import { usePictureMarks } from "@/lib/picture.marks.use.ts";
 import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.slash.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
@@ -159,7 +160,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const listId = useId();  const over = useDropFiles((files) => void attach.add(files));
+  const marks = usePictureMarks({ box: ref, text, setText, dictating: live !== "", attach });
+  const listId = useId();  const over = useDropFiles(marks.add);
   const mentions = useMentions();
   const drag = useMentionDrop(mentions.add);
 
@@ -267,12 +269,6 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
     e.preventDefault();
     submit(working && (e.metaKey || e.ctrlKey));
   };
-  const onPaste = (e: React.ClipboardEvent) => {
-    const files = [...e.clipboardData.files];
-    if (files.length === 0) return;
-    e.preventDefault();
-    void attach.add(files);
-  };
 
   return (
     <div className="group/wrap relative">
@@ -287,7 +283,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
       {at && <ManagerMenu listId={listId} items={at.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
-        <AttachmentChips items={attach.items} onRemove={attach.remove} />
+        <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} />
         {managerId && <PointingChip onRemoved={focusComposer} />}
         <textarea
           id={COMPOSER_ID}
@@ -304,11 +300,14 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
           enterKeyHint="enter"
           onChange={(e) => { const t = typedOf(e.target.value, text, live); setText(t.text); if (!t.keepLive) setLive(""); setDismissed(false); setActive(0); }}
           onKeyDown={onKey}
-          onPaste={onPaste}
+          onPaste={marks.onPaste}
+          onFocus={marks.onFocus}
+          onCompositionStart={marks.onCompositionStart}
+          onCompositionEnd={marks.onCompositionEnd}
           className={`max-h-[200px] min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm ${live ? "text-muted-foreground" : ""}`}
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-2">
-          <input ref={file} type="file" multiple hidden onChange={(e) => { void attach.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+          <input ref={file} type="file" multiple hidden onChange={(e) => { marks.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
           <Popover label="Add to message" trigger={(p) => (
             <Tooltip side="top" content="Add files">
               <button type="button" aria-haspopup="menu" aria-label="Add files" {...p} className={`${ICON} rounded-md aria-expanded:bg-accent`}><Plus aria-hidden className="size-4" /></button>
@@ -319,7 +318,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
               {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><AtSign aria-hidden className="size-4 text-muted-foreground" />Mention a project file</button>}
             </div>
           </Popover>
-          <ScreenshotButton onImage={(f) => void attach.add([f])} className={`${ICON} rounded-md`} />
+          <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
           {chips}
           {allowQuestion && (
             <Tooltip side="top" content="Only asking: this message is not filed as a task">

@@ -1,3 +1,4 @@
+import { onlyMarks } from "../attachments/picture.marks.ts";
 import { titleText } from "../control/message.mark.ts";
 import type { TitleSource } from "./dashboard.types.ts";
 
@@ -11,10 +12,11 @@ export interface TitleInputs { title: string | null; first_prompt: string | null
 
 /**
  * First prompt as one line: a command's sender mark and markup tags (slash-command wrappers, reminders) dropped, whitespace
- * collapsed, capped at TITLE_CHARS characters. `atWord`: a longer one is cut at the last word that fits (one long word is still cut).
+ * collapsed, capped at TITLE_CHARS characters; "" for picture marks alone. `atWord`: a longer one is cut at the last word that fits (one long word is still cut).
  */
 export function promptLine(text: string | null, atWord = false): string {
   const line = titleText(text ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  if (onlyMarks(line)) return "";
   const chars = Array.from(line); // code points, so an emoji or other astral character is never split in half
   if (chars.length <= TITLE_CHARS) return line;
   const head = chars.slice(0, TITLE_CHARS - 1).join("");

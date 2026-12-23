@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { withoutMarks } from "../../attachments/picture.marks.ts";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { HowItWorks, TeamHero } from "@/components/workspace.hero.tsx";
 import { TeamStarters } from "@/components/workspace.starters.tsx";
@@ -108,7 +109,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           placeholder={placeholderFor(hero, root.name)}
           sendLabel={sendLabelFor(hero)}
           onBrowse={onBrowse}
-          onDraft={carry && ((t) => carry.typed(t))}
+          onDraft={carry && ((t) => carry.typed(withoutMarks(t)))} // the pictures stay in this folder's own draft
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
           chips={<>{agent && <AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} />}<ModelChip model={model} busy={false} onPick={(m) => { setModel(m ?? undefined); rememberModel(root.id, m); }} /><ModeChip mode={mode} onPick={setMode} /></>}
         />

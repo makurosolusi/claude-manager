@@ -1,3 +1,4 @@
+import { withoutLabels } from "../attachments/picture.marks.ts";
 import type { Usage } from "./pricing.service.ts";
 
 export interface SessionPatch {
@@ -178,7 +179,7 @@ function parseAssistant(e: Json, sessionId: string, agentId: string | null, ts: 
 
 function parseUser(e: Json, sessionId: string, agentId: string | null, ts: string, ctx: ParseContext): ParsedEntry {
   if (e.isMeta || e.toolUseResult !== undefined || !str(e.uuid)) return {};
-  const content = e.message?.content;
+  const content = withoutLabels(e.message?.content);
   let text: string;
   if (typeof content === "string") text = content;
   else if (Array.isArray(content) && !content.some((b: Json) => b?.type === "tool_result")) {

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { pendingLabel, retryNote } from "@/lib/claude.retry.ts";
+import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { Card } from "../../board/board.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
@@ -15,7 +16,9 @@ import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.noti
 import { DelegatedCard, DelegatedCards, type CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, ThoughtRow, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
+import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
+import { pictureTrail } from "@/lib/picture.trail.ts";
 import { WorkCard } from "@/components/work.card.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
@@ -126,6 +129,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const olderSteps = new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, t] as const));
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   const sentImages = new Map(pending.flatMap((p) => (p.uuid && p.images ? [[p.uuid, p.images] as const] : [])));
+  const imagesOf = (m: { id: string; images?: readonly AttachmentRef[] }) => withSentNames(m.images, sentImages.get(m.id));
+  /** What a picture mark in a reply opens: the owner's pictures sent before it. */
+  const pictures = pictureTrail([...older, ...chat.messages.map((m) => ({ id: m.id, role: m.role, images: imagesOf(m) }))]);
+  const words = (text: string) => <PictureText text={text}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</PictureText>;
   const moodOf = (r: unknown) => (r === lastReply ? crew.mood ?? (running ? "planning" : undefined) : undefined);
   /** The call that ended a reply's work: its last one, when the reply ended as failed. Every other error is only a note. */
   const brokeOn = (r: Reply): string | undefined => {
@@ -156,9 +163,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const others = m.tools.length - (m.agents?.length ?? 0);
         return (
           <li key={`t:${m.id}`} id={m.role === "user" ? messageAnchor(m.id) : undefined} className={`${ROW} scroll-mt-4`}>
-            {m.role === "user" ? <UserBubble images={m.images} owner={m.id}><SentText text={m.text || "(prompt text not stored)"}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</SentText></UserBubble> : (
+            {m.role === "user" ? <UserBubble images={m.images} owner={m.id}><SentText text={m.text || "(prompt text not stored)"}>{words}</SentText></UserBubble> : (
               <div className="flex flex-col gap-2">
-                {m.text && <Prose text={m.text} />}
+                {m.text && <PictureContext.Provider value={pictures.at.get(m.id)!}><Prose text={m.text} /></PictureContext.Provider>}
                 {steps.length ? <ToolGroup hidePaths={crew.hidePaths} tools={steps.map((t) => ({ ...t, status: "done" as const }))} />
                   : others > 0 && <p className="text-sm text-muted-foreground">Used {others} {others === 1 ? "tool" : "tools"}</p>}
                 {m.agents?.map((a) => earlierCards.get(a.id)).filter((c) => !!c).map((c) => <DelegatedCard key={c.call.id} call={c.call} worker={c.worker} steps={view.workers.find((g) => g.parentToolUseId === c.call.id)} ctx={ctx} />)}
@@ -187,13 +194,13 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
-              <UserBubble images={withSentNames(m.images, sentImages.get(m.id))} owner={m.id}><SentText text={m.text}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</SentText></UserBubble>
+              <UserBubble images={imagesOf(m)} owner={m.id}><SentText text={m.text}>{words}</SentText></UserBubble>
             ) : (
               <>
                 {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
                 {plan && <PlanCard items={plan} speaker={crew.speaker} working={working} pool={crew.pool} />}
                 {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
-                {replySegments(m).map((seg, i, all) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
+                {replySegments(m).map((seg, i, all) => (seg.kind === "text" ? <PictureContext.Provider key={i} value={pictures.at.get(m.id)!}><Prose text={seg.text} /></PictureContext.Provider> : (
                   <Fragment key={i}>
                     <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => !delegationOf(t))} />
                     <DelegatedCards calls={toolsOf(allIds(seg.ids, i === all.length - 1 ? liveRuns.extra.get(m.id) : undefined)).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} ctx={ctx} />
@@ -219,7 +226,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} mood={crew.mood ?? "planning"} /></li>}
       {streaming.map(([mid, s]) => (
         <li key={`s:${mid}`} className="flex flex-col gap-1.5">
-          {s.text ? <Prose text={s.text} caret /> : <p className="text-sm text-muted-foreground">{s.thinking ? "Thinking…" : "Working…"}</p>}
+          {s.text ? <PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider> : <p className="text-sm text-muted-foreground">{s.thinking ? "Thinking…" : "Working…"}</p>}
         </li>
       ))}
       {running && streaming.length === 0 && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
@@ -227,7 +234,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>
-          <UserBubble images={p.images}><MentionText text={p.text} known={crew.known} /></UserBubble>
+          <UserBubble images={p.images}><PictureText text={p.text}>{(t) => <MentionText text={t} known={crew.known} />}</PictureText></UserBubble>
           {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">With {p.imageCount === 1 ? "1 image" : `${p.imageCount} images`}</p>}
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
             {p.error ? <span className="text-tone-danger-fg">{p.unconfirmed ? "Not confirmed" : "Not sent"}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}<button type="button" className="ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : pendingLabel(!!p.uuid, running, speakerName(crew.speaker))}
