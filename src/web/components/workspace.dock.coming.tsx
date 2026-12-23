@@ -23,7 +23,7 @@ import { useNow } from "@/lib/now.ts";
 import { presetDue, TOMORROW_MORNING } from "@/lib/reminder.form.model.ts";
 import { useReminderActions } from "@/lib/reminders.actions.ts";
 import { REMINDERS_PATH, type Reminder, type ReminderList } from "@/lib/reminders.client.ts";
-import { dueChip } from "@/lib/reminders.view.ts";
+import { dueChip, shortWhen } from "@/lib/reminders.view.ts";
 import { COULDNT, failOf } from "@/lib/workspace.dock.read.ts";
 import { BADGE_POLL_MS, remindersInOrder } from "@/lib/workspace.floats.ts";
 import { useJobsWithRuns, type JobsData } from "@/lib/workspace.floats.use.ts";
@@ -70,7 +70,7 @@ export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[
 }
 
 /** "18:00, news summary"; another day keeps its name: "Tomorrow 09:00, news summary". */
-export const nextWords = (n: NextThing, now: number): string => `${dueChip({ due: n.at, status: "open" }, now).label.replace(/^Today /, "")}, ${n.text}`;
+export const nextWords = (n: NextThing, now: number): string => `${shortWhen(n.at, now)}, ${n.text}`;
 
 export const comingCount = (c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
 

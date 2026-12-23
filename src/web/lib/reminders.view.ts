@@ -11,14 +11,14 @@ const SAY = words(
     overdue: "Overdue", today: "Today", tomorrow: "Tomorrow", week: "This week", later: "Later", none: "No date", done: "Done",
     weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
     minutes: (n: number) => `${n}m`, hours: (n: number) => `${n}h`, days: (n: number) => `${n}d`, next: "Next session", atNext: "At the start of your next session", noTime: "No time",
-    overdueBy: (ago: string) => `Overdue · ${ago}`, todayAt: (at: string) => `Today ${at}`, tomorrowAt: (at: string) => `Tomorrow ${at}`, date: (month: string, day: number) => `${month} ${day}`,
+    overdueBy: (ago: string) => `Overdue · ${ago}`, todayAt: (at: string) => `Today ${at}`, tomorrowAt: (at: string) => `Tomorrow ${at}`, tomorrowShort: (at: string) => `Tomorrow ${at}`,date: (month: string, day: number) => `${month} ${day}`,
     you: "You", manager: "Manager", project: "Project",
   },
   {
     overdue: "Terlambat", today: "Hari ini", tomorrow: "Besok", week: "Minggu ini", later: "Nanti", none: "Tanpa tanggal", done: "Selesai",
     weekdays: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"], months: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"],
     minutes: (n) => `${n} mnt`, hours: (n) => `${n} jam`, days: (n) => `${n} hr`, next: "Sesi berikutnya", atNext: "Saat sesi Anda berikutnya dimulai", noTime: "Tanpa waktu",
-    overdueBy: (ago) => `Terlambat · ${ago}`, todayAt: (at) => `Hari ini ${at}`, tomorrowAt: (at) => `Besok ${at}`, date: (month, day) => `${day} ${month}`,
+    overdueBy: (ago) => `Terlambat · ${ago}`, todayAt: (at) => `Hari ini ${at}`, tomorrowAt: (at) => `Besok ${at}`, tomorrowShort: (at) => `besok ${at}`,date: (month, day) => `${day} ${month}`,
     you: "Anda", manager: "Manager", project: "Proyek",
   },
 );
@@ -87,6 +87,15 @@ export function dueChip(r: Pick<Reminder, "due" | "status">, now: number): DueCh
   if (d.getTime() - dayStart(n) < 7 * DAY) return { label: `${t.weekdays[d.getDay()]} ${clock(d)}`, tone: "neutral", exact };
   const year = d.getFullYear() === n.getFullYear() ? "" : ` ${d.getFullYear()}`;
   return { label: `${day}${year} ${clock(d)}`, tone: "neutral", exact };
+}
+
+/** When the next thing comes, short enough for a card's closed line: the time alone today, else with its day. */
+export function shortWhen(due: string, now: number): string {
+  const d = new Date(due);
+  const g = groupOf({ due, status: "open" }, now);
+  if (due === NEXT_SESSION || Number.isNaN(d.getTime())) return dueChip({ due, status: "open" }, now).label;
+  if (g === "today") return clock(d);
+  return g === "tomorrow" ? SAY().tomorrowShort(clock(d)) : dueChip({ due, status: "open" }, now).label;
 }
 
 export interface Author { kind: "owner" | "manager" | "system"; name: string; /** The manager's session, for the "from chat" link. */ session?: string }
