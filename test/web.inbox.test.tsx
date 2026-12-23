@@ -21,13 +21,13 @@ const tgItem = (at: string): TgHistoryItem => ({ id: 1, at, from: "bot", kind: "
 const tg = (over: Partial<TgHistoryPage> = {}): TgHistoryPage => ({ messages: [tgItem(new Date(NOW - 5_000).toISOString())], more: false, queued: [], linked: true, bot: { name: "Bot", username: "bot" }, ...over });
 
 describe("buildConversations", () => {
-  test("waiting items join their thread: count up, lastAt the later of the two", () => {
-    const [c] = buildConversations({ threads: [thread("T1", { lastAt: NOW - 10 })], waiting: [waiting("T1", NOW - 5), waiting("T1", NOW - 99)], telegram: null });
-    expect(c).toMatchObject({ id: "t:T1", kind: "thread", waiting: 2, lastAt: NOW - 5, threadId: "T1" });
+  test("waiting items join their thread: requests count up, lastAt the later of the two", () => {
+    const [c] = buildConversations({ threads: [thread("T1", { lastAt: NOW - 10 })], waiting: [waiting("T1", NOW - 5), waiting("T1", NOW - 98, { ask: "b" }), waiting("T1", NOW - 99, { ask: "a" })], telegram: null });
+    expect(c).toMatchObject({ id: "t:T1", kind: "thread", waiting: 2, ask: "b", lastAt: NOW - 5, threadId: "T1" });
   });
 
   test("a waiting item without a thread here is its own row, titled by the sender", () => {
-    const rows = buildConversations({ threads: [], waiting: [waiting("GONE", NOW - 5)], telegram: null });
+    const rows = buildConversations({ threads: [], waiting: [waiting("GONE", NOW - 5, { ask: "a" })], telegram: null });
     expect(rows).toEqual([expect.objectContaining({ id: "w:GONE", kind: "waiting", title: "budi #A1B2", waiting: 1, lastAt: NOW - 5 })]);
   });
 
@@ -60,11 +60,11 @@ describe("InboxList", () => {
     items: buildConversations({ threads: [thread("T1", { unread: 2, mutedUntil: NOW + 1 }), thread("T2", { paused: true })], waiting: [waiting("T1", NOW)], telegram: null }),
   }));
 
-  test("rows link to ?c=, mark the open one, and carry unread, waiting, muted and paused marks under Needs you", () => {
+  test("rows link to ?c=, mark the open one, and carry unread, muted and paused marks under Needs you", () => {
     expect(html).toContain(`href="${conversationHref("t:T1")}" data-inbox-row="true" data-companion-row="" aria-current="true"`);
     expect(html).toContain(`href="${conversationHref("t:T2")}"`);
     expect(html).toContain('aria-label="2 unread"');
-    expect(html).toContain('title="Waiting"');
+    expect(html).not.toContain('title="Waiting"'); // it goes in by itself
     expect(html).toContain('aria-label="Muted"');
     expect(html).toContain("Paused");
     expect(html).toMatch(/font-bold">Thread T1</); // unread
@@ -127,7 +127,7 @@ describe("loadConversations", () => {
     expect(r.conversations.map((c) => c.id)).toEqual(["t:T1"]);
   });
 
-  test("a message without an automatic reply needs the owner only while it is undecided; the badge counts by the same rule", async () => {
+  test("a failed reply needs the owner only while its message is undecided; the badge counts by the same rule", async () => {
     const theirs = { text: "hi", who: { name: "Rusa", animal: null, device: "d", project: null }, mine: false, auto: false };
     const threads = [
       thread("OFF", { desk: "off", last: theirs }), thread("FAILED", { desk: "failed", last: theirs }), thread("GIVEN", { desk: "failed", last: theirs }),
@@ -135,23 +135,20 @@ describe("loadConversations", () => {
     ];
     answer((u) => u.includes("/api/telegram/") ? Response.json(tg())
       : u.includes("state=direct") ? Response.json({ items: [waiting("OFF", NOW, { state: "direct" }), waiting("FAILED", NOW, { state: "direct" })], settings: {} })
-      : u.includes("/review") ? Response.json({ items: [waiting("ASKS", NOW)], settings: {} })
+      : u.includes("/review") ? Response.json({ items: [waiting("ASKS", NOW, { ask: "fix it" })], settings: {} })
       : Response.json({ threads }));
     const { conversations } = await loadConversations();
-    expect(conversations.filter(needsYou).map((c) => c.id).sort()).toEqual(["t:ASKS", "t:FAILED", "t:OFF"]);
-    expect(await loadNeeds()).toBe(3);
+    expect(conversations.filter(needsYou).map((c) => c.id).sort()).toEqual(["t:ASKS", "t:FAILED"]);
+    expect(await loadNeeds()).toBe(2);
   });
 
-  test("an answer on its way to the manager doesn't need the owner; an older one that failed still does", async () => {
-    const running = (id: string, n: number, desk: "running" | "manager-running" = "running") => thread(id, { waiting: n, desk }); // the server counts an answer until the manager has it
-    const direct = (id: string, desk: ReviewItem["desk"]) => waiting(id, NOW, { state: "direct", desk });
+  test("what the server counts as waiting needs the owner only when it is a request: a message or an answer goes in by itself", async () => {
     answer((u) => u.includes("/api/telegram/") ? Response.json(tg())
-      : u.includes("state=direct") ? Response.json({ items: [direct("QUEUED", null), direct("CENTRAL", null), direct("OLDER", "failed"), direct("OLDER", null)], settings: {} })
-      : u.includes("/review") ? Response.json({ items: [waiting("BOTH", NOW)], settings: {} })
-      : Response.json({ threads: [running("QUEUED", 1), running("CENTRAL", 1, "manager-running"), running("OLDER", 2), running("BOTH", 1)] }));
+      : u.includes("/review") ? Response.json({ items: [waiting("BOTH", NOW, { ask: "fix it" }), waiting("BOTH", NOW - 1), waiting("HELD", NOW - 2)], settings: {} })
+      : Response.json({ threads: [thread("QUEUED", { waiting: 1, desk: "running" }), thread("CENTRAL", { waiting: 1, desk: "manager-running" }), thread("HELD", { waiting: 1 }), thread("BOTH", { waiting: 2, desk: "running" })] }));
     const { conversations } = await loadConversations();
-    expect(conversations.filter(needsYou).map((c) => [c.id, c.waiting]).sort()).toEqual([["t:BOTH", 1], ["t:OLDER", 1]]);
-    expect(await loadNeeds()).toBe(2);
+    expect(conversations.filter(needsYou).map((c) => [c.id, c.waiting])).toEqual([["t:BOTH", 1]]);
+    expect(await loadNeeds()).toBe(1);
   });
 
   test("Telegram's row shows its last message as plain words, or what kind of file it was", () => {

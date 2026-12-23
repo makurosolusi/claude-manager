@@ -6,24 +6,21 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ThreadComposer } from "@/components/inbox.composer.tsx";
 import { InboxRequest } from "@/components/inbox.request.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
-import { DirectSwitch } from "@/components/messages.direct.tsx";
 import { MuteControl } from "@/components/messages.mute.tsx";
 import { PeerFileBlock, postWithFile, type PeerFileView } from "@/components/peers.chat.file.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import {
-  decide, failedLine, findManager, goesByItself, laterLine, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, PHONE_DECIDE_HINT, readingLine, readLine, shown, THREAD_PAGE, tickText, waitsLine,
-  type DeliveryView, type ThreadManager, type WaitingItem,
+  decide, findManager, oneAtATime, PHONE_DECIDE_HINT, shown, stateLine, switchesOff, THREAD_PAGE, tickText,
+  type DeliveryView, type Pace, type StateLine, type WaitingItem,
 } from "@/lib/inbox.thread.view.ts";
-import { actOn, fetchReview, managerChoices, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
+import { actOn, fetchReview, managerChoices, saveSettings, type MessageSettings, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
 import {
   fetchPeers, fetchThreads, muteTarget, openThread, PEERS_PATH, presenceText, setBlocked, setPerms,
-  type PeerMessage, type PeersOverview, type PeerThread, type PeerThreadView,
+  type PeerContact, type PeerMessage, type PeersOverview, type PeerThread, type PeerThreadView,
 } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
@@ -34,9 +31,9 @@ export const INBOX_THREAD_POLL_MS = 2_000;
 /** Names, presence and manager status change slowly; they are read less often than the messages. */
 const META_POLL_MS = 10_000;
 
-export type ThreadMessageView = PeerMessage & { delivery?: DeliveryView | null; file?: PeerFileView | null; /** Null when the words are not on this device. */ missing?: boolean };
-export type ThreadData = Omit<PeerThreadView, "messages"> & { more?: boolean; messages: ThreadMessageView[]; /** No thread here: only waiting messages. */ orphan?: string; /** This conversation's waiting messages, with why each waits. */ waits?: WaitingItem[] };
-export interface ThreadMeta { overview: PeersOverview; thread: PeerThread | null }
+export type ThreadMessageView = PeerMessage & Pace & { delivery?: DeliveryView | null; file?: PeerFileView | null; /** Null when the words are not on this device. */ missing?: boolean };
+export type ThreadData = Omit<PeerThreadView, "messages"> & { more?: boolean; messages: ThreadMessageView[]; /** No thread here: only waiting messages. */ orphan?: string };
+export interface ThreadMeta { overview: PeersOverview; thread: PeerThread | null; settings: MessageSettings | null; /** Every message in the waiting list, with why it waits. */ waiting: readonly WaitingItem[] }
 
 /** Messages that wait without a thread on this device, shaped as a conversation so they can still be decided. */
 export function orphanThread(id: string, items: readonly ReviewItem[]): ThreadData | null {
@@ -44,7 +41,7 @@ export function orphanThread(id: string, items: readonly ReviewItem[]): ThreadDa
   if (!mine.length) return null;
   return {
     orphan: mine[0]!.target,
-    thread: { id, title: "", paused: false, members: [] },
+    thread: { id, title: "", paused: false, members: [{ handle: `${mine[0]!.fromDevice}/human`, label: mine[0]!.name ?? "" }] }, // its device, so it can be blocked
     messages: mine.map((i) => {
       const name = i.name ?? "Unknown device";
       return {
@@ -106,51 +103,50 @@ export interface ThreadBodyProps {
   data: ThreadData;
   meta: ThreadMeta;
   now: number;
-  phone: boolean;
-  /** Review id a decision is running for. */
+  /** Review id a decision is running for, or LINE while the line's button works. */
   busy: string | null;
+  /** What the last press led to, by review id; LINE for the line's button. */
   notes: Readonly<Record<string, string>>;
   /** Handle each redirected message went to, by review id. */
   redirected: Readonly<Record<string, string>>;
-  /** Review ids the owner just sent to the manager as a message. */
-  sent?: ReadonlySet<string>;
   older: boolean;
   onOlder: () => void;
   onDecide: (message: ThreadMessageView, action: ReviewAction, to?: string) => void;
+  /** The line's button: `message` is the one it gives to the manager ("go"). */
+  onLine: (kind: LineAct["kind"], message: ThreadMessageView | null) => void;
+}
+type LineAct = NonNullable<StateLine["act"]>;
+export const LINE = "line";
+
+/** The message the line speaks of: one being read, else the newest the other side wrote since we answered. */
+function lineMessage(messages: readonly ThreadMessageView[]): ThreadMessageView | null {
+  const since = messages.slice(messages.findLastIndex((m) => m.mine) + 1);
+  const open = since.findLast((m) => m.desk === "running" || m.desk === "manager-running") ?? since.at(-1);
+  if (open) return open;
+  // Our manager or an automatic reply wrote last: these two still need saying, until the owner writes.
+  const at = messages.findLastIndex((m) => !m.mine);
+  const theirs = messages[at];
+  return (theirs?.why === "terminal" || theirs?.why === "loop") && messages.slice(at + 1).every((m) => m.who?.name !== "You") ? theirs : null;
 }
 
-/** The messages, their cards and the lines that say what is happening. */
+/** The messages, the requests under them, and one line that says what is happening. */
 export function ThreadBody(p: ThreadBodyProps) {
   const { data, meta } = p;
-  const { manager, friend, name } = threadParts(data, meta);
-  const who = manager?.name ?? "Your manager";
+  const { manager, contact, name } = threadParts(data, meta);
   const rows = useMemo(() => data.messages.map((m) => ({ ...m, at: new Date(m.at).toISOString() })), [data.messages]);
-  const lastMine = data.messages.reduce((n, m, i) => (m.mine ? i : n), -1);
-  const unanswered = data.messages.slice(lastMine + 1);
-  // The newest message no automatic reply came for; once decided, its own line says how it ended.
-  const open = unanswered.findLast((m) => !m.mine && (m.desk === "failed" || m.desk === "off") && (!m.review || m.review.state === "direct"));
-  // Central has read the newest message and asks nothing about it: said, as no answer follows.
-  const newest = data.messages.at(-1);
-  const read = newest?.reads && newest.desk === "manager" && newest.review?.state === "direct";
-  // The reply desk's own messages don't end the manager's work on a Yes.
-  const sinceManager = data.messages.slice(data.messages.reduce((n, m, i) => (m.mine && !m.auto ? i : n), -1) + 1);
-  const replying = data.messages.some((m) => m.desk === "running") || meta.thread?.desk === "running";
-  const reading = data.messages.some((m) => m.desk === "manager-running") || meta.thread?.desk === "manager-running";
+  const message = lineMessage(data.messages);
+  const line = stateLine({
+    manager: manager?.name ?? null, other: name, device: shown(contact?.name ?? message?.who?.device ?? name), now: p.now, message,
+    stopAll: meta.settings?.stopAll === true, off: switchesOff(contact, meta.settings, manager?.handle ?? null) !== null, paused: data.thread.paused,
+    item: meta.waiting.find((i) => i.id === message?.review?.id),
+  });
   const choices = managerChoices(meta.overview);
-  const givenTo = (m: ThreadMessageView): ThreadManager | null =>
-    m.review?.state === "redirected" ? findManager(meta.overview, p.redirected[m.review.id] ?? "") : manager;
-
   const card = (m: ThreadMessageView) => {
     if (m.mine || !m.review) return null;
-    const target = givenTo(m);
-    const later = m.review.state === "waiting" ? data.waits?.find((i) => i.id === m.review!.id && goesByItself(i)) : undefined;
-    const yes = m.review.state === "forwarded" || m.review.state === "redirected";
+    const { id, state } = m.review;
     return (
-      <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} manager={manager} reads={m.reads}
-        givenTo={target} working={yes && target?.status === "working" && sinceManager.includes(m)} choices={choices} phone={p.phone}
-        busy={p.busy === m.review.id} note={p.notes[m.review.id]} onDecide={(action, to) => p.onDecide(m, action, to)}
-        handled={m.desk === "manager" || m.desk === "manager-running"} sent={p.sent?.has(m.review.id)}
-        later={later && laterLine(who, later.heldUntil)} waits={unanswered.includes(m) && (!m.desk || m.desk === "off" || m.desk === "failed")} />
+      <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} choices={choices}
+        manager={state === "redirected" ? findManager(meta.overview, p.redirected[id] ?? "") : manager} busy={p.busy === id} note={p.notes[id]} onDecide={(action, to) => p.onDecide(m, action, to)} />
     );
   };
 
@@ -170,13 +166,15 @@ export function ThreadBody(p: ThreadBodyProps) {
             </ChatBubble>
           );
         }} />
-      <div className={cn(CHAT_COLUMN, "flex flex-col gap-1 text-xs max-sm:px-2")}>
-        {replying && <p role="status" className="animate-pulse py-1 text-muted-foreground motion-reduce:animate-none">{who} is replying…</p>}
-        {reading && <p role="status" className="animate-pulse py-1 text-muted-foreground motion-reduce:animate-none">{readingLine(who)}</p>}
-        {read && <p role="status" className="py-1 text-muted-foreground">{readLine(who)}</p>}
-        {friend && data.thread.paused && <p role="status" className="py-1 text-tone-warning-fg">{PAUSED_LINE}</p>}
-        {open && <p role="status" className={cn("py-1", open.desk === "failed" ? "text-tone-danger-fg" : "text-muted-foreground")}>{open.desk === "failed" ? failedLine(who, open.reads) : offLine(who)}</p>}
-      </div>
+      {line && (
+        <div className={cn(CHAT_COLUMN, "text-xs max-sm:px-2")}>
+          <div className="flex flex-wrap items-center gap-x-2 py-1">
+            <p role="status" className={cn("[overflow-wrap:anywhere]", line.tone === "danger" ? "text-tone-danger-fg" : line.tone === "warning" ? "text-tone-warning-fg" : "text-muted-foreground", line.live && "animate-pulse motion-reduce:animate-none")}>{line.text}</p>
+            {line.act && <Button type="button" size="sm" variant="link" className="min-h-11 px-0 text-xs underline sm:h-6" disabled={p.busy !== null} onClick={() => p.onLine(line.act!.kind, message)}>{line.act.label}</Button>}
+          </div>
+          {p.notes[LINE] && <p role="alert" className="pb-1 text-tone-warning-fg">{p.notes[LINE]}</p>}
+        </div>
+      )}
     </>
   );
 }
@@ -190,17 +188,14 @@ export interface ThreadHeaderProps {
   onBack?: () => void;
   onMute: (span: Parameters<typeof muteTarget>[1]) => void;
   onNewTopic: () => void;
-  onReplies: (on: boolean) => void;
-  onDirect: (on: boolean) => void;
   onBlock: () => void;
 }
 
 /** Face, who it is, whether they are around, and the conversation's menu. */
 export function ThreadHeader(p: ThreadHeaderProps) {
-  const { manager, friend, contact, theirs, name, title, animal } = threadParts(p.data, p.meta);
-  const off = p.busy || p.phone;
-  const replies = contact?.perms.call === true;
-  const waits = contact?.direct && !contact.blocked ? waitsLine(p.data.waits ?? [], manager?.name ?? "your manager") : null;
+  const { friend, contact, theirs, name, title, animal } = threadParts(p.data, p.meta);
+  const { orphan } = p.data;
+  const block = friend && contact;
   return (
     <header className="flex items-center gap-2 border-b bg-background px-2 py-1.5">
       {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:hidden" aria-label="Back to the list" onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
@@ -208,35 +203,38 @@ export function ThreadHeader(p: ThreadHeaderProps) {
         : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>}
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-semibold" title={title}>{title}</h2>
-        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          {contact && <span>{presenceText(contact, p.now)}</span>}
-          {friend && <Tooltip focusable side="bottom" content={MESSAGE_ONLY_HINT}><Badge variant="outline">{MESSAGE_ONLY}</Badge></Tooltip>}
-          {contact?.direct !== undefined && !contact.blocked && (
-            <DirectSwitch label={`Goes straight to ${manager?.name ?? "your manager"}`} checked={contact.direct} busy={p.busy} hint={p.phone ? PHONE_DECIDE_HINT : undefined} onChange={p.onDirect} />
-          )}
-          {waits && <p role="status" className="text-tone-warning-fg">{waits}</p>}
-        </div>
+        {contact && <p className="text-xs text-muted-foreground">{contact.blocked ? "Blocked" : presenceText(contact, p.now)}</p>}
       </div>
-      {!p.data.orphan && (
+      {(!orphan || block) && (
         <Popover align="end" label="Conversation options" trigger={(t) => (
           <Button {...t} type="button" variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Conversation options"><MoreVertical aria-hidden /></Button>
         )}>
           <div className="flex flex-col items-stretch gap-1 p-2 [&_select]:min-h-11">
-            <MuteControl name={name} mutedUntil={p.meta.thread?.mutedUntil} now={p.now} busy={p.busy} hint={p.phone ? "Muting works on your computer." : undefined} onMute={p.onMute} />
-            {theirs && <Button type="button" variant="ghost" className="min-h-11 justify-start" onClick={p.onNewTopic}>New topic</Button>}
-            {friend && contact && <>
-              <Button type="button" variant="ghost" className="min-h-11 justify-start" disabled={off} onClick={() => p.onReplies(!replies)}>
-                Turn automatic replies {replies ? "off" : "on"}
-              </Button>
-              <Button type="button" variant="ghost" className="min-h-11 justify-start text-tone-danger-fg" disabled={off || contact.blocked} onClick={p.onBlock}>
+            {!orphan && <MuteControl name={name} mutedUntil={p.meta.thread?.mutedUntil} now={p.now} busy={p.busy} hint={p.phone ? "Muting works on your computer." : undefined} onMute={p.onMute} />}
+            {!orphan && theirs && <Button type="button" variant="ghost" className="min-h-11 justify-start" onClick={p.onNewTopic}>New topic</Button>}
+            {block && (
+              <Button type="button" variant="ghost" className="min-h-11 justify-start text-tone-danger-fg" disabled={p.busy || p.phone || contact.blocked} onClick={p.onBlock}>
                 {contact.blocked ? "Blocked" : "Block"}
               </Button>
-            </>}
+            )}
           </div>
         </Popover>
       )}
     </header>
   );
+}
+
+/** Takes back Stop all, or turns every switch that holds this contact's messages on again. Returns what went wrong, else null. */
+async function turnOn(kind: "resume" | "on", contact: PeerContact | null, settings: MessageSettings | null, manager: string | null): Promise<string | null> {
+  try {
+    if (kind === "resume") { await saveSettings({ stopAll: false }); return null; }
+    const off = switchesOff(contact, settings, manager);
+    if (off && Object.keys(off.perms).length) await setPerms(contact!.deviceId, off.perms);
+    for (const patch of off?.settings ?? []) await saveSettings(patch);
+    return null;
+  } catch (err) {
+    return couldnt(kind === "resume" ? "resume messages" : "turn their messages on", whyFailed(err));
+  }
 }
 
 function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; onChanged: () => void }) {
@@ -247,7 +245,6 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
   const [actionError, setActionError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
   const [topic, setTopic] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [limit, setLimit] = useState(THREAD_PAGE);
@@ -258,7 +255,6 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
   const load = useCallback(async () => {
     try {
       const next = await fetchThreadData(id, limit);
-      if (next.messages.some((m) => m.review?.state === "waiting" && !m.review.ask)) next.waits = (await fetchReview("waiting")).items.filter((i) => i.threadId === id);
       if (next.messages.some((m) => m.review?.state === "redirected")) {
         const items = (await fetchReview("redirected")).items;
         setRedirected(Object.fromEntries(items.flatMap((i) => (i.toHandle ? [[i.id, i.toHandle]] : []))));
@@ -271,8 +267,8 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
   }, [id, limit]);
   const loadMeta = useCallback(async () => {
     try {
-      const [overview, list] = await Promise.all([fetchPeers(), fetchThreads()]);
-      setMeta({ overview, thread: list.threads.find((t) => t.id === id) ?? null });
+      const [overview, list, review] = await Promise.all([fetchPeers(), fetchThreads(), fetchReview("waiting")]);
+      setMeta({ overview, thread: list.threads.find((t) => t.id === id) ?? null, settings: review.settings, waiting: review.items });
     } catch (err) {
       setError(couldnt("load this conversation", whyFailed(err)));
     }
@@ -308,24 +304,31 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     const review = m.review!;
     setBusy(review.id);
     const target = findManager(meta.overview, to ?? "") ?? parts.manager;
-    const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? "That manager" });
-    setNotes((n) => ({ ...n, [review.id]: note ?? "" }));
-    if (action === "message" && note === null) setSent((ids) => new Set(ids).add(review.id));
+    const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? "That manager", phone });
+    setNotes((n) => ({ ...n, [action === "message" ? LINE : review.id]: note ?? "" }));
     await refresh();
     setBusy(null);
   });
+  const onLine: ThreadBodyProps["onLine"] = (kind, message) => {
+    if (kind === "go") { if (message) onDecide(message, "message"); return; }
+    void once(async () => {
+      setBusy(LINE);
+      const note = phone ? PHONE_DECIDE_HINT : await turnOn(kind, parts.contact, meta.settings, parts.manager?.handle ?? null);
+      setNotes((n) => ({ ...n, [LINE]: note ?? "" }));
+      await refresh();
+      setBusy(null);
+    });
+  };
 
   return (
     <section aria-label="Conversation" className="flex h-full min-h-0 min-w-0 flex-col">
       <ThreadHeader data={data} meta={meta} now={Date.now()} phone={phone} busy={busy !== null} onBack={onBack}
         onMute={(span) => void change("change the mute", () => muteTarget({ thread: data.thread.id }, span))}
         onNewTopic={() => setTopic(true)}
-        onReplies={(on) => void change("change automatic replies", () => setPerms(parts.contact!.deviceId, { call: on }))}
-        onDirect={(on) => void change("change where their messages go", () => setPerms(parts.contact!.deviceId, { direct: on }))}
         onBlock={() => setBlocking(true)} />
       {(error || actionError) && <p role="alert" className="px-3 py-1 text-xs text-tone-danger-fg">{actionError ?? error}</p>}
-      <ThreadBody data={data} meta={meta} now={Date.now()} phone={phone} busy={busy} notes={notes} redirected={redirected} sent={sent}
-        older={data.more === true && data.messages.length < limit - THREAD_PAGE + 1} onOlder={() => setLimit((n) => n + THREAD_PAGE)} onDecide={onDecide} />
+      <ThreadBody data={data} meta={meta} now={Date.now()} busy={busy} notes={notes} redirected={redirected}
+        older={data.more === true && data.messages.length < limit - THREAD_PAGE + 1} onOlder={() => setLimit((n) => n + THREAD_PAGE)} onDecide={onDecide} onLine={onLine} />
       {!data.orphan && (
         <ThreadComposer id={id} to={parts.name} topic={topic} onCancelTopic={() => setTopic(false)}
           send={async (text, file) => {

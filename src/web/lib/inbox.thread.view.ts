@@ -1,44 +1,94 @@
 import { ApiWriteError } from "./api.write.ts";
 import { couldnt } from "./error.copy.ts";
-import type { MessageReview, ReviewAction, ReviewItem } from "./messages.client.ts";
-import type { PeersOverview } from "./peers.client.ts";
-import { timeLabel } from "./telegram.history.client.ts";
+import type { MessageReview, MessageSettings, ReviewAction, ReviewItem, SettingsPatch } from "./messages.client.ts";
+import { clock, type PeerContact, type PeerMessage, type PeersOverview, type PermsPatch } from "./peers.client.ts";
 import { whyFailed } from "./workspace.files.ts";
 
 // What the Inbox conversation says and does, apart from drawing it. Names and texts come from other devices.
 
-export const MESSAGE_ONLY = "Message only";
-export const MESSAGE_ONLY_HINT = "They can only talk. Nothing runs on your computer unless you say Yes.";
 export const DIRECT_HINT = "On: the manager reads and answers their messages itself (Central only reads them), but starts no work. Off: their messages wait for you.";
-export const SEND_HINT = "It can answer, but it starts no work.";
-/** The same for Central, which reads messages and does not answer them. */
-export const READ_HINT = "It only reads it: no answer, no work.";
-export const sentLine = (manager: string): string => `Sent to ${manager} as a message.`;
-export const readingLine = (manager: string): string => `${manager} is reading it…`;
-export const readLine = (manager: string): string => `Read by ${manager}.`;
-export const PAUSED_LINE = "Automatic replies paused after 20 messages. Write something to continue.";
-export const PHONE_DECIDE_HINT = "Reviewing messages works on your computer. This phone can only look.";
+export const PHONE_DECIDE_HINT = "This works on your computer for now. On this phone you can read and write.";
 export const HIDDEN_NOTE = "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
-export const failedLine = (manager: string, reads = false): string => `${manager} couldn't ${reads ? "read it" : "reply"}. Write back yourself, or send it to ${manager}.`;
-export const offLine = (manager: string): string => `Automatic replies are off here. Write back yourself, or send it to ${manager}.`;
 
-/** A waiting message with why it waits although messages go straight to the manager (server: peers.review.ts HeldWhy); an older server leaves it out. */
+/**
+ * Why a message has not been read yet, and when it goes in (ms). `why`: "busy" | "loop" | "hour" | "day" | "stopped" | "off" |
+ * "terminal" | "budget"; a word this version doesn't know reads like none, and an older server sends neither.
+ */
+export interface Pace { goesAt?: number; why?: string }
+/** A waiting message with why it waits (server: peers.review.ts HeldWhy); an older server leaves it out. */
 export interface WaitingItem extends ReviewItem { held?: "unable" | "limit" | null; /** When the hourly limit lets it in (ms). */ heldUntil?: number }
-/** It goes to the manager by itself once the hour is over: nothing for the owner to do. */
-export const goesByItself = (i: WaitingItem): boolean => i.state === "waiting" && i.held === "limit";
-const clock = (ms = Date.now()): string => timeLabel(new Date(ms).toISOString());
-export const laterLine = (manager: string, until?: number): string => `Goes to ${manager} at ${clock(until)}.`;
 
-/** Why messages of this conversation wait although the switch is on, what needs the owner first; null when only requests wait, or nothing. */
-export function waitsLine(items: readonly WaitingItem[], manager: string): string | null {
-  const plain = items.filter((i) => i.state === "waiting" && !i.ask);
-  const it = plain.find((i) => !goesByItself(i)) ?? plain[0];
-  if (!it) return null;
-  switch (it.held) {
-    case "unable": return `${manager} can't take messages now, so this waits for you.`;
-    case "limit": return `Hourly limit reached. The rest goes to ${manager} at ${clock(it.heldUntil)}.`;
-    default: return "A message here waits for you.";
+/** A request for work that waits for the owner: the only thing with Do it and No. */
+export const asksWork = (r: Pick<ReviewItem, "state" | "ask"> | null | undefined): boolean => r?.state === "waiting" && !!r.ask;
+
+/** The most a text may hold to count as seen without "Read it all": the pop-up cuts after three lines, the conversation shows it whole. */
+const WHOLE = { card: { chars: 100, lines: 3 }, chat: { chars: 500, lines: 10 } } as const;
+/** Markdown that can leave words out where it is drawn: HTML, link targets, a code block's first line, table cells. */
+const MASKS = /<|\]\(|\]:|`{3}|\|/;
+/** Whether the raw words must be opened before Do it: long, with a file, or drawn as markdown (`chat`) that can hide some of them. */
+export function mustRead(text: string, file: unknown, place: keyof typeof WHOLE): boolean {
+  const words = revealHidden(text);
+  const { chars, lines } = WHOLE[place];
+  return !!file || words.text.length > chars || words.text.split("\n").length > lines || (place === "chat" && (words.hidden || MASKS.test(text)));
+}
+
+/** The changes that turn a contact's messages on again: empty when every switch is on. `manager`: the handle here they write to. */
+export interface TurnOn { perms: PermsPatch; settings: SettingsPatch[] }
+export function switchesOff(c: PeerContact | null, s: MessageSettings | null, manager: string | null): TurnOn | null {
+  if (!c || c.blocked || c.state === "pending") return null;
+  const friend = c.trust !== "mine"; // the general switch and "direct" don't stop the owner's own computers
+  const perms: PermsPatch = { ...(!c.perms.call && { call: true }), ...(friend && c.direct === false && { direct: true }) };
+  const settings: SettingsPatch[] = [
+    ...(friend && s?.talk === false ? [{ talk: true }] : []),
+    ...(s?.devicesOff?.includes(c.deviceId) ? [{ device: c.deviceId, talk: true }] : []),
+    ...(manager && s?.managersOff.includes(manager) ? [{ manager, talk: true }] : []),
+  ];
+  return settings.length || Object.keys(perms).length ? { perms, settings } : null;
+}
+
+export interface LineFacts {
+  /** The manager here, or null when it is gone; who it talks with; and the name of that one's device or person. */
+  manager: string | null; other: string; device: string;
+  stopAll: boolean; off: boolean; paused: boolean; now: number;
+  /** The newest message from the other side nobody answered yet. */
+  message: (Pick<PeerMessage, "review" | "desk" | "reads"> & Pace) | null;
+  /** The same message in the waiting list. */
+  item?: WaitingItem;
+}
+/** `go`: gives the message to the manager now; `resume` and `on`: turn a switch back on. */
+export interface StateLine { text: string; tone?: "warning" | "danger"; live?: boolean; act?: { kind: "go" | "resume" | "on"; label: string } }
+
+/** The one line under a conversation that says what is going on; null when nothing is worth a word. */
+export function stateLine(f: LineFacts): StateLine | null {
+  const m = f.message;
+  const why = m?.why;
+  const who = f.manager ?? "Your manager";
+  if (f.stopAll || why === "stopped") return { text: "All messages are stopped.", tone: "warning", act: { kind: "resume", label: "Resume" } };
+  if (f.off || why === "off") return { text: `Messages from ${f.device} are off.`, tone: "warning", act: { kind: "on", label: "Turn on" } };
+  // Only a message still undecided can be given to the manager.
+  const open = m?.review?.state === "waiting" || m?.review?.state === "direct";
+  const stopped = why === "loop" && m?.goesAt === undefined;
+  if (stopped && open) return { text: `${who} and ${f.other} wrote 40 messages without you.`, tone: "warning", act: { kind: "go", label: "Let them go on" } };
+  if (stopped || f.paused) return { text: `${who} and ${f.other} wrote ${stopped ? 40 : 20} messages without you. Write something and they go on.`, tone: "warning" };
+  if (!m || asksWork(m.review) || (m.review && !open)) return null;
+  const at = m.goesAt ?? (f.item?.held === "limit" ? f.item.heldUntil : undefined);
+  const time = at !== undefined && at > f.now ? clock(at) : null;
+  if (why === "day") return { text: `${f.device}'s device wrote a lot today. The rest goes in ${time ? `at ${time}` : "later"}.`, ...(open && { act: { kind: "go", label: "Let it in now" } }) };
+  if (time) return { text: `${who} takes the next messages at ${time}.` };
+  if (why === "busy") return { text: `${who} is working. It reads this when it is done.` };
+  if (why === "terminal") return { text: `${who} runs in a terminal, so an automatic reply went out.` };
+  if (why === "budget") return { text: `${who} is paused by its budget. It reads this when it goes on.` };
+  switch (m.desk) {
+    case "running":
+    case "manager-running": return { text: `${who} is reading…`, live: true };
+    case "manager": return m.reads ? { text: `Read by ${who}.` } : null;
+    case "failed": return { text: `${who} couldn't ${m.reads ? "read it" : "reply"}. Write back yourself.`, tone: "danger" };
+    case "off": return { text: "No answer went out. Write back yourself." };
+    case "replied":
+    case "quiet": return null;
   }
+  if (!m.review || !f.manager) return null;
+  return { text: f.item?.held === "unable" ? `${who} can't read messages now. It tries again by itself.` : `${who} reads this when it is done.` };
 }
 
 /** How far one of the owner's messages got (server: peers.receipts.ts deliveryOf). */
@@ -91,24 +141,24 @@ export function findManager(o: PeersOverview, handle: string): ThreadManager | n
   return m ? { handle, name: shown(m.call ? capital(m.call) : m.name ?? m.label), status: m.status } : null;
 }
 
-/** What happened to a friend's message, once nothing is left to decide; null while it can still be given to a manager. */
-export function outcomeText(review: MessageReview, manager: string): string | null {
+/** How a request ended; null while it waits, and for a message that asked nothing. */
+export function outcomeText(review: Pick<MessageReview, "state">, manager: string): string | null {
   switch (review.state) {
     case "forwarded":
-    case "redirected": return `You said Yes. ${manager} has it.`;
+    case "redirected": return `${manager} is on it.`;
     case "rejected": return "You said No.";
-    case "expired": return "This request expired. Nothing ran.";
-    case "limited": return "Held back: too many messages arrived at once.";
+    case "expired": return "Expired. Nothing ran.";
     default: return null;
   }
 }
 
 export type Act = (action: ReviewAction, id: string, to?: string) => Promise<{ delivered: boolean }>;
-export interface Decision { action: ReviewAction; id: string; to?: string; manager: string }
-const VERB: Record<ReviewAction, string> = { message: "send it", forward: "say yes", redirect: "give it to that manager", reject: "say no", "reject-block": "block them" };
+export interface Decision { action: ReviewAction; id: string; to?: string; manager: string; /** A paired phone, which may not decide yet. */ phone: boolean }
+const VERB: Record<ReviewAction, string> = { message: "let it in", forward: "say yes", redirect: "give it to that manager", reject: "say no", "reject-block": "block them" };
 
 /** Runs one decision (the server tells the friend about a No). Returns what the owner should read: null when all went as the card will show it. */
 export async function decide(act: Act, d: Decision): Promise<string | null> {
+  if (d.phone) return PHONE_DECIDE_HINT;
   let delivered: boolean;
   try {
     ({ delivered } = await act(d.action, d.id, d.to));
