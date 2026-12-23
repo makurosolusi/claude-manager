@@ -96,7 +96,7 @@ export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary
   if (said) return (
     <div role="status" className="flex min-w-0 flex-col gap-0.5 rounded-md bg-muted/50 px-2 py-1.5">
       <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{said.text}</p>
-      <p className="text-xs text-muted-foreground">Written by Claude from the titles below. Cost {fmtUsd(said.costUsd)}.</p>
+      <p className="text-xs text-muted-foreground">Written by Claude from the titles above. Cost {fmtUsd(said.costUsd)}.</p>
     </div>
   );
   return (
@@ -163,9 +163,9 @@ function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: () => vo
   const toggle = (line: string, on: boolean) => { setOpen((o) => (on ? [...o, line] : o.filter((l) => l !== line))); if (on) see(); };
   return (
     <div ref={ref} className="flex min-w-0 flex-col gap-1" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onFocus={() => setOver(true)} onBlur={() => setOver(false)}>
+      <SinceLines view={view} now={Date.now()} onOpen={toggle} />
       {/* Asked for, it is read: the card then stays until Got it. */}
       {offersSummary(view.span) && <Summary from={view.span.from} onAsk={() => toggle("summary", true)} />}
-      <SinceLines view={view} now={Date.now()} onOpen={toggle} />
       <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>Got it</Button>
     </div>
   );

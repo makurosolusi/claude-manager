@@ -112,7 +112,7 @@ describe("on the card", () => {
     expect(show({ problem: "no" })).toContain('role="alert"');
     const html = show({ said: { text: "<b>Done</b>", costUsd: 0.02 } });
     expect(html).toContain("&lt;b&gt;Done");
-    expect(html).toContain("Written by Claude from the titles below. Cost $0.02.");
+    expect(html).toContain("Written by Claude from the titles above. Cost $0.02.");
     expect(html).not.toContain("<button");
   });
 });
