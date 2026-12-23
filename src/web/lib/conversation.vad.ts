@@ -3,6 +3,7 @@
 // T-886) with hysteresis; where the model can't run, RMS against an adaptive noise floor decides instead.
 
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
+import { words } from "../../lang/lang.ts";
 
 /** "adding": the mic is open while the manager works on what was sent, so the owner can add more before its reply plays.
  *  "paused": the owner said "manager jeda"; only a short resume phrase is listened for (conversation.pause.ts).
@@ -62,6 +63,7 @@ export const hearOf = (h: number | Hear): Hear => (typeof h === "number" ? { rms
 /** A stretch of time in ms (absolute times, or offsets into a clip). */
 export interface Span { from: number; to: number }
 
+/** The sentences as the conversation keeps and compares them: English, whatever language the page is in. `convNote` draws one. */
 export const CONV_SAY = {
   stopped: "Conversation ended.",
   words: "Conversation ended. Nothing was sent.",
@@ -78,6 +80,30 @@ export const CONV_SAY = {
   notSent: "Conversation ended: your message could not be sent.",
   unsupported: "This browser can't hold a spoken conversation here.",
 } as const;
+const SAY = words(
+  CONV_SAY,
+  {
+    stopped: "Percakapan selesai.",
+    words: "Percakapan selesai. Tidak ada yang dikirim.",
+    quiet: "Percakapan selesai setelah 2 menit hening.",
+    hidden: "Percakapan selesai karena Anda meninggalkan tab ini.",
+    session: "Percakapan selesai setelah satu jam. Mulai lagi untuk terus berbicara.",
+    noKeys: "Percakapan perlu kunci untuk mendengar (OpenAI atau OpenRouter) dan kunci untuk bicara (OpenRouter atau server suara). Satu kunci OpenRouter cukup untuk keduanya.",
+    noListenKey: "Percakapan perlu kunci untuk mendengar: tambahkan kunci OpenAI atau OpenRouter.",
+    noSpeakKey: "Percakapan perlu kunci untuk membacakan balasan: tambahkan kunci OpenRouter, atau kunci server suara.",
+    noReply: "Balasan tidak dibacakan. Giliran Anda.",
+    errors: "Percakapan selesai: ucapan Anda dua kali berturut-turut tidak bisa dituliskan.",
+    slow: "Suara Anda tidak tertangkap: layanan suara lambat (waktu habis).",
+    notSent: "Percakapan selesai: pesan Anda tidak bisa dikirim.",
+    unsupported: "Browser ini tidak bisa menjalankan percakapan suara di sini.",
+  },
+);
+
+/** A conversation note in the page's language; any other text as it is. A notSent note may carry its reason after the sentence. */
+export function convNote(text: string): string {
+  const key = (Object.keys(CONV_SAY) as (keyof typeof CONV_SAY)[]).find((k) => text === CONV_SAY[k] || (k === "notSent" && text.startsWith(CONV_SAY[k])));
+  return key ? SAY()[key] + text.slice(CONV_SAY[key].length) : text;
+}
 
 /** Root mean square of one frame of samples (-1..1). */
 export function rmsOf(buf: Float32Array): number {
@@ -194,17 +220,29 @@ export function endWords(text: string): boolean {
   return END_RE.test(norm);
 }
 
-const LABELS: Record<ConvState, string> = {
-  off: "",
-  starting: "Starting…",
-  listening: "Listening…",
-  adding: "Still listening — add more",
-  hearing: "Hearing you…",
-  transcribing: "Writing down…",
-  sending: "Sending…",
-  thinking: "Waiting for the reply…",
-  speaking: "Speaking…",
-  paused: PAUSE_SAY.label,
-};
-/** The words shown for a state ("" when off). */
-export const labelOf = (s: ConvState): string => LABELS[s];
+const LABELS = words(
+  {
+    starting: "Starting…",
+    listening: "Listening…",
+    adding: "Still listening — add more",
+    hearing: "Hearing you…",
+    transcribing: "Writing down…",
+    sending: "Sending…",
+    thinking: "Waiting for the reply…",
+    speaking: "Speaking…",
+    paused: PAUSE_SAY.label,
+  },
+  {
+    starting: "Memulai…",
+    listening: "Mendengarkan…",
+    adding: "Masih mendengarkan — silakan tambahkan",
+    hearing: "Mendengar Anda…",
+    transcribing: "Menuliskan…",
+    sending: "Mengirim…",
+    thinking: "Menunggu balasan…",
+    speaking: "Berbicara…",
+    paused: "Dijeda — ucapkan “manager lanjut”",
+  },
+);
+/** The words shown for a state ("" when off), in the page's language. */
+export const labelOf = (s: ConvState): string => (s === "off" ? "" : LABELS()[s]);

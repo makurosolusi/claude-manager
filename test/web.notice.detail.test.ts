@@ -91,14 +91,14 @@ describe("Your answers rows", () => {
   }) as unknown as PolicyResponse;
 
   test("plain words instead of policy keys", () => {
-    expect(changeText({ row: "coder", capability: "agents", decision: "allow" })).toBe("Let coder start other agents (subagents)");
+    expect(changeText({ row: "coder", capability: "agents", decision: "allow" })).toBe("Let coder start other agents (helpers)");
     expect(changeText({ row: "unknown", capability: "shell", decision: "allow" })).toBe("Let an unrecognised agent run shell commands");
     expect(changeText({ row: "coder", capability: "web", decision: "deny" })).toBe("Stop coder from being able to use the web");
   });
 
   test("answer, scope, still in effect and a link to change it", () => {
     const a = policyAnswer(req(), policy("allow"));
-    expect([a.who.name, a.what, a.answer, a.scope, a.effect.active, a.effect.href]).toEqual(["coder", "Let coder start other agents (subagents)", "Always", "Everywhere", true, PROTECTION_HREF]);
+    expect([a.who.name, a.what, a.answer, a.scope, a.effect.active, a.effect.href]).toEqual(["coder", "Let coder start other agents (helpers)", "Always", "Everywhere", true, PROTECTION_HREF]);
     expect(policyAnswer(req(), policy("ask")).effect.text).toBe("No longer in effect: changed since");
     expect(policyAnswer(req(), policy("allow", "project")).scope).toBe("This project");
     expect(policyAnswer(req({ status: "denied", answer: "deny" }), policy("ask")).answer).toBe("Denied");

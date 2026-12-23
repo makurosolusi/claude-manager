@@ -25,7 +25,8 @@ beforeEach(() => {
     return inner(url, init);
   }) as typeof fetch;
 });
-afterEach(() => setFocusCapture(null));
+// The conversation is the app's one: its "ended" note would show in a later test file's message box.
+afterEach(() => { setFocusCapture(null); resetAppConversation(); });
 
 test("sendWorkspaceMessage puts the context after the text as a bracketed line; without one the text is unchanged", async () => {
   await sendWorkspaceMessage(M, "fix this", undefined, false, false, undefined, false, LINE);

@@ -18,7 +18,7 @@ const SAY = words(
     waitingOk: "Waiting for your OK", owner: "paused", errors: "paused: errors", budget: "paused: budget", noManager: "paused: no manager",
     active: "Active", done: "Done", expired: "Expired", deleted: "Deleted",
     due: "due", in: (span: string) => `in ${span}`, spend: (spent: string, cap: number) => `$${spent} of $${cap}`, running: "running", underMinute: "<1m", mins: (n: number) => `${n}m`,
-    ok: "OK", failed: "failed", timeout: "timed out", skipped: "skipped", lastRun: (word: string, when: string) => `Last run: ${word} · ${when}`,
+    ok: "OK", failed: "failed", timeout: "timed out", skipped: "skipped", workingNow: "Working now", lastRun: (word: string, when: string) => `Last run: ${word} · ${when}`,
     sentTg: "Sent to Telegram", working: "Running…", stillGoing: "Skipped: the last run was still going", noSummary: "No summary",
     sendNow: "Send now", runNow: "Run now", soon: (id: string, tg: boolean) => `Job ${id} ${tg ? "sends within a minute" : "runs within a minute"}.`, noted: (id: string, note: string) => `Job ${id} ${note}.`,
     could: (id: string, tg: boolean, why: string) => `Job ${id} could not ${tg ? "send" : "start"}: ${why}`, sentJob: (id: string) => `Sent to Telegram (job ${id}).`,
@@ -29,7 +29,7 @@ const SAY = words(
     waitingOk: "Menunggu persetujuan Anda", owner: "dijeda", errors: "dijeda: error", budget: "dijeda: anggaran", noManager: "dijeda: tidak ada manager",
     active: "Aktif", done: "Selesai", expired: "Kedaluwarsa", deleted: "Dihapus",
     due: "waktunya", in: (span) => `${span} lagi`, spend: (spent, cap) => `$${spent.replace(".", ",")} dari $${fmtInt(cap)}`, running: "berjalan", underMinute: "<1 mnt", mins: (n) => `${fmtInt(n)} mnt`,
-    ok: "berhasil", failed: "gagal", timeout: "kehabisan waktu", skipped: "dilewati", lastRun: (word, when) => `Terakhir: ${word} · ${when}`,
+    ok: "berhasil", failed: "gagal", timeout: "kehabisan waktu", skipped: "dilewati", workingNow: "Sedang berjalan", lastRun: (word, when) => `Terakhir: ${word} · ${when}`,
     sentTg: "Terkirim ke Telegram", working: "Berjalan…", stillGoing: "Dilewati: yang sebelumnya masih berjalan", noSummary: "Tidak ada ringkasan",
     sendNow: "Kirim sekarang", runNow: "Jalankan sekarang", soon: (id, tg) => `Jadwal ${id} ${tg ? "dikirim" : "dijalankan"} dalam semenit.`, noted: (id, note) => `Jadwal ${id} ${note}.`,
     could: (id, tg, why) => `Jadwal ${id} tidak bisa ${tg ? "dikirim" : "dimulai"}: ${why}`, sentJob: (id) => `Terkirim ke Telegram (jadwal ${id}).`,
@@ -92,8 +92,8 @@ export function runWhen(iso: string, now: number): string {
   return d.toDateString() === new Date(now).toDateString() ? CLOCKS[currentLang()].format(d) : fmtTime(iso, now);
 }
 
-/** The collapsed row's line: "Last run: OK · 12:50 PM", or "Running now". */
-export const lastRunText = (r: JobRun, now: number): string => (r.status === "running" ? "Running now" : SAY().lastRun(RUN_WORD[r.status], runWhen(r.startedAt, now)));
+/** The collapsed row's line: "Last run: OK · 12:50 PM", or "Working now". */
+export const lastRunText = (r: JobRun, now: number): string => (r.status === "running" ? SAY().workingNow : SAY().lastRun(RUN_WORD[r.status], runWhen(r.startedAt, now)));
 
 /** What a run did: a telegram job's "Sent to Telegram" or why it failed; an agent job's report. */
 export function runSummary(j: Pick<JobView, "type">, r: JobRun): string {

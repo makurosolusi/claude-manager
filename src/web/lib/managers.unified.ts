@@ -14,12 +14,12 @@ import { managerStatus, workersLine, type RowStatus } from "./managers.status.ts
 export type Source = "dashboard" | "terminal";
 const SAY = words(
   {
-    chat: "Dashboard chat", terminal: "Terminal", working: "Working", idle: "Idle",
+    chat: "Dashboard chat", terminal: "Terminal", working: "Working", idle: "Idle", attention: "Needs you",
     activity: "Activity in the last 2 minutes", needsYou: "Needs you", answerThere: "Waiting for an answer in its terminal",
     forHelpers: (n: number) => `Waiting for ${n} helper${n === 1 ? "" : "s"}`, quiet: "No activity in the last 2 minutes",
   },
   {
-    chat: "Chat dasbor", terminal: "Terminal", working: "Bekerja", idle: "Menganggur",
+    chat: "Chat dasbor", terminal: "Terminal", working: "Bekerja", idle: "Menganggur", attention: "Menunggu Anda",
     activity: "Ada kegiatan dalam 2 menit terakhir", needsYou: "Menunggu Anda", answerThere: "Menunggu jawaban di terminalnya",
     forHelpers: (n) => `Menunggu ${fmtInt(n)} pembantu`, quiet: "Tidak ada kegiatan dalam 2 menit terakhir",
   },
@@ -27,7 +27,7 @@ const SAY = words(
 export const SOURCE_LABEL: Readonly<Record<Source, string>> = { get dashboard() { return SAY().chat; }, get terminal() { return SAY().terminal; } };
 /** Status groups the filter offers. */
 export type StatusGroup = "working" | "attention" | "idle";
-export const GROUP_LABEL: Readonly<Record<StatusGroup, string>> = { get working() { return SAY().working; }, attention: "Needs attention", get idle() { return SAY().idle; } };
+export const GROUP_LABEL: Readonly<Record<StatusGroup, string>> = { get working() { return SAY().working; }, get attention() { return SAY().attention; }, get idle() { return SAY().idle; } };
 
 export interface UnifiedRow {
   /** Manager id (dashboard) or session id (terminal). */

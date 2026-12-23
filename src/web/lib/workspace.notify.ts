@@ -41,10 +41,12 @@ const SAY = words(
   {
     session: "Another session", helper: "A helper", wrote: (who: string) => `${who} wrote to the manager`, waiting: "waiting on its own work", reported: "reported",
     tokens: (n: string) => `${n} tokens`, tools: (n: number) => plural(n, "tool"),
+    status: { completed: "completed", failed: "failed", killed: "killed", stopped: "stopped" },
   },
   {
     session: "Sesi lain", helper: "Pembantu", wrote: (who) => `${who} mengirim pesan ke manager`, waiting: "menunggu pekerjaannya sendiri", reported: "melapor",
     tokens: (n) => `${n} token`, tools: (n) => `${fmtInt(n)} alat`,
+    status: { completed: "selesai", failed: "gagal", killed: "dihentikan paksa", stopped: "dihentikan" },
   },
 );
 
@@ -70,10 +72,16 @@ export function noteState(n: TaskNote): "done" | "waiting" | "failed" | null {
 /** Who a note is about, for a line no card claims: the worker named in its summary, else its task id. */
 export const noteWho = (n: TaskNote): string => (n.summary && /Agent\s+"?([\w.-]+)"?/.exec(n.summary)?.[1]) || n.taskId;
 
+/** A notification's status in the page's words; one Claude Code adds later stays as sent. */
+function statusWord(status: string): string {
+  const known: Record<string, string> = SAY().status;
+  return Object.hasOwn(known, status) ? known[status]! : status;
+}
+
 /** "wkr-x · waiting on its own work · 55m 00s · 129.8k tokens · 53 tools". */
 export function noteLine(n: TaskNote, who: string): string {
   const t = SAY();
-  const what = noteState(n) === "waiting" ? t.waiting : n.status ?? t.reported;
+  const what = noteState(n) === "waiting" ? t.waiting : n.status ? statusWord(n.status) : t.reported;
   return [who, what, n.ms !== null ? fmtSpan(n.ms) : null, n.tokens !== null ? t.tokens(fmtTokens(n.tokens)) : null, n.tools !== null ? t.tools(n.tools) : null].filter(Boolean).join(" · ");
 }
 

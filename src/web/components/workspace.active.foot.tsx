@@ -18,7 +18,7 @@ import { SideQuestion } from "@/components/workspace.side.question.tsx";
 import { SilentLine } from "@/components/workspace.silent.tsx";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { wentOnLine } from "@/lib/budget.stop.ts";
-import { CENTRAL_AGENT_HINT, CENTRAL_NAME, replyPlaceholder } from "@/lib/central.ts";
+import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.ts";
 import { chatDraftKey } from "@/lib/chat.draft.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
@@ -91,7 +91,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           onBrowse={onBrowse}
           blockedReason={readOnly ? SAY().readOnly : m.status === "exited" && !startup ? SAY().stopped : undefined}
           options={<ChatOptions agent={m.agent} cwd={m.cwd}
-            role={central ? { fixed: CENTRAL_NAME, reason: CENTRAL_AGENT_HINT } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
+            role={central ? { fixed: CENTRAL_NAME, reason: centralAgentHint() } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
             model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}
             mode={{ changed: modePick.mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: modePick.change, task: { on: !!m.modeTask, back: m.modeTask?.back, onPick: () => modePick.change("bypassPermissions", true) } }} />}
         /></ComposerFold>

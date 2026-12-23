@@ -17,10 +17,10 @@ export const PROTECTION_HREF = settingsHref("protection");
 export const CLAUDE_RULES_HREF = settingsHref("claude-code");
 
 /**
- * What a capability lets an agent do, a bit more spelled out than CAP_VERB where the short form is unclear. English only: "(subagents)"
- * is a word the tables refuse and the English on screen stays, so this file is not on web.lang.test.ts's DONE list.
+ * What a capability lets an agent do, a bit more spelled out than CAP_VERB where the short form is unclear. English only, so this
+ * file is not on web.lang.test.ts's DONE list.
  */
-const LET: Partial<Record<Capability, string>> = { agents: "start other agents (subagents)", mcp: "use MCP tools (other apps' tools)", control: "change this protection" };
+const LET: Partial<Record<Capability, string>> = { agents: "start other agents (helpers)",mcp: "use MCP tools (other apps' tools)", control: "change this protection" };
 const verbOf = (c: Capability): string => (currentLang() === "id" ? SAY().verb[c] : LET[c] ?? CAP_VERB[c]) ?? c;
 
 const SAY = words(
@@ -84,7 +84,7 @@ export interface AnswerRow {
   kind: "policy" | "approval";
   /** Agent face key, its shown name and, for one the policy did not know, why. */
   who: { face: string; name: string; why?: string };
-  /** Plain words, with the agent in `name` slots: "Let coder start other agents (subagents)". */
+  /** Plain words, with the agent in `name` slots: "Let coder start other agents (helpers)". */
   what: string;
   answer: string;
   answerTone: "success" | "danger" | "warning" | "neutral";
@@ -111,7 +111,7 @@ function whoOfChange(row: string, worker: string | undefined): AnswerRow["who"] 
 /** agentLabel in the page's language. */
 const rowName = (row: string): string => (row === "main" ? SAY().session : row === "unknown" ? SAY().otherAgent : agentLabel(row));
 
-/** "Let coder start other agents (subagents)" · "Block an unrecognised agent from running …" · "Ask you before …". */
+/** "Let coder start other agents (helpers)" ·"Block an unrecognised agent from running …" · "Ask you before …". */
 export function changeText(c: Pick<PolicyChange, "row" | "capability" | "decision">): string {
   const t = SAY();
   const who = c.row === "unknown" ? t.unrecognised : rowName(c.row);

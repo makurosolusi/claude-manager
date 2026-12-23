@@ -44,7 +44,7 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
 }
 
 /** The chip's words: with live words showing, "Listening…" while they flow; "Writing down…" while the server writes the turn down (T-877). */
-export const liveLabel = (s: ConvState, hearing: boolean): string => (hearing && s === "hearing" ? "Listening…" : labelOf(s));
+export const liveLabel = (s: ConvState, hearing: boolean): string => labelOf(hearing && s === "hearing" ? "listening" : s);
 
 /** The chip while a pause counts down to sending the turn. */
 export const pauseLabel = (left: number): string => `Sending in ${left}…`;

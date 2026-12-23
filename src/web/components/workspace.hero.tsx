@@ -11,6 +11,7 @@ import { fmtInt, fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import type { AgentKey } from "@/lib/workspace.model.ts";
 import { askDirectly, howItWorks, managerLine, TEAMS_DOC_URL, type Hero, type HeroBot } from "@/lib/workspace.hero.ts";
 import { words } from "../../lang/lang.ts";
+import { divisionLabel } from "@/lib/workspace.manager.mark.ts";
 
 const SAY = words(
   {
@@ -89,18 +90,18 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
   const busyBots = hero.bots.filter((b) => busy.has(b.name)).length + (hero.agent && busy.has(hero.agent) ? 1 : 0);
   const t = SAY();
   return (
-    <section aria-label={m ? t.teamNamed(hero.name) : hero.pending ? t.team : t.plain}aria-busy={hero.pending === "loading" || undefined} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm max-sm:gap-3 max-sm:p-3">
+    <section aria-label={m ? t.teamNamed(divisionLabel(hero.name)) : hero.pending ? t.team : t.plain}aria-busy={hero.pending === "loading" || undefined} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm max-sm:gap-3 max-sm:p-3">
       <div className="flex items-start gap-4 max-sm:items-center max-sm:gap-3">
         <span className="max-sm:hidden"><TeamFace hero={hero} size={72} /></span>
         <span className="sm:hidden"><TeamFace hero={hero} size={40} /></span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase max-sm:hidden">{m || hero.pending ? t.team : t.noTeam}</p>
-          <h2 className="truncate text-xl font-semibold tracking-tight max-sm:text-base">{m ? `${m.nickname} · ${hero.name}` : hero.name}</h2>
+          <h2 className="truncate text-xl font-semibold tracking-tight max-sm:text-base">{m ? `${m.nickname} · ${divisionLabel(hero.name)}` : divisionLabel(hero.name)}</h2>
           {(m || hero.purpose) && <p className="text-sm text-muted-foreground max-sm:hidden">{m ? `${m.title}. ${managerLine()}` : hero.purpose}</p>}
           {m && <p className="truncate text-xs text-muted-foreground sm:hidden">{t.bots(hero.bots.length)}{busyBots > 0 && t.busy(busyBots)}</p>}
         </div>
         <Popover align="end" label={t.choose} trigger={(p) => (
-          <button type="button" aria-haspopup="dialog" aria-label={t.current(hero.name)} {...p} className={PILL}>
+          <button type="button" aria-haspopup="dialog" aria-label={t.current(divisionLabel(hero.name))} {...p} className={PILL}>
             <ArrowRightLeft aria-hidden className="size-3.5" /><span className="max-sm:sr-only">{m || hero.pending ? t.switch : t.pick}</span>
           </button>
         )}>

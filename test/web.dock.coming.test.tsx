@@ -44,7 +44,7 @@ describe("Coming up", () => {
     const jobs = [job("j1"), job("j2"), job("j3", { nextDueAt: at(19) })];
     const c = of([], jobs, { j1: run("j1", "failed", "exit 1"), j2: run("j2", "running"), j3: run("j3", "ok") });
     const out = text(view(c));
-    expect(out).toContain("Brief j2 Live: Running now · 1h");
+    expect(out).toContain("Brief j2 Live: Working now · 1h");
     expect(out).toContain("Next: 18:00, Brief j1");
     expect(out).not.toMatch(/Failed|Run again|Last run/);
     expect(view(c)).not.toContain("tone-danger");

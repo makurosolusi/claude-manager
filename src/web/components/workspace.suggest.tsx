@@ -3,6 +3,7 @@ import { Lightbulb, X } from "lucide-react";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { words } from "../../lang/lang.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import type { PreviewInfo, Detect } from "@/lib/workspace.preview.ts";
 import type { ShellHint, ShellInfo } from "@/lib/workspace.shells.ts";
 import { dismissedSuggestions, suggest, type HintEntry, type SuggestAct, type Suggestion } from "@/lib/workspace.suggest.ts";
@@ -22,7 +23,8 @@ export function useSuggestions(socket: ManagersSocket, root: string, enabled: bo
     if (!enabled) return;
     return socket.on("sh.hint", (f: { id: string; hint: ShellHint }) => setHints((h) => [...h, { shell: f.id, hint: f.hint }].slice(-HINTS_MAX)));
   }, [socket, enabled]);
-  const items = useMemo(() => suggest({ ...inputs, hints }).filter((s) => !dismissed.has(s.key)).slice(0, SHOWN_MAX), [inputs.detect, inputs.previews, inputs.shells, hints, dismissed]);
+  const lang = useLang();
+  const items = useMemo(() => suggest({ ...inputs, hints }).filter((s) => !dismissed.has(s.key)).slice(0, SHOWN_MAX), [inputs.detect, inputs.previews, inputs.shells, hints, dismissed, lang]);
   return { items, dismiss: (key: string) => { dismissedSuggestions(root).add(key); setDismissed((d) => new Set(d).add(key)); } };
 }
 

@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { isWaitingForOk, jobSubject, type Job, type JobNotice, type JobRun } from "../jobs/job.types.ts";
+import { words } from "../lang/lang.ts";
 
 // Parsing and plain-text lines of `claude-manager jobs`.
 
@@ -30,22 +31,36 @@ export function parseDays(text: string): number[] {
   return [...out].sort((x, y) => x - y);
 }
 
+// The page draws these two in its language; in the command line and the host it stays English.
+const SAY = words(
+  {
+    days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    every: (span: string) => `every ${span}`, hours: (n: number) => `${n}h`, minutes: (n: number) => `${n}m`, at: (days: string, at: string) => `${days || "daily"} ${at}`,
+    loop: (check: string | undefined, gap: string) => `loop${check ? ` until \`${check}\` passes` : ""}, gap ${gap}`,
+  },
+  {
+    days: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
+    every: (span) => `tiap ${span}`, hours: (n) => `${n} jam`, minutes: (n) => `${n} mnt`, at: (days, at) => `${days || "tiap hari"} ${at}`,
+    loop: (check, gap) => `berulang${check ? ` sampai \`${check}\` lolos` : ""}, jeda ${gap}`,
+  },
+);
+
 /** Weekday numbers as "Mon-Fri", "Sat, Sun", or "" for every day. */
 export function daysLabel(days: readonly number[] | undefined): string {
   if (!days?.length || days.length === 7) return "";
-  const names = days.map((d) => DAY_NAMES[d]!.replace(/^./, (c) => c.toUpperCase()));
+  const names = days.map((d) => SAY().days[d]!);
   const run = days.every((d, i) => i === 0 || d === days[i - 1]! + 1);
   return run && days.length > 2 ? `${names[0]}-${names.at(-1)}` : names.join(", ");
 }
 
-const every = (min: number) => (min % 60 === 0 ? `${min / 60}h` : `${min}m`);
+const every = (min: number) => (min % 60 === 0 ? SAY().hours(min / 60) : SAY().minutes(min));
 
 /** What the job does and when: "every 2h", "daily 08:00", "Mon-Fri 08:00", "loop until `cmd` passes, gap 5m". */
 export function whenLabel(j: Pick<Job, "schedule" | "loop">): string {
-  if (j.schedule?.every) return `every ${every(j.schedule.every)}`;
-  if (j.schedule?.at) return `${daysLabel(j.schedule.days) || "daily"} ${j.schedule.at}`;
+  if (j.schedule?.every) return SAY().every(every(j.schedule.every));
+  if (j.schedule?.at) return SAY().at(daysLabel(j.schedule.days), j.schedule.at);
   const l = j.loop;
-  return l ? `loop${l.checkCmd ? ` until \`${l.checkCmd}\` passes` : ""}, gap ${every(l.gapMin)}` : "";
+  return l ? SAY().loop(l.checkCmd, every(l.gapMin)) : "";
 }
 
 /** "active", "paused (errors)", "waiting for your OK" for a job of the older wait-for-OK kind, "done", "expired". */

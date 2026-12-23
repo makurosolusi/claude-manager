@@ -4,6 +4,7 @@ import { closeMenu } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
+import { divisionLabel } from "@/lib/workspace.manager.mark.ts";
 import type { AgentKey } from "@/lib/workspace.model.ts";
 import type { Hero } from "@/lib/workspace.hero.ts";
 
@@ -38,7 +39,7 @@ export function TeamSwitcher({ cards, value, onPick }: { cards: Hero[]; value: A
               <input type="radio" name="workspace-team" value={c.key} checked={on} onChange={() => onPick(c.key)} className="sr-only" />
               <TeamFace hero={c} size={40} />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-sm font-medium"><span className="truncate">{c.name}</span>{on && <Check aria-hidden className="size-4 flex-none text-primary" />}</span>
+                <span className="flex items-center gap-1.5 text-sm font-medium"><span className="truncate">{divisionLabel(c.name)}</span>{on && <Check aria-hidden className="size-4 flex-none text-primary" />}</span>
                 <span className="text-xs text-muted-foreground">{c.manager ? SAY().bots(c.manager.nickname, c.bots.length) : SAY().none}</span>
                 <span className="line-clamp-2 text-xs text-muted-foreground">{c.purpose}</span>
                 {c.bots.length > 0 && (

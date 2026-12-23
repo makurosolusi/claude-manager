@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cn } from "@/lib/cn.ts";
 import { dismissConversationNote, type AppConversation } from "@/lib/conversation.app.ts";
-import { CONV_SAY } from "@/lib/conversation.vad.ts";
+import { CONV_SAY, convNote } from "@/lib/conversation.vad.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -141,7 +141,7 @@ export function StatusPill({ note }: { note: AppConversation["note"] }) {
   const link = MISSING_KEY.has(note.text) ? SAY().setUp : SAY().openVoice;
   return (
     <p role="status" className="flex max-w-64 items-center gap-1 rounded-2xl border bg-popover py-1.5 pr-1.5 pl-3 text-xs text-muted-foreground shadow-sm">
-      <span className="min-w-0 flex-1">{note.text}{note.href && <> <a href={note.href} className="underline">{link}</a></>}</span>
+      <span className="min-w-0 flex-1">{convNote(note.text)}{note.href && <> <a href={note.href} className="underline">{link}</a></>}</span>
       <button type="button" aria-label={SAY().dismiss} title={SAY().dismiss} onClick={dismissConversationNote}
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11">
         <X aria-hidden className="size-3.5" />

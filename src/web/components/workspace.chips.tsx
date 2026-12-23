@@ -8,8 +8,8 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { getDivisionChoices } from "@/lib/managers.client.ts";
 import { modeShown, useChatDefaults } from "@/lib/workspace.defaults.ts";
-import { MODES, modeLabel, modelShort, NOT_A_SANDBOX, optionsWords, STILL_GUARDED, type AgentKey } from "@/lib/workspace.model.ts";
-import { TASK_MODE_CONFIRM, TASK_MODE_LABEL, taskModeHint } from "@/lib/workspace.task.mode.ts";
+import { MODES, modeLabel, modelShort, notASandbox, optionsWords, STILL_GUARDED, type AgentKey } from "@/lib/workspace.model.ts";
+import { taskModeConfirm, taskModeHint, taskModeLabel } from "@/lib/workspace.task.mode.ts";
 import type { PermissionMode } from "@/lib/workspace.client.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -89,8 +89,8 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
   const roleName = !role ? "" : "fixed" in role ? role.fixed : roles.find((r) => r.key === role.value)?.label ?? t.team;
   const modelName = usualTag(modelShort(model.name), !model.picked && !!model.name);
   const lent = mode.task?.on === true;
-  const modeName = lent ? TASK_MODE_LABEL : usualTag(modeLabel(mode.shown), mode.isDefault);
-  const words = optionsWords({ role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? TASK_MODE_LABEL : mode.shown });
+  const modeName = lent ? taskModeLabel() : usualTag(modeLabel(mode.shown), mode.isDefault);
+  const words = optionsWords({ role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? taskModeLabel() : mode.shown });
   const all = t.all([roleName, modelName, modeName].filter(Boolean).join(", "));
   const pickRole = (key: AgentKey) => (key === pickable?.value ? undefined : pickable?.confirm ? setTo(key) : pickable?.onPick(key));
   const pickMode = (m: PermissionMode) => (needsYes(m, lent ? null : mode.running) ? setAsking("chat") : mode.onPick(m));
@@ -129,7 +129,7 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
         <div role="menu" aria-label={t.mode} className="w-80 max-w-full">
           {mode.shown && !MODES.some((m) => m.value === mode.shown) && <Option on label={modeLabel(mode.shown)} hint={t.outside} onPick={() => {}} disabled />}
           {MODES.map((m) => <Option key={m.value} on={!lent && mode.shown === m.value} label={m.label} tag={mode.usual === m.value ? t.default : undefined}hint={m.hint} onPick={(e) => closeMenu(e, () => pickMode(m.value))} />)}
-          {mode.task && <Option on={lent} label={TASK_MODE_LABEL} hint={taskModeHint(mode.task.back)} onPick={(e) => closeMenu(e, () => { if (!lent) setAsking("task"); })} />}
+          {mode.task && <Option on={lent} label={taskModeLabel()} hint={taskModeHint(mode.task.back)} onPick={(e) => closeMenu(e, () => { if (!lent) setAsking("task"); })} />}
           <div className="border-t py-1"><ComposerEntry icon={ShieldCheck} name={t.guardTitle} popup="dialog" onSelect={() => openParked(`${id}-guard`)} /></div>
         </div>
       </ParkedPopover>
@@ -137,7 +137,7 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
         <div className="w-80 max-w-full space-y-2 p-3 text-xs text-muted-foreground">
           <p className="text-sm font-medium text-foreground">{t.guardTitle}</p>
           <Guarded />
-          <p>{NOT_A_SANDBOX}</p>
+          <p>{notASandbox()}</p>
           <a href={PROTECTION_HREF} className="inline-flex items-center underline max-sm:min-h-11">{t.protection}</a>
         </div>
       </ParkedPopover>
@@ -153,7 +153,7 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
         open={asking !== null}
         destructive
         title={asking === "task" ? t.askTask : t.askChat}
-        body={<div className="space-y-2"><p>{t.warn}</p>{asking === "task" && <p>{TASK_MODE_CONFIRM}</p>}<p>{t.guarded}</p><Guarded /><p>{NOT_A_SANDBOX} {t.turnOff}</p></div>}
+        body={<div className="space-y-2"><p>{t.warn}</p>{asking === "task" && <p>{taskModeConfirm()}</p>}<p>{t.guarded}</p><Guarded /><p>{notASandbox()} {t.turnOff}</p></div>}
         confirmLabel={t.confirm}
         onConfirm={() => { setAsking(null); if (asking === "task") mode.task?.onPick(); else mode.onPick("bypassPermissions"); }}
         onCancel={() => setAsking(null)}

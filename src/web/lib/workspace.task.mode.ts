@@ -4,12 +4,14 @@ import { words } from "../../lang/lang.ts";
 
 // The words of "Don't ask" for one task (host/task.mode.ts): the option, its confirm and the one line that says it went back.
 
-export const TASK_MODE_LABEL = "Don't ask, this task";
+export const taskModeLabel = (): string => SAY().label;
 export const taskModeHint = (back: string | null): string => SAY().hint(modeLabel(back));
-export const TASK_MODE_CONFIRM = "It goes back by itself when this task is done, cancelled or ready to check, when you start another one or press Stop, after 30 quiet minutes, or after 8 hours.";
+export const taskModeConfirm = (): string => SAY().confirm;
 
 const SAY = words(
   {
+    label: "Don't ask, this task",
+    confirm: "It goes back by itself when this task is done, cancelled or ready to check, when you start another one or press Stop, after 30 quiet minutes, or after 8 hours.",
     hint: (back: string) => `For this task only, then back to ${back}`, back: (mode: string, at: string, why: string) => `Back to ${mode} at ${at}: ${why}.`,
     why: {
       done: "the task is done", cancelled: "the task was cancelled", check: "the task is ready to check", "other-task": "you started another task",
@@ -18,6 +20,8 @@ const SAY = words(
     } satisfies Record<ModeBackWhy, string>,
   },
   {
+    label: "Tanpa bertanya, tugas ini",
+    confirm: "Mode ini kembali sendiri saat tugasnya selesai, dibatalkan, atau siap dicek, saat Anda memulai tugas lain atau menekan Hentikan, setelah 30 menit tanpa kegiatan, atau setelah 8 jam.",
     hint: (back) => `Hanya untuk tugas ini, lalu kembali ke ${back}`, back: (mode, at, why) => `Kembali ke ${mode} pukul ${at}: ${why}.`,
     why: {
       done: "tugasnya selesai", cancelled: "tugasnya dibatalkan", check: "tugasnya siap dicek", "other-task": "Anda memulai tugas lain",

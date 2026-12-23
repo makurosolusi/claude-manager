@@ -29,12 +29,14 @@ const SAY = words(
     pauseJob: (id: string) => `Pause job ${id}`, pause: "Pause", resumeJob: (id: string) => `Resume job ${id}`, resume: "Resume", history: "History",
     runJob: (verb: string, id: string) => `${verb}: job ${id}`, noJobs: "No jobs yet", what: "A job runs an agent on a schedule or in a loop, on its own, within limits you set.",
     newJob: "New job", loading: "Loading jobs", load: "load the jobs", retry: "Retry", open: "open", runNow: "run now",
+    workingNow: (span: string) => `Working now · ${span}`, openPage: "Open Schedule", list: "Schedule",
   },
   {
     under: "kurang dari 1 mnt", dueNow: "sekarang waktunya", in: (span) => `${span} lagi`, live: "Langsung:", repeating: "Pengingat berulang", next: "Berikutnya:",
     pauseJob: (id) => `Jeda jadwal ${id}`, pause: "Jeda", resumeJob: (id) => `Lanjutkan jadwal ${id}`, resume: "Lanjutkan", history: "Riwayat",
     runJob: (verb, id) => `${verb}: jadwal ${id}`, noJobs: "Belum ada jadwal", what: "Jadwal menjalankan agen pada waktu tertentu atau berulang, sendiri, dalam batas yang Anda tetapkan.",
     newJob: "Jadwal baru", loading: "Memuat jadwal", load: "memuat jadwal", retry: "Coba lagi", open: "buka", runNow: "jalankan sekarang",
+    workingNow: (span) => `Sedang berjalan · ${span}`, openPage: "Buka Jadwal", list: "Jadwal",
   },
 );
 
@@ -54,8 +56,8 @@ export function countdown(iso: string | undefined, now: number): string {
   return ahead <= 0 ? SAY().dueNow : SAY().in(spanText(ahead));
 }
 
-/** How long a running run has been going: "Running now · 3m". */
-export const runningFor = (r: JobRun, now: number): string => `Running now · ${spanText(Math.max(0, now - Date.parse(r.startedAt)))}`;
+/** How long a running run has been going: "Working now · 3m". */
+export const runningFor = (r: JobRun, now: number): string => SAY().workingNow(spanText(Math.max(0, now - Date.parse(r.startedAt))));
 
 interface ListProps {
   jobs: readonly JobView[];
@@ -131,7 +133,7 @@ export function JobsEmptyState({ onStart }: { onStart?: StartJob }) {
   return (
     <EmptyState size="compact" icon={Timer} title={t.noJobs}
       line={t.what}
-      action={onStart ? { label: t.newJob, onClick: () => onStart({}) } : { label: "Open Jobs", href: hashHref("/jobs") }}
+      action={onStart ? { label: t.newJob, onClick: () => onStart({}) } : { label: SAY().openPage, href: hashHref("/jobs") }}
       examples={onStart ? EXAMPLE_JOBS.map((x) => ({ label: x.title, onClick: () => onStart(x.form) })) : undefined} />
   );
 }
@@ -162,7 +164,7 @@ export function JobsFloatList({ jobs, lastRun, now, busy, version = 0, onAct, on
   if (!jobs.length) return <JobsEmptyState onStart={onStart} />;
   return (
     <div {...listProps}>
-      <ul aria-label="Jobs" className="flex min-w-0 flex-col">{visible.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} rowProps={rowProps} />)}</ul>
+      <ul aria-label={SAY().list} className="flex min-w-0 flex-col">{visible.map((j) => <Row key={j.id} j={j} run={lastRun(j.id)} now={now} busy={busy} version={version} onAct={onAct} rowProps={rowProps} />)}</ul>
       <ShowMore left={left} onMore={more} />
       <p className={KEYS_HINT_CLASS}>{keysHint(["Enter", SAY().open], ["R", SAY().runNow])}</p>
     </div>
