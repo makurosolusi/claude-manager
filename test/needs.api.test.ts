@@ -42,7 +42,7 @@ function mod(reply: (verb: string) => unknown = () => VIEW) {
 describe("who may use it", () => {
   test("an agent is refused on every route, and nothing reaches the host", async () => {
     const { sent, post, get } = mod();
-    const bodies = { answer: { answers: [{ id: 1, answer: "yes" }] }, undo: { ids: [1] }, snooze: { keys: ["question:1"], until: "tonight" }, finish: { ids: [1] } };
+    const bodies = { answer: { answers: [{ id: 1, answer: "yes" }] }, undo: { ids: [1] }, snooze: { keys: ["question:1"], until: "tonight" }, finish: { ids: [1] }, ask: { key: "question:1", text: "why?" } };
     for (const [action, body] of Object.entries(bodies)) expect([action, (await post(action, body, { agent: true })).status]).toEqual([action, 403]);
     const read = new Request(`${BASE}/api/needs`);
     markActor(read, "manager:m1");
@@ -78,6 +78,13 @@ describe("who may use it", () => {
 });
 
 describe("answers", () => {
+  test("a question goes to the host as his, and its 400, 404 and 409 pass", async () => {
+    const { sent, post } = mod(() => ({ ask: { id: 1 } }));
+    expect((await post("ask", { key: "question:1", text: "why?", to: "m2" })).status).toBe(200);
+    expect(sent).toEqual([{ verb: "needs.ask", args: { key: "question:1", text: "why?", to: "m2", by: "owner:loopback" } }]);
+    for (const status of [400, 404, 409]) expect((await mod(() => new HostCallError("no", status)).post("ask", { key: "k", text: "t" })).status).toBe(status);
+  });
+
   test("the list as the host has it; its own status passes, and a stopped host is no failed request", async () => {
     expect(await (await mod().get()).json()).toEqual(VIEW);
     const taken = await mod(() => new HostCallError("Q-1 is already answered", 409)).post("answer", { answers: [{ id: 1, answer: "yes" }] });

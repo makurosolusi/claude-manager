@@ -7,7 +7,7 @@ import type { FinishAsk } from "../tasks/tasks.finish.ts";
 import type { TaskStatus } from "../tasks/tasks.types.ts";
 import { questionsOf, summarizeInput } from "../web/lib/approval.summary.ts";
 import { crashWords } from "../web/lib/host.words.ts";
-import type { NeedItem, NeedKind, NeedsView, OwnerQuestion, SayFacts } from "./needs.types.ts";
+import type { NeedAsk, NeedItem, NeedKind,NeedsView, OwnerQuestion, SayFacts } from "./needs.types.ts";
 
 // The "Needs you" list, pure (docs/plans/improve-backbone.md §3): one item per thing that waits on the owner, in one order, equal
 // approvals, paused chats and finished requests folded into one card each, and what he put off left out. Every text is one plain line
@@ -65,7 +65,12 @@ export interface NeedsSources {
   finished: readonly FinishAsk[];
   closed: NeedsView["closed"];
   partial: readonly NeedKind[];
+  /** His questions about items, oldest first. */
+  asks?: readonly NeedAsk[];
 }
+
+/** Questions of his shown with an item. */
+const ASKS_SHOWN = 5;
 
 const line = (s: string, max = LINE_MAX): string => cleanLine(redactSecrets(cleanLine(s, Infinity)), max);
 const epoch = (iso: string): number => Date.parse(iso) || 0;
@@ -184,7 +189,10 @@ export function buildNeeds(s: NeedsSources, snoozes: ReadonlyMap<string, number>
     ...s.finished.map(finishedEntry),
   ];
   const until = (e: Entry) => snoozes.get(e.item.key) ?? 0;
-  const items = cards(all.filter((e) => until(e) <= now));
+  const items = cards(all.filter((e) => until(e) <= now)).map((item) => {
+    const asks = (s.asks ?? []).filter((a) => item.keys.includes(a.key)).slice(-ASKS_SHOWN);
+    return asks.length ? { ...item, asks } : item;
+  });
   const laterItems = cards(all.filter((e) => until(e) > now && until(e) < DISMISSED))
     .map(({ keys, title, say: said }) => ({ keys, title, ...(said ? { say: said } : {}), until: Math.min(...keys.map((k) => snoozes.get(k)!)) })).sort((a, b) => a.until - b.until);
   return {

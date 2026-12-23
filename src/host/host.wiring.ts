@@ -75,6 +75,7 @@ import { reopenAnsweredBy } from "../tasks/questions.store.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { NEEDS_TICK_MS, startNeeds, type Needs } from "../needs/needs.host.ts";
+import { startNeedAsks, type NeedAsks } from "../needs/needs.ask.host.ts";
 import { startSince } from "../since/since.host.ts";
 import { startHabits } from "../habits/habits.host.ts";
 import { configuredLanguage } from "../telegram/telegram.lang.ts";
@@ -197,7 +198,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   // The "Needs you" list and the stored questions start after the tasks; events before that change nothing they show.
-  let needs: Needs | undefined, questions: Questions | undefined, tasksTick: (() => Promise<void>) | undefined;
+  let needs: Needs | undefined, needAsks: NeedAsks | undefined, questions: Questions | undefined,tasksTick: (() => Promise<void>) | undefined;
   const hearWork = (e: HostEvent) => {
     if (e.type === "approval" || e.type === "resolved" || e.type === "status" || e.type === "question") needs?.changed(e.managerId ? [e.managerId] : []);
     if (e.type === "inbox") needs?.changed([]);
@@ -223,6 +224,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       return;
     }
     tracker.onEvent(e);
+    needAsks?.onEvent(e);
     brain.onEvent(e);
     budget?.onEvent(e); conns?.onEvent(e); tg?.onEvent(e); nodes?.onHostEvent(e); if (e.type !== "voiceMode") replies?.onEvent(e);
     if (e.type === "approval") notify("approval", e.managerId);
@@ -298,9 +300,10 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const tasks = startTasks({ reg, log, budgetPaused: (id) => budget?.paused(id) ?? false, originOf: (id, at) => originOrNull(id, () => turnOriginFor(id, at), log), retitle: (id, title) => void reg.setTitle(id, { title, rank: TITLE_RANK.prompt }, "request"), onOwnerText: (a) => void questions?.typed(a), onChanged: (ids) => needs?.changed(ids), notify: (title) => void runNotify(settings.notifyCommand, { kind: "crash", managerId: "tasks", title }).then((r) => !r.ok && log(`notify tasks: ${r.error}`)) });
   tasksDb = tasks.db;
   const notes = startNotes({ log, tasks: tasks.db, recordings: { ...recordingSteps({ claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, log }), onRecording: () => void voice?.explicit?.stopReply() } });
-  const asked = (questions = startQuestions({ db: tasks.db, reg, budgetPaused: (id) => budget?.paused(id) ?? false, shownOnTelegram: (id) => tg?.questionShown(id) ?? false, log, onAsked: (q) => onEvent({ type: "question", managerId: q.managerId, question: q }), onChanged: (ids) => needs?.changed(ids) }));
+  const asked = (questions = startQuestions({ db: tasks.db, reg, budgetPaused: (id) => budget?.paused(id) ?? false, shownOnTelegram: (id) => tg?.questionShown(id) ?? false, askTurn: (id) => needAsks?.answering(id) ?? false, log,onAsked: (q) => onEvent({ type: "question", managerId: q.managerId, question: q }), onChanged: (ids) => needs?.changed(ids) }));
   const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => (tg?.onCard(id, card), voice?.onCard(id, card)), onAsks: (id, asks) => void asked.fileProse(id, asks) });
   const list = (needs = startNeeds({ db: tasks.db, managers: () => reg.list(), approvals: () => approvals.pending(), state: (id) => board.state(id), finish: tasks.finish, emit: (e) => subscribers.emit(e), log }));
+  const itemAsks = (needAsks = startNeedAsks({ db: tasks.db, reg, view: list.view, budgetPaused: (id) => budget?.paused(id) ?? false, waiting: (id) => approvals.pending().some((a) => a.managerId === id), onChanged: (ids) => list.changed(ids), log }));
   const away = startSince({ db: tasks.db, reg, needs: list.view, telegram: () => tg?.morning, language: () => configuredLanguage(log), changed: () => list.changed([]), log });
   tasksTick = tasks.tick;
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
@@ -427,11 +430,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     }
   });
   // Not awaited, also at boot: answers a stop left undelivered go out now, and the first list is read.
-  const needsTick = () => (markTick("needs"), void loanTick(), budget?.refresh(), void asked.tick(), void list.tick(), void away.tick());
+  const needsTick = () => (markTick("needs"), void loanTick(), budget?.refresh(), void asked.tick(), void itemAsks.tick(), void list.tick(),void away.tick());
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
@@ -439,6 +442,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     // and a checkpoint in flight is killed, so nothing the stop has to wait for is started while it runs.
     onStopping: () => {
       shuttingDown = true;
+      itemAsks.dispose();
       for (const t of timers) clearInterval(t);
       claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); offPeople(); offDirectory(); people.dispose(); desk.dispose();
       resumer.dispose(); conn.dispose();

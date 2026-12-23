@@ -18,6 +18,7 @@ import { BY_RE, type Finish, type FinishAsk } from "../tasks/tasks.finish.ts";
 import { openQuestions } from "../tasks/questions.store.ts";
 import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import { browserName, needsYouReason } from "../web/lib/browser.view.ts";
+import { storedAsks } from "./needs.ask.host.ts";
 import { buildNeeds, DISMISSED, PUT_OFF, type NeedsSources } from "./needs.build.ts";
 import type { NeedKind, NeedsVerbs, NeedsView } from "./needs.types.ts";
 
@@ -186,8 +187,9 @@ export function startNeeds(d: NeedsDeps): Needs {
       chats, ...slow!,
       finished: await read("finished", partial, [], () => stillOpen(slow!.finished)),
       closed: await read("finished", partial, [], () => d.finish.closed()),
+      asks: await read("question", partial, [], () => (db ? storedAsks(db) : noDb())),
       partial: [...partial],
-    }, await read("question", partial, new Map<string, number>(), snoozes), t);
+    },await read("question", partial, new Map<string, number>(), snoozes), t);
   }
 
   function changed(managerIds: readonly string[]): void {
