@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Info, ShieldCheck } from "lucide-react";
 import type { Card, Debt, VerifyFacts } from "../../board/board.types.ts";
+import { words } from "../../lang/lang.ts";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtRelative, plural } from "@/lib/format.ts";
+import { fmtInt, fmtRelative, plural } from "@/lib/format.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
 
@@ -15,7 +16,31 @@ import { useTasksLink } from "@/lib/tasks.link.ts";
 const RAW = /\[verify\b|\br-[0-9a-f]{6,}\b/i;
 /** What an old card says when it had nothing to report; the web shows the turn summary instead. */
 const REPLY_ONLY = /^\s*reply only\s*$/i;
-const UNVERIFIED_FALLBACK = "Unverified worker report";
+
+const SAY = words(
+  {
+    fallback: "Unverified helper report", unchecked: "A helper's report has not been checked yet.",
+    report: (who: string, model: string) => `${who} report${model}`, unverified: (name: string) => `Unverified: ${name}`, unverifiedOnly: "Unverified",
+    risk: (level: "high" | "low", reasons: string) => `${level} risk${reasons}`, verified: (done: number, claims: number) => `${done} of ${plural(claims, "claim")} verified`,
+    sentence: (who: string, task: string) => `${who}'s report${task ? ` on ${task}` : ""} has not been checked yet.`,
+    helperReport: "helper report", request: (name: string, when: string | null, task: string | null) => `Please verify the ${name}${when ? ` from ${when}` : ""}${task ? ` for ${task}` : ""} now.`,
+    verdict: "Verdict", noClaims: "No claims were checked", reportRow: "Report", riskRow: "Risk", level: (level: "high" | "low") => level, taskRow: "Task", issueRow: "Issue", notChecked: "Not checked yet",
+    title: "Unverified report", verifyNow: "Verify now", details: "Details",
+    next: "next", check: "to check", stuck: "stuck", team: "Waiting for the team",
+    notVerified: "Not verified", onYou: "Waiting on you", alsoOpen: "Also open",
+  },
+  {
+    fallback: "Laporan pembantu belum diperiksa", unchecked: "Laporan seorang pembantu belum diperiksa.",
+    report: (who, model) => `laporan ${who}${model}`, unverified: (name) => `Belum diperiksa: ${name}`, unverifiedOnly: "Belum diperiksa",
+    risk: (level, reasons) => `risiko ${level === "high" ? "tinggi" : "rendah"}${reasons}`, verified: (done, claims) => `${fmtInt(done)} dari ${fmtInt(claims)} klaim terbukti`,
+    sentence: (who, task) => `Laporan ${who}${task ? ` untuk ${task}` : ""} belum diperiksa.`,
+    helperReport: "laporan pembantu", request: (name, when, task) => `Tolong periksa ${name}${when ? ` dari ${when}` : ""}${task ? ` untuk ${task}` : ""} sekarang.`,
+    verdict: "Hasil periksa", noClaims: "Tidak ada klaim yang diperiksa", reportRow: "Laporan", riskRow: "Risiko", level: (level) => (level === "high" ? "tinggi" : "rendah"), taskRow: "Tugas", issueRow: "Masalah", notChecked: "Belum diperiksa",
+    title: "Laporan belum diperiksa", verifyNow: "Periksa sekarang", details: "Rincian",
+    next: "berikutnya", check: "perlu dicek", stuck: "macet", team: "Menunggu tim",
+    notVerified: "Belum diperiksa", onYou: "Menunggu Anda", alsoOpen: "Juga masih terbuka",
+  },
+);
 
 const REPORT_ID = /\s*\br-[0-9a-f]{6,}\b/gi;
 
@@ -26,35 +51,35 @@ export function humanLine(text: string): string | null {
 }
 
 /** A debt line for the owner: raw verify text becomes "Unverified worker report", else as a card line. */
-export const debtLine = (text: string): string | null => (RAW.test(text) ? UNVERIFIED_FALLBACK : humanLine(text));
+export const debtLine = (text: string): string | null => (RAW.test(text) ? SAY().fallback : humanLine(text));
 
 const cap = (s: string) => (s ? `${s[0]!.toUpperCase()}${s.slice(1)}` : s);
-const reportName = (f: VerifyFacts) => `${f.who} report${f.model ? ` (${f.model})` : ""}`;
+const reportName = (f: VerifyFacts) => SAY().report(f.who, f.model ? ` (${f.model})` : "");
+const reasonsOf = (f: VerifyFacts) => (f.reasons.length ? `: ${f.reasons.join(", ")}` : "");
 
 /** The chips of an unverified report: who (amber, the only amber on the card), its risk, and how many claims held. */
 export function verifyChips(f: VerifyFacts): { label: string; amber: boolean }[] {
-  const risk = `${f.risk} risk${f.reasons.length ? `: ${f.reasons.join(", ")}` : ""}`;
+  const t = SAY();
   return [
-    { label: `Unverified: ${reportName(f)}`, amber: true },
-    { label: risk, amber: false },
-    ...(f.claims > 0 ? [{ label: `${f.verified} of ${plural(f.claims, "claim")} verified`, amber: false }] : []),
+    { label: t.unverified(reportName(f)), amber: true },
+    { label: t.risk(f.risk, reasonsOf(f)), amber: false },
+    ...(f.claims > 0 ? [{ label: t.verified(f.verified, f.claims), amber: false }] : []),
   ];
 }
 
 /** The sentence of an unverified debt: from its facts, else its own text (never raw). */
 export function verifySentence(d: Debt): string {
   const f = d.verify;
-  if (!f) return RAW.test(d.text) ? "A worker's report has not been checked yet." : debtLine(d.text) ?? UNVERIFIED_FALLBACK;
-  return `${cap(f.who)}'s report${f.task ? ` on ${stripTaskId(f.task)}` : ""} has not been checked yet.`;
+  if (!f) return RAW.test(d.text) ? SAY().unchecked : debtLine(d.text) ?? SAY().fallback;
+  return SAY().sentence(cap(f.who), f.task ? stripTaskId(f.task) : "");
 }
 
 /** The composer text "Verify now" fills in: a plain request to the manager, no ids; `at` = when the card was made (the report's turn). */
 export function verifyRequest(d: Debt, at: string | undefined, now: number): string {
   const f = d.verify;
   const when = fmtRelative(at, now);
-  const name = f ? `${f.who} report${f.model ? ` (${f.model})` : ""}` : "worker report";
-  const task = f?.task ? ` for ${stripTaskId(f.task)}` : "";
-  return `Please verify the ${name}${when === "—" ? "" : ` from ${when}`}${task} now.`;
+  const name = f ? reportName(f) : SAY().helperReport;
+  return SAY().request(name, when === "—" ? null : when, f?.task ? stripTaskId(f.task) : null);
 }
 
 const ACTION = cn("inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs motion-safe:transition-colors max-sm:h-11", CHIP_CLICKABLE);
@@ -62,17 +87,18 @@ const ACTION = cn("inline-flex h-7 items-center gap-1 rounded-md border px-2 tex
 /** The Details drawer of one unverified report: verdict, risk reasons, task and the first issue. Never ids. */
 function VerifyDetails({ debt, open, onClose }: { debt: Debt; open: boolean; onClose: () => void }) {
   const f = debt.verify;
+  const t = SAY();
   const rows: [string, string][] = f
     ? [
-      ["Verdict", f.claims ? `${f.verified} of ${plural(f.claims, "claim")} verified` : "No claims were checked"],
-      ["Report", cap(reportName(f))],
-      ["Risk", `${cap(f.risk)}${f.reasons.length ? `: ${f.reasons.join(", ")}` : ""}`],
-      ...(f.task ? [["Task", stripTaskId(f.task)] as [string, string]] : []),
-      ...(f.issue ? [["Issue", f.issue] as [string, string]] : []),
+      [t.verdict, f.claims ? t.verified(f.verified, f.claims) : t.noClaims],
+      [t.reportRow, cap(reportName(f))],
+      [t.riskRow, `${cap(t.level(f.risk))}${reasonsOf(f)}`],
+      ...(f.task ? [[t.taskRow, stripTaskId(f.task)] as [string, string]] : []),
+      ...(f.issue ? [[t.issueRow, f.issue] as [string, string]] : []),
     ]
-    : [["Verdict", "Not checked yet"]];
+    : [[t.verdict, t.notChecked]];
   return (
-    <SidePanel open={open} title="Unverified report" description={verifySentence(debt)} onClose={onClose}>
+    <SidePanel open={open} title={t.title} description={verifySentence(debt)} onClose={onClose}>
       <dl className="flex flex-col gap-3 overflow-y-auto px-4 py-4 sm:px-6">
         {rows.map(([k, v]) => <div key={k} className="flex flex-col gap-1"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="text-sm">{v}</dd></div>)}
       </dl>
@@ -84,7 +110,8 @@ function VerifyDetails({ debt, open, onClose }: { debt: Debt; open: boolean; onC
 export function VerifyDebt({ debt, at, onAsk }: { debt: Debt; /** When the card was made; absent = no time in the request. */ at?: string; onAsk?: (text: string) => void }) {
   const [open, setOpen] = useState(false);
   // Without facts the sentence carries the text, so the chip only marks it (never the same words twice).
-  const chips = debt.verify ? verifyChips(debt.verify) : [{ label: RAW.test(debt.text) ? UNVERIFIED_FALLBACK : "Unverified", amber: true }];
+  const t = SAY();
+  const chips = debt.verify ? verifyChips(debt.verify) : [{ label: RAW.test(debt.text) ? t.fallback : t.unverifiedOnly, amber: true }];
   return (
     <li className="flex flex-col gap-2">
       <p className="text-sm">{verifySentence(debt)}</p>
@@ -92,8 +119,8 @@ export function VerifyDebt({ debt, at, onAsk }: { debt: Debt; /** When the card 
         {chips.map((c) => <ToneBadge key={c.label} tone={c.amber ? "warning" : "neutral"} className={c.amber ? undefined : "text-muted-foreground"}>{c.label}</ToneBadge>)}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {onAsk && <button type="button" onClick={() => onAsk(verifyRequest(debt, at, Date.now()))} className={ACTION}><ShieldCheck aria-hidden className="size-3.5" />Verify now</button>}
-        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={ACTION}><Info aria-hidden className="size-3.5" />Details</button>
+        {onAsk && <button type="button" onClick={() => onAsk(verifyRequest(debt, at, Date.now()))} className={ACTION}><ShieldCheck aria-hidden className="size-3.5" />{t.verifyNow}</button>}
+        <button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className={ACTION}><Info aria-hidden className="size-3.5" />{t.details}</button>
       </div>
       <VerifyDetails debt={debt} open={open} onClose={() => setOpen(false)} />
     </li>
@@ -107,19 +134,20 @@ export function DebtLine({ debt, at, onAsk }: { debt: Debt; at?: string; onAsk?:
 }
 
 type OpenBy = NonNullable<Card["openBy"]>;
-const OPEN_PARTS = [["next", "next"], ["check", "to check"], ["stuck", "stuck"]] as const satisfies readonly (readonly [keyof OpenBy, string])[];
+const OPEN_PARTS = ["next", "check", "stuck"] as const satisfies readonly (keyof OpenBy)[];
 /** How many tasks wait for the team; 0 on a card of an older host. */
-export const waitingForTeam = (card: Pick<Card, "openBy">): number => (card.openBy ? OPEN_PARTS.reduce((n, [k]) => n + card.openBy![k].length, 0) : 0);
+export const waitingForTeam = (card: Pick<Card, "openBy">): number => (card.openBy ? OPEN_PARTS.reduce((n, k) => n + card.openBy![k].length, 0) : 0);
 
 /** What "21 waiting for the team" is made of: "7 next", "12 to check", "2 stuck", each opening its tasks. */
 export function OpenParts({ openBy }: { openBy: OpenBy }) {
   const [open, setOpen] = useState<keyof OpenBy | null>(null);
   const link = useTasksLink();
-  const parts = OPEN_PARTS.filter(([k]) => openBy[k].length > 0);
+  const parts = OPEN_PARTS.filter((k) => openBy[k].length > 0);
+  const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <div role="group" aria-label="Waiting for the team" className="flex flex-wrap gap-1.5">
-        {parts.map(([k, word]) => <button key={k} type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} className={cn(ACTION, open === k && "bg-accent")}>{openBy[k].length} {word}</button>)}
+      <div role="group" aria-label={t.team} className="flex flex-wrap gap-1.5">
+        {parts.map((k) => <button key={k} type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} className={cn(ACTION, open === k && "bg-accent")}>{openBy[k].length} {t[k]}</button>)}
       </div>
       {open && (
         <ul className="flex max-h-60 min-w-0 flex-col overflow-y-auto text-sm">
@@ -137,15 +165,16 @@ export function DebtBlock({ debt, at, onAsk }: { debt: readonly Debt[]; at: stri
   const unverified = debt.filter((d) => d.kind === "unverified");
   const questions = debt.filter((d) => d.kind === "question");
   const info = debt.filter((d) => d.kind !== "unverified" && d.kind !== "question").map((d) => debtLine(d.text)).filter((t): t is string => !!t);
+  const t = SAY();
   return (
     <>
-      {unverified.length > 0 && <div className="flex flex-col gap-1"><Label>Not verified</Label><dd><ul className="flex flex-col gap-3">{unverified.map((d, i) => <VerifyDebt key={i} debt={d} at={at} onAsk={onAsk} />)}</ul></dd></div>}
+      {unverified.length > 0 && <div className="flex flex-col gap-1"><Label>{t.notVerified}</Label><dd><ul className="flex flex-col gap-3">{unverified.map((d, i) => <VerifyDebt key={i} debt={d} at={at} onAsk={onAsk} />)}</ul></dd></div>}
       {questions.length > 0 && (
-        <div className="flex flex-col gap-1"><Label>Waiting on you</Label>
+        <div className="flex flex-col gap-1"><Label>{t.onYou}</Label>
           <dd><ul className="flex flex-col gap-1 text-sm">{questions.map((d, i) => <DebtLine key={i} debt={d} at={at} />)}</ul></dd>
         </div>
       )}
-      {info.length > 0 && <div className="flex flex-col gap-1"><Label>Also open</Label><dd className="text-xs text-muted-foreground">{info.join(" · ")}</dd></div>}
+      {info.length > 0 && <div className="flex flex-col gap-1"><Label>{t.alsoOpen}</Label><dd className="text-xs text-muted-foreground">{info.join(" · ")}</dd></div>}
     </>
   );
 }

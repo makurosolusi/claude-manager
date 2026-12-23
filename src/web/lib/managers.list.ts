@@ -1,4 +1,5 @@
 import type { ManagerRecord } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { displayOf } from "./projects.tree.ts";
@@ -55,16 +56,30 @@ export function homeFromCwds(cwds: readonly string[]): string | null {
   return null;
 }
 
+const SAY = words(
+  {
+    resume: "Continue in dashboard", resumeHelp: "Moves this session to the host so you can chat from any device. Close it in the terminal first.",
+    fork: "Copy to a new manager", forkHelp: "It's still open in a terminal, so we start a new manager with a copy of its conversation. The terminal one keeps running.",
+    inTerminal: (id: string | null) => `In terminal${id ? ` (${id})` : ""}`, background: "Background",
+  },
+  {
+    resume: "Lanjutkan di dasbor", resumeHelp: "Memindahkan sesi ini ke host sehingga Anda bisa chat dari perangkat mana pun. Tutup dulu di terminal.",
+    fork: "Salin ke manager baru", forkHelp: "Sesi ini masih terbuka di terminal, jadi manager baru dimulai dengan salinan percakapannya. Yang di terminal tetap berjalan.",
+    inTerminal: (id) => `Di terminal${id ? ` (${id})` : ""}`, background: "Latar belakang",
+  },
+);
+
 /** What continuing an outside session does: a resume only when allowed, otherwise a copy. `help` is shown as visible text next to the button. */
 export function continueOf(o: Pick<OutsideSession, "continueOptions">): { how: "resume" | "fork"; label: string; help: string } {
+  const t = SAY();
   return o.continueOptions[0] === "resume"
-    ? { how: "resume", label: "Continue in dashboard", help: "Moves this session to the host so you can chat from any device. Close it in the terminal first." }
-    : { how: "fork", label: "Copy to a new manager", help: "It's still open in a terminal, so we start a new manager with a copy of its conversation. The terminal one keeps running." };
+    ? { how: "resume", label: t.resume, help: t.resumeHelp }
+    : { how: "fork", label: t.fork, help: t.forkHelp };
 }
 
 /** Where an outside session runs: held by a process ("In terminal") or only a transcript ("Background"). */
 export const outsideWhere = (o: Pick<OutsideSession, "alive" | "agentId">): string =>
-  o.alive ? `In terminal${o.agentId ? ` (${o.agentId})` : ""}` : "Background";
+  o.alive ? SAY().inTerminal(o.agentId ?? null) : SAY().background;
 
 /** The cap error text the host sends: `manager cap reached (N). Stop or suspend one: <id|none is idle>`. */
 export function parseCap(message: string): { max: number; idleId: string | null } | null {

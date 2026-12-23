@@ -4,7 +4,7 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Strip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { HANDOFF_LABEL, HANDOFF_SWITCHING, HANDOFF_WAITING, HANDOFF_WAIT_BODY, HANDOFF_WAIT_CONFIRM, HANDOFF_WAIT_TITLE, type HandoffState } from "@/lib/handoff.ts";
+import { HANDOFF_LABEL, handoffWords, type HandoffState } from "@/lib/handoff.ts";
 import { useHandoff } from "@/lib/handoff.use.ts";
 import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
 import { ManagersApiError, whyOf } from "@/lib/managers.client.ts";
@@ -51,6 +51,7 @@ export function TerminalCard({ sessionId, session, note }: { sessionId: string; 
   const switching = phase.name === "switching";
   const waiting = phase.name === "waiting";
   const blocked = gate.kind === "blocked" ? gate.reason : null;
+  const t = handoffWords();
   const click = () => {
     if (waiting) return cancel();
     if (gate.kind === "wait") return setAsking(true);
@@ -61,7 +62,7 @@ export function TerminalCard({ sessionId, session, note }: { sessionId: string; 
   ) : (
     <span title={blocked ?? undefined}>
       <Button size="sm" variant="outline" disabled={switching || blocked !== null} onClick={click} className="max-sm:min-h-11">
-        {switching ? HANDOFF_SWITCHING : waiting ? "Cancel waiting" : HANDOFF_LABEL.chat}
+        {switching ? t.switching : waiting ? "Cancel waiting" : HANDOFF_LABEL.chat}
       </Button>
     </span>
   );
@@ -69,11 +70,11 @@ export function TerminalCard({ sessionId, session, note }: { sessionId: string; 
     <>
       <Strip tone="info" icon={SquareTerminal} action={action}>{note}</Strip>
       {blocked && <p className="px-1 text-xs text-muted-foreground">{blocked}</p>}
-      {waiting && <p role="status" className="px-1 text-xs text-muted-foreground">{HANDOFF_WAITING}</p>}
+      {waiting && <p role="status" className="px-1 text-xs text-muted-foreground">{t.waiting}</p>}
       {held && phase.name !== "error" && <p className="px-1 text-xs text-muted-foreground">{refused ?? HELD_HINT}</p>}
       {phase.name === "error" && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={cancel}>Dismiss</Button>}>Could not continue in the web: {phase.message}</Strip>}
       {forkError && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setForkError(null)}>Dismiss</Button>}>Could not copy to a new manager: {forkError}</Strip>}
-      <ConfirmDialog open={asking} title={HANDOFF_WAIT_TITLE} body={HANDOFF_WAIT_BODY} confirmLabel={HANDOFF_WAIT_CONFIRM} onConfirm={() => { setAsking(false); request(); }} onCancel={() => setAsking(false)} />
+      <ConfirmDialog open={asking} title={t.waitTitle} body={t.waitBody} confirmLabel={t.waitConfirm} onConfirm={() => { setAsking(false); request(); }} onCancel={() => setAsking(false)} />
     </>
   );
 }

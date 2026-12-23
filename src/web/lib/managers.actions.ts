@@ -1,4 +1,6 @@
 import type { ManagerRecord } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 import type { RowStatus, StatusKey } from "./managers.status.ts";
 
 export type ActionId = "open" | "resume" | "restore" | "fresh" | "stop" | "rename" | "default" | "undefault" | "model" | "mode" | "forget";
@@ -29,17 +31,35 @@ export function actionsFor(m: Pick<ManagerRecord, "pinned" | "exit">, s: Pick<Ro
 export const stopNeedsConfirm = (m: Pick<ManagerRecord, "status">, workers: number): boolean =>
   workers > 0 || m.status === "working" || m.status === "starting";
 
-export const ACTION_LABEL: Record<ActionId, string> = {
-  open: "Open", resume: "Resume", restore: "Restore from backup", fresh: "Start fresh with project memory", stop: "Stop", rename: "Rename",
-  default: "Make default", undefault: "Remove default", model: "Model", mode: "Switch mode", forget: "Forget",
-};
+const SAY = words(
+  {
+    open: "Open", resume: "Resume", restore: "Restore from backup", fresh: "Start fresh with project memory", stop: "Stop", rename: "Rename",
+    default: "Make default", undefault: "Remove default", model: "Model", mode: "Switch mode", forget: "Forget",
+    stopBody: (n: number) => (n > 0
+      ? `The current turn ends and its ${n} running ${n === 1 ? "helper stops" : "helpers stop"}. You can resume it later.`
+      : "The current turn ends. You can resume it later."),
+    forgetTitle: "Forget this manager?",
+    forgetBody: "Stops it if running and removes it from this list, along with its default-for-project setting and any temporary permissions it gave. Its conversation stays in Sessions, and its decisions and project memory are kept.",
+    forgetLabel: "Forget manager", stopTitle: "Stop this manager?", stopLabel: "Stop manager",
+  },
+  {
+    open: "Buka", resume: "Lanjutkan", restore: "Pulihkan dari cadangan", fresh: "Mulai baru dengan ingatan proyek", stop: "Hentikan", rename: "Ganti nama",
+    default: "Jadikan bawaan", undefault: "Hapus dari bawaan", model: "Model", mode: "Ganti mode", forget: "Lupakan",
+    stopBody: (n) => (n > 0
+      ? `Giliran saat ini berakhir dan ${fmtInt(n)} pembantu yang berjalan ikut berhenti. Anda bisa melanjutkannya nanti.`
+      : "Giliran saat ini berakhir. Anda bisa melanjutkannya nanti."),
+    forgetTitle: "Lupakan manager ini?",
+    forgetBody: "Menghentikannya bila sedang berjalan dan menghapusnya dari daftar ini, beserta pengaturan bawaan proyek dan izin sementara yang pernah diberikannya. Percakapannya tetap ada di Sessions, dan keputusan serta ingatan proyeknya disimpan.",
+    forgetLabel: "Lupakan manager", stopTitle: "Hentikan manager ini?", stopLabel: "Hentikan manager",
+  },
+);
 
-export const FORGET_TITLE = "Forget this manager?";
-export const FORGET_BODY = "Stops it if running and removes it from this list, along with its default-for-project setting and any temporary permissions it gave. Its conversation stays in Sessions, and its decisions and project memory are kept.";
-export const FORGET_LABEL = "Forget manager";
-export const STOP_TITLE = "Stop this manager?";
-export const STOP_LABEL = "Stop manager";
-export const stopBody = (workers: number): string =>
-  workers > 0
-    ? `The current turn ends and its ${workers} running ${workers === 1 ? "helper stops" : "helpers stop"}. You can resume it later.`
-    : "The current turn ends. You can resume it later.";
+const actionLabel = (id: ActionId) => ({ get: () => SAY()[id], enumerable: true });
+export const ACTION_LABEL: Readonly<Record<ActionId, string>> = Object.defineProperties({} as Record<ActionId, string>, {
+  open: actionLabel("open"), resume: actionLabel("resume"), restore: actionLabel("restore"), fresh: actionLabel("fresh"), stop: actionLabel("stop"), rename: actionLabel("rename"),
+  default: actionLabel("default"), undefault: actionLabel("undefault"), model: actionLabel("model"), mode: actionLabel("mode"), forget: actionLabel("forget"),
+});
+
+/** The words of the Forget and Stop confirms. */
+export const confirmWords = () => SAY();
+export const stopBody = (workers: number): string => SAY().stopBody(workers);

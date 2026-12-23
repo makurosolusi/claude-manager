@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { HANDOFF_LABEL, HANDOFF_SWITCHING, HANDOFF_WAITING, HANDOFF_WAIT_BODY, HANDOFF_WAIT_CONFIRM, HANDOFF_WAIT_TITLE, resumeCommand, stateOf } from "@/lib/handoff.ts";
+import { HANDOFF_LABEL, handoffWords, resumeCommand, stateOf } from "@/lib/handoff.ts";
 import { useHandoff } from "@/lib/handoff.use.ts";
 import { cn } from "@/lib/cn.ts";
 import { otherMode } from "@/lib/managers.term.ts";
@@ -59,7 +59,8 @@ export function useHandoffMenu(m: Subject, busy: boolean, onSwitch: (mode: Manag
   const switching = busy || phase.name === "switching";
   const waiting = phase.name === "waiting";
   const blocked = gate.kind === "blocked" ? gate.reason : null;
-  const label = switching ? HANDOFF_SWITCHING : waiting ? HANDOFF_WAITING : HANDOFF_LABEL[to];
+  const t = handoffWords();
+  const label = switching ? t.switching : waiting ? t.waiting : HANDOFF_LABEL[to];
   const click = () => {
     if (waiting) return cancel();
     if (gate.kind === "wait") return setAsking(true);
@@ -77,7 +78,7 @@ export function useHandoffMenu(m: Subject, busy: boolean, onSwitch: (mode: Manag
   );
   const dialogs = (
     <>
-      <ConfirmDialog open={asking} title={HANDOFF_WAIT_TITLE} body={HANDOFF_WAIT_BODY} confirmLabel={HANDOFF_WAIT_CONFIRM} onConfirm={() => { setAsking(false); request(); }} onCancel={() => setAsking(false)} />
+      <ConfirmDialog open={asking} title={t.waitTitle} body={t.waitBody} confirmLabel={t.waitConfirm} onConfirm={() => { setAsking(false); request(); }} onCancel={() => setAsking(false)} />
       <ResumeCommandDialog sessionId={m.sessionId ?? m.id} open={after === "show"} onClose={() => setAfter("idle")} />
     </>
   );

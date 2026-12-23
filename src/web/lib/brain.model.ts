@@ -10,14 +10,30 @@ import {
   type BrainView,
 } from "../../brain/brain.types.ts";
 import type { BrainApi } from "@/lib/brain.client.ts";
-import { fmtRelative, fmtUsd, plural } from "@/lib/format.ts";
+import { fmtInt, fmtRelative, fmtUsd, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    owner: "Owner", model: "Model", update: "Update", stale: "Changed elsewhere",
+    week: (usd: string, last: string) => `This week: ${usd} · ${last}`, lastUpdate: (age: string) => `last update ${age}`, noUpdates: "no updates yet",
+    checkpoint: "Checkpoint", "brain-update": "Manager update", ownerEdit: "Owner edit", restore: "Undo",
+    skipped: (who: string, why: string) => `${who} skipped: ${why}`, changes: (who: string, n: number) => `${who} · ${plural(n, "change")}`,
+  },
+  {
+    owner: "Anda", model: "Model", update: "Pembaruan", stale: "Sudah diubah di tempat lain",
+    week: (usd, last) => `Minggu ini: ${usd} · ${last}`, lastUpdate: (age) => `terakhir diperbarui ${age}`, noUpdates: "belum ada pembaruan",
+    checkpoint: "Checkpoint", "brain-update": "Pembaruan manager", ownerEdit: "Suntingan Anda", restore: "Batalkan",
+    skipped: (who, why) => `${who} dilewati: ${why}`, changes: (who, n) => `${who} · ${fmtInt(n)} perubahan`,
+  },
+);
 
 /** Source badge text. */
-export const SOURCE_LABEL: Record<BrainItemSrc, string> = { owner: "Owner", model: "Model", update: "Update" };
+export const SOURCE_LABEL: Readonly<Record<BrainItemSrc, string>> = { get owner() { return SAY().owner; }, get model() { return SAY().model; }, get update() { return SAY().update; } };
 /** Most decisions the session rail's summary lists. */
 export const SUMMARY_DECISIONS = 5;
 /** Shown on a 412: someone else changed the brain after this page loaded it. */
-export const STALE_TEXT = "Changed elsewhere";
+export const staleText = (): string => SAY().stale;
 
 export interface SectionRow {
   id: BrainSectionId;
@@ -35,7 +51,8 @@ export const isEmptyBrain = (sections: BrainSections): boolean => BRAIN_SECTIONS
 /** "This week: $0.12 · last update 3m ago" (the update part reads "no updates yet" for a brain nobody wrote to). */
 export function costLine(view: Pick<BrainView, "meta" | "updatedAt">, now: number): string {
   const last = view.updatedAt ?? view.meta.lastCheckpointAt ?? null;
-  return `This week: ${fmtUsd(view.meta.costWeek.usd)} · ${last ? `last update ${fmtRelative(last, now)}` : "no updates yet"}`;
+  const t = SAY();
+  return t.week(fmtUsd(view.meta.costWeek.usd), last ? t.lastUpdate(fmtRelative(last, now)) : t.noUpdates);
 }
 
 /** What the session rail shows: the goal, open tasks and the newest decisions (newest first). */
@@ -66,15 +83,16 @@ export async function saveEdit(api: Pick<BrainApi, "put">, view: BrainView, edit
     return { ok: true, view: await api.put(view.key, applyEdit(view, edit, now), view.etag) };
   } catch (e) {
     const status = (e as { status?: number }).status;
-    return { ok: false, stale: status === 412, error: status === 412 ? STALE_TEXT : (e as Error).message };
+    return { ok: false, stale: status === 412, error: status === 412 ? staleText() : (e as Error).message };
   }
 }
 
 /** One history line as a sentence: who did it and how many changes. */
 export function historyText(h: BrainHistoryLine): string {
-  const who = { checkpoint: "Checkpoint", "brain-update": "Manager update", owner: "Owner edit", restore: "Undo" }[h.source];
-  if (h.skipped) return `${who} skipped: ${h.skipped}`;
-  return `${who} · ${plural(h.ops.length, "change")}`;
+  const t = SAY();
+  const who = t[h.source === "owner" ? "ownerEdit" : h.source];
+  if (h.skipped) return t.skipped(who, h.skipped);
+  return t.changes(who, h.ops.length);
 }
 
 /** Undo is offered on a line that has an inverse and has not been undone by a later line (an undo can itself be undone). */

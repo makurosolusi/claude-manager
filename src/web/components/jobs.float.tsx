@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Timer } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { JobSheet } from "@/components/job.form.tsx";
 import { JobsFloatList, JobsLoadError, JobsLoading, type FloatAction, type StartJob } from "@/components/jobs.float.list.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
 import { jobAction, runNowDone, runNowLabel, type JobView } from "@/lib/jobs.client.ts";
@@ -18,6 +19,11 @@ import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.f
 const TRIGGER_ID = "jobs-float-toggle";
 const PANEL_ID = "jobs-float";
 export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
+
+const SAY = words(
+  { pause: (id: string) => `pause job ${id}`, resume: (id: string) => `resume job ${id}`, run: (verb: string, id: string) => `${verb} job ${id}` },
+  { pause: (id) => `menjeda jadwal ${id}`, resume: (id) => `melanjutkan jadwal ${id}`, run: (verb, id) => `${verb} jadwal ${id}` },
+);
 
 /** Header button plus the floating Jobs panel; the badge counts running jobs, or with none running shows a red "!" for a failed run since Jobs was last opened. */
 export function JobsFloat({ badge, data, refresh }: { badge: FloatBadges["jobs"]; data: JobsData; refresh: () => void }) {
@@ -51,7 +57,8 @@ function JobsPanel({ data, changed, close, onStart }: { data: JobsData; changed:
       setVersion((n) => n + 1); // the open histories read again: the new run shows without a reload
       changed();
     } catch (e) {
-      setProblem(couldnt(`${a === "run" ? runNowLabel(j).toLowerCase() : a} job ${j.id}`, e instanceof Error ? e.message : String(e)));
+      const t = SAY();
+      setProblem(COULDNT()(a === "run" ? t.run(runNowLabel(j).toLowerCase(), j.id) : t[a](j.id), e instanceof Error ? e.message : String(e)));
     } finally { setBusy(null); }
   };
   return (

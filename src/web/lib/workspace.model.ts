@@ -3,6 +3,7 @@ import type { RateLimitEvent } from "../../host/chat.events.ts";
 import type { ChatMessage, ToolCall } from "./managers.model.ts";
 import type { PermissionMode } from "./workspace.client.ts";
 import { fmtInt } from "./format.ts";
+import { RESTART_SAY } from "./host.words.ts";
 import { words } from "../../lang/lang.ts";
 
 // Pure copy and rules of the Workspace chat, kept apart from the components so they are testable without a DOM.
@@ -220,9 +221,6 @@ export const agentKeyOf = (m: { agent: string; division?: string }, divisions: r
   return isAgentKey(own) ? own : m.agent === "manager" ? "manager" : "claude";
 };
 
-/** What a chat stopped by an engine restart (`host-restart`) says, here and on its status row. */
-export const ENGINE_RESTART_NOTE = "Stopped by an engine restart · send a message to continue";
-
 /** True when the paused strip can offer Resume: the chat is paused by the reaper or a restart, not held by a terminal and not already waking for a send. */
 export const pausedResumable = (m: Parameters<typeof pausedNote>[0], sending: boolean): boolean => pausedNote(m, sending) !== null && !m.outside && !sending;
 
@@ -232,5 +230,5 @@ export function pausedNote(m: { status: string; exit: { reason: string } | null;
   if (m.outside) return SAY().terminal;
   if (m.status !== "suspended" || (m.exit?.reason !== "reaped" && m.exit?.reason !== "host-restart")) return null;
   if (sending) return SAY().picking;
-  return m.exit?.reason === "host-restart" ? ENGINE_RESTART_NOTE : SAY().freed;
+  return m.exit?.reason === "host-restart" ? RESTART_SAY().stopped : SAY().freed;
 }

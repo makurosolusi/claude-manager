@@ -6,7 +6,7 @@ import { Field, Modal } from "@/components/managers.dialog.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { FORGET_BODY, FORGET_LABEL, FORGET_TITLE, STOP_LABEL, STOP_TITLE, stopBody } from "@/lib/managers.actions.ts";
+import { confirmWords, stopBody } from "@/lib/managers.actions.ts";
 import type { RowCtl, RowNotice } from "@/lib/managers.row.use.ts";
 
 export type AskKind = "stop" | "forget" | "rename";
@@ -36,13 +36,14 @@ function RenameForm({ m, onSave, onClose }: { m: ManagerRow; onSave: (name: stri
 export function RowDialogs({ asking, ctl, onClose }: { asking: Asking | null; ctl: RowCtl; onClose: () => void }) {
   const { kind, m, workers } = asking ?? { kind: null, m: null, workers: 0 };
   const done = (fn: (m: ManagerRow) => void) => () => { onClose(); if (m) fn(m); };
+  const t = confirmWords();
   return (
     <>
       <Modal open={kind === "rename"} title="Rename manager" onClose={onClose}>
         {m && <RenameForm m={m} onSave={(n) => ctl.rename(m, n)} onClose={onClose} />}
       </Modal>
-      <ConfirmDialog open={kind === "forget"} title={FORGET_TITLE} body={FORGET_BODY} confirmLabel={FORGET_LABEL} destructive onConfirm={done(ctl.forget)} onCancel={onClose} />
-      <ConfirmDialog open={kind === "stop"} title={STOP_TITLE} body={stopBody(workers)} confirmLabel={STOP_LABEL} destructive onConfirm={done(ctl.stop)} onCancel={onClose} />
+      <ConfirmDialog open={kind === "forget"} title={t.forgetTitle} body={t.forgetBody} confirmLabel={t.forgetLabel} destructive onConfirm={done(ctl.forget)} onCancel={onClose} />
+      <ConfirmDialog open={kind === "stop"} title={t.stopTitle} body={stopBody(workers)} confirmLabel={t.stopLabel} destructive onConfirm={done(ctl.stop)} onCancel={onClose} />
     </>
   );
 }

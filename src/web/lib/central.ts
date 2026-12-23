@@ -34,11 +34,16 @@ export const isCentralChat = (chatId: string | null | undefined, managers: reado
 export const chatHeader = (central: boolean, title: string, project: string | undefined): { title: string; project: string | undefined } =>
   central ? { title: CENTRAL_NAME, project: undefined } : { title, project };
 
-/** The composer's placeholder in Central's chat. */
-export const CENTRAL_PLACEHOLDER = `Talk to ${CENTRAL_NAME}…`;
+const PLACEHOLDER = words(
+  { talk: `Talk to ${CENTRAL_NAME}…`, reply: (name: string) => `Reply to ${name}…` },
+  { talk: `Bicara dengan ${CENTRAL_NAME}…`, reply: (name) => `Balas ${name}…` },
+);
+
+/** The composer's placeholder in Central's chat, in English. */
+export const CENTRAL_PLACEHOLDER = PLACEHOLDER("en").talk;
 
 /** The composer's placeholder: Central's fixed one, else "Reply to <name>…". */
-export const replyPlaceholder = (central: boolean, name: string): string => (central ? CENTRAL_PLACEHOLDER : `Reply to ${name}…`);
+export const replyPlaceholder = (central: boolean, name: string): string => (central ? PLACEHOLDER().talk : PLACEHOLDER().reply(name));
 
 /** Why Central's agent chip is fixed: Central is one agent across every project, not a project's manager or team. */
 export const CENTRAL_AGENT_HINT = "Central is one fixed agent across all projects, so there is no other agent to switch to";

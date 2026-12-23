@@ -2,7 +2,7 @@ import { FILE_MAX_BYTES, type ChatSummary, type FilePause, type FileView, type K
 import { fmtBytes } from "@/components/chat.images.tsx";
 import { shown } from "./inbox.thread.view.ts";
 import type { Trouble } from "./people.client.ts";
-import { dayLabel, timeLabel } from "./telegram.history.client.ts";
+import { daysAgo, timeLabel } from "./telegram.history.client.ts";
 
 // Every sentence of the people chat, apart from drawing it. Names and file names come from other devices: `shown` writes out
 // characters that hide or reorder text.
@@ -68,16 +68,16 @@ const numericDay = (at: number, now: number): string => {
 
 /** The time in the list: 14:05 today, "Yesterday", then 12/20. */
 export function listTime(at: number, now: number): string {
-  const day = dayLabel(iso(at), now);
-  return day === "Today" ? clock(at) : day === "Yesterday" ? day : numericDay(at, now);
+  const days = daysAgo(iso(at), now);
+  return days === 0 ? clock(at) : days === 1 ? "Yesterday" : numericDay(at, now);
 }
 
 /** Under the name in a conversation. */
 export function seenText(c: Pick<ChatSummary, "online" | "lastSeen">, now: number): string {
   if (c.online) return "online";
   if (c.lastSeen === null) return "not seen yet";
-  const day = dayLabel(iso(c.lastSeen), now);
-  return day === "Today" || day === "Yesterday" ? `last seen ${day.toLowerCase()} at ${clock(c.lastSeen)}` : `last seen ${numericDay(c.lastSeen, now)}`;
+  const days = daysAgo(iso(c.lastSeen), now);
+  return days === 0 || days === 1 ? `last seen ${days ? "yesterday" : "today"} at ${clock(c.lastSeen)}` : `last seen ${numericDay(c.lastSeen, now)}`;
 }
 
 /** The last line of a row in the list, without the ticks. */
@@ -100,7 +100,7 @@ export function fileProblem(f: Pick<File, "size">): string | null {
 /** Why a file stands still, and when it goes on. */
 export function pauseText(p: FilePause, mine: boolean, name: string, now: number): string {
   if (p.why === "offline") return `Continues when ${name} is online.`;
-  const sameDay = p.until !== null && dayLabel(iso(p.until), now) === "Today";
+  const sameDay = p.until !== null && daysAgo(iso(p.until), now) === 0;
   const rest = p.until === null ? "The rest continues later." : `The rest continues ${sameDay ? "" : "tomorrow "}at ${clock(p.until)}.`;
   if (!mine) return rest;
   return p.why === "hour" ? `Sent ${HOUR_MB} MB this hour. ${rest}` : `That is all files can use today. ${rest}`;

@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { STOP_LABEL, STOP_TITLE, stopBody, stopNeedsConfirm } from "@/lib/managers.actions.ts";
+import { confirmWords, stopBody, stopNeedsConfirm } from "@/lib/managers.actions.ts";
 
 const SAY = words({ stop: "Stop" }, { stop: "Hentikan" });
 
@@ -14,7 +14,7 @@ export function StopButton({ manager, workers = 0, busy, onStop }: { manager: Ma
   return (
     <>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => (stopNeedsConfirm(manager, workers) ? setAsking(true) : onStop())} className="max-sm:min-h-11"><Square aria-hidden /> {SAY().stop}</Button>
-      <ConfirmDialog open={asking} destructive title={STOP_TITLE} body={stopBody(workers)} confirmLabel={STOP_LABEL} busy={busy} onConfirm={() => { setAsking(false); onStop(); }} onCancel={() => setAsking(false)} />
+      <ConfirmDialog open={asking} destructive title={confirmWords().stopTitle} body={stopBody(workers)} confirmLabel={confirmWords().stopLabel} busy={busy} onConfirm={() => { setAsking(false); onStop(); }} onCancel={() => setAsking(false)} />
     </>
   );
 }

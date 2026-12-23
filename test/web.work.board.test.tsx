@@ -136,14 +136,14 @@ test("an old saved card with raw verify text and Reply only shows plain words an
   const raw = "unverified: [verify r-a0ffe33c · researcher/opus · track new · risk low · claims 0/0 verified · over cap · spot-check]";
   const markup = renderToStaticMarkup(createElement(WorkCard, { card: card({ state: "done-debt", done: ["Reply only"], debt: [{ kind: "unverified", text: raw, ref: "r-a0ffe33c" }] }), summary: "Answered directly · 12s" }));
   const text = textOf(markup);
-  expect(text.split("Unverified worker report").length - 1).toBe(1);
+  expect(text.split("Unverified helper report").length - 1).toBe(1);
   expect(text).toContain("Answered directly · 12s");
   expect(text).not.toContain("Reply only");
   for (const bad of ["[verify", "r-a0ffe33c", "claims 0/0", "risk low"]) expect(markup).not.toContain(bad);
   expect(humanLine("T-12 Add login")).toBe("Add login");
   // The raw-text fallback is for debt only: an old Done line with a report id keeps its words, the id goes.
   expect(humanLine("coder report r-a0ffe33c")).toBe("coder report");
-  expect(debtLine("coder report r-a0ffe33c")).toBe("Unverified worker report");
+  expect(debtLine("coder report r-a0ffe33c")).toBe("Unverified helper report");
   const done = textOf(renderToStaticMarkup(createElement(WorkCard, { card: card({ done: ["T-4 coder report r-a0ffe33c"], next: ["T-5 ship r-bbbbbbbb"] }) })));
   expect(done).toContain("coder report");
   expect(done).toContain("ship");

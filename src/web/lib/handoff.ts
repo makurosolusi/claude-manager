@@ -1,20 +1,32 @@
 import type { ManagerRecord } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
 
 // Handing a session between the terminal and the web: when the host can do it safely, what to show while it works, and the
 // command that reopens the session in a terminal. Pure; the host's own `mode` verb does the switch and still refuses unsafe cases.
 
 export type HandoffTarget = ManagerRecord["mode"];
 
+const SAY = words(
+  {
+    toChat: "Continue in web", toTerminal: "Return to terminal", waitTitle: "Continue after this turn?", waitBody: "It is working; continue after this turn?",
+    waitConfirm: "Wait and continue", waiting: "Waiting for this turn to end…", switching: "Switching…",
+    approvals: "It is waiting for your approval. Answer it first; switching would deny it.", working: "It is working. Try again when this turn ends.",
+    untrusted: "First open this folder in Claude once to trust it",
+    switchingTo: (to: "terminal" | "web") => `Switching to ${to}…`,
+  },
+  {
+    toChat: "Lanjutkan di web", toTerminal: "Kembali ke terminal", waitTitle: "Lanjutkan setelah giliran ini?", waitBody: "Sedang bekerja; lanjutkan setelah giliran ini?",
+    waitConfirm: "Tunggu lalu lanjutkan", waiting: "Menunggu giliran ini selesai…", switching: "Berpindah…",
+    approvals: "Sedang menunggu persetujuan Anda. Jawab dulu; berpindah akan menolaknya.", working: "Sedang bekerja. Coba lagi setelah giliran ini selesai.",
+    untrusted: "Buka dulu folder ini di Claude sekali untuk mempercayainya",
+    switchingTo: (to) => `Berpindah ke ${to}…`,
+  },
+);
+
+/** The words of the handoff button, its wait dialog and the line under it. */
+export const handoffWords = () => SAY();
 /** Menu / button label for handing the session to `to`. */
-export const HANDOFF_LABEL: Record<HandoffTarget, string> = { chat: "Continue in web", terminal: "Return to terminal" };
-export const HANDOFF_WAIT_TITLE = "Continue after this turn?";
-export const HANDOFF_WAIT_BODY = "It is working; continue after this turn?";
-export const HANDOFF_WAIT_CONFIRM = "Wait and continue";
-export const HANDOFF_WAITING = "Waiting for this turn to end…";
-export const HANDOFF_SWITCHING = "Switching…";
-export const REASON_APPROVALS = "It is waiting for your approval. Answer it first; switching would deny it.";
-export const REASON_WORKING = "It is working. Try again when this turn ends.";
-export const REASON_UNTRUSTED = "First open this folder in Claude once to trust it";
+export const HANDOFF_LABEL: Readonly<Record<HandoffTarget, string>> = { get chat() { return SAY().toChat; }, get terminal() { return SAY().toTerminal; } };
 
 /** What the host knows about the session right now. `untrusted` is set only when the host knows the folder is not trusted. */
 export interface HandoffState {
@@ -27,9 +39,9 @@ export type Gate = { kind: "ready" } | { kind: "wait" } | { kind: "blocked"; rea
 
 /** Pending approvals block both ways; working waits for the web and blocks the terminal; an untrusted folder blocks the terminal. */
 export function gateFor(s: HandoffState, to: HandoffTarget): Gate {
-  if (s.approvals) return { kind: "blocked", reason: REASON_APPROVALS };
-  if (s.working) return to === "chat" ? { kind: "wait" } : { kind: "blocked", reason: REASON_WORKING };
-  if (to === "terminal" && s.untrusted) return { kind: "blocked", reason: REASON_UNTRUSTED };
+  if (s.approvals) return { kind: "blocked", reason: SAY().approvals };
+  if (s.working) return to === "chat" ? { kind: "wait" } : { kind: "blocked", reason: SAY().working };
+  if (to === "terminal" && s.untrusted) return { kind: "blocked", reason: SAY().untrusted };
   return { kind: "ready" };
 }
 
@@ -46,7 +58,7 @@ export const resumeCommand = (sessionId: string): string => `claude --resume ${s
 
 /** The composer's placeholder while a mode switch is in flight (the draft stays in the box, unsent); undefined when none is. */
 export const switchingPlaceholder = (busy: string | null, from: HandoffTarget): string | undefined =>
-  busy === "mode" ? `Switching to ${from === "chat" ? "terminal" : "web"}…` : undefined;
+  busy === "mode" ? SAY().switchingTo(from === "chat" ? "terminal" : "web") : undefined;
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 

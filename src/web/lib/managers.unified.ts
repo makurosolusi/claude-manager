@@ -1,4 +1,6 @@
 import type { BudgetState } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { OtherRow } from "./managers.attention.ts";
 import { terminalManagers } from "./managers.attention.ts";
@@ -10,10 +12,22 @@ import { managerStatus, workersLine, type RowStatus } from "./managers.status.ts
 // and "Saved (not running)". Pure: `now` and the live data are passed in.
 
 export type Source = "dashboard" | "terminal";
-export const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard chat", terminal: "Terminal" };
+const SAY = words(
+  {
+    chat: "Dashboard chat", terminal: "Terminal", working: "Working", idle: "Idle",
+    activity: "Activity in the last 2 minutes", needsYou: "Needs you", answerThere: "Waiting for an answer in its terminal",
+    forHelpers: (n: number) => `Waiting for ${n} helper${n === 1 ? "" : "s"}`, quiet: "No activity in the last 2 minutes",
+  },
+  {
+    chat: "Chat dasbor", terminal: "Terminal", working: "Bekerja", idle: "Menganggur",
+    activity: "Ada kegiatan dalam 2 menit terakhir", needsYou: "Menunggu Anda", answerThere: "Menunggu jawaban di terminalnya",
+    forHelpers: (n) => `Menunggu ${fmtInt(n)} pembantu`, quiet: "Tidak ada kegiatan dalam 2 menit terakhir",
+  },
+);
+export const SOURCE_LABEL: Readonly<Record<Source, string>> = { get dashboard() { return SAY().chat; }, get terminal() { return SAY().terminal; } };
 /** Status groups the filter offers. */
 export type StatusGroup = "working" | "attention" | "idle";
-export const GROUP_LABEL: Record<StatusGroup, string> = { working: "Working", attention: "Needs attention", idle: "Idle" };
+export const GROUP_LABEL: Readonly<Record<StatusGroup, string>> = { get working() { return SAY().working; }, attention: "Needs attention", get idle() { return SAY().idle; } };
 
 export interface UnifiedRow {
   /** Manager id (dashboard) or session id (terminal). */
@@ -56,11 +70,12 @@ const divisionOf = (agent: string, name: string | undefined): string | null => n
 
 /** Status of a terminal session, in the same vocabulary as a host row. */
 export function terminalRowStatus(o: Pick<OtherRow, "status" | "workers">): RowStatus {
-  if (o.status === "busy") return { key: "working", label: "Working", tone: "info", reason: "Activity in the last 2 minutes" };
-  if (o.status === "waiting") return { key: "needs_you", label: "Needs you", tone: "warning", reason: "Waiting for an answer in its terminal" };
+  const t = SAY();
+  if (o.status === "busy") return { key: "working", label: t.working, tone: "info", reason: t.activity };
+  if (o.status === "waiting") return { key: "needs_you", label: t.needsYou, tone: "warning", reason: t.answerThere };
   return o.workers > 0
-    ? { key: "idle", label: `Waiting for ${o.workers} helper${o.workers === 1 ? "" : "s"}`, tone: "info" }
-    : { key: "idle", label: "Idle", tone: "success", reason: "No activity in the last 2 minutes" };
+    ? { key: "idle", label: t.forHelpers(o.workers), tone: "info" }
+    : { key: "idle", label: t.idle, tone: "success", reason: t.quiet };
 }
 
 function hostRow(m: ManagerRow, x: UnifiedInput): UnifiedRow {

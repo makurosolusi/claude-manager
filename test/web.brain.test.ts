@@ -8,7 +8,7 @@ import { SessionHeader } from "../src/web/components/manager.session.header.tsx"
 import { checkpointNote } from "../src/web/components/manager.session.actions.tsx";
 import { BrainBody, type BrainActions } from "../src/web/pages/brain.page.tsx";
 import type { BrainApi } from "../src/web/lib/brain.client.ts";
-import { applyEdit, brainSummary, canUndo, costLine, historyText, isEmptyBrain, saveEdit, sectionRows, STALE_TEXT } from "../src/web/lib/brain.model.ts";
+import { applyEdit, brainSummary, canUndo, costLine, historyText, isEmptyBrain, saveEdit, sectionRows } from "../src/web/lib/brain.model.ts";
 import { classifyLoad } from "../src/web/lib/brain.use.ts";
 import { runHealthAction } from "../src/web/lib/health.action.ts";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
@@ -92,7 +92,7 @@ describe("inline edit through the client", () => {
 
   test("a 412 is stale ('Changed elsewhere'); another failure keeps its message", async () => {
     const stale = await saveEdit(api(async () => { throw Object.assign(new Error("PUT failed (412)"), { status: 412 }); }), view(), { kind: "remove", section: "goal", id: "b1" });
-    expect(stale).toEqual({ ok: false, stale: true, error: STALE_TEXT });
+    expect(stale).toEqual({ ok: false, stale: true, error: "Changed elsewhere" });
     const other = await saveEdit(api(async () => { throw new Error("network"); }), view(), { kind: "remove", section: "goal", id: "b1" });
     expect(other).toEqual({ ok: false, stale: false, error: "network" });
   });

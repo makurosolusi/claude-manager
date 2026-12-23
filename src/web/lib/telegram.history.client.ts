@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TgHistoryItem, TgHistoryMedia, TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
+import { currentLang, words } from "../../lang/lang.ts";
 import { FilesError, apiJson, whyFailed } from "./workspace.files.ts";
 import { withQuery } from "./api.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
@@ -47,10 +48,16 @@ export const sendNote = (text: string) => apiJson<{ status: "queued" | "not-link
 /** The kept copy's address, or null when it was not kept. */
 export const mediaUrl = (m: Pick<TgHistoryMedia, "file">): string | null => (m.file ? `${MEDIA_PATH}${encodeURIComponent(m.file)}` : null);
 
+const SAY = words(
+  { file: "File", photo: "Photo", video: "Video", gif: "GIF", today: "Today", yesterday: "Yesterday", notLinked: "Not linked" },
+  { file: "File", photo: "Foto", video: "Video", gif: "GIF", today: "Hari ini", yesterday: "Kemarin", notLinked: "Belum terhubung" },
+);
+
 /** A media item in words, for the widget and a missing copy. */
 export function mediaLabel(m: TgHistoryMedia): string {
-  if (m.type === "document") return m.name || "File";
-  return m.type === "photo" ? "Photo" : m.type === "video" ? "Video" : "GIF";
+  const t = SAY();
+  if (m.type === "document") return m.name || t.file;
+  return m.type === "photo" ? t.photo : m.type === "video" ? t.video : t.gif;
 }
 
 const localDay = (t: number) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
@@ -59,12 +66,15 @@ export const dayKey = (iso: string) => { const d = new Date(iso); return `${d.ge
 
 /** The day pill: Today, Yesterday, then the local date (the year only when it is not this year). */
 export function dayLabel(iso: string, now: number): string {
-  const days = Math.round((localDay(now) - localDay(Date.parse(iso))) / DAY_MS);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
+  const days = daysAgo(iso, now);
+  if (days === 0) return SAY().today;
+  if (days === 1) return SAY().yesterday;
   const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+  return d.toLocaleDateString(currentLang() === "id" ? "id-ID" : undefined, { day: "numeric", month: "short", ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 }
+
+/** Local calendar days between `iso` and `now`: 0 today, 1 yesterday. */
+export const daysAgo = (iso: string, now: number): number => Math.round((localDay(now) - localDay(Date.parse(iso))) / DAY_MS);
 
 /** "14:05", local time. */
 export const timeLabel = (iso: string) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -125,7 +135,7 @@ export const chatRows = (page: Pick<TgHistoryPage, "messages" | "queued">): Chat
 /** The widget's collapsed line: "14:05 · <snippet>", "Not linked", or nothing. */
 export function widgetMeta(page: TgHistoryPage | null): string {
   if (!page || page.hostDown) return "";
-  if (!page.linked) return "Not linked";
+  if (!page.linked) return SAY().notLinked;
   const last = chatRows(page).at(-1);
   if (!last) return "";
   const text = (last.text || (last.media ? mediaLabel(last.media) : "")).replace(/\s+/g, " ").trim();

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bot, User, UserRound, Users } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { actorOf, authorKind, authorName } from "../../notes/notes.author.ts";
 import { NOTE_AUTHOR_KINDS, type NoteAuthorKind, type NoteMeta } from "../../notes/notes.types.ts";
 import { Select } from "@/components/ui/select.tsx";
@@ -32,10 +33,23 @@ export function useManagerNames(): ManagerNameOf {
 
 const ICON = { me: User, managers: Bot, workers: Users } as const;
 
+const SAY = words(
+  {
+    you: "you", youOn: (device: string) => `you on ${device}`, chip: "You", writtenBy: (who: string) => `Written by ${who}`, author: "Author",
+    editedBy: (who: string, when: string) => `edited by ${who}, ${when}`, me: "Me", managers: "Managers", helpers: "Helpers",
+    group: "Written by", anyone: "Anyone", one: "One writer", any: "Any writer",
+  },
+  {
+    you: "Anda", youOn: (device) => `Anda di ${device}`, chip: "Anda", writtenBy: (who) => `Ditulis oleh ${who}`, author: "Penulis",
+    editedBy: (who, when) => `disunting oleh ${who}, ${when}`, me: "Saya", managers: "Manager", helpers: "Pembantu",
+    group: "Ditulis oleh", anyone: "Siapa saja", one: "Satu penulis", any: "Penulis mana pun",
+  },
+);
+
 /** Who it was, inside a sentence. The owner is "you" on every device; `device` says which one, for tooltips. */
 export const personIn =(author: string | undefined, nameOf: ManagerNameOf, device = false): string => {
   if (authorKind(author) !== "me") return authorName(author, nameOf);
-  return device && author && actorOf(author) !== "owner" ? `you on ${authorName(author, nameOf).replace(/ \(device\)$/, "")}` : "you";
+  return device && author && actorOf(author) !== "owner" ? SAY().youOn(authorName(author, nameOf).replace(/ \(device\)$/, "")) : SAY().you;
 };
 
 /**
@@ -46,9 +60,9 @@ export function AuthorChip({ author, nameOf, className }: { author: string | und
   if (!author) return null;
   const kind = authorKind(author);
   const Icon = kind ? ICON[kind] : UserRound;
-  const name = kind === "me" ? "You" : authorName(author, nameOf);
+  const name = kind === "me" ? SAY().chip : authorName(author, nameOf);
   return (
-    <span title={`Written by ${personIn(author, nameOf, true)}`} className={cn("inline-flex max-w-40 min-w-0 items-center gap-1 rounded-full bg-muted px-1.5 text-meta text-muted-foreground", className)}>
+    <span title={SAY().writtenBy(personIn(author, nameOf, true))} className={cn("inline-flex max-w-40 min-w-0 items-center gap-1 rounded-full bg-muted px-1.5 text-meta text-muted-foreground", className)}>
       <Icon aria-hidden className="size-3 shrink-0" />
       <span className="truncate">{name}</span>
     </span>
@@ -62,9 +76,9 @@ export const editedByOther = (n: Pick<NoteMeta, "createdBy" | "updatedBy">): boo
 export function NoteAuthorLine({ note, now }: { note: Pick<NoteMeta, "createdBy" | "updatedBy" | "updated">; now: number }) {
   const nameOf = useManagerNames();
   return (
-    <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5" aria-label="Author">
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5" aria-label={SAY().author}>
       <AuthorChip author={note.createdBy} nameOf={nameOf} />
-      {editedByOther(note) && <span title={stamp(note.updated)}>edited by {personIn(note.updatedBy, nameOf)}, {ago(note.updated, now)}</span>}
+      {editedByOther(note) && <span title={stamp(note.updated)}>{SAY().editedBy(personIn(note.updatedBy, nameOf), ago(note.updated, now))}</span>}
     </span>
   );
 }
@@ -73,7 +87,7 @@ export function NoteAuthorLine({ note, now }: { note: Pick<NoteMeta, "createdBy"
 export const FILTER_CHIP = cn("focus-ring-inset inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-full border px-2.5 text-meta font-medium whitespace-nowrap text-muted-foreground hover:bg-surface-hover hover:text-foreground motion-safe:transition-colors motion-safe:duration-(--motion-press) max-sm:min-h-touch max-sm:min-w-touch", SELECTED_PRESSED);
 
 /** The names of the author filters: in the filter list, and as an active filter. */
-export const BY_LABEL: Readonly<Record<NoteAuthorKind, string>> = { me: "Me", managers: "Managers", workers: "Workers" };
+export const BY_LABEL: Readonly<Record<NoteAuthorKind, string>> = { get me() { return SAY().me; }, get managers() { return SAY().managers; }, get workers() { return SAY().helpers; } };
 const ANY = "";
 
 /** "Written by" in the filter list: anyone, me, managers or workers with their counts, and one writer when the notes have several. A writer of another kind goes when the kind changes. */
@@ -86,8 +100,8 @@ export function NoteAuthorOptions({ by, author, authors, counts, onChange }: {
   const pick = (next: NoteAuthorKind | null) => onChange({ by: next, author: next && author && authorKind(author) !== next ? null : author });
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Written by">
-        <button type="button" aria-pressed={!by} onClick={() => pick(null)} className={FILTER_CHIP}>Anyone</button>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={SAY().group}>
+        <button type="button" aria-pressed={!by} onClick={() => pick(null)} className={FILTER_CHIP}>{SAY().anyone}</button>
         {NOTE_AUTHOR_KINDS.map((k) => (
           <button key={k} type="button" aria-pressed={k === by} onClick={() => pick(k === by ? null : k)} className={FILTER_CHIP}>
             {BY_LABEL[k]}{counts && <span className="tabular-nums">{counts[k]}</span>}
@@ -95,8 +109,8 @@ export function NoteAuthorOptions({ by, author, authors, counts, onChange }: {
         ))}
       </div>
       {(actors.length > 1 || author) && (
-        <Select label="One writer" value={author ?? ANY} className="w-full" onChange={(e) => onChange({ author: e.target.value || null })}>
-          <option value={ANY}>Any writer</option>
+        <Select label={SAY().one} value={author ?? ANY} className="w-full" onChange={(e) => onChange({ author: e.target.value || null })}>
+          <option value={ANY}>{SAY().any}</option>
           {actors.map(([a, full]) => <option key={a} value={a}>{authorName(full, nameOf)}</option>)}
         </Select>
       )}
