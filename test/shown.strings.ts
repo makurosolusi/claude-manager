@@ -13,6 +13,7 @@ const isCode = (text: string, before: string, after: string): boolean =>
   (/^(?:GET|PUT|POST|PATCH|DELETE)$/.test(text) && before.endsWith("(") && after === ",") ||
   (/^[A-Z][A-Za-z]*(?:-[A-Z][A-Za-z]*)+$/.test(text) && after === ":") ||
   /^calc\([\d\s.%+*/pxrem-]+\)$/.test(text) ||
+  /^repeat\(auto-fill, minmax\(min\([\w%, ]+\), 1fr\)\)$/.test(text) ||
   /^\([a-z-]+: [\w.%-]+\)(?: and \([a-z-]+: [\w.%-]+\))*$/.test(text) ||
   (/^[A-Z]+$/.test(text) && /\[(?:"[A-Z]+", )+$/.test(before));
 /** Words, not a value of the code: two of them, a capital first, or a sentence mark. */

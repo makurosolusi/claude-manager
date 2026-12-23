@@ -39,11 +39,11 @@ export const isInjected = (text: string): boolean => NOTIFY.test(text) || INJECT
 
 const SAY = words(
   {
-    session: "Another session", wrote: (who: string) => `${who} wrote to the manager`, waiting: "waiting on its own work", reported: "reported",
+    session: "Another session", helper: "A helper", wrote: (who: string) => `${who} wrote to the manager`, waiting: "waiting on its own work", reported: "reported",
     tokens: (n: string) => `${n} tokens`, tools: (n: number) => plural(n, "tool"),
   },
   {
-    session: "Sesi lain", wrote: (who) => `${who} mengirim pesan ke manager`, waiting: "menunggu pekerjaannya sendiri", reported: "melapor",
+    session: "Sesi lain", helper: "Pembantu", wrote: (who) => `${who} mengirim pesan ke manager`, waiting: "menunggu pekerjaannya sendiri", reported: "melapor",
     tokens: (n) => `${n} token`, tools: (n) => `${fmtInt(n)} alat`,
   },
 );
@@ -56,7 +56,7 @@ const plainName = (s: string | null | undefined): string | null =>
 export function peerLine(p: PeerMessage, workers: readonly WorkerView[] | null): string {
   const card = (workers ?? []).find((w) => w.agentId === p.from || w.taskId === p.from);
   const t = SAY();
-  const who = p.cross ? (p.name ?? (plainName(p.from) ? p.from : t.session)) : (plainName(p.name ?? card?.type) ?? "A worker"); // English until the word "worker" here becomes "helper": a word table refuses it
+  const who = p.cross ? (p.name ?? (plainName(p.from) ? p.from : t.session)) : (plainName(p.name ?? card?.type) ?? t.helper);
   return t.wrote(who);
 }
 

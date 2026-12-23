@@ -41,8 +41,8 @@ const session = (m: Partial<ManagerRecord>, earlierBefore: number | null | undef
 describe("new manager with no transcript", () => {
   test("an empty chat shows the empty state and example prompts, and no dead Load earlier", () => {
     const html = session({ transcriptPath: null });
-    expect(html).toContain("No messages yet. Tell the manager what you want done; it plans the work and sends it to workers.");
-    for (const p of EXAMPLE_PROMPTS) expect(html).toContain(p);
+    expect(html).toContain("No messages yet. Tell the manager what you want done; it plans the work and sends it to helpers.");
+    for (const p of Object.values(EXAMPLE_PROMPTS()))expect(html).toContain(p);
     expect(html).not.toContain("Load earlier");
   });
 
@@ -64,9 +64,10 @@ describe("new manager with no transcript", () => {
   });
 
   test("suggestion chips say what they insert", () => {
-    expect(TEMPLATES.map((t) => t.label)).toEqual(["Delegate a task", "Ask for a status update", "Wrap up and report"]);
+    const templates = Object.values(TEMPLATES());
+    expect(templates.map((t) => t.label)).toEqual(["Delegate a task", "Ask for a status update", "Wrap up and report"]);
     const html = renderToStaticMarkup(createElement(Composer, { onSend: noop, sending: false }));
-    for (const t of TEMPLATES) expect(html).toContain(`title="${t.tip.replaceAll('"', "&quot;")}"`);
+    for (const t of templates)expect(html).toContain(`title="${t.tip.replaceAll('"', "&quot;")}"`);
   });
 });
 

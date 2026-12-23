@@ -91,8 +91,8 @@ describe("workers panel", () => {
   test("status workers render with Stop all in the header", () => {
     const html = rail([w(), w({ taskId: "t2", status: "completed" })]);
     expect(html).toContain("wkr-ui");
-    expect(has(html, "Stop all workers")).toBe(true);
-    expect(html).toContain("1 running worker");
+    expect(has(html, "Stop all helpers")).toBe(true);
+    expect(html).toContain("1 running helper");
   });
 
   test("falls back to the Agent-call derivation when the host sent no workers", () => {
@@ -115,7 +115,7 @@ describe("workers panel", () => {
 
   test("Stop all lists the unsafe workers and offers Force", () => {
     const html = renderToStaticMarkup(createElement(StopAllDialog, { workers: [w(), w({ taskId: "t2", description: "Rebase main", unsafe: true })], busy: false, onConfirm: noop, onCancel: noop }));
-    expect(html).toContain("2 running workers");
+    expect(html).toContain("2 running helpers");
     expect(html).toContain("Rebase main");
     expect(html).toContain("Force");
     const safe = renderToStaticMarkup(createElement(StopAllDialog, { workers: [w()], busy: false, onConfirm: noop, onCancel: noop }));
@@ -235,7 +235,7 @@ describe("live worker sync", () => {
     let view = withWorkerViews(emptyView(), { workers: [w()] });
     await refreshWorkers("m1", (l) => { view = setWorkerViews(view, l); }, feed({ calls: 0 }, [w({ status: "stopped", by: "owner" })]));
     const html = renderToStaticMarkup(createElement(LiveWorkers, { managerId: "m1", workers: view.workerViews!, readOnly: false }));
-    expect(html).toContain("0 running workers");
+    expect(html).toContain("0 running helpers");
     expect(html).toContain("stopped");
   });
 });

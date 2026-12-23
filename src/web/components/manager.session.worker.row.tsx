@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import { AlertTriangle, Bot, GitBranch } from "lucide-react";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -24,7 +24,7 @@ const SAY = words(
     status: { running: "running", paused: "paused", stopping: "stopping…", stopped: "stopped", completed: "completed", failed: "failed" },
     lastTool: "Last tool:", started: "Started:", ended: "Ended:", result: "Result:", stalled: (min: number) => `Stalled · idle ${min} min`, activity: "Last activity",
     gitOp: "in git op", by: (who: string) => `by ${who}`, pause: "Pause", resume: "Resume", stop: "Stop", pauseWho: (who: string) => `Pause ${who}`, resumeWho: (who: string) => `Resume ${who}`,
-    stopWho: (who: string) => `Stop ${who}`, message: "Message via manager", messageWho: (who: string) => `Message via manager: ${who}`, force: "Force stop",
+    stopWho: (who: string) => `Stop ${who}`, message: "Message via manager", messageWho: (who: string) => `Message via manager: ${who}`, force: "Force stop", forceTitle: "Force stop this helper?",
     forceBody: "It is in the middle of a git operation. Stopping it now can leave a half-finished merge, rebase or lock file in the repository.",
   },
   {
@@ -33,7 +33,7 @@ const SAY = words(
     status: { running: "berjalan", paused: "dijeda", stopping: "dihentikan…", stopped: "dihentikan", completed: "selesai", failed: "gagal" },
     lastTool: "Tool terakhir:", started: "Mulai:", ended: "Berakhir:", result: "Hasil:", stalled: (min) => `Macet · diam ${fmtInt(min)} mnt`, activity: "Aktivitas terakhir",
     gitOp: "dalam operasi git", by: (who) => `oleh ${who}`, pause: "Jeda", resume: "Lanjutkan", stop: "Hentikan", pauseWho: (who) => `Jeda ${who}`, resumeWho: (who) => `Lanjutkan ${who}`,
-    stopWho: (who) => `Hentikan ${who}`, message: "Kirim pesan lewat manager", messageWho: (who) => `Kirim pesan lewat manager: ${who}`, force: "Paksa hentikan",
+    stopWho: (who) => `Hentikan ${who}`, message: "Kirim pesan lewat manager", messageWho: (who) => `Kirim pesan lewat manager: ${who}`, force: "Paksa hentikan", forceTitle: "Paksa hentikan pembantu ini?",
     forceBody: "Ia sedang di tengah operasi git. Menghentikannya sekarang bisa meninggalkan merge, rebase, atau file lock yang setengah jadi di repository.",
   },
 );
@@ -131,7 +131,7 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct, onMessage }:
         <ConfirmDialog
           open
           destructive
-          title={currentLang() === "id" ? "Paksa hentikan pembantu ini?" : "Force stop this worker?"}
+          title={SAY().forceTitle}
           body={SAY().forceBody}
           confirmLabel={SAY().force}
           onConfirm={() => { setConfirm(false); onAct("stop", true); }}
