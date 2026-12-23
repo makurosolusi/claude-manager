@@ -70,6 +70,8 @@ export interface ManagerRecord {
   forkedFrom?: string;
   /** The chat this one goes on from (chat.next.ts): its Claude session and title. */
   continuedFrom?: { session: string; title?: string };
+  /** The chat whose work this one is about to get; gone once it was told (chat.next.ts). */
+  takesOver?: string;
   /** The chat that goes on with this one's work. */
   continuedIn?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */

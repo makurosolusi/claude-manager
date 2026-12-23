@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
+import { buildHandlers } from "../src/host/host.dispatch.ts";
 import { permissionModeHandlers } from "../src/host/host.model.verbs.ts";
 import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
@@ -335,6 +336,14 @@ describe("only his own words and what carries them on run in it", () => {
     await s.reg.send(s.id, "[claude-manager] Q-1: his answer is blue. end", crypto.randomUUID(), "app", [], "owner", { same: true });
     await s.until(() => ranIn(s).length === 2);
     expect([ranIn(s), s.now().modeTask?.on]).toEqual([["bypassPermissions", "bypassPermissions"], true]);
+  });
+
+  test("a chat replaced by a new one (recover) loses it at once", async () => {
+    const s = setup({ own: "default" });
+    await s.reg.resume(s.id);
+    await s.lend();
+    await buildHandlers({ registry: s.reg } as never).recover({ managerId: s.id, how: "new" }, {} as never);
+    expect([s.now().modeTask, s.childMode()]).toEqual([undefined, "default"]);
   });
 
   test("it is not given while such a turn runs or waits; once that is done it is", async () => {

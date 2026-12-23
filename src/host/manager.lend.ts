@@ -86,7 +86,7 @@ export abstract class RegistryLend extends RegistryMessage {
   }
 
   /** Call under the writer lock. The chat is back in its own mode, or stopped, before the note goes. */
-  private async returnLocked(rec: ManagerRecord, why: ModeBackWhy): Promise<void> {
+  protected async returnLocked(rec: ManagerRecord, why: ModeBackWhy): Promise<void> {
     const m = rec.modeTask;
     if (!m) return;
     m.ended ??= why;
@@ -138,6 +138,11 @@ export abstract class RegistryLend extends RegistryMessage {
     return this.returnMode(id, (rec) => rec.modeTask!.ended ?? null);
   }
 
+  /** Its work went to another chat: a loan of this one is over now. */
+  async leaveLoan(id: string): Promise<void> {
+    if (this.endLoan(id, "unclear")) await this.finishLoan(id);
+  }
+
   /** The owner's Stop on the running turn ends the loan too: he stopped what it was given for. */
   override async interrupt(id: string, by: CutBy): Promise<void> {
     const had = by.by === "owner" && this.endLoan(id, "stopped");
@@ -179,7 +184,7 @@ export abstract class RegistryLend extends RegistryMessage {
     void this.finishLoan(rec.id).catch((err: unknown) => this.log(`manager ${rec.id}: ending its task mode failed, tried again soon: ${msg(err)}`));
   }
 
-  private saveNow(): void {
+  protected saveNow(): void {
     this.persist();
     if (!this.d.save) flushState();
   }

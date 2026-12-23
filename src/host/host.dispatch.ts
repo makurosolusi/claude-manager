@@ -150,6 +150,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     }
     if (how === "new" || how === "brain") {
       const started = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
+      await reg.leaveLoan(id);
       // The new session is the same manager to the owner: it takes the call name and animal, the old record gets a new pair.
       const named = old.callName ? await reg.callName(started.id, old.callName, "recover", id) : started;
       const fresh = old.central ? await reg.markCentral(named.id) : named; // T-854: Central stays Central (flag and pin move over)

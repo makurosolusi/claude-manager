@@ -303,22 +303,30 @@ export class ManagerRegistry extends RegistryLend {
     return { ...rec };
   }
 
-  /** Links a chat and the one it goes on in (chat.next.ts); null takes the link back. Persisted and pushed. 404. */
+  /** Links a chat and the one it goes on in (chat.next.ts); null takes the link back. On disk when it returns, so a host that dies before `handedOver` leaves a trace. Throws when a new link can't be saved. 404. */
   linkChats(id: string, next: string | null): void {
     const old = this.get(id);
     const fresh = next === null ? null : this.get(next);
-    if (fresh) fresh.continuedFrom = { session: old.sessionId ?? old.id, ...(old.name ?? old.title ? { title: old.name ?? old.title } : {}) };
+    if (fresh) Object.assign(fresh, { takesOver: old.id, continuedFrom: { session: old.sessionId ?? old.id, ...(old.name ?? old.title ? { title: old.name ?? old.title } : {}) } });
     if (fresh) old.continuedIn = fresh.id;
     else delete old.continuedIn;
     for (const r of fresh ? [old, fresh] : [old]) this.setStatus(r, r.status, true);
+    if (fresh) this.saveNow();
+    else this.guard(id, "saving that its hand-over is taken back", () => this.saveNow());
   }
 
-  /** What waited for the chat's next turn went to the chat it goes on in: it is not read a second time here. */
-  noteTaken(id: string): void {
-    const rec = this.get(id);
-    delete rec.note;
-    delete rec.ownerNote;
-    this.persist();
+  /**
+   * The new chat was told: the old one's note (`taken`) is not read a second time there, and what came to it since goes on to the new
+   * chat's next turn. A lent "Don't ask" of the old one counts as over from here on. Call under the old chat's writer lock. 404.
+   */
+  async handedOver(id: string, next: string, taken: string | undefined): Promise<void> {
+    const [old, fresh] = [this.get(id), this.get(next)];
+    const late = taken && old.note?.startsWith(taken) ? old.note.slice(taken.length).trim() : old.note;
+    if (late) this.recordExit(next, { exit: fresh.exit, note: late, ...(old.otherWork ? { other: true as const } : {}) });
+    for (const k of ["note", "ownerNote", "otherWork"] as const) delete old[k];
+    delete fresh.takesOver;
+    this.guard(id, "saving the end of its hand-over", () => this.saveNow());
+    await this.returnLocked(old, "unclear");
   }
 
   /** T-854: makes `id` the host's only Central (flag and pin; any other record loses the flag), persisted and pushed. 404. */
