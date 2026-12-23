@@ -28,7 +28,7 @@ describe("an earlier answer", () => {
     );
     const old = draw([said("u1", "user", "Go"), said("m1", "assistant", text, { ...steps("c1"), tools: ["Bash", "Agent"], agents: [{ id: "a1", input: agent }] }), said("m2", "assistant", "Done.")]);
     /** Without what only a live answer has: who answers, over its first message. */
-    const parts = (html: string) => { const row = rows(html).find((r) => r.startsWith('<li id="msg-m1"'))!; return row.slice(row.indexOf('<div class="flex min-w-0 flex-col gap-3')); };
+    const parts = (html: string) => { const row = rows(html).find((r) => r.startsWith('<li id="msg-m1"'))!; return row.slice(row.indexOf('<div data-voice="note"')); };
     expect(parts(old)).toContain("1 work step");
     expect(parts(old)).toContain("Build the form");
     expect(parts(old)).toBe(parts(draw([], view)));

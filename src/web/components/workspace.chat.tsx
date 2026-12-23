@@ -19,6 +19,7 @@ import type { CheckedReport } from "../../server/checked.api.ts";
 import { evidenceOf } from "@/lib/answer.evidence.ts";
 import { riskLine } from "@/lib/answer.risk.ts";
 import { answerParts, earlierParts } from "@/lib/answer.shape.ts";
+import { voicesOf } from "@/lib/answer.voice.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
 import { replyEntry } from "@/lib/workspace.changes.ts";
@@ -186,6 +187,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   // Tool-only messages fold into the call group before them, so five calls read as one block, not five rows with gaps.
   const liveRuns = useMemo(() => toolRuns(chat.messages, { lastOfReply: new Set(replies.flatMap((r) => r.ids.slice(-1))), thoughts }), [chat.messages, replies, thoughts]);
   const olderRuns = useMemo(() => toolRuns(older), [older]);
+  const voices = useMemo(() => voicesOf([...older, ...chat.messages], view.footers, running), [older, chat.messages, view.footers, running]);
   /** The earlier steps; the transcript keeps no result of them, so each reads as done. */
   const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: "done" as const } }] as const)), [older]);
   /** The earlier messages a reply starts in. */
@@ -256,8 +258,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt)));
         const extra = olderRuns.extra.get(m.id);
         const starts = olderStarts.has(m.id);
-        const from = [m, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />));
+        const from = [m, voices.get(m.id), m.id === newAt, starts,extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />));
       })}
       {chat.messages.map((m) => {
         if (isForManager(m)) return null;
@@ -283,7 +285,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const blocked = m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length)) : null;
         // Everything the row below reads that can change; each line of it only for the rows it can change.
         const from = [
-          m, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
+          m, voices.get(m.id), m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
           calls, tools, liveRuns.extra.get(m.id), failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
@@ -308,7 +310,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "user" ? his(m, m.text) : (
               <AnswerBody crew={ctx} groups={view.workers} answer={{
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
-                pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
+                voices: voices.get(m.id), pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
