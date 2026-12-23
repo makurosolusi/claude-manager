@@ -43,6 +43,8 @@ export interface Job {
   notice?: JobNotice;
   /** Set by Run now: the due time the host's boot rebase keeps (no catch-up does not apply); cleared when a run starts. */
   runNowAt?: string;
+  /** The failed run that waits for its one automatic retry; until then it counts and shows nowhere but in the history. */
+  retryOf?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -58,6 +60,8 @@ export interface JobRun {
   summary?: string;
   costUsd?: number;
   check?: { exit: number; ms: number };
+  /** Set on an automatic retry: the failed run it tries again. */
+  retryOf?: string;
 }
 
 export interface JobPage { items: Job[]; next?: number }

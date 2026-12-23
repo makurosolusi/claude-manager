@@ -1,0 +1,1 @@
+**Scheduled jobs try once more by themselves.** A run that failed because the connection dropped or the session crashed, and had changed nothing, starts again a few minutes later; you only hear about it if it fails twice. [Open Jobs](#/jobs)

@@ -8,6 +8,8 @@ A job runs an agent for you, in one of three ways:
 
 Each run is its own unattended manager session. It never pushes or deploys. Managers hear about job events.
 
+A run that failed for a passing reason (the session crashed, or the connection dropped) and only read things is tried once more about 5 minutes later, inside the same caps. A good second try says "Second try" in the history and tells you nothing; a second failure is reported once, as "Tried twice".
+
 ## Dashboard
 
 The **Jobs** page lists jobs with their status and run history. **New job** opens a side sheet (What, When, Limits) that shows the schedule in words and its next three runs; **Create and run now** also starts the first run. From a job's menu or its page you can edit it (same sheet), run it now, pause, resume, extend and delete it. An agent's page links to the sheet with that agent picked.
