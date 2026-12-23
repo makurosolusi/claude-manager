@@ -254,7 +254,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const withdraw = (code: string) => void dismiss({ code });
   budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
-    notice, withdraw,
+    notice, withdraw, onPause: (rec) => pushHealth(rec),
   });
   budget.writeMod();
   nodes = startNodes({ notifyCommand: settings.notifyCommand, log, notice, withdraw, autoLink: createAutoLinker({ log }), onReports: (node, items) => tg?.onNodeReports(node, items), peers: { reg, paused: (id) => budget?.paused(id) ?? false } });

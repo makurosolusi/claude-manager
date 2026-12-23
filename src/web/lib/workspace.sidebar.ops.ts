@@ -29,6 +29,11 @@ export const setGroupBg = (id: string, bg: string | null): Edit => (doc) => mapG
 export const deleteGroup = (id: string): Edit => (doc) => ({
   ...doc, groups: doc.groups.filter((g) => g.id !== id), member: Object.fromEntries(Object.entries(doc.member).filter(([, g]) => g !== id)),
 });
+/** Takes back a group that was just made and never named: its projects return to the groups they were in (`was`: project to group). */
+export const takeBackGroup = (id: string, was: Readonly<Record<string, string>>): Edit => (doc) => {
+  const rest = deleteGroup(id)(doc);
+  return { ...rest, member: { ...rest.member, ...Object.fromEntries(Object.entries(was).filter(([, g]) => rest.groups.some((x) => x.id === g))) } };
+};
 /** Puts a deleted group back with its projects (Undo). */
 export const restoreGroup = (g: SidebarGroup, index: number, projects: readonly string[]): Edit => (doc) => {
   if (doc.groups.some((x) => x.id === g.id)) return doc;

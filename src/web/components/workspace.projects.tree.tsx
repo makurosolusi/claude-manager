@@ -22,6 +22,8 @@ interface Props {
   model: SidebarModel; selected: string | undefined; chatId: string | undefined; now: number; editable: boolean;
   folded: ReadonlySet<string>; onFold: (key: string, open: boolean) => void;
   renaming: string | null; setRenaming: (id: string | null) => void; apply: (edit: Edit) => void;
+  /** A group's name box closed; `none`: without a name (Esc, or empty). */
+  onNamed?: (group: string, none: boolean) => void;
   /** A drop between rows in Recent or Name sort switches to Manual, so the move shows. */
   onReorder: () => void;
   onGroupMenu: (at: { x: number; y: number }, g: GroupNode) => void;
@@ -35,7 +37,7 @@ interface Props {
 const FOLDED_TEMP = { open: false, onToggle: () => {}, cleaning: false };
 const shownOf = (m: SidebarModel) => m.groups.map((g) => ({ key: groupKey(g), projects: g.projects.map((p) => p.root.id) }));
 
-export function ProjectsTree({ model, selected, chatId, now, editable, folded, onFold, renaming, setRenaming, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, tags }: Props) {
+export function ProjectsTree({ model, selected, chatId, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, tags }: Props) {
   const tree = useRef<HTMLUListElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -153,7 +155,7 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
         return (
           <GroupHeader key={key || "ungrouped"} g={g} open={isOpen(g)} single={single} renaming={renaming === key && !!g.group} editable={editable} h={h} drag={groupDrag}
             onToggle={() => onFold(key, !isOpen(g))} onStartRename={() => setRenaming(key)} onMenu={(at) => onGroupMenu(at, g)}
-            onRename={(name) => { setRenaming(null); if (name && g.group) apply(renameGroup(g.group.id, name)); focusTo(groupTreeId(key)); }}>
+            onRename={(name, none) => { setRenaming(null); if (name && g.group) apply(renameGroup(g.group.id, name)); onNamed?.(key, none); focusTo(groupTreeId(key)); }}>
             {rows(g, single ? 1 : 2)}
           </GroupHeader>
         );

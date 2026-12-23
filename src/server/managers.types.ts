@@ -25,6 +25,8 @@ export type ManagerRow = ManagerRecord & {
   board?: BoardSummary;
   /** Its session runs in another process (the owner resumed it in a terminal) while the host holds no child: that process's live state. */
   outside?: Pick<OutsideSession, "status" | "lastTs" | "workers">;
+  /** Archived in the Workspace a moment ago: it closes once the Undo time is over (workspace.chats.closing.ts), and the Workspace lists it no more. */
+  closing?: true;
 };
 
 /** GET /api/managers/divisions: what the start forms and pool rows need to name divisions. Default is implicit and not listed. */

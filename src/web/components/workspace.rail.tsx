@@ -197,7 +197,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
         {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onArchive={() => bulkArchive(chosen)} onDelete={() => bulkDelete(chosen)}
           block={blocked.length ? `${plural(blocked.length, "selected chat")} can't be deleted while ${blocked.length === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${blocked.length === 1 ? "it" : "them"}.` : null} />}
-        {clean.toast && <UndoToast text={clean.toast.text} onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
+        {clean.toast && <UndoToast toast={clean.toast}onUndo={clean.toast.undo && clean.undo} onClose={clean.dismiss} />}
         {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
       </div>}
       <div className="flex flex-none flex-col gap-px border-t p-2">

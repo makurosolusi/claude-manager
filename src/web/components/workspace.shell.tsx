@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2, Minus, Plus, SquareTerminal, X } from "lucide-react";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import type { Terminal } from "@xterm/xterm";
 import { themeFromTokens, TERM_FONT, RESIZE_DEBOUNCE_MS } from "@/components/manager.session.terminal.ts";
@@ -13,7 +14,7 @@ import { checkName, NAME_MAX } from "@/lib/terminal.names.ts";
 import { TerminalMenu, type Say } from "@/components/terminal.menu.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { liveSuggestions, SuggestionChips } from "@/components/workspace.suggestions.tsx";
-import { shellStatus, type ShellInfo, type Suggestion, type useShells } from "@/lib/workspace.shells.ts";
+import { endTitle, shellStatus, type ShellInfo, type Suggestion, type useShells } from "@/lib/workspace.shells.ts";
 import { XTERM_URL } from "../../server/xterm.asset.ts";
 
 const FOCUS = "focus-ring-inset";
@@ -142,6 +143,7 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
   };
   const [editing, setEditing] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; id: string; term: Terminal } | null>(null);
+  const [ending, setEnding] = useState<{ id: string; name: string; command: string } | null>(null);
   const [say, setSay] = useState<Say | null>(null);
   const closeSay = useCallback(() => setSay(null), []);
   const renameTo = async (id: string, raw: string) => {
@@ -157,7 +159,7 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
     <>
       <div className="flex flex-none items-center gap-1 border-b px-2 py-1">
         <div role="tablist" aria-label="Terminals" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
-          {state.items.map((s) => <Tab key={s.id} shell={s} name={s.title} active={s.id === state.active} unseen={!!state.activity[s.id]} editing={editing === s.id} onEdit={(on) => setEditing(on ? s.id : null)} onSelect={() => select(s.id)} onClose={() => void close(s.id)} onRename={(n) => void renameTo(s.id, n)} />)}
+          {state.items.map((s) => <Tab key={s.id} shell={s} name={s.title} active={s.id === state.active} unseen={!!state.activity[s.id]} editing={editing === s.id} onEdit={(on) => setEditing(on ? s.id : null)} onSelect={() => select(s.id)} onClose={() => void close(s.id).then((command) => { if (command !== null) setEnding({ id: s.id, name: s.title, command }); })} onRename={(n) => void renameTo(s.id, n)} />)}
         </div>
         <button type="button" onClick={() => void create()} className={`inline-flex h-7 flex-none items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}><Plus aria-hidden className="size-3.5" />New</button>
         {onMin && <IconButton label="Minimize terminal" onClick={onMin} className="size-7"><Minus aria-hidden className="size-3.5" /></IconButton>}
@@ -168,6 +170,8 @@ export function ShellTab({ socket, shells, chatId = null, max = false, onMax, ca
       <SuggestionChips items={chips} onRun={runSuggestion} onCopy={(s) => void navigator.clipboard.writeText(s.command).then(() => setSay({ tone: "success", text: "Copied" }), () => setSay({ tone: "info", text: "Couldn't copy; select the command and copy it." }))} onDismiss={(s) => activeShell && void dismissSuggestion(activeShell.id, s.id)} />
       {state.items.map((s) => <ShellView key={s.id} socket={socket} shell={s} shown={s.id === state.active} onMenu={(at, term) => setMenu({ at, id: s.id, term })} onSelected={copied} />)}
       <TerminalMenu at={menu?.at ?? null} ctx={menu && { term: menu.term, chat: chatId, say: setSay, rename: () => setEditing(menu.id) }} onClose={() => { menu?.term.focus(); setMenu(null); }} />
+      <ConfirmDialog open={ending !== null} destructive title={endTitle(ending?.command ?? "")} body={`Closing the terminal ${ending?.name ?? ""} stops it for good.`} confirmLabel="End it" cancelLabel="Keep it running"
+        onCancel={() => setEnding(null)} onConfirm={() => { const e = ending; setEnding(null); if (e) void close(e.id, true); }} />
       {say && <Toast placement="panel" tone={say.tone} autoDismissMs={TOAST_MS} onClose={closeSay}>{say.text}</Toast>}
     </>
   );

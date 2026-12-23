@@ -23,9 +23,15 @@ export interface GroupDrag {
   stateOf: (key: string) => { edge: "before" | "after" | null; into: boolean };
 }
 
+/** What an edited name comes to: the name to save (null = keep the old one), and whether the owner gave none (Esc, or an empty box). */
+export const nameOutcome = (typed: string, was: string, save: boolean): { name: string | null; none: boolean } => {
+  const v = typed.trim();
+  return { name: save && v && v !== was ? v : null, none: !save || !v };
+};
+
 /** Inline name box: Enter or blur saves, Esc cancels. */
-export function GroupNameField({ name, label, onDone }: { name: string; label: string; onDone: (name: string | null) => void }) {
-  const done = (el: HTMLInputElement, save: boolean) => { const v = el.value.trim(); onDone(save && v && v !== name ? v : null); };
+export function GroupNameField({ name, label, onDone }: { name: string; label: string; onDone: (name: string | null, none: boolean) => void }) {
+  const done = (el: HTMLInputElement, save: boolean) => { const r = nameOutcome(el.value, name, save); onDone(r.name, r.none); };
   return (
     <input autoFocus aria-label={label} defaultValue={name} maxLength={LIMITS.name} onFocus={(e) => e.currentTarget.select()} onBlur={(e) => done(e.currentTarget, true)}
       onClick={(e) => e.stopPropagation()}
@@ -36,7 +42,7 @@ export function GroupNameField({ name, label, onDone }: { name: string; label: s
 
 export function GroupHeader({ g, open, renaming, editable, single, h, drag, onToggle, onRename, onStartRename, onMenu, children }: {
   g: GroupNode; open: boolean; renaming: boolean; editable: boolean; /** The only list (no groups made yet): no header row. */ single: boolean;
-  h: RowHandlers; drag?: GroupDrag; onToggle: () => void; onRename: (name: string | null) => void; onStartRename: () => void;
+  h: RowHandlers; drag?: GroupDrag; onToggle: () => void; onRename: (name: string | null, none: boolean) => void; onStartRename: () => void;
   onMenu: (at: { x: number; y: number }) => void; children: ReactNode;
 }) {
   const key = groupKey(g);

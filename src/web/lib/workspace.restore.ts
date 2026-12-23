@@ -28,6 +28,13 @@ export function pickRoot<R extends { id: string }>(roots: readonly R[] | undefin
   return roots?.find((r) => r.id === linked) ?? roots?.find((r) => r.id === last) ?? roots?.[0];
 }
 
+/** The project a chat runs in: the listed one that holds its folder, the innermost when several do. Undefined for a chat that is not listed, or one outside every project. */
+export function rootOfChat<R extends { id: string }>(roots: readonly R[], chats: readonly { id: string; cwd: string | null }[], chat: string): R | undefined {
+  const cwd = chats.find((c) => c.id === chat)?.cwd;
+  if (!cwd) return undefined;
+  return roots.filter((r) => cwd === r.id || cwd.startsWith(`${r.id}/`)).sort((a, b) => b.id.length - a.id.length)[0];
+}
+
 /** Sidebar link to Workspace: back to the project and chat last used; a bare link when nothing is remembered. */
 export function workspaceNavHref(extra: Record<string, string | undefined> = {}, store?: Reader): string {
   const root = readLastRoot(store);

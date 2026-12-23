@@ -10,6 +10,7 @@ import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { privatePath } from "./privacy.state.ts";
 import { configured, listRow } from "./sessions.rows.ts";
+import { keepOpen } from "./workspace.chats.closing.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ARCHIVE_PATH = "/api/sessions/archive";
@@ -58,6 +59,7 @@ function archive(db: Database, body: unknown): ArchiveResult {
   const add = sessionIds(rec.archive ?? [], "archive");
   const remove = sessionIds(rec.unarchive ?? [], "unarchive");
   assertIdCount(add.length + remove.length);
+  keepOpen(remove); // the Workspace's Undo: an archived chat that is not closed yet stays open
   return db.transaction(() => ({ archived: archiveSessions(db, add), unarchived: unarchiveSessions(db, remove) }))();
 }
 

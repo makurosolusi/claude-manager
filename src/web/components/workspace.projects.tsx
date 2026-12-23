@@ -22,7 +22,7 @@ import { boardLineOf } from "@/lib/board.line.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { forgetRoute } from "@/lib/workspace.sidebar.forget.ts";
 import { plural } from "@/lib/format.ts";
-import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
+import { addGroup, deleteGroup, hideRows, markSeen, newGroupId, nextColor, removeProjects, restoreGroup, restoreProjects, setAlias, takeBackGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { chatToOpen, rememberChat } from "@/lib/workspace.sidebar.last.ts";
 import { buildSidebar, isWorking, nextNeedsYou, nodeById, type ChatLine, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -143,11 +143,18 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     return () => document.removeEventListener("keydown", onKey);
   }, []); // reads `latest`: one listener for the pane's life
 
+  const fresh = useRef<{ id: string; back: Edit } | null>(null); // a group just made, still waiting for its first name
   const newGroup = (projects: string[] = []) => {
     const g = { id: newGroupId(), name: "New group", color: nextColor(doc) };
+    fresh.current = { id: g.id, back: takeBackGroup(g.id, Object.fromEntries(Object.entries(doc.member).filter(([p]) => projects.includes(p)))) };
     apply(addGroup(g, projects));
     setPrefs((p) => ({ ...p, folded: p.folded.filter((k) => k !== g.id) }));
     setRenaming(g.id);
+  };
+  const named = (id: string, none: boolean) => {
+    const made = fresh.current?.id === id ? fresh.current : null;
+    fresh.current = null;
+    if (made && none) apply(made.back);
   };
   const removeGroup = (g: SidebarGroup) => {
     const members = Object.entries(doc.member).filter(([, id]) => id === g.id).map(([p]) => p);
@@ -222,7 +229,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           {(model.groups.length > 0 || model.temp.length > 0) && (
             <ProjectsTree model={model} selected={root?.id} chatId={chatId} now={now} editable={editable}
               folded={folded} onFold={pa.onFold}
-              renaming={renaming} setRenaming={setRenaming} apply={apply}
+              renaming={renaming} setRenaming={setRenaming} onNamed={named} apply={apply}
               onReorder={pa.toManual} tags={doc.groups}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
               handlers={{ onOpen: openProject, onNewChat: (r) => open(r), onMenu: openMenu, onChatMenu: (at, chat) => setMenu({ kind: "chat", at, chat }), workingOf: (id) => workingFor(live, liveWorkers, id), lineOf: (id) => boardLineOf(live, id), teams, isExpanded: pa.isExpanded, onExpand: pa.onExpand }}

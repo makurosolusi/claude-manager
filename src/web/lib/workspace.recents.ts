@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { archiveSessions, unarchiveSessions } from "./sessions.archive.ts";
-import { call, forget } from "./managers.client.ts";
+import { unarchiveSessions } from "./sessions.archive.ts";
+import { call } from "./managers.client.ts";
 import { plural } from "./format.ts";
 import type { HistoryItem } from "./workspace.client.ts";
+import { apiJson } from "./workspace.files.ts";
 
 /** Most ids one archive call takes (the server caps a call at 500). */
 const ARCHIVE_CHUNK = 500;
@@ -43,12 +44,15 @@ export async function stopThen<T>(picks: readonly ChatPick[], forgetOne: (id: st
   }
 }
 
-/** Archives chats: an open chat is stopped first, then every session is hidden, which is reversible (the transcript stays on disk). */
-export const removeChats = (picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; archive: (ids: string[]) => Promise<unknown> } = { forget, archive: archiveSessions }): Promise<void> =>
-  stopThen(picks, d.forget, async (ids) => { for (let i = 0; i < ids.length; i += ARCHIVE_CHUNK) await d.archive(ids.slice(i, i + ARCHIVE_CHUNK)); });
+/** Runs `run` on `all`, one server call's worth at a time. */
+const inChunks = async <T,>(all: readonly T[], run: (some: T[]) => Promise<unknown>): Promise<void> => { for (let i = 0; i < all.length; i += ARCHIVE_CHUNK) await run(all.slice(i, i + ARCHIVE_CHUNK)); };
 
-/** Brings archived chats back to Recents. */
-export const restoreChats = (ids: readonly string[]): Promise<unknown> => unarchiveSessions(ids);
+/** Archives chats: they are only marked, and the server closes the open ones once the Undo time is over (workspace.chats.closing.ts). */
+export const removeChats = (picks: readonly ChatPick[]): Promise<void> => inChunks(picks, (some) =>
+  apiJson("POST", "/api/workspace/chats/archive", { json: { ids: some.map((p) => p.sessionId), open: some.filter((p) => p.live).map(({ id, sessionId }) => ({ id, sessionId })) } }));
+
+/** Brings archived chats back to Recents; one that is still open stays open, exactly as it was. */
+export const restoreChats = (ids: readonly string[]): Promise<void> => inChunks(ids, unarchiveSessions);
 
 /** One page of the project's chats archived by hand, newest first; `before` is the previous page's `next`. */
 export async function listArchived(root: string, before?: string): Promise<{ items: HistoryItem[]; next: string | null }> {

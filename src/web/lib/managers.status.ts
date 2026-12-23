@@ -46,6 +46,7 @@ function suspended(m: Source, now: number): RowStatus {
   if (m.exit?.problem === "interrupted") {
     return row("stopped", "Interrupted", "danger", since([m.lastError?.message, countdown(m.resumeAt, now)].filter(Boolean).join(" · ") || "Suspended mid-work; no person rejected it"));
   }
+  if (why === "budget" && m.exit?.lifted) return row("sleeping", "Sleeping", "neutral", since("The budget pause is over. A message wakes it."));
   if (why === "budget") return row("paused", "Paused", "warning", since("Daily budget reached"));
   if (why === "reaped") {
     const n = minutesSince(m.lastEventAt, m.exit ? Date.parse(m.exit.at) : now);

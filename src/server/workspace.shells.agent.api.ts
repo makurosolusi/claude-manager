@@ -104,5 +104,5 @@ export function makeAgentRoutes(registry: ShellRegistry, deps: AgentDeps = defau
     return made instanceof Response ? made : Response.json(made, { status: 201 });
   }
 
-  return { read, write };
+  return { read, write, busy: runner.busy };
 }

@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { nameOutcome } from "../src/web/components/workspace.projects.group.tsx";
 import { ProjectsStrip } from "../src/web/components/workspace.projects.strip.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "../src/web/lib/workspace.sidebar.keys.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import {
   addGroup, deleteGroup, dropEdit, LIMITS, mergeOrder, moveGroupBy, emptySidebar, isUnread, markSeen, markUnread, moveGroup, moveProjectBy, nextColor, placeProject, recolorGroup, renameGroup,
-  restoreGroup, setGroup, togglePin, togglePinChat,
+  restoreGroup, setGroup, takeBackGroup, togglePin, togglePinChat,
 } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, filterCount, initials, NO_FILTERS, nextNeedsYou, ownerOf, shortAgo, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
 import { DEFAULT_PREFS, parsePrefs } from "../src/web/lib/workspace.sidebar.use.ts";
@@ -18,6 +19,22 @@ const root = (id: string) => ({ id, name: id.split("/").pop()!, path_display: id
 const mgr = (id: string, cwd: string, status: string, over: Partial<ManagerRow> = {}) => ({ id, cwd, status, createdAt: ago(60), lastEventAt: ago(5), ...over }) as ManagerRow;
 const W = { id: "work", name: "Work", color: "blue" as const };
 const P = { id: "play", name: "Play", color: "green" as const };
+
+describe("a new group that never got a name (X24)", () => {
+  test("Esc or an empty box counts as no name; Enter on the suggested name keeps it", () => {
+    expect(nameOutcome("Work", "New group", false)).toEqual({ name: null, none: true });
+    expect(nameOutcome("  ", "New group", true)).toEqual({ name: null, none: true });
+    expect(nameOutcome("New group", "New group", true)).toEqual({ name: null, none: false });
+    expect(nameOutcome(" Work ", "New group", true)).toEqual({ name: "Work", none: false });
+  });
+  test("it leaves no group, and its projects go back to the groups they were in", () => {
+    const before = addGroup(W, ["/a"])(emptySidebar());
+    const made = addGroup(P, ["/a", "/b"])(before);
+    expect(made.member).toEqual({ "/a": "play", "/b": "play" });
+    expect(takeBackGroup("play", { "/a": "work" })(made)).toEqual(before);
+    expect(takeBackGroup("play", { "/a": "gone" })(made).member).toEqual({}); // that group was deleted meanwhile
+  });
+});
 
 describe("sidebar edits", () => {
   test("group CRUD: add with projects, rename (blank ignored), recolour, delete ungroups, undo restores place and members", () => {
