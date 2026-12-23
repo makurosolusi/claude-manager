@@ -119,6 +119,19 @@ describe("what a request cost (C8, S7)", () => {
     s.paid(61, 9);
     expect(s.cost()).toEqual({ usd: 1.5, helpers: 0, about: false });
   });
+  test("a message no turn took up yet starts nothing: what runs is still for the one before, and no turn is counted twice", () => {
+    const s = setup();
+    const t = s.file(s.say("u1", "add a login page please", 0), "Add a login page");
+    s.say("u2", "and then the shop page too", 2);
+    s.usage.run("DELETE FROM prompts WHERE uuid = 'u2'");
+    const again = s.say("u3", "the login page also needs a logo", 4);
+    fileRows({ db: s.db, now: () => T0 }, { ids: [again], action: "merge", into: t.id, by: "manager:1" });
+    s.paid(1, 1);
+    s.paid(3, 1);
+    s.paid(5, 1);
+    s.move(t.id, "done", 6);
+    expect(s.cost()).toEqual({ usd: 3, helpers: 0, about: false });
+  });
   test("the running card gets it too, and where it is recorded never reaches the page", () => {
     const s = setup();
     const t = s.file(s.say("u1", "add a login page please", 0), "Add a login page");

@@ -68,8 +68,8 @@ export interface CostRefs {
   /** Every helper once. */
   agentIds: string[];
   helpers: number;
-  /** The owner's messages filed on it; the chat's turns count for it from each until `next`, his message after that (null: none yet). */
-  turns: (MessageRef & { next: MessageRef | null })[];
+  /** His messages in the chat from the first one filed on it, in order: the chat's turns count for it from each `own` one to the next. */
+  messages: (MessageRef & { own: boolean })[];
   /** When the request was closed; the turn after that is not its own. */
   endedAt: number | null;
   /** A helper or a turn also worked on something else. */
