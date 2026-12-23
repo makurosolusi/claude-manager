@@ -103,20 +103,21 @@ export function bridgePermission(o: {
   carried?: { id?: string } & Partial<HandoffClock>;
   /** Whether the worker tracker knows this helper; a card of an unknown one never waits long. */
   knows?: (agentId: string) => boolean;
-}): void {
+  /** The card's wait changed after it was announced: show it and save it again. */
+  extended?: () => void;
+}): Promise<void> {
+  const started = Date.now();
   const { rec, req, now, d, carried } = o;
   const kind = kindOf(req.toolName);
   // Only a known helper's tool call may wait long; a restored card that was not long stays so.
   const long = !!req.agentId && kind === "tool" && (!carried?.createdAt || carried.file !== undefined) && (o.knows?.(req.agentId) ?? false);
-  // The stamp is taken again for a restored card too: it must still pass the check, but the first stamp is the one kept.
-  const stamp = long ? fileStamp(req.toolName, req.input, rec.cwd, o.log) : null;
-  const file = stamp === null ? null : carried?.file ?? stamp;
-  const branch = file === null ? null : carried?.branch ?? branchOf(rec.cwd, o.log);
+  // A restored long card keeps its first stamp and clock at once; a new one starts normal. Both are checked below.
+  const restored = long && carried?.file !== undefined && carried.branch !== undefined ? { cwd: rec.cwd, branch: carried.branch, file: carried.file } : null;
   const a = d.approvals.createApproval({
     managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind,
     ...(req.agentId ? { agentId: req.agentId } : {}), suggestions: req.suggestions,
     ...(carried?.id ? { id: carried.id } : {}), ...(carried?.createdAt ? { createdAt: carried.createdAt } : {}),
-    ...(file !== null && branch !== null ? { wait: { cwd: rec.cwd, branch, file } } : {}),
+    ...(restored ? { wait: restored } : {}),
   }, now);
   const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now, o.log);
   const { managerApprovals: managerPath, managerApprovalGraceMin: graceMin } = managerPathOf(a, o.log);
@@ -135,4 +136,19 @@ export function bridgePermission(o: {
     d.onEvent({ type: "resolved", managerId: rec.id, approvalId: done.id, decision: done.resolution ?? done.status, by: done.by ?? "" });
     o.changed();
   });
+
+  if (!long || a.status !== "pending") return Promise.resolve();
+  // The card's own clock, moved on by the time the check took.
+  const later = () => new Date(now.getTime() + Date.now() - started);
+  return (async () => {
+    const file = await fileStamp(req.toolName, req.input, rec.cwd, o.log);
+    const branch = file === null ? null : await branchOf(rec.cwd, o.log);
+    if (file === null || branch === null) {
+      if (!restored) return;
+      d.approvals.shorten(a.id, later());
+    } else if (restored || !d.approvals.lengthen(a.id, { cwd: rec.cwd, branch, file }, later())) return;
+    // Sleep may have started while the check ran: a card that is long only now is put away like the others.
+    else if (!away) sleepCards([a], { d, log: o.log, managerId: rec.id, cwd: rec.cwd, snapshot: d.loadSnapshot(), now: later(), notify: o.notify, setTimer: o.setTimer, clearTimer: o.clearTimer });
+    o.extended?.();
+  })().catch((err: unknown) => o.log(`manager ${rec.id}: checking the long wait of approval ${a.id} failed: ${msg(err)}`));
 }

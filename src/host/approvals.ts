@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { APPROVAL_LONG_WAIT_MIN } from "../config/config.managers.limits.ts";
-import { type CardWait, lateRefusal } from "./approvals.wait.ts";
+import { type CardWait, lateRefusal, UNCHECKED } from "./approvals.wait.ts";
 import { realOr } from "./host.sleep.ts";
 import { isUnattended } from "../nodes/nodes.role.ts";
 import { SLEEP_UNATTENDED_DENY } from "../policy/policy.sleep.constants.ts";
@@ -63,6 +63,8 @@ export interface ApprovalDecision {
   answers?: Record<string, string>;
   always?: boolean;
 }
+
+export interface AnswerPayload { message?: string; answers?: Record<string, string>; always?: boolean }
 
 export type CliResult =
   | { behavior: "allow"; updatedInput: Record<string, unknown>; updatedPermissions?: PermissionUpdate[] }
@@ -165,6 +167,20 @@ export class Approvals {
     }, Math.max(0, ms)));
   }
 
+  /** The mirror of `shorten`: a pending, unexpired card whose long wait was checked after it was made. False when it stays as it is. */
+  lengthen(id: string, wait: CardWait, now: Date): boolean {
+    const a = this.items.get(id);
+    if (!a || a.wait || a.status !== "pending" || !a.expiresAt || now.getTime() >= Date.parse(a.expiresAt)) return false;
+    a.wait = wait;
+    const min = Math.max(this.timeoutMin, APPROVAL_LONG_WAIT_MIN);
+    const end = Date.parse(a.createdAt) + min * MINUTE_MS;
+    a.expiresAt = new Date(end).toISOString();
+    const t = this.timers.get(id);
+    if (t !== undefined) this.clearTimer(t);
+    this.arm(id, min, end - now.getTime());
+    return true;
+  }
+
   /** A long-waiting card falls back to the normal timeout, counted from its creation; past that it is denied now. */
   shorten(id: string, now: Date): void {
     const a = this.items.get(id);
@@ -200,8 +216,25 @@ export class Approvals {
     return done.sort((a, b) => b.answeredAt!.localeCompare(a.answeredAt!));
   }
 
-  /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. A `terminal` one: 409. */
-  answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string>; always?: boolean } = {}, now = this.now()): Approval {
+  /** Past the normal timeout on a long-waiting card: an allow then counts only if project and file are as they were. */
+  private isLate(a: Approval, now: Date): boolean {
+    return !!a.wait && now.getTime() - Date.parse(a.createdAt) > this.timeoutMin * MINUTE_MS;
+  }
+
+  /** `answer` with the check a late allow needs, made before anything is delivered. Others are answered at once. */
+  async answerChecked(id: string, by: string, decision: "allow" | "deny", payload: AnswerPayload = {}, now = this.now()): Promise<Approval> {
+    const a = this.items.get(id);
+    const late = decision === "allow" && a?.status === "pending" && this.isLate(a, now)
+      ? await lateRefusal({ tool: a.tool, input: a.input, wait: a.wait! })
+      : undefined;
+    return this.answer(id, by, decision, payload, now, late);
+  }
+
+  /**
+   * First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. A `terminal` one: 409.
+   * `late` is what `lateRefusal` said; without it a late allow of a long-waiting card is a deny.
+   */
+  answer(id: string, by: string, decision: "allow" | "deny", payload: AnswerPayload = {}, now = this.now(), late?: string | null): Approval {
     const a = this.items.get(id);
     if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found"); // before any 400 about the payload, so an unknown id is always a 404
     if (a.kind === "terminal") throw new CliError("this prompt is waiting in the terminal; answer it there", 1, "conflict");
@@ -210,15 +243,15 @@ export class Approvals {
     }
     const tooLate = decision === "allow" && by.startsWith("manager:") ? this.managerTooLate(id, now) : null;
     if (tooLate) throw new CliError(tooLate, 1, "conflict");
-    return this.resolve(id, { decision, by, ...payload }, now);
+    return this.resolve(id, { decision, by, ...payload }, now, late);
   }
 
   /** Applies an `awayDecision` (or any host-made decision, a `terminal` approval's too) through the same CAS. */
-  resolve(id: string, d: ApprovalDecision, now = this.now()): Approval {
+  resolve(id: string, d: ApprovalDecision, now = this.now(), late?: string | null): Approval {
     const a = this.items.get(id);
     if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found");
     if (a.status !== "pending") throw new CliError(`already answered by ${a.by}`, 1, "conflict");
-    return this.settle(id, { decision: d.decision, by: d.by, ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}), ...(d.always ? { always: true } : {}) }, now);
+    return this.settle(id, { decision: d.decision, by: d.by, ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}), ...(d.always ? { always: true } : {}) }, now, late);
   }
 
   /** Resolves once the approval is answered (immediately if it already is). */
@@ -235,7 +268,7 @@ export class Approvals {
     this.timers.clear();
   }
 
-  private settle(id: string, d: ApprovalDecision, now: Date): Approval {
+  private settle(id: string, d: ApprovalDecision, now: Date, late?: string | null): Approval {
     const a = this.items.get(id)!;
     if (a.status !== "pending") return a; // a timer firing after an answer
     const t = this.timers.get(id);
@@ -246,12 +279,9 @@ export class Approvals {
       if (a.expiresAt && now.getTime() >= Date.parse(a.expiresAt)) {
         d = { decision: "deny", by: "timeout", message: timeoutMessage(Math.round((Date.parse(a.expiresAt) - Date.parse(a.createdAt)) / MINUTE_MS)) };
         a.voided = true;
-      } else if (a.wait && now.getTime() - Date.parse(a.createdAt) > this.timeoutMin * MINUTE_MS) {
-        const late = lateRefusal({ tool: a.tool, input: a.input, wait: a.wait });
-        if (late) {
-          d = { decision: "deny", by: d.by, message: late };
-          a.voided = true;
-        }
+      } else if (this.isLate(a, now) && late !== null) {
+        d = { decision: "deny", by: d.by, message: late ?? UNCHECKED };
+        a.voided = true;
       }
     }
     const resolution: Resolution = d.by === "timeout" ? "timeout" : d.by === "away" ? "away" : d.by === BY_TERMINAL ? "terminal" : d.decision;

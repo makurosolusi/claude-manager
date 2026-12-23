@@ -310,7 +310,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const a = args as Record<string, unknown>;
       const answers = isRecord(a.answers) ? (a.answers as Record<string, string>) : undefined;
       const message = optStr(a, "message") ?? optStr(a, "response");
-      return d.approvals.answer(str(a, "approvalId"), str(a, "by"), args.decision, { ...(message ? { message } : {}), ...(answers ? { answers } : {}), ...(a.always === true ? { always: true } : {}) });
+      return d.approvals.answerChecked(str(a, "approvalId"), str(a, "by"), args.decision,{ ...(message ? { message } : {}), ...(answers ? { answers } : {}), ...(a.always === true ? { always: true } : {}) });
     },
   };
 }
