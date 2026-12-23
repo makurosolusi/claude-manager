@@ -71,7 +71,13 @@ export function restartWords(line: string): string {
   return `${lead}${m[2] ?? ""}`;
 }
 
-/** Why a task stands still, when the host wrote it for itself (`track` in src/tasks/tasks.sync.ts). */
+/** `HOST_RESTART_NOTE` (src/host/crash.recovery.ts) without its "[claude-manager]" mark: the manager gets it in English. */
+const RESTART_NOTE = "The host restarted while you were working; check the last step before redoing anything.";
+const NOTE_SAY = words({ restart: RESTART_NOTE }, { restart: "Dimulai ulang di tengah pekerjaan; langkah terakhir diperiksa dulu sebelum ada yang diulang." });
+/** A host note as the chat draws it: that sentence in the page's words, the rest of the text as it is. */
+export const restartNoteWords = (note: string): string => note.replace(RESTART_NOTE, () => NOTE_SAY().restart);
+
+/** Why a task stands still,when the host wrote it for itself (`track` in src/tasks/tasks.sync.ts). */
 const TASK_SAY = words(
   {
     // The host writes this for every stop of its own: a silent or looping helper, and one cut off by a restart.

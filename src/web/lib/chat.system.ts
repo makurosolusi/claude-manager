@@ -1,6 +1,7 @@
 import { MARK_RE } from "../../control/message.mark.ts";
 import { headerTrusted, parseIdentity } from "../../control/peer.identity.ts";
 import { words } from "../../lang/lang.ts";
+import { restartNoteWords } from "./host.words.ts";
 
 const SAY = words(
   {
@@ -114,7 +115,7 @@ export function classifySystemMessage(text: string, meta: SysMeta): SysMessage |
   const host = HOST_RE.exec(text);
   if (host) {
     const lead = handOverLead(host[1]!);
-    return { kind: "notice", sender: SYSTEM, title: noteTitle(host[1]!) ?? "claude-manager", body: host[1]!, time, ...(lead ? { lead } : {}) };
+    return { kind: "notice", sender: SYSTEM, title: noteTitle(host[1]!) ?? "claude-manager", body: restartNoteWords(host[1]!), time, ...(lead ? { lead } : {}) };
   }
   return null;
 }
