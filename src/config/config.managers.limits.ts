@@ -8,6 +8,8 @@ export const HOST_IDLE_SUSPEND_MIN = 30;
 export const WORKSPACE_IDLE_STOP_MIN = 10;
 /** Minutes a worker's approval waits for the owner before it is denied. */
 export const APPROVAL_TIMEOUT_MIN = 60;
+/** Minutes a harmless request of a chat manager's helper waits instead (approvals.wait.ts decides which). */
+export const APPROVAL_LONG_WAIT_MIN = 480;
 /** Automatic resumes after a crash inside `CRASH_WINDOW_MIN`; one more crash is a crash loop and stops them. */
 export const CRASH_MAX_RESUMES = 3;
 export const CRASH_WINDOW_MIN = 10;

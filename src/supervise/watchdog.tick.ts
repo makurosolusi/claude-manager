@@ -42,6 +42,8 @@ export interface TickDeps extends Omit<LadderDeps, "log"> {
   /** Live managers: id, mid-turn, and the path of its own transcript (null while unknown). */
   managers(): WatchManager[];
   workers(managerId: string): WorkerView[];
+  /** Agent ids of the workers whose permission request still waits for an answer. */
+  asking?(managerId: string): Set<string>;
   /** The manager's running background shells; absent: none watched. */
   shells?(managerId: string): ShellInfo[];
   /** The worker's brief, for its `time cap:`; null when unknown. */
@@ -73,6 +75,8 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
   const shellWatch = new ShellWatch(d);
   const states = new Map<string, WatchState>();
   const monitor = new BudgetMonitor();
+  // Per worker that waited for an answer: it writes no beat while blocked, so silence starts at `last`, and `total` is no run time.
+  const asked = new Map<string, { last: number; total: number; open: boolean }>();
   let sweptAt = -Infinity;
   const read = (k: string, path: string | null, now: number): WatchState => {
     const st = states.get(k) ?? newWatchState(now);
@@ -103,13 +107,19 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       }
     }
     states.delete(k);
+    asked.delete(k);
     board.delete(k);
   };
 
   async function manager(m: WatchManager, now: number, seen: Set<string>): Promise<void> {
     const views = d.workers(m.id);
     await shellWatch.step(m.id, d.shells?.(m.id) ?? [], now); // late and very-late background shells
-    const beats = (d.beats ?? readBeats)(m.id);
+    const asking = d.asking?.(m.id);
+    for (const id of asking ?? []) {
+      const a = asked.get(`${m.id}/${id}`);
+      asked.set(`${m.id}/${id}`, { last: now, total: a ? a.total + (a.open ? now - a.last : 0) : 0, open: true });
+    }
+    const beats = new Map([...(d.beats ?? readBeats)(m.id)].map(([id, b]) => [id, { ...b, ts: Math.max(b.ts, asked.get(`${m.id}/${id}`)?.last ?? b.ts) }]));
     const g = waitGraph(m.id, views, beats, now);
     const dead = new Map(g.dead.map((x) => [x.target.agentId, x]));
     for (const w of views) {
@@ -127,9 +137,15 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       const bud = monitor.step(k, w.transcriptPath, w.type, plan?.tokens);
       const found: Finding[] = gone
         ? [{ kind: "wait-dead", clear: true, detail: `wait-dead: ended ${Math.floor((now - gone.endedAt) / MIN)}m ago, still listed running`, suggest: "TaskStop it and read its transcript" }]
-        : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt, expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
+        : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt: startedAt + (asked.get(k)?.total ?? 0), expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
       const live = !gone && health !== "done" && health !== "ended";
-      const findings = [...found, ...(bud.finding && live ? [bud.finding] : []), ...(live ? loopFindings(st) : [])];
+      // Waiting for an answer is no stall: no alert, drain or stop, and the wait does not count against it afterwards.
+      const asks = asking?.has(w.agentId) ?? false;
+      if (asks) {
+        st.lastGrowthAt = st.lastProgressAt = now;
+        for (const c of st.open.values()) c.at = now;
+      } else if (asked.has(k)) asked.get(k)!.open = false;
+      const findings = asks ? [] : [...found, ...(bud.finding && live ? [bud.finding] : []), ...(live ? loopFindings(st) : [])];
       const rid = ridOf(w.agentId);
       const target: WatchTarget = {
         managerId: m.id, agentId: w.agentId, taskId: w.taskId, role: w.type, rid, unsafe: w.unsafe, tokens: bud.used,
@@ -226,6 +242,7 @@ export function assistantCites(path: string | null, from: number, tokens: string
 export interface WatchHost {
   list(): { id: string; pid: number | null; status: string; projectKey?: string }[];
   workerList(id: string): WorkerView[];
+  approvalsOf?(id: string): { agentId?: string }[];
   shellInfos?(id: string): ShellInfo[];
   managerIdle(id: string): boolean;
   workerControl(id: string): {
@@ -252,6 +269,7 @@ export function hostWatchDeps(reg: WatchHost, notifyCommand: string[] | null, lo
   return {
     managers: () => reg.list().filter((m) => m.pid !== null).map((m) => ({ id: m.id, working: m.status === "working", transcript: transcript(m.id) })),
     workers: (id) => reg.workerList(id),
+    asking: (id) => new Set((reg.approvalsOf?.(id) ?? []).flatMap((a) => a.agentId ?? [])),
     shells: (id) => reg.shellInfos?.(id) ?? [],
     brief: (id, taskId) => reg.workerControl(id).workers.brief(taskId)?.prompt ?? null,
     alert: (id, agentId, text) => appendAlert(id, { kind: "watch", agentId, text }).id,

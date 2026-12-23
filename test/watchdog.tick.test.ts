@@ -40,6 +40,19 @@ describe("hang (the former stall tick)", () => {
     expect(r.alerts.map((a) => a.agentId)).toEqual(["ag1aaaaaaa", "ag1aaaaaaa"]);
   });
 
+  test("a worker waiting for an answer is left alone, and the wait does not count as silence afterwards", async () => {
+    writeBeat(MID, "ag1aaaaaaa", beat({ ts: T0 - 10 * MIN, tool: "Bash" }));
+    const asking = new Set(["ag1aaaaaaa"]);
+    const { r, clock, tick } = ticker(() => [view()], { asking: () => asking });
+    await tick();
+    clock.now = T0 + 7 * 60 * MIN;
+    await tick();
+    asking.clear();
+    clock.now += MIN;
+    await tick();
+    expect([r.alerts.length, r.drains.length, r.stops.length]).toEqual([0, 0, 0]);
+  });
+
   test("a worker that is not running in the registry is never watched", async () => {
     writeBeat(MID, "ag1aaaaaaa", beat({ ts: T0 - 10 * MIN }));
     const { r, tick } = ticker(() => [view({ status: "completed" })]);

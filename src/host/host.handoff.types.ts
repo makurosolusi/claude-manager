@@ -79,6 +79,13 @@ export interface ChildSnapshot {
   unechoed: { uuid: string; text: string }[];
 }
 
+export interface HandoffClock {
+  createdAt: string;
+  /** Only on a long-waiting card: the manager folder's branch and the target file's stamp when it was made. */
+  branch?: string;
+  file?: string;
+}
+
 /** `handoff.json`. */
 export interface HandoffFile extends ChildSnapshot {
   v: typeof HANDOFF_VERSION;
@@ -89,6 +96,8 @@ export interface HandoffFile extends ChildSnapshot {
   notified: string[];
   /** Approval id of each pending request (request id -> approval id), so a restored approval keeps the id its buttons carry. */
   approvalIds?: Record<string, string>;
+  /** When each pending card was made (by request id), so the next host does not start its clock again. */
+  approvalClocks?: Record<string, HandoffClock>;
   /** The child's workers and background shells, so the next host still counts them as busy (older files: none). */
   workers?: WorkersSaved;
   /** Registry flags of the live child. */

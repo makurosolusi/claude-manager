@@ -410,7 +410,12 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const show = { ...showVerbs({ emit: (e) => subscribers.emit(e), tabs: () => Number(subscribers.has(GLOBAL_FEED)), nameOf: (id) => reg.list().find((m) => m.id === id)?.callName, list: () => reg.list() }), ...centralVerbs({ reg, paused, db: tasks.db, folders: () => folders.folders(), log }) }; // T-854: Central's verbs ride with show
   // Each sleep change also reaches the live managers it covers as an app turn (sleep.notice.ts).
   const sleepNotice = sleepNotifier({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused, log });
-  const onSleepEvent = (e: HostEvent) => (onEvent(e), e.type === "sleep" && void sleepNotice(e.event));
+  const onSleepEvent = (e: HostEvent) => {
+    onEvent(e);
+    if (e.type !== "sleep") return;
+    if (e.event.action === "on") reg.sleepStarted(); // before the notice: a waiting request is answered as he falls asleep
+    void sleepNotice(e.event);
+  };
   const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
   // "Don't ask" lent for one task ends here; a task list that can't be read ends it too.
   const loanTick = () => reg.lendTick((id, working) => {

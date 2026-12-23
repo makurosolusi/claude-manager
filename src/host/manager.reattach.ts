@@ -111,6 +111,7 @@ export interface HandoffHost {
   stopWhenQuiet: (id: string) => Promise<boolean>;
   /** The manager's pending approvals: request id -> approval id. */
   approvalIds?: (id: string) => Record<string, string>;
+  approvalClocks?: (id: string) => HandoffFile["approvalClocks"];
   log: (line: string) => void;
 }
 
@@ -138,7 +139,7 @@ export async function handoffChildren(h: HandoffHost, o: HandoffOptions = {}): P
       if (!existsSync(childPaths(id).meta)) throw new Error("it has no meta.json"); // checked before its reading stops
       const snap = await l.child.handoff(o.writerDrainMs ?? HANDOFF_WRITER_DRAIN_MS);
       if (!snap) throw new Error("its stdin writes did not drain in time, or it runs on pipes");
-      writeJsonAtomic(childPaths(id).handoff, handoffFileOf(id, l, snap, h.approvalIds?.(id) ?? {}));
+      writeJsonAtomic(childPaths(id).handoff, handoffFileOf(id, l, snap, h.approvalIds?.(id) ?? {}, h.approvalClocks?.(id)));
       handedOff.push(id);
     } catch (err) {
       h.log(`handoff: manager ${id} is cut and resumed by the next host: ${msg(err)}`);

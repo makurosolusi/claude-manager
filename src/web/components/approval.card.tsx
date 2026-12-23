@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import { words } from "../../lang/lang.ts";
 import { AlwaysUndoLine, EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
-import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
+import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer, voidedText } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -72,7 +72,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   const always = alwaysLabel(suggestions);
   const choice = alwaysChoice(suggestions);
   const answer = (body: Body) => send(() => answerApproval(approval.id, body), (a) => {
-    setDone({ text: `${SAY().answered(a.status === "allowed", whoAnswered(a.by, deviceNames))}${body.always ? ` · ${always ?? SAY().remembered}` : ""}`, at: a.answeredAt });
+    setDone({ text: voidedText(a) ?? `${SAY().answered(a.status === "allowed", whoAnswered(a.by, deviceNames))}${body.always ? ` · ${always ?? SAY().remembered}` : ""}`, at: a.answeredAt });
     onAnswered?.(a);
   });
   const t = SAY();

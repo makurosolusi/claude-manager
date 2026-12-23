@@ -20,10 +20,10 @@ const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
 export const checkpointPath = (id: string): string => join(childPaths(id).dir, CHECKPOINT_FILE);
 
 /** The `handoff.json` body of `l`'s child at `snap` (shared by the graceful handoff and the checkpoint). */
-export function handoffFileOf(id: string, l: LiveChild, snap: ChildSnapshot, approvalIds: Record<string, string>): HandoffFile {
+export function handoffFileOf(id: string, l: LiveChild, snap: ChildSnapshot, approvalIds: Record<string, string>, approvalClocks: HandoffFile["approvalClocks"] = {}): HandoffFile {
   const meta = JSON.parse(readFileSync(childPaths(id).meta, "utf8")) as ChildMeta;
   return {
-    ...snap, v: HANDOFF_VERSION, id, pid: meta.pid, startMs: meta.startMs, notified: snap.pending.map((r) => r.requestId), approvalIds,
+    ...snap, v: HANDOFF_VERSION, id, pid: meta.pid, startMs: meta.startMs, notified: snap.pending.map((r) => r.requestId), approvalIds, approvalClocks,
     workers: l.workers.save(), turnOpen: l.turnOpen, activeAt: l.activeAt, savedAt: Date.now(),
   };
 }
@@ -45,6 +45,7 @@ export interface CheckpointOptions {
   /** False once the child was replaced or the host is closing: nothing is written. */
   current: () => boolean;
   approvalIds: () => Record<string, string>;
+  approvalClocks?: () => HandoffFile["approvalClocks"];
   log: (line: string) => void;
   /** Test seam: the file write. */
   write?: CheckpointWrite;
@@ -71,7 +72,7 @@ export function scheduleCheckpoint(id: string, l: LiveChild, o: CheckpointOption
     try {
       const snap = d.l.child.checkpoint();
       if (!snap) return;
-      data = JSON.stringify(handoffFileOf(id, d.l, snap, d.o.approvalIds()));
+      data = JSON.stringify(handoffFileOf(id, d.l, snap, d.o.approvalIds(), d.o.approvalClocks?.()));
     } catch (err) {
       // ENOENT: the child exited between the event and now and its chat dir (meta.json) is gone; nothing to keep.
       if (errCode(err) !== "ENOENT") d.o.log(`manager ${id}: taking its checkpoint failed; a forced host restart would cut it: ${msg(err)}`);

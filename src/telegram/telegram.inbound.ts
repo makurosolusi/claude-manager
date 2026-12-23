@@ -5,6 +5,7 @@ import { detectOrder, detectRevoke } from "../policy/policy.orders.detect.ts";
 import type { OrderCap } from "../policy/policy.orders.ts";
 import type { CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing } from "./telegram.contracts.ts";
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
+import { configuredLanguage, pickLang, t } from "./telegram.lang.ts";
 import { voiceOnWords, type Listened } from "./telegram.listen.ts";
 import type { ProfileScreens } from "./telegram.profile.ts";
 import { isYesToAll } from "../tasks/questions.detect.ts";
@@ -122,6 +123,8 @@ export function createInbound(d: InboundDeps): TelegramInbound {
   const orders = new Map<string, { managerId: string; text: string; at: number }>();
   let window: number[] = [];
   let limitedAt = 0;
+  /** His last typed words: the language of a note when no owner language is set. */
+  let lastText = "";
   const say = (text: string) => d.push(reply(text));
   const button = (text: string, action: CallbackGrant["action"], target: string, ttl: number) => ({ text, callback_data: d.callbacks.issue(action, target, ttl) });
 
@@ -253,6 +256,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       return;
     }
     const text = (m.text ?? m.caption ?? "").trim();
+    if (text && !text.startsWith("/")) lastText = text;
     const heard = !text && m.voice !== undefined && d.listen ? d.listen : null;
     // Every owner message, commands and refused photos included, goes into the conversation history; a voice note once heard.
     if (!heard) d.record?.(m);
@@ -278,7 +282,8 @@ export function createInbound(d: InboundDeps): TelegramInbound {
         const pending = a.items.find((x) => x.id === approvalId);
         const q = option !== undefined && pending ? (pending.input.questions as { question: string; options: { label: string }[] }[] | undefined)?.[0] : undefined;
         const answers = q ? { [q.question]: q.options[Number(option)]?.label ?? "" } : undefined;
-        await d.call("approval.answer", { approvalId, decision: g.action === "approval.allow" ? "allow" : "deny", by, ...(answers ? { answers } : {}) });
+        const done = await d.call("approval.answer", { approvalId, decision: g.action === "approval.allow" ? "allow" : "deny", by, ...(answers ? { answers } : {}) });
+        if (done?.voided) return t(pickLang(configuredLanguage(d.log), lastText)).voided(done.by === "timeout");
         return g.action === "approval.allow" ? (answers ? `Answered: ${Object.values(answers)[0]}` : "Allowed once.") : "Denied.";
       }
       case "policy.approve":

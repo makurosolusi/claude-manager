@@ -79,6 +79,8 @@ export async function managerAnswer(args: unknown, d: ManagerAnswerDeps): Promis
   if (decision === "allow") {
     const rule = blocked(approval, snap!, cwd, managerId);
     if (rule) refuse(`The owner's protection blocks this (${rule}); it can't be approved by a manager.`);
+    const tooLate = d.approvals.managerTooLate(approvalId, now);
+    if (tooLate) refuse(tooLate);
   }
   // Logged before the answer: an answer nobody can see in the log never happens.
   (d.record ?? appendDecision)({
