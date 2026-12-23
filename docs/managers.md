@@ -288,6 +288,14 @@ A chat condenses near 200,000 tokens ([configuration.md](configuration.md#connec
 
 After every condensing, the host's or Claude Code's own, the host compares the requests and questions in the carry-over with the board. What is missing goes to the manager with its next turn; the chat page does not show that note. The chat shows one quiet line: "Tidying memory…" while it runs, then "Memory tidied · 12 open things carried over" (open requests and questions). A chat that got too long repairs itself ([troubleshooting.md](troubleshooting.md)).
 
+## Limits on token use
+
+The app holds these in every project; nobody has to set them.
+
+- Every chat condenses at 200,000 tokens and keeps its prompt cache for one hour, unless you chose your own window or cache lifetime.
+- A coder, tester, writer or debugger runs on opus only when its brief has a line `Why opus:` with a reason of at least 15 characters. Architect, reviewer and your own agents are free.
+- A helper past 150,000 tokens of context is told once to commit what is done and report the rest as open. Past 250,000 only `git add`, `commit`, `status`, `diff`, a test run that names what it runs, and the report go through.
+
 ## Self-work meter
 
 The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" per manager. A "Doing the work itself" badge appears when the manager does more than it delegates. The Abilities tab ends with the same line.

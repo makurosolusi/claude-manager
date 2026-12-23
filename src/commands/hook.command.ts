@@ -13,6 +13,7 @@ import { decideInProcess } from "../policy/policy.eval.process.ts";
 import { type AuditDetail, auditDetail, readLogDetail } from "../policy/audit.detail.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
 import { governorResult } from "../policy/worker.governor.ts";
+import { helperTokens, sizeNote, sizeResult } from "../policy/worker.size.ts";
 import { escalationResult } from "./hook.escalate.ts";
 import { appendAudit, auditLine, safe } from "./hook.audit.ts";
 import { BASELINE_SNAPSHOT, loadSnapshot } from "./hook.snapshot.blocks.ts";
@@ -101,7 +102,8 @@ export async function runPreToolUse(): Promise<number> {
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
   // A browser outside `claude-manager browser`: ad-hoc browsing is denied; a project's own Playwright test run is a notice (allowed, flagged, with a note).
   const flagged = attempt("browser guard", () => outOfBandResult(input));
-  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
+  const tokens = attempt("helper size", () => helperTokens(input));
+  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
   if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {
@@ -111,7 +113,9 @@ export async function runPreToolUse(): Promise<number> {
   const note = flagged?.notice ? flagged : null;
   // An allowed test run may open a browser: who asked is noted for the process scan (browser.seen.ts).
   if (note) attempt("browser note", () => writeSeenNote(input, process.ppid));
-  process.stdout.write(await withEvents(input, result, note?.reason ?? null));
+  // Only for a call that goes ahead: a denial carries no context, and the helper is told once.
+  const size = result?.decision === "deny" ? null : attempt("helper size note", () => sizeNote(input, process.env, tokens));
+  process.stdout.write(await withEvents(input, result, [note?.reason, size].filter(Boolean).join("\n") || null));
   if (note) attempt("audit", () => record(input, note, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
   if (result) attempt("audit", () => record(input, result, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
   return 0;

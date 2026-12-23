@@ -76,9 +76,25 @@ export function runningWorkers(managerId: string, now: number): string[] {
   return running.filter((e): e is { id: string; t: number } => !!e && typeof e.t === "number" && now - e.t < RUNNING_FRESH_MS).map((e) => String(e.id));
 }
 
-/** The denial for a manager's Agent launch when too many workers run for this machine, or null. `machine` is a test seam. */
+/** Roles whose work the default model does well: opus for them needs a reason in the brief. */
+const REASON_ROLES: ReadonlySet<unknown> = new Set(["coder", "tester", "writer", "debugger"]);
+/** A line of its own, with at least 15 characters of reason. */
+const WHY_OPUS_RE = /^[ \t]*Why opus:[ \t]*\S.{13,}\S/m;
+export const OPUS_REASON = 'claude-manager: opus costs several times more. Leave the model out (sonnet), or add a line "Why opus: <reason>" to the brief.';
+
+/** The denial for a helper asked to run on opus with no reason, or null. */
+function opusResult(input: HookInput): PolicyResult | null {
+  const ti = (input.tool_input ?? {}) as { model?: unknown; subagent_type?: unknown; prompt?: unknown };
+  if (ti.model !== "opus" || !REASON_ROLES.has(ti.subagent_type) || WHY_OPUS_RE.test(String(ti.prompt ?? ""))) return null;
+  return { decision: "deny", row: "unknown", cap: null, rule: "worker:opus", reason: OPUS_REASON };
+}
+
+/** The denial for an Agent launch: opus with no reason, or (a manager's) too many workers for this machine; else null. `machine` is a test seam. */
 export function governorResult(input: HookInput, env: Record<string, string | undefined>, now = Date.now(), machine: () => MachineLoad = readMachine): PolicyResult | null {
-  if ((input.tool_name !== "Agent" && input.tool_name !== "Task") || (input.agent_id !== undefined && input.agent_id !== null)) return null;
+  if (input.tool_name !== "Agent" && input.tool_name !== "Task") return null;
+  const opus = opusResult(input);
+  if (opus) return opus;
+  if (input.agent_id !== undefined && input.agent_id !== null) return null;
   const managerId = env[HOST_SESSION_ENV] || input.session_id;
   if (typeof managerId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(managerId)) return null;
   const self = typeof input.tool_use_id === "string" && input.tool_use_id ? input.tool_use_id : null;
