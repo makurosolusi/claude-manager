@@ -3,6 +3,8 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { leftTone } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtModel, fmtUsd } from "@/lib/format.ts";
+import { todayLine } from "@/lib/budget.model.ts";
+import { useNow } from "@/lib/now.ts";
 import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
 import { rerouteNote } from "@/lib/reroute.ts";
 import { asOf } from "@/lib/workspace.dock.read.ts";
@@ -56,15 +58,15 @@ export function SessionBody({ session: s }: { session: Numbers }) {
 }
 
 /** The line's parts: "Opus 5.6", "memory 90%", "$13.76", and "as of 14:02" for numbers from the last run. A part nobody reported is left out. */
-export function sessionParts(s: Numbers): { model: string; left: number | null; rest: string[] } {
+export function sessionParts(s: Numbers, now: number): { model: string; left: number | null; rest: string[] } {
   const left = contextLeft(s.usedPct);
-  return { model: s.model ? modelName(s.model) : "", left, rest: [s.costUsd > 0 ? fmtUsd(s.costUsd) : "", s.at ? asOf(s.at) : ""].filter(Boolean) };
+  return { model: s.model ? modelName(s.model) : "", left, rest: [left !== null && s.at ? asOf(s.at) : "", (s.today && todayLine(s.today, now, asOf)) ?? ""].filter(Boolean) };
 }
 
-/** This chat in one line of the column's head; a click opens the details. Nothing known, nothing shown. */
+/** This chat, and what all chats cost today, in one line of the column's head; a click opens this chat's details with its own cost. Nothing known, nothing shown. */
 export function SessionLine({ chat, session }: { chat?: string; session: SessionData }) {
   const s = useSessionNumbers(chat, session);
-  const p = sessionParts(s);
+  const p = sessionParts(s, useNow());
   if (!p.model && p.left === null && !p.rest.length) return null;
   return (
     <details id="dock-session" className="group/session">
@@ -73,7 +75,7 @@ export function SessionLine({ chat, session }: { chat?: string; session: Session
         <span className="min-w-0">
           {p.model}
           {p.left !== null && <>{p.model && " · "}<span className={p.left <= 30 ? leftTone(p.left) : undefined}>memory {p.left}%</span></>}
-          {p.rest.map((x) => ` · ${x}`).join("")}
+          {(p.model || p.left !== null) && p.rest.length > 0 && " · "}{p.rest.join(" · ")}
         </span>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/session:rotate-90 motion-safe:transition-transform" />
       </summary>

@@ -67,8 +67,9 @@ export function checkValues(op: Op, raw: Values): Values {
   if (unknown) throw fail(op, `unknown input "${unknown}"`);
   const out: Values = {};
   for (const p of params) {
-    if (typeof raw[p] !== "string" || !raw[p]) throw fail(op, `<${p}> is required`);
-    out[p] = raw[p];
+    const v = typeof raw[p] === "number" ? String(raw[p]) : raw[p]; // an agent sends {"id": 12} as readily as "12"
+    if (typeof v !== "string" || !v) throw fail(op, `<${p}> is required`);
+    out[p] = v;
   }
   for (const f of fields) {
     const v = raw[f.name];

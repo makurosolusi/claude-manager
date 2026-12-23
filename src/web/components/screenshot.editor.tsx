@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from "react";
 import { ScreenshotToolbar } from "@/components/screenshot.toolbar.tsx";
-import { COLORS, commit, cropIndex, cropOf, emptyHistory, pushShape, redo, replaceAt, undo, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
+import { COLORS, commit, cropIndex, cropOf, emptyHistory, nextNumber, pushShape, redo, replaceAt, undo, type Pt, type Shape, type Tool } from "@/lib/screenshot.annotate.ts";
 import { cursorFor, fitRatio, hitHandle, hitTest, inRect } from "@/lib/screenshot.geometry.ts";
 import { dragShapes, press, selectedIndex, type Drag, type Selection } from "@/lib/screenshot.gesture.ts";
 import { overlay } from "@/lib/screenshot.overlay.ts";
@@ -16,19 +16,23 @@ const HIT_RADIUS = { mouse: 12, touch: 22 };
 const CLICK_SLOP = 3;
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-type Props = { source: Source; onCancel: () => void; onSend: (png: Blob) => void };
+type Props = {
+  source: Source; onCancel: () => void; onSend: (png: Blob) => void;
+  /** Opened to draw on a picture that is in the message already: starts with this tool instead of Crop, and says so on its button. */
+  draw?: { tool: Tool; sendLabel: string; label: string };
+};
 type Typing = { at: Pt; value: string; index: number | null; color: string };
 /** The editor opens as if Crop had just been chosen, so the first drag crops. */
 export const START = { tool: "crop", sel: "crop" } as const satisfies { tool: Tool; sel: Selection };
 
 /** Full-screen annotation editor: draw on a screenshot, then Send gives back a PNG within the chat image limit. */
-export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
+export function ScreenshotEditor({ source, onCancel, onSend, draw }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [tool, setTool] = useState<Tool>(START.tool);
+  const [tool, setTool] = useState<Tool>(draw?.tool ?? START.tool);
   const [color, setColor] = useState<string>(COLORS[0]);
   const [hist, setHist] = useState(emptyHistory);
-  const [sel, setSel] = useState<Selection>(START.sel);
+  const [sel, setSel] = useState<Selection>(draw ? null : START.sel);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [typing, setTyping] = useState<Typing | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
@@ -124,6 +128,7 @@ export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
     const p = at(e);
     // preventDefault: the mousedown that follows would take focus from the new input and close it.
     if (tool === "text") { if (onCanvas) { e.preventDefault(); setTyping({ at: p, value: "", index: null, color }); } return; }
+    if (tool === "number") { if (onCanvas) setHist((h) => pushShape(h, { kind: "number", color, at: p, n: nextNumber(h.now) })); return; }
     const started = press({ shapes: hist.now, tool, sel, color, p, radius: radiusFor(e), textSize: textSize() });
     if (!onCanvas && started.drag?.mode.type === "draw") return;
     setSel(started.sel);
@@ -166,19 +171,19 @@ export function ScreenshotEditor({ source, onCancel, onSend }: Props) {
   const send = async () => {
     setBusy(true);
     setError(null);
-    try { onSend(await exportPng(source, hist.now, IMAGE_MAX_BYTES)); } catch (e) { setError(`Could not prepare the screenshot: ${(e as Error).message}`); setBusy(false); }
+    try { onSend(await exportPng(source, hist.now, IMAGE_MAX_BYTES)); } catch (e) { setError(`Could not prepare the picture:${(e as Error).message}`); setBusy(false); }
   };
   const box = canvas.current?.getBoundingClientRect();
   const dragged = drag && drag.mode.type === "resize" ? cursorFor(drag.mode.handle) : drag?.mode.type === "move" ? "move" : null;
   const cursor = dragged ?? hover ?? (tool === "select" ? "default" : "crosshair");
 
   return (
-    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" {...FULL_PICTURE} aria-label="Annotate screenshot" className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
+    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" {...FULL_PICTURE} aria-label={draw?.label ?? "Annotate screenshot"} className={`fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white outline-hidden`}>
       <ScreenshotToolbar
         tool={tool} onTool={pick} color={color} onColor={recolor}
         canUndo={hist.past.length > 0} canRedo={hist.future.length > 0} onUndo={() => step(undo)} onRedo={() => step(redo)}
         ratio={ratio} onRatio={reshape} crop={cropOf(shapes)} onRemoveCrop={() => removeAt(cropIndex(hist.now))}
-        busy={busy} error={error} onCancel={onCancel} onSend={() => void send()}
+        busy={busy} error={error} onCancel={onCancel} onSend={() => void send()} sendLabel={draw?.sendLabel}
       />
       <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)} style={{ cursor }} className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-auto p-6">
         <canvas ref={canvas} width={bounds.w} height={bounds.h} aria-label="Screenshot" onDoubleClick={editText} className="max-h-full max-w-full touch-none bg-white object-contain" />

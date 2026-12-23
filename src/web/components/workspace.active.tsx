@@ -37,6 +37,13 @@ import { CHAT_COLUMN, READING_LINES, useChatDock } from "@/lib/workspace.layout.
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
 import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
+import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
+import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
+import { SilentLine } from "@/components/workspace.silent.tsx";
+import { stoppedByBudget } from "@/lib/budget.stop.ts";
+import { useNow } from "@/lib/now.ts";
+import { useRunsOut } from "@/lib/usage.speed.ts";
+import { useSilentCheck } from "@/lib/workspace.silent.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useChatLocate, type LocateTarget } from "@/lib/chat.locate.ts";
 import { useChatPlace } from "@/lib/chat.place.ts";
@@ -45,7 +52,7 @@ import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { useSessionSmart } from "@/lib/smart.client.ts";
-import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
+import { refreshInbox, useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import { takeDraft } from "@/lib/workspace.draft.ts";
 import { chatDraftKey, clearDraft } from "@/lib/chat.draft.ts";
@@ -90,11 +97,24 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const meta = useChatMeta(id);
   const hidePaths = usePrivacy();
   const attach = useAttachments(root?.id);
-  const out = useWorkspaceSend(id);
+  // Nothing runs that could take a message: it goes back into the box, and the bar over the box says why.
+  const out = useWorkspaceSend(id, (key) => { refreshInbox(); editPending(key); });
+  /** A failed message goes back into the box, in front of anything typed since, with its pictures and their numbers. */
+  function editPending(key: string): void {
+    const back = out.take(key);
+    if (!back) return;
+    const before = attach.restore(back.images);
+    setFill((f) => ({ text: shiftMarks(back.text, back.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
+  }
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;
-  const { scroll, standing, answer } = useAnswerScroll(id, s.view.chat, act.earlier.items);
+  const host = useHostState();
+  const runsOut = useRunsOut(s.view.chat.rateLimit, s.view.chat.turn === "running" || workingNow(s.view.workerViews).length > 0, useNow());
+  // Only helpers the host runs: those of a session a terminal holds cannot be asked or stopped from here.
+  const hosted = files.length ? null : s.view.workerViews;
+  useSilentCheck(id, hosted, s.setWorkers);
+  const { scroll, standing, answer, newAt } = useAnswerScroll(id, s.view.chat, act.earlier.items);
   const draft = useDraftText();
   const phone = usePhone();
   // The request card is drawn (not hidden for this chat), so on a phone it can carry the team line.
@@ -154,9 +174,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const sending = out.pending.some((x) => !x.error && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
-  const working = !crashed && (chat.turn === "running" || sending); // a dead child answers nothing: no stuck Working/Stop
+  const turnRuns = !crashed && !stoppedByBudget(m) && chat.turn === "running"; // a dead child answers nothing: no stuck Working/Stop
+  const working = !crashed && (turnRuns || sending);
   const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
-  const usage = usageNote(chat.rateLimit);
+  const usage = runsOut ?? usageNote(chat.rateLimit);
+  // A chat the spending limit stopped says so once, over the message box; its error line and health item would only repeat it.
+  const budgetStop = stoppedByBudget(m) && !sending;
   const paused = pausedNote(m, sending);
   // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
   const inChat = approvalIdsInChat(chat.messages.map((x) => x.text));
@@ -182,13 +205,6 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   /** Retry after an answer that changed files: the message waits in the box, in front of anything typed since. */
   const refill = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
   const canSend =!readOnly && m.status !== "exited";
-  /** A failed message goes back into the box, in front of anything typed since, with its pictures and their numbers. */
-  const editPending = (key: string) => {
-    const back = out.take(key);
-    if (!back) return;
-    const before = attach.restore(back.images);
-    setFill((f) => ({ text: shiftMarks(back.text, back.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
-  };
   const crew: Crew = {
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
@@ -204,7 +220,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     team: team ? { team, bots: botsOf(team, pool, s.view.workerViews, teamData.spend), managerId: id, workers: s.view.workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: setOpenWorker, onJump: jumpToDelegation } : undefined,
     root: m.cwd, // the chat's own folder: a link without `root` leaves the page on another project
     run: { speaker, live, waiting: waiting > 0, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: setOpenWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
-    session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd },
+    session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: () => { if (dock.drawerOpen) dock.close(); },
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },
   };
@@ -227,7 +243,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <ActiveHeaderActions dock={dock} live={live} title={central ? null : taskText(headTitle(m, board.board?.journeys) ?? "", hidePaths) || null} />
       <ShellDrawer taskId={openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
       {panelWorker && <WorkerPanel managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />}
-      {m.lastError && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
+      {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
       {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
       {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
       {!empty && !startup && board.board?.journeys?.length ? <div ref={scroll.aboveRef} className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} hidePaths={hidePaths} onAnswer={focusComposer} folded={!scroll.atBottom} onShown={setCardShown}
@@ -237,7 +253,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
+            : <ChatThread fates={board.board?.fates} newAt={newAt} crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={turnRuns} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>
@@ -247,9 +263,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       </PathContext.Provider>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
-          <ActiveStrips health={s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
+          {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
+          <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
+          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
-          {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, compact: runningShown ? "alert" : "slim" }} />}
+          {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
           <SimilarRequest draft={draft} />

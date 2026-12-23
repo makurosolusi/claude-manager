@@ -161,6 +161,13 @@ describe("HostBudget.apply", () => {
     expect(s.calls).toEqual(["interrupt a by budget", "stop a budget"]);
   });
 
+  test("runaway on a chat at rest: stopped, with no interrupt that would tell its finished work as cut", async () => {
+    const s = setup([{ id: "a" }]);
+    s.budget.apply(state("runaway", { a: entry("runaway") }));
+    await settle();
+    expect(s.calls).toEqual(["stop a budget"]);
+  });
+
   test("a manager missing from perManager falls back to the global daily level", async () => {
     const s = setup([{ id: "new" }]);
     s.budget.apply(state("paused", {}, 21, 20));
@@ -326,7 +333,7 @@ describe("'Paused by budget' ends with the pause (X14)", () => {
       expect(s.calls).toEqual([]);
       expect(s.recs[0]).toMatchObject({ status: "suspended", pid: null, exit: { reason: "budget", at: AT } });
       expect(s.recs[1]!.exit).toEqual({ ...exit, reason: "owner" });
-      expect(pausedNote(s.recs[0]!, false)).toBe("The budget pause is over. Send a message and Claude picks up where you left off.");
+      expect(pausedNote(s.recs[0]!, false)).toBeNull(); // it was at rest: nothing of the pause stays in the chat
       expect(managerStatus(s.recs[0]!, NOW.getTime()).reason).toContain("The budget pause is over.");
       s.budget.apply(lifted); // the next tick changes nothing more
       expect(s.told).toEqual(["a:0"]);

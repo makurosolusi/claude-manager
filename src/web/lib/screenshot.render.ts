@@ -2,7 +2,7 @@
 
 import { arrowHead, cropOf, fitSize, shrinkFactor, strokeFor, type Pt, type Rect, type Shape } from "@/lib/screenshot.annotate.ts";
 import { pixelate } from "@/lib/screenshot.pixelate.ts";
-import { pixelRect, type TextSize } from "@/lib/screenshot.geometry.ts";
+import { dotRadius, pixelRect, type TextSize } from "@/lib/screenshot.geometry.ts";
 
 export type Source = CanvasImageSource & { width: number; height: number };
 
@@ -10,7 +10,8 @@ const MAX_SHRINKS = 6;
 
 /** Text size that scales with the image like the stroke does. */
 const fontFor = (w: number, h: number) => strokeFor(w, h) * 6;
-const fontCss = (size: number) => `600 ${size}px system-ui, sans-serif`;
+const LINE_HEIGHT = 1.2;
+const fontCss =(size: number) => `600 ${size}px system-ui, sans-serif`;
 
 /** The room a text mark takes, measured with the font it is drawn in. */
 export const textSizeFor = (ctx: CanvasRenderingContext2D | null | undefined): TextSize => (text) => {
@@ -20,7 +21,7 @@ export const textSizeFor = (ctx: CanvasRenderingContext2D | null | undefined): T
   ctx.font = fontCss(size);
   const w = ctx.measureText(text).width;
   ctx.restore();
-  return { w, h: size * 1.2 };
+  return { w, h: size * LINE_HEIGHT };
 };
 
 function path(ctx: CanvasRenderingContext2D, pts: Pt[]) {
@@ -49,7 +50,20 @@ export function paint(ctx: CanvasRenderingContext2D, src: Source, shapes: readon
     }
     ctx.strokeStyle = ctx.fillStyle = s.color;
     if (s.kind === "box") ctx.strokeRect(s.rect.x, s.rect.y, s.rect.w, s.rect.h);
-    else if (s.kind === "pen") path(ctx, s.points);
+    else if (s.kind === "circle") { ctx.beginPath(); ctx.ellipse(s.rect.x + s.rect.w / 2, s.rect.y + s.rect.h / 2, s.rect.w / 2, s.rect.h / 2, 0, 0, 2 * Math.PI); ctx.stroke(); }
+    else if (s.kind === "number") {
+      const size = fontFor(w, h);
+      ctx.beginPath();
+      ctx.arc(s.at.x, s.at.y, dotRadius(size * LINE_HEIGHT), 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.save();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = fontCss(size);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(s.n), s.at.x, s.at.y);
+      ctx.restore();
+    } else if (s.kind === "pen") path(ctx, s.points);
     else if (s.kind === "arrow") { path(ctx, [s.from, s.to]); const [a, b] = arrowHead(s.from, s.to, lw * 5); path(ctx, [a, s.to, b]); }
     else { ctx.font = fontCss(fontFor(w, h)); ctx.textBaseline = "top"; ctx.fillText(s.text, s.at.x, s.at.y); }
   }

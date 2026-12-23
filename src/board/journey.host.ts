@@ -3,6 +3,7 @@ import { getTask, listHistory, runsOf, subtasksOf } from "../tasks/tasks.store.t
 import { OPEN_STATUSES, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
 import { roleStats, STATS_WINDOW_MS } from "../workers/workers.stats.ts";
 import { buildJourney } from "./journey.build.ts";
+import { costRefsOf } from "./journey.cost.ts";
 import { JOURNEYS_OPEN_MAX, JOURNEYS_SCAN_MAX, type Journey, type RoleTime } from "./journey.types.ts";
 import type { WorkView } from "./work.state.ts";
 
@@ -56,6 +57,24 @@ export interface JourneyChat {
   turnOpen: boolean;
   /** Pending approvals: the tool, and the agent id and run key of the helper that asked (none: the chat itself). */
   approvals: { tool: string; agentId?: string; runKey?: string }[];
+  /** The Claude sessions whose turns are this chat's; absent: the manager's own id. */
+  sessions?: string[];
+}
+
+/** Reads what a request's state is built from; the chat's questions and its current request are read once for all of them. */
+export function requestReader(db: Database, managerId: string, chat: JourneyChat, now: number) {
+  const asks = openAsks(db, managerId, now);
+  const currentTask = chat.turnOpen ? lastFiledTask(db, managerId) : null;
+  return (request: Task) => {
+    const steps = subtasksOf(db, request.id).slice(0, STEPS_MAX);
+    const runs = new Map<number, TaskRun[]>([request, ...steps].map((t) => [t.id, runsOf(db, t.id)]));
+    const own = [...runs.values()].flat();
+    const approvals = chat.approvals.filter((a) => own.some((r) => (!!a.agentId && r.agentId === a.agentId) || r.runKey === a.runKey)).map((a) => a.tool);
+    return {
+      request, steps, runs, approvals, chat: chat.view,
+      asks: asks.filter((a) => a.taskId !== null && runs.has(a.taskId)).map((a) => a.text), current: currentTask !== null && runs.has(currentTask),
+    };
+  };
 }
 
 /** The journeys of one manager's live owner requests (≤ JOURNEYS_OPEN_MAX): a request whose steps are all done, or that is closed, is left out. */
@@ -63,21 +82,13 @@ export function buildJourneys(db: Database, managerId: string, now: number, chat
   const shown = requestsOf(db, managerId);
   if (!shown.length) return [];
   const times = roleTimes(db, now);
-  const asks = openAsks(db, managerId, now);
-  const currentTask = chat.turnOpen ? lastFiledTask(db, managerId) : null;
+  const read = requestReader(db, managerId, chat, now);
   return shown.map((request) => {
-    const steps = subtasksOf(db, request.id).slice(0, STEPS_MAX);
-    const runs = new Map<number, TaskRun[]>();
-    const history = new Map<number, TaskHistory[]>();
-    for (const t of [request, ...steps]) {
-      runs.set(t.id, runsOf(db, t.id));
-      history.set(t.id, listHistory(db, t.id).items);
-    }
-    const own = [...runs.values()].flat();
-    const approvals = chat.approvals.filter((a) => own.some((r) => (!!a.agentId && r.agentId === a.agentId) || r.runKey === a.runKey)).map((a) => a.tool);
-    return buildJourney({
-      now, request, steps, runs, history, approvals, times, chat: chat.view,
-      asks: asks.filter((a) => a.taskId !== null && runs.has(a.taskId)).map((a) => a.text), current: currentTask !== null && runs.has(currentTask),
-    });
-  }).filter((j) => j.state !== "done" && (j.waiting.length > 0 || j.total === 0 || j.done < j.total)).slice(0, JOURNEYS_OPEN_MAX);
+    const rows = read(request);
+    const history = new Map<number, TaskHistory[]>([...rows.runs.keys()].map((id) => [id, listHistory(db, id).items]));
+    return { request, journey: buildJourney({ ...rows, now, history, times }) };
+  }).filter(({ journey: j }) => j.state !== "done" && (j.waiting.length > 0 || j.total === 0 || j.done < j.total)).slice(0, JOURNEYS_OPEN_MAX).map(({ request, journey }) => {
+    const costRefs = costRefsOf(db, managerId, chat.sessions ?? [managerId], request);
+    return costRefs ? { ...journey, costRefs } : journey;
+  });
 }

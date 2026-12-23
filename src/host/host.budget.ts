@@ -256,7 +256,8 @@ export class HostBudget {
     this.halting.add(id);
     this.d.log(`budget: ${interrupt ? "interrupting and stopping" : "stopping"} manager ${id} (${why})`);
     void (async () => {
-      if (interrupt) await this.d.reg.interrupt(id, { by: "budget", rule: `the budget guard (${why})` });
+      // A quiet chat has nothing to interrupt: a cut recorded on it would tell finished work as stopped in the middle.
+      if (interrupt && !this.d.reg.quietChild(id)) await this.d.reg.interrupt(id, { by: "budget", rule: `the budget guard (${why})` });
       await this.d.reg.stop(id, "budget");
     })()
       .catch((err: unknown) => this.d.log(`budget: stopping manager ${id} failed: ${msg(err)}`))

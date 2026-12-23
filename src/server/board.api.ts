@@ -2,7 +2,9 @@ import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import type { ApiModule } from "./api.routes.ts";
+import type { Board } from "../board/board.types.ts";
 import { hostDownResponse } from "./host.down.ts";
+import { withRequestCost } from "./request.cost.ts";
 import { isPrivacy, maskDeep } from "./privacy.state.ts";
 import { checkRead } from "./write.guard.ts";
 
@@ -31,12 +33,15 @@ export function makeBoardModule(call: BoardHostCaller): ApiModule {
   return {
     matches: (p) => ROUTE.test(clean(p)),
     isWrite: () => false,
-    read(_db, url, req, session) {
+    read(db, url, req, session) {
       const denied = checkRead(req, session);
       if (denied) return denied;
       const id = ROUTE.exec(clean(url.pathname))?.[1] ?? "";
       if (!isSafeSessionId(id)) return Response.json({ error: "invalid manager id" }, { status: BAD_REQUEST });
-      return call({ verb: "board", args: { managerId: id } }).then((r) => Response.json(isPrivacy() ? maskDeep(r) : r), hostFailure);
+      return call({ verb: "board", args: { managerId: id } }).then((r) => {
+        const board = withRequestCost(db, r as Board);
+        return Response.json(isPrivacy() ? maskDeep(board) : board);
+      }, hostFailure);
     },
     write: async () => Response.json({ error: "not found" }, { status: 404 }),
   };

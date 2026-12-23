@@ -18,6 +18,7 @@ const USAGE = `Usage: claude-manager remind <subcommand> [--global] [--project <
   remind history [<id>] [--json]                     What changed, newest first
 
   --at <when>    in 30m | in 2h | tomorrow 9am | tonight | mon 9:30 | next mon | next week | 2026-12-24 09:00 | next-session
+                 the same in Indonesian: besok jam 9 | nanti malam | senin depan | 2 jam lagi
   --global       a reminder for every project
   --project <dir> the project (default: this directory)
   --all          include done reminders too (default: open and snoozed)

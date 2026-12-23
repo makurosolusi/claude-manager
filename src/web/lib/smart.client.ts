@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { BudgetView, SavedOnly } from "../../server/smart.budget.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
-import type { BudgetCtl } from "./budget.model.ts";
+import { isPaused, todayCost, type BudgetCtl, type TodayCost } from "./budget.model.ts";
 import { call } from "./managers.client.ts";
 import { useManagersSocket } from "./use.managers.ts";
 
@@ -41,12 +41,18 @@ export function useBudget(): BudgetLive {
   const socket = useManagersSocket();
   const [view, setView] = useState<BudgetView>();
   const [error, setError] = useState<Error>();
+  const enabled = useRef<boolean>(undefined);
+  enabled.current = view?.settings.enabled;
   const reload = useCallback(() => {
     getBudget().then((v) => { setView(v); setError(undefined); }, (e: unknown) => setError(e instanceof Error ? e : new Error(String(e))));
   }, []);
   useEffect(() => {
     reload();
-    return socket.on("budget", (f: { state: BudgetView["state"] }) => setView((v) => (v ? { ...v, state: f.state } : v)));
+    return socket.on("budget", (f: { state: BudgetView["state"] }) => {
+      // The event has no settings: a limit that pauses, on a page that knows of none, was set somewhere else since.
+      if (isPaused(f.state.level) && enabled.current === false) reload();
+      setView((v) => (v ? { ...v, state: f.state } : v));
+    });
   }, [socket, reload]);
   const apply = useCallback((v: BudgetView | SavedOnly) => { if (v.state) setView(v); else reload(); }, [reload]);
   return { view, error, reload, apply };
@@ -64,7 +70,7 @@ export function useBudgetCtl({ view, apply }: Pick<BudgetLive, "view" | "apply">
 }
 
 /** What the session header needs: the budget bar controls and the model switch. */
-export interface SessionSmart { budget?: BudgetCtl; /** Today's spend, as Home shows it. */ spentTodayUsd?: number; modelBusy: boolean; modelError: string | null; onModel: (model: string | null) => void }
+export interface SessionSmart { budget?: BudgetCtl; /** Today's spend, as Home shows it. */ spentTodayUsd?: number; /** All chats together today; `limitUsd` only while a limit pauses. */ today?: TodayCost; /** What he added to today's limit. */ extraTodayUsd?: number; modelBusy: boolean; modelError: string | null; onModel: (model: string | null) => void }
 
 export function useSessionSmart(managerId: string): SessionSmart {
   const live = useBudget();
@@ -75,7 +81,8 @@ export function useSessionSmart(managerId: string): SessionSmart {
     setBusy(true);
     setManagerModel(managerId, model).then(() => setError(null), (e: unknown) => setError(messageOf(e))).finally(() => setBusy(false));
   };
-  return { ...(budget ? { budget } : {}), spentTodayUsd: live.view?.state.perManager[managerId]?.spentTodayUsd, modelBusy, modelError, onModel };
+  const { view } = live;
+  return { ...(budget ? { budget } : {}), ...(view ? { today: todayCost(view.state, view.settings.enabled), extraTodayUsd: view.override.extraUsd } : {}), spentTodayUsd: view?.state.perManager[managerId]?.spentTodayUsd, modelBusy, modelError, onModel };
 }
 
 export interface SaveFailure { text: string; reload: boolean }

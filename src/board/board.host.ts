@@ -16,7 +16,7 @@ import { buildBoard, boardSummary, buildCard } from "./board.build.ts";
 import { readCard, saveCard } from "./board.card.ts";
 import { cachedGitDebt, gitDebt } from "./board.git.ts";
 import { buildJourneys, openAsks, type JourneyChat } from "./journey.host.ts";
-import type { Journey } from "./journey.types.ts";
+import { buildFates } from "./journey.fate.ts";
 import { budgetHolds, chatState, type WorkView } from "./work.state.ts";
 import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
 
@@ -140,7 +140,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       approvals: approvals.map((a) => ({ kind: a.kind, at: epoch(a.createdAt) ?? now() })), asks: d.db ? openAsks(d.db, rec.id, now()).length : 0, lastEventAt: epoch(rec.lastEventAt),
     }, now());
     return {
-      view, turnOpen: work.working,
+      view, turnOpen: work.working, sessions: [...new Set([rec.id, rec.sessionId ?? rec.id])],
       approvals: approvals.map((a) => {
         const w = a.agentId ? workers.find((x) => x.agentId === a.agentId) : undefined; // a run stored before its agent id was known is found by its key
         return { tool: a.tool, agentId: a.agentId, runKey: w && (w.toolUseId ?? w.taskId) };
@@ -216,14 +216,17 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     });
   }
 
-  /** The journeys of the board's manager; none (one log line) when the task system is off or the read fails: the board never fails for them. */
-  function journeysOf(rec: ManagerRecord): Journey[] {
-    if (!d.db) return [];
+  /** The journeys of the board's manager and the fates of the owner's messages; none (one log line) when the task system is off or the read fails: the board never fails for them. */
+  function requestsOf(rec: ManagerRecord): Pick<Board, "journeys" | "fates"> {
+    if (!d.db) return {};
     try {
-      return buildJourneys(d.db, rec.id, now(), chatNow(rec));
+      const chat = chatNow(rec);
+      const journeys = buildJourneys(d.db, rec.id, now(), chat);
+      const fates = buildFates(d.db, rec.id, chat, now());
+      return { ...(journeys.length ? { journeys } : {}), ...(fates.length ? { fates } : {}) };
     } catch (err) {
       d.log(`board: no journeys for manager ${rec.id}: ${msg(err)}`);
-      return [];
+      return {};
     }
   }
 
@@ -237,8 +240,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       board: async (a) => {
         const rec = recOf(a?.managerId);
         const out = withCarriedDebt((await board(rec)).board);
-        const journeys = journeysOf(rec);
-        return journeys.length ? { ...out, journeys } : out;
+        return { ...out, ...requestsOf(rec) };
       },
       "board.close": async (a) => {
         const rec = recOf(a?.managerId);

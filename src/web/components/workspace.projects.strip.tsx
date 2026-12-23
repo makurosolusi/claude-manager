@@ -1,9 +1,11 @@
 import { Bell, ChevronsRight } from "lucide-react";
+import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { markOfAll, spoken, StateMark } from "@/components/workspace.projects.mark.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
 import { anyOf, familyOf, initials, type ProjectNode, type SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 
 // The collapsed projects pane: an icon strip of project initials with the same marks (working, waiting, failed, unread)
@@ -29,6 +31,7 @@ function Tile({ p, color, selected, onOpen, n }: { p: ProjectNode; color?: strin
 }
 
 export function ProjectsStrip({ model, projects, selected, onOpen, onExpand, onInbox }: { model: SidebarModel; /** In the order of the tree; ones left alone for long come last. */ projects: readonly ProjectNode[]; selected: string | undefined; onOpen: (root: string) => void; onExpand: () => void; onInbox: () => void }) {
+  const { count } = useNeeds();
   const colorOf = new Map(model.groups.flatMap((g) => g.projects.map((p) => [p.root.id, g.group ? SWATCH[g.group.color] : undefined] as const)));
   return (
     <nav aria-label="Projects" className="flex h-full w-[52px] flex-none flex-col items-center gap-1 border-r py-2">
@@ -36,9 +39,9 @@ export function ProjectsStrip({ model, projects, selected, onOpen, onExpand, onI
         <button type="button" onClick={onExpand} aria-label="Expand projects" aria-keyshortcuts="Meta+Shift+\" className={cn(TILE, "text-muted-foreground")}><ChevronsRight aria-hidden className="size-4" /></button>
       </Tooltip>
       <Tooltip side="right" content="Needs your attention">
-        <button type="button" onClick={onInbox} aria-label={`Attention: ${model.attention.length}`} className={cn(TILE, "text-muted-foreground")}>
+        <button type="button" onClick={onInbox} aria-label={`Needs you: ${count || "nothing"}`} className={cn(TILE, "text-muted-foreground")}>
           <Bell aria-hidden className="size-4" />
-          {model.attention.length > 0 && <span aria-hidden className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] text-black">{model.attention.length}</span>}
+          <NeedsBadge className="absolute top-0.5 right-0.5" />
         </button>
       </Tooltip>
       <div aria-hidden className="my-1 h-px w-6 bg-border" />
