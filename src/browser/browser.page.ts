@@ -44,7 +44,7 @@ export async function focusedField(id: string, deps: BrowserDeps): Promise<strin
 export async function narrateStep(id: string, line: string, deps: BrowserDeps): Promise<void> {
   if (!deps.narrate) return;
   let speak = false;
-  updateSession(id, (s) => void (speak = claimNarration(s, deps.now())));
+  updateSession(id, (s) => void (speak = claimNarration(s, deps.now(), deps.ownerAsked)));
   if (speak) await deps.narrate(line);
 }
 

@@ -7,6 +7,8 @@ import type { StoredSession } from "./browser.registry.ts";
 // T-857: one short spoken line per browser step, to the owner's voice channel, only while voice replies are on for the
 // manager that runs the command. It reuses the host's `voice.speak` (its own gap and 15-minute rule still apply) and
 // stays at most one line per NARRATE_GAP_MS per session, counted in the session file (each CLI call is its own process).
+// Only a browser the owner follows is narrated: one they started or took over in the live view, or a step they asked for
+// through browser_page. A helper shares the manager's env, so a session an agent opened is silent for both.
 
 /** At most one narration line per session this often. */
 export const NARRATE_GAP_MS = 3000;
@@ -22,8 +24,10 @@ export function narrationLine(verb: string, name: string): string | null {
   return w ? `${w} ${name || "elemen ini"}`.trim() : null;
 }
 
-/** Takes the narration slot (under the session lock): true at most once per NARRATE_GAP_MS. */
-export function claimNarration(s: StoredSession, now: number): boolean {
+/** Takes the narration slot (under the session lock): true at most once per NARRATE_GAP_MS, never when nobody follows. */
+export function claimNarration(s: StoredSession, now: number, ownerAsked = false): boolean {
+  // `controlBy` starts with "dashboard:" only once the owner has opened the session or used Take over on it.
+  if (!ownerAsked && s.startedBy !== "owner" && !s.controlBy?.startsWith("dashboard:")) return false;
   if (s.narratedAt != null && now - s.narratedAt < NARRATE_GAP_MS) return false;
   s.narratedAt = now;
   return true;
