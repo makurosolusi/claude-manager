@@ -47,14 +47,14 @@ test("the memory number says it is what is left", () => {
 describe("a chat that takes over", () => {
   const old = { id: "e670070f-0000-4333-8444-555555555555", cwd: "/p/shop", brainKey: "-p-shop", transcriptPath: null } as unknown as ManagerRecord;
   const card = (text: string) => plain(renderToStaticMarkup(createElement(SystemMessage, { text, role: "user" })));
-  test("the hand-over says why: gone on because the memory was nearly full, or really unavailable", () => {
+  test("the hand-over tells the manager why: the memory was nearly full, or really unavailable", () => {
     const full = takeoverTurn(old, "full").text;
     expect(full).toStartWith("[claude-manager] You are taking over as manager of shop; the owner goes on here because the memory of the previous chat was nearly full.");
     expect(full).not.toContain("unavailable");
     expect(takeoverTurn(old, "lost").text).toStartWith("[claude-manager] You are taking over as manager of shop; the previous session e670070f is unavailable.");
   });
   test("he reads one plain line; the long text waits behind Show more", () => {
-    expect(card(takeoverTurn(old, "full").text)).toEndWith("This chat goes on from the last one, which was nearly full. Show more");
+    expect(card(takeoverTurn(old, "full").text)).toEndWith("This chat took over from the last one. Show more");
     const lost = card(takeoverTurn(old, "lost").text);
     expect(lost).toEndWith("This chat took over from the last one. Show more");
     expect(lost).not.toContain("unavailable");

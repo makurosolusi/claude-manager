@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
+import { handOver } from "@/components/workspace.next.chat.tsx";
+import { refreshInbox } from "@/lib/use.managers.ts";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
 import type { ComposerInsert } from "@/components/workspace.composer.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
@@ -54,12 +56,12 @@ const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-med
 const SAY = words(
   {
     empty: "No projects yet", emptyLine: "Open a folder or create a new project to chat about it. Projects where you already used Claude Code show up here too.",
-    openFolder: "Open folder…", newProject: "New project…", tasks: "Tasks", chat: "Chat", newChat: "New chat", retry: "Retry", dismiss: "Dismiss", renameWhat: "rename the chat",
+    openFolder: "Open folder…", newProject: "New project…", tasks: "Tasks", chat: "Chat", newChat: "New chat", retry: "Retry", dismiss: "Dismiss", renameWhat: "rename the chat", nextWhat: "go on in a new chat",
     refresh: (why: string) => `Could not refresh the project list: ${why}`, couldnt: (what: string, why: string) => `Could not ${what}: ${why}`,
   },
   {
     empty: "Belum ada proyek", emptyLine: "Buka folder atau buat proyek baru untuk mengobrol tentangnya. Proyek yang sudah pernah Anda pakai dengan Claude Code juga muncul di sini.",
-    openFolder: "Buka folder…", newProject: "Proyek baru…", tasks: "Tugas", chat: "Chat", newChat: "Chat baru", retry: "Coba lagi", dismiss: "Tutup", renameWhat: "mengganti nama chat",
+    openFolder: "Buka folder…", newProject: "Proyek baru…", tasks: "Tugas", chat: "Chat", newChat: "Chat baru", retry: "Coba lagi", dismiss: "Tutup", renameWhat: "mengganti nama chat", nextWhat: "lanjut di chat baru",
     refresh: (why) => `Daftar proyek tidak bisa disegarkan: ${why}`, couldnt: (what, why) => `Tidak bisa ${what}: ${why}`,
   },
 );
@@ -160,7 +162,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     run().then(then, (e: unknown) => setHeaderFailure(SAY().couldnt(what, whyOf(e))));
   };
   const renameChat = (name: string) => headerAct(SAY().renameWhat,() => rename(chat!, name), recents.reload);
-  // The header's chat menu: the sidebar's own actions on the chat on screen. Central has no row there, so it cannot be pinned or put away.
+  // The header's chat menu: the sidebar's own actions on the chat on screen. Central has no row there, so it cannot be pinned or put away;
+  // it can still go on in a new chat.
   const tidyAct: Act = (what, run, then) => { setHeaderFailure(null); void settle(run, { onChanged: recents.reload, then, onFail: (e) => setHeaderFailure(SAY().couldnt(what, whyOf(e))) }); };
   const tidy = useChatCleanup(tidyAct, { root: root?.id, chatId: chat, onChanged: recents.reload, fail: setHeaderFailure, leave: () => { location.hash = workspaceHref(root?.id); } });
   const { doc: sidebar, apply } = useSidebarDoc();
@@ -168,12 +171,15 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const chatMenu = (): ComponentProps<typeof WorkspaceFrame>["chat"] => {
     if (!chat || termId || !chatActionsShown(place)) return undefined;
     const details = managerHash(chat);
-    if (!live || !writable || central) return { details };
+    if (!live || !writable) return { details };
+    // Clicked while it works, the host refuses and its reason shows above the chat.
+    const onNext = live.mode === "chat" ? () => headerAct(SAY().nextWhat, () => handOver(live).then((id) => { refreshInbox(); location.hash = workspaceHref(root?.id, id); }), recents.reload) : undefined;
+    if (central) return { details, onNext };
     const block = deleteBlock({ status: isWorking(live) ? "working" : live.status });
     const pick: ChatPick = { id: live.id, live: true, sessionId: live.sessionId ?? live.id, title: chatTitle(live), name: live.name, busy: !!block };
     const unread = !isWorking(live) && isUnread(sidebar, live.id, live.lastEventAt);
     return {
-      details, block, unread, pinned: sidebar.pinnedChats.includes(live.id),
+      details, block, unread, onNext, pinned: sidebar.pinnedChats.includes(live.id),
       onPin: () => apply(togglePinChat(live.id)), onMark: () => apply(unread ? markSeen(live.id, new Date().toISOString()) : markUnread(live.id)),
       onArchive: () => tidy.archive([pick]), onDelete: () => tidy.del([pick]),
     };
