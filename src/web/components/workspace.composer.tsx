@@ -26,6 +26,7 @@ import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
 import { Z } from "@/lib/layers.ts";
 import { initialDraftText, useChatDraft } from "@/lib/chat.draft.use.ts";
+import { onFreeEscape } from "@/lib/escape.ts";
 
 /** From the Files panel: `text` goes in at the cursor (one `@path` mention), `items` become chips (a selection); `n` changes on every one. */
 export type ComposerInsert = { n: number } & ({ text: string } | { items: Mention[] });
@@ -104,6 +105,8 @@ interface Props {
   draftKey?: string;
   /** A turn is running: Send goes to the manager at once, Stop and "Send now" appear, and Esc stops. */
   working: boolean;
+  /** An approval or a question of this chat waits for the owner: Esc leaves it alone (only the Stop button ends the turn). */
+  waiting?: boolean;
   onStop: () => void;
   /** Stops the running turn, then sends (Ctrl/Cmd+Enter or the "Send now" button, while `working`). */
   onSendNow?: (text: string, images: DraftImage[], question?: boolean, dictated?: boolean) => void | Promise<boolean>;
@@ -146,8 +149,12 @@ export function menuKey(key: string, active: number, count: number, open: boolea
   return open && key === "Escape" ? { do: "close" } : null;
 }
 
-/** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
+/** What a free Esc does here. Stopping a turn also denies what it waits on, so while an approval or a question is open only the Stop button stops it. */
+export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolean }): "close-list" | "stop" | null =>
+  s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
+
+/** claude.ai-style composer:auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse, sendLabel, onDraft, allowQuestion = false }: Props) {
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
   /** The mic wrote into the text now in the box; goes when the box is emptied (sent or wiped). */
@@ -209,17 +216,15 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
     setText(next);
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret); });
   }, [insert?.n]);
-  // Esc stops a running turn from anywhere on the page, unless it is closing a menu or popover.
-  useEffect(() => {
-    if (!working) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || (e.target as HTMLElement | null)?.closest?.("[popover],[role=listbox],dialog")) return;
-      onStop();
-      focusComposer();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [working, onStop]);
+  // An Esc nothing else on the page used (lib/escape.ts): closes this box's own list, else stops a running turn.
+  const onEsc = useRef<() => boolean>(() => false);
+  onEsc.current = () => {
+    const does = escapeDoes({ list: menu || at !== null, working, waiting });
+    if (does === "close-list") setDismissed(true);
+    else if (does === "stop") { onStop(); focusComposer(); }
+    return does === "close-list";
+  };
+  useEffect(() => onFreeEscape(() => onEsc.current()), []);
 
   const sent = withMentions(text, mentions.items);
   const tooLong = sent.length > MESSAGE_MAX;
@@ -334,7 +339,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
               </Tooltip>
             )}
             {working && (
-              <Tooltip side="top" content="Stop (Esc)">
+              <Tooltip side="top" content={waiting ? "Stop" : "Stop (Esc)"}>
                 <button type="button" aria-label="Stop" onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
                   <Square aria-hidden className="size-3 fill-current" />
                 </button>

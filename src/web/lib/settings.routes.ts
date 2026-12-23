@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { hashHref, type ParamValue } from "./hash.route.ts";
 
 /** `#/settings` opens the General section; `#/settings/<id>` opens another. */
@@ -32,6 +32,6 @@ export function settingsRedirect(path: string, params: URLSearchParams): string 
 
 /** Replaces an old address with its Settings one, so Back skips the old entry. */
 export function SettingsRedirect({ to }: { to: string }) {
-  useEffect(() => { location.replace(to); }, [to]);
+  useLayoutEffect(() => { location.replace(to); }, [to]); // before paint: useHashRoute picks the new address up in the same draw
   return null;
 }

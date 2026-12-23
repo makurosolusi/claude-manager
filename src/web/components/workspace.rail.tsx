@@ -13,6 +13,7 @@ import type { Auth } from "@/components/workspace.signin.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
+import { takeEscape } from "@/lib/escape.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
 import { rename, whyOf } from "@/lib/managers.client.ts";
@@ -153,7 +154,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
           <input type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
         </label>
       </div>}
-      {panel.open && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-2" onKeyDown={(e) => { if (e.key === "Escape" && picked.size) clearPicks(); }}>
+      {panel.open && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-2" onKeyDown={(e) => { if (picked.size && takeEscape(e)) clearPicks(); }}>
         <h2 className="sr-only">Recents</h2>
         {archived && <ArchivedList key={clean.version} root={root?.id} names={names} query={q} onRestored={() => onChanged?.()} onTrash={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} />}
         {!archived && !recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}

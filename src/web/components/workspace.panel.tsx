@@ -24,6 +24,7 @@ import { pathProblem, type Mention } from "@/lib/workspace.mention.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useShells } from "@/lib/workspace.shells.ts";
+import { takeEscape } from "@/lib/escape.ts";
 import { Z } from "@/lib/layers.ts";
 
 /** DOM ids shared with the header toggle in the frame. */
@@ -82,7 +83,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
     if (!open) return;
     if (!wide) tabs.current?.querySelector<HTMLElement>("[aria-selected=true]")?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && !wide && !e.defaultPrevented && !(e.target as HTMLElement | null)?.closest?.("dialog,.monaco-editor,[popover]")) close();
+      if (!wide && !(e.target as HTMLElement | null)?.closest?.("dialog,.monaco-editor,[popover]") && takeEscape(e)) close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

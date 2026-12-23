@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft, ExternalLink, PanelRight, PictureInPicture2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { takeEscape } from "@/lib/escape.ts";
 import { Z } from "@/lib/layers.ts";
 import { usePanelPlacement } from "@/lib/notes.float.use.ts";
 import { escClosesTasks, OVERLAY_OPEN } from "@/lib/tasks.route.ts";
@@ -47,17 +48,19 @@ interface PanelProps {
 export function FloatPanel({ id, label, fullHref, close, back, title, bare, children }: PanelProps) {
   const { pref, sheet, active, begin, toggleDock, dockW } = usePanelPlacement();
   const box = useRef<HTMLElement>(null);
+  const beside = pref.docked && !sheet;
   useEffect(() => { box.current?.focus(); }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       const t = e.target instanceof Element ? e.target : null;
-      const typingOutside = !!t && !box.current?.contains(t) && !!t.closest(TYPING);
-      if (escClosesTasks(e, overlayOpen(), typingOutside)) close();
+      // Docked, it is beside the chat and the message box keeps its Esc; floating (or a sheet), it lies on top and closes first.
+      const typingOutside = beside && !!t && !box.current?.contains(t) && !!t.closest(TYPING);
+      if (escClosesTasks(e, overlayOpen(), typingOutside) && takeEscape(e)) close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [close]);
+  }, [close, beside]);
   const { rect, docked } = pref;
   const style = sheet ? undefined : docked ? { width: dockW } : { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
   const place = sheet ? "inset-x-0 bottom-0 top-12 rounded-t-xl" : docked ? "top-12 right-0 bottom-0 border-l" : "rounded-xl";

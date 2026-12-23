@@ -225,6 +225,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             onSend={(t, images, question, dictated) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated); }}
             onSendNow={(t, images, question, dictated) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated); }}
             working={working}
+            waiting={waiting > 0}
             onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}
             meta={meta}
