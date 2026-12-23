@@ -16,8 +16,8 @@ export const MAX_VIDEO_BITRATE = 8_000_000;
 const TICK_MS = 100;
 /** Loopback candidates come at once; this only keeps a browser that never says "complete" from hanging the request. */
 const GATHER_MS = 3_000;
-/** A box around the video up to this many times its area still counts as the video's own player. */
-const PLAYER_AREA = 1.5;
+/** A box around this one video, at most this many times its width, is its player (any height: a wide clip in a tall column). */
+const PLAYER_WIDTH = 1.1;
 
 /** Evaluates to the offer of a new connection named `key`; a connection from an earlier run is closed first. */
 export const senderScript = (key: string): string => `(async () => {
@@ -39,8 +39,7 @@ export const senderScript = (key: string): string => `(async () => {
     if (!hit || hit === v) return !!hit;
     if (hit.closest("dialog, [role=dialog], [aria-modal=true]")) return false;
     for (let box = v.parentElement; box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
-      const b = box.getBoundingClientRect();
-      if (b.width * b.height > r.width * r.height * ${PLAYER_AREA}) return false;
+      if (box.getBoundingClientRect().width > r.width * ${PLAYER_WIDTH} || box.querySelectorAll("video").length > 1) return false;
       if (box.contains(hit)) return true;
     }
     return false;
@@ -73,6 +72,8 @@ export const senderScript = (key: string): string => `(async () => {
     const video = shownVideo();
     if (video && sound !== null) { video.muted = !sound; if (sound && video.volume === 0) video.volume = 1; }
     if (video && video.readyState >= 2 && !refused.has(video)) await send(video);
+    // The element's own mute does not reach its captured sound, so the track is switched off too.
+    if (sent.audio) sent.audio.enabled = sound !== false;
     const laid = video && !refused.has(video) && uncovered(video);
     const message = JSON.stringify({ rect: laid ? picture(video) : null, page: { w: innerWidth, h: innerHeight }, playing: !!video && playing(video), title: null });
     if (message !== last && channel.readyState === "open") channel.send((last = message));
