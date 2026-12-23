@@ -2,6 +2,9 @@
 
 /** One absence of the owner: he was last here at `from` and came back at `to` (epoch ms). */
 export interface Span { from: number; to: number }
+/** Away this long, the card offers its lines in two sentences (a model call, on his click only). */
+export const SUMMARY_AWAY_MS = 2 * 86_400_000;
+export interface SinceSummary { text: string; costUsd: number }
 
 /** A task named in a line; `project` is the folder's name. */
 export interface SinceItem { taskId: number; title: string; project: string }

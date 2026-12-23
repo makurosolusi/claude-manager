@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { SinceItem, SinceList, SinceView, Span } from "../../since/since.types.ts";
+import { SUMMARY_AWAY_MS, type SinceItem, type SinceList, type SinceSummary, type SinceView, type Span } from "../../since/since.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
@@ -9,7 +9,7 @@ import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { call } from "@/lib/managers.client.ts";
+import { call, whyOf } from "@/lib/managers.client.ts";
 import { onWork } from "@/lib/needs.store.ts";
 import { clockAt, useDockRead } from "@/lib/workspace.dock.read.ts";
 
@@ -28,6 +28,8 @@ export function awayWords(s: Span, now: number): string {
 }
 
 export const sinceCount = (v: SinceView | null) => cardCount(v ? v.finished.count + v.stuck.count : 0, "task finished or stuck", "tasks finished or stuck");
+
+export const offersSummary = (s: Span): boolean => s.to - s.from >= SUMMARY_AWAY_MS;
 
 /** The closed card: "4 finished · 1 stuck or failed". */
 export const sinceMeta = (v: SinceView, count?: CardCount): string => [v.finished.count && countedWords(v.finished.count, "finished", count), v.stuck.count && countedWords(v.stuck.count, "stuck or failed", count)].filter(Boolean).join(" · ");
@@ -89,6 +91,39 @@ export function SinceLines({ view: v, now, onOpen }: { view: SinceView; now: num
   );
 }
 
+/** After days away: the lines in two sentences, on his click only. The words are a model's, so they are marked as such, with the price. */
+export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary | null; busy: boolean; problem: string | null; onAsk: () => void }) {
+  if (said) return (
+    <div role="status" className="flex min-w-0 flex-col gap-0.5 rounded-md bg-muted/50 px-2 py-1.5">
+      <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{said.text}</p>
+      <p className="text-xs text-muted-foreground">Written by Claude from the titles below. Cost {fmtUsd(said.costUsd)}.</p>
+    </div>
+  );
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={busy} onClick={onAsk}>{busy ? "Summarising…" : "Summarise in two sentences"}</Button>
+      <span className="text-xs text-muted-foreground">One small Claude call</span>
+      {problem && <p role="alert" className="w-full text-xs break-words text-tone-danger-fg">{problem}</p>}
+    </div>
+  );
+}
+
+function Summary({ from, onAsk }: { from: number; onAsk: () => void }) {
+  const [said, setSaid] = useState<SinceSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = useRef<AbortController | null>(null);
+  useEffect(() => () => run.current?.abort(), []); // the card is gone: nobody reads it, so nothing more is spent
+  const ask = () => {
+    onAsk();
+    setBusy(true);
+    setProblem(null);
+    const mine = (run.current = new AbortController());
+    call<SinceSummary>("POST", `${SINCE_PATH}/summary`, { from }, mine.signal).then(setSaid, (e: unknown) => setProblem(whyOf(e))).finally(() => setBusy(false));
+  };
+  return <SummaryPart said={said} busy={busy} problem={problem} onAsk={ask} />;
+}
+
 /** Calls `onSeen` once the element was on screen for SEEN_AFTER_MS in all, counted from his first sign on this page: a screen nobody looks at has not shown it. */
 function useSeenOnScreen(onSeen: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -128,6 +163,8 @@ function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: () => vo
   const toggle = (line: string, on: boolean) => { setOpen((o) => (on ? [...o, line] : o.filter((l) => l !== line))); if (on) see(); };
   return (
     <div ref={ref} className="flex min-w-0 flex-col gap-1" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)} onFocus={() => setOver(true)} onBlur={() => setOver(false)}>
+      {/* Asked for, it is read: the card then stays until Got it. */}
+      {offersSummary(view.span) && <Summary from={view.span.from} onAsk={() => toggle("summary", true)} />}
       <SinceLines view={view} now={Date.now()} onOpen={toggle} />
       <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>Got it</Button>
     </div>
