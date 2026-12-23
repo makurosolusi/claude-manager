@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { AppWindow, ChevronDown, ChevronUp, Eye, EyeOff, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronDown,ChevronUp, Eye, EyeOff, Volume2, VolumeX, X } from "lucide-react";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
-import { openBreak, rememberBreak, SITES, type BreakSite } from "@/lib/break.window.ts";
+import { rememberBreak, SITES, type BreakSite } from "@/lib/break.site.ts";
 import { cn } from "@/lib/cn.ts";
-import { isAppWindow } from "@/lib/install.app.ts";
 import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
 import { setVideoSound, startVideoStream, unlockVideoSound, useVideoSound, type Shown } from "@/lib/video.stream.client.ts";
 import { actVideo, closeVideo, hideVideo, openVideo, videoEnded, type VideoState } from "@/lib/video.widget.ts";
@@ -14,12 +13,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    sites: "Video site", prev: "Previous video", next: "Next video", hide: "Hide and pause", show: "Show and play", small: "Open in a small window", close: "Close video",
+    sites: "Video site", prev: "Previous video", next: "Next video", hide: "Hide and pause", show: "Show and play", close: "Close video",
     loading: "Opening the video", failed: "The video did not respond.", retry: "Try again", waiting: "Waiting for a picture…", hidden: "The video is hidden and paused.",
     picture: (name: string) => `${name} video`, soundOn: "Turn on sound", soundOff: "Turn off sound", noSound: "No sound here for now.",
   },
   {
-    sites: "Situs video", prev: "Video sebelumnya", next: "Video berikutnya", hide: "Sembunyikan dan jeda", show: "Tampilkan dan putar", small: "Buka di jendela kecil", close: "Tutup video",
+    sites: "Situs video", prev: "Video sebelumnya", next: "Video berikutnya", hide: "Sembunyikan dan jeda", show: "Tampilkan dan putar", close: "Tutup video",
     loading: "Membuka video", failed: "Video tidak merespons.", retry: "Coba lagi", waiting: "Menunggu gambar…", hidden: "Video disembunyikan dan dijeda.",
     picture: (name) => `Video ${name}`, soundOn: "Nyalakan suara", soundOff: "Matikan suara", noSound: "Belum ada suara di sini.",
   },
@@ -137,10 +136,6 @@ export function VideoBody({ video, hostname = typeof location === "undefined" ? 
   const t = SAY();
   const { id, site, loading, hidden, fail } = video;
   if (!site) return null;
-  const smallWindow = () => {
-    // The window is asked first, inside the click.
-    if (openBreak(site, isAppWindow())) void hideVideo(true);
-  };
   const icon = (label: string, Icon: typeof X, onClick: () => void, off = false) => (
     <Button size="icon-sm" variant="ghost" title={label} aria-label={label} className={TOUCH_ICON} disabled={off} onClick={onClick}><Icon aria-hidden /></Button>
   );
@@ -150,7 +145,7 @@ export function VideoBody({ video, hostname = typeof location === "undefined" ? 
         {/* One line where all four names fit, else 2x2: never a lone name on its own line, never a cut one. */}
         <div role="group" aria-label={t.sites} className="grid grid-cols-2 gap-1 @min-[18rem]:grid-cols-4">
           {(Object.keys(SITES) as BreakSite[]).map((s) => (
-            <Button key={s} size="sm" variant={s === site ? "secondary" : "ghost"} aria-pressed={s === site} className={cn("px-1", TOUCH)} onClick={() => { if (s !== site) { void openVideo(s); rememberBreak(s, "panel"); } }}>{SHORT[s]}</Button>
+            <Button key={s} size="sm" variant={s === site ? "secondary" : "ghost"} aria-pressed={s === site} className={cn("px-1", TOUCH)} onClick={() => { if (s !== site) { void openVideo(s); rememberBreak(s); } }}>{SHORT[s]}</Button>
           ))}
         </div>
       </div>
@@ -159,7 +154,6 @@ export function VideoBody({ video, hostname = typeof location === "undefined" ? 
         {icon(t.next, ChevronDown, () => void actVideo("next"), !id || hidden)}
         {icon(hidden ? t.show : t.hide, hidden ? Eye : EyeOff, () => void hideVideo(!hidden), !id)}
         <SoundButton />
-        {icon(t.small, AppWindow, smallWindow)}
         <span className="ml-auto">{icon(t.close, X, () => void closeVideo())}</span>
       </div>
       {fail && (

@@ -6,7 +6,7 @@ import { listProfiles, noteProfile } from "./browser.profiles.ts";
 import { readSession, updateSession, type StoredSession } from "./browser.registry.ts";
 import { BLANK_URL, closeById, openSession } from "./browser.session.ts";
 import { VIDEO_PROFILE, type AttachedAgent } from "./browser.types.ts";
-import type { BreakSite } from "../web/lib/break.window.ts";
+import type { BreakSite } from "../web/lib/break.site.ts";
 
 // Owner-started sessions (browser v2): the owner opens a browser from the dashboard (New browser, Log in to a profile),
 // holds it from the start, and one agent may attach to it. See docs/browser.md "Sessions the owner starts".

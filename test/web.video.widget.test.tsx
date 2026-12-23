@@ -3,33 +3,27 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VideoBody } from "../src/web/components/video.widget.tsx";
-import { BreakMenu, playVideo } from "../src/web/components/break.button.tsx";
+import { playVideo } from "../src/web/components/break.button.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { endBreak, lastBreak } from "../src/web/lib/break.window.ts";
+import { lastBreak } from "../src/web/lib/break.site.ts";
 import { sessionsOf } from "../src/web/lib/browser.view.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { actVideo, closeVideo, findVideo, hideVideo, onVideoShow, openVideo, resetVideo, videoEnded, videoState, type VideoState } from "../src/web/lib/video.widget.ts";
 
 const real = { fetch: globalThis.fetch, window: globalThis.window, localStorage: globalThis.localStorage, warn: console.warn };
 let asked: string[] = [];
-let opened: string[] = [];
 let down = false;
 let running: { id: string; site: string } | null = null;
 
 beforeEach(() => {
   asked = [];
-  opened = [];
   down = false;
   running = null;
   const store = new Map<string, string>();
   const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
   globalThis.localStorage = storage as unknown as Storage;
   resetSession();
-  globalThis.window = {
-    screen: { availLeft: 0, availTop: 0, availWidth: 1440, availHeight: 900 }, screenX: 0, screenY: 0, outerWidth: 1200, outerHeight: 800, localStorage: storage,
-    open: (_url: string, _name: string, features: string) => (opened.push(features), { opener: null, location: { replace: () => {} } }),
-    resizeTo: () => {}, moveTo: () => {},
-  } as unknown as Window & typeof globalThis;
+  globalThis.window = { localStorage: storage } as unknown as Window & typeof globalThis;
   console.warn = () => {};
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     if (url === "/api/session") return Response.json({ token: "t", write: true });
@@ -42,7 +36,6 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 afterEach(() => {
-  endBreak();
   resetVideo();
   Object.assign(globalThis, { fetch: real.fetch, window: real.window, localStorage: real.localStorage });
   console.warn = real.warn;
@@ -52,15 +45,33 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const html = (over: Partial<VideoState> = {}, hostname = "127.0.0.1") => renderToStaticMarkup(createElement(VideoBody, { video: { ...videoState(), ...over }, hostname }));
 
 describe("opening", () => {
-  test("starts the site, asks the panel to show it and opens no window", async () => {
+  test("starts the site and asks the panel to show it", async () => {
     let shown = 0;
     onVideoShow(() => shown++);
-    playVideo("tiktok", "panel", false);
+    expect(playVideo("tiktok")).toBe(false);
     await tick();
     expect(asked).toEqual([`POST /api/browser/video {"site":"tiktok"}`]);
     expect(videoState()).toMatchObject({ id: "v1", site: "tiktok", loading: false, asked: true });
-    expect([shown, opened.length]).toEqual([1, 0]);
-    expect(lastBreak()).toEqual({ site: "tiktok", mode: "panel" });
+    expect(shown).toBe(1);
+    expect(lastBreak()).toBe("tiktok");
+  });
+
+  test("with no chat on the page the video still starts, and the button is told to show it itself", async () => {
+    expect(playVideo("youtube")).toBe(true);
+    await tick();
+    expect(videoState()).toMatchObject({ id: "v1", site: "youtube", hidden: false });
+    expect(html()).toContain("aspect-[500/890]");
+  });
+
+  test("an old saved small-window choice opens that site in the panel", async () => {
+    onVideoShow(() => {});
+    for (const mode of ["small", "beside", "panel"]) {
+      localStorage.setItem("cm-break-last", JSON.stringify({ site: "instagram", mode }));
+      expect(lastBreak()).toBe("instagram");
+    }
+    playVideo(lastBreak()!);
+    await tick();
+    expect(asked).toEqual([`POST /api/browser/video {"site":"instagram"}`]);
   });
 
   test("switching the site asks for the other one", async () => {
@@ -123,7 +134,7 @@ describe("controls", () => {
   test("every control has a name; the picture is a phone shape", async () => {
     await openVideo("tiktok");
     const out = html();
-    for (const name of ["TikTok", "YouTube", "Instagram", "Facebook", "Previous video", "Next video", "Hide and pause", "Turn off sound", "Open in a small window", "Close video", "aspect-[500/890]"]) expect(out).toContain(name);
+    for (const name of ["TikTok", "YouTube", "Instagram", "Facebook", "Previous video", "Next video", "Hide and pause", "Turn off sound", "Close video", "aspect-[500/890]"]) expect(out).toContain(name);
     expect(out).not.toContain("No sound here");
     expect(html({}, "192.168.1.5")).not.toContain("No sound here");
   });
@@ -133,38 +144,6 @@ describe("controls", () => {
     await closeVideo();
     expect(asked.at(-1)).toBe("DELETE /api/browser/sessions/v1");
     expect(videoState().site).toBeNull();
-  });
-});
-
-describe("small window", () => {
-  test("in a tab exactly one window, and the panel's video pauses", async () => {
-    await openVideo("tiktok");
-    asked = [];
-    playVideo("tiktok", "small", false);
-    await tick();
-    expect(opened).toEqual(["popup,left=960,top=0,width=480,height=900"]);
-    expect(videoState().hidden).toBe(true);
-    expect(asked).toEqual([`POST /api/browser/video/act {"act":"pause"}`]);
-    expect(lastBreak()).toEqual({ site: "tiktok", mode: "small" });
-  });
-
-  test("with no chat on the page the panel choice opens the window and stays chosen", () => {
-    playVideo("youtube", "panel", false);
-    expect(opened).toHaveLength(1);
-    expect(asked).toEqual([]);
-    expect(lastBreak()).toEqual({ site: "youtube", mode: "panel" });
-  });
-
-  test("an old remembered beside counts as the panel", () => {
-    localStorage.setItem("cm-break-last", JSON.stringify({ site: "tiktok", mode: "beside" }));
-    expect(lastBreak()).toEqual({ site: "tiktok", mode: "panel" });
-  });
-
-  test("the menu in a tab offers both places", () => {
-    const out = renderToStaticMarkup(createElement(BreakMenu, { site: null, mode: "panel", ending: false, onSite: () => {}, onMode: () => {}, onEnd: () => {} }));
-    expect(out).toContain("In this panel");
-    expect(out).toContain("Small window");
-    expect(out).not.toContain("Done");
   });
 });
 

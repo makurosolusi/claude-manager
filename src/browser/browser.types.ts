@@ -1,4 +1,4 @@
-import type { BreakSite } from "../web/lib/break.window.ts";
+import type { BreakSite } from "../web/lib/break.site.ts";
 import type { PermissionName } from "./browser.permissions.text.ts";
 
 /**
