@@ -12,7 +12,7 @@ import type { PeopleApi } from "../src/web/lib/people.client.ts";
 import { lineWhileAway } from "../src/web/lib/people.scroll.ts";
 import { PeopleStore } from "../src/web/lib/people.store.ts";
 import { chatDays, cutLong, emojiOnly, textParts, type ShownMessage } from "../src/web/lib/people.text.ts";
-import { closedLine, exportName, exportText, fileProblem, fileText, lastLine, listTime, noFiles, readyLine, seenText, tickLabel, unreadLine } from "../src/web/lib/people.words.ts";
+import { closedLine, exportName, exportText, fileProblem, fileText, lastLine, listTime, noFiles, offlineLine, readyLine, seenText, tickLabel, unreadLine } from "../src/web/lib/people.words.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 
 const at = (d: number, hh = 14, mm = 5, month = 11, y = 2026) => new Date(y, month, d, hh, mm).getTime();
@@ -59,7 +59,14 @@ describe("wording", () => {
     expect(readyLine("clock", "Nabila")).toBe("The clock of one of the two computers is wrong. Set both to the right time; your message is kept here and goes out after that.");
     expect(readyLine("constructor", "Nabila")).toBeNull();
     expect(closedLine(chat({ link: "unlinked" }), "Nabila")).toBe("You are no longer connected to Nabila. Old messages stay here.");
-    expect(closedLine(chat({ link: "blocked" }), "Nabila")).toContain("You blocked Nabila");
+    expect(closedLine(chat({ link: "blocked" }), "Nabila")).toBe("You blocked Nabila. Nothing they write reaches you.");
+  });
+  test("not answered yet is told apart from offline, and an online computer is never called offline", () => {
+    expect(readyLine("waiting", "Nabila", { heard: false })).toBe("Nabila has not answered yet. On an older version they press Accept in Inbox, People. Your messages are kept.");
+    expect(readyLine("waiting", "Nabila", { online: true })).toBe("Connecting to Nabila's computer. Your message goes out in a moment.");
+    const mine = msg(2, { mine: true, state: "sent" });
+    expect(offlineLine(chat(), "Nabila", mine)).toBe("Nabila is offline. Your message arrives when their computer is back.");
+    for (const [c, m] of [[chat({ online: true }), mine], [chat(), msg(1)], [chat(), { ...mine, state: "read" as const }], [chat(), undefined], [chat({ ready: "waiting" }), mine]] as const) expect(offlineLine(c, "Nabila", m)).toBeNull();
   });
   test("files: too big, moving, paused, broken, no files on their side", () => {
     expect(fileProblem({ size: 14 * 1024 * 1024 })).toBe("This file is 14 MB. The limit is 10 MB.");
@@ -163,6 +170,29 @@ describe("conversation", () => {
     expect(gone).not.toContain("<textarea");
     expect(await thread(chat({ ready: "old" }))).toContain("too old for chat");
     expect(await thread(chat({ ready: "clock" as ChatSummary["ready"] }))).toContain("The clock of one of the two computers is wrong.");
+  });
+  // The server's new row kind; this page's types learn it with the server's change.
+  const joined = msg(1, { kind: "joined" as MessageView["kind"], text: "" });
+  test("someone joined with the owner's code: one line with Say hello and Block, until the owner wrote back", async () => {
+    const out = await thread(chat({ ready: "waiting", lastSeen: null }), [joined]);
+    expect(out).toContain("Nabila joined with your code.");
+    expect(out).toContain(">Say hello<");
+    expect(out).toContain(">Block<");
+    expect(out).toContain("Block Nabila?"); // asked once, in the page's own dialog
+    expect(out).not.toContain("press Accept"); // they joined: nobody waits for them
+    expect(out).not.toContain("Update claude-manager");
+    const later = await thread(chat(), [joined, msg(2, { mine: true, state: "sent" })]);
+    expect(later).toContain("Nabila joined with your code.");
+    expect(later).not.toContain(">Say hello<");
+    expect(lastLine({ seq: 1, at: 1, mine: false, kind: "joined" as MessageView["kind"], text: "", fileName: null, state: null })).toBe("Joined with your code");
+    expect(exportText("Nabila", [joined], NOW)).toContain("Nabila: (Joined with your code)");
+  });
+  test("a blocked chat has Unblock right there; a device that never answered says so", async () => {
+    const blocked = await thread(chat({ link: "blocked" }), [msg(1)]);
+    expect(blocked).toContain("You blocked Nabila.");
+    expect(blocked).toContain(">Unblock<");
+    expect(blocked).not.toContain("<textarea");
+    expect(await thread(chat({ ready: "waiting", lastSeen: null }))).toContain("Nabila has not answered yet.");
   });
   test("a message that came after a later one says so, the others don't", async () => {
     const out = await thread(chat(), [msg(1, { text: "second" }), msg(2, { text: "first", late: true })]);

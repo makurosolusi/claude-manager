@@ -2,22 +2,25 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { ArrowDown, ArrowLeft, Copy, Download, FileDown, Lock, Reply, RotateCw, Trash2 } from "lucide-react";
 import type { ChatPatch, QuoteView } from "../../people/people.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { bubbleElement, PeopleBubble, type BubbleActs } from "@/components/people.bubble.tsx";
+import { bubbleElement, JoinedRow, PeopleBubble, type BubbleActs } from "@/components/people.bubble.tsx";
 import { PeopleComposer } from "@/components/people.composer.tsx";
 import { saveAs, saveFile } from "@/components/people.file.tsx";
 import { PeopleHeader } from "@/components/people.header.tsx";
 import { PeopleHidden } from "@/components/people.list.tsx";
 import { AnchoredMenu, Notice, type MenuAction } from "@/components/people.menu.tsx";
 import { PeoplePreview, usePicked } from "@/components/people.preview.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { useNow } from "@/lib/now.ts";
+import { phoneHint, setBlocked } from "@/lib/peers.client.ts";
 import { useAboveKeyboard, useChatScroll } from "@/lib/people.scroll.ts";
 import type { PeopleStore } from "@/lib/people.store.ts";
 import { chatDays, rowKey, type ShownMessage } from "@/lib/people.text.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
-import { canOpen, chatName, closedLine, deleteBothText, exportName, exportText, noFiles, ONLY_YOU, readyLine, troubleText, unreadLine } from "@/lib/people.words.ts";
+import { BLOCK_BODY, canOpen, chatName, closedLine, deleteBothText, exportName, exportText, isJoined, noFiles, offlineLine, ONLY_YOU, readyLine, troubleText, unreadLine } from "@/lib/people.words.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import type { BoxRect } from "@/lib/tooltip.place.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -88,6 +91,8 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
   const [reply, setReply] = useState<ShownMessage | null>(null);
   const [menu, setMenu] = useState<{ m: ShownMessage; anchor: BoxRect } | null>(null);
   const [deleting, setDeleting] = useState<{ m: ShownMessage; both: boolean } | null>(null);
+  const [blocking, setBlocking] = useState(false);
+  const phone = phoneHint(useDashboardPlace());
   const [error, setError] = useState<string | null>(null);
   const [goal, setGoal] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -139,8 +144,13 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
   }
 
   const closed = closedLine(chat, name);
-  const waits = closed ? null : readyLine(chat.ready, name);
+  // Who joined with the owner's code is known to be there, before their first message too.
+  const heard = chat.lastSeen !== null || messages.some((m) => isJoined(m.kind));
+  const waits = closed ? null : readyLine(chat.ready, name, { heard, online: chat.online }) ?? offlineLine(chat, name, newest);
   const wrong = thread?.trouble ?? trouble;
+  const block = (on: boolean) => attempt(on ? "block them" : "unblock them", async () => { await setBlocked(device, on); await people.changed(); });
+  /** Say hello and Block stay until the owner wrote something. */
+  const fresh = !closed && !messages.some((m) => m.mine);
   const send = (items: Parameters<PeopleStore["send"]>[1]) => {
     setError(null);
     people.send(device, items.map((x, i) => (i === 0 ? { ...x, re: reply } : x)));
@@ -192,7 +202,8 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
                 <ul className="flex flex-col">
                   {day.rows.flatMap(({ msg: { id, msg }, tight, tail }) => [
                     msg.seq === lineSeq && <li key="unread" className="my-2 bg-background/70 py-1.5 text-center text-xs font-medium text-foreground">{unreadLine(scroll.line!.count)}</li>,
-                    <PeopleBubble key={id} message={msg} name={name} tight={tight} tail={tail} flash={flash === id} stop={stopKey === id} acts={acts} />,
+                    isJoined(msg.kind) ? <JoinedRow key={id} message={msg} name={name} stop={stopKey === id} onHello={fresh ? () => section?.querySelector("textarea")?.focus() : undefined} onBlock={fresh && !phone ? () => setBlocking(true) : undefined} />
+                      : <PeopleBubble key={id} message={msg} name={name} tight={tight} tail={tail} flash={flash === id} stop={stopKey === id} acts={acts} />,
                     msg.late && <li key={`${id}-late`} className="px-3 pt-0.5 text-xs text-muted-foreground">Arrived late</li>,
                   ])}
                 </ul>
@@ -209,14 +220,20 @@ function Thread({ device, onBack, backClass, store }: PeopleThreadProps) {
         <p role="status" className="sr-only">{newest && !newest.mine && scroll.atBottom ? `${name}: ${newest.text.slice(0, 200) || newest.file?.name || ""}` : ""}</p>
       </div>
       {error && <Notice tone="danger" role="alert">{error}</Notice>}
-      {waits && <Notice tone={chat.ready === "waiting" ? "neutral" : "warning"}>{waits}</Notice>}
-      {closed ? <div className="border-t pb-[env(safe-area-inset-bottom)]"><Notice>{closed}</Notice></div> : (
+      {waits && <Notice tone={chat.ready === "waiting" || chat.ready === "ready" ? "neutral" : "warning"}>{waits}</Notice>}
+      {closed ? (
+        <div className="flex flex-wrap items-center justify-center gap-x-2 border-t bg-muted pb-[env(safe-area-inset-bottom)]">
+          <Notice>{closed}{chat.link === "blocked" && phone && ` ${phone}`}</Notice>
+          {chat.link === "blocked" && !phone && <Button type="button" size="sm" variant="outline" className="my-1.5" onClick={() => block(false)}>Unblock</Button>}
+        </div>
+      ) : (
         <PeopleComposer device={device} name={name} reply={reply} onCancelReply={() => setReply(null)} onSend={(text) => send([{ text }])} onFiles={(f) => files.add(f)} onPick={pick} noFiles={noFiles(chat, name)} />
       )}
       <input ref={picker} type="file" multiple hidden aria-label="Choose files" onChange={(e) => { files.add([...(e.target.files ?? [])], asFile.current); e.target.value = ""; }} />
       {files.items.length > 0 && !closed && <PeoplePreview items={files.items} name={name} onCaption={files.caption} onRemove={files.remove} onAdd={() => pick(asFile.current ? "file" : "picture")} onCancel={files.cancel} onSend={() => send(files.take())} />}
       {drop.over && <div aria-hidden className={cn("pointer-events-none absolute inset-2 z-(--z-sticky) flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand bg-background/90 text-sm font-medium")}><FileDown className="size-8 text-brand" />Drop to send to {name}</div>}
       {menu && <AnchoredMenu anchor={menu.anchor} label="Message options" items={actionsFor(menu.m)} onClose={closeMenu} />}
+      <ConfirmDialog open={blocking} destructive title={`Block ${name}?`} confirmLabel="Block" body={BLOCK_BODY} onCancel={() => setBlocking(false)} onConfirm={() => { setBlocking(false); block(true); }} />
       <ConfirmDialog open={deleting !== null} destructive title={deleting?.both ? "Delete for both?" : "Delete here?"} confirmLabel={deleting?.both ? "Delete for both" : "Delete here"}
         body={deleting?.both ? deleteBothText(name) : deleting?.m.local ? "It was not sent yet." : `Deleted on this computer. ${name} keeps their copy.`}
         onCancel={() => setDeleting(null)} onConfirm={() => { const d = deleting!; setDeleting(null); attempt("delete the message", () => people.remove(device, d.m, d.both)); }} />

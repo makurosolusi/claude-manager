@@ -148,11 +148,11 @@ describe("nothing chosen", () => {
 
   test("no friend and no Telegram: the invite text and both buttons", () => {
     const out = pane([], overview([contact("Desktop", { trust: "mine" })]));
-    expect(out).toContain("Talk with a friend&#x27;s computer");
-    expect(out).toContain("Send them a code. Once they join, you can message each other.");
+    expect(out).toContain("Send them a code. Once they join, you can write to each other.");
+    expect(out).toContain(">Connect someone</a>");
     expect(out).toContain(`href="${INVITE_HREF.replaceAll("&", "&amp;")}"`);
     expect(out).toContain(`href="${CODE_HREF.replaceAll("&", "&amp;")}"`);
-    for (const step of ["Send this code", "They enter it", "You accept", "Say hello"]) expect(out).toContain(step);
+    for (const gone of ["You accept", "They enter it", "<ol"]) expect(out).not.toContain(gone);
     expect(inboxAddress(new URLSearchParams(CODE_HREF.split("?")[1]))).toMatchObject({ people: true, join: "" });
     expect(isFirstRun(load([conv("tg", { group: "telegram" })]), overview([]))).toBe(false);
     expect(isFirstRun(load([]), null)).toBe(false);
@@ -167,30 +167,42 @@ describe("new message", () => {
     contact("Nabila", { projects: two }), contact("Desktop", { trust: "mine" }), contact("Blocked one", { blocked: true }), contact("Pending one", { state: "pending" }), contact("Silent one", { projects: [] }),
   ]), NOW);
 
-  test("grouped by friends, my devices and this computer; one row per person, their managers under it only when there are several", () => {
-    expect(groups.map((g) => [g.label, g.targets.map((t) => `${t.under ? "> " : ""}${t.name}`)])).toEqual([["Friends", ["Nabila", "> Baru", "> Gajah"]], ["My devices", ["Desktop"]], ["This computer", ["Kambing"]]]);
-    expect(groups[0]!.targets[0]).toMatchObject({ detail: "2 managers · Online", animal: "rusa" }); // the face the list shows for them
-    expect(groups[1]!.targets[0]!.detail).toBe("Baru · shop · Online");
-    const out = html(createElement(Choices, { groups, unavailable: [], conversations: [], onOpen: () => {}, onCompose: () => {} }));
-    expect(out.match(/data-animal="rusa"/g)).toHaveLength(2);
-    expect(out).toContain('data-animal="gajah"');
+  const choices = (conversations: Conversation[] = []) => html(createElement(Choices, { groups, unavailable, conversations, onPerson: () => {}, onOpen: () => {}, onCompose: () => {} }));
+
+  test("people first, managers or not; then their managers, then your own", () => {
+    expect(groups.map((g) => [g.label, g.targets.map((t) => t.name)])).toEqual([
+      ["People", ["Nabila", "Silent one"]], ["My devices", ["Desktop"]], ["Their managers", ["Baru", "Gajah"]], ["My managers", ["Kambing", "Baru"]],
+    ]);
+    const [nabila, silent] = groups[0]!.targets;
+    expect(nabila).toMatchObject({ person: "dev-Nabila", detail: "Online" });
+    expect(nabila!.handle).toBeUndefined(); // writing to a person never goes to a manager
+    expect(silent!.detail).toBe("You can write to Silent one. They share no managers yet.");
+    expect(groups[2]!.targets[0]).toMatchObject({ handle: "Nabila/baru", detail: "shop · Nabila" });
+    expect(groups[3]!.targets.map((t) => t.detail)).toEqual(["api", "shop · Desktop"]);
+    const out = choices();
+    expect(out).toContain('data-people-face=""');
+    for (const animal of ["rusa", "gajah"]) expect(out.match(new RegExp(`data-animal="${animal}"`, "g"))).toHaveLength(1);
+    expect(out).not.toContain("disabled");
   });
 
-  test("who cannot be written to is explained, not offered", () => {
-    expect(unavailable.map((u) => u.name)).toEqual(["Blocked one", "Pending one", "Silent one"]);
+  test("offline and not answered yet are still people to write to, and say so", () => {
+    const [people] = newTargets(overview([contact("Off", { online: false, lastSeen: NOW - 5 * 60_000 }), contact("Quiet", { online: false, heard: false })]), NOW).groups;
+    expect(people!.targets.map((t) => t.detail)).toEqual(["Seen 5m ago", "Quiet has not answered yet. You can write: your messages are kept."]);
+  });
+
+  test("only blocked and not accepted people can't be written to: each with the reason and the way to People", () => {
+    expect(unavailable.map((u) => u.name)).toEqual(["Blocked one", "Pending one"]);
     expect(groups.flatMap((g) => g.targets).map((t) => t.device)).not.toContain("Blocked one");
-  });
-
-  test("a person goes to Central first, else a manager that has not ended", () => {
-    const m = (call: string, status: string) => ({ handle: `n/${call}`, address: "a", label: call, name: call === "central" ? "Central" : null, call, status, task: null });
-    const pick = (managers: ReturnType<typeof m>[]) => newTargets(overview([contact("N", { projects: [{ project: "p", managers }] })]), NOW).groups[0]!.targets[0]!.handle;
-    expect(pick([m("a", "working"), m("central", "waiting")])).toBe("n/central");
-    expect(pick([m("a", "exited"), m("b", "waiting")])).toBe("n/b");
+    const out = choices();
+    expect(out).toContain("Blocked. Nothing they write reaches you.");
+    expect(out).toContain("joined with your code. Accept, then you can write to each other.");
+    expect(out.match(/href="#\/inbox\?people=1"/g)).toHaveLength(2);
   });
 
   test("search narrows by name, project or device", () => {
-    expect(searchTargets(groups, "kamb").map((g) => g.label)).toEqual(["This computer"]);
-    expect(searchTargets(groups, "gajah")[0]!.targets.map((t) => t.name)).toEqual(["Nabila", "Gajah"]); // found by a manager: the person stays above it
+    expect(searchTargets(groups, "kamb").map((g) => g.label)).toEqual(["My managers"]);
+    expect(searchTargets(groups, "gajah").map((g) => [g.label, g.targets.map((t) => t.name)])).toEqual([["Their managers", ["Gajah"]]]);
+    expect(searchTargets(groups, "nabila").map((g) => [g.label, g.targets.length])).toEqual([["People", 1], ["Their managers", 2]]);
     expect(searchTargets(groups, "zzz")).toEqual([]);
   });
 
@@ -200,15 +212,12 @@ describe("new message", () => {
       conv("recent", { lastAt: 2, people: [person("Baru", "Nabila", "shop")] }),
       conv("mine", { lastAt: 3, group: "local", people: [person("Kambing", "my-laptop", "api")] }),
     ];
-    const [nabila, baru] = groups[0]!.targets;
-    expect(newestWith(talks, nabila!)?.id).toBe("t:recent");
+    const [baru, gajah] = groups[2]!.targets;
     expect(newestWith(talks, baru!)?.id).toBe("t:recent");
-    expect(newestWith(talks, groups[2]!.targets[0]!)?.id).toBe("t:mine");
-    expect(newestWith(talks, groups[1]!.targets[0]!)).toBeUndefined();
-    const out = html(createElement(Choices, { groups, unavailable, conversations: talks, onOpen: () => {}, onCompose: () => {} }));
-    expect(out).toContain('aria-label="New topic with Nabila"');
-    expect(out).not.toContain('aria-label="New topic with Desktop"');
-    expect(out).toContain("Unblock them in People");
+    expect(newestWith(talks, groups[3]!.targets[0]!)?.id).toBe("t:mine");
+    expect(newestWith(talks, gajah!)).toBeUndefined();
+    const out = choices(talks);
+    expect(out.match(/aria-label="New topic with [^"]+"/g)).toEqual(['aria-label="New topic with Baru"', 'aria-label="New topic with Kambing"']);
   });
 });
 

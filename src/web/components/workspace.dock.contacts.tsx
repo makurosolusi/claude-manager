@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { AtSign, Users } from "lucide-react";
 import { newestWith } from "@/components/inbox.new.tsx";
+import { openPeopleChat } from "@/components/people.float.tsx";
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
-import { buildConversations, conversationHref, type Conversation } from "@/lib/inbox.conversations.ts";
+import { buildConversations, conversationHref, INVITE_HREF, type Conversation } from "@/lib/inbox.conversations.ts";
 import { QUOTE_EVENT } from "@/lib/selection.actions.ts";
 import { mentionInsert } from "@/lib/workspace.mention.manager.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -13,7 +14,7 @@ import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/comp
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { acceptDevice, fetchPeers, fetchThreads, groupContacts, managerName, projectPatch, setPerms, sharesProject, unlinkDevice, unlistedLine, type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "@/lib/peers.client.ts";
+import { acceptDevice, contactLine, fetchPeers, fetchThreads, groupContacts, managerName, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { onPeerDirectory } from "@/lib/use.managers.ts";
 import { inboxPartHref, INBOX_PATH } from "@/lib/shell.routes.ts";
@@ -30,13 +31,16 @@ const LINE = "flex min-h-7 min-w-0 items-center gap-1.5 max-sm:min-h-11";
 /** Where "Message <name>" goes: the newest conversation with that manager, else a new message with it chosen. */
 export function messageHref(device: string, m: PeerManager, project: string, conversations: readonly Conversation[]): string {
   const name = managerName(m);
-  const open = newestWith(conversations, { key: m.handle, name, detail: project, animal: null, device, manager: { name, project }, handle: m.handle, handles: [m.handle], local: false });
+  const open = newestWith(conversations, { device, manager: { name, project }, local: false });
   return open ? conversationHref(open.id) : hashHref(INBOX_PATH, { new: m.handle });
 }
 
-/** Puts the mention in the open chat's message box, at the cursor. The drawer is a modal: its own Close runs first, so the box can take focus. */
+/** The drawer around the card on a phone is a modal: its own Close runs first, so what opens next can take focus. */
+const closeDrawer = (e: MouseEvent<HTMLElement>) => e.currentTarget.closest("dialog")?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
+
+/** Puts the mention in the open chat's message box, at the cursor. */
 function mention(e: MouseEvent<HTMLElement>, insert: string) {
-  e.currentTarget.closest("dialog")?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
+  closeDrawer(e);
   window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: insert }));
 }
 
@@ -50,7 +54,7 @@ function ContactManagers({ projects, device, link, canMention, conversations }: 
   const running = every.filter(({ m }) => m.status !== "exited");
   const lines = running.length > 0 ? running : every;
   const shown = all ? lines : lines.slice(0, MANAGERS_SHOWN);
-  if (lines.length === 0) return <p className="text-[11px] text-muted-foreground">No managers listed yet</p>;
+  if (lines.length === 0) return null; // the row's own line says so
   return (
     <>
       <ul className="flex min-w-0 flex-col pl-4">
@@ -104,10 +108,10 @@ interface RowProps {
   canMention?: boolean;
 }
 
-/** One contact: dot, name, Your device/Friend, its managers, and (opened) the projects of this device it may see and the messaging button. */
+/** One contact: dot, name, Your device/Friend, Write (their private chat), its managers, and (opened) the projects of this device it may see and the messaging button. */
 export function ContactRow({ contact: c, myProjects = [], hidden = [], conversations = [], canMention = false, busy, open, onToggleOpen, onAct }: RowProps) {
   const pending = c.state === "pending";
-  const none = c.projects.length === 0;
+  const line = contactLine(c);
   return (
     <li className="flex min-w-0 flex-col gap-1 px-2 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -119,10 +123,11 @@ export function ContactRow({ contact: c, myProjects = [], hidden = [], conversat
             <Button size="sm" className={BTN} disabled={busy} aria-label={`Accept ${c.name}`} onClick={() => onAct("accept", () => acceptDevice(c.deviceId))}>Accept</Button>
             <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`Decline ${c.name}`} onClick={() => onAct("decline", () => unlinkDevice(c.deviceId))}>Decline</Button>
           </span>
-        ) : c.blocked && <span className="text-muted-foreground">Blocked</span>}
+        ) : c.blocked ? <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`Unblock ${c.name}`} onClick={() => onAct("unblock", () => setBlocked(c.deviceId, false))}>Unblock</Button>
+          : <Button size="sm" variant="outline" className={BTN} aria-label={`Write to ${c.name}`} onClick={(e) => { closeDrawer(e); openPeopleChat(c.deviceId); }}>Write</Button>}
       </div>
-      {(pending || none) && <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{none ? unlistedLine(c) ?? "No projects shared yet" : ""}</p>}
-      {!none && <ContactManagers projects={c.projects} device={c.name} link={!pending && !c.blocked} canMention={canMention} conversations={conversations} />}
+      {line && <p className="text-[11px] break-words text-muted-foreground">{line}</p>}
+      <ContactManagers projects={c.projects} device={c.name} link={!pending && !c.blocked} canMention={canMention} conversations={conversations} />
       {open && !pending && (
         <>
           <fieldset className="flex min-w-0 flex-col gap-0.5 border-t pt-1" disabled={busy}>
@@ -209,8 +214,8 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
       )}
       {!data && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       {contacts?.length === 0 && (
-        <EmptyState size="compact" icon={Users} title="No linked devices" line="Link your other computers or a friend's to message their managers."
-          action={panel ? undefined : { label: "Open People", href: inboxPartHref("/contacts") }} />
+        <EmptyState size="compact" icon={Users} title="No people yet" line="Send someone a code. Once they join, you can write to each other."
+          action={{ label: "Connect someone", href: INVITE_HREF }} />
       )}
       {data && data.contacts.length > 0 && <ContactRows contacts={data.contacts} myProjects={data.me.projects.map((p) => p.project)} hidden={data.me.hidden}
         conversations={conversations} canMention={!!document.getElementById(COMPOSER_ID)}

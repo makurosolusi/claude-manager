@@ -30,6 +30,7 @@ export interface PeerContact {
   /** The own device that introduced this one, if any. */ via: string | null;
   /** False until it has given its list of managers (which may be empty); absent on an older server. */ listed?: boolean;
   /** When the owner's mute ends (ms); absent or null: not muted. */ mutedUntil?: number | null;
+  /** False until the first message from it, so what is written waits here; absent on an older server. */ heard?: boolean;
 }
 export interface PeerMe { deviceId: string; tag: string; name: string; hidden: string[]; projects: PeerProject[] }
 /** An open invite; `auto` ones were made by this device itself to link two own devices. */
@@ -64,6 +65,9 @@ export const hideProjects = (projects: string[]) => post<{ hidden: string[] }>("
 export const setBlocked = (device: string, blocked: boolean) => post<unknown>(blocked ? "block" : "unblock", { device });
 export const unlinkDevice = (device: string) => post<unknown>("unlink", { device });
 export const makeInvite = (mine: boolean) => post<{ link: string; expiresAt: number }>("invite", { mine });
+const CODE = /(?<![0-9A-Z-])(?:CM-LINK:)?[0-9A-Z]{16}-[0-9A-Z]{16}(?![0-9A-Z-])/i;
+/** The invite code inside any text: the bare code, the whole message it came in, or an old join link. Null without a whole one. */
+export const findCode = (text: string): string | null => CODE.exec(text.replace(/%3A/gi, ":"))?.[0] ?? null;
 /** The body of a join: `mine: true` only when the owner ticked it, never by default. */
 export const joinBody = (link: string, mine: boolean) => (mine ? { link, mine: true } : { link });
 /** A refused join, worded for the Join field (the server's refusal is in `cause`). */
@@ -81,7 +85,7 @@ export function joinRefusal(code: string | undefined, serverMessage: string): st
   if (/too many wrong attempts/.test(serverMessage)) return "Too many wrong tries. Wait a few minutes, then try again.";
   return null;
 }
-export const joinWithLink = (link: string, mine = false) => post<{ contact: { name: string } }>("join", joinBody(link, mine)).catch((e: unknown) => {
+export const joinWithLink = (link: string, mine = false) => post<{ contact: { deviceId: string; name: string } }>("join", joinBody(link, mine)).catch((e: unknown) => {
   if (!(e instanceof ApiWriteError)) throw e;
   throw new JoinRefused(joinRefusal(e.code, e.serverMessage) ?? couldnt("join with this code", e.serverMessage), e);
 });
@@ -172,11 +176,23 @@ export const projectCount = (n: number): string => (n === 0 ? "" : `${n} project
 
 /** Why the invite, join, block, unlink and hide buttons are off on a paired phone (shown as their tooltip). */
 export const PHONE_MANAGE_HINT = "Inviting and unlinking work on your computer for now.";
+/** That reason when the page is open on a paired phone; undefined where changes are allowed. */
+export const phoneHint = (place: { local: boolean | null; tunnel: boolean }): string | undefined => (place.local === false && !place.tunnel ? PHONE_MANAGE_HINT : undefined);
 
 /** Why an accepted contact shows no managers yet (the host asks for them by itself); null once its list is here. */
 export function unlistedLine(c: Pick<PeerContact, "listed" | "blocked" | "state" | "online" | "lastSeen">): string | null {
   if (c.listed !== false || c.blocked || c.state === "pending") return null;
   return c.online || c.lastSeen === null ? "Getting its managers…" : "Offline: its managers show when it is back"; // never seen: just linked
+}
+
+/** What to know about someone before writing to them, in one sentence; null when nothing is out of the ordinary. */
+export function contactLine(c: PeerContact): string | null {
+  if (c.blocked) return "Blocked. Nothing they write reaches you.";
+  if (c.state === "pending") return `${c.name} joined with your code. Accept, then you can write to each other.`;
+  if (c.heard === false) return `${c.name} has not answered yet. You can write: your messages are kept.`;
+  const unlisted = unlistedLine(c);
+  if (unlisted || c.projects.some((p) => p.managers.length > 0)) return unlisted;
+  return c.trust === "mine" ? "No managers there yet." : `You can write to ${c.name}. They share no managers yet.`;
 }
 
 /** "online", "seen 5m ago" or "not seen yet". */

@@ -99,6 +99,18 @@ describe("a new message", () => {
     expect(view(false)).toContain("New message from Nabila");
     expect(view(true, { replying: true })).toContain('aria-label="Reply to Nabila"');
   });
+  test("someone joined: the card says it once, with Say hello and Block, whether or not texts show", () => {
+    const joined: PeopleCard = { chat: chat({ unread: 1, last: said("", NOW, { kind: "joined" as MessageView["kind"] }) }), seq: 1 };
+    for (const show of [true, false]) {
+      const out = view(show, { card: joined, onBlock() {} });
+      expect(out).toContain("Nabila joined with your code.");
+      expect(out).toContain(">Say hello<");
+      expect(out).toContain(">Block<");
+      for (const gone of ["New message from", ">Reply<", ">Open<", "text is hidden"]) expect(out).not.toContain(gone);
+    }
+    expect(view(true, { card: joined })).not.toContain(">Block<"); // a paired phone may not
+    expect(freshChats([], [joined.chat])).toHaveLength(1);
+  });
   test("people's and managers' cards share one stack: newest on top, three at most, one per person", () => {
     const ranks = new Map();
     rankCards(ranks, [{ thread: "a", seq: 1 }]);
