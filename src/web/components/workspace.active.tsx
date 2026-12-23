@@ -21,8 +21,7 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { CENTRAL_AGENT_HINT, CENTRAL_NAME, isCentralRow, replyPlaceholder } from "@/lib/central.ts";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
-import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
-import { UsualRequest } from "@/components/request.usual.tsx";
+import { PastWork, useDraftText } from "@/components/request.similar.tsx";
 import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
@@ -312,8 +311,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
           <NextStepLine chat={id} draft={draft} board={board.board} live={live} overview={overviewShown} quiet={!canSend || empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { ask(text); focusComposer(); }} />
-          <SimilarRequest draft={draft} />
-          <UsualRequest draft={draft} project={root?.id} />
+          <PastWork draft={draft} project={root?.id} />
           {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
           <ComposerFold fold={fold}><WorkspaceComposer
             onDraft={draft.type}
