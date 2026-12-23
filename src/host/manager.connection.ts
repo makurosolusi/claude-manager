@@ -172,6 +172,7 @@ export abstract class RegistryConnection extends RegistryCondense {
     if (r.error) rec.lastError = !r.ok && rec.lastTurnOk === false && rec.lastError?.alerted ? { ...r.error, alerted: true } : r.error;
     else delete rec.lastError;
     rec.lastTurnOk = r.ok;
+    if (!r.ok && r.error.class === "context") this.refused(rec);
     this.setStatus(rec, rec.status, true);
   }
 

@@ -9,13 +9,18 @@ import { taskRef } from "../tasks/tasks.types.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { HostEvent, ManagerRecord, ManagerStatus } from "./host.types.ts";
+import type { LastTurn } from "./manager.connection.ts";
+import { requeueTurns } from "./manager.reattach.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import { TerminalLedger } from "./manager.terminal.ledger.ts";
 import type { LiveChild, RegistryDeps } from "./manager.types.ts";
+import { TOO_LONG_RE } from "./turn.error.classify.ts";
+import { partsOf } from "./turn.parts.store.ts";
 
 // A chat's memory is kept in shape by the host (docs/plans/full-chat.md, design points 4 and 6): a big chat is condensed while it is
 // quiet, with Claude Code's own `/compact`. That turn is nobody's: it is not his message, it wakes no notification, sound or unread
-// mark, and it never runs beside other work. When anything is unsure, nothing is sent.
+// mark, and it never runs beside other work. When anything is unsure, nothing is sent. A chat that is refused as too long is condensed at
+// once and the message is sent again; else the chat goes on in a new one, or the message waits for a later try.
 
 /** Claude Code's own command. */
 export const CONDENSE = "/compact";
@@ -53,17 +58,34 @@ export function carriedRefs(path: string, at: number): Set<string> {
   return new Set([...text.matchAll(/^- (T-\d+(?= \[)|Q-\d+)/gm)].map((m) => m[1]!));
 }
 
-/** What only the host's task store knows (chat.next.ts hands it over at start). */
-export interface CondenseDesk { db: Database }
+/** For a turn that was refused after it had begun to work: it is never sent again. One line, left out by the chat page like the note above. */
+export const GO_ON = "[claude-manager] This chat's memory was full in the middle of your last turn, so the app tidied it (app reminder, not an owner order). Check what is already done, do not do it twice, and go on; answer the owner's last message if it has no answer yet.";
+/** Longest text Claude Code's own "too long" line has: a longer one that says so is the model talking. */
+const REFUSAL_CHARS = 300;
+/** Rounds of condensing and moving on for one refused message; after that it waits for his next one. */
+const REPAIRS_MAX = 3;
+const TOO_LONG = "The conversation is too long for the model's context window.";
+
+/** What only the host's task store and the hand-over know (chat.next.ts gives them at start). `next`: the chat goes on in a new one, everything along. */
+export interface CondenseDesk { db: Database; next: (id: string) => Promise<ManagerRecord> }
 /** What the registry tells the condenser. */
 export interface CondenseHooks {
   /** A turn of the chat ended, other than a condensing. */
-  turnEnded(id: string): void;
+  turnEnded(id: string, ok: boolean): void;
+  /** The conversation was refused as too long; what the turn was about is kept (`sendKept`). */
+  tooLong(id: string): void;
   /** What the carry-over after the condensing at `at` (ms) left out, as a note for the chat's next turn; null when it holds everything. */
   leftOut(id: string, at: number): string | null;
 }
 /** A condensing under way: true once Claude Code condensed the chat, false when it did not. */
 export interface Condensing { ended: Promise<boolean> }
+
+/** A refused message, waiting in the record's note: `note` as it was put there, `turns` as they were written, `unread` for the "Not sent" warning when the host gives up. */
+interface Kept { note: string; alone: boolean; turns: LastTurn[]; unread: ManagerRecord["unread"] }
+
+/** Claude Code's own line about the refusal, not an answer. */
+const isRefusal = (ev: Extract<UiEvent, { type: "message" }>): boolean =>
+  !ev.toolUses.length && (ev.error !== undefined || (ev.text.length <= REFUSAL_CHARS && TOO_LONG_RE.test(ev.text)));
 
 /** The registry layer that writes `/compact` and keeps its turn out of everything that listens to chats. */
 export abstract class RegistryCondense extends TerminalLedger {
@@ -71,10 +93,17 @@ export abstract class RegistryCondense extends TerminalLedger {
   private desk: CondenseDesk | null = null;
   /** The open condensing per chat; `ok` once the compaction happened. */
   private readonly condensing = new Map<string, { ok: boolean; settle: (ok: boolean) => void }>();
-  /** When the chat really was active last: a condensing doesn't make it unread or newer. */
-  private readonly calmSince = new Map<string, string | null>();
+  /** What the record said before the condensing, which changes none of it: the chat is not newer or unread, and one he stopped stays stopped for Drive. */
+  private readonly before = new Map<string, Pick<ManagerRecord, "lastEventAt" | "ownerStopHeld" | "hostStopHeld">>();
   /** Chats condensed since their last turn began, by the host or by Claude Code itself, and when: their carry-over is checked with the next turn. */
   private readonly unchecked = new Map<string, number>();
+  /** Turns written to the live child that have not ended, by uuid. */
+  private readonly written = new Map<string, Map<string, LastTurn>>();
+  /** The running turn: the messages in it, and whether it answered or did anything yet. */
+  private readonly running = new Map<string, { uuids: Set<string>; worked: boolean }>();
+  /** The turn that ended last, until its result was read. */
+  private readonly ended = new Map<string, { turns: LastTurn[]; worked: boolean }>();
+  private readonly kept = new Map<string, Kept>();
 
   constructor(d: RegistryDeps) {
     super({ ...d, onEvent: (e) => this.hear(e, d.onEvent) });
@@ -108,20 +137,27 @@ export abstract class RegistryCondense extends TerminalLedger {
   /** Nothing at all runs or waits in the chat: no turn, helper, approval, shell, message turn or condensing. */
   private atRest(rec: ManagerRecord): boolean {
     const live = this.live.get(rec.id);
-    return !!live && !this.closing && rec.mode === "chat" && !rec.resumeAt && !live.message && !live.child.mapState.quiet?.on && this.isQuiet(rec.id, live)
+    return !!live && this.noTurn(rec, live) && this.isQuiet(rec.id, live)
       && !live.workers.list().some((w) => WORKING.has(w.status)) && live.workers.shells.list(this.now().getTime(), Infinity).length === 0;
+  }
+
+  /** No turn of any kind is open, and nothing waits for an approval. */
+  private noTurn(rec: ManagerRecord, live: LiveChild): boolean {
+    return !this.closing && rec.mode === "chat" && !rec.resumeAt && !live.turnOpen && !live.message && !live.child.mapState.quiet?.on && !live.agents.size
+      && !live.child.openToolCalls().length && !this.pendingFor(rec.id).length;
   }
 
   /**
    * Condenses `id` now, in a turn of its own. Null when it is not at rest, `ready` says no, or anybody waits to write to it: a message on
-   * its way goes first. One that comes later waits behind it in Claude Code, as behind any turn.
+   * its way goes first. One that comes later waits behind it in Claude Code, as behind any turn. `repair`: the chat can't take a turn any
+   * more, so helpers and shells may run on beside it (they keep running, as when Claude Code condenses by itself).
    */
-  async condense(id: string, ready: () => boolean): Promise<Condensing | null> {
+  async condense(id: string, ready: () => boolean, repair = false): Promise<Condensing | null> {
     if (this.locks.isLocked(id)) return null;
     return this.locks.withWriter(id, () => {
       const rec = this.state.managers.find((m) => m.id === id);
       const live = this.live.get(id);
-      if (!rec || !live || !this.atRest(rec) || !ready()) return null;
+      if (!rec || !live || !(repair ? this.noTurn(rec, live) : this.atRest(rec)) || !ready()) return null;
       const { child } = live;
       const uuid = crypto.randomUUID();
       const { promise, resolve } = Promise.withResolvers<boolean>();
@@ -143,7 +179,7 @@ export abstract class RegistryCondense extends TerminalLedger {
       const unread = child.unreadTurns;
       child.unreadTurns = () => unread().filter((t) => t.uuid !== uuid); // a child that dies on it left no message of his
       this.condensing.set(id, job);
-      this.calmSince.set(id, rec.lastEventAt);
+      this.before.set(id, { lastEventAt: rec.lastEventAt, ownerStopHeld: rec.ownerStopHeld, hostStopHeld: rec.hostStopHeld });
       void child.exited.then(() => job.settle(false));
       live.turnOpen = true;
       this.refreshStatus(rec, live);
@@ -158,8 +194,8 @@ export abstract class RegistryCondense extends TerminalLedger {
     const ev = e.ev as UiEvent;
     const quiet = this.live.get(id)?.child.mapState.quiet;
     const ours = (ev.type === "turn_end" && !!ev.quiet) || (ev.type === "lifecycle" && !!quiet && ev.commandUuid === quiet.uuid);
-    const calm = this.calmSince.get(id);
-    if ((ours || quiet?.on) && calm !== undefined) this.get(id).lastEventAt = calm;
+    const before = this.before.get(id);
+    if ((ours || quiet?.on) && before) this.get(id).lastEventAt = before.lastEventAt;
     if (ev.type === "system" && ev.kind === "compact") {
       this.unchecked.set(id, Date.now());
       const job = this.condensing.get(id);
@@ -167,11 +203,105 @@ export abstract class RegistryCondense extends TerminalLedger {
     }
     if (ev.type === "turn_end") {
       if (ours) {
+        if (before && ev.cut?.by !== "owner") {
+          Object.assign(this.get(id), { ownerStopHeld: before.ownerStopHeld, hostStopHeld: before.hostStopHeld });
+          this.persist();
+        }
         const job = this.condensing.get(id);
         job?.settle(job.ok);
-      } else this.hooks?.turnEnded(id);
+      } else this.hooks?.turnEnded(id, !ev.isError);
     }
-    if (!ours) out(e);
+    if (ours) return;
+    this.follow(id, ev);
+    out(e);
+  }
+
+  /** What the running turn is about and whether it did anything, so a refused one is sent again only when nothing of it happened. */
+  private follow(id: string, ev: UiEvent): void {
+    const turn = this.running.get(id) ?? { uuids: new Set<string>(), worked: false };
+    if (ev.type === "lifecycle" && ev.state === "started") turn.uuids.add(ev.commandUuid);
+    else if (ev.type === "user") turn.uuids.add(ev.uuid);
+    else if (ev.type === "tool_result" || (ev.type === "message" && !isRefusal(ev))) turn.worked = true;
+    else if (ev.type !== "turn_end") return;
+    if (ev.type !== "turn_end") return void this.running.set(id, turn);
+    this.running.delete(id);
+    if (ev.userMessageUuid) turn.uuids.add(ev.userMessageUuid);
+    const written = this.written.get(id);
+    if (ev.isError) this.ended.set(id, { turns: [...turn.uuids].flatMap((u) => written?.get(u) ?? []), worked: turn.worked });
+    else this.ended.delete(id);
+    for (const u of turn.uuids) written?.delete(u);
+  }
+
+  /**
+   * The turn that just ended was refused: the conversation is too long. What it was about goes into the record's note, which survives a
+   * restart and leaves it exactly once, with whatever turn comes next: his messages when nothing of them was worked on, else GO_ON.
+   */
+  protected refused(rec: ManagerRecord): void {
+    const last = this.ended.get(rec.id);
+    this.ended.delete(rec.id);
+    if (!last || !this.hooks || rec.mode !== "chat" || !this.live.has(rec.id)) return;
+    const before = this.kept.get(rec.id);
+    const more = before !== undefined && before.note === rec.note; // another message was refused while the first one waits
+    const turns = [...(more ? before.turns : []), ...(last.worked ? [] : last.turns)];
+    const base = more && before.alone ? undefined : rec.note;
+    const unread = rec.unread;
+    if (last.worked || !turns.length) rec.note = !rec.note ? GO_ON : rec.note.includes(GO_ON) ? rec.note : `${rec.note}\n\n${GO_ON}`;
+    else requeueTurns(rec, base, more && !before.alone ? last.turns : turns, this.log, Object.fromEntries(turns.flatMap((t) => { const p = partsOf(t.text, t.text, "", t.tail); return p ? [[t.uuid, p]] : []; })));
+    this.kept.set(rec.id, { note: rec.note!, alone: base === undefined && !last.worked && turns.length > 0, turns, unread: rec.unread });
+    if (unread) rec.unread = unread;
+    else delete rec.unread; // the host sends it by itself: no "Not sent" for him
+    this.persist();
+    this.hooks.tooLong(rec.id);
+  }
+
+  /** The child ended with a refused message still waiting: nothing sends it by itself any more, so the page says it was not sent. */
+  private childGone(rec: ManagerRecord): void {
+    for (const m of [this.written, this.running, this.ended]) m.delete(rec.id);
+    const kept = this.kept.get(rec.id);
+    this.kept.delete(rec.id);
+    if (!kept?.unread || !rec.note?.startsWith(kept.note)) return;
+    const { unread } = kept;
+    rec.unread = rec.unread ? { ...unread, uuids: [...unread.uuids, ...rec.unread.uuids], his: unread.his + rec.unread.his } : unread;
+  }
+
+  /** A refused message still waits in the note of `id`. */
+  keepsRefused(id: string): boolean {
+    const rec = this.state.managers.find((m) => m.id === id);
+    return !!rec?.note && (this.kept.get(id)?.note === rec.note || rec.lastError?.class === "context");
+  }
+
+  /** The host gave up on the refused message: from now on the page says it was not sent. */
+  showRefused(id: string): void {
+    const rec = this.get(id);
+    const kept = this.kept.get(id);
+    this.kept.delete(id);
+    if (!kept || rec.note !== kept.note || !kept.unread) return;
+    rec.unread = kept.unread;
+    this.setStatus(rec, rec.status, true);
+  }
+
+  /**
+   * Sends the refused messages again as they were, once: they leave the note in the same step. "gone": another turn took them along.
+   * "joined": the note holds more than them, so all of it must go as one turn (`sendNote`).
+   */
+  resendRefused(id: string): Promise<"sent" | "gone" | "joined"> {
+    return this.locks.withWriter(id, () => {
+      const rec = this.get(id);
+      const live = this.live.get(id);
+      const kept = this.kept.get(id);
+      this.kept.delete(id);
+      if (!rec.note || !live) return "gone";
+      if (!kept?.alone || rec.note !== kept.note) return "joined";
+      for (const k of ["note", "ownerNote", "noteImages", "unread"] as const) delete rec[k];
+      const left = [...kept.turns];
+      try {
+        for (; left.length; left.shift()) this.sendLive(rec, live, left[0]!.text, crypto.randomUUID(), left[0]!.app, left[0]!.images, left[0]!.tail);
+      } catch (err) {
+        requeueTurns(rec, undefined, left, this.log);
+        throw err;
+      }
+      return "sent";
+    });
   }
 
   /** The first turn after a condensing takes along what the carry-over left out. It is the app's note, so the chat page draws the message after it alone. */
@@ -180,6 +310,8 @@ export abstract class RegistryCondense extends TerminalLedger {
     if (note) super.sendLive(rec, live, `${note}\n\n${text}`, uuid, true, images, tail ?? { chars: text.length });
     else super.sendLive(rec, live, text, uuid, app, images, tail);
     if (note !== undefined) this.unchecked.delete(rec.id);
+    const written = this.written.get(rec.id) ?? new Map<string, LastTurn>();
+    this.written.set(rec.id, written.set(uuid, { uuid, text, app, ...(images ? { images } : {}), ...(tail ? { tail } : {}) }));
   }
 
   /** Undefined when it could not be checked: the turn after this one tries again. */
@@ -197,12 +329,14 @@ export abstract class RegistryCondense extends TerminalLedger {
   /** A condensing is no work of the chat: it stays "waiting", unless a message of his came in behind it. */
   protected override setStatus(rec: ManagerRecord, status: ManagerStatus, force = false): void {
     const live = this.live.get(rec.id);
+    if (!live) this.childGone(rec);
     super.setStatus(rec, status === "working" && live?.child.mapState.quiet?.on && !live.waits?.size ? "waiting" : status, force);
   }
 }
 
 export interface CondenserDeps {
   reg: ManagerRegistry;
+  now?: () => number;
   /** The spending limit holds this chat. */
   paused: (id: string) => boolean;
   log: (line: string) => void;
@@ -214,12 +348,92 @@ export class Condenser implements CondenseHooks {
   /** Tries in the running quiet spell of each chat. */
   private readonly tries = new Map<string, number>();
 
+  /** Chats whose refused message is being looked after right now. */
+  private readonly repairing = new Set<string>();
+  /** Chats that were condensed for a refused message and had no good turn since: condensing again would not help. */
+  private readonly condensed = new Set<string>();
+  /** New chats a refused message was moved to, until a good turn: a message that fits nowhere must not make one chat after another. */
+  private readonly moved = new Set<string>();
+  /** Refused messages that wait for a later try: how many rounds failed, and the earliest next one (ms). */
+  private readonly waiting = new Map<string, { failed: number; at: number }>();
+  private readonly now: () => number;
+
   constructor(private readonly d: CondenserDeps) {
+    this.now = d.now ?? Date.now;
     d.reg.useCondenser(this);
+    for (const m of d.reg.list()) if (d.reg.keepsRefused(m.id)) this.waiting.set(m.id, { failed: 0, at: 0 }); // the last host stopped in the middle
   }
 
-  turnEnded(id: string): void {
+  turnEnded(id: string, ok: boolean): void {
     this.tries.delete(id);
+    if (!ok) return;
+    this.condensed.delete(id);
+    this.moved.delete(id);
+    this.waiting.delete(id);
+  }
+
+  tooLong(id: string): void {
+    void this.repair(id);
+  }
+
+  /** One round for the refused message of `id`; what does not work out is tried again later, and after REPAIRS_MAX rounds he is told it was not sent. */
+  private async repair(id: string): Promise<void> {
+    if (this.repairing.has(id)) return;
+    this.repairing.add(id);
+    try {
+      const done = await this.round(id).catch((err: unknown) => (this.d.log(`manager ${id}: looking after its refused message failed: ${msg(err)}`), "failed" as const));
+      if (done === "done") return void this.waiting.delete(id);
+      const failed = (this.waiting.get(id)?.failed ?? 0) + (done === "failed" ? 1 : 0);
+      if (done === "failed") this.condensed.delete(id);
+      if (done === "stopped" || failed >= REPAIRS_MAX) return this.giveUp(id);
+      this.waiting.set(id, { failed, at: done === "failed" ? this.now() + QUIET_MS : 0 });
+      if (done === "failed") this.tell(id, `${TOO_LONG} Your message is kept; the app tries again by itself in a quiet moment`, "ignore");
+    } finally {
+      this.repairing.delete(id);
+    }
+  }
+
+  /** Condense and send it again; when that was done already or does not work, go on in a new chat. "busy": nothing could be begun now. */
+  private async round(id: string): Promise<"done" | "busy" | "failed" | "stopped"> {
+    const { reg, log, paused } = this.d;
+    if (!reg.keepsRefused(id)) return "done"; // another turn took it along
+    // Gone, or he pressed Stop: nothing goes on by itself then.
+    const stopped = () => { const m = reg.list().find((x) => x.id === id); return !m || m.pid === null || !!m.ownerStopHeld; };
+    if (stopped()) return "stopped";
+    if (paused(id)) return "busy";
+    if (!this.condensed.has(id)) {
+      const run = await reg.condense(id, () => !paused(id), true);
+      if (!run) return "busy";
+      log(`manager ${id}: the conversation was refused as too long; condensing its memory`);
+      if (await run.ended) {
+        this.condensed.add(id);
+        const how = await reg.resendRefused(id);
+        if (how === "joined") await reg.sendNote(id, crypto.randomUUID());
+        log(`manager ${id}: memory condensed; the refused message ${how === "gone" ? "went along with another turn" : "was sent again"}`);
+        return "done";
+      }
+      if (stopped()) return "stopped";
+      log(`manager ${id}: condensing failed; going on in a new chat`);
+    }
+    const desk = reg.condenseDesk();
+    if (this.moved.has(id)) return log(`manager ${id}: still too long in the new chat; not moved again`), "failed";
+    if (!desk || paused(id) || reg.list().find((m) => m.id === id)?.continuedIn) return "failed";
+    const fresh = await desk.next(id); // takes the note along, or puts everything back and throws
+    this.moved.add(fresh.id);
+    log(`manager ${id}: too long to go on; it goes on in ${fresh.id}`);
+    return "done";
+  }
+
+  private giveUp(id: string): void {
+    this.waiting.delete(id);
+    if (!this.d.reg.list().some((m) => m.id === id)) return;
+    this.d.log(`manager ${id}: its refused message is kept and goes with the next one`);
+    this.d.reg.showRefused(id);
+    this.tell(id, `${TOO_LONG} Your message is kept and goes with your next one`, "owner");
+  }
+
+  private tell(id: string, message: string, next: "ignore" | "owner"): void {
+    this.d.reg.noteTurn(id, { ok: false, error: { class: "context", message, at: new Date(this.now()).toISOString(), next, retry: null } });
   }
 
   leftOut(id: string, at: number): string | null {
@@ -241,6 +455,7 @@ export class Condenser implements CondenseHooks {
 
   /** One pass over the chats; resolves once every condensing that is due has begun. */
   async tick(): Promise<void> {
+    for (const [id, w] of this.waiting) if (this.now() >= w.at) void this.repair(id);
     await Promise.all(this.d.reg.list().map((m) => this.quiet(m).catch((err: unknown) => this.d.log(`manager ${m.id}: condensing not started: ${msg(err)}`))));
   }
 

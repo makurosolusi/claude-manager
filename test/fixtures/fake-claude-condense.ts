@@ -6,6 +6,7 @@
 //   LONG      refused as "prompt is too long" until a /compact went through       ENDLESS  always refused so
 //   WORKED    changes a file first, then as LONG       HOLD   goes on until FAKE_GATE exists
 // `/compact` goes by FAKE_COMPACT, one word per try, the last one stays: ok, fail, hold (ok once FAKE_GATE exists), die.
+// With a file FAKE_LOG.cut it fails, as an interrupted one does.
 import { appendFileSync, existsSync } from "node:fs";
 
 const testPid = Number(process.env.CLAUDE_MANAGER_TEST_PID ?? 0);
@@ -33,7 +34,7 @@ async function compact(uuid: string): Promise<void> {
   out({ type: "system", subtype: "status", status: "compacting" });
   if (how === "die") process.exit(1);
   if (how === "hold") await gate();
-  const ok = how !== "fail";
+  const ok = how !== "fail" && !existsSync(`${process.env.FAKE_LOG!}.cut`);
   out({ type: "system", subtype: "status", status: null, compact_result: ok ? "success" : "error" });
   if (ok) {
     out({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: tokens, post_tokens: 20_000 } });

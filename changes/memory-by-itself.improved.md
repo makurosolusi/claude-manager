@@ -1,1 +1,1 @@
-**Long chats keep their memory in shape by themselves.** A chat tidies its memory near 400,000 tokens, where Claude works best, and an own size you set in Claude Code always wins. You do nothing. [Open Workspace](#/workspace)
+**Long chats keep their memory in shape by themselves.** A chat tidies its memory near 400,000 tokens or while you are away, never beside running work, and checks that nothing you asked for got lost. A chat that got too long repairs itself and answers your message, instead of telling you to run a command. You do nothing. [Open Workspace](#/workspace)

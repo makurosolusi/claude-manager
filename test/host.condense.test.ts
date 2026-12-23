@@ -3,13 +3,17 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { mapLine, newMapState } from "../src/host/chat.events.ts";
-import { CACHE_WARM_MS, Condenser, LEFT_OUT_HEAD, QUIET_MS } from "../src/host/host.condense.ts";
+import { goOnInNew } from "../src/host/chat.next.ts";
+import { ConnectionFailover } from "../src/host/connection.failover.ts";
+import { CACHE_WARM_MS, Condenser, GO_ON, LEFT_OUT_HEAD, QUIET_MS } from "../src/host/host.condense.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
 import { carryPath, renderCarry, type Carry } from "../src/policy/carry.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import { isForManager } from "../src/web/lib/chat.system.ts";
+import { memPort } from "./connection.port.fixture.ts";
 import { MIN, projectIn, regs, setup } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -23,7 +27,7 @@ afterEach(async () => {
 const home = useTempHome();
 const BIN = join(import.meta.dir, "fixtures", "fake-claude-condense.ts");
 
-async function chat(o: { compact?: string; workspace?: boolean; paused?: () => boolean } = {}) {
+async function chat(o: { compact?: string; workspace?: boolean; paused?: () => boolean; next?: (id: string) => Promise<ManagerRecord> } = {}) {
   const s = setup({ bin: BIN });
   const file = join(home.home, `${crypto.randomUUID()}.log`), gate = `${file}.gate`;
   writeFileSync(file, "");
@@ -31,8 +35,12 @@ async function chat(o: { compact?: string; workspace?: boolean; paused?: () => b
   const db = openTasksDb(join(home.home, `${crypto.randomUUID()}.db`));
   dbs.push(db);
   const log: string[] = [];
-  const condenser = new Condenser({ reg: s.reg, paused: o.paused ?? (() => false), log: (l) => log.push(l), env: {} });
-  s.reg.useDesk({ db });
+  const condenser = new Condenser({ reg: s.reg, paused: o.paused ?? (() => false), log: (l) => log.push(l), env: {}, now: () => s.clock.t });
+  s.reg.useDesk({ db, next: o.next ?? ((id) => goOnInNew({ reg: s.reg, db, takeover: () => "[claude-manager] You are taking over.", changed: () => undefined, log: (l) => log.push(l) }, id)) });
+  // As the host wires it: how each turn ended reaches the record (connection.turns.ts).
+  const turns = new ConnectionFailover({ registry: s.reg, port: memPort([]), log: (l) => log.push(l), notify: () => undefined });
+  const push = s.events.push.bind(s.events);
+  s.events.push = (...e) => (e.forEach((x) => turns.onEvent(x)), push(...e));
   const { id } = await s.reg.start({ cwd: projectIn(home.home), ...(o.workspace ? { workspace: true } : {}) });
   const lines = () => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => l.replace(/^user /, ""));
   const compacts = () => lines().filter((l) => l === "/compact").length;
@@ -53,7 +61,7 @@ async function chat(o: { compact?: string; workspace?: boolean; paused?: () => b
     if (log.length > logged) await s.until(() => (compacts() > before ? true : undefined), "the condensing");
   };
   const logged = (text: string) => s.until(() => (log.some((l) => l.includes(text)) ? true : undefined), text);
-  return { ...s, id, db, log, lines, compacts, say, rest, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, ""), rec: () => s.reg.list().find((m) => m.id === id)! };
+  return { ...s, id, db, log, file, lines, compacts, say, rest, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, ""), rec: () => s.reg.list().find((m) => m.id === id)! };
 }
 
 describe("a quiet moment", () => {
@@ -134,6 +142,20 @@ describe("a quiet moment", () => {
     expect(s.compacts()).toBe(1);
   }, 15_000);
 
+  test("a chat he stopped stays stopped for Drive after it", async () => {
+    const s = await chat();
+    await s.reg.send(s.id, "BIG HOLD", "u-stop", "owner");
+    await s.until(() => (s.evs().some((e) => e.type === "lifecycle") ? true : undefined), "the turn");
+    s.children[0]!.interrupt = async () => (s.open(), "ack");
+    await s.reg.interrupt(s.id, { by: "owner" });
+    await s.turnEnd("u-stop");
+    expect(s.rec().ownerStopHeld).toBe(true);
+    await s.later(20);
+    await s.logged("memory condensed");
+    await s.rest();
+    expect(s.rec().ownerStopHeld).toBe(true);
+  }, 15_000);
+
   test("he turned it off in Claude Code: never", async () => {
     const s = await chat();
     mkdirSync(join(home.home, ".claude"), { recursive: true });
@@ -194,6 +216,147 @@ describe("a quiet moment", () => {
     await s.until(() => (s.rec().pid === null ? true : undefined), "the exit");
     expect(s.rec().unread).toBeUndefined();
     expect(s.rec().note ?? "").not.toContain("/compact");
+  }, 15_000);
+});
+
+describe("a chat that is too long", () => {
+  const send = (s: Awaited<ReturnType<typeof chat>>, text: string) => s.reg.send(s.id, text, crypto.randomUUID(), "owner", [], "owner", { ownerTry: true });
+
+  test("his message is condensed for and sent again once, as his own words; he is asked nothing", async () => {
+    const s = await chat();
+    await send(s, "LONG please");
+    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
+    await s.rest();
+    expect(s.lines()).toEqual(["LONG please", "/compact", "LONG please"]);
+    expect(s.rec().note).toBeUndefined();
+    const errors = s.events.flatMap((e) => (e.type === "status" && e.manager.lastError ? [e.manager.lastError] : []));
+    expect(errors.length).toBeGreaterThan(0);
+    for (const e of errors) expect([e.next, /\/compact|new chat|send it again/.test(e.message)]).toEqual(["ignore", false]);
+    expect(s.events.some((e) => e.type === "status" && e.manager.unread)).toBe(false); // never "Not sent"
+    for (let i = 0; i < 3; i++) await s.later(20);
+    expect(s.lines()).toHaveLength(3);
+  }, 15_000);
+
+  test("still too long after it: sent again once, never twice, then the chat goes on in a new one with the message", async () => {
+    const s = await chat();
+    await send(s, "ENDLESS please");
+    await s.until(() => (s.rec().continuedIn ? true : undefined), "the new chat");
+    await s.until(() => (s.lines().length >= 4 ? true : undefined), "its first turn");
+    const lines = s.lines();
+    expect(lines.slice(0, 3)).toEqual(["ENDLESS please", "/compact", "ENDLESS please"]);
+    expect(lines.filter((l) => l === "ENDLESS please")).toHaveLength(3); // the third is in the new chat's first turn
+    expect(lines[3]).toContain("You are taking over");
+    expect(s.rec().note).toBeUndefined();
+  }, 15_000);
+
+  test("a message that fits nowhere moves the chat once, not on and on", async () => {
+    const s = await chat();
+    await send(s, "ENDLESS please");
+    await s.until(() => (s.log.some((l) => l.includes("still too long in the new chat")) ? true : undefined), "the end of it");
+    expect(s.reg.list()).toHaveLength(2);
+  }, 15_000);
+
+  test("he interrupts the condensing: no move, and the message shows as not sent", async () => {
+    let moves = 0;
+    const s = await chat({ compact: "hold", next: () => (moves++, Promise.reject(new Error("must not move"))) });
+    await send(s, "LONG please");
+    const { mapState } = s.children[0]!;
+    await s.until(() => (mapState.quiet?.on && mapState.turn === mapState.quiet.uuid ? true : undefined), "the condensing");
+    s.children[0]!.interrupt = async () => (s.open(), "ack");
+    writeFileSync(`${s.file}.cut`, "");
+    await s.reg.interrupt(s.id, { by: "owner" });
+    await s.logged("kept and goes with the next one");
+    expect(moves).toBe(0);
+    expect(s.rec().unread).toMatchObject({ his: 1 });
+  }, 15_000);
+
+  test("a condensing that fails moves the chat; when that fails too the message is kept, tried later, and never lost", async () => {
+    let moves = 0;
+    const s = await chat({ compact: "fail,fail,ok", next: () => (moves++, Promise.reject(new Error("no room"))) });
+    await send(s, "LONG please");
+    await s.until(() => (moves === 1 ? true : undefined), "the first move");
+    await s.until(() => (s.rec().lastError?.message.includes("is kept") ? true : undefined), "the kept message");
+    expect([s.rec().lastError?.next, s.rec().note?.includes("LONG please"), s.rec().unread]).toEqual(["ignore", true, undefined]);
+    await s.later(5);
+    expect(s.compacts()).toBe(1);
+    await s.later(15);
+    await s.until(() => (moves === 2 ? true : undefined), "the second move");
+    await s.rest();
+    await s.later(20);
+    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
+    expect(s.lines()).toEqual(["LONG please", "/compact", "/compact", "/compact", "LONG please"]);
+  }, 15_000);
+
+  test("after three failed rounds he is told that it was not sent, and it goes with his next message", async () => {
+    let moves = 0;
+    const s = await chat({ compact: "fail", next: () => (moves++, Promise.reject(new Error("no room"))) });
+    await send(s, "LONG please");
+    for (let i = 1; i <= 3; i++) {
+      await s.until(() => (moves === i ? true : undefined), `move ${i}`);
+      await s.rest();
+      await Bun.sleep(20);
+      await s.later(20);
+    }
+    expect(moves).toBe(3);
+    expect(s.rec()).toMatchObject({ unread: { his: 1, said: "LONG please" }, lastError: { next: "owner" } });
+  }, 15_000);
+
+  test("a new message of his meanwhile takes the refused one along: each reaches the manager once more, not twice", async () => {
+    const s = await chat({ compact: "hold" });
+    await send(s, "LONG please");
+    await s.until(() => (s.compacts() ? true : undefined), "the condensing");
+    await send(s, "and more");
+    s.open();
+    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
+    await s.logged("went along with another turn");
+    await s.rest();
+    expect(s.lines().filter((l) => l === "LONG please")).toHaveLength(2);
+    expect(s.lines().filter((l) => l === "and more")).toHaveLength(1);
+    expect(s.compacts()).toBe(1);
+  }, 15_000);
+
+  test("a turn that already worked is never sent again: the manager is told to check and go on", async () => {
+    const s = await chat();
+    await send(s, "WORKED on it");
+    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
+    expect(s.lines()).toEqual(["WORKED on it", "/compact", GO_ON]);
+    expect(isForManager({ role: "user", text: GO_ON })).toBe(true);
+  }, 15_000);
+
+  test("at the spending limit nothing is sent; it goes on once the limit lifts", async () => {
+    let paused = true;
+    const s = await chat({ paused: () => paused });
+    await send(s, "LONG please");
+    await s.until(() => (s.rec().note ? true : undefined), "the kept message");
+    await s.later(1);
+    expect(s.lines()).toEqual(["LONG please"]);
+    paused = false;
+    await s.later(1);
+    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
+    expect(s.lines()).toEqual(["LONG please", "/compact", "LONG please"]);
+  }, 15_000);
+
+  test("he stops it in the middle: nothing is sent, nothing moves, and the message shows as not sent", async () => {
+    let moves = 0;
+    const s = await chat({ compact: "hold", next: () => (moves++, Promise.reject(new Error("must not move"))) });
+    await send(s, "LONG please");
+    await s.until(() => (s.compacts() ? true : undefined), "the condensing");
+    await s.reg.stop(s.id);
+    await s.logged("kept and goes with the next one");
+    await s.later(20);
+    expect([moves, s.lines()]).toEqual([0, ["LONG please", "/compact"]]);
+    expect(s.rec()).toMatchObject({ pid: null, unread: { his: 1, said: "LONG please" } });
+    expect(s.rec().note).toContain("LONG please");
+  }, 15_000);
+
+  test("a host that died in the middle: the next one goes on with the kept message", async () => {
+    const s = await chat({ paused: () => true });
+    await send(s, "LONG please");
+    await s.until(() => (s.rec().note ? true : undefined), "the kept message");
+    const next = new Condenser({ reg: s.reg, paused: () => false, log: () => undefined, env: {}, now: () => s.clock.t });
+    await next.tick();
+    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
+    expect(s.lines()).toEqual(["LONG please", "/compact", "LONG please"]);
   }, 15_000);
 });
 

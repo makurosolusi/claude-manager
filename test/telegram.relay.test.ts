@@ -190,7 +190,7 @@ describe("telegram reply relay (M8)", () => {
     relay.track("a", "u3");
     relay.onEvent(user("a", "u3"));
     relay.onEvent(failEnd("u3", { text: "Prompt is too long", errors: [] }));
-    expect(sent.at(-1)!.text).toBe("chat-a: the turn failed. The conversation is too long for the model's context window. Run /compact or start a new chat, then send it again.");
+    expect(sent.at(-1)!.text).toBe("chat-a: the turn failed. The conversation is too long for the model's context window. The app tidies the chat's memory and goes on by itself; nothing to do.");
   });
 
   test("dispose clears every tracked message", () => {
