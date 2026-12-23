@@ -66,10 +66,32 @@ describe("the window a chat condenses at", () => {
     mkdirSync(proj(), { recursive: true });
   });
 
-  test("400k by default; a smaller learned limit wins, a larger one doesn't", () => {
-    expect(windowOf()).toBe("400000");
+  test("200k by default; a smaller learned limit wins, a larger one doesn't", () => {
+    expect(windowOf()).toBe("200000");
     expect(windowOf({}, { [WINDOW]: "153000" })).toBe("153000");
-    expect(windowOf({}, { [WINDOW]: "850000" })).toBe("400000");
+    expect(windowOf({}, { [WINDOW]: "850000" })).toBe("200000");
+  });
+
+  const TTL = "CLAUDE_CODE_PROMPT_CACHE_TTL";
+  const ttlOf = (env: Record<string, string> = {}) => withChatWindow(env, { ...env }, proj(), (l) => log.push(l))[TTL];
+
+  test("a chat keeps its cache for an hour; helpers are left alone", () => {
+    expect(ttlOf()).toBe("1h");
+    expect(withChatWindow({}, {}, proj(), (l) => log.push(l)).CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL).toBeUndefined();
+    expect(ttlOf({ [WINDOW]: "900000" })).toBe("1h");
+  });
+
+  test.each([TTL, "ENABLE_PROMPT_CACHING_1H", "FORCE_PROMPT_CACHING_5M"])("his own %s is left as it is", (name) => {
+    expect(ttlOf({ [name]: "5m" })).toBe(name === TTL ? "5m" : undefined);
+    settings(home.home, JSON.stringify({ env: { [name]: "1" } }));
+    expect(ttlOf()).toBeUndefined();
+  });
+
+  test("his promptCacheTtl setting wins; a file that can't be read adds nothing", () => {
+    settings(proj(), JSON.stringify({ promptCacheTtl: "5m" }));
+    expect(ttlOf()).toBeUndefined();
+    settings(proj(), "{ broken");
+    expect(ttlOf()).toBeUndefined();
   });
 
   test("his own variable always wins", () => {
