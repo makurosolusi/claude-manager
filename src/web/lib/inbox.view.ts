@@ -19,20 +19,22 @@ export function rowName(c: Conversation): string {
   return places.length ? `${names} · ${places.join(", ")}` : names;
 }
 
-/** No automatic reply came (or none was allowed) and nothing was written back. */
-const notAnswered = (c: Conversation): boolean => (c.desk === "failed" || c.desk === "off") && !c.last?.mine;
+/** A reply was tried and failed, and nothing was written back. */
+const failed = (c: Conversation): boolean => c.desk === "failed" && !c.last?.mine;
 
 /** The one line under the name: what it needs from the owner, else what is happening, else who said what last. */
 export function rowText(c: Conversation): string {
   if (c.ask) return `Asks: ${c.ask}`;
+  if (c.why === "busy") return "Reads it when it is done";
   if (c.desk === "running") return "Replying…";
   if (c.desk === "manager-running") return "Reading…";
   if (c.paused) return "Paused";
-  if (notAnswered(c)) return "Not answered";
+  if (failed(c)) return "Not answered";
   return c.last ? `${c.last.who.name}: ${c.last.text || "sent a file"}` : c.detail;
 }
 
-export const needsYou = (c: Conversation): boolean => c.waiting > 0 || c.paused || notAnswered(c);
+/** Only a request for work, a stop and a failed reply need the owner; whatever goes in by itself does not. */
+export const needsYou = (c: Conversation): boolean => c.waiting > 0 || c.paused || failed(c);
 /** The badge: conversations that need the owner. */
 export const needsCount = (list: readonly Conversation[]): number => list.filter(needsYou).length;
 

@@ -3,6 +3,7 @@ import { holdPlainMic, isConversationOn, isPlainMicBusy } from "./conversation.l
 import { micUnavailable, pickMime } from "./mic.record.ts";
 import { recordingState, sendPart, startRecording } from "./rec.client.ts";
 import { createRecorder, REC_IDLE, type Listener, type RecEnv, type Recorder, type RecView } from "./rec.recorder.ts";
+import { hear } from "./rec.wave.ts";
 import { speechProbe } from "./vad.probe.ts";
 
 // The one recorder of this tab (rec.recorder.ts), on the real browser: microphone, Web Lock, wake lock and speech detector.
@@ -14,11 +15,14 @@ const MINE_KEY = "cm.recording.mine";
 /** Bits per second by format: Opus is clear at 32 kbps, AAC needs twice that. */
 const BITRATE = { webm: 32_000, mp4: 64_000 } as const;
 
-/** Hears speech with the neural detector; with none, or while it gets no audio, the answer is null. */
+/** Hears speech with the neural detector; with none, or while it gets no audio, the answer is null. The live wave hears the same stream (rec.wave.ts). */
 function listenTo(stream: MediaStream): Listener {
+  let deafen = () => {};
   try {
     const ctx = new AudioContext();
-    const probe = speechProbe(ctx, ctx.createMediaStreamSource(stream));
+    const source = ctx.createMediaStreamSource(stream);
+    deafen = hear(source);
+    const probe = speechProbe(ctx, source);
     let frames = 0;
     return {
       prob: () => {
@@ -28,11 +32,11 @@ function listenTo(stream: MediaStream): Listener {
         return fresh ? p : null;
       },
       wake: () => { if (ctx.state !== "running") ctx.resume().catch((err: unknown) => console.warn("recording: the speech detector could not resume", err)); },
-      close: () => { probe.close(); ctx.close().catch((err: unknown) => console.warn("recording: the speech detector did not close", err)); },
+      close: () => { deafen(); probe.close(); ctx.close().catch((err: unknown) => console.warn("recording: the speech detector did not close", err)); },
     };
   } catch (err) {
     console.warn("recording: speech can't be detected; segments are cut by length only", err);
-    return { prob: () => null, wake: () => {}, close: () => {} };
+    return { prob: () => null, wake: () => {}, close: deafen };
   }
 }
 

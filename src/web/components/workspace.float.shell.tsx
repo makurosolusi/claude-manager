@@ -43,10 +43,6 @@ interface PanelProps {
   children: ReactNode;
 }
 
-/** Where the panel sits; the phone sheet and the docked panel end above the bar of a running recording (recording.bar.tsx). */
-export const panelPlace = (sheet: boolean, docked: boolean): string =>
-  sheet ? "inset-x-0 bottom-(--rec-bar,0px) top-12 rounded-t-xl" : docked ? "top-12 right-0 bottom-(--rec-bar,0px) border-l" : "rounded-xl";
-
 /** A floating panel like Notes: header (drag to move), Open full page, Dock right / Float, Close (Esc); a sheet below 640 px. */
 export function FloatPanel({ id, label, fullHref, close, back, title, bare, children }: PanelProps) {
   const { pref, sheet, active, begin, toggleDock, dockW } = usePanelPlacement();
@@ -64,7 +60,7 @@ export function FloatPanel({ id, label, fullHref, close, back, title, bare, chil
   }, [close]);
   const { rect, docked } = pref;
   const style = sheet ? undefined : docked ? { width: dockW } : { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
-  const place = panelPlace(sheet, docked);
+  const place = sheet ? "inset-x-0 bottom-0 top-12 rounded-t-xl" : docked ? "top-12 right-0 bottom-0 border-l" : "rounded-xl";
   return (
     <section ref={box} id={id} role="dialog" aria-label={label} tabIndex={-1} style={style} data-night-surface=""
       className={cn(`fixed ${Z.overlay} flex flex-col overflow-hidden border bg-popover text-popover-foreground shadow-2xl outline-hidden`, place, active && "select-none")}>

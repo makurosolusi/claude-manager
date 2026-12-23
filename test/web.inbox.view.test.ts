@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TgHistoryPage } from "../src/telegram/telegram.verbs.types.ts";
 import { buildConversations, type Conversation } from "../src/web/lib/inbox.conversations.ts";
 import { FILTERS, filterRows, needsCount, needsYou, rowName, rowText, searchRows, sortRows } from "../src/web/lib/inbox.view.ts";
+import type { Pace } from "../src/web/lib/inbox.thread.view.ts";
 import type { ReviewItem } from "../src/web/lib/messages.client.ts";
 import type { PeerPerson, PeerThread } from "../src/web/lib/peers.client.ts";
 
@@ -15,7 +16,7 @@ const thread = (id: string, over: Partial<PeerThread> = {}): PeerThread => ({
 const item = (threadId: string, at: number, ask: string | null): ReviewItem => ({
   id: `D:${at}`, fromDevice: "D", msgId: String(at), threadId, target: "me/x", toHandle: null, state: "waiting", at, expiresAt: NOW + 1e9, decidedAt: null, decidedBy: null, tag: "A1B2", name: "budi", ask,
 });
-const row = (over: Partial<PeerThread> = {}, waiting: ReviewItem[] = []): Conversation => buildConversations({ threads: [thread("T", over)], waiting, telegram: null })[0]!;
+const row = (over: Partial<PeerThread> & Pace = {}, waiting: ReviewItem[] = []): Conversation => buildConversations({ threads: [thread("T", over)], waiting, telegram: null })[0]!;
 const tg: TgHistoryPage = { messages: [{ id: 1, at: new Date(NOW).toISOString(), from: "owner", kind: "message", text: "ok, go on", replyTo: null, media: null, buttons: [], forwarded: false, viaDashboard: false, status: "received" }], more: false, queued: [], linked: true, bot: { name: "Bot", username: "bot" } };
 
 describe("row wording", () => {
@@ -31,10 +32,14 @@ describe("row wording", () => {
     expect(rowText(c)).toBe("Asks: fix the login page");
   });
 
-  test("Replying, Not answered and Paused", () => {
+  test("Replying, Not answered and Paused; a busy manager and an unknown reason", () => {
     expect(rowText(row({ desk: "running" }))).toBe("Replying…");
+    expect(rowText(row({ desk: "running", why: "busy" }))).toBe("Reads it when it is done");
+    expect(rowText(row({ desk: "running", why: "moon" }))).toBe("Replying…");
+    expect(rowText(row({ why: "loop" }))).toBe("Paused");
+    expect(rowText(row({ why: "loop", goesAt: NOW + 1 }))).toBe("Rusa: hello"); // only slowed
     expect(rowText(row({ desk: "failed" }))).toBe("Not answered");
-    expect(rowText(row({ desk: "off" }))).toBe("Not answered");
+    expect(rowText(row({ desk: "off" }))).toBe("Rusa: hello"); // the conversation says why
     expect(rowText(row({ paused: true, desk: "off" }))).toBe("Paused");
     expect(rowText(row({ desk: "failed", last: { text: "written by hand", who: you, mine: true, auto: false } }))).toBe("You: written by hand");
     expect(rowText(row({ desk: "quiet" }))).toBe("Rusa: hello");
@@ -63,15 +68,18 @@ describe("needs you, sorting, filters, search, counts", () => {
       thread("paused", { lastAt: NOW - 5000, paused: true, kind: "local", people: [person("Baru", "laptop")] }),
       thread("mine", { lastAt: NOW - 1000, kind: "mine", people: [person("Kambing", "desk-pc")] }),
     ],
-    waiting: [], telegram: { ...tg, messages: [{ ...tg.messages[0]!, at: new Date(NOW - 2000).toISOString() }] },
+    waiting: [item("asks", NOW - 3000, "fix it")], telegram: { ...tg, messages: [{ ...tg.messages[0]!, at: new Date(NOW - 2000).toISOString() }] },
   });
   const ids = (l: readonly Conversation[]) => l.map((c) => c.id);
 
-  test("Needs you leaves out what goes to the manager by itself: held by the hourly limit, or an answer it is about to get", () => {
-    const limit = { ...item("T", NOW, null), held: "limit" } as ReviewItem, unable = { ...item("T", NOW, null), held: "unable" } as ReviewItem;
-    expect([row({ waiting: 1 }, [limit]), row({ waiting: 2 }, [limit, unable]), row({ waiting: 1 }, [unable])].map((c) => [c.waiting, needsYou(c)])).toEqual([[0, false], [1, true], [1, true]]);
+  test("Needs you counts requests, stops and failures only: what goes in by itself, an answer, and a reply that was not allowed don't count", () => {
+    const held = { ...item("T", NOW, null), held: "unable" } as ReviewItem;
+    expect([row({ waiting: 1 }, [held]), row({ waiting: 2 }), row({ desk: "off" }), row({ why: "day", goesAt: NOW + 1 })].map((c) => [c.waiting, needsYou(c)])).toEqual([[0, false], [0, false], [0, false], [0, false]]);
+    expect([row({ waiting: 2 }, [held, item("T", NOW, "fix it")]), row({ why: "loop" }), row({ desk: "failed" })].map((c) => [c.waiting, needsYou(c)])).toEqual([[1, true], [0, true], [0, true]]);
+    const [gone] = buildConversations({ threads: [], waiting: [item("GONE", NOW, null)], telegram: null });
+    expect(needsYou(gone!)).toBe(false);
   });
-  test("Needs you: waiting, not answered or paused", () => {
+  test("Needs you: a request, a failed reply or a stop", () => {
     expect(ids(list.filter(needsYou))).toEqual(["t:asks", "t:failed", "t:paused"]);
     expect(needsCount(list)).toBe(3);
   });

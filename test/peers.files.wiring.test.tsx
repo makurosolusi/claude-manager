@@ -245,7 +245,7 @@ describe("the owner's page", () => {
   test("the request card shows the file's name, type and size before the owner says Yes", () => {
     expect(fileLine({ name: "plan.md", type: "text/markdown", size: 3000 })).toBe("plan.md · text/markdown · 3 KiB");
     const html = renderToStaticMarkup(<InboxRequest review={{ id: `${FRIEND}:M1`, state: "waiting", ask: "read the plan", expiresAt: 1 }} from="budi" text="see attached"
-      file={{ name: "<b>plan</b>.md", type: "text/markdown", size: 3000, sha256: "a".repeat(64) }} manager={null} choices={[]} phone={false} busy={false} onDecide={() => {}} />);
+      file={{ name: "<b>plan</b>.md", type: "text/markdown", size: 3000, sha256: "a".repeat(64) }} manager={null} choices={[]} busy={false} onDecide={() => {}} />);
     expect(html).toContain("Attached: &lt;b&gt;plan&lt;/b&gt;.md · text/markdown · 3 KiB");
   });
 
