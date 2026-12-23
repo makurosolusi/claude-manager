@@ -2,11 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listFor, rowsFor } from "../src/attachments/attachments.store.ts";
-import { uploadsDir } from "../src/host/chat.attachments.ts";
-import { stagedNamePath, storeSent } from "../src/host/chat.images.ts";
+import { uploadsDir, type ImageBlock } from "../src/host/chat.attachments.ts";
+import { resendImages, stagedNamePath, storeSent } from "../src/host/chat.images.ts";
 import { sha256Of } from "../src/attachments/attachments.blocks.ts";
+import { wireContent } from "../src/attachments/picture.marks.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
-import { requeueTurns } from "../src/host/manager.reattach.ts";
+import { requeueNote, requeueTurns } from "../src/host/manager.reattach.ts";
+import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ExitInfo } from "../src/host/manager.registry.ts";
 import { one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
@@ -138,6 +140,28 @@ describe("startFresh after a resume found no conversation", () => {
     const live = s.evs().find((e) => e.type === "user" && e.uuid === NEW) as Extract<UiEvent, { type: "user" }> | undefined;
     expect(live?.images?.map((i) => i.key)).toEqual(shas);
     expect(live?.images?.[1]?.name).toBe("new.png");
+    expect(live?.images?.map((i) => i.earlier)).toEqual([true, undefined]); // the page numbers only the turn's own image
+    // The prompt hook gets the labels in front: it still knows this turn as the host's, so no order is read from it.
+    expect(wasDelivered(rec.id, `Image 1 from earlier message 1:\nImage 1 (new.png):\n${requeueNote(undefined, ["look at this"])}\n\nand this one`)).toBe(true);
+  });
+
+  test("the model hears which images are this turn's: a note's come from an earlier message, a turn sent again keeps its numbers", async () => {
+    const [OLD, OLDER, AGAIN] = ["00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e2", "00000000-0000-4000-8000-0000000000e3"]; // test-only uuids
+    const second = "00000000-0000-4000-8000-000000000003"; // test-only upload id
+    mkdirSync(uploadsDir(), { recursive: true });
+    for (const id of [STAGED, second]) writeFileSync(join(uploadsDir(), id), Buffer.from(PNG_B64, "base64"));
+    writeFileSync(stagedNamePath(second), "login.png");
+    const meta = { managerId: "m", sessionId: "s", by: "loopback" };
+    await storeSent([STAGED], { uuid: OLDER, ...meta });
+    const own = await storeSent([STAGED, second], { uuid: OLD, ...meta });
+    const labels = (images: ImageBlock[] | undefined) => (wireContent("t", images!) as { text?: string }[]).flatMap((b) => (b.text ? [b.text] : []));
+    expect(labels(own.blocks)).toEqual(["Image 1:", "Image 2 (login.png):", "t"]);
+    const carried = resendImages([OLDER, OLD], { uuid: AGAIN, ...meta }, () => {});
+    expect(labels([...carried!, ...own.blocks])).toEqual([
+      "Image 1 from earlier message 1:", "Image 1 from earlier message 2:", "Image 2 from earlier message 2 (login.png):", "Image 1:", "Image 2 (login.png):", "t",
+    ]);
+    expect(labels(resendImages([OLD], { uuid: AGAIN, ...meta, again: { earlier: 0 } }, () => {}))).toEqual(["Image 1:", "Image 2 (login.png):", "t"]);
+    expect(labels(resendImages([OLD], { uuid: AGAIN, ...meta, again: { earlier: 1 } }, () => {}))).toEqual(["Image 1 from earlier message 1:", "Image 1 (login.png):", "t"]);
   });
 
   test("a failing transcript lookup leaves the saved path as it was", async () => {

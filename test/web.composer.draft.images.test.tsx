@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AttachmentChips } from "../src/web/components/workspace.attach.chips.tsx";
 import { chatDraftKey, DRAFT_IMAGE_TTL_MS, DRAFT_THUMB_MAX_CHARS, DRAFT_THUMBS_MAX_CHARS, loadDraft, newChatDraftKey, saveDraft, type DraftStore } from "../src/web/lib/chat.draft.ts";
 import { DraftSaver } from "../src/web/lib/chat.draft.saver.ts";
-import { EXPIRED_IMAGE_NOTICE, restoredItems, stagedImage, type Attachment } from "../src/web/lib/workspace.attach.ts";
+import { draftOf, EXPIRED_IMAGE_NOTICE,restoredItems, stagedImage, type Attachment } from "../src/web/lib/workspace.attach.ts";
 
 // The owner pastes a screenshot, leaves the page and comes back: the chip must show the picture again (the draft keeps a small preview
 // with the staged id), and an image that cannot come back says so instead of leaving a bare "image.png".
@@ -17,7 +17,7 @@ const ID = "11111111-1111-1111-1111-111111111111"; // test-only
 const THUMB = "data:image/jpeg;base64,/9j/4AAQ"; // test-only
 let n = 0;
 const key = () => `a${++n}`;
-const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} />);
+const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} />);
 const pasted: Attachment = { key: "a0", name: "image.png", image: true, status: "done", progress: 100, id: ID, preview: "blob:gone", thumb: THUMB };
 
 test("a pasted image's preview survives leave and return: save, reload the draft, restore, render the picture", () => {
@@ -60,9 +60,44 @@ test("an image past the host's staging window comes back as a failed chip that s
   expect(chip!.status).toBe("error");
   expect(chip!.id).toBeUndefined();
   expect(html([chip!])).toContain(EXPIRED_IMAGE_NOTICE);
-  // An expired image is never written back.
-  saveDraft("chat:b", "x", d.images, NOW, s);
-  expect(loadDraft("chat:b", NOW, s)?.images).toEqual([]);
+  // Written back it stays expired (never a picture to send again): it keeps its number until the owner removes it.
+  saveDraft("chat:b", "x", draftOf("x", [chip!]).images, NOW, s);
+  expect(loadDraft("chat:b", NOW, s)?.images).toEqual([{ id: ID, name: "image.png", expired: true }]);
+});
+
+test("text, pictures and numbers stay in step over a page switch", () => {
+  const s = memory();
+  const at = (n: number): Attachment => ({ ...pasted, key: `k${n}`, id: `id-${n}` });
+  const box = draftOf("[Image 1] then [gambar 2], not [Image 3]", [at(1), at(2)]);
+  const saver = new DraftSaver(chatDraftKey("c1"), s);
+  saver.update(box.text, box.images);
+  saver.flush();
+  const back = new DraftSaver(chatDraftKey("c1"), s);
+  expect(back.stored.text).toBe("[Image 1] then [gambar 2], not [Image 3]");
+  expect(restoredItems([], back.stored.images, key).map((a) => a.id)).toEqual(["id-1", "id-2"]);
+});
+
+test("a picture that cannot come back (still uploading, failed) leaves the draft with its marks, and the rest move up", () => {
+  const up: Attachment = { ...pasted, key: "k1", id: undefined, status: "uploading" };
+  const failed: Attachment = { ...pasted, key: "k3", id: undefined, status: "error", error: "Upload failed (500)." };
+  const box = draftOf("like [Image 1], [Image 2] and [Image 3] or [Image 4].", [up, { ...pasted, id: "id-2" }, failed, { ...pasted, id: "id-4" }]);
+  expect(box.images.map((i) => i.id)).toEqual(["id-2", "id-4"]);
+  expect(box.text).toBe("like, [Image 1] and or [Image 2].");
+});
+
+test("an expired picture holds its number for the pictures after it, also on the visit after", () => {
+  const s = memory();
+  const [gone] = restoredItems([], [{ id: "old", expired: true }], key);
+  const box = draftOf("[Image 1] and [Image 2]", [gone!, { ...pasted, id: "new" }]);
+  const first = new DraftSaver(chatDraftKey("c2"), s);
+  first.update(box.text, box.images);
+  first.flush();
+  const back = new DraftSaver(chatDraftKey("c2"), s);
+  expect(back.stored.text).toBe("[Image 1] and [Image 2]");
+  back.update(back.stored.text, []); // the first render, before the chips are back: leaving now must not drop them
+  back.flush();
+  const chips = restoredItems([], new DraftSaver(chatDraftKey("c2"), s).stored.images, key);
+  expect(chips.map((a) => [a.status, a.id])).toEqual([["error", undefined], ["done", "new"]]);
 });
 
 test("previews are capped per image and per draft; the ids always stay", () => {

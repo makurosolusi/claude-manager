@@ -310,16 +310,18 @@ describe("ChatProcess permission mode and images", () => {
     expect(await cp.setPermissionMode("plan")).toMatchObject({ applied: false });
   });
 
-  test("send puts image blocks before the text; no images keeps the plain string", async () => {
+  test("send puts each image right after its label, before the text; no images keeps the plain string", async () => {
     const { cp, events } = modeChild("ack");
     const img = { type: "image" as const, source: { type: "base64" as const, media_type: "image/png", data: "AAAA" } };
-    cp.send("what is this?", "u-1", [img]);
+    cp.send("what is this?", "u-1", [img, { ...img, tag: { name: "login.png" } }]);
     cp.send("plain", "u-2");
     const sent = async (n: number) => {
       for (let i = 0; i < 200 && events.filter((e) => e.type === "message").length <= n; i++) await Bun.sleep(10);
       return JSON.parse((events.filter((e) => e.type === "message")[n] as Extract<UiEvent, { type: "message" }>).text);
     };
-    expect((await sent(0)).message.content).toEqual([img, { type: "text", text: "what is this?" }]);
+    expect((await sent(0)).message.content).toEqual([
+      { type: "text", text: "Image 1:" }, img, { type: "text", text: "Image 2 (login.png):" }, img, { type: "text", text: "what is this?" },
+    ]);
     expect((await sent(1)).message.content).toBe("plain");
     await cp.stop();
   });

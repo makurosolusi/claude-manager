@@ -1,13 +1,19 @@
 import { useState } from "react";
 import { CircleAlert, File as FileIcon, Image as ImageIcon, X } from "lucide-react";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
-import { isGenericName, type Attachment } from "@/lib/workspace.attach.ts";
+import { isGenericName } from "../../attachments/picture.marks.ts";
+import type { Attachment } from "@/lib/workspace.attach.ts";
 
 /** What names a chip: its file name, or null when an image has a generic paste name (the chip then shows no name). */
 export const chipName = (a: Pick<Attachment, "name" | "image">): string | null => (a.image && isGenericName(a.name) ? null : a.name);
 
-/** One attachment: preview (opens full size), name, upload progress or error, and Remove (a 44 px target on phones). `n` is its place among the images. */
-function Chip({ a, n, onRemove }: { a: Attachment; n: number; onRemove: (key: string) => void }) {
+/** A chip's own buttons: a 44 px target on phones. */
+const SMALL = "inline-flex size-7 items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
+
+interface ChipActions { onRemove: (key: string) => void; /** Puts the mark of picture `n` in the text. */ onInsert: (n: number) => void }
+
+/** One attachment: preview (opens full size), name, upload progress or error, Remove, and a picture's number, which puts its mark in the text. `n` is its place among the images. */
+function Chip({ a, n, onRemove, onInsert }: { a: Attachment; n: number } & ChipActions) {
   const [open, setOpen] = useState(false);
   const shown = chipName(a);
   const label = shown ?? `image ${n}`;
@@ -27,17 +33,25 @@ function Chip({ a, n, onRemove }: { a: Attachment; n: number; onRemove: (key: st
           {a.status === "error" && <span role="alert" className="max-w-40 truncate text-destructive">{a.error}</span>}
         </span>
       )}
-      <button type="button" aria-label={`Remove ${label}`} onClick={() => onRemove(a.key)} className="inline-flex size-7 items-center justify-center self-start rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
-        <X aria-hidden className="size-3.5" />
-      </button>
+      <span className="flex flex-col items-center justify-between self-stretch">
+        <button type="button" aria-label={`Remove ${label}`} onClick={() => onRemove(a.key)} className={SMALL}>
+          <X aria-hidden className="size-3.5" />
+        </button>
+        {/* Pressing the number must not take the cursor out of the text: that is where the mark goes. */}
+        {n > 0 && (
+          <button type="button" aria-label={`Insert image ${n} in the text`} title={`Insert image ${n} in the text`} disabled={a.status === "error"} onMouseDown={(e) => e.preventDefault()} onClick={() => onInsert(n)} className={`${SMALL} disabled:pointer-events-none disabled:opacity-60`}>
+            <span aria-hidden className="inline-flex h-5 min-w-5 items-center justify-center rounded-sm border bg-secondary px-1 font-semibold text-secondary-foreground tabular-nums">{n}</span>
+          </button>
+        )}
+      </span>
       {open && preview && <Lightbox images={[{ key: a.key, mime: "image/*", label, src: preview }]} start={0} onClose={() => setOpen(false)} />}
     </li>
   );
 }
 
 /** The files on the message being written. */
-export function AttachmentChips({ items, onRemove }: { items: readonly Attachment[]; onRemove: (key: string) => void }) {
+export function AttachmentChips({ items, onRemove, onInsert }: { items: readonly Attachment[] } & ChipActions) {
   if (items.length === 0) return null;
   let images = 0;
-  return <ul aria-label="Attachments" className="flex flex-wrap gap-1.5 px-3 pt-3">{items.map((a) => <Chip key={a.key} a={a} n={a.image ? ++images : 0} onRemove={onRemove} />)}</ul>;
+  return <ul aria-label="Attachments" className="flex flex-wrap gap-1.5 px-3 pt-3">{items.map((a) => <Chip key={a.key} a={a} n={a.image ? ++images : 0} onRemove={onRemove} onInsert={onInsert} />)}</ul>;
 }

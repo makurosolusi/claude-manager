@@ -1,6 +1,7 @@
 import { Component, createElement, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { PathText } from "@/components/chat.path.tsx";
+import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { inlineTokens } from "@/lib/markdown.inline.ts";
 
 /** Deepest bold/italic/link nesting parsed; deeper text is shown as it is. */
@@ -8,12 +9,15 @@ const INLINE_DEPTH = 4;
 /** Deepest quote nesting rendered as quotes; deeper lines are shown as plain text. */
 export const QUOTE_DEPTH = 8;
 
+const pathed = (words: string): ReactNode => (words.includes("/") ? <PathText text={words} /> : words);
+
 /** Inline markdown (`code`, **bold**, *italic*, [text](http(s) url)) to React nodes; text is always a React string child, never
  *  HTML. Bold, italic and link text are parsed again inside, so `code` in a bold list item renders as code, not backticks. */
 export function renderInline(s: string, depth = 0, links = true): ReactNode[] {
   if (depth > INLINE_DEPTH) return [s];
   return inlineTokens(s).map((t, k) => {
-    if (t.t === "text") return t.v.includes("/") ? <PathText key={k} text={t.v} /> : t.v; // a path links only inside a chat reply (PathsProvider)
+    // A path links only inside a chat reply (PathsProvider), a picture mark only where the chat knows its picture (PictureContext).
+    if (t.t === "text") return t.v.includes("[") ? <PictureText key={k} text={t.v}>{pathed}</PictureText> : t.v.includes("/") ? <PathText key={k} text={t.v} /> : t.v;
     if (t.t === "code") return <code key={k} className="rounded-sm bg-muted px-1 font-mono text-[0.85em]">{t.v.includes("/") ? <PathText text={t.v} /> : t.v}</code>;
     if (t.t === "strong") return <strong key={k}>{renderInline(t.v, depth + 1, links)}</strong>;
     if (t.t === "em") return <em key={k}>{renderInline(t.v, depth + 1, links)}</em>;

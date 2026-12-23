@@ -1,3 +1,4 @@
+import { promptWords } from "../attachments/picture.marks.ts";
 import { detectOrder, detectRevoke } from "../policy/policy.orders.detect.ts";
 import { wasDelivered } from "../policy/policy.orders.delivered.ts";
 import { checkOrder, orderPath, revokeOrder, writeOrder, type OrderCap } from "../policy/policy.orders.ts";
@@ -69,8 +70,10 @@ export async function handlePrompt(input: Record<string, unknown>, deps: PromptH
   const now = deps.now ?? new Date();
   const prompt = typeof input.prompt === "string" ? input.prompt : "";
   const session = typeof input.session_id === "string" && orderPath(input.session_id) ? input.session_id : null;
-  if (delivered([(deps.env ?? process.env).CLAUDE_MANAGER_HOST_SESSION, session ?? undefined], prompt)) return [];
-  const caps = session ? detectOrder(prompt) : [];
+  const host = (deps.env ?? process.env).CLAUDE_MANAGER_HOST_SESSION;
+  if (delivered([host, session ?? undefined], prompt)) return [];
+  const words = promptWords(prompt, host); // a picture's label (a file name) neither orders nor revokes; both hashes stay on the whole prompt
+  const caps = session ? detectOrder(words) : [];
   if (session && caps.length) {
     const transcriptPath = typeof input.transcript_path === "string" ? input.transcript_path : undefined;
     const promptId = typeof input.prompt_id === "string" ? input.prompt_id : undefined;
@@ -78,7 +81,7 @@ export async function handlePrompt(input: Record<string, unknown>, deps: PromptH
     audit(now, session, input, "order", caps);
     await verifyWithRetry(session, now, deps.verifyWaitMs ?? VERIFY_WAIT_MS);
   } else if (session) {
-    const revoked = revokeOrder(session, detectRevoke(prompt));
+    const revoked = revokeOrder(session, detectRevoke(words));
     if (revoked.length) audit(now, session, input, "revoke", revoked);
   }
   return caps;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { withoutPicture } from "../../attachments/picture.marks.ts";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import type { DraftImage } from "./chat.draft.ts";
@@ -28,11 +29,9 @@ export interface Attachment {
   preview?: string;
   /** Small JPEG data URL of an image, saved with the draft so the chip can show it again after leaving the page. */
   thumb?: string;
+  /** The id of a draft image the host swept: kept with the draft, never sent. */
+  expiredId?: string;
 }
-
-/** Names a paste or screenshot gets by default ("image.png", "image-1.png", "Pasted image…", "Screenshot 2026-…"): they say nothing, so the chip hides them. */
-const GENERIC_NAME = /^(?:(?:image|img|photo|picture|clipboard|untitled|pasted)(?:[ _-]?\(?\d+\)?)?|(?:pasted[ _-]?image|screen[ _-]?shot)\b.*)(?:\.\w{2,5})?$/i;
-export const isGenericName = (name: string): boolean => GENERIC_NAME.test(name.trim());
 
 /** Frees the object URLs of these attachments' previews. */
 export function revokePreviews(items: readonly Pick<Attachment, "preview">[]): void {
@@ -95,6 +94,20 @@ export function uploadFile(file: File, target: UploadTarget, token: string, onPr
 /** The image as the draft and a failed send keep it: id, name and the small preview (`thumb`). */
 export const stagedImage = (a: Pick<Attachment, "id" | "name" | "thumb">): DraftImage => ({ id: a.id!, name: a.name, ...(a.thumb ? { thumb: a.thumb } : {}) });
 
+/** The box as its draft keeps it: the pictures that can come back (an expired one keeps its place until removed) and the text with the others' marks taken out, so numbers and pictures still match. */
+export function draftOf(text: string, items: readonly Attachment[]): { text: string; images: DraftImage[] } {
+  const pictures = items.filter((a) => a.image);
+  const images: DraftImage[] = [];
+  let kept = text;
+  let count = pictures.length;
+  for (const a of pictures) {
+    if (a.status === "done" && a.id) images.push(stagedImage(a));
+    else if (a.expiredId) images.push({ id: a.expiredId, name: a.name, expired: true });
+    else kept = withoutPicture(kept, images.length + 1, count--, true);
+  }
+  return { text: kept, images };
+}
+
 /** Longest edge (px) and JPEG quality of the preview kept with a draft (about 10-30 KB as a data URL). */
 const THUMB_EDGE = 320;
 const THUMB_QUALITY = 0.7;
@@ -122,10 +135,10 @@ export const EXPIRED_IMAGE_NOTICE = "Image expired, paste it again";
 
 /** `items` plus the given staged images as image chips (one already there, by id, is not added twice). An `expired` one comes back as a failed chip that says so and blocks Send until removed; the saved preview is the chip's picture. */
 export function restoredItems(items: readonly Attachment[], images: readonly DraftImage[], nextKey: () => string): Attachment[] {
-  const fresh = images.filter((im) => !items.some((a) => a.id === im.id));
+  const fresh = images.filter((im) => !items.some((a) => a.id === im.id || a.expiredId === im.id));
   return [...items, ...fresh.map((im): Attachment => {
     const base = { key: nextKey(), name: im.name || "pasted image", image: true, progress: 100, ...(im.thumb ? { thumb: im.thumb, preview: im.thumb } : {}) };
-    return im.expired ? { ...base, status: "error", error: EXPIRED_IMAGE_NOTICE } : { ...base, status: "done", id: im.id };
+    return im.expired ? { ...base, status: "error", error: EXPIRED_IMAGE_NOTICE, expiredId: im.id } : { ...base, status: "done", id: im.id };
   })];
 }
 
@@ -137,36 +150,53 @@ export function useAttachments(rootId: string | undefined) {
   const live = useRef(items);
   live.current = items;
   useEffect(() => () => revokePreviews(live.current), []); // leaving the composer frees what is still attached
-  const patch = (key: string, p: Partial<Attachment>) => setItems((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  /** Changes the list for the next render and, at once, for whoever counts it before that (two pastes in a row). */
+  const update = (fn: (l: Attachment[]) => Attachment[]) => { live.current = fn(live.current); setItems(fn); };
+  const patch = (key: string, p: Partial<Attachment>) => update((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
 
-  const add = async (files: readonly File[]) => {
+  /** Takes the files that pass the checks, starts their uploads, and returns the numbers its pictures got. */
+  const add = (files: readonly File[]): number[] => {
     const refused: string[] = [];
-    let images = items.filter((a) => a.image).length;
-    const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+    const taken: { key: string; file: File }[] = [];
+    const numbers: number[] = [];
+    let images = live.current.filter((a) => a.image).length;
     for (const file of files) {
       const why = validateAttachment(file, images);
       if (why) { refused.push(why); continue; }
       const key = `a${++count.current}`;
-      if (isImage(file)) images++;
+      if (isImage(file)) numbers.push(++images);
       const preview = isImage(file) ? URL.createObjectURL(file) : undefined; // outside the updater: StrictMode runs updaters twice
-      setItems((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview } : {}) }]);
+      update((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview } : {}) }]);
       if (isImage(file)) void makeThumb(file).then((thumb) => thumb && patch(key, { thumb }));
+      taken.push({ key, file });
+    }
+    setNotice(refused.length ? refused.join(" ") : null);
+    void upload(taken);
+    return numbers;
+  };
+  const upload = async (taken: readonly { key: string; file: File }[]) => {
+    const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+    for (const { key, file } of taken) {
       uploadFile(file, isImage(file) ? { chat: true } : { rootId: rootId ?? "" }, token, (progress) => patch(key, { progress })).then(
         (r) => patch(key, { status: "done", progress: 100, ...r }),
         (e: unknown) => patch(key, { status: "error", error: (e as Error).message }),
       );
     }
-    setNotice(refused.length ? refused.join(" ") : null);
   };
 
   return {
     items,
     notice,
     add,
-    remove: (key: string) => { revokePreviews(live.current.filter((x) => x.key === key)); setItems((l) => l.filter((x) => x.key !== key)); },
-    clear: () => { revokePreviews(live.current); setItems([]); setNotice(null); },
-    /** Puts back the images of a send that failed (still staged), unless already there. */
-    restore: (images: readonly DraftImage[]) => setItems((l) => restoredItems(l, images, () => `a${++count.current}`)),
+    remove: (key: string) => { revokePreviews(live.current.filter((x) => x.key === key)); update((l) => l.filter((x) => x.key !== key)); },
+    clear: () => { revokePreviews(live.current); update(() => []); setNotice(null); },
+    /** Puts back the images of a send that failed (still staged), unless already there. Returns how many pictures were there before them. */
+    restore: (images: readonly DraftImage[]): number => {
+      const before = live.current.filter((a) => a.image).length;
+      const fresh = restoredItems(live.current, images, () => `a${++count.current}`).slice(live.current.length); // outside the updater: keys are counted once
+      update((l) => [...l, ...fresh]);
+      return before;
+    },
     /** Sending waits while any file is still going up. */
     uploading: items.some((a) => a.status === "uploading"),
     failed: items.some((a) => a.status === "error"),

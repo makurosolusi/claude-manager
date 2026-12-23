@@ -7,12 +7,14 @@ import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { ChatEmpty } from "@/components/manager.chat.empty.tsx";
 import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
+import { PictureContext } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView, type Footer } from "@/components/manager.session.model.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { fmtUsd } from "@/lib/format.ts";
+import { pictureTrail } from "@/lib/picture.trail.ts";
 
 const UserBubble = ({ children }: { children: ReactNode }) => (
   <div className="ml-auto flex max-w-[85%] min-w-0 flex-col items-end gap-1">
@@ -68,6 +70,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
   const { chat, footers } = view;
   const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
   const older = olderThanLive(earlier.items, chat);
+  const pictures = pictureTrail([...older, ...chat.messages]);
   // A message a turn footer hangs on is never folded away, or the footer would vanish with it.
   const { extra, folded } = toolRuns(chat.messages, { lastOfReply: new Set(footers.flatMap((f) => (f.afterId ? [f.afterId] : []))) });
   const streaming = Object.entries(chat.streaming);
@@ -83,7 +86,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
         </li>
       )}
       {empty && <li><ChatEmpty onPick={onPrompt} readOnly={readOnly} /></li>}
-      {older.map((m) => <li key={`t:${m.id}`}><TranscriptItem m={m} /></li>)}
+      {older.map((m) => <li key={`t:${m.id}`}><PictureContext.Provider value={pictures.at.get(m.id)!}><TranscriptItem m={m} /></PictureContext.Provider></li>)}
       {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
       {chat.messages.filter((m) => !folded.has(m.id)).map((m) => (
         <li key={m.id} id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
@@ -92,10 +95,10 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
           ) : m.role === "user" && parsePeer(m.text) ? (
             <PeerLines text={m.text} workers={view.workerViews} />
           ) : m.role === "user" ? (
-            <UserBubble><SentText text={m.text}>{(t) => <MessageText text={t} />}</SentText></UserBubble>
+            <PictureContext.Provider value={pictures.at.get(m.id)!}><UserBubble><SentText text={m.text}>{(t) => <MessageText text={t} />}</SentText></UserBubble></PictureContext.Provider>
           ) : (
             <div className="flex min-w-0 flex-col gap-2">
-              {m.text && <MessageText text={m.text} />}
+              {m.text && <PictureContext.Provider value={pictures.at.get(m.id)!}><MessageText text={m.text} /></PictureContext.Provider>}
               {[...m.toolIds, ...(extra.get(m.id) ?? [])].map((tid) => chat.tools[tid] && <ToolRow key={tid} tool={chat.tools[tid]!} />)}
               {m.error && <p role="alert" className="text-xs text-tone-danger-fg">{m.error}</p>}
             </div>
@@ -105,7 +108,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
       ))}
       {streaming.map(([mid, s]) => (
         <li key={`s:${mid}`} aria-live="polite">
-          {s.text ? <MessageText text={s.text} caret /> : <p className="text-sm text-muted-foreground">Thinking…<StreamCaret /></p>}
+          {s.text ? <PictureContext.Provider value={pictures.last}><MessageText text={s.text} caret /></PictureContext.Provider> : <p className="text-sm text-muted-foreground">Thinking…<StreamCaret /></p>}
         </li>
       ))}
       {chat.turn === "running" && streaming.length === 0 && (

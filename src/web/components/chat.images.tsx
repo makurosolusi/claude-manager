@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { attachmentUrl, MISSING, SHA256_KEY, type AttachmentRef, type ImageFailure } from "../../attachments/attachments.types.ts";
+import { pictureNumbers } from "../../attachments/picture.marks.ts";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { deletedOf, imageKey, imagesChanged, markRestored, useDeletedMarks, useImagesVersion } from "@/lib/attachments.deleted.ts";
@@ -20,7 +21,17 @@ const MB = KB * KB;
 export const fmtBytes = (n?: number): string => (n === undefined ? "" : n < KB ? `${n} B` : n < MB ? `${Math.round(n / KB)} KB` : `${(n / MB).toFixed(1)} MB`);
 /** The name the chat shows for an image: its file name, else its place in the message. */
 export const imageLabel = (r: AttachmentRef, index: number): string => r.name ?? `Image ${index + 1}`;
-const caption = (r: AttachmentRef, index: number) => [imageLabel(r, index), fmtBytes(r.size)].filter(Boolean).join(" · ");
+/** `imageLabel` by the image's number in its message; one carried from an earlier message has none. */
+const numberedLabel = (r: AttachmentRef, n: number | null): string => (n === null ? r.name ?? "Earlier image" : imageLabel(r, n - 1));
+
+/** The images of a message a viewer can show, each with its place among all of them (`at`): never a deleted or missing one. */
+export function viewableImages(images: readonly AttachmentRef[], owner: string | undefined, marks: ReturnType<typeof useDeletedMarks>) {
+  const numbers = pictureNumbers(images);
+  return images.flatMap((im, i) => (im.key && !deletedIn(im, i, owner, marks) && (!im.missing || im.deleted) ? [{ ...im, key: im.key, label: numberedLabel(im, numbers[i]!), at: i }] : []));
+}
+/** By the image's own index (a gap shifts positions), else its position for a transcript-only message. */
+const deletedIn = (im: AttachmentRef, i: number, owner: string | undefined, marks: ReturnType<typeof useDeletedMarks>) =>
+  deletedOf(im, owner === undefined ? undefined : marks.get(imageKey(owner, im.idx ?? i)));
 
 /** A grey box with why the image is not shown: never a silent gap. */
 export function ImagePlaceholder({ label, why, className }: { label: string; why: string; className?: string }) {
@@ -95,7 +106,9 @@ export function DeletedActions({ deleted, onRestored }: { deleted: NonNullable<A
 const fmtDay = (ms: number): string => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 interface ThumbProps {
-  image: AttachmentRef; index: number; onOpen: () => void;
+  image: AttachmentRef; label: string; onOpen: () => void;
+  /** The number shown on it, if any. */
+  badge: number | null;
   /** Set when the image shows as deleted. */
   deleted: AttachmentRef["deleted"] | null;
   /** Called after Restore brought it back. */
@@ -103,21 +116,21 @@ interface ThumbProps {
 }
 
 /** One thumbnail: a skeleton while it loads, the placeholder (with the reason) when it cannot. */
-function Thumb({ image, index, onOpen, deleted: marked, onRestored }: ThumbProps) {
+function Thumb({ image, label, badge, onOpen, deleted: marked, onRestored }: ThumbProps) {
   // Restored here: an image with no owner has no store key to clear.
   const [undone, setUndone] = useState(false);
   const deleted = undone ? null : marked;
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   const [failure, setFailure] = useState<ImageFailure>({ error: LOAD_FAILED });
   const [attempt, setAttempt] = useState(0);
-  const label = imageLabel(image, index);
+  const caption = [label, fmtBytes(image.size)].filter(Boolean).join(" · ");
   // A ref the server sent as deleted that this tab restored: it shows from its key, else it needs a fresh read.
   const why = deleted ? MISSING.deleted
     : image.deleted ? (!image.key ? RESTORED_RELOAD : state === "error" ? failure.error : null)
     : image.missing ?? (!image.key || state === "error" ? failure.error : null);
   const failed = () => {
     setState("error");
-    failReason(attachmentUrl(image.key!)).then(setFailure, (e: unknown) => console.warn(`image ${index + 1}: no reason from the server: ${(e as Error).message}`));
+    failReason(attachmentUrl(image.key!)).then(setFailure, (e: unknown) => console.warn(`${label}: no reason from the server: ${(e as Error).message}`));
   };
   const [restoredTo, setRestoredTo] = useState<string>();
   const reload = () => { setFailure({ error: LOAD_FAILED }); setState("loading"); setAttempt((n) => n + 1); };
@@ -131,9 +144,10 @@ function Thumb({ image, index, onOpen, deleted: marked, onRestored }: ThumbProps
   }, [version]);
   const retry = (sessions: string[]) => { setRestoredTo(sessions[0]); reload(); };
   return (
-    <figure className="flex w-28 flex-col gap-1 max-sm:w-24">
+    <figure className="relative flex w-28 flex-col gap-1 max-sm:w-24">
+      {badge !== null && <span aria-hidden className="pointer-events-none absolute top-1 left-1 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-sm border bg-background px-1 text-xs font-semibold text-foreground tabular-nums">{badge}</span>}
       {why ? <ImagePlaceholder label={label} why={why} className="size-28 max-sm:size-24" /> : (
-        <button type="button" onClick={onOpen} aria-label={`Open ${label}`} className="relative block size-28 overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-24">
+        <button type="button" onClick={onOpen} aria-label={`Open ${label}${badge !== null && image.name ? ` (image ${badge})` : ""}`} className="relative block size-28 overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-24">
           {state === "loading" && <span aria-hidden data-testid="image-skeleton" className="absolute inset-0 animate-pulse bg-muted-foreground/15" />}
           <img key={attempt} src={thumbUrl(image.key!)} alt={label} loading="lazy" decoding="async" onLoad={() => setState("ok")} onError={failed}
             className={cn("size-full object-cover motion-safe:transition-opacity", state !== "ok" && "opacity-0")} />
@@ -142,7 +156,7 @@ function Thumb({ image, index, onOpen, deleted: marked, onRestored }: ThumbProps
       {deleted && <DeletedActions deleted={deleted} onRestored={() => { setUndone(true); onRestored(deleted.batch); reload(); }} />}
       {!deleted && !image.missing && state === "error" && <TrashedActions failure={failure} onRestored={retry} />}
       {restoredTo && <LocateLink session={restoredTo} />}
-      <figcaption className="truncate text-left text-xs text-muted-foreground" title={caption(image, index)}>{caption(image, index)}</figcaption>
+      <figcaption className="truncate text-left text-xs text-muted-foreground" title={caption}>{caption}</figcaption>
     </figure>
   );
 }
@@ -150,19 +164,19 @@ function Thumb({ image, index, onOpen, deleted: marked, onRestored }: ThumbProps
 /**
  * A message's or a tool result's images: thumbnails with name and size; a click opens the lightbox on the viewable ones (never a
  * deleted one). `owner` is the message uuid or tool call id, which names each image (`owner:index`) for Delete and Restore.
+ * `numbered`: several images show the number their marks use ("[Image 2]").
  */
-export function ImageGrid({ images, align = "start", owner }: { images: readonly AttachmentRef[]; align?: "start" | "end"; owner?: string }) {
+export function ImageGrid({ images, align = "start", owner, numbered = false }: { images: readonly AttachmentRef[]; align?: "start" | "end"; owner?: string; numbered?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const marks = useDeletedMarks();
-  // The image's own index (a gap shifts positions), else its position for a transcript-only message.
-  const deleted = images.map((im, i) => deletedOf(im, owner === undefined ? undefined : marks.get(imageKey(owner, im.idx ?? i))));
-  const viewable = images.flatMap((im, i) => (im.key && !deleted[i] && (!im.missing || im.deleted) ? [{ ...im, key: im.key, label: imageLabel(im, i), at: i }] : []));
+  const numbers = pictureNumbers(images);
+  const viewable = viewableImages(images, owner, marks);
   // A Restore brings back every image of its batch on screen, including the ones the server sent as deleted.
   const restored = (batch: string) => markRestored(batch, owner === undefined ? [] : images.flatMap((im, i) => (im.deleted?.batch === batch ? [imageKey(owner, im.idx ?? i)] : [])));
   return (
     <>
       <ul aria-label={images.length === 1 ? "1 image" : `${images.length} images`} className={cn("flex flex-wrap gap-2", align === "end" && "justify-end")}>
-        {images.map((im, i) => <li key={`${im.key ?? "x"}:${i}`}><Thumb image={im} index={i} deleted={deleted[i] ?? null} onRestored={restored} onOpen={() => setOpen(viewable.findIndex((v) => v.at === i))} /></li>)}
+        {images.map((im, i) => <li key={`${im.key ?? "x"}:${i}`}><Thumb image={im} label={numberedLabel(im, numbers[i]!)} badge={numbered && images.length > 1 ? numbers[i]! : null} deleted={deletedIn(im, i, owner, marks) ?? null} onRestored={restored} onOpen={() => setOpen(viewable.findIndex((v) => v.at === i))} /></li>)}
       </ul>
       {open !== null && open >= 0 && <Lightbox images={viewable} start={open} onClose={() => setOpen(null)} />}
     </>

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AttachmentChips } from "../src/web/components/workspace.attach.chips.tsx";
-import { isGenericName, revokePreviews, type Attachment } from "../src/web/lib/workspace.attach.ts";
+import { isGenericName } from "../src/attachments/picture.marks.ts";
+import { revokePreviews, type Attachment } from "../src/web/lib/workspace.attach.ts";
 
 const chip = (p: Partial<Attachment>): Attachment => ({ key: "a1", name: "image.png", image: true, status: "done", progress: 100, ...p });
-const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} />);
+const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} />);
 
 describe("attachment chip preview", () => {
   test("an image with a preview shows an 80px thumbnail with empty alt, and hides a generic name", () => {
@@ -16,6 +17,12 @@ describe("attachment chip preview", () => {
     expect(out).not.toContain("image-1.png");
     expect(out).toContain('aria-label="Remove image 1"');
     expect(out).toContain('aria-label="Remove image 2"');
+  });
+
+  test("each picture has a number that puts its mark in the text; other files have none and don't count", () => {
+    const out = html([chip({ preview: "blob:x" }), chip({ key: "a2", name: "a.pdf", image: false }), chip({ key: "a3", status: "error", error: "Too big" })]);
+    expect(out.match(/aria-label="Insert image \d in the text"/g)).toEqual(['aria-label="Insert image 1 in the text"', 'aria-label="Insert image 2 in the text"']);
+    expect(out).toMatch(/aria-label="Insert image 2 in the text"[^>]*disabled=""/); // a failed picture keeps its number, but leaves no mark
   });
 
   test("a real file name stays", () => {

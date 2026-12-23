@@ -14,6 +14,8 @@ export interface AttachmentRef {
   missing?: string;
   /** Index of the image in its message (or tool result), which names it for Delete; set by the history read, as a gap can make it differ from the position. */
   idx?: number;
+  /** The host sent it along from an earlier message, ahead of this one's own images: it has no number here. */
+  earlier?: boolean;
   /** Set when the owner deleted this image: the trash batch that can restore it and when (ms since the epoch) the file is purged for good. */
   deleted?: { batch: string; until: number };
 }

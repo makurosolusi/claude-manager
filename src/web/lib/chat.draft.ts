@@ -40,15 +40,16 @@ export function loadDraft(key: string, now = Date.now(), s?: DraftStore): ChatDr
     const fresh = now - d.at <= DRAFT_IMAGE_TTL_MS;
     const saved = Array.isArray(d.images) ? d.images.filter((i) => i && typeof i.id === "string") : [];
     // Past the host's staging window the bytes are gone: the image stays as an `expired` entry so the box can say so.
-    const images: DraftImage[] = saved.map((i) => ({ id: i.id, ...(i.name ? { name: i.name } : {}), ...(fresh ? (typeof i.thumb === "string" ? { thumb: i.thumb } : {}) : { expired: true as const }) }));
+    const images: DraftImage[] = saved.map((i) => ({ id: i.id, ...(i.name ? { name: i.name } : {}), ...(fresh && !i.expired ? (typeof i.thumb === "string" ? { thumb: i.thumb } : {}) : { expired: true as const }) }));
     return d.text === "" && images.length === 0 ? undefined : { text: d.text, images, at: d.at };
   } catch { return undefined; /* a corrupt entry reads as no draft */ }
 }
 
-/** `images` without the expired ones, and with the previews that are too big (one, or all together) left out; the ids stay. */
+/** `images` with the previews that are too big (one, or all together) left out; the ids stay. An expired one stays expired: it keeps its number until the owner removes it. */
 function withinThumbCaps(images: readonly DraftImage[]): DraftImage[] {
   let total = 0;
-  return images.filter((i) => !i.expired).map(({ id, name, thumb }) => {
+  return images.map(({ id, name, thumb, expired }) => {
+    if (expired) return { id, ...(name ? { name } : {}), expired };
     const ok = thumb !== undefined && thumb.length <= DRAFT_THUMB_MAX_CHARS && total + thumb.length <= DRAFT_THUMBS_MAX_CHARS;
     if (ok) total += thumb.length;
     return { id, ...(name ? { name } : {}), ...(ok ? { thumb } : {}) };

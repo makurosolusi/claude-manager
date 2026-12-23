@@ -34,7 +34,7 @@ export async function storeSent(ids: readonly string[], meta: SentMeta, dir = up
     return { uuid: meta.uuid, idx, manager_id: meta.managerId, session_id: meta.sessionId, kind: "user", sha, mime: b.source.media_type, name: stagedName(ids[idx]!, dir), bytes: bytes.byteLength, by: meta.by, at: now };
   });
   recordRows(rows);
-  return { blocks, refs: rows.map(refOfRow) };
+  return { blocks: blocks.map((b, i) => ({ ...b, ...(rows[i]!.name ? { tag: { name: rows[i]!.name! } } : {}) })), refs: rows.map(refOfRow) };
 }
 
 /** Stores the images a chat event carries (a tool result's, or an echoed turn's that the send path did not store). Throws on a write failure; the caller logs it. */
@@ -51,18 +51,22 @@ export function keepEventImages(managerId: string, sessionId: string, e: UiEvent
 
 /**
  * The stored images of earlier turns (`fromUuids`, oldest first) as blocks for a resend under `uuid`, re-recorded under it so the
- * resent turn shows them too, numbered ahead of the turn's own new images (the blocks go first too). A blob that is gone is logged and left out. Undefined when none of them had images.
+ * resent turn shows them too, recorded ahead of the turn's own new images (the blocks go first too). A blob that is gone is logged and left out. Undefined when none of them had images.
+ * `again`: the same turn goes out once more, so its images are its own, but for the first `again.earlier` it had carried itself; else all are labelled as an earlier message's.
  */
-export function resendImages(fromUuids: readonly string[], o: { uuid: string; managerId: string; sessionId: string }, log: (m: string) => void, now = Date.now()): ImageBlock[] | undefined {
+export function resendImages(fromUuids: readonly string[], o: { uuid: string; managerId: string; sessionId: string; again?: { earlier: number } }, log: (m: string) => void, now = Date.now()): ImageBlock[] | undefined {
   const found = rowsFor(fromUuids);
-  const rows = fromUuids.flatMap((u) => found.get(u) ?? []).filter((r) => {
+  const tagged = fromUuids.filter((u) => found.has(u)).flatMap((u, m) => found.get(u)!.map((r, i) => ({ r, tag: {
+    ...(r.name ? { name: r.name } : {}), ...(o.again && i >= o.again.earlier ? { n: i - o.again.earlier + 1 } : { n: i + 1, earlier: m + 1 }),
+  } })));
+  const kept = tagged.filter(({ r }) => {
     if (existsSync(blobPath(r.sha))) return true;
     log(`manager ${o.managerId}: image ${r.idx + 1} of message ${r.uuid} is gone from the store; resent without it`);
     return false;
   });
-  if (!rows.length) return undefined;
-  recordAhead(o.uuid, rows.map((r) => ({ ...r, uuid: o.uuid, manager_id: o.managerId, session_id: o.sessionId, at: now })));
-  return rows.map((r) => ({ type: "image", source: { type: "base64", media_type: r.mime, data: readFileSync(blobPath(r.sha)).toString("base64") } }));
+  if (!kept.length) return undefined;
+  recordAhead(o.uuid, kept.map(({ r }) => ({ ...r, uuid: o.uuid, manager_id: o.managerId, session_id: o.sessionId, at: now })));
+  return kept.map(({ r, tag }) => ({ type: "image", source: { type: "base64", media_type: r.mime, data: readFileSync(blobPath(r.sha)).toString("base64") }, tag }));
 }
 
 /** A chat moved to a new session (/clear, a resume under another id): the new one shows the old one's messages too, so it links them. */
@@ -81,8 +85,10 @@ export function linkMovedChatsOnce(chats: readonly { id: string; sessionId?: str
 /** Notes a written turn's image refs (with the owner's file names) on the child's map state, for its echo; the blocks' own hashes when the store has no rows. */
 export function noteSentImages(st: MapState, uuid: string, blocks: readonly ImageBlock[]): void {
   const rows = rowsFor([uuid]).get(uuid);
-  const refs = rows ? rows.map((r) => ({ key: r.sha, mime: r.mime, size: r.bytes, ...(r.name ? { name: r.name } : {}) }))
-    : blocks.map((b) => { const { data: _sent, ...ref } = eventImageOf({ mime: b.source.media_type, data: b.source.data }); return ref; });
+  const earlier = blocks.filter((b) => b.tag?.earlier).length; // these come first, in the rows and in the blocks
+  const refs = (rows ? rows.map((r) => ({ key: r.sha, mime: r.mime, size: r.bytes, ...(r.name ? { name: r.name } : {}) }))
+    : blocks.map((b) => { const { data: _sent, ...ref } = eventImageOf({ mime: b.source.media_type, data: b.source.data }); return ref; }))
+    .map((ref, i) => (i < earlier ? { ...ref, earlier: true } : ref));
   (st.sent ??= {})[uuid] = refs;
 }
 

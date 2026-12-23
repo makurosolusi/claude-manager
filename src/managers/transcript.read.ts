@@ -1,6 +1,7 @@
 import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { AttachmentRef } from "../attachments/attachments.types.ts";
+import { withoutLabels } from "../attachments/picture.marks.ts";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { peerText } from "./peer.message.ts";
@@ -99,7 +100,7 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : null);
 /** Same user-prompt rule as the ingest parser: skip meta, tool results and entries without a uuid. */
 function userText(e: Json): string | null {
   if (e.isMeta || e.toolUseResult !== undefined || !str(e.uuid)) return null;
-  const c = e.message?.content;
+  const c = withoutLabels(e.message?.content);
   if (typeof c === "string") return c;
   if (Array.isArray(c) && !c.some((b: Json) => b?.type === "tool_result")) {
     return c.filter((b: Json) => b?.type === "text").map((b: Json) => String(b.text ?? "")).join("\n");

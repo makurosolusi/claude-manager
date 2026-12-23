@@ -3,6 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { ChatLink } from "@/components/chat.link.tsx";
 import { LinkImages } from "@/components/chat.link.images.tsx";
 import { PathedText } from "@/components/chat.path.tsx";
+import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { PathPreviews } from "@/components/chat.preview.tsx";
 import { imageUrls, linkify } from "@/lib/chat.links.ts";
 import { PathContext, useFileInfos } from "@/lib/chat.paths.context.ts";
@@ -50,7 +51,7 @@ export function MessageText({ text, caret = false }: { text: string; caret?: boo
       {segments.map((s, i) =>
         s.kind === "fence" ? <CodeBlock key={i} lang={s.lang} code={s.code} />
         : s.kind === "code" ? <code key={i} className="rounded-sm bg-muted px-1 py-px font-mono text-[0.9em]"><PathedText parts={splitPaths(s.text)} infos={infos} /></code>
-        : <span key={i}>{parts[i]!.map((p, j) => (p.kind === "link" ? <ChatLink key={j} url={p.url} label={p.label} /> : <PathedText key={j} parts={splitPaths(p.text)} infos={infos} />))}</span>,
+        : <span key={i}>{parts[i]!.map((p, j) => (p.kind === "link" ? <ChatLink key={j} url={p.url} label={p.label} /> : <PictureText key={j} text={p.text}>{(t) => <PathedText parts={splitPaths(t)} infos={infos} />}</PictureText>))}</span>,
       )}
       <LinkImages urls={imageUrls(parts.flat())} />
       <PathPreviews infos={previewFiles(paths, infos)} />

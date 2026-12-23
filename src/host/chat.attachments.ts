@@ -1,6 +1,7 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
+import type { PictureTag } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import { sniffImage } from "../workspace.image.ts";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "../workspace.limits.ts";
@@ -15,6 +16,8 @@ export const IMAGE_MAX_BYTES = MAX_IMAGE_BYTES;
 export interface ImageBlock {
   type: "image";
   source: { type: "base64"; media_type: string; data: string };
+  /** What its label says; host only, `wireContent` takes it off. */
+  tag?: PictureTag;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

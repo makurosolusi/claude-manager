@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { drainAlerts } from "../alerts/alerts.queue.ts";
 import { appDir } from "../app.paths.ts";
+import { promptWords } from "../attachments/picture.marks.ts";
 import { beatKey } from "../policy/heartbeat.ts";
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 import type { HookInput } from "../policy/policy.types.ts";
@@ -56,7 +57,7 @@ export function pendingContext(input: Input, env: Env, owned: OwnedMap, mainAgen
  */
 export function voiceFirstLine(input: Input, env: Env): string {
   const id = env[HOST_SESSION_ENV];
-  if (!id || typeof input.prompt !== "string" || isDeliveredPrompt(input.prompt)) return "";
+  if (!id || typeof input.prompt !== "string" || isDeliveredPrompt(promptWords(input.prompt, id))) return "";
   let raw: { version?: unknown; web?: Record<string, { on?: unknown } | undefined> } | null;
   try {
     raw = JSON.parse(readFileSync(join(appDir(), "voice", "replies.json"), "utf8"));

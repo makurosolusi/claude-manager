@@ -106,7 +106,7 @@ describe("resend and tool images", () => {
     expect(withImages([MSG, "other"])).toEqual([MSG]);
     const NEXT = "00000000-0000-4000-8000-0000000000ff"; // test-only
     const blocks = resendImages([MSG], { uuid: NEXT, managerId: MGR, sessionId: MGR }, () => {});
-    expect(blocks).toEqual([{ type: "image", source: { type: "base64", media_type: "image/png", data: PNG_B64 } }]);
+    expect(blocks).toMatchObject([{ type: "image", source: { type: "base64", media_type: "image/png", data: PNG_B64 }, tag: { n: 1, earlier: 1 } }]);
     expect(rowsFor([NEXT]).get(NEXT)?.map((r) => r.sha)).toEqual([SHA]);
     const logs: string[] = [];
     rmSync(blobPath(SHA));

@@ -1,5 +1,6 @@
 import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { withoutLabels } from "../attachments/picture.marks.ts";
 import { brainDir, ensureBrainDir } from "../brain/brain.paths.ts";
 import { openTitles } from "../tasks/tasks.open.ts";
 import { appDir } from "../app.paths.ts";
@@ -114,7 +115,7 @@ export function lastOrder(transcript: string | null | undefined): string {
     try {
       const e = JSON.parse(line) as { type?: unknown; isMeta?: unknown; message?: { content?: unknown } };
       if (e.type !== "user" || e.isMeta === true) continue;
-      const c = e.message?.content;
+      const c = withoutLabels(e.message?.content);
       const t = (typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => b?.type === "tool_result") ? c.filter((b) => b?.type === "text").map((b) => String(b.text)).join(" ") : "").trim();
       if (t && !t.startsWith("<")) return commandSummary(t, ORDER_MAX);
     } catch {

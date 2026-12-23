@@ -1,4 +1,5 @@
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { withoutLabels } from "../attachments/picture.marks.ts";
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
 
 /** How much of the transcript's end is read to find the owner's last message. */
@@ -9,7 +10,7 @@ const OWNER_TEXT_MAX = 1000;
 const textOf = (content: unknown): string => {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.map((b) => (b && typeof b === "object" && (b as { type?: unknown }).type === "text" ? String((b as { text?: unknown }).text ?? "") : "")).join(" ");
+  return withoutLabels(content).map((b) => (b && typeof b === "object" && (b as { type?: unknown }).type === "text" ? String((b as { text?: unknown }).text ?? "") : "")).join(" ");
 };
 
 interface Row {

@@ -177,6 +177,8 @@ export interface UnansweredTurn {
   app: boolean;
   /** The uuid it was written under: its stored images are looked up by it when the turn is sent again. */
   uuid?: string;
+  /** How many of those images (the first ones) it carried from messages before it. */
+  earlierImages?: number;
 }
 
 /** What the child looked like when it ended (crash recovery classifies from it). */
