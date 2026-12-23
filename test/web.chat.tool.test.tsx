@@ -57,7 +57,7 @@ describe("ToolGroup", () => {
     call("Bash", { command: "ls bad" }, { status: "error", preview: "boom" }), call("Bash", { command: "ls live" }, { status: "running" }),
   ];
   test("collapsed: the header, plus the failed and running rows only", () => {
-    const html = renderToStaticMarkup(<ToolGroup tools={four} />);
+    const html = renderToStaticMarkup(<ToolGroup tools={four} failedId={four[2]!.id} />);
     expect(html).toContain("4 work steps");
     expect(html).toContain('title="Ran 4 commands"');
     expect(html).toContain("1 failed");

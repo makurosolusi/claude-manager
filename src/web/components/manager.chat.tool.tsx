@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Check, ChevronRight, CircleAlert, Copy, LoaderCircle } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Copy, Info, LoaderCircle } from "lucide-react";
 import { ToolBlocks } from "@/components/chat.tool.blocks.tsx";
 import { cn } from "@/lib/cn.ts";
-import { copyOf, toolLine, toolMs } from "@/lib/chat.tool.line.ts";
+import { copyOf, noteReason, toolLine, toolMs }from "@/lib/chat.tool.line.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
@@ -36,12 +36,14 @@ function CopyInput({ text }: { text: string }) {
 /**
  * One tool call as a compact line: icon, what it did (the command, or a short sentence), duration, status.
  * The whole line is the toggle (aria-expanded) and opens the input and output. `bare` drops the frame inside a group.
+ * An error is a grey note with its reason; only the call that ended the work (`broke`) is red.
  */
-export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false }: { tool: ToolCall; hidePaths?: boolean; bare?: boolean; defaultOpen?: boolean }) {
+export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false, broke = false }: { tool: ToolCall; hidePaths?: boolean; bare?: boolean; defaultOpen?: boolean; broke?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   const Icon = toolIcon(tool.name);
   const line = toolLine(tool, hidePaths);
-  const failed = tool.status === "error";
+  const failed = broke && tool.status === "error";
+  const note = !failed && tool.status === "error";
   const took = toolMs(tool);
   const wait = tool.status === "running" ? (tool.input as { description?: unknown } | null)?.description : undefined;
   return (
@@ -51,19 +53,21 @@ export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false }: 
           <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
           <Icon aria-hidden className={cn("size-3.5 shrink-0", failed ? "text-tone-danger-fg" : "text-muted-foreground")} />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span className={cn("truncate", line.mono && "font-mono text-xs", failed && "text-tone-danger-fg")}>{line.text}</span>
+            <span className={cn("truncate", line.mono && "font-mono text-xs", failed && "text-tone-danger-fg", note && "text-muted-foreground")}>{line.text}</span>
+            {note && <span className="truncate text-xs text-muted-foreground">{noteReason(tool)}</span>}
             {tool.status === "running" && <span className="truncate text-xs text-muted-foreground">{typeof wait === "string" && wait ? wait : "Waiting for output…"}</span>}
           </span>
           {!!line.added && <span className="shrink-0 text-xs text-tone-success-fg tabular-nums">+{line.added}</span>}
           {!!line.removed && <span className="shrink-0 text-xs text-tone-danger-fg tabular-nums">−{line.removed}</span>}
           <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
             {tool.status === "running" ? <Running since={tool.startedAt} />
-              : <>{took !== null && <span className="text-xs tabular-nums">{fmtSpan(took)}</span>}{failed ? <CircleAlert aria-label="failed" className="size-3.5 text-tone-danger-fg" /> : <Check aria-label="done" className="size-3.5 text-tone-success-fg" />}</>}
+              : <>{took !== null && <span className="text-xs tabular-nums">{fmtSpan(took)}</span>}{failed ? <CircleAlert aria-label="failed" className="size-3.5 text-tone-danger-fg" /> : note ? <Info aria-hidden className="size-3.5" /> : <Check aria-label="done" className="size-3.5 text-tone-success-fg" />}</>}
           </span>
         </button>
         <span className="px-2"><CopyInput text={copyOf(tool)} /></span>
       </div>
-      {open && <ToolBlocks tool={tool} hidePaths={hidePaths} />}
+      {/* The blocks colour their output by status; a note's output stays neutral. */}
+      {open && <ToolBlocks tool={note ? { ...tool, status: "done" } : tool} hidePaths={hidePaths} />}
     </div>
   );
 }

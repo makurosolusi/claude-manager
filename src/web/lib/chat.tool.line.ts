@@ -45,7 +45,24 @@ export function failedText(text: string): string {
   return /^[A-Z][a-z]+ed\b/.test(text) ? `Failed: ${text}` : text;
 }
 
-/** The one-line description of a call: the command itself, or a human summary ("Read src/x.ts", "Edited a.ts +12 −3"); a failed call gets a failure title. */
+/** Claude Code's and the host's own wording for why a call ended; read only at the start of a line, so a command's output is not mistaken for it. */
+const NOTE_REASONS: readonly [RegExp, string][] = [
+  [/^(Error: )?PreToolUse:\S+ hook error/, "refused by the protection"],
+  [/^(Command timed out|MCP error -32001)/m, "timed out"],
+  [/^(\[Request interrupted by user|Command was (aborted|interrupted|stopped))/m, "stopped"],
+];
+
+/** Why a call that did not stop the work ended in an error, from what is known; it never says the problem was dealt with. */
+export function noteReason(t: Pick<ToolCall, "name" | "preview">): string {
+  const out = t.preview ?? "";
+  const known = NOTE_REASONS.find(([re]) => re.test(out))?.[1];
+  if (known) return known;
+  const code = /^Exit code (\d+)/.exec(out)?.[1];
+  if (code) return `ended with code ${code}`;
+  return t.name === "Read" && /does not exist|ENOENT|no such file/i.test(out) ? "not found" : "did not finish cleanly";
+}
+
+/** The one-line description of a call:the command itself, or a human summary ("Read src/x.ts", "Edited a.ts +12 −3"); a failed call gets a failure title. */
 export function toolLine(t: ToolCall, hidePaths?: boolean): ToolLine {
   const line = successLine(t, hidePaths);
   return t.status === "error" && !line.mono ? { ...line, text: failedText(line.text) } : line;
