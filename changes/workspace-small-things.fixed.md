@@ -1,0 +1,1 @@
+**Small things on the Workspace page.** The quick search no longer opens on top of a question, the window of Messages is called Messages, a pinned chat shows a pin so its state fits, the preview of a chat shows a table as words, and on a phone the arrow to the newest message no longer covers buttons.

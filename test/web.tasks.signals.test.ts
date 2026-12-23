@@ -30,6 +30,7 @@ test("attention lists reviews, inbox, stuck, over estimate and unassigned, most 
     item(5, { status: "review", kind: "plan", doc: "docs/plans/x.md" }), // a doc card never needs the owner here
     item(6, { status: "in_progress", runs: 1, startedAt: NOW - 20 * MIN, estMin: 30 }), // within 1.5x
     item(7, { status: "done", managerId: null }),
+    item(8, { status: "review", assigneeName: "owner" }), // waits for his check, in "Needs you"
   ];
   const got = attention(items, [msg(1, "Add a thing to the page"), msg(2, "old", { state: "filed" })], NOW);
   expect(got.map((a) => a.key)).toEqual(["review:1", "inbox:1", "stuck:2", "over:3", "unassigned:4"]);

@@ -235,7 +235,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     if (!Array.isArray(a.ids) || !a.ids.length) throw new CliError("ids must be a list");
     const items = db.transaction(() => a.ids.map((id) => {
       const q = questionOf(id);
-      const again = reopenQuestion(db, q.id);
+      const again = reopenQuestion(db, q.id, now());
       if (!again) throw conflict(q.state === "answered" ? `the manager has the answer to Q-${q.id} already` : `Q-${q.id} is ${q.state}`);
       return again;
     })).immediate();

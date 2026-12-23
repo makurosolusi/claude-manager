@@ -1,0 +1,1 @@
+**Accept or send back right in Needs you.** A finished request that waits for your check has both buttons in its row, with Undo, and is no longer listed a second time under "For the team". [Open Tasks](#/tasks)

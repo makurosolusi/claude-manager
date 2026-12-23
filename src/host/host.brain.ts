@@ -11,7 +11,7 @@ import { CliError } from "../cli.error.ts";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import type { InstallRecord } from "../install/install.manifest.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { brainDirFor, hooksCover, recordInjected, takeoverTurn, withSummary } from "./host.brain.inject.ts";
+import { brainDirFor, hooksCover, recordInjected, takeoverTurn, withSummary, type TakeoverWhy } from "./host.brain.inject.ts";
 import { hookRequest } from "./host.brain.queue.ts";
 import { brainHandlers } from "./host.brain.verbs.ts";
 import type { HostHandlers } from "./host.socket.ts";
@@ -254,8 +254,8 @@ export class HostBrain {
   }
 
   /** The takeover turn for a new manager replacing `old`; marks `newId` as injected so its first turn stays as is. */
-  takeover(old: ManagerRecord, newId: string): string {
-    const turn = takeoverTurn(old);
+  takeover(old: ManagerRecord, newId: string, why: TakeoverWhy): string {
+    const turn = takeoverTurn(old, why);
     this.preInjected.add(newId);
     if (turn.etag) this.recordInjected(old.brainKey, turn.etag);
     return turn.text;

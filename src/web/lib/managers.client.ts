@@ -9,7 +9,7 @@ import type { DeviceView } from "../../server/devices.store.ts";
 import type { RestartStatus, RestartView } from "../../server/host.restart.api.ts";
 import type { DivisionChoices, ManagerDetail, ManagersList } from "../../server/managers.types.ts";
 import { withQuery } from "./api.client.ts";
-import { getSession, loadSession } from "./api.write.ts";
+import { ApiWriteError, getSession, loadSession } from "./api.write.ts";
 
 const BASE = "/api/managers";
 
@@ -25,7 +25,7 @@ export class ManagersApiError extends Error {
 /** What the owner reads when the request never got an answer. */
 export const NO_ANSWER = "The dashboard did not answer";
 /** An error in the owner's words: what the server said, without the request it was about. */
-export const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverMessage : e instanceof Error ? e.message : String(e));
+export const whyOf = (e: unknown): string => (e instanceof ManagersApiError || e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
 
 type Method ="GET" | "POST" | "PUT" | "DELETE";
 interface ErrBody { error?: string; code?: string; action?: string; hostStoppedByOwner?: boolean; existing?: ExistingManager }

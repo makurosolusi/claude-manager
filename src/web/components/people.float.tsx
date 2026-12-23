@@ -9,7 +9,7 @@ import { parseHash } from "@/lib/hash.route.ts";
 import { CODE_HREF, INVITE_HREF, personHref } from "@/lib/inbox.conversations.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
 import { INBOX_PATH } from "@/lib/shell.routes.ts";
-import { altShiftLabel, chatMark, chatWords } from "@/lib/workspace.floats.ts";
+import { altShiftLabel, chatMark, chatWords, FLOAT_LABEL } from "@/lib/workspace.floats.ts";
 import { useFloatOpen } from "@/lib/workspace.floats.use.ts";
 
 const TRIGGER_ID = "chat-float-toggle";
@@ -29,7 +29,7 @@ export function openPeopleChat(device: string): void {
 }
 
 /**
- * The Chat button with its unread count, and its floating panel. Beside Notes in the Workspace header, where phones have it in the
+ * The Messages button with its unread count, and its floating panel. Beside Notes in the Workspace header, where phones have it in the
  * Panels menu; every other page has it in the top bar (`always`: at every width, there is no Panels menu).
  */
 export function ChatFloat({ always = false }: { always?: boolean }) {
@@ -50,7 +50,7 @@ export function ChatFloat({ always = false }: { always?: boolean }) {
         <MessagesSquare aria-hidden className="size-4" /><HeaderBadge mark={chatMark(unread)} />
       </IconButton>
       {open && createPortal(
-        <FloatPanel id={PANEL_ID} label="Chat" fullHref={personHref(device)} close={close} bare>
+        <FloatPanel id={PANEL_ID} label={FLOAT_LABEL.chat} fullHref={personHref(device)} close={close} bare>
           <div data-companion-clear="beside" className="flex min-h-0 flex-1 flex-col">
             <PeopleView device={device} onOpen={setDevice} inviteHref={INVITE_HREF} codeHref={CODE_HREF} />
           </div>

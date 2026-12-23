@@ -1,6 +1,7 @@
 // "For the team" on the Tasks page: unfiled messages with a suggested filing, reviews to accept or send back, tasks nobody works on
 // and tasks nobody was told about. None of it is counted as waiting on the owner (needs.store.ts is). Pure: no React, no fetch.
 import { stuckReason } from "../../board/work.state.ts";
+import { OWNER_ASSIGNEE } from "../../host/drive.rules.ts";
 import { bestContained } from "../../tasks/tasks.link.ts";
 import { isOpen, taskRef, type InboxItem, type Task, type TaskListItem } from "../../tasks/tasks.types.ts";
 import { isDocCard } from "./tasks.docs.ts";
@@ -44,7 +45,8 @@ export function attention(items: readonly TaskListItem[], inbox: readonly InboxI
   const open = work.filter((t) => t.status !== "review");
   const byAge = (a: TaskListItem, b: TaskListItem) => a.updatedAt - b.updatedAt || a.id - b.id;
   const out: Attention[] = [];
-  for (const t of work.filter((x) => x.status === "review").sort(byAge)) {
+  // One parked on him waits in "Needs you", with the same buttons.
+  for (const t of work.filter((x) => x.status === "review" && x.assigneeName !== OWNER_ASSIGNEE).sort(byAge)) {
     out.push({ kind: "review", key: `review:${t.id}`, task: t, reason: mergeNotDetected(t, now) ? "Waiting for review over a day; the merge was not seen" : "Waits to be checked" });
   }
   for (const item of unfiled(inbox)) {

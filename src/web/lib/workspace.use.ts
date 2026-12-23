@@ -6,6 +6,7 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { nextPollMs, pollManagers, readManagers } from "./managers.list.shared.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { listHistory, listRoots, type HistoryItem, type WorkspaceRoot } from "./workspace.client.ts";
+import { rowTitle } from "./workspace.title.ts";
 
 /** Width from which the rail sits beside the chat (below it, a drawer). */
 export const WIDE_QUERY = "(min-width: 1024px)";
@@ -39,9 +40,9 @@ export interface Recents {
   terminal?: OutsideSession[];
 }
 
-/** A live chat's name everywhere (sidebar, chat header, tasks view): the owner's, else the title the host keeps on the record (server/chat.title.ts), else "<folder> · <day>" until it has one. */
-export const chatTitle = (m: Pick<ManagerRow, "name" | "title" | "cwd" | "createdAt">): string =>
-  titleText(m.name ?? m.title ?? "").trim() || fallbackTitle(m.cwd, m.createdAt);
+/** A live chat's name everywhere (sidebar, chat header, tasks view, "Needs you"): the owner's, else the step it is on when its own title says nothing ("lanjut"), else the title the host keeps on the record (server/chat.title.ts), else "<folder> · <day>" until it has one. */
+export const chatTitle = (m: Pick<ManagerRow, "name" | "title" | "cwd" | "createdAt"> & { board?: { step: string | null } }): string =>
+  rowTitle(m, titleText(m.name ?? m.title ?? "").trim() || fallbackTitle(m.cwd, m.createdAt));
 
 const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"], workspace: true });
 

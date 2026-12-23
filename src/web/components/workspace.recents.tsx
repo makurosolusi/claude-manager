@@ -1,5 +1,5 @@
 import { useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Pin } from "lucide-react";
 import { ChatPeek } from "@/components/chat.peek.tsx";
 import { ChatMenuButton, type ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -20,9 +20,9 @@ export const CHAT_ROW_ATTR = "data-chat-row";
 export const openMenu = (e: MouseEvent<HTMLLIElement>) => { const b = e.currentTarget.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]"); if (b) { e.preventDefault(); b.click(); } };
 
 /** The two lines of a chat row. */
-const Lines = ({ title, strong, unread, children }: { title: string; strong?: boolean; unread?: boolean; children: ReactNode }) => (
+const Lines = ({ title, strong, unread, pinned, children }: { title: string; strong?: boolean; unread?: boolean; pinned?: boolean; children: ReactNode }) => (
   <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-    <span className="flex min-w-0 items-center gap-1.5"><span className={cn("min-w-0 truncate", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</span>
+    <span className="flex min-w-0 items-center gap-1.5">{pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none fill-current text-muted-foreground" />}<span className={cn("min-w-0 truncate", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</span>
     {children}
   </span>
 );
@@ -48,7 +48,7 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
       <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} className={cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg")}
         onClick={(e) => { if (picks && (select.mode || isSelectClick(e))) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
         {select.mode && picks && <SelectMark on={select.on} />}
-        <Lines title={c.title} strong={current} unread={c.unread}><RowMeta mark={markOf(c.state)} words={words} facts={[c.pinned && "Pinned", c.terminal && "In terminal", c.call ?? c.animal]} at={c.at} /></Lines>
+        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta mark={markOf(c.state)} words={words} facts={[c.terminal && "In terminal", c.call ?? c.animal]} at={c.at} /></Lines>
       </a>
       <ChatPeek session={c.sessionId} words={words} hint={hint} />
       {picks && <ChatMenuButton title={c.title} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}

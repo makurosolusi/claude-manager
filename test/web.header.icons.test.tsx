@@ -58,8 +58,8 @@ describe("desktop triggers", () => {
 
 describe("words", () => {
   test("each trigger states its totals", () => {
-    expect(chatWords(3)).toBe("Chat: 3 unread");
-    expect(chatWords(0)).toBe("Chat: nothing new");
+    expect(chatWords(3)).toBe("Messages: 3 unread");
+    expect(chatWords(0)).toBe("Messages: nothing new");
     expect(chatMark(12)).toEqual({ text: "9+", tone: "neutral" });
     expect(chatMark(0)).toBeNull();
     expect(remindersWords({ open: 3, due: 1 })).toBe("Reminders: 3 open, 1 due");

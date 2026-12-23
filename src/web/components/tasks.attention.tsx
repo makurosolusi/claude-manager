@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { BellRing } from "lucide-react";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { InboxRow } from "@/components/tasks.inbox.tsx";
+import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { reviewKey } from "@/lib/tasks.board.keys.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
-import { addComment, setStatus, whyFailed } from "@/lib/tasks.client.ts";
+import { addComment, sendBack, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import type { Attention } from "@/lib/tasks.signals.ts";
-import { TASK_COMMENT_MAX, taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
 
 /** How long the Undo of an Accept stays offered. */
 export const UNDO_MS = 10_000;
@@ -19,17 +20,6 @@ export const NUDGE_TEXT = "Owner nudge: nobody seems to be working on this task.
 const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
   inbox: "text-tone-info-fg", review: "text-tone-warning-fg", stuck: "text-tone-danger-fg", over: "text-tone-warning-fg", unassigned: "text-tone-neutral-fg",
 };
-
-/**
- * Esc in the Send back box: closes only the box (the Tasks panel listens on the document and would close too, so the event is
- * stopped and marked handled) and keeps the note for the next open. Null for any other key.
- */
-export function escSendBack(e: { key: string; preventDefault(): void; stopPropagation(): void }, back: string | null): { back: null; kept: string } | null {
-  if (e.key !== "Escape") return null;
-  e.preventDefault();
-  e.stopPropagation();
-  return { back: null, kept: back ?? "" };
-}
 
 interface CardProps { a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void }
 
@@ -49,18 +39,6 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
     setBusy(true);
     setError(null);
     try { await run(); then?.(); onChanged(); } catch (e) { setError(`Could not ${what} ${taskRef(t.id)}: ${whyFailed(e)}`); } finally { setBusy(false); }
-  };
-  const sendBack = (e: FormEvent) => {
-    e.preventDefault();
-    const text = back?.trim();
-    if (text) void act("send back", async () => { await setStatus(t.id, "in_progress", "review"); await addComment(t.id, text); }, () => { setBack(null); setKept(""); });
-  };
-  const onBoxKey = (e: KeyboardEvent<HTMLFormElement>) => {
-    const next = escSendBack(e, back);
-    if (!next) return;
-    setKept(next.kept);
-    refocus.current = true;
-    setBack(next.back);
   };
   // `a` accepts and `b` opens Send back on the focused review item; ignored while typing (the Send back note) and while busy.
   const onKey = (e: KeyboardEvent<HTMLLIElement>) => {
@@ -92,14 +70,9 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
         </div>
       )}
       {back !== null && (
-        <form onSubmit={sendBack} onKeyDown={onBoxKey} className="flex flex-col gap-2">
-          <textarea aria-label="What should change" autoFocus value={back} maxLength={TASK_COMMENT_MAX} rows={2} onChange={(e) => setBack(e.target.value)} placeholder="What should change?"
-            aria-keyshortcuts="Escape" className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" disabled={busy || !back.trim()}>Send back</Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => { setBack(null); setKept(""); }}>Cancel</Button>
-          </div>
-        </form>
+        <SendBackForm note={back} onNote={setBack} busy={busy} onCancel={() => { setBack(null); setKept(""); }}
+          onSend={(note) => void act("send back", () => sendBack(t.id, note), () => { setBack(null); setKept(""); })}
+          onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} />
       )}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </li>

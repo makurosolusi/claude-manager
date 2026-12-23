@@ -62,7 +62,7 @@ describe("sources", () => {
     expect(v).toMatchObject({ count: 3, partial: [], closed: [{ batch: "b1" }] });
   });
 
-  test("a parked task shows once: its question stands for it, and his answer takes it off until the task changes again", async () => {
+  test("a parked task shows once: its question stands for it, and his answer takes it off until the manager parks it on him again", async () => {
     const r = rig();
     const t = task("Choose the logo");
     updateFields(db, t.id, { assigneeName: "owner" }, "manager:m1", clock);
@@ -73,6 +73,8 @@ describe("sources", () => {
     expect((await r.list()).items).toEqual([]);
     clock += 1000;
     updateFields(db, t.id, { title: "Choose the other logo" }, "manager:m1", clock);
+    expect((await r.list()).items).toEqual([]);
+    updateFields(db, t.id, { assigneeName: "owner" }, "manager:m1", clock);
     expect((await r.list()).items.map((i) => i.key)).toEqual([`task:${t.id}`]);
   });
 

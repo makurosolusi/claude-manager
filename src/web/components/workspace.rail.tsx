@@ -30,7 +30,6 @@ import { deleteSummary, FOR_GOOD_NOTE } from "@/lib/workspace.chats.clean.ts";
 import { useChatCleanup } from "@/lib/workspace.chats.use.ts";
 import { usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
-import { rowTitle } from "@/lib/workspace.title.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { LatestChats, latestChats } from "@/components/workspace.rail.latest.tsx";
@@ -73,7 +72,6 @@ export const chosenOf = <T,>(items: readonly T[], picked: ReadonlySet<string>, k
 export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.c.id, live: true, sessionId: i.c.sessionId, title: i.title, busy: i.c.deleteBlock ? true : undefined } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId, title: i.title });
 const blockOf = (i: Item): string | undefined => (i.kind === "live" ? i.c.deleteBlock : undefined);
 
-const titleOf = (m: ManagerRow): string => rowTitle(m, chatTitle(m));
 /** Lines shown of what was said, under the titles that match. */
 const SAID_ROWS = 8;
 const FOOT ="flex-1 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground";
@@ -86,7 +84,7 @@ export function WorkspaceRail(p: Props) {
   useEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const phone = usePhone();
   const pane = (
-    <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={titleOf} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged}
+    <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={chatTitle} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged}
       compactChats={<CompactChats project={root && { name: root.name, path: root.path_display }} newChatHref={workspaceHref(root?.id)} archived={archived} onNavigate={onNavigate} auth={auth} onSignIn={onSignIn} onArchived={() => setArchived(true)} />}>
       {(view) => <ChatsNav {...p} view={view} panel={panel} archived={archived} setArchived={setArchived} />}
     </ProjectsPane>
@@ -95,7 +93,7 @@ export function WorkspaceRail(p: Props) {
   // The phone's drawer: his latest chats first, then the pane at its full use; a low screen scrolls the two as one.
   return (
     <div className="flex h-full flex-col overflow-y-auto">
-      <LatestChats chats={latestChats(recents.all ?? recents.live, p.roots, p.chatId)} titleOf={titleOf} hrefOf={workspaceHref} onNavigate={onNavigate} />
+      <LatestChats chats={latestChats(recents.all ?? recents.live, p.roots, p.chatId)} titleOf={chatTitle} hrefOf={workspaceHref} onNavigate={onNavigate} />
       <div className="min-h-[44rem] flex-1">{pane}</div>
     </div>
   );

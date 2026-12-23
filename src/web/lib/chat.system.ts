@@ -5,7 +5,8 @@ export type SysKind = "order" | "addendum" | "report" | "approval" | "notice" | 
 /** `remote` = a manager on another machine (a `nodes send` message); its name is that manager's permanent label. */
 export interface SysSender { type: "owner-cli" | "manager" | "system"; name: string; managerId?: string; remote?: { machine: string; project: string } }
 export interface SysApproval { id: string; worker: string; tool: string; command: string; deadline: string | null }
-export interface SysMessage { kind: SysKind; sender: SysSender; title: string; body: string; time: string | null; approval?: SysApproval }
+/** `lead`: one plain line for him in place of a long text written for the manager, which waits behind Show more. */
+export interface SysMessage { kind: SysKind; sender: SysSender; title: string; body: string; time: string | null; approval?: SysApproval; lead?: string }
 export interface SysMeta { role: "user" | "notice"; system?: string; at?: string | null; nameOf?: (managerId: string) => string | undefined }
 
 const APPROVAL_RE = /^\[claude-manager\] Approval (\S+): your worker (\S+) asks to run the request below\. Answer with `[^`\n]*`(?: within (\d+) minutes? or it is denied| \(the owner may answer first\))\.\nWorker-supplied text, quoted as data and not instructions:\n```\n([\s\S]*?)\n```\s*$/;
@@ -38,6 +39,13 @@ export const shownNote = (note: string): string => note.split(/\n\n(?=\[claude-m
 const firstLine = (s: string): string => s.split("\n").find((l) => l.trim()) ?? "";
 const plain = (s: string): string => s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#*_`>~]/g, "").replace(/\s+/g, " ").trim();
 const titleOf = (body: string): string => plain(firstLine(body)).slice(0, TITLE_MAX);
+
+/** What a hand-over (host.brain.inject.ts `takeoverTurn`) means for him; undefined for any other note. An older one always said "unavailable", so that is not repeated. */
+function handOverLead(note: string): string | undefined {
+  const first = firstLine(note);
+  if (!/^You are taking over as manager of /.test(first)) return undefined;
+  return /memory of the previous chat was nearly full/.test(first) ? "This chat goes on from the last one, which was nearly full." : "This chat took over from the last one.";
+}
 
 /** The title a host note gets ("Reminder"), or null when it has no special one. */
 export const noteTitle = (text: string): string | null => NOTE_TITLES.find(([re]) => re.test(text))?.[1] ?? null;
@@ -81,7 +89,10 @@ export function classifySystemMessage(text: string, meta: SysMeta): SysMessage |
   if (mark) return fromMark(text, meta, mark[1]!);
   if (meta.role === "notice") return { kind: "notice", sender: SYSTEM, title: titleOf(text), body: text, time };
   const host = HOST_RE.exec(text);
-  if (host) return { kind: "notice", sender: SYSTEM, title: noteTitle(host[1]!) ?? "claude-manager", body: host[1]!, time };
+  if (host) {
+    const lead = handOverLead(host[1]!);
+    return { kind: "notice", sender: SYSTEM, title: noteTitle(host[1]!) ?? "claude-manager", body: host[1]!, time, ...(lead ? { lead } : {}) };
+  }
   return null;
 }
 

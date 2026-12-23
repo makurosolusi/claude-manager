@@ -127,7 +127,7 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
             {phone && panel && <MoreEntry id="files" icon={PanelRight} name={FILES_NAME} state={panel.open ? "open" : undefined} onSelect={panel.toggle} />}
             {overview && <MoreEntry id="overview" icon={Activity} name="Overview" state={overview.open ? "shown" : "hidden"} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}
             <MoreEntry id="working" icon={Users} name="Working now" state={facts.presence} mark={mark("working")} kbd={WORKING_KEY} popup="dialog" onSelect={() => press(WORKING_ID)} />
-            <MoreEntry id="messages" icon={MessagesSquare} name="Messages" state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
+            <MoreEntry id="messages" icon={MessagesSquare} name={FLOAT_LABEL.chat} state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
             <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
           </Group>
           <Group label="Page">

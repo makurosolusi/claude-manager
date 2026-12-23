@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { escSendBack } from "../src/web/components/tasks.attention.tsx";
+import { escSendBack } from "../src/web/components/tasks.sendback.tsx";
 import { escClosesTasks } from "../src/web/lib/tasks.route.ts";
 
 // T-461 visual QC. Repro: Workspace > Tasks > Needs you, click "Send back" on a review card (or focus it and press `b`), type a note,

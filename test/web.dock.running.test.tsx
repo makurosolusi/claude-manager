@@ -78,7 +78,7 @@ describe("This chat, one line in the head", () => {
   const line = (over: object) => renderToStaticMarkup(createElement(SessionLine, { session: { model: "claude-opus-4-7", usedPct: 38, costUsd: 0.42, ...over } }));
   test("model, memory left and today's cost; the details, with this chat's own, open on click", () => {
     const out = line({ today: { usd: 3.1, at: Date.now() } });
-    expect(text(out)).toContain("Opus 4.7 · memory 62% · today $3.10");
+    expect(text(out)).toContain("Opus 4.7 · 62% memory left · today $3.10");
     expect(text(out)).toContain("$0.42");
     expect(out).toMatch(/<details id="dock-session" class/);
     expect(out).toContain('aria-valuenow="62"');

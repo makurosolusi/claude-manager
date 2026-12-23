@@ -314,7 +314,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const drive = new DriveWake({ registry: reg, resumer, log, paused, db: tasks.db });
   // Once every exit hook is wired and before the socket serves: an adopted child that exits reaches them, and no send can spawn a second child.
   const boot: BootReport | undefined = await reg.reattachAll().catch((err: unknown) => void log(`boot: adopting the previous host's children failed: ${msg(err)}`));
-  const handOver = tasks.db && { reg, db: tasks.db, takeover: (old: ManagerRecord, next: string) => brain.takeover(old, next), changed: (ids: string[]) => needs?.changed(ids), log };
+  const handOver = tasks.db && { reg, db: tasks.db, takeover: (old: ManagerRecord, next: string) => brain.takeover(old, next, "full"), changed: (ids: string[]) => needs?.changed(ids), log };
   if (handOver) await settleHandOvers(handOver);
   // Handed-off routed chats may point at the old process's gateway port: they restart when quiet (`connStale`).
   void reg.applyConnections().catch((err: unknown) => log(`boot: applying the connections failed: ${msg(err)}`));
@@ -346,7 +346,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
         log(`tasks: the message ${uuid} manager ${id} never read stays in the inbox: ${msg(err)}`);
       }
     } } : {}),
-    board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
+    board, drive, brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id, "lost"), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log, voiceOwner: (id, text, dictated) => void replies?.ownerText(id, text, "web", dictated),
   });
   const needsYou = needsYouHandler({ notify: (n) => tg?.onBrowserNeedsYou(n), notice, withdraw, mask: maskPaths });
