@@ -26,8 +26,8 @@ export function placePanel(box: { top: number; bottom: number }, view: { top: nu
 }
 const FOCUS = "outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const SAY = words(
-  { find: (what: string) => `Find ${what}`, loading: "Loading…", noMatch: "No match." },
-  { find: (what) => `Cari ${what}`, loading: "Memuat…", noMatch: "Tidak ada yang cocok." },
+  { find: (what: string) => `Find ${what}`, findMore: (what: string) => `Find ${what}…`, loading: "Loading…", noMatch: "No match." },
+  { find: (what) => `Cari ${what}`, findMore: (what) => `Cari ${what}…`, loading: "Memuat…", noMatch: "Tidak ada yang cocok." },
 );
 
 /** Options matching `q` (every word somewhere in `search`), in their given order. */
@@ -103,7 +103,7 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
           <div className="flex shrink-0 items-center gap-2 border-b px-3">
             <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <input autoFocus role="combobox" aria-label={SAY().find(label.toLowerCase())} aria-expanded aria-controls={list} aria-autocomplete="list"
-              aria-activedescendant={shown.length ? optId(at) : undefined} value={q} placeholder={`Find ${label.toLowerCase()}…`}
+              aria-activedescendant={shown.length ? optId(at) : undefined} value={q} placeholder={SAY().findMore(label.toLowerCase())}
               onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey}
               className="h-11 min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:h-10 sm:text-sm" />
           </div>

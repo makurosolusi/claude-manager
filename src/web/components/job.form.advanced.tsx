@@ -21,7 +21,7 @@ const SAY = words(
     checkOn: "Runs in the project after each run; exit code 0 ends the job.", checkOff: "With no check command, the loop stops only at its max runs.",
     gap: "Gap between runs", gapHint: (min: number) => `Minutes after one run ends before the next starts; at least ${min}.`, min: "min",
     eachStarts: "Each run starts", firstStarts: "The first run starts as soon as you create the job, then each one",
-    after: (gap: string) => `${gap} min after the previous one ends`, until: ", until", passes: "passes",
+    after: (gap: string) => `${gap} min after the previous one ends`, until: ", until", passes: "passes", example: "bun test",
   },
   {
     help: {
@@ -33,7 +33,7 @@ const SAY = words(
     checkOn: "Dijalankan di proyek setelah tiap putaran; kode keluar 0 mengakhiri jadwal.", checkOff: "Tanpa perintah cek, putaran hanya berhenti di batas maksimal.",
     gap: "Selang antar putaran", gapHint: (min) => `Menit dari satu putaran selesai sampai berikutnya mulai; minimal ${min}.`, min: "mnt",
     eachStarts: "Tiap putaran mulai", firstStarts: "Putaran pertama mulai begitu jadwal dibuat, lalu tiap putaran mulai",
-    after: (gap) => `${gap} mnt setelah yang sebelumnya selesai`, until: ", sampai", passes: "lolos",
+    after: (gap) => `${gap} mnt setelah yang sebelumnya selesai`, until: ", sampai", passes: "lolos", example: "bun test",
   },
 );
 
@@ -74,7 +74,7 @@ export function AdvancedSection({ f, set, errors, open, onToggle, editing }: Pro
           <>
             <Field id="job-check" label={<>{t.check} <span className="font-normal text-muted-foreground">{t.optional}</span></>} error={errors.checkCmd}
               hint={f.checkCmd.trim() ? t.checkOn : t.checkOff}>
-              <input id="job-check" value={f.checkCmd} onChange={(e) => set("checkCmd", e.target.value)} placeholder="bun test" spellCheck={false} autoCapitalize="off"
+              <input id="job-check" value={f.checkCmd} onChange={(e) => set("checkCmd", e.target.value)} placeholder={t.example} spellCheck={false} autoCapitalize="off"
                 aria-invalid={!!errors.checkCmd || undefined} className={`${INPUT} font-mono`} />
             </Field>
             <Field id="job-gap" label={t.gap} error={errors.gap} hint={t.gapHint(MIN_GAP_MIN)}>

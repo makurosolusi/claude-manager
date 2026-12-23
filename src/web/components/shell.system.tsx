@@ -36,11 +36,10 @@ export const RESTART_BURST_MS = 10_000;
 
 /** Wait before the next read of the restart view: fast while a restart runs (here or from the terminal) or during a burst. */
 export const restartViewDelay = (running: boolean, fastUntil: number, now: number): number => (running || now < fastUntil ? RESTART_VIEW_FAST_MS : RESTART_VIEW_POLL_MS);
-/** The calm card install leaves when it did not restart the dashboard for the owner's open terminals. */
-export const UPDATE_READY_TEXT = "Update ready: restart the dashboard when your open terminals are done";
 const SAY = words(
   {
-    updateReady: UPDATE_READY_TEXT, restartDash: "Restart dashboard", started: "Engine started", checking: "Checking the sync…",
+    /** The calm card install leaves when it did not restart the dashboard for the owner's open terminals. */
+    updateReady: "Update ready: restart the dashboard when your open terminals are done",restartDash: "Restart dashboard", started: "Engine started", checking: "Checking the sync…",
     noBack: "the engine did not come back", still: (s: number) => `still restarting after ${s}s; check it on Machine`,
     restarted: (lost: number) => `Restarted · work lost ${lost}`, restarting: "Restarting…",
     failed: (action: string, why: string) => `${action} failed: ${why}`,

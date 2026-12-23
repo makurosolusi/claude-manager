@@ -7,13 +7,12 @@ import type { JobSchedule } from "../../jobs/job.types.ts";
 // summary, and the next run times (the same `nextDue` maths the host uses, so the preview matches what will happen).
 
 export type SchedulePreset = "hourly" | "daily" | "weekdays" | "weekly" | "custom";
-const CRON_SHAPE = "Use minute hour * * weekday, such as 30 9 * * 1-5, or an interval such as */30 * * * *.";
 const SAY = words(
   {
     preset: { hourly: "Hourly", daily: "Daily", weekdays: "Weekdays", weekly: "Weekly", custom: "Custom cron" } satisfies Record<SchedulePreset, string>,
     short: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as readonly string[],
     long: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as readonly string[],
-    shape: CRON_SHAPE,
+    shape: "Use minute hour * * weekday, such as 30 9 * * 1-5, or an interval such as */30 * * * *.",
     fields: (got: number) => `A cron line has 5 fields (minute hour day month weekday); got ${got}.`,
     anyDay: "Day of month and month must be *: jobs run by time and weekday.",
     often: (min: number, every: number) => `Runs at most every ${min} minutes; */${every} is too often.`,

@@ -18,14 +18,14 @@ const SAY = words(
     chooseAgent: "Choose an agent", noAgents: "No enabled agents. Turn one on in Agents.", project: "Project", filed: "Where the job is filed.", folder: "The folder the agent works in.",
     chooseProject: "Choose a project", noProjects: "No projects yet. Open a folder in Workspace first.", what: "What", kind: "Kind of job", task: "Agent does a task", telegram: "Send me a Telegram message",
     message: "Message", brief: "Brief", telegramHint: "This exact text is sent to your Telegram each time.", specific: "Be specific: what to look at, what to produce, what not to touch.",
-    wanted: "The message you want to receive", todo: "What the agent should do on every run", templates: "Brief templates", add: (label: string) => `Add template: ${label}`,
+    wanted: "The message you want to receive", todo: "What the agent should do on every run", templates: "Brief templates", add: (label: string) => `Add template: ${label}`, ctrl: "Ctrl",
   },
   {
     inDivisions: (names) => `di ${names}`, recent: "Terbaru", all: "Semua proyek", where: "Di mana", who: "Siapa", agent: "Agen", agentHint: "Tiap kali berjalan sendiri, dengan model dan alat agen ini.",
     chooseAgent: "Pilih agen", noAgents: "Tidak ada agen yang aktif. Aktifkan satu di Agen.", project: "Proyek", filed: "Tempat jadwal disimpan.", folder: "Folder tempat agen bekerja.",
     chooseProject: "Pilih proyek", noProjects: "Belum ada proyek. Buka dulu sebuah folder di Workspace.", what: "Apa", kind: "Jenis jadwal", task: "Agen mengerjakan tugas", telegram: "Kirim pesan Telegram ke saya",
     message: "Pesan", brief: "Perintah", telegramHint: "Teks ini persis yang masuk ke Telegram Anda tiap kali.", specific: "Tulis jelas: apa yang dilihat, apa yang dihasilkan, apa yang tidak boleh disentuh.",
-    wanted: "Pesan yang ingin Anda terima", todo: "Apa yang dikerjakan agen tiap kali jalan", templates: "Contoh perintah", add: (label) => `Pakai contoh: ${label}`,
+    wanted: "Pesan yang ingin Anda terima", todo: "Apa yang dikerjakan agen tiap kali jalan", templates: "Contoh perintah", add: (label) => `Pakai contoh: ${label}`, ctrl: "Ctrl",
   },
 );
 
@@ -99,7 +99,7 @@ export function WhatSection({ f, set, errors, submitHint, editing }: Props) {
       )}
       <Field id="job-brief" label={telegram ? t.message : t.brief} error={errors.brief}
         aside={<span aria-live="polite" className={`text-xs tabular-nums ${len > BRIEF_MAX * 0.9 ? "text-tone-warning-fg" : "text-muted-foreground"}`}>{len} / {BRIEF_MAX}</span>}
-        hint={<>{telegram ? t.telegramHint : t.specific} <kbd className="font-sans">{isMac() ? "⌘" : "Ctrl"}↵</kbd> {submitHint}.</>}>
+        hint={<>{telegram ? t.telegramHint : t.specific} <kbd className="font-sans">{isMac() ? "⌘" : t.ctrl}↵</kbd> {submitHint}.</>}>
         <textarea id="job-brief" value={f.brief} onChange={(e) => set("brief", e.target.value)} rows={4} placeholder={telegram ? t.wanted : t.todo}
           aria-invalid={!!errors.brief || undefined} aria-describedby={describe("job-brief", errors.brief)} className={`${INPUT} resize-y leading-relaxed`} />
         {!telegram && (
