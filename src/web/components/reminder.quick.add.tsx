@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CornerDownLeft, Plus, SlidersHorizontal } from "lucide-react";
 import { DueChip, ScopeChip } from "@/components/reminder.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { couldnt } from "@/lib/error.copy.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { useNow } from "@/lib/now.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -20,7 +20,7 @@ const SAY = words(
   {
     placeholder: "Ingatkan saya untuk…", long: (max, now) => `Maksimal ${fmtInt(max)} karakter (sekarang ${fmtInt(now)}).`, addIt: "menambah pengingat", label: "Pengingat baru, bisa dengan waktu, misalnya besok jam 9", options: "Opsi lain",
     will: "Akan mengingatkan", repeat: "Di sini mengingatkan sekali. Untuk mengulang, pakai Ingatkan saya di Ringkasan sebuah chat.", next: "Waktu tidak ditemukan: diingatkan di sesi Anda berikutnya.", read: (phrase) => `“${phrase}” dibaca sebagai waktu.`,
-    adding: "Menambahkan…", add: "Tambah", couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+    adding: "Menambahkan…", add: "Tambah", couldnt: (what, why) => COULDNT("id")(what, why),
   },
 );
 /** The English of the quick add's placeholder. */

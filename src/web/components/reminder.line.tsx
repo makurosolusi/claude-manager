@@ -4,7 +4,7 @@ import { useRepeatJob } from "@/components/repeat.chip.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -38,7 +38,7 @@ const SAY = words(
     locale: "id-ID", days: ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"], hourly: "Setiap jam", every: (day, at) => `Setiap ${day} ${at}`, day: "hari",
     setUp: "membuat pengingat berulang", sent: "Dikirim ke Telegram Anda setiap kali", repeat: "Ulangi di Telegram", once: "Sekali saja", long: (max, now) => `Maksimal ${fmtInt(max)} karakter (sekarang ${fmtInt(now)}).`,
     addIt: "menambah pengingat", will: (what) => `Saya akan mengingatkan Anda: ${what}`, me: "Ingatkan saya", placeholder: "Ingatkan saya…", label: "Ingatkan saya: apa dan kapan, misalnya telepon bank besok jam 9",
-    add: "Tambah", when: "Kapan", pick: "Kapan? Pilih salah satu, atau tambahkan waktu, misalnya besok jam 9.", ask: "Kapan?", inHour: "1 jam lagi", couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+    add: "Tambah", when: "Kapan", pick: "Kapan? Pilih salah satu, atau tambahkan waktu, misalnya besok jam 9.", ask: "Kapan?", inHour: "1 jam lagi", couldnt: (what, why) => COULDNT("id")(what, why),
   },
 );
 

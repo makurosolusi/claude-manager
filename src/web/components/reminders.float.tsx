@@ -8,7 +8,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useNow } from "@/lib/now.ts";
 import { quickBody } from "@/lib/reminder.form.model.ts";
@@ -26,7 +26,7 @@ const SAY = words(
   },
   {
     addIt: "menambah pengingat", setUp: "membuat pengingat berulang", title: "Pengingat", load: "memuat pengingat", loading: "Memuat pengingat…", all: "Lihat semua pengingat", undo: "Batalkan",
-    couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+    couldnt: (what, why) => COULDNT("id")(what, why),
   },
 );
 const TRIGGER_ID ="reminders-float-toggle";

@@ -10,7 +10,7 @@ import { useTelegram } from "@/lib/telegram.client.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { draftBody, draftDue, draftErrors, draftOf, DUE_PRESETS, PICK, type ReminderDraft } from "@/lib/reminder.form.model.ts";
 import { REMINDERS_PATH, writeReminder, type Reminder } from "@/lib/reminders.client.ts";
 import { REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
@@ -25,7 +25,7 @@ const SAY = words(
   {
     addIt: "menambah pengingat", saveIt: (id) => `menyimpan pengingat ${id}`, reminder: "Pengingat", ask: "claude-manager perlu mengingatkan Anda tentang apa?", when: "Kapan", reminds: "Mengingatkan", pick: "Pilih…", where: "Di mana",
     everywhere: "Tampil di semua proyek dan di setiap awal sesi.", here: "Hanya tampil di sesi proyek ini.", global: "Global", one: "Satu proyek", project: "Proyek", choose: "Pilih proyek", noProjects: "Belum ada proyek. Buka folder di Workspace dulu.",
-    telegram: "Kirim ke Telegram saat jatuh tempo", unlinked: "Telegram belum terhubung", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan", add: "Tambah pengingat", edit: "Edit pengingat", couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+    telegram: "Kirim ke Telegram saat jatuh tempo", unlinked: "Telegram belum terhubung", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan", add: "Tambah pengingat", edit: "Edit pengingat", couldnt: (what, why) => COULDNT("id")(what, why),
   },
 );
 

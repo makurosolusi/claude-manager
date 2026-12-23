@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentLang, words } from "../../lang/lang.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { FilesError } from "@/lib/workspace.files.ts";
@@ -49,8 +49,4 @@ const SAY = words(
 /** "as of 14:02", or "not checked" when nothing was ever read. */
 export const asOf = (okAt: number | null | undefined): string => (okAt ? SAY().asOf(clockAt(okAt)) : SAY().notChecked);
 
-/** "Couldn't stop it. <reason>. Try again.": `what` comes from the caller's own word table. */
-export const COULDNT = words(couldnt, (what, why) => {
-  const reason = why.replace(/[.!\s]+$/, "");
-  return `Tidak bisa ${what}. ${reason ? `${reason}. ` : ""}Coba lagi.`;
-});
+export { COULDNT };
