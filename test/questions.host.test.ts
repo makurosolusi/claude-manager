@@ -10,7 +10,7 @@ import type { NeedsVerbs, OwnerQuestion } from "../src/needs/needs.types.ts";
 import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { startQuestions } from "../src/tasks/questions.host.ts";
+import { startQuestions, type QuestionsHost } from "../src/tasks/questions.host.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
 import { MID } from "./tasks.fixture.ts";
@@ -34,7 +34,9 @@ let logs: string[] = [];
 let asked: OwnerQuestion[] = [];
 let changed: string[][] = [];
 let timers: { fn: () => void; ms: number }[] = [];
-let managers: { id: string; projectKey: string; unattended?: boolean }[] = [];
+let managers: ReturnType<QuestionsHost["list"]> = [];
+/** Ids of the questions whose message reached his Telegram chat. */
+let onPhone: number[] = [];
 let inMessage = false;
 let paused = false;
 let send: (s: Sent) => Promise<void>;
@@ -44,8 +46,8 @@ let h: ReturnType<typeof boot>;
 function boot() {
   const s = startQuestions({
     db, log: (l) => logs.push(l), budgetPaused: () => paused, now: () => clock, later: (fn, ms) => void timers.push({ fn, ms }),
-    onAsked: (q) => void asked.push(q), onChanged: (ids) => void changed.push(ids),
-    reg: { list: () => managers, inMessageTurn: () => inMessage, workerControl: (id: string) => ({ note: async (text: string) => void notes.push({ id, text }) }),
+    onAsked: (q) => void asked.push(q), onChanged: (ids) => void changed.push(ids), shownOnTelegram: (id) => onPhone.includes(id),
+    reg: { list: () => managers, inMessageTurn: () => inMessage, recordExit: (id, p) => void notes.push({ id, text: p.note }),
       send: (id: string, text: string, uuid: string) => send({ id, text, uuid }) },
   });
   type V = "questions.ask" | "questions.list" | "questions.close" | "questions.answer" | "questions.undo";
@@ -73,7 +75,7 @@ beforeEach(() => {
   dirs.push(d);
   db = openTasksDb(join(d, "tasks.db"));
   clock = 1_000_000;
-  [sent, notes, logs, asked, changed, timers, inMessage, paused] = [[], [], [], [], [], [], false, false];
+  [sent, notes, logs, asked, changed, timers, onPhone, inMessage, paused] = [[], [], [], [], [], [], [], false, false];
   managers = [{ id: MID, projectKey: PROJECT }, { id: OTHER, projectKey: "-tmp-other" }];
   send = async (s) => void sent.push(s);
   h = boot();
@@ -97,6 +99,19 @@ describe("filing", () => {
     expect(h.call("questions.ask", { managerId: MID, question: "Boleh saya hapus arsip lama?" })).toMatchObject({ existing: true, question: { id: q.id, state: "answered" } });
     expect(asked).toHaveLength(1);
     expect(h.call("questions.ask", { managerId: OTHER, question: "Boleh saya hapus arsip lama?" }).existing).toBe(false);
+  });
+
+  test("an answer on its way is no answer to a wider or reworded question; only case, spaces and punctuation may differ", () => {
+    const q = h.ask("Boleh saya hapus folder lama?");
+    h.answer(q.id, "ya");
+    expect(h.call("questions.ask", { managerId: MID, question: " boleh saya  hapus FOLDER lama " })).toMatchObject({ existing: true, question: { id: q.id } });
+    for (const question of ["Boleh saya hapus folder lama dan database produksi?", "Mau saya hapus folder lama?"]) expect(h.call("questions.ask", { managerId: MID, question })).toMatchObject({ existing: false, question: { state: "open" } });
+  });
+
+  test("an open question does not swallow a wider one, nor the wider one a narrower", () => {
+    h.ask("Boleh saya hapus folder lama?");
+    expect(h.call("questions.ask", { managerId: MID, question: "Boleh saya hapus folder lama dan database produksi?" }).existing).toBe(false);
+    expect(h.call("questions.ask", { managerId: MID, question: "Boleh saya hapus database produksi?" }).existing).toBe(false);
   });
 
   test("limits: 300, 80, four options of 60, ten open per chat", () => {
@@ -294,6 +309,75 @@ describe("Undo and delivery", () => {
     expect(notes).toEqual([{ id: MID, text: expect.stringContaining(`Q-${q.id}`) }]);
     expect(row(q.id).delivered_at).toBe(clock);
   });
+
+  type Mgr = (typeof managers)[number];
+  /** The state his Stop leaves: a session that ended, or a live one whose turn he cut. */
+  const stopped = (at: number, reason: "owner" | "host-stop" = "owner"): Partial<Mgr> => ({ status: "suspended", exit: { code: 0, signal: null, at: new Date(at).toISOString(), reason } });
+  const cut: Partial<Mgr> = { status: "waiting", ownerStopHeld: true };
+  /** Answers after `before`, then `after` happens; what the delivery did. */
+  async function delivery(before: Partial<Mgr>, after: () => Partial<Mgr>, restart = false) {
+    [sent, notes] = [[], []];
+    managers[0] = { id: MID, projectKey: PROJECT, ...before };
+    const q = h.ask("Boleh saya hapus arsip?");
+    h.answer(q.id);
+    clock += 2000;
+    managers[0] = { id: MID, projectKey: PROJECT, ...after() };
+    if (restart) h = boot();
+    clock += 4000;
+    await h.tick();
+    expect(row(q.id).delivered_at).toBe(clock);
+    return sent.length ? "turn" : notes.map((n) => n.text.includes(`Q-${q.id}`));
+  }
+
+  test("he stopped the chat after answering: the answer waits as a note, also after a restart", async () => {
+    for (const restart of [false, true]) {
+      expect(await delivery({ status: "waiting" }, () => stopped(clock), restart)).toEqual([true]);
+      expect(await delivery({ status: "working" }, () => cut, restart)).toEqual([true]);
+      // Asleep before; his Stop made it his and left the time of the sleep.
+      expect(await delivery(stopped(5, "host-stop"), () => stopped(5), restart)).toEqual([true]);
+    }
+  });
+
+  test("an answer to a chat he had stopped before, or that the host put to sleep, still wakes it", async () => {
+    expect(await delivery(stopped(5), () => stopped(5))).toBe("turn");
+    expect(await delivery(cut, () => cut)).toBe("turn");
+    expect(await delivery(stopped(5, "host-stop"), () => stopped(5, "host-stop"))).toBe("turn");
+  });
+
+  test("an answer older than a day goes as a note, never as a turn", async () => {
+    send = async () => { throw new Error("at the cap"); };
+    const q = h.ask("Boleh saya hapus arsip?");
+    h.answer(q.id);
+    clock += 5000;
+    await h.tick();
+    send = async (s) => void sent.push(s);
+    clock += 24 * 3_600_000;
+    await h.tick();
+    expect([sent, notes.length]).toEqual([[], 1]);
+    expect(row(q.id).delivered_at).toBe(clock);
+  });
+});
+
+describe("a broken row", () => {
+  test("stops nothing else and is logged once", async () => {
+    const q = h.ask("Boleh saya hapus arsip?", { options: ["Ya", "Tidak"] });
+    const waits = h.ask("Boleh saya rilis?", { managerId: OTHER });
+    h.answer(waits.id);
+    db.run("UPDATE owner_questions SET options = '{oops' WHERE id = ?", [q.id]);
+    const add = (cols: string, vals: string) => db.run(`INSERT INTO owner_questions (manager_id, project, asked_at, ${cols}) VALUES (?, ?, 1, ${vals})`, [MID, PROJECT]);
+    add("text", "x'00ff'");
+    add("text, state, answer, closed_at", "'Odd time?', 'answered', 'yes', 'yesterday'");
+    add("text, state, closed_at", "'No answer?', 'answered', 5");
+    clock += 5000;
+    for (let i = 0; i < 3; i++) await h.tick();
+    expect(sent.map((s) => s.id)).toEqual([OTHER]);
+    expect(h.call("questions.list", { managerId: MID }).items).toMatchObject([{ id: q.id, options: [] }]);
+    db.run("UPDATE owner_questions SET options = '[1, {}]' WHERE id = ?", [q.id]);
+    expect(h.call("questions.list", { managerId: MID }).items[0]!.options).toEqual([]);
+    expect(logs).toHaveLength(4); // one line per row, however often it is read
+    expect(logs.join()).not.toContain("oops");
+    expect(h.answer(q.id, "ya").answer).toBe("ya");
+  });
 });
 
 describe("a typed answer", () => {
@@ -326,7 +410,36 @@ describe("a typed answer", () => {
     expect(row(q.id)).toMatchObject({ state: "open", passed: 2 });
     h.call("questions.close", { managerId: MID, id: q.id, why: "x" });
     const b = h.ask("Boleh saya rilis?");
+    onPhone = [b.id];
     expect(h.type("ya", { channel: "telegram" })).toMatchObject({ id: b.id, by: "owner:telegram" });
+  });
+
+  test("on Telegram it settles only a question he got there, and nothing is closed", () => {
+    const q = h.ask("Boleh saya hapus arsip?", { options: ["Ya", "Tidak"] });
+    for (const t of ["ya", "tidak"]) expect(h.type(t, { channel: "telegram" })).toBeNull();
+    expect(row(q.id).state).toBe("open");
+    h.call("questions.close", { managerId: MID, id: q.id, why: "x" });
+    const [p] = h.fileProse(MID, [{ text: "Boleh saya rilis?" }]);
+    expect(h.type("ya", { channel: "telegram" })).toBeNull();
+    expect(row(p!.id)).toMatchObject({ state: "open", answer: null });
+    h.type("lihat dulu halaman Tasks", { channel: "telegram" });
+    expect(row(p!.id).state).toBe("closed"); // any other message of his still takes it away
+  });
+
+  test("on Telegram the shown question must be the only one there, whatever chat it is from; one never sent there does not count", () => {
+    const [mine, other] = [h.ask("Boleh saya hapus arsip?"), h.ask("Boleh saya rilis?", { managerId: OTHER })];
+    onPhone = [other.id];
+    expect(h.type("ya", { channel: "telegram" })).toBeNull(); // meant for the other chat
+    h.call("questions.close", { managerId: MID, id: mine.id, why: "x" });
+    const again = h.ask("Boleh saya hapus arsip?");
+    onPhone = [other.id, again.id];
+    expect(h.type("ya", { channel: "telegram" })).toBeNull();
+    expect([row(again.id).state, row(other.id).state]).toEqual(["open", "open"]);
+    h.call("questions.close", { managerId: MID, id: again.id, why: "x" });
+    const [last, unseen] = [h.ask("Boleh saya hapus arsip?"), h.ask("Boleh saya ganti logo?")];
+    onPhone = [last.id];
+    expect(h.type("ya", { channel: "telegram" })?.id).toBe(last.id);
+    expect(row(unseen.id).state).toBe("open");
   });
 
   test("ya semua with one open question is a yes", () => {
@@ -372,6 +485,8 @@ describe("questions found in a reply", () => {
     clock += 23 * 3_600_000;
     expect(h.fileProse(MID, [{ text: "Boleh saya hapus arsip lama?" }])).toEqual([]);
     expect(alertsPending(MID)).toBe(false);
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus arsip lama dan database produksi?" }])).toHaveLength(1); // wider than what he answered
+    h.type("nanti dulu");
     clock += 2 * 3_600_000;
     expect(h.fileProse(MID, [{ text: "Boleh saya hapus arsip lama?" }])).toHaveLength(1);
   });
@@ -445,7 +560,7 @@ describe("safety", () => {
 });
 
 test("without a tasks database every verb is 503 and the rest does nothing", async () => {
-  const off = startQuestions({ db: null, log: () => undefined, budgetPaused: () => false, reg: { list: () => managers, inMessageTurn: () => false, workerControl: () => ({ note: async () => undefined }), send: async () => undefined } });
+  const off = startQuestions({ db: null, log: () => undefined, budgetPaused: () => false, reg: { list: () => managers, inMessageTurn: () => false, recordExit: () => undefined, send: async () => undefined } });
   for (const v of ["questions.ask", "questions.list", "questions.close", "questions.answer", "questions.undo"] as const) {
     let err: unknown;
     try { (off.handlers[v] as unknown as (a: object) => unknown)({}); } catch (e) { err = e; }

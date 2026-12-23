@@ -1,1 +1,1 @@
-**Finished requests close by themselves.** When every step of what you asked for is checked and merged, and nothing waits on you, the request moves to Done after ten quiet minutes. One you open again is never closed by itself again. [Open Tasks](#/tasks)
+**Finished requests close by themselves.** When every step of what you asked for is checked and merged, and nothing waits on you, the request moves to Done after ten quiet minutes. One you move back, comment on or open again stays open until new work on it is finished. [Open Tasks](#/tasks)

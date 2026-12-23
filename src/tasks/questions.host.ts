@@ -2,15 +2,16 @@ import type { Database } from "bun:sqlite";
 import { appendAlert } from "../alerts/alerts.queue.ts";
 import { normalizeText } from "../brain/brain.score.ts";
 import { CliError } from "../cli.error.ts";
+import { stoppedExit } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
 import type { NeedsVerbs, OwnerQuestion } from "../needs/needs.types.ts";
 import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { ASKS_MAX, plainText, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
+import { answersOnly, ASKS_MAX, exactQuestion, plainText, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
 import {
-  addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, undelivered,
+  addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, everyOpenQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, reportBrokenRows, undelivered,
 } from "./questions.store.ts";
 import { getTask } from "./tasks.store.ts";
 import { OPEN_STATUSES, taskRef, type InboxChannel } from "./tasks.types.ts";
@@ -30,6 +31,8 @@ const ANSWER_MAX = 1000;
 const WHY_MAX = 200;
 /** A question found in a reply is not shown again this long after the same one was settled. */
 const SETTLED_MS = 24 * 3_600_000;
+/** An answer that could not be sent for this long starts no turn any more: it waits as a note. */
+const TURN_MAX_AGE_MS = 24 * 3_600_000;
 /** Longest question text the turn to the manager quotes. */
 const QUOTE_MAX = 120;
 /** Message uuids remembered, so a resent message is not read twice. */
@@ -40,11 +43,14 @@ export const FILE_IT = "File questions with owner_question.";
 
 /** What the host's registry gives. */
 export interface QuestionsHost {
-  list(): Pick<ManagerRecord, "id" | "projectKey" | "unattended">[];
+  list(): (Pick<ManagerRecord, "id" | "projectKey" | "unattended" | "ownerStopHeld"> & Partial<Pick<ManagerRecord, "status" | "exit">>)[];
   inMessageTurn(id: string): boolean;
-  workerControl(id: string): { note(text: string): Promise<void> };
+  /** Adds `note` to what the chat reads at the start of its next turn. Unlike a worker note it never starts one. */
+  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note: string }): unknown;
   send(id: string, text: string, uuid: string): Promise<void>;
 }
+
+type Chat = ReturnType<QuestionsHost["list"]>[number];
 
 export interface QuestionsDeps {
   /** tasks.db; null when it could not be opened: every verb is 503. */
@@ -52,6 +58,8 @@ export interface QuestionsDeps {
   reg: QuestionsHost;
   /** The budget of the chat is paused: an answer waits as a note instead of waking it. */
   budgetPaused: (managerId: string) => boolean;
+  /** Whether the message of this question reached the Telegram chat he writes in. Default: never. */
+  shownOnTelegram?: (id: number) => boolean;
   log: (line: string) => void;
   /** A manager filed a new question (never one found in a reply: he got that reply). */
   onAsked?: (q: OwnerQuestion) => void;
@@ -131,6 +139,9 @@ export function startQuestions(d: QuestionsDeps): Questions {
   const sending = new Set<string>();
   /** The last failure logged per chat: a lasting one is one line, not one per tick. */
   const failed = new Map<string, string>();
+  /** Answers he gave while the chat was stopped by him already: they may wake it. */
+  const afterStop = new Set<number>();
+  reportBrokenRows(db, d.log);
 
   const changed = (ids: readonly string[]) => { if (ids.length) d.onChanged?.([...new Set(ids)]); };
   /** For the calls inside the owner's message and the closing card, which must not fail over a question. */
@@ -160,6 +171,14 @@ export function startQuestions(d: QuestionsDeps): Questions {
     if (!q) throw new CliError(`no question Q-${String(id).slice(0, 20)}`, 1, "not_found");
     return q;
   };
+  /** His Stop holds this chat: its session ended by it, or it is live and he cut its last turn. */
+  const endedByHim = (m: Chat) => stoppedExit({ status: m.status ?? "waiting", exit: m.exit ?? null });
+  const stoppedBy = (m: Chat) => m.ownerStopHeld === true || endedByHim(m);
+  /**
+   * Whether he stopped the chat after `q` was answered. A Stop of a chat that slept already, or of a turn, leaves no time of its own, so
+   * without the knowledge that it was stopped before (a new host) it counts as later: a note waits, a turn costs.
+   */
+  const stoppedSince = (m: Chat, q: OwnerQuestion): boolean => stoppedBy(m) && (!afterStop.has(q.id) || (endedByHim(m) && Date.parse(m.exit!.at) >= q.closedAt!));
   const settled = (q: OwnerQuestion) => conflict(q.state === "answered" ? `Q-${q.id} is already answered` : `Q-${q.id} is closed: ${q.why}`);
 
   const ask = (a: Args<"questions.ask">): Result<"questions.ask"> => {
@@ -170,7 +189,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const options = optionsOf(a.options);
     sweep();
     const open = openQuestions(db, m.id);
-    const existing = [...open, ...undelivered(db).filter((q) => q.managerId === m.id)].find((q) => sameQuestion(text, q.text));
+    const existing = open.find((q) => sameQuestion(text, q.text)) ?? undelivered(db).find((q) => q.managerId === m.id && exactQuestion(text, q.text));
     if (existing) return { question: existing, existing: true };
     if (a.taskId !== undefined) {
       const t = typeof a.taskId === "number" ? getTask(db, a.taskId) : null;
@@ -203,6 +222,8 @@ export function startQuestions(d: QuestionsDeps): Questions {
     if (new Set(given.map((g) => g.q.id)).size !== given.length) throw new CliError("one answer per question");
     const items = db.transaction(() => given.flatMap((g) => answerQuestion(db, g.q.id, g.text, by, now()) ?? [])).immediate();
     if (!items.length) throw settled(given[0]!.q);
+    const stopped = new Set(d.reg.list().filter(stoppedBy).map((m) => m.id));
+    for (const q of items) stopped.has(q.managerId) ? afterStop.add(q.id) : afterStop.delete(q.id);
     later(() => void tick(), UNDO_MS + TIMER_SLACK_MS);
     changed(items.map((q) => q.managerId));
     return { items };
@@ -227,11 +248,16 @@ export function startQuestions(d: QuestionsDeps): Questions {
     seen.add(a.uuid);
     const open = openQuestions(db, a.managerId);
     if (!open.length) return null;
-    const one = open.length === 1 && open[0]!.passed === 0 ? open[0]! : null;
-    const said = one && typedAnswer(one, dataLine(a.text));
+    const phone = a.channel === "telegram";
+    const text = dataLine(a.text);
+    // One Telegram chat holds the questions of every manager: a "ya" there can only mean one he got there, and only when it is alone.
+    const could = phone ? everyOpenQuestion(db).filter((q) => d.shownOnTelegram?.(q.id)) : open;
+    const one = could.length === 1 && could[0]!.managerId === a.managerId && could[0]!.passed === 0 ? could[0]! : null;
+    const said = one && typedAnswer(one, text);
     const done = one && said ? answerQuestion(db, one.id, said, `owner:${a.channel}`, now(), a.uuid) : null;
     if (!done) {
-      for (const q of open) if (q.source === "prose") closeQuestion(db, q.id, "host", "he wrote in the chat after it", now());
+      // An answer that may be meant for something else takes nothing away; the manager reads it.
+      if (!phone || !answersOnly(open, text)) for (const q of open) if (q.source === "prose") closeQuestion(db, q.id, "host", "he wrote in the chat after it", now());
       passQuestions(db, a.managerId);
     }
     changed([a.managerId]);
@@ -241,12 +267,13 @@ export function startQuestions(d: QuestionsDeps): Questions {
   const fileProse = (managerId: string, asks: unknown): OwnerQuestion[] => guarded(`the questions in a reply of chat ${managerId}`, [], () => {
     const m = d.reg.list().find((x) => x.id === managerId);
     if (!m || silent(m) || !Array.isArray(asks)) return [];
-    const known = [...openQuestions(db, m.id), ...closedSince(db, m.id, now() - SETTLED_MS)].map((q) => q.text);
-    let room = OPEN_MAX - openQuestions(db, m.id).length;
+    const known = openQuestions(db, m.id).map((q) => q.text);
+    const over = closedSince(db, m.id, now() - SETTLED_MS);
+    let room = OPEN_MAX - known.length;
     const added: OwnerQuestion[] = [];
     for (const x of asks.slice(0, ASKS_MAX) as ({ text?: unknown; recommend?: unknown } | null)[]) {
       const text = typeof x?.text === "string" ? cut(dataLine(x.text), QUESTION_MAX) : "";
-      if (!text || room <= 0 || known.some((k) => sameQuestion(text, k))) continue;
+      if (!text || room <= 0 || known.some((k) => sameQuestion(text, k)) || over.some((q) => exactQuestion(text, q.text))) continue;
       const recommend = typeof x?.recommend === "string" ? cut(dataLine(x.recommend), RECOMMEND_MAX) : "";
       added.push(addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
       known.push(text);
@@ -265,9 +292,12 @@ export function startQuestions(d: QuestionsDeps): Questions {
   const deliver = async (managerId: string, uuid: string, qs: OwnerQuestion[]): Promise<void> => {
     try {
       const text = answerTurn(qs);
-      if (d.budgetPaused(managerId)) await d.reg.workerControl(managerId).note(text);
+      const m = chatOf(managerId);
+      const newest = qs.reduce((a, b) => (b.closedAt! >= a.closedAt! ? b : a));
+      if (d.budgetPaused(managerId) || stoppedSince(m, newest) || now() - newest.closedAt! > TURN_MAX_AGE_MS) d.reg.recordExit(managerId, { exit: m.exit ?? null, note: text });
       else await d.reg.send(managerId, text, uuid);
       markDelivered(db, uuid, now());
+      for (const q of qs) afterStop.delete(q.id);
       failed.delete(managerId);
     } catch (err) {
       const why = msg(err);

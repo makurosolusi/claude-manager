@@ -1,6 +1,7 @@
 import type { SQLQueryBindings } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import type { NeedsVerbs, NeedsView } from "../needs/needs.types.ts";
+import { waitsOnAnswer } from "./questions.store.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts";
 import { statusNote } from "./tasks.owner.ts";
@@ -40,6 +41,11 @@ export const sweptRef = (ref: string | null): boolean => ref?.startsWith(AUTO + 
 export const BY_RE =/^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
 /** SQL: a history row he wrote. */
 const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
+/**
+ * SQL: he said it is not finished, by any move of his but to done or cancelled, a comment, or a message of his that the manager merged
+ * into it (`fileRows` in tasks.inbox.ts writes that `why`).
+ */
+const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS}) OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
 
 /** Why a request is not proven; `not looked` = the check itself broke. */
 type Unproven = GuardFail | "a step without a run" | "the last report is not a finished one" | "not looked";
@@ -81,7 +87,8 @@ interface Facts {
   moved: number;
   /** It waits on something that is not over: a run, an open turn, a question, or him. */
   held: boolean;
-  reopenedAt: number | null;
+  /** When he last sent it, or a step of it, back (`SENT_BACK`). */
+  sentBackAt: number | null;
 }
 type Proof = { id: number; moved: number };
 type CloseRow = { id: number; taskId: number; title: string; at: number; ref: string; old: TaskStatus; latest: number };
@@ -91,12 +98,14 @@ const marks = (n: number) => Array(n).fill("?").join(",");
 const doneSteps = (f: Facts) => f.steps.filter((x) => x.status === "done");
 const allRuns = (f: Facts) => [...f.runs.values()].flat();
 
-/** All of it is over, and each done step was somebody's work. */
-const settled = (f: Facts): boolean => allRuns(f).length > 0 && !f.steps.some((x) => isOpen(x.status)) && doneSteps(f).every((x) => f.runs.get(x.id)!.length > 0) && f.reopenedAt === null;
+/** He never sent it back, or work ended after he last did: only that work can say it is finished. */
+const redone = (f: Facts): boolean => f.sentBackAt === null || allRuns(f).some((r) => (r.endedAt ?? 0) > f.sentBackAt!);
 
-/** The board says it is over, proven or not. After he reopened it, only new work can say so. */
-const looksDone = (f: Facts): boolean => !f.steps.some((x) => isOpen(x.status)) && (doneSteps(f).length > 0 || f.t.status === "review")
-  && (f.reopenedAt === null || allRuns(f).some((r) => (r.endedAt ?? 0) > f.reopenedAt!));
+/** All of it is over, and each done step was somebody's work. */
+const settled = (f: Facts): boolean => allRuns(f).length > 0 && !f.steps.some((x) => isOpen(x.status)) && doneSteps(f).every((x) => f.runs.get(x.id)!.length > 0) && redone(f);
+
+/** The board says it is over, proven or not. */
+const looksDone = (f: Facts): boolean => !f.steps.some((x) => isOpen(x.status)) && (doneSteps(f).length > 0 || f.t.status === "review") && redone(f);
 
 /** The run that ended last came back with a finished report. */
 const endedWell = (runs: readonly TaskRun[]): boolean => {
@@ -131,15 +140,13 @@ export function startFinish(s: SyncCtx): Finish {
     const runs = new Map(ids.map((x) => [x, runsOf(db, x)]));
     const flat = [...runs.values()].flat();
     const chats = new Set([...family.map((x) => x.managerId), ...flat.map((r) => r.managerId)].filter((x) => x !== null));
-    // A question filed without a task may be about any request of its chat. An answer still on its way to the manager is not over
-    // either, for a day: one to a chat that is gone never arrives.
-    const asked = num(`SELECT 1 AS n FROM owner_questions WHERE (state = 'open' OR (state = 'answered' AND delivered_at IS NULL AND closed_at > ?))
-      AND (task_id IN (${marks(ids.length)}) OR (task_id IS NULL AND manager_id IN (${marks(chats.size)}))) LIMIT 1`, s.now() - ASK_QUIET_MS, ...ids, ...chats) !== null;
+    // An answer still on its way to the manager is not over either, for a day: one to a chat that is gone never arrives.
+    const asked = waitsOnAnswer(db, ids, [...chats], s.now() - ASK_QUIET_MS);
     return {
       t, steps: family.slice(1), runs,
       moved: Math.max(num(`SELECT MAX(at) AS n FROM task_history WHERE kind <> 'held' AND task_id IN (${marks(ids.length)})`, ...ids) ?? t.updatedAt, ...flat.map((r) => Math.max(r.startedAt, r.endedAt ?? 0))),
       held: asked || flat.some((r) => r.endedAt === null) || family.some((x) => isOpen(x.status) && x.assigneeName === "owner") || [...chats].some((c) => s.host.workNow?.(c).working === true),
-      reopenedAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id = ? AND kind = 'status' AND old = 'done' AND new <> 'done' AND ${HIS}`, t.id),
+      sentBackAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id IN (${marks(ids.length)}) AND ${SENT_BACK}`, ...ids),
     };
   }
 

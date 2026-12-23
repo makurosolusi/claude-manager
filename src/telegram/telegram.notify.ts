@@ -1,3 +1,4 @@
+import { CliError } from "../cli.error.ts";
 import type { Approval } from "../host/approvals.ts";
 import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
 import type { NeedsYouNote } from "../browser/browser.attention.ts";
@@ -54,6 +55,8 @@ export interface NotifyDeps {
   redact?: Redact;
   /** Persistence and thread checks of autonomous follow-ups (telegram.followup.gate.ts). Default (tests): in memory, always followed. */
   followState?: Pick<FollowUpDeps, "chatRef" | "load" | "save" | "active" | "onSent">;
+  /** The questions of a chat that are open now, read again before a held one goes out. */
+  openQuestions?: (managerId: string) => Promise<readonly Pick<OwnerQuestion, "id">[]>;
   /** Default: no log. */
   log?: (line: string) => void;
 }
@@ -107,6 +110,8 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   let heldDropped = 0;
   /** Filed questions held in quiet hours or sleep: they go whole afterwards, as a digest line has no buttons. */
   let heldAsks: OwnerQuestion[] = [];
+  /** The last failed read of a chat's open questions. */
+  const askFailed = new Map<string, string>();
   let wasQuiet = false;
   /** Something was held while the owner slept: the digest says so. */
   let heldAsleep = false;
@@ -165,6 +170,23 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     if (q.source !== "tool" || !wanted("questions", q.managerId)) return; // no button nonces for nothing
     if (d.inQuiet(d.now()) || d.sleeping?.()) return void heldAsks.push(q);
     send("questions", q.managerId, questionNotice(q, { nameOf: d.nameOf, issue: d.issue, redact: d.redact ?? redactShapes, target: d.target }));
+  }
+
+  /** Sends the held questions that are still open; those of a chat that cannot be read stay held, logged once until it can. */
+  async function releaseAsks(asks: OwnerQuestion[]): Promise<void> {
+    for (const [managerId, qs] of Map.groupBy(asks, (q) => q.managerId)) {
+      try {
+        const open = d.openQuestions ? new Set((await d.openQuestions(managerId)).map((q) => q.id)) : null;
+        askFailed.delete(managerId);
+        qs.filter((q) => !open || open.has(q.id)).forEach(onQuestion);
+      } catch (err) {
+        if (err instanceof CliError && err.reason === "not_found") continue; // the chat is gone, and its questions with it
+        const why = err instanceof Error ? err.message : String(err);
+        if (askFailed.get(managerId) !== why) d.log?.(`telegram: the held questions of ${managerId} were not checked, trying again: ${why}`);
+        askFailed.set(managerId, why);
+        heldAsks.push(...qs);
+      }
+    }
   }
 
   /** Sleep mode changed: told once per event id. A manager's change is urgent (quiet hours do not hold it), the owner's own is a summary line. */
@@ -264,7 +286,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       if (!quiet) {
         const asks = heldAsks; // in memory only, like the digest
         heldAsks = [];
-        asks.forEach(onQuestion);
+        void releaseAsks(asks);
         heldAsleep = false;
       }
       wasQuiet = quiet;

@@ -116,6 +116,11 @@ function addQuestionsAndSnooze(db: Database): void {
     delivery_uuid TEXT, delivered_at INTEGER
   )`);
   db.run("CREATE INDEX IF NOT EXISTS owner_questions_open ON owner_questions(state, manager_id, asked_at)");
+  // Settled questions are kept, so every repeated read needs a way around them: the answers on their way, a task's, his message's, a chat's recent ones.
+  db.run("CREATE INDEX IF NOT EXISTS owner_questions_waiting ON owner_questions(state, closed_at, id) WHERE delivered_at IS NULL");
+  db.run("CREATE INDEX IF NOT EXISTS owner_questions_task ON owner_questions(task_id) WHERE task_id IS NOT NULL");
+  db.run("CREATE INDEX IF NOT EXISTS owner_questions_delivery ON owner_questions(delivery_uuid) WHERE delivery_uuid IS NOT NULL");
+  db.run("CREATE INDEX IF NOT EXISTS owner_questions_closed ON owner_questions(manager_id, closed_at)");
   db.run("CREATE TABLE IF NOT EXISTS needs_snooze (key TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL)");
 }
 
