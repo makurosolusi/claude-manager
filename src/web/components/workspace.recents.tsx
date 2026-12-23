@@ -6,6 +6,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { RowMeta, UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { isSelectClick, RenameField, ROW_ROOM, SelectMark, type Select } from "@/components/workspace.recents.parts.tsx";
 import { cn } from "@/lib/cn.ts";
+import { whoOf } from "@/lib/workspace.sidebar.managers.ts";
 import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
 import type { ChatLine } from "@/lib/workspace.sidebar.model.ts";
 import { words } from "../../lang/lang.ts";
@@ -17,8 +18,8 @@ const SAY = words(
 
 /** One plain row of the column: 32 px (44 px on phones), hover and current states. */
 export const ROW = `flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`;
-/** One chat: the title, and a small line under it. Every chat row is this high, whatever the chat does. */
-const CHAT_ROW = `flex h-11 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent disabled:opacity-60 ${ROW_ROOM} ${FOCUS}`;
+/** One chat: the title on two lines at most, and a small line under it. */
+const CHAT_ROW = `flex min-h-11 w-full py-1.5 min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent disabled:opacity-60 ${ROW_ROOM} ${FOCUS}`;
 /** Marks a chat row; its value is the chat's id. The list's arrow keys walk them. */
 export const CHAT_ROW_ATTR = "data-chat-row";
 
@@ -28,7 +29,7 @@ export const openMenu = (e: MouseEvent<HTMLLIElement>) => { const b = e.currentT
 /** The two lines of a chat row. */
 const Lines = ({ title, strong, unread, pinned, children }: { title: string; strong?: boolean; unread?: boolean; pinned?: boolean; children: ReactNode }) => (
   <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-    <span className="flex min-w-0 items-center gap-1.5">{pinned && <Pin role="img" aria-label={SAY().pinned} className="size-3 flex-none fill-current text-muted-foreground" />}<span className={cn("min-w-0 truncate", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</span>
+    <span className="flex min-w-0 items-center gap-1.5">{pinned && <Pin role="img" aria-label={SAY().pinned} className="size-3 flex-none fill-current text-muted-foreground" />}<span className={cn("line-clamp-2 min-w-0 [overflow-wrap:anywhere]", unread ? "font-semibold" : strong && "font-medium")}>{title}</span>{unread && <UnreadDot />}</span>
     {children}
   </span>
 );
@@ -42,7 +43,7 @@ interface LiveProps extends RowActions {
   /** Drag and drop of the row, and its drop line. */ drag?: HTMLAttributes<HTMLLIElement>; edge?: ReactNode;
 }
 
-/** An open chat: its title, what it does now, its robot's name small, and the ⋮ menu. A session in his own terminal has no menu: it is only shown here. */
+/** An open chat: its title, its manager's animal and whole name, what it does now, and the ⋮ menu. A session in his own terminal has no menu: it is only shown here. */
 export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, onRename, onArchive, onDelete, select }: LiveProps) {
   const [editing, setEditing] = useState(false);
   if (editing) return <RenameField title={c.title} onDone={(name) => { setEditing(false); if (name) onRename?.(name); }} />;
@@ -54,7 +55,7 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
       <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} className={cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg")}
         onClick={(e) => { if (picks && (select.mode || isSelectClick(e))) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
         {select.mode && picks && <SelectMark on={select.on} />}
-        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal, c.call ?? c.animal]} at={c.at} /></Lines>
+        <Lines title={c.title} strong={current} unread={c.unread} pinned={c.pinned}><RowMeta who={whoOf(c)} mark={markOf(c.state)} words={said} facts={[c.terminal && SAY().inTerminal]} at={c.at} /></Lines>
       </a>
       <ChatPeek session={c.sessionId} words={said} hint={hint} />
       {picks && <ChatMenuButton title={c.title} chat={{ ...open, block: c.deleteBlock, onRename: onRename && (() => setEditing(true)), onSelect: onArchive && (() => select.pick(false)), onArchive, onDelete }} />}
@@ -62,10 +63,10 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
   );
 }
 
-interface PastProps extends RowActions { id: string; title: string; /** Who ran it, for the hover. */ by?: string; lastTs: string | null; busy: boolean; disabled: boolean; onOpen: () => void }
+interface PastProps extends RowActions { id: string; title: string; /** The Claude Code agent it ran as. */ agent?: string; /** Who ran it, for the hover. */ by?: string; lastTs: string | null; busy: boolean; disabled: boolean; onOpen: () => void }
 
 /** A past chat: no process behind it. A click reopens it; the ⋮ menu is the open chat's, without what needs one (pin, unread, Work board); its name is kept in this browser. */
-export function PastRow({ id, title, by, lastTs, busy, disabled, onOpen, onRename, onArchive, onDelete, select }: PastProps) {
+export function PastRow({ id, title, agent, by, lastTs, busy, disabled, onOpen, onRename, onArchive, onDelete, select }: PastProps) {
   const [editing, setEditing] = useState(false);
   if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename?.(name); }} />;
   return (
@@ -73,7 +74,7 @@ export function PastRow({ id, title, by, lastTs, busy, disabled, onOpen, onRenam
       <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} className={cn(CHAT_ROW, select.on && "bg-tone-info-bg")}
         onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
         {select.mode && <SelectMark on={select.on} />}
-        <Lines title={title}><RowMeta mark={null} words="" facts={[]} at={lastTs} /></Lines>
+        <Lines title={title}><RowMeta who={whoOf({ agent })} mark={null} words="" at={lastTs} /></Lines>
         {busy && <LoaderCircle aria-label={SAY().opening} className="size-3.5 flex-none motion-safe:animate-spin" />}
       </button>
       <ChatPeek session={id} words="" hint={by ? `${title}\n${by}` : title} />

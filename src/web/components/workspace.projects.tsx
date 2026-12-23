@@ -256,7 +256,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
               renaming={renaming} setRenaming={setRenaming} onNamed={named} apply={apply}
               onReorder={pa.toManual} tags={doc.groups}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
-              handlers={{ onOpen: openProject, onMenu: openMenu }}
+              handlers={{ onOpen: openProject, onMenu: openMenu, chatId, chatsOpen: pa.chatsOpen, onChats: pa.onChats }}
               temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} />
           )}
           {offering && <TidyOffer count={spare.length} onHide={tidy} onLater={answered} />}

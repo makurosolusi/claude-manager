@@ -13,7 +13,7 @@ import { inSight, neighboursOf } from "../src/web/lib/workspace.sidebar.others.t
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { parsePrefs } from "../src/web/lib/workspace.sidebar.use.ts";
 
-// The calm sidebar (IMPROVE/04 D7-D16): each chat once, true states in words, few marks, one way to write time.
+// The sidebar (IMPROVE/04 D7-D16, T-1146): true states in words, few marks, one way to write time.
 
 const NOW = Date.now();
 const DAY = 86_400_000;
@@ -82,9 +82,10 @@ describe("D7 New chat", () => {
 });
 
 describe("D8 one chat list", () => {
-  test("every chat is in the column once, and the projects tree lists none", () => {
+  test("every chat is in the list once, and under its project while that is open", () => {
     const html = rail([mgr("a", "/p/api"), mgr("b", "/p/api", {}, view("working", "turn"))], [past("s1", "Old one", 40)]);
-    for (const t of ["Chat a", "Chat b", "Old one"]) expect(html.split(`>${t}<`).length - 1).toBe(1);
+    for (const id of ["a", "b", "s1"]) expect(html.split(`data-chat-row="${id}"`).length - 1).toBe(1);
+    for (const id of ["a", "b"]) expect(html.split(`data-tree-id="chat:${id}"`).length - 1).toBe(1); // the busy one has no second line there
     expect(tree(input({ managers: [mgr("a", "/p/api")] }))).not.toContain("Chat a");
   });
 
@@ -108,11 +109,11 @@ describe("D8 one chat list", () => {
 
 describe("D9 and D10 title first, few marks", () => {
   const named = (state?: WorkView) => mgr("a", "/p/api", { callName: "kambing", animal: "kambing" } as never, state);
-  test("the title comes before the robot's name, and no animal face is drawn", () => {
+  test("the title comes first, then the manager's animal and name", () => {
     const row = rowOf(rail([named()]), "a");
     expect(row.indexOf(">Chat a<")).toBeGreaterThan(-1);
     expect(row.indexOf(">Chat a<")).toBeLessThan(row.search(/>[^<]*kambing/));
-    expect(row).not.toContain("data-animal");
+    expect(row).toContain('data-animal="kambing"');
   });
 
   test("a title that says nothing gives way to the work the chat is on; a name he gave stays", () => {
@@ -121,9 +122,10 @@ describe("D9 and D10 title first, few marks", () => {
     expect(rowOf(rail([mgr("a", "/p/api", { name: "lanjut", board: step } as never)]), "a")).toContain(">lanjut<");
   });
 
-  test("a mark only for working, waiting and failed: no green dot, no plug, no spark on an idle row", () => {
+  test("a mark only for working, waiting and failed, and a green dot on a project with a chat at hand; no plug, no spark on an idle row", () => {
     const idle = rail([named()]);
-    for (const gone of ['aria-label="Connected"', 'aria-label="Manager connected"', 'aria-label="Claude chat"', "bg-green-500"]) expect(idle).not.toContain(gone);
+    expect(idle.match(/aria-label="Connected"/g)).toHaveLength(1);
+    for (const gone of ['aria-label="Manager connected"', 'aria-label="Claude chat"', "bg-green-500"]) expect(idle).not.toContain(gone);
     expect(idle).not.toContain("data-mark=");
     for (const [state, mark] of [[view("working", "turn"), "working"], [view("waiting", "approval"), "waiting"], [view("failed", "crash"), "failed"]] as const) expect(rowOf(rail([named(state)]), "a")).toContain(`data-mark="${mark}"`);
   });
@@ -132,7 +134,7 @@ describe("D9 and D10 title first, few marks", () => {
 describe("D11 one way to write time", () => {
   test("projects, open chats and earlier chats all read '2h ago', with the full time on hover", () => {
     const html = rail([mgr("a", "/p/api")], [past("s1", "Old one", 2 / 24)]);
-    expect(html.match(/<time [^>]*title="[^"]*\d{1,2}:\d\d[^"]*"[^>]*>2h ago<\/time>/g)).toHaveLength(3); // the project, the open chat, the earlier one
+    expect(html.match(/<time [^>]*title="[^"]*\d{1,2}:\d\d[^"]*"[^>]*>2h ago<\/time>/g)).toHaveLength(4); // the project, the open chat (under it and in the list), the earlier one
     expect(html).not.toMatch(/>\d+[mhdw]</);
   });
 });
@@ -162,9 +164,10 @@ describe("D14 the top row", () => {
   const header = renderToStaticMarkup(createElement(ProjectsHeader, {
     attention: [], now: NOW, filters: { ...NO_FILTERS, idleDays: 7 }, sort: "manual", groups: [], editable: true, onFilters: noop, onSort: noop, onOpenItem: noop, onNewGroup: noop, onNavigate: noop, onCollapse: noop, onBoard: noop, onFolder: noop,
   } as never));
-  test("two buttons plus More; the rest are named entries with their state", () => {
+  test("an icon each for filter, folders, groups and the board, the bell and More, which names them with their state", () => {
     const buttons = [...header.matchAll(/<button([^>]*)>/g)].map((m) => m[1]!).filter((a) => !/role="menuitem"|aria-hidden="true"/.test(a) && /aria-label="(Collapse projects|Needs you|More|Filter|Open folder|New project|Workspace board|New group)/.test(a));
-    expect(buttons.map((a) => /aria-label="([^"]*)"/.exec(a)![1])).toEqual(["Collapse projects", "Needs you: nothing", "More: 1 filter on"]);
+    expect(buttons.map((a) => /aria-label="([^"]*)"/.exec(a)![1])).toEqual(["Collapse projects", "Filter and sort: 1 filter on", "Open folder…", "New project…", "New group", "Workspace board", "Needs you: nothing", "More: 1 filter on"]);
+    expect(header).toMatch(/role="toolbar"[^>]*max-sm:hidden/); // a phone has them in More
     for (const name of ["Filter and sort: My order, 1 filter on", "Open folder…", "New project…", "New group", "Workspace board"]) expect(header).toMatch(new RegExp(`role="menuitem"[^>]*aria-label="${name}"|aria-label="${name}"[^>]*role="menuitem"`));
   });
 });
@@ -175,8 +178,9 @@ describe("D15 projects left alone for long", () => {
   const old = { createdAt: ago(20), lastEventAt: ago(20) };
   const i = input({ roots, lastActive, known: true, doc: { ...emptySidebar(), pins: ["/p/pinned"] }, managers: [mgr("b", "/p/busy", old, view("working", "turn")), mgr("w", "/p/waits", old, view("waiting", "approval")), mgr("f", "/p/failed", old, view("failed", "crash"))] } as never);
   const names = (html: string) => [...html.matchAll(/data-tree-id="\/p\/([^"]+)"/g)].map((m) => m[1]).sort();
-  test("fold into Others with their number; pinned, working, waiting, failing and just-opened ones never do", () => {
-    const html = tree(i);
+  test("stand last under Others with their number, and fold when he wants; pinned, working, waiting, failing and just-opened ones never do", () => {
+    expect(names(tree(i))).toContain("old1");
+    const html = tree(i, { othersOpen: () => false });
     expect(html).toMatch(/aria-label="Others, 2 projects"[^>]*aria-expanded="false"|aria-expanded="false"[^>]*aria-label="Others, 2 projects"/);
     expect(text(html)).toContain("Others (2)");
     expect(names(html)).toEqual(["busy", "failed", "now", "opened", "pinned", "waits"]);
@@ -189,9 +193,8 @@ describe("D15 projects left alone for long", () => {
     expect(neighboursOf(m, "/p/old1")).toEqual(["/p/old1", "/p/old2"]);
     expect(neighboursOf(m, "/p/now")).not.toContain("/p/old1");
   });
-  test("the project in view stays in sight; what he unfolds is listed; nothing folds before the activity is known", () => {
-    expect(names(tree(input({ ...i, roots: [...roots, root("/p/old3")] }), { selected: "/p/old1" }))).toContain("old1");
-    expect(names(tree(i, { othersOpen: () => true }))).toContain("old2");
+  test("the project in view stays in sight; nothing folds before the activity is known", () => {
+    expect(names(tree(input({ ...i, roots: [...roots, root("/p/old3")] }), { selected: "/p/old1", othersOpen: () => false }))).toContain("old1");
     expect(tree({ ...i, known: false } as never)).not.toContain("Others");
   });
 });

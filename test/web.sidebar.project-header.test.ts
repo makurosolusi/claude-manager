@@ -64,7 +64,7 @@ describe("projects header title", () => {
   test("the Projects heading is screen-reader only at every width, so it never truncates to a lone P", () => {
     expect(header).toMatch(/<h2 class="sr-only">Projects<\/h2>/);
     expect(header).not.toMatch(/<h2[^>]*truncate/);
-    expect(header).toMatch(/<span aria-hidden="true" class="flex-1"><\/span>/); // spacer keeps icons right-aligned, always
+    expect(header).toContain('<div class="ml-auto flex items-center">'); // the bell and More stay right-aligned, always
   });
 });
 
@@ -81,20 +81,21 @@ describe("project row layout", () => {
     }));
   };
 
-  test("the branch gives way on the small line under the name; the age keeps its room; hovering tells path, branch and changes", () => {
+  test("the branch gives way on its own line under the age; hovering tells path, branch and changes", () => {
     const html = rows(true, 0);
-    expect(html).toMatch(/>api<\/span>.*<span data-slot="meta".*<span class="min-w-0 shrink-\[9999\] truncate">feature\/a-very-long-branch-name<\/span>.*<span class="flex-none"><time /);
+    expect(html).toMatch(/>api<\/span>.*<span data-slot="meta".*<span class="flex-none"><time .*<span data-slot="folder".*<span class="min-w-0 truncate">feature\/a-very-long-branch-name<\/span>.*Uncommitted/);
     expect(html).toContain('title="api\n/p/api\nBranch feature/a-very-long-branch-name, uncommitted changes"');
     expect(html).toContain("min-w-0 flex-1 flex-col"); // name and small line share one shrinking column
   });
 
-  test("every project row has the same height, with git or without", () => {
-    for (const git of [true, false]) expect(rows(git, 0)).toContain("min-h-11");
+  test("no git and no cost: no empty line for them", () => {
+    expect(rows(false, 0)).toContain("min-h-11");
+    expect(rows(false, 0)).not.toContain('data-slot="folder"');
   });
 
-  test("today's spend is told on hover, not as text on the row", () => {
+  test("today's spend is on the row, and told in words on hover", () => {
     const html = rows(true, 1.5);
     expect(html).toMatch(/title="[^"]*\nSpent today \$1\.5\d*"/);
-    expect(html).not.toMatch(/>\$1\.5/);
+    expect(html).toMatch(/>\$1\.5/);
   });
 });

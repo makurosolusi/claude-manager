@@ -4,7 +4,7 @@ import { WorkspaceBoard } from "@/components/workspace.board.tsx";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
 import { TEMP_TREE_ID, TempGroup } from "@/components/workspace.projects.temp.tsx";
-import { FOLD_ROW, FoldArrow, Item, ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { CHATS_ID, FOLD_ROW, FoldArrow, Item, ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -13,7 +13,7 @@ import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 import { neighboursOf, splitOthers } from "@/lib/workspace.sidebar.others.ts";
 
-// The projects tree (role="tree"): groups → projects → worktrees; projects left alone for long fold into "Others". Keyboard:
+// The projects tree (role="tree"): groups → projects → chats and worktrees; projects left alone for long stand last, under "Others", open until he folds it. Keyboard:
 // ↑/↓/Home/End move, ←/→ fold or go to the parent, Enter opens, F2 renames a group, Alt+↑/↓ moves the focused project or group
 // (the drag alternative), and Shift+F10 opens the row menu. Mouse: HTML5 drag and drop with a drop line, or a highlighted group to drop into.
 
@@ -38,7 +38,7 @@ interface Props {
   handlers: Omit<RowHandlers, "focusId" | "onFocusItem" | "drag">;
   /** The "Temporary & removed" group below the groups: open or folded (absent: folded). */
   temp?: { open: boolean; onToggle: () => void };
-  /** Whether a group's "Others" is open, and the toggle ("" = Ungrouped); absent: closed. */
+  /** Whether a group's "Others" is open, and the toggle ("" = Ungrouped); absent: open. */
   othersOpen?: (group: string) => boolean; onOthers?: (group: string, open: boolean) => void;
   /** Every tag of the document: while a project is dragged the Workspace board opens as their drop target. */
   tags?: readonly SidebarGroup[];
@@ -47,7 +47,7 @@ interface Props {
 const FOLDED_TEMP = { open: false, onToggle: () => {} };
 const shownOf = (m: SidebarModel) => m.groups.map((g) => ({ key: groupKey(g), projects: g.projects.map((p) => p.root.id) }));
 
-export function ProjectsTree({ model, selected, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, othersOpen = () => false, onOthers, tags }: Props) {
+export function ProjectsTree({ model, selected, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, othersOpen = () => true, onOthers, tags }: Props) {
   const tree = useRef<HTMLUListElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -102,6 +102,11 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
     if (id.startsWith(OTHERS) && (e.key === "ArrowRight" || e.key === "ArrowLeft") && (e.key === "ArrowRight") !== (el.getAttribute("aria-expanded") === "true")) {
       e.preventDefault();
       onOthers?.(id.slice(OTHERS.length), e.key === "ArrowRight");
+      return;
+    }
+    if (id.startsWith(CHATS_ID) && (e.key === "ArrowRight" || e.key === "ArrowLeft") && (e.key === "ArrowRight") !== (el.getAttribute("aria-expanded") === "true")) {
+      e.preventDefault();
+      handlers.onChats?.(id.slice(CHATS_ID.length), e.key === "ArrowRight");
       return;
     }
     const isGroup = id.startsWith("group:");

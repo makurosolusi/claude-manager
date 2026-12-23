@@ -1,4 +1,4 @@
-import { managerPersona } from "./bot.persona.ts";
+import { botName, CLAUDE_SPEAKER, managerPersona } from "./bot.persona.ts";
 import { isCentralRow } from "./central.ts";
 import { isTeamAgent } from "./workspace.hero.ts";
 import type { ChatLine, ProjectNode } from "./workspace.sidebar.model.ts";
@@ -8,6 +8,13 @@ import { markOf, MARKS } from "./workspace.sidebar.words.ts";
 
 /** Lines of busy managers under a project before "+2 more". */
 export const MANAGERS_SHOWN = 3;
+
+/** Who runs a chat, for its row: the call name with its animal, else (an earlier chat, a terminal, an older host) the manager's own name; plain Claude is "Claude". `role` draws the face where no animal is known. */
+export interface RowWho { name: string; animal?: string; role: string }
+export function whoOf(c: Pick<ChatLine, "agent" | "call" | "animal">): RowWho {
+  const role = c.agent || CLAUDE_SPEAKER.role;
+  return { role, name: c.call ?? (role === CLAUDE_SPEAKER.role ? CLAUDE_SPEAKER.nickname : isTeamAgent(role) ? managerPersona(role).nickname : botName(role)), animal: c.animal };
+}
 
 /** A chat whose manager has a name; one without a call name (a terminal, an older host) goes by its nickname. */
 export interface NamedChat { root: string; chat: ChatLine; name: string }

@@ -4,6 +4,8 @@ import { RowMeta } from "@/components/workspace.projects.mark.tsx";
 import { isCentralRow } from "@/lib/central.ts";
 import { cn } from "@/lib/cn.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
+import { whoOf } from "@/lib/workspace.sidebar.managers.ts";
 import { ownerOf, stateOfRow } from "@/lib/workspace.sidebar.model.ts";
 import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
 import { words } from "../../lang/lang.ts";
@@ -34,10 +36,10 @@ export function LatestChats({ chats, titleOf, hrefOf, onNavigate }: { chats: rea
           const state = stateOfRow(m);
           return (
             <li key={m.id}>
-              <a href={hrefOf(root.id, m.id)} onClick={onNavigate} className={cn(ROW, "h-12 max-sm:h-12")}>
+              <a href={hrefOf(root.id, m.id)} onClick={onNavigate} className={cn(ROW, "h-auto min-h-12 py-1.5 max-sm:h-auto")}>
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-                  <span className="truncate">{titleOf(m)}</span>
-                  <RowMeta mark={markOf(state)} words={chatWords(state)} facts={[root.name]} at={lastAt(m)} />
+                  <span className="line-clamp-2 [overflow-wrap:anywhere]">{titleOf(m)}</span>
+                  <RowMeta who={whoOf({ agent: m.agent, ...(m.callName && m.animal ? { call: callNameOf(m), animal: m.animal } : {}) })} mark={markOf(state)} words={chatWords(state)} facts={[root.name]} at={lastAt(m)} />
                 </span>
               </a>
             </li>

@@ -8,8 +8,10 @@ import type { SidebarPrefs } from "./workspace.sidebar.use.ts";
 
 /** Key in the folded list that means "Temporary & removed" is open (the group is folded unless it is listed). */
 export const TEMP_OPEN = "~temp:open";
-/** Key in the folded list that means "Others" of a group ("" = Ungrouped) is open. */
-export const othersKey = (group: string): string => `~others:open:${group}`;
+/** Key in the folded list that means he folded "Others" of a group ("" = Ungrouped): it is open until then. */
+export const othersKey = (group: string): string => `~others:closed:${group}`;
+/** Keys in the folded list of his choice about the chats under a project; without one they show only under the project he is in. */
+export const chatsKey = (project: string, open: boolean): string => `~chats:${open ? "open" : "closed"}:${project}`;
 
 /** The doc fields whose change is the owner's own edit of where rows are. */
 const PLACES = ["order", "chatOrder", "pins", "pinnedChats", "member", "groups"] as const;
@@ -41,8 +43,10 @@ const toggled = (list: readonly string[], key: string, on: boolean) => (on ? [..
 export function prefActions(prefs: SidebarPrefs, setPrefs: SetPrefs) {
   return {
     onFold: (key: string, open: boolean) => setPrefs((p) => ({ ...p, folded: toggled(p.folded, key, !open) })),
-    othersOpen: (group: string) => prefs.folded.includes(othersKey(group)),
-    onOthers: (group: string, open: boolean) => setPrefs((p) => ({ ...p, folded: toggled(p.folded, othersKey(group), open) })), // like the temp group: "open" is what is stored
+    othersOpen: (group: string) => !prefs.folded.includes(othersKey(group)),
+    onOthers: (group: string, open: boolean) => setPrefs((p) => ({ ...p, folded: toggled(p.folded, othersKey(group), !open) })),
+    chatsOpen: (project: string, selected: boolean) => prefs.folded.includes(chatsKey(project, true)) || (selected && !prefs.folded.includes(chatsKey(project, false))),
+    onChats: (project: string, open: boolean) => setPrefs((p) => ({ ...p, folded: [...p.folded.filter((k) => k !== chatsKey(project, !open) && k !== chatsKey(project, open)), chatsKey(project, open)] })),
     tempOpen: prefs.folded.includes(TEMP_OPEN),
     toggleTemp: () => setPrefs((p) => ({ ...p, folded: toggled(p.folded, TEMP_OPEN, !p.folded.includes(TEMP_OPEN)) })), // folded by default: "open" is what is stored
     toManual: () => { if (prefs.sort !== "manual") setPrefs((p) => ({ ...p, sort: "manual" })); },
