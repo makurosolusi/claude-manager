@@ -12,7 +12,6 @@ import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { spanOf } from "../src/web/lib/chat.found.ts";
 import { parseLocate } from "../src/web/lib/chat.locate.ts";
 import { askMessage, CHAT_QUOTE_INTRO, splitQuote } from "../src/web/lib/selection.actions.ts";
-import { MORE_SHORTCUTS } from "../src/web/lib/shortcuts.ts";
 import { taskOf } from "../src/web/lib/tasks.route.ts";
 import { archivedText } from "../src/web/lib/workspace.chats.use.ts";
 import { keepNames, readNames, type ChatPick } from "../src/web/lib/workspace.recents.ts";
@@ -99,13 +98,6 @@ describe("F5 two words: Archive, Delete for good", () => {
     const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
     keepNames([{ id: "a", live: true, sessionId: "s1", name: "Shop" }, { id: "b", live: true, sessionId: "s2", title: "Not his" }], store);
     expect(readNames(store)).toEqual({ s1: "Shop" });
-  });
-});
-
-describe("F9 no minimised chats", () => {
-  test("no entry, no row under the chat, no shortcut", () => {
-    expect(header({ minimize: noop, tray: "TRAY" })).not.toMatch(/inimize|TRAY/);
-    expect(MORE_SHORTCUTS.map((s) => s.what)).not.toContain("Minimize the chat");
   });
 });
 

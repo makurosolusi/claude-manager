@@ -1,9 +1,9 @@
-// D22, D24, H2: the chat header is the title, Notes, Reminders, Files and tools, and More; everything else is an entry in More.
+// D22, D24, H2, T-1146: the chat header is the title, Notes, Reminders, Files and tools, and More; with room also the five icons, else they are entries in More.
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
-import { MoreMenu, moreLabel, moreMarks, type MoreFacts } from "../src/web/components/workspace.header.more.tsx";
+import { HeaderIcons, MoreMenu, moreLabel, moreMarks, type MoreFacts } from "../src/web/components/workspace.header.more.tsx";
 import { headTitle, isGenericTitle } from "../src/web/lib/workspace.title.ts";
 import type { Journey } from "../src/board/journey.types.ts";
 
@@ -24,10 +24,26 @@ const frame = (over: Partial<Parameters<typeof WorkspaceFrame>[0]> = {}) => rend
   rail: () => null, title: "Login page", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, chat: { onDelete: () => {}, details: "#/managers/m1" },
   panel: { node: null, open: false, toggle: () => {} }, children: createElement("main", null, "chat"), ...over,
 }));
-const facts = (over: Partial<MoreFacts> = {}): MoreFacts => ({ live: false, presence: "2 managers idle", busy: false, badges: { chat: 0, notes: 0, due: 0, open: 0, jobs: { running: 0, failed: false } }, asleep: false, companionAway: false, phone: false, ...over });
+const facts = (over: Partial<MoreFacts> = {}): MoreFacts => ({ live: false, presence: "2 managers idle", busy: false, badges: { chat: 0, notes: 0, due: 0, open: 0, jobs: { running: 0, failed: false } }, asleep: false, companionAway: false, phone: false, atWork: 0, ...over });
 const menu = (over: Partial<Parameters<typeof MoreMenu>[0]> = {}) => renderToStaticMarkup(createElement(MoreMenu, { facts: facts(), chat: { onRename: () => {}, onDelete: () => {}, details: "#/managers/m1" }, panel: { open: false, toggle: () => {} }, ...over }));
 
-describe("the header keeps four things beside the title", () => {
+describe("a header with room (T-1146)", () => {
+  const roomy = facts({ icons: true, live: true, atWork: 2, busy: true, presence: "2 working · 3 helpers", asleep: true, badges: { chat: 3, notes: 0, due: 0, open: 0, jobs: { running: 1, failed: false } } });
+  test("the Overview, who works, Messages, Schedule and Sleep are icons with their state, in that order", () => {
+    const html = renderToStaticMarkup(createElement(HeaderIcons, { facts: roomy, overview: { open: true, docked: true, toggle: () => {} }, working: null, sleep: null, messages: createElement("i", { "data-at": "messages" }), jobs: createElement("i", { "data-at": "jobs" }) }));
+    const at = ['aria-label="Overview: shown"', 'aria-label="Working now: 2 working · 3 helpers"', 'data-at="messages"', 'data-at="jobs"', 'aria-label="Sleep mode: on"'].map((s) => html.indexOf(s));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect(at).toEqual(at.toSorted((a, b) => a - b));
+    expect(html).toMatch(/data-badge="neutral"[^>]*>2</);
+  });
+  test("More holds the rest, and has no dot for what stands beside it", () => {
+    const html = menu({ facts: roomy, overview: { open: true, docked: true, toggle: () => {} } });
+    expect(entries(html)).toEqual(["rename", "delete", "details"]);
+    expect(html).not.toContain("data-more-dot");
+  });
+});
+
+describe("without that room the header keeps four things beside the title", () => {
   test("Notes, Reminders, Files and tools, More; nothing else", async () => {
     expect(await shown(frame())).toEqual(["Chats", "Rename chat: Login page", "Notes: nothing new", "Reminders: none open", "Files and tools", "More"]);
   });

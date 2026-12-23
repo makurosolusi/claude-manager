@@ -94,11 +94,10 @@ describe("S6: today's cost in the Overview's line", () => {
     expect(todayLine(t, at + TODAY_OLD_MS + 1, () => "as of 14:02")).toBe("today $13.76 as of 14:02");
     expect(todayLine(t, new Date(2026, 11, 24, 0, 1).getTime(), asOf)).toBeNull();
   });
-  test("in the line; the chat's own total is one click away", () => {
+  test("in the line, after the chat's own total", () => {
     const session = { model: "claude-opus-5-6", usedPct: 10, costUsd: 2.5, today: { usd: 13.76, at: NOW } };
     const out = draw(<SessionLine session={session} />);
-    expect(text(out.slice(0, out.indexOf("</summary>")))).toContain("Opus 5.6 · 90% memory left · today $13.76");
-    expect(out.slice(0, out.indexOf("</summary>"))).not.toContain("$2.50");
+    expect(text(out.slice(0, out.indexOf("</summary>")))).toContain("Opus 5.6 · 90% memory left · this chat $2.50 · today $13.76");
     expect(text(draw(<SessionBody session={session} />))).toContain("$2.50");
   });
 });

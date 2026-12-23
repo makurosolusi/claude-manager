@@ -74,7 +74,7 @@ export const STILL_GUARDED: readonly string[] = Object.defineProperties(new Arra
 /** The other side of "Don't ask", for its details and its confirm. */
 export const notASandbox = (): string => SAY().notASandbox;
 
-/** The Options button's words: the role when it is not the usual one, then the model family and the mode, as far as they are known. */
+/** The words of the phone's one Options button: the role when it is not the usual one, then the model family and the mode, as far as they are known. */
 export function optionsWords(o: { role: string; usualRole: boolean; model: string | undefined; mode: string | null }): { role: string; state: string } {
   const state = [o.model && modelShort(o.model).replace(/ [\d.]+$/, ""), o.mode && modeLabel(o.mode)].filter(Boolean).join(" · ");
   return { role: o.usualRole ? "" : o.role, state: state || SAY().options };

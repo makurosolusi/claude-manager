@@ -17,7 +17,7 @@ const data: DockData = {
 const dock = (docked = true) => renderToStaticMarkup(createElement(ChatDock, { docked, ...data }));
 const noop = () => {};
 const panel = (over: Partial<CustomizeProps> = {}) => renderToStaticMarkup(createElement(CustomizePanel, {
-  id: "p", widgets: ["session", "now", "browser", "work"], hidden: [], kept: [], onShow: noop, onMove: noop, onReset: noop, changed: false, onClose: noop, ...over,
+  id: "p", widgets: ["session", "now", "browser", "work"], hidden: [], onShow: noop, onMove: noop, onReset: noop, changed: false, onClose: noop, ...over,
 }));
 
 const store = new Map<string, string>();
@@ -46,9 +46,11 @@ describe("hidden widgets state", () => {
     expect(store.get(DOCK_HIDDEN_KEY)).toBe("now,work");
     expect(readHidden()).toEqual(["work", "now"]);
     writeHidden(["learning"]);
+    expect(readHidden()).toEqual(["learning"]);
+    writeHidden([]);
     expect(store.has(DOCK_HIDDEN_KEY)).toBe(false);
     g.localStorage = { getItem: () => { throw new Error("blocked"); } };
-    expect(readHidden()).toEqual(["learning"]); // only the opt-in widgets, hidden by default
+    expect(readHidden()).toEqual([]);
   });
   test("a card he turned on or moved is kept, also when the new list is empty; an older order says which one he moved", () => {
     g.localStorage = fake;
@@ -98,12 +100,12 @@ describe("Overview", () => {
     expect(out).toContain("All widgets are hidden. Use Customize widgets to show them again.");
   });
   test("the header alone renders closed", () => {
-    const out = renderToStaticMarkup(createElement(OverviewHeader, { widgets: ["now"], hidden: [], kept: [], onShow: noop, onMove: noop, onReset: noop, changed: false }));
+    const out = renderToStaticMarkup(createElement(OverviewHeader, { widgets: ["now"], hidden: [],onShow: noop, onMove: noop, onReset: noop, changed: false }));
     expect(out).not.toContain("Reset to default");
     expect(out).not.toMatch(/\d new</);
   });
   test("new cards that wait are said in the title row, where they move nothing", () => {
-    expect(renderToStaticMarkup(createElement(OverviewHeader, { news: 2, widgets: ["now"], hidden: [], kept: [], onShow: noop, onMove: noop, onReset: noop, changed: false }))).toContain(">2 new</button>");
+    expect(renderToStaticMarkup(createElement(OverviewHeader, { news: 2, widgets: ["now"], hidden: [],onShow: noop, onMove: noop, onReset: noop, changed: false }))).toContain(">2 new</button>");
   });
 });
 
@@ -113,8 +115,7 @@ describe("Customize widgets panel", () => {
     expect(out).toContain('aria-label="Customize widgets"');
     expect(out.match(/type="checkbox"/g)?.length).toBe(4);
     expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Working now/);
-    expect(out).not.toContain(">always shown<");
-    expect(panel({ kept: ["browser"] })).toMatch(/\/>Browser<span[^>]*>always shown</);
+    expect(panel({ states: { browser: "empty" } })).toMatch(/\/>Browser<span[^>]*>empty now</);
     expect(out).not.toContain("Move This chat");
     expect(out).toMatch(/<input type="checkbox"[^>]*\/>This chat/);
     expect(out).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>This chat/);

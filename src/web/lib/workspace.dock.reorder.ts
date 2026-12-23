@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { scrollParent, useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
-import { defaultHidden, isDefaultOrder, moveCard, readHidden, readKept, readOrder, setShown, writeHidden, writeKept, writeOrder } from "@/lib/workspace.dock.order.ts";
+import { isDefaultOrder, moveCard, readHidden, readKept, readOrder, setShown, writeHidden, writeKept, writeOrder } from "@/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, dockTitles, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -20,7 +20,7 @@ export const movedText = (id: DockCardId, order: readonly DockCardId[], among: r
 
 /**
  * The Overview's widgets: their order (movable by drag or ↑/↓), the hidden ones and the ones the owner turned on or moved himself
- * (`kept`: they stay as a line when empty), all persisted and reset together. `said`: the last move, for screen readers.
+ * (`kept`: nobody suggests hiding them), all persisted and reset together. `said`: the last move, for screen readers.
  */
 export function useDockOrder() {
   const [order, setOrder] = useState<DockCardId[]>(readOrder);
@@ -45,7 +45,7 @@ export function useDockOrder() {
     const next = among[among.indexOf(id) + delta];
     if (next) place(id, delta < 0 ? moveCard(order, id, { before: next }) : moveCard(order, next, { before: id }), among);
   };
-  /** Shows (`on`) or hides the widget `id`. `stay`: false for an Undo, which puts it back as it was and is no choice to keep it when empty. */
+  /** Shows (`on`) or hides the widget `id`. `stay`: false for an Undo, which puts it back as it was and is no choice of his. */
   const show = (id: DockItemId, on: boolean, stay = on) => {
     const next = setShown(hidden, id, on);
     if (id !== "session") keep(id, stay);
@@ -68,6 +68,6 @@ export function useDockOrder() {
     },
   });
   /** Reset to default: the default order, the default widgets, and none kept. */
-  const reset = () => { commit([...DOCK_CARD_IDS]); setKept([]); writeKept([]); const h = defaultHidden(); setHidden(h); writeHidden(h); end(); };
-  return { order, hidden, kept, said, reorderFor, step, show, reset, changed: !isDefaultOrder(order) || kept.length > 0 || hidden.join() !== defaultHidden().join() };
+  const reset = () => { commit([...DOCK_CARD_IDS]); setKept([]); writeKept([]); setHidden([]); writeHidden([]); end(); };
+  return { order, hidden, kept, said, reorderFor, step, show, reset, changed: !isDefaultOrder(order) || kept.length > 0 || hidden.length > 0 };
 }

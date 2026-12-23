@@ -33,15 +33,15 @@ const options = (over: Partial<Options> = {}) => renderToStaticMarkup(createElem
   ...over,
 } as Options));
 
-describe("E1: one Options button", () => {
+describe("E1: one Options button on a phone", () => {
   test("the box has +, camera, mic, conversation, the voice menu, and Send; nothing else", () => {
     expect(onScreen(box())).toEqual(["Add files", "Take a screenshot", "Talk", "Conversation", "More ways to use your voice", "Send message"]);
   });
 
   test("the button writes what matters, its name says all of it", () => {
-    const html = options();
+    const html = options({ one: true });
     expect(onScreen(html)).toEqual(["Options: Manager, Opus 5.6 (default), Don&#x27;t ask (default)"]);
-    expect(html).toContain(">Opus · Don&#x27;t ask<");
+    expect(html).toContain('<span class="truncate">Don&#x27;t ask</span>');
   });
 
   test("a role is written only when it is not the usual Manager", () => {
@@ -51,14 +51,14 @@ describe("E1: one Options button", () => {
   });
 
   test("the menu has role, model and mode, each with its state in words", () => {
-    const html = options();
+    const html = options({ one: true });
     expect(html).toContain('aria-label="Role: Manager"');
     expect(html).toContain('aria-label="Model: Opus 5.6 (default)"');
     expect(html).toContain('aria-label="Mode: Don&#x27;t ask (default)"');
   });
 
   test("Central's role is told with its reason and cannot be changed", () => {
-    const html = options({ role: { fixed: "Central", reason: "One fixed agent" } });
+    const html = options({ one: true, role: { fixed: "Central", reason: "One fixed agent" } });
     expect(html).toContain("One fixed agent");
     expect(html).not.toContain('aria-label="Role: Central" aria-haspopup');
     expect(html).not.toContain("Plain Claude");
@@ -130,11 +130,11 @@ describe("S2: \"Don't ask\" for this task only", () => {
     const html = options({ mode: { ...mode, task: { on: false, back: "default", onPick: noop } } });
     expect(html).toContain("For this task only, then back to Ask first");
     expect(checked(html)).toContain("Ask first");
-    expect(html).toContain(">Opus · Ask first<");
+    expect(html).toContain('aria-label="Mode: Ask first (default)"');
   });
   test("while it is on the button says so, and \"Don't ask\" for good is not the chosen one", () => {
     const html = options({ mode: { ...mode, shown: "bypassPermissions", isDefault: false, task: { on: true, back: "default", onPick: noop } } });
-    expect(html).toContain(">Opus · Don&#x27;t ask, this task<");
+    expect(html).toContain('aria-label="Mode: Don&#x27;t ask, this task"');
     expect(checked(html)).toContain("Don&#x27;t ask, this task");
     expect(checked(html)).not.toContain("Don&#x27;t ask");
   });

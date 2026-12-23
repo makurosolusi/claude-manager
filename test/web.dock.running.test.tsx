@@ -25,9 +25,9 @@ const team2: Partial<RunData> = { live: true, mood: "waiting", label: "Waiting o
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 describe("Working now", () => {
-  test("is gone when nothing runs, also with a team of ten free helpers", () => {
-    expect(dock()).not.toContain('id="dock-now"');
-    expect(dock({}, { team: team() })).not.toContain('id="dock-now"');
+  test("is one closed line when nothing runs and there is no team", () => {
+    expect(text(dock())).toContain("Working now Nobody is working");
+    expect(dock()).not.toContain('id="dock-now" open=""');
   });
   test("says who, on what and for how long, with one name for a helper, and its face in the head", () => {
     const out = dock(team2, { team: team() });
@@ -76,10 +76,9 @@ describe("Working now", () => {
 
 describe("This chat, one line in the head", () => {
   const line = (over: object) => renderToStaticMarkup(createElement(SessionLine, { session: { model: "claude-opus-4-7", usedPct: 38, costUsd: 0.42, ...over } }));
-  test("model, memory left and today's cost; the details, with this chat's own, open on click", () => {
+  test("model, memory left, what this chat cost and today's cost; the details open on click", () => {
     const out = line({ today: { usd: 3.1, at: Date.now() } });
-    expect(text(out)).toContain("Opus 4.7 · 62% memory left · today $3.10");
-    expect(text(out)).toContain("$0.42");
+    expect(text(out)).toContain("Opus 4.7 · 62% memory left · this chat $0.42 · today $3.10");
     expect(out).toMatch(/<details id="dock-session" class/);
     expect(out).toContain('aria-valuenow="62"');
   });

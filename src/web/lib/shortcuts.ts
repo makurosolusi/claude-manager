@@ -10,6 +10,7 @@ import { FLOAT_LABEL, isAltShift } from "./workspace.floats.ts";
 import { isOpenFolderKey } from "./workspace.folders.ts";
 import { tabForAltKey } from "./workspace.panel.ts";
 import { sidebarKey } from "./workspace.sidebar.keys.ts";
+import { trayKey } from "./workspace.tray.ts";
 
 export interface Press { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing: boolean }
 type Mods = Pick<Press, "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
@@ -72,14 +73,14 @@ const SAY = words(
     reminders: "Reminders", messages: "Messages", thisList: "This list", working: "Who is working", settings: "Settings", screenshot: "Take a screenshot",
     openFolder: "Open a folder", byPlace: "Go to a project by its place", byTab: "Go to a tab of files and tools", chats: "Show or fold the chats",
     rail: "Compact or wide chats", collapse: "Collapse the projects", menu: "Collapse the menu on the left", approval: "Go to the newest approval",
-    answer: "Allow or refuse, on that approval", message: "Next or previous message", newest: "Newest message", speech: "Pause the voice, or go on",
+    answer: "Allow or refuse, on that approval", message: "Next or previous message", newest: "Newest message", speech: "Pause the voice, or go on", minimize: "Minimize the chat",
   },
   {
     search: "Cari semuanya", newChat: "Chat baru", findProject: "Cari proyek", nextNeeds: "Chat berikutnya yang menunggu Anda", files: "File dan alat", notes: "Catatan",
     reminders: "Pengingat", messages: "Pesan", thisList: "Daftar ini", working: "Siapa yang sedang bekerja", settings: "Pengaturan", screenshot: "Ambil tangkapan layar",
     openFolder: "Buka folder", byPlace: "Buka proyek menurut urutannya", byTab: "Buka tab file dan alat", chats: "Tampilkan atau lipat chat",
     rail: "Chat ringkas atau lebar", collapse: "Lipat proyek", menu: "Lipat menu di kiri", approval: "Ke persetujuan terbaru",
-    answer: "Izinkan atau tolak, di persetujuan itu", message: "Pesan berikutnya atau sebelumnya", newest: "Pesan terbaru", speech: "Jeda suara, atau lanjutkan",
+    answer: "Izinkan atau tolak, di persetujuan itu", message: "Pesan berikutnya atau sebelumnya", newest: "Pesan terbaru", speech: "Jeda suara, atau lanjutkan", minimize: "Kecilkan chat",
   },
 );
 
@@ -118,6 +119,7 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   item("rail", { press: alt("l"), heard: sidebar("rail") }),
   item("collapse", { press: cmd("\\", { shiftKey: true }), heard: sidebar("collapse") }),
   item("menu", { press: cmd("\\"), heard: (e) => shellShortcut(e, null) === "sidebar" }),
+  item("minimize", { press: alt("m"), heard: (e) => trayKey(e, false) }),
   item("speech", { press: altShift("p"), heard: isSpeechPauseKey }),
   item("approval", { press: altShift("a"), heard: isAnswerFocusKey }),
   item("answer", { press: plain("y"), heard: (e) => answerKeyOf(e) === "allow", keyText: "Y / N" }),

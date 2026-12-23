@@ -1,4 +1,4 @@
-import { Bell, Brush, ChevronsLeft, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags } from "lucide-react";
+import { Bell, Brush, ChevronsLeft, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags, type LucideIcon } from "lucide-react";
 import { NextChatButton } from "@/components/chat.next.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
@@ -28,7 +28,7 @@ const SAY = words(
     filterSort: "Filter and sort projects", order: "Order of projects and chats", status: "Status", group: "Group", allGroups: "All groups", ungrouped: "Ungrouped",
     hideIdle: "Hide idle projects", showAll: "Show all", idleOver: (d: number) => `Idle over ${d} days`, removed: "Removed projects", restoreOne: (folder: string) => `Restore ${folder}`, restore: "Restore", clear_: "Clear filters",
     filtersOn: (n: number) => `${plural(n, "filter")} on`, more: "More", moreWith: (on: string) => `More: ${on}`, collapse: "Collapse projects", projects: "Projects", filter: "Filter and sort",
-    openFolder: "Open folder…", newProject: "New project…", newGroup: "New group", board: "Workspace board", clean: "Remove finished worktrees…", running: "running",
+    openFolder: "Open folder…", newProject: "New project…", newGroup: "New group", board: "Workspace board", clean: "Remove finished worktrees…", running: "running", tools: "Project tools",
   },
   {
     working: "Bekerja", idle: "Diam", myOrder: "Urutan saya", newest: "Terbaru dulu", byName: "Nama",
@@ -37,12 +37,12 @@ const SAY = words(
     filterSort: "Saring dan urutkan proyek", order: "Urutan proyek dan chat", status: "Status", group: "Grup", allGroups: "Semua grup", ungrouped: "Tanpa grup",
     hideIdle: "Sembunyikan proyek diam", showAll: "Tampilkan semua", idleOver: (d) => `Diam lebih dari ${d} hari`, removed: "Proyek yang dikeluarkan", restoreOne: (folder) => `Pulihkan ${folder}`, restore: "Pulihkan", clear_: "Bersihkan filter",
     filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", projects: "Proyek", filter: "Saring dan urutkan",
-    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Papan Workspace", clean: "Hapus worktree yang sudah selesai…", running: "berjalan",
+    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Papan Workspace", clean: "Hapus worktree yang sudah selesai…", running: "berjalan", tools: "Alat proyek",
   },
 );
 
-// The top row of the column: collapse, the bell with the one number of what waits on him, and More, which names everything else with its state: filter and
-// sort, Open folder…, New project…, New group, the Workspace board and the worktree clean-up.
+// The top row of the column: collapse, an icon each for filter and sort, Open folder…, New project…, New group and the Workspace board, the bell with
+// the one number of what waits on him, and More, which names them all with their state (a phone has only that) and has the worktree clean-up.
 
 const BADGE = "absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none";
 const statuses = (): { id: StatusFilter; label: string }[] => [{ id: "working", label: SAY().working }, { id: "needs", label: STATE_SAY().waiting }, { id: "failed", label: STATE_SAY().failed }, { id: "idle", label: SAY().idle }];
@@ -52,6 +52,7 @@ const CHECK_ROW = "flex min-h-11 w-full cursor-pointer items-center gap-2 rounde
 const NEEDS_HREF = hashHref("/managers/needs-you");
 const MORE_ID = "workspace-sidebar-more";
 const FILTER_ID = "workspace-sidebar-filter";
+const FILTER_BUTTON_ID = "workspace-sidebar-filter-button";
 
 /** The bell: what its number counts by name (the one "Needs you" list), then the chats that finished while he was away. */
 function Inbox({ items, onOpen, onLeave }: { items: AttentionItem[]; onOpen: (a: AttentionItem) => void; onLeave: () => void }) {
@@ -92,13 +93,13 @@ const folderOf = (id: string) => id.replace(/[\\/]+$/, "").split(/[\\/]/).pop() 
 
 interface FilterProps { filters: Filters; sort: SortMode; groups: SidebarGroup[]; removed: string[]; editable: boolean; onFilters: (f: Filters) => void; onSort: (s: SortMode) => void; onRestore: (id: string) => void }
 
-/** Filter and sort, opened from More: its own trigger is an invisible spot under that button and hands the focus to it. */
+/** Filter and sort, opened from its icon or from More: its own trigger is an invisible spot under More and hands the focus to the icon, on a phone to More. */
 function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSort, onRestore }: FilterProps) {
   const toggle = (s: StatusFilter) => onFilters({ ...filters, status: filters.status.includes(s) ? filters.status.filter((x) => x !== s) : [...filters.status, s] });
   const t = SAY();
   return (
     <Popover label={t.filterSort} align="end" trigger={(p) => (
-      <button type="button" id={FILTER_ID} tabIndex={-1} aria-hidden="true" onFocus={() => document.getElementById(MORE_ID)?.focus()} {...p} className="pointer-events-none absolute right-0 bottom-0 size-0 overflow-hidden" />
+      <button type="button" id={FILTER_ID} tabIndex={-1} aria-hidden="true" onFocus={() => { const button = document.getElementById(FILTER_BUTTON_ID); (button?.offsetParent ? button : document.getElementById(MORE_ID))?.focus(); }} {...p} className="pointer-events-none absolute right-0 bottom-0 size-0 overflow-hidden" />
     )}>
       <div className="flex w-60 flex-col gap-2 p-2 text-sm">
         <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">{t.order}</legend>
@@ -144,6 +145,17 @@ export interface HeaderProps {
   onCollapse?: () => void; onNewGroup: () => void; onFolder?: (kind: FolderDialogKind) => void; onNavigate: () => void;
 }
 
+const openFilter = () => document.getElementById(FILTER_ID)?.click();
+
+/** One icon of the row above the column; its entry in More does the same. */
+function Tool({ id, icon: Icon, name, kbd, pressed, popup, onClick }: { id?: string; icon: LucideIcon; name: string; kbd?: string; pressed?: boolean; popup?: boolean; onClick: () => void }) {
+  return (
+    <Tooltip side="bottom" content={<span className="flex items-center gap-2">{name}{kbd && <kbd className="font-sans text-muted-foreground">{kbd}</kbd>}</span>}>
+      <button type="button" id={id} aria-label={name} aria-haspopup={popup ? "dialog" : undefined} onClick={onClick} className={cn(ICON_BTN, pressed && "bg-tone-info-bg text-tone-info-fg")}><Icon aria-hidden className="size-4" /></button>
+    </Tooltip>
+  );
+}
+
 export function ProjectsHeader(p: HeaderProps) {
   const n = filterCount(p.filters);
   const t = SAY();
@@ -151,13 +163,25 @@ export function ProjectsHeader(p: HeaderProps) {
   const label = on ? t.moreWith(on) : t.more;
   const folder = (kind: FolderDialogKind) => () => { p.onNavigate(); p.onFolder!(kind); };
   return (
-    <div className="relative flex h-11 flex-none items-center gap-0.5 px-2 max-lg:h-14 max-lg:pr-14">
+    // A narrow column puts the second half on a line of its own.
+    <div className="relative flex min-h-11 flex-none flex-wrap items-center px-2 py-1 max-lg:min-h-14 max-lg:pr-14">
       {p.onCollapse && (
         <Tooltip side="bottom" content={<span className="flex items-center gap-2">{t.collapse}<kbd className="font-sans text-muted-foreground">⌘⇧\</kbd></span>}>
           <button type="button" onClick={p.onCollapse} aria-label={t.collapse} aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
-      <h2 className="sr-only">{t.projects}</h2><span aria-hidden className="flex-1" />
+      <h2 className="sr-only">{t.projects}</h2>
+      {/* On a phone these are entries of More only: there is no room for five touch targets. */}
+      <div role="toolbar" aria-label={t.tools} className="flex items-center max-sm:hidden">
+        <Tool id={FILTER_BUTTON_ID} icon={ListFilter} name={[t.filter, on].filter(Boolean).join(": ")} pressed={n > 0} popup onClick={openFilter} />
+        {p.onFolder && (hasNativeBridge()
+          ? <OpenFolderButton onDone={p.onNavigate} className={ICON_BTN}><FolderOpen aria-hidden className="size-4" /><span className="sr-only">{t.openFolder}</span></OpenFolderButton>
+          : <Tool icon={FolderOpen} name={t.openFolder} kbd="⌘O" popup onClick={folder("open")} />)}
+        {p.onFolder && <Tool icon={FolderPlus} name={t.newProject} popup onClick={folder("new")} />}
+        {p.editable && <Tool icon={Tags} name={t.newGroup} onClick={p.onNewGroup} />}
+        {p.onBoard && <Tool icon={LayoutGrid} name={t.board} popup onClick={p.onBoard} />}
+      </div>
+      <div className="ml-auto flex items-center">
       <NextChatButton onNavigate={p.onNavigate} />
       <Inbox items={p.attention} onOpen={p.onOpenItem} onLeave={p.onNavigate} />
       <span className="relative inline-flex flex-none">
@@ -170,7 +194,7 @@ export function ProjectsHeader(p: HeaderProps) {
           </Tooltip>
         )}>
           <div role="menu" aria-label={t.more} className="w-72 max-w-full py-1">
-            <MoreEntry id="filter" icon={ListFilter} name={t.filter} state={[sorts().find((s) => s.id === p.sort)!.label, on].filter(Boolean).join(", ")} popup="dialog" onSelect={() => document.getElementById(FILTER_ID)?.click()} />
+            <MoreEntry id="filter" icon={ListFilter} name={t.filter} state={[sorts().find((s) => s.id === p.sort)!.label, on].filter(Boolean).join(", ")} popup="dialog" onSelect={openFilter} />
             {p.onFolder && (hasNativeBridge()
               ? <OpenFolderButton onDone={p.onNavigate} role="menuitem" className={MENU_ITEM}><FolderOpen aria-hidden className="size-4 flex-none text-muted-foreground" />{t.openFolder}</OpenFolderButton>
               : <MoreEntry id="open" icon={FolderOpen} name={t.openFolder} kbd="⌘O" popup="dialog" onSelect={folder("open")} />)}
@@ -182,6 +206,7 @@ export function ProjectsHeader(p: HeaderProps) {
         </Popover>
         <FilterMenu filters={p.filters} sort={p.sort} groups={p.groups} removed={p.removed ?? []} editable={p.editable} onFilters={p.onFilters} onSort={p.onSort} onRestore={p.onRestore ?? (() => undefined)} />
       </span>
+      </div>
     </div>
   );
 }

@@ -1,14 +1,14 @@
 import type { ReadFail } from "@/lib/workspace.dock.read.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 
-// The Overview's one rule: a card shows only when it has something to say (People always has: who can be reached). Pure, so it is tested without a browser.
+// The Overview's one rule: a card with something to say shows whole, an empty one stays as one closed line. Only the owner takes a card away. Pure, so it is tested without a browser.
 
 /** What a card knows about itself. */
 export interface DockFacts {
   /** Something to say or something running: the whole card shows. */
   content: boolean;
-  /** Nothing to act on, but worth one closed line ("Next: 18:00, news summary"). */
-  line?: string;
+  /** That content is always there and none of it is news (the team's faces): the column is still quiet. */
+  still?: boolean;
   /** Nothing was read yet. */
   loading?: boolean;
   /** The last read failed; the card keeps what it had. */
@@ -20,18 +20,18 @@ export interface DockFacts {
 /** The whole card, one closed line, or nothing. */
 export type DockPlace = "card" | "line" | "none";
 
-/** `kept`: the owner turned the card on or placed it, so it never disappears. The server being gone is one message for the column, no card's own. */
-export function placeOf(f: DockFacts, kept: boolean): DockPlace {
+/** `stays`: false for a card whose empty state is told elsewhere (Needs you has a line of its own). The server being gone is one message for the column, no card's own. */
+export function placeOf(f: DockFacts, stays: boolean): DockPlace {
   if (f.content || (f.fail && !f.fail.offline)) return "card";
-  return kept || f.line ? "line" : "none";
+  return stays ? "line" : "none";
 }
 
-/** What a ticked card does now: on screen, joining when he looks away, or hidden with nothing to say. */
+/** What a ticked card does now: a whole card, joining when he looks away, or a line with nothing to say. */
 export type WidgetState = "shown" | "soon" | "empty";
 
-/** Nothing is said while a card that is not on screen is still being read. */
-export const widgetState = (drawn: boolean, waiting: boolean, loading?: boolean): WidgetState | undefined =>
-  drawn ? "shown" : waiting ? "soon" : loading ? undefined : "empty";
+/** Nothing is said while a card that has nothing yet is still being read. */
+export const widgetState = (whole: boolean, waiting: boolean, loading?: boolean): WidgetState | undefined =>
+  whole ? "shown" : waiting ? "soon" : loading ? undefined : "empty";
 
 /**
  * The cards on screen. While `held` (he points at the column or has the focus in it) nothing joins and nothing leaves: `waiting` are

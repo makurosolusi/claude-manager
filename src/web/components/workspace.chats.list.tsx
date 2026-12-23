@@ -121,7 +121,7 @@ export function ChatsList({ view, open, past, hrefOf, chatId, onNavigate, busyId
         <Section key={g.group} title={t.group[g.group]} action={view.editable &&
           <button type="button" aria-label={t.archiveAllOf(t.group[g.group])} onClick={() => onArchiveAll(g.items)}
             className={`rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:h-11 max-sm:px-3 ${FOCUS}`}>{t.archiveAll}</button>}>
-          {g.items.map((i) => <PastRow key={i.o.sessionId} id={i.o.sessionId} title={i.title} by={byOf(i.o)} lastTs={i.o.lastTs} busy={busyId === i.o.sessionId} disabled={busyId !== null} onOpen={() => onOpenPast(i.o)} {...actions(i)} />)}
+          {g.items.map((i) => <PastRow key={i.o.sessionId} id={i.o.sessionId} title={i.title} agent={i.o.agent} by={byOf(i.o)} lastTs={i.o.lastTs} busy={busyId === i.o.sessionId} disabled={busyId !== null} onOpen={() => onOpenPast(i.o)} {...actions(i)} />)}
         </Section>
       ))}
     </div>

@@ -108,15 +108,15 @@ describe("the pane's hold and prefs", () => {
   test("prefActions: fold, Others of a group, the temp group and Manual after a reorder", () => {
     let prefs: SidebarPrefs = { ...DEFAULT_PREFS, sort: "newest" };
     const set = (fn: (p: SidebarPrefs) => SidebarPrefs) => { prefs = fn(prefs); };
-    prefActions(prefs, set).onOthers("work", true);
-    expect([prefActions(prefs, set).othersOpen("work"), prefActions(prefs, set).othersOpen("")]).toEqual([true, false]);
+    prefActions(prefs, set).onOthers("work", false);
+    expect([prefActions(prefs, set).othersOpen("work"), prefActions(prefs, set).othersOpen("")]).toEqual([false, true]);
     prefActions(prefs, set).onFold("work", false);
     expect(prefs.folded).toEqual([othersKey("work"), "work"]);
     prefActions(prefs, set).toggleTemp();
     expect(prefs.folded).toContain(TEMP_OPEN);
     prefActions(prefs, set).toManual();
     expect(prefs.sort).toBe("manual");
-    prefActions(prefs, set).onOthers("work", false);
+    prefActions(prefs, set).onOthers("work", true);
     expect(prefs.folded).not.toContain(othersKey("work"));
   });
 });

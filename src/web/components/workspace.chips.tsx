@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from "react";
-import { Bot, Check, ChevronDown, Cpu, ShieldCheck } from "lucide-react";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { Bot, Check, ChevronDown, Cpu, ShieldCheck, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
 import { ComposerEntry, openParked, ParkedPopover } from "@/components/workspace.composer.menu.tsx";
@@ -77,8 +77,24 @@ function useRoles(cwd: string | undefined, on: boolean): { key: AgentKey; label:
 
 const Guarded = () => <ul className="list-disc space-y-1 pl-4">{STILL_GUARDED.map((g) => <li key={g}>{g}</li>)}</ul>;
 
-/** The one Options button of the message box: who answers, the model and the mode. The button writes the ones that matter, its menu has all three. */
-export function ChatOptionsView({ role, model, mode }: { role: Role | null; model: Model; mode: Mode }) {
+/** One of the three buttons: its value in words, everything in its name; a click opens its panel. `under`: a panel that opens from inside that one. */
+function OptionButton({ id, icon: Icon, name, short, state, panel, children, under }: { id?: string; icon: LucideIcon; name: string; short: string; state: string; panel: string; children: ReactNode; under?: ReactNode }) {
+  return (
+    <span className="relative inline-flex min-w-0 [&>span]:min-w-0">
+      <Popover label={panel} trigger={(p) => (
+        <Tooltip side="top" content={`${name}: ${state}`} suppressed={p["aria-expanded"]}>
+          <button type="button" id={id} aria-haspopup="menu" aria-label={`${name}: ${state}`} {...p} className={BUTTON}>
+            <Icon aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{short}</span><ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
+          </button>
+        </Tooltip>
+      )}>{children}</Popover>
+      {under}
+    </span>
+  );
+}
+
+/** Who answers, the model and the mode: a button each. On a phone (`one`) a single Options button that writes the ones that matter and has all three in its menu. */
+export function ChatOptionsView({ role, model, mode, one = false }: { role: Role | null; model: Model; mode: Mode; one?: boolean }) {
   const id = useId();
   const [to, setTo] = useState<AgentKey | null>(null);
   const [asking, setAsking] = useState<"chat" | "task" | null>(null);
@@ -92,60 +108,75 @@ export function ChatOptionsView({ role, model, mode }: { role: Role | null; mode
   const lent = mode.task?.on === true;
   const modeName = lent ? taskModeLabel() : usualTag(modeLabel(mode.shown), mode.isDefault);
   const shown = { role: roleName, usualRole: !pickable || pickable.value === "manager", model: model.name, mode: lent ? taskModeLabel() : mode.shown };
-  const words = optionsWords(shown);
-  // On a phone the mode's whole name matters more than the model's, so the model's goes there.
-  const phone = usePhone();
-  const state = phone && shown.mode ? optionsWords({ ...shown, model: undefined }).state : words.state;
+  // There the mode's whole name matters more than the model's, so the model's goes.
+  const words = optionsWords(shown.mode ? { ...shown, model: undefined } : shown);
   const all = t.all([roleName, modelName, modeName].filter(Boolean).join(", "));
   const pickRole = (key: AgentKey) => (key === pickable?.value ? undefined : pickable?.confirm ? setTo(key) : pickable?.onPick(key));
   const pickMode = (m: PermissionMode) => (needsYes(m, lent ? null : mode.running) ? setAsking("chat") : mode.onPick(m));
+  const rolePanel = pickable && (
+    <div role="menu" aria-label={t.role}>
+      {roles.map((r) => <Option key={r.key} on={r.key === pickable.value} label={r.label} hint={r.hint} onPick={(e) => closeMenu(e, () => pickRole(r.key))} />)}
+    </div>
+  );
+  const modelPanel = (
+    <div role="menu" aria-label={t.model}>
+      {model.name && <p className="px-3 pt-2 pb-1 font-mono text-xs break-all text-muted-foreground">{t.now(model.name)}</p>}
+      <ManagerModelPicker manager={{ model: model.picked, mode: "chat" }} busy={model.busy} itemClass={ITEM} onPick={(m, e) => closeMenu(e, () => model.onPick(m))} />
+    </div>
+  );
+  const modePanel = (
+    <div role="menu" aria-label={t.mode} className="w-80 max-w-full">
+      {mode.shown && !MODES.some((m) => m.value === mode.shown) && <Option on label={modeLabel(mode.shown)} hint={t.outside} onPick={() => {}} disabled />}
+      {MODES.map((m) => <Option key={m.value} on={!lent && mode.shown === m.value} label={m.label} tag={mode.usual === m.value ? t.default : undefined} hint={m.hint} onPick={(e) => closeMenu(e, () => pickMode(m.value))} />)}
+      {mode.task && <Option on={lent} label={taskModeLabel()} hint={taskModeHint(mode.task.back)} onPick={(e) => closeMenu(e, () => { if (!lent) setAsking("task"); })} />}
+      <div className="border-t py-1"><ComposerEntry icon={ShieldCheck} name={t.guardTitle} popup="dialog" onSelect={() => openParked(`${id}-guard`)} /></div>
+    </div>
+  );
+  const guard = (
+    <ParkedPopover id={`${id}-guard`} anchor={id} label={t.guardTitle}>
+      <div className="w-80 max-w-full space-y-2 p-3 text-xs text-muted-foreground">
+        <p className="text-sm font-medium text-foreground">{t.guardTitle}</p>
+        <Guarded />
+        <p>{notASandbox()}</p>
+        <a href={PROTECTION_HREF} className="inline-flex items-center underline max-sm:min-h-11">{t.protection}</a>
+      </div>
+    </ParkedPopover>
+  );
   return (
-    <span className="relative inline-flex max-w-full min-w-0 [&>span]:min-w-0">
-      <Popover label={t.options} trigger={(p) => (
-        <Tooltip side="top" content={all} suppressed={p["aria-expanded"]}>
-          <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={BUTTON}>
-            {words.role && <span className="min-w-6 truncate">{words.role} ·</span>}
-            <span className={words.role ? "max-w-full flex-none truncate" : "truncate"}>{state}</span>
-            <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
-          </button>
-        </Tooltip>
-      )}>
-        <div role="menu" aria-label={t.options} className="w-72 max-w-full py-1">
-          {pickable && <ComposerEntry icon={Bot} name={t.role} state={roleName} popup="dialog" onSelect={() => openParked(`${id}-role`)} />}
-          <ComposerEntry icon={Cpu} name={t.model} state={modelName} popup="dialog" onSelect={() => openParked(`${id}-model`)} />
-          <ComposerEntry icon={ShieldCheck} name={t.mode} state={modeName} popup="dialog" onSelect={() => openParked(`${id}-mode`)} />
-          {role && "fixed" in role && <p role="note" className="border-t px-3 pt-2 pb-1 text-xs text-muted-foreground">{t.fixed(role.fixed, role.reason)}</p>}
-        </div>
-      </Popover>
-      {pickable && (
-        <ParkedPopover id={`${id}-role`} anchor={id} label={t.chooseRole}>
-          <div role="menu" aria-label={t.role}>
-            {roles.map((r) => <Option key={r.key} on={r.key === pickable.value} label={r.label} hint={r.hint} onPick={(e) => closeMenu(e, () => pickRole(r.key))} />)}
-          </div>
-        </ParkedPopover>
+    <span className="relative inline-flex max-w-full min-w-0 flex-wrap [&>span]:min-w-0">
+      {one ? (
+        <>
+          <Popover label={t.options} trigger={(p) => (
+            <Tooltip side="top" content={all} suppressed={p["aria-expanded"]}>
+              <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={BUTTON}>
+                {words.role && <span className="min-w-6 truncate">{words.role} ·</span>}
+                <span className={words.role ? "max-w-full flex-none truncate" : "truncate"}>{words.state}</span>
+                <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
+              </button>
+            </Tooltip>
+          )}>
+            <div role="menu" aria-label={t.options} className="w-72 max-w-full py-1">
+              {pickable && <ComposerEntry icon={Bot} name={t.role} state={roleName} popup="dialog" onSelect={() => openParked(`${id}-role`)} />}
+              <ComposerEntry icon={Cpu} name={t.model} state={modelName} popup="dialog" onSelect={() => openParked(`${id}-model`)} />
+              <ComposerEntry icon={ShieldCheck} name={t.mode} state={modeName} popup="dialog" onSelect={() => openParked(`${id}-mode`)} />
+              {role && "fixed" in role && <p role="note" className="border-t px-3 pt-2 pb-1 text-xs text-muted-foreground">{t.fixed(role.fixed, role.reason)}</p>}
+            </div>
+          </Popover>
+          {rolePanel && <ParkedPopover id={`${id}-role`} anchor={id} label={t.chooseRole}>{rolePanel}</ParkedPopover>}
+          <ParkedPopover id={`${id}-model`} anchor={id} label={t.chooseModel}>{modelPanel}</ParkedPopover>
+          <ParkedPopover id={`${id}-mode`} anchor={id} label={t.chooseMode}>{modePanel}</ParkedPopover>
+          {guard}
+        </>
+      ) : (
+        <>
+          {rolePanel && <OptionButton icon={Bot} name={t.role} short={roleName} state={roleName} panel={t.chooseRole}>{rolePanel}</OptionButton>}
+          {role && "fixed" in role && (
+            <span role="note" aria-label={t.fixed(role.fixed, role.reason)} title={role.reason} className="inline-flex h-8 min-w-0 items-center gap-1 px-2 text-[13px] text-muted-foreground"><Bot aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{role.fixed}</span></span>
+          )}
+          <OptionButton icon={Cpu} name={t.model} short={modelShort(model.name)} state={modelName} panel={t.chooseModel}>{modelPanel}</OptionButton>
+          <OptionButton id={id} icon={ShieldCheck} name={t.mode} short={lent ? taskModeLabel() : modeLabel(mode.shown)} state={modeName} panel={t.chooseMode} under={guard}>{modePanel}</OptionButton>
+        </>
       )}
-      <ParkedPopover id={`${id}-model`} anchor={id} label={t.chooseModel}>
-        <div role="menu" aria-label={t.model}>
-          {model.name && <p className="px-3 pt-2 pb-1 font-mono text-xs break-all text-muted-foreground">{t.now(model.name)}</p>}
-          <ManagerModelPicker manager={{ model: model.picked, mode: "chat" }} busy={model.busy} itemClass={ITEM} onPick={(m, e) => closeMenu(e, () => model.onPick(m))} />
-        </div>
-      </ParkedPopover>
-      <ParkedPopover id={`${id}-mode`} anchor={id} label={t.chooseMode}>
-        <div role="menu" aria-label={t.mode} className="w-80 max-w-full">
-          {mode.shown && !MODES.some((m) => m.value === mode.shown) && <Option on label={modeLabel(mode.shown)} hint={t.outside} onPick={() => {}} disabled />}
-          {MODES.map((m) => <Option key={m.value} on={!lent && mode.shown === m.value} label={m.label} tag={mode.usual === m.value ? t.default : undefined}hint={m.hint} onPick={(e) => closeMenu(e, () => pickMode(m.value))} />)}
-          {mode.task && <Option on={lent} label={taskModeLabel()} hint={taskModeHint(mode.task.back)} onPick={(e) => closeMenu(e, () => { if (!lent) setAsking("task"); })} />}
-          <div className="border-t py-1"><ComposerEntry icon={ShieldCheck} name={t.guardTitle} popup="dialog" onSelect={() => openParked(`${id}-guard`)} /></div>
-        </div>
-      </ParkedPopover>
-      <ParkedPopover id={`${id}-guard`} anchor={id} label={t.guardTitle}>
-        <div className="w-80 max-w-full space-y-2 p-3 text-xs text-muted-foreground">
-          <p className="text-sm font-medium text-foreground">{t.guardTitle}</p>
-          <Guarded />
-          <p>{notASandbox()}</p>
-          <a href={PROTECTION_HREF} className="inline-flex items-center underline max-sm:min-h-11">{t.protection}</a>
-        </div>
-      </ParkedPopover>
       <ConfirmDialog
         open={to !== null}
         title={t.newWith(roles.find((r) => r.key === to)?.label)}
@@ -178,8 +209,9 @@ interface ChatOptionsProps {
   mode: Pick<Mode, "onPick"> & { changed: string | null; running: string | null; picked: string | undefined; live: boolean; /** "Don't ask" for one task; `back`: the mode after it, when it is on. */ task: { on: boolean; back?: string; onPick: () => void } };
 }
 
-/** The Options button with the defaults of this chat filled in. */
+/** The options with the defaults of this chat filled in. */
 export function ChatOptions({ role, agent, cwd, model, mode }: ChatOptionsProps) {
+  const phone = usePhone();
   const usual = useChatDefaults(cwd, agent);
   // The last answer still names the model he just un-picked; it says nothing about the default until the next one.
   const [left, setLeft] = useState<string>();
@@ -191,6 +223,7 @@ export function ChatOptions({ role, agent, cwd, model, mode }: ChatOptionsProps)
   const task = on ? { on, back: mode.task.back ?? null, onPick } : now.shown === "bypassPermissions" ? undefined : { on, back: now.shown, onPick };
   return (
     <ChatOptionsView
+      one={phone}
       role={role}
       model={{ picked: model.picked, name, busy: model.busy, onPick: (m) => { if (m === null) setLeft(model.running); model.onPick(m); } }}
       mode={{ ...now, running: mode.changed ?? mode.running, usual: usual.mode, onPick: mode.onPick, task }}

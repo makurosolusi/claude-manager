@@ -1,4 +1,4 @@
-import { DOCK_CARD_IDS, DOCK_ITEM_IDS, DOCK_MERGED, DOCK_OPT_IN, notifyDockPrefs, storedIds, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { DOCK_CARD_IDS, DOCK_ITEM_IDS, DOCK_MERGED, notifyDockPrefs, storedIds, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 
 /** localStorage key of the Overview's card order (comma-separated card ids). */
 export const DOCK_ORDER_KEY = "cm-workspace-dock-order";
@@ -44,7 +44,7 @@ export function writeOrder(order: readonly DockCardId[]): void {
   } catch { /* storage blocked: the order holds for this page view */ }
 }
 
-/** localStorage key of the cards the owner turned on or moved himself (comma list): they stay as one line when they have nothing to say. */
+/** localStorage key of the cards the owner turned on or moved himself (comma list): nobody suggests hiding those. */
 export const DOCK_KEPT_KEY = "cm-workspace-dock-kept";
 /** The default order before cards merged (3.31): what a stored order without DOCK_KEPT_KEY is compared with. */
 const OLD_ORDER = ["work", "reminders", "nextup", "running", "browser", "team", "session", "files", "notes", "jobs", "learning", "threads", "telegram", "contacts"];
@@ -64,7 +64,7 @@ export function placedIn(saved: readonly string[]): DockCardId[] {
   return DOCK_CARD_IDS.filter((id) => moved.includes(id));
 }
 
-/** The cards that stay as a line: the stored list, or on an install that predates it what the older order and the turned on widgets say. */
+/** The cards he chose himself: the stored list, or on an install that predates it what the older order and the turned on widgets say. */
 export function readKept(): DockCardId[] {
   try {
     const stored = localStorage.getItem(DOCK_KEPT_KEY);
@@ -91,30 +91,19 @@ export function setShown(hidden: readonly DockItemId[], id: DockItemId, show: bo
   return parseHidden(show ? hidden.filter((x) => x !== id) : [...hidden, id]);
 }
 
-/** localStorage key of the opt-in widgets the owner turned on (comma-separated card ids); an opt-in widget missing here is hidden. */
+/** localStorage key, only read, of the widgets he turned on while some started hidden (comma-separated card ids): they count as his choice. */
 export const DOCK_OPTIN_KEY = "cm-workspace-dock-optin";
 
-/** The widgets hidden until the owner turns them on. */
-export const defaultHidden = (): DockItemId[] => parseHidden(DOCK_OPT_IN);
-
+/** The widgets he hid; every other one shows. */
 export function readHidden(): DockItemId[] {
-  try {
-    const on = (localStorage.getItem(DOCK_OPTIN_KEY) ?? "").split(",");
-    // Learning used to be on for everybody: an owner who placed it keeps it.
-    if (readKept().includes("learning")) on.push("learning");
-    return parseHidden([...(localStorage.getItem(DOCK_HIDDEN_KEY) ?? "").split(","), ...DOCK_OPT_IN.filter((id) => !on.includes(id))]);
-  } catch { return defaultHidden(); } // storage blocked: the default set
+  try { return parseHidden((localStorage.getItem(DOCK_HIDDEN_KEY) ?? "").split(",")); } catch { return []; } // storage blocked: none hidden
 }
 
-/** Saves the hidden widgets; none hidden removes the key. An opt-in widget that is not hidden is remembered as turned on. */
+/** Saves the hidden widgets; none hidden removes the key. */
 export function writeHidden(hidden: readonly DockItemId[]): void {
   try {
-    const plain = hidden.filter((id) => !(DOCK_OPT_IN as readonly DockItemId[]).includes(id));
-    if (plain.length === 0) localStorage.removeItem(DOCK_HIDDEN_KEY);
-    else localStorage.setItem(DOCK_HIDDEN_KEY, plain.join(","));
-    const on = DOCK_OPT_IN.filter((id) => !hidden.includes(id));
-    if (on.length === 0) localStorage.removeItem(DOCK_OPTIN_KEY);
-    else localStorage.setItem(DOCK_OPTIN_KEY, on.join(","));
+    if (hidden.length === 0) localStorage.removeItem(DOCK_HIDDEN_KEY);
+    else localStorage.setItem(DOCK_HIDDEN_KEY, hidden.join(","));
   } catch { /* storage blocked: the choice holds for this page view */ }
   notifyDockPrefs();
 }

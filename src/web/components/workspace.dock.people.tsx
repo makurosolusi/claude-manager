@@ -4,7 +4,8 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { rowLine } from "@/components/inbox.list.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeDrawer, ContactRows } from "@/components/workspace.dock.contacts.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
@@ -59,6 +60,9 @@ async function readPeople(): Promise<PeopleData> {
 /** The talks with something new or something that waits for the owner: those that wait first, then the newest. */
 export const openTalks = (talks: readonly Conversation[]): Conversation[] => sortRows(talks.filter((c) => c.unread > 0 || needsYou(c)));
 
+/** Every talk: what waits for the owner, what is unread, then the latest. */
+export const latestTalks = (talks: readonly Conversation[]): Conversation[] => { const open = openTalks(talks); return [...open, ...sortRows(talks.filter((c) => !open.includes(c)))]; };
+
 const asking = (contacts: readonly PeerContact[]) => contacts.filter((c) => c.state === "pending").length;
 
 /** `talks`: the open ones; with them everybody who asks to join. */
@@ -82,7 +86,7 @@ export function friendsOnline(contacts: readonly PeerContact[]): string {
 
 /** The talks: who, when, and what it needs or who said what last. A person's opens over the chat, the others open in the Inbox. Every text is another device's: plain text only. */
 export function TalkRows({ talks, panel = false }: { talks: readonly Conversation[]; panel?: boolean }) {
-  const { visible, left, more } = useShowMore(talks, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
+  const { visible, pager } = usePager(talks, panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET);
   if (!talks.length) return null;
   const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
   return (
@@ -107,7 +111,7 @@ export function TalkRows({ talks, panel = false }: { talks: readonly Conversatio
           );
         })}
       </ul>
-      <ShowMore left={left} onMore={more} />
+      <Pager {...pager} label={SAY().list} />
     </>
   );
 }
@@ -137,11 +141,11 @@ function usePeople(on: boolean) {
 /** Every manager that can be reached; this computer's own say what the rest of the page says of them. */
 const Managers = (p: Omit<Parameters<typeof ReachList>[0], "local">) => <ReachList {...p} local={useManagerRows() ?? []} />;
 
-/** Talks that need a look and who asks to join, then the managers, then the people. `panel`: every talk and everybody. */
+/** The latest talks (what needs a look first) and who asks to join, then the managers, then the people. `panel`: longer pages and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {
   const now = useNow();
   const { peers } = s.read.data ?? { peers: null };
-  const open = panel ? sortRows(s.talks) : openTalks(s.talks);
+  const talks = latestTalks(s.talks);
   const canMention = typeof document !== "undefined" && !!document.getElementById(COMPOSER_ID);
   const contacts = (list: readonly PeerContact[]) => list.length > 0 && (
     <ContactRows contacts={list} now={now} panel={panel} busy={s.busy} myProjects={peers?.me.projects.map((p) => p.project)} hidden={peers?.me.hidden}
@@ -153,11 +157,11 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
       <StaleNote what={t.stale} facts={s.read} onRetry={() => void s.read.reload()} />
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
       {!s.read.data && !s.read.fail && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
-      <TalkRows talks={open} panel={panel} />
+      <TalkRows talks={talks} panel={panel} />
       {contacts(s.contacts.filter((c) => c.state === "pending"))}
       {peers && <Managers peers={peers} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
       {contacts(s.contacts.filter((c) => c.state !== "pending"))}
-      {s.read.data && !open.length && !s.contacts.length && (panel
+      {s.read.data && !talks.length && !s.contacts.length && (panel
         ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
         : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)}
       {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: t.inbox }} />}
@@ -166,8 +170,8 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
 }
 
 /** `talks`: the open ones. Always worth its place once the managers and people were read: they are how he reaches everybody. A phone that may not read them has only its talks. */
-export const peopleFacts = ({ peers, talks, contacts, ...read }: Omit<DockFacts, "content" | "line"> & { peers: PeersOverview | null; talks: readonly Conversation[]; contacts: readonly PeerContact[] }): DockFacts =>
-  ({ content: peers !== null || talks.length > 0, line: friendsOnline(contacts) || undefined, ...read });
+export const peopleFacts = ({ peers, talks, contacts, ...read }: Omit<DockFacts, "content" | "still"> & { peers: PeersOverview | null; talks: readonly Conversation[]; contacts: readonly PeerContact[] }): DockFacts =>
+  ({ content: peers !== null || talks.length > 0, still: talks.length === 0 && asking(contacts) === 0, ...read });
 
 /** The People card: on screen until he hides it himself. */
 export function usePeopleCard(on: boolean): CardView {
