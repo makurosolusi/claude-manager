@@ -76,7 +76,7 @@ export function ThreadComposer({ id, to, topic, onCancelTopic, send }: {
           {!topic && <Button type="button" size="icon" variant="ghost" className="size-11 shrink-0 rounded-full" aria-label="Attach a file (png, jpg, txt, md or json)" disabled={busy} onClick={() => picker.current?.click()}><Paperclip aria-hidden /></Button>}
           <textarea ref={box} rows={1} value={text} aria-label={label} placeholder={label} onChange={(e) => write(e.target.value)} onKeyDown={onKey}
             className="max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2.5 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm" />
-          <Button type="button" size="icon" aria-label="Send" disabled={!can} onClick={() => void submit()} className="size-11 shrink-0 rounded-full"><SendHorizontal aria-hidden /></Button>
+          <Button type="button" size="icon" data-focus-skip="" aria-label="Send" disabled={!can} onClick={() => void submit()} className="size-11 shrink-0 rounded-full"><SendHorizontal aria-hidden /></Button>
         </div>
         {error && <p role="alert" className="px-1 text-xs text-tone-danger-fg">{error}</p>}
       </div>

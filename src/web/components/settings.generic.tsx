@@ -12,6 +12,7 @@ import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRow
 import { exposureWarning, isLoopbackAddress } from "@/lib/settings.exposure.ts";
 import { valueLabel, visibleValues, type SettingEntry } from "@/lib/settings.registry.ts";
 import { failureOf, type SaveFailure } from "@/lib/smart.client.ts";
+import { refreshMeta } from "@/lib/sync.meta.ts";
 
 export const READ_ONLY_NOTE = "This dashboard was started read-only.";
 /** The lock of a row that only a page on the computer itself may change. */
@@ -88,6 +89,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
     setFailure(null);
     try {
       await putSetting(row.key, change, etag);
+      if (language) refreshMeta(); // the interface follows it at once
     } catch (err) {
       setFailure(failureOf(err));
     } finally {

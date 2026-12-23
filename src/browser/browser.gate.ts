@@ -14,8 +14,13 @@ import type { BrowserCursor, BrowserGate } from "./browser.types.ts";
 export const ACTION_VERBS: readonly string[] = ["click", "dblclick", "fill", "type", "hover", "check", "uncheck", "select"];
 /** Verbs that are held when the element's name is risky. */
 const GATED_VERBS: readonly string[] = ["click", "dblclick", "check", "uncheck", "select"];
-/** Names that need the owner's yes: the brief's list plus the Indonesian words the owner's pages use. */
-export const RISKY_RE = /\b(log ?in|sign ?in|pay|payment|checkout|check out|buy|send|submit|publish|delete|confirm|masuk|bayar|beli|kirim|terbitkan|hapus|konfirmasi)\b/i;
+/** Names that need the owner's yes, in English and Indonesian (with its prefixes: "Hapus", "Menghapus", "Konfirmasikan"). */
+export const RISKY_RE = new RegExp(`\\b(?:${[
+  "log ?in|sign ?in|pay|payment|checkout|check out|buy|send|submit|publish|delete|confirm",
+  "masuk|(?:mem|di)?bayar(?:kan)?|pembayaran|(?:mem|di)?beli(?:kan)?|pembelian|pesan sekarang|buat pesanan", // log in, pay, buy
+  "(?:di)?kirim(?:kan)?|mengirim(?:kan)?|(?:meng|di)?ajukan|serahkan|(?:me|di)?terbitkan|menerbitkan|(?:mem|di)?publikasikan", // send, submit, publish
+  "(?:meng|di)?hapus(?:kan)?|(?:mem|di)?buang|(?:di)?konfirmasi(?:kan)?|mengonfirmasi(?:kan)?", // delete, confirm
+].join("|")})\\b`, "i");
 /** A yes is good for the same action this long. */
 export const GATE_YES_MS = 2 * 60_000;
 /** Exit code of a held action: try again later, like a paused session. */

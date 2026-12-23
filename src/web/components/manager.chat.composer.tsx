@@ -80,7 +80,7 @@ export function Composer({ onSend, sending, fill, switching }: Props) {
           onKeyDown={onKey}
           className="max-h-[200px] min-h-9 max-sm:min-h-11 max-sm:py-2.5 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base outline-hidden placeholder:text-muted-foreground focus-visible:outline-solid focus-visible:outline-0 sm:text-sm"
         />
-        <Button type="button" size="icon" aria-label="Send" disabled={!text.trim() || tooLong || !!switching} onClick={submit} className="max-sm:size-11">
+        <Button type="button" size="icon" data-focus-skip="" aria-label="Send" disabled={!text.trim() || tooLong || !!switching} onClick={submit} className="max-sm:size-11">
           <SendHorizontal aria-hidden />
         </Button>
       </div>

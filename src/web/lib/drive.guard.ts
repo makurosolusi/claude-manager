@@ -20,10 +20,28 @@ export const OWNER_ONLY_KEYS: readonly string[] = [
   "speech.auto", "speech.listen", "speech.speak", "speech.live", "speech.monthlyCapUsd","speech.primary.listen", "speech.primary.speak", "speech.models.listen.openai",
   "speech.models.listen.openrouter", "speech.models.listen.server", "speech.models.speak.openai", "speech.models.speak.openrouter",
   "speech.voices.openai", "speech.voices.openrouter", "speech.baseUrls.openai", "speech.baseUrls.openrouter", "speech.customOpen",
+  "smart.goOn.afterAdd", "smart.goOn.newDay",
 ];
 
-/** A control whose name says it deletes, publishes, grants or reveals something. */
-export const RISKY_NAME = /delete|remove|revoke|forget|trash|reset|uninstall|push|release|publish|deploy|approve|allow|deny|reject|block|kill|quit|pair|key|token|secret|password/i;
+/**
+ * A control whose name says it deletes, publishes, grants or reveals something, in English or Indonesian (the page speaks both; both
+ * are checked whatever its language is). Every English word needs its Indonesian ones here before a button gets that name:
+ * test/web.lang.test.ts compares the word tables. The look-arounds keep ordinary words out: "Tolak ukur", "Pisahkan", "Kotak keluar".
+ */
+export const RISKY_NAME = new RegExp([
+  "delete|remove|revoke|forget|trash|reset|uninstall|push|release|publish|deploy|approve|allow|deny|reject|block|kill|quit|pair|key|token|secret|password",
+  "hapus|buang|singkirkan|sampah|eluarkan", // delete, remove, trash
+  "cabut|tarik kembali|lupakan", // revoke, forget
+  "(?:setel|atur) ulang|kembalikan ke (?:\\S+ )?(?:awal|bawaan|semula)|copot", // reset, uninstall
+  "\\bdorong\\b|mendorong|kirim\\b.*\\b(?:git\\w*|remote|origin|repo\\w*)", // push
+  "rilis|luncurkan|lepaskan|[tn]erbitkan|penerbitan|publikasi|sebarkan", // release, publish, deploy
+  "\\bsetuju\\b|[sy]etujui|(?<!pi)sahkan", // approve
+  "i[zj]inkan|bolehkan|beri(?:kan)? (?:izin|akses)", // allow
+  "(?<!ber)tolak(?![\\s-]+ukur)|nolak|blokir|\\bblok\\b", // deny, reject, block
+  "bunuh|paksa|(?<!\\b(?:kotak|pesan|surat) )\\bkeluar\\b|tutup aplikasi", // kill, quit
+  "asangkan|\\bpasangan|\\bsandingkan|menyandingkan", // pair
+  "\\bkunci|rahasia|\\bsandi(?!ng|wara)", // key, secret, password
+].join("|"), "i");
 
 /** One element in the chain, the target first, then its parents up to the root. */
 export type GuardNode = {
@@ -68,8 +86,8 @@ export function refusal({ route, name, chain }: GuardInput): string | null {
   return null;
 }
 
-/** A field that holds a secret by its label, name, id or autocomplete. */
-export const SECRET_FIELD = /key|token|secret|password|passwd|passphrase|one-time-code/i;
+/** A field that holds a secret by its label, name, id or autocomplete, in English or Indonesian (an id joins its words: "kata_sandi"). */
+export const SECRET_FIELD = /key|token|secret|password|passwd|passphrase|one-time-code|kunci|rahasia|sandi(?!ng|wara)|kode[ _-]?(?:otp|pin|verifikasi|akses|masuk)|\botp\b|^pin$/i;
 
 /** Why a manager may not type into this field (said to the manager), or null when it may (T-857). */
 export function typeRefusal({ route, name, chain }: GuardInput): string | null {

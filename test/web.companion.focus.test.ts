@@ -57,6 +57,7 @@ test("masking: no password, key/token field or owner-only part; a textbox is nam
   name.value = "private value";
   expect(describeFocus(E(pw))).toBeNull();
   expect(describeFocus(E(token))).toBeNull();
+  for (const label of ["Kunci API", "Kata sandi", "Rahasia"]) expect(describeFocus(E(el("INPUT", { type: "text", "aria-label": label })))).toBeNull();
   expect(describeFocus(E(owner.children[0]!))).toBeNull();
   expect(describeFocus(E(name))).toEqual({ ref: "textbox:Name", role: "textbox", label: "Name" });
   expect(describeFocus(E(el("DIV")))).toBeNull(); // nothing to name
@@ -74,12 +75,13 @@ test("clicks on the companion, the composer, the mic and send buttons are not po
     el("DIV", { "data-companion": "" }).add(el("BUTTON", {}, "Close")).children[0]!,
     el("TEXTAREA", { id: "workspace-composer", "aria-label": "Message" }),
     el("DIV", { class: "group/composer flex" }).add(el("BUTTON", { "aria-label": "Add files" })).children[0]!,
-    el("BUTTON", { "aria-label": "Talk" }), el("BUTTON", { "aria-label": "Conversation" }), el("BUTTON", { "aria-label": "Send message" }),
+    // Marked, not known by an English name: the mic and "End conversation" (test/conversation.app.test.ts), send buttons.
+    el("BUTTON", { [FOCUS_SKIP_ATTR]: "", "aria-label": "Bicara" }), el("BUTTON", { [FOCUS_SKIP_ATTR]: "", "aria-label": "Kirim" }),
   ];
   const { tr } = setup();
   for (const e of ignored) tr.click(E(e));
   expect(tr.candidates()).toEqual([]);
-  tr.click(E(el("BUTTON", {}, "Talk"))); // a page button whose text says Talk still counts: only the mic's label is skipped
+  tr.click(E(el("BUTTON", {}, "Talk"))); // a page button whose text says Talk still counts: only the marked mic is skipped
   expect(tr.candidates()).toHaveLength(1);
 });
 

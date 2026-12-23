@@ -96,4 +96,35 @@ Index both labels whatever the language, and keep `palette.words.ts` as synonyms
 - Pages are mixed until wave 4.
 - Managers still name buttons in English; search finds both.
 
-**Rollback:** make `langOf` return `en`.
+**Rollback:** make `langOf` return `en` (`INTERFACE_INDONESIAN = false` in `src/lang/lang.ts`).
+
+## 9. How to translate a component
+
+The example is `src/web/components/workspace.recents.parts.tsx` (the bar under picked chats, and the rename box).
+
+1. **Collect.** Read the file for every string a person sees or hears: JSX text, `aria-label`, `title`, `placeholder`, templates, and the texts it takes from its `lib` file.
+2. **One table per file**, above the component, with both languages side by side:
+
+   ```tsx
+   import { words } from "../../lang/lang.ts";
+
+   const SAY = words(
+     { region: "Selected chats", selected: (n: number) => `${n} selected`, del: "Delete for good", cancel: "Cancel" },
+     { region: "Chat terpilih", selected: (n) => `${fmtInt(n)} dipilih`, del: "Hapus selamanya", cancel: "Tidak jadi" },
+   );
+   ```
+
+   A whole sentence is one entry. Anything with a number or a name in it is a function, so each language has its own word order and plural. Keep the English as it was.
+3. **Call it while drawing:** `const t = SAY();` inside the component, then `{t.del}`. Never at load: a constant such as `const TIP = SAY().tip` keeps the old language. A constant that holds words becomes a table; a `useMemo` that holds words lists `useLang()` as a dependency.
+4. **Words** come from `src/web/lib/workspace.words.ts`: `say` and `id.say`. "Undo" is Batalkan, "Cancel" is Tidak jadi. The words that stay English are at the top of that file.
+5. **Numbers, money, times and ages** go through `src/web/lib/format.ts`. Do not call `toLocaleString` or `plural()` for an Indonesian text.
+6. **Risky buttons.** An English name the guard stops needs an Indonesian one it stops too (`RISKY_NAME` in `drive.guard.ts`, `RISKY_RE` in `browser.gate.ts`); the test names the ones that do not. Pick another word first; else make the pattern stricter, never looser.
+7. **Never find an element by its shown name.** Give it a `data-` attribute.
+8. **A `memo` component** that shows words or numbers calls `useLang()` itself. Nothing else subscribes: the redraw of `App` reaches the rest.
+9. **Add the file to `DONE`** in `test/web.lang.test.ts`. A string outside a table then fails the test. It does not see a single lower-case word: check those by eye.
+10. **Check:** `bun test test/web.lang.test.ts test/web.words.test.ts` and the component's tests, then `bunx tsc --noEmit`. English tests stay as they are.
+11. **Look at it** before the switch: on a copy, `localStorage.setItem("cm-lang-preview", "id")` in the browser and reload once (`removeItem` ends it). Look at 390 px and at the narrow column.
+
+In a test: `setCurrentLang("id")`, and `setCurrentLang("en")` in `afterEach`, or call the table as `SAY("id")`. The host never sets a language: it stays English there.
+
+Still outside `format.ts`, each with its own `toLocale…` or `Intl` call: `git grep -nE "toLocale|Intl\." src/web`. The task that owns the file moves them.

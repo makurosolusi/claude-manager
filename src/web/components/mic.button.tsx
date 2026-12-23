@@ -37,7 +37,7 @@ export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip = "Tal
   const tip = recording ? "Stop and write it down (Esc discards)" : noting ? "A note is being recorded. Pause that recording to talk here." : idleTip;
   return (
     <Tooltip side="top" content={tip}>
-      <button type="button" aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
+      <button type="button" data-focus-skip="" data-talk={recording ? "on" : mic.state === "sending" ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
         className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
         {mic.state === "sending" ? <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
           : recording ? <Square aria-hidden className="size-3 fill-current" /> : <Mic aria-hidden className="size-4" />}

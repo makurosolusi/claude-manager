@@ -1,12 +1,15 @@
+import { managersSettings } from "../config/config.managers.check.ts";
 import { loadConfigSync, type Config } from "../config/config.store.ts";
+import { langOf } from "../lang/lang.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import type { MetaProvider } from "./dashboard.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
 import type { DashboardMeta, SyncMeta } from "./dashboard.types.ts";
 
-type ConfigMeta = Pick<DashboardMeta, "tiers" | "roles">;
+type ConfigMeta = Pick<DashboardMeta, "tiers" | "roles" | "lang">;
 
 const fromConfig = (config: Config): ConfigMeta => ({
+  lang: langOf(managersSettings(config).settings.ownerLanguage),
   tiers: config.tiers,
   roles: resolveRoles(config).map((r) => ({ name: r.name, tier: r.tier, source: r.source })),
 });

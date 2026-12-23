@@ -39,7 +39,11 @@ describe("probe and risky names", () => {
     for (const n of ["Log in", "Sign in", "Pay now", "Checkout", "Buy", "Send", "Submit", "Publish", "Delete account", "Confirm", "Bayar", "Kirim pesan", "Hapus"]) {
       expect(riskyName("click", info(n), "@e1")).toBe(n);
     }
-    for (const n of ["Search", "Next page", "Sender details", "Payload docs", "Home"]) expect(riskyName("click", info(n), "@e1")).toBeNull();
+    // Every English word of the list under the names an Indonesian page gives it.
+    for (const n of ["Masuk", "Login sekarang", "Pembayaran", "Lanjut ke pembayaran", "Membayar", "Pesan sekarang", "Buat pesanan", "Belikan", "Kirimkan", "Ajukan", "Publikasikan", "Menerbitkan", "Menghapus akun", "Buang", "Konfirmasikan"]) {
+      expect(riskyName("click", info(n), "@e1")).toBe(n);
+    }
+    for (const n of ["Search", "Next page", "Sender details", "Payload docs", "Home", "Cari", "Pesan", "Pesan baru", "Belikat", "Pembeli", "Pengirim", "Halaman berikutnya", "Gabungkan"]) expect(riskyName("click", info(n), "@e1")).toBeNull();
     expect(riskyName("hover", info("Delete"), "@e1")).toBeNull();
     expect(riskyName("check", info("Confirm order"), "@e1")).toBe("Confirm order");
     expect(riskyName("click", null, "text=Sign in")).toBe("text=Sign in"); // a failed probe still checks the selector

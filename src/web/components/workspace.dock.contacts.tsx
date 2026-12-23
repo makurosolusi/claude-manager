@@ -34,7 +34,7 @@ export function messageHref(device: string, m: PeerManager, project: string, con
 }
 
 /** The drawer around the card on a phone is a modal: its own Close runs first, so what opens next can take focus. */
-export const closeDrawer = (e: { currentTarget: Element }) => e.currentTarget.closest("dialog")?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
+export const closeDrawer = (e: { currentTarget: Element }) => e.currentTarget.closest("dialog")?.querySelector<HTMLButtonElement>("button[data-panel-close]")?.click();
 
 /** Puts the mention in the open chat's message box, at the cursor. */
 function mention(e: MouseEvent<HTMLElement>, insert: string) {

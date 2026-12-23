@@ -1,3 +1,5 @@
+import { namesIndonesian } from "../lang/lang.ts";
+
 // The numbers that tie words to pictures, shared by the host and the web page (no node imports).
 //  - A mark is what the owner sees and types: "[Image 2]" or "[Gambar 2]", the second picture of that message.
 //  - A label is what only the model sees: a text block "Image 2 (login.png):" right before that picture's block. The host adds
@@ -5,10 +7,8 @@
 
 export type PictureWord = "Image" | "Gambar";
 
-/** The names an Indonesian setting goes by, as telegram.lang.ts reads them (that file loads the config, so the page can't import it). */
-const INDONESIAN_RE = /^(?:id|ind|indonesia|indonesian|bahasa)\b/i;
 /** The word of a new mark, from the setting "Managers write to me in". */
-export const pictureWord = (ownerLanguage: string | null | undefined): PictureWord => (INDONESIAN_RE.test(ownerLanguage?.trim() ?? "") ? "Gambar" : "Image");
+export const pictureWord = (ownerLanguage: string | null | undefined): PictureWord => (namesIndonesian(ownerLanguage) ? "Gambar" : "Image");
 export const pictureMark = (n: number, word: PictureWord = "Image"): string => `[${word} ${n}]`;
 
 const markRe = () => /\[(?:image|gambar) ([1-9]\d{0,2})\]/gi;

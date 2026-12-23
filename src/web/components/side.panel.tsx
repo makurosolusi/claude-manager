@@ -43,7 +43,7 @@ export function SidePanel({ open, title, description, onClose, children }: SideP
               <h2 id={`${id}-t`} className="text-base font-semibold">{title}</h2>
               {description && <p id={`${id}-d`} className="text-sm text-muted-foreground">{description}</p>}
             </div>
-            <button type="button" aria-label="Close" onClick={onClose}
+            <button type="button" data-panel-close="" aria-label="Close" onClick={onClose}
               className="-mr-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:size-9">
               <X aria-hidden className="size-4" />
             </button>

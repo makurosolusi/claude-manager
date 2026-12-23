@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { loadConfigSync, configPath } from "../src/config/config.store.ts";
+import { langOf } from "../src/lang/lang.ts";
 import { liveMeta } from "../src/server/dashboard.meta.ts";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -45,6 +46,13 @@ describe("liveMeta", () => {
     expect(meta().error).toContain("config.json is not valid JSON");
     save({ customRoles: {} });
     expect(meta().error).toBeNull();
+  });
+
+  test("the interface's language follows ownerLanguage, read again on every call (English while Indonesian is switched off)", () => {
+    const meta = liveMeta(state);
+    expect(meta().lang).toBe("en");
+    save({ ownerLanguage: "id" });
+    expect(meta().lang).toBe(langOf("id"));
   });
 
   test("sync state is spread live", () => {

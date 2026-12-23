@@ -46,8 +46,8 @@ const TEXT_MIN_H = "40vh";
 const SUMMARY_MIN_H = "6rem";
 /** Focus here keeps the formatting tools: the text itself, and the tools with their link field. */
 const WRITING = ".notes-prose, [data-note-tools]";
-// The mic says "Talk" beside its icon (its own name is the same word), and its messages open under the row, not over the player.
-const MIC = "flex-none [&_[role=status]]:top-full [&_[role=status]]:bottom-auto [&_[role=status]]:mt-1 [&_[role=status]]:mb-0 [&_button[aria-pressed]]:border [&_button[aria-label=Talk]]:px-2 [&_button[aria-label=Talk]]:text-sm [&_button[aria-label=Talk]]:after:content-['Talk']";
+// The idle mic says its own name ("Talk") beside its icon, and its messages open under the row, not over the player.
+const MIC = "flex-none [&_[role=status]]:top-full [&_[role=status]]:bottom-auto [&_[role=status]]:mt-1 [&_[role=status]]:mb-0 [&_button[aria-pressed]]:border [&_button[data-talk=idle]]:px-2 [&_button[data-talk=idle]]:text-sm [&_button[data-talk=idle]]:after:content-[attr(aria-label)]";
 
 interface Props {
   open: OpenNote;
@@ -126,7 +126,7 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
                 </p>}
           <p role="status" aria-live="polite" title={open.saveError ?? undefined}
             className={cn("flex-none text-meta", saved ? "text-muted-foreground" : open.save === "conflict" || open.save === "error" ? "font-medium text-tone-danger-fg" : "text-fg-subtle", saved && (writing || tab === "original") && "sr-only @3xl/note:not-sr-only")}>{SAVE_TEXT[open.save]}</p>
-          {!readOnly && <div className={cn(MIC, (writing || tab === "original") && "@max-3xl/note:[&_button[aria-label=Talk]]:after:hidden")}><MicButton onText={heard} /></div>}
+          {!readOnly && <div className={cn(MIC, (writing || tab === "original") && "@max-3xl/note:[&_button[data-talk=idle]]:after:hidden")}><MicButton onText={heard} /></div>}
         </div>
         {notKept !== null && (
           <div role="alert" className="flex items-start gap-2 border-b py-1.5 pl-1 text-sm text-tone-danger-fg">

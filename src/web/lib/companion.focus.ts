@@ -12,15 +12,13 @@ import { readSelection } from "./selection.use.ts";
 
 export const CLICK_FRESH_MS = 20_000;
 export const HOVER_HOLD_MS = 300;
-/** Marks controls whose clicks are not pointing: their clicks and hovers are ignored. */
+/** Marks controls whose clicks are not pointing: their clicks and hovers are ignored. The mic, "End conversation" and the send buttons outside the composer carry it. */
 export const FOCUS_SKIP_ATTR = "data-focus-skip";
 /** The companion's own parts (conversation.app.ts COMPANION_ATTR; not imported: that module imports this one). */
 const COMPANION_ATTR = "data-companion";
 /** The chat composer's textarea id (workspace.composer.tsx COMPOSER_ID) and its box's class. */
 const COMPOSER_ID = "workspace-composer";
 const COMPOSER_CLASS = "group/composer";
-/** Names of the mic and conversation buttons (mic.button.tsx, conversation.button.tsx) and the composer's send buttons. */
-const TALK_LABELS = new Set(["Talk", "Stop and write it down", "Conversation", "End conversation", "Send", "Send message"]);
 /** A held guess (from speech start) is used by the send that follows within this time, else captured again. */
 export const HELD_FOCUS_MS = 60_000;
 
@@ -39,12 +37,11 @@ const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** Whether el sits in a part the owner keeps to himself (or a private one), or in a control marked as not pointing. */
 const skipped = (el: El): boolean => isPrivate(el) || chainOf(el).some((n) => n.drive === "owner") || hasSkip(el);
-/** Inside a control for talking to the manager: marked to skip, the companion, the composer, or a mic or send button. */
+/** Inside a control for talking to the manager: marked to skip (the mic, a send button), the companion or the composer. */
 function hasSkip(el: El): boolean {
   for (let p: El | null = el; p; p = p.parentElement) {
     if (p.getAttribute(FOCUS_SKIP_ATTR) !== null || p.getAttribute(COMPANION_ATTR) !== null || p.getAttribute("id") === COMPOSER_ID) return true;
     if ((p.getAttribute("class") ?? "").split(/\s+/).includes(COMPOSER_CLASS)) return true;
-    if (p.tagName === "BUTTON" && TALK_LABELS.has(p.getAttribute("aria-label") ?? "")) return true;
   }
   return false;
 }

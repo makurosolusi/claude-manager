@@ -10,6 +10,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { cacheHitRate, fmtInt, fmtPct, fmtUsd, plural } from "@/lib/format.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { facesOf, projectName, type ProjectCardModel } from "@/lib/projects.view.ts";
 import { CACHE_GOOD, CACHE_POOR, cacheLevel, sessionStatus } from "@/lib/status.level.ts";
@@ -67,6 +68,7 @@ const Shimmer = ({ className }: { className: string }) => <span aria-hidden clas
 
 /** Grid card: name over parent path, live pulse, spend sparkline, cost and share, sessions, cache health and faces; worktrees are included in every number. */
 export const ProjectCard = memo(function ProjectCard({ card, insight, now, totalCost, managers, href, menu }: Props) {
+  useLang();
   const { row: r, worktrees, total: t } = card;
   const share = totalCost > 0 ? t.cost_usd / totalCost : 0;
   const name = projectName(r);

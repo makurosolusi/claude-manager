@@ -1,0 +1,1 @@
+**Risky buttons are held in Indonesian too.** When a manager works on a web page or in the dashboard for you, a button such as Hapus, Bayar or Izinkan now waits for you like Delete, Pay or Allow, and fields such as Kata sandi stay yours to fill in.

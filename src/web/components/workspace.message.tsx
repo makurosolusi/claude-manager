@@ -9,18 +9,22 @@ import { Markdown } from "@/components/claude.md.preview.tsx";
 import { PathsProvider } from "@/components/chat.path.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
 import { plainMarkers } from "../../voice/voice.plain.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import { thoughtLabel } from "@/lib/workspace.model.ts";
 
 /** How long the Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
 
-/** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). Its markdown is read again only when the text changes. */
-export const Prose = memo(({ text, caret = false }: { text: string; caret?: boolean }) => (
-  <div className="flex min-w-0 flex-col gap-3 text-[15px] leading-[1.7] break-words [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0">
-    <PathsProvider text={text} caret={caret}><Markdown text={plainMarkers(text)} /></PathsProvider>
-    {caret && <p className="-mt-3"><StreamCaret /></p>}
-  </div>
-));
+/** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). Its markdown is read again only when the text changes (or the page's language, for the buttons on code). */
+export const Prose = memo(({ text, caret = false }: { text: string; caret?: boolean }) => {
+  useLang();
+  return (
+    <div className="flex min-w-0 flex-col gap-3 text-[15px] leading-[1.7] break-words [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0">
+      <PathsProvider text={text} caret={caret}><Markdown text={plainMarkers(text)} /></PathsProvider>
+      {caret && <p className="-mt-3"><StreamCaret /></p>}
+    </div>
+  );
+});
 
 /** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open; `owner` is the message uuid once it is stored. */
 export const UserBubble = ({ children, images, owner }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string }) => (

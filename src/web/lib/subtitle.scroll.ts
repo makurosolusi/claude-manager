@@ -31,7 +31,7 @@ export function spokenIndex(texts: readonly string[], clipText: string): number 
 
 /** The block (paragraph, list item) of the chat that the clip reads; the latest reply when the words are not found. */
 export function findSpoken(box: ParentNode, clipText: string): HTMLElement | null {
-  const items = [...box.querySelectorAll<HTMLElement>('ol[aria-label="Conversation"] > li')];
+  const items = [...box.querySelectorAll<HTMLElement>('ol[data-select-source="chat"] > li')]; // workspace.chat.tsx
   const i = spokenIndex(items.map((e) => e.textContent ?? ""), clipText);
   if (i < 0) return box.querySelector<HTMLElement>("li[data-last]") ?? items.at(-1) ?? null;
   const item = items[i]!;

@@ -1,6 +1,7 @@
 import type { ProjectPath } from "./project.path.ts";
 import type { Tier } from "../config/config.store.ts";
 import type { DayModelRow, Totals, UsageRow } from "../db/stats.repository.ts";
+import type { Lang } from "../lang/lang.ts";
 export type { DayModelRow, Totals, UsageRow };
 export type Usage = Omit<UsageRow, "key">;
 export interface Page<T> { items: T[]; page: number; pageSize: number; total: number }
@@ -74,8 +75,8 @@ export interface LiveSession { id: string; title: string | null; project_cwd: st
 /** Step of the background sync tick: ingest transcripts, end an expired sleep, keep the managers engine up, push the budget, close archived chats. */
 export type SyncStep = "ingest" | "sleep" | "engine" | "budget" | "archive";
 export interface SyncMeta { synced_at: string | null; changed_at: string | null; error: string | null; /** The step a tick is on and when that step began; absent between ticks. A step that runs long holds up the next ingest. `age_ms`: how long it has run, measured by the server when /api/meta answered. */ busy?: { step: SyncStep; since: string; age_ms?: number }; /** Server-measured ms since `synced_at` when /api/meta answered (no client clock involved). */ synced_age_ms?: number; /** Client only: when the page received this meta (its own clock), to age the server's numbers between polls. */ received_at?: number; /** Non-fatal sync notes (e.g. the policy audit was not ingested); empty when clean. */ warnings: string[]; interval_ms: number; /** Set by /api/meta: privacy mode is on and the server withholds machine details (see privacy.state.ts). */ privacy?: boolean }
-/** /api/meta body: sync state, configured model ID per tier, and the role roster. */
-export type DashboardMeta = SyncMeta & { tiers: Record<Tier, string>; roles: MetaRole[] };
+/** /api/meta body: sync state, configured model ID per tier, the role roster, and the interface's language (absent from an older server). */
+export type DashboardMeta = SyncMeta & { tiers: Record<Tier, string>; roles: MetaRole[]; lang?: Lang };
 /** A resolved role: preset vs custom decides how the web renders its badge. */
 export interface MetaRole { name: string; tier: Tier; source: "preset" | "custom" }
 export interface ApiError { error: string }

@@ -7,6 +7,7 @@ import { useLongPress } from "@/components/people.menu.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { shown } from "@/lib/inbox.thread.view.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import { cutLong, emojiOnly, rowKey, textParts, type ShownMessage } from "@/lib/people.text.ts";
 import { clock, DELETED, joinedText, NOT_SENT, UNKNOWN } from "@/lib/people.words.ts";
 
@@ -59,6 +60,7 @@ export interface BubbleProps { message: ShownMessage; name: string; /** Same sen
 
 /** One message. Own ones right in a soft tone, theirs left; the time and ticks sit inside, on the last line when there is room. */
 export const PeopleBubble = memo(function PeopleBubble({ message: m, name, tight, tail, flash, stop, acts }: BubbleProps) {
+  useLang();
   const { mine, file } = m;
   const key = rowKey(m);
   const press = useLongPress((el) => acts.menu(m, el));
