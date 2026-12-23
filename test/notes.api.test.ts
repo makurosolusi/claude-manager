@@ -147,6 +147,33 @@ describe("notes routes", () => {
     for (const agent of [true, false]) expect((await as(agent, "POST", `${id}/summarise`)).status).toBe(409);
     host.dispose();
   });
+  test("the owner keeps spoken text and filters by kind; an agent can't add it and never reads it", async () => {
+    const { mod, host, sent } = setup();
+    const { note } = (await (await send(mod, "POST", "/api/notes", { title: "Idea" })).json()) as { note: { id: string } };
+    const path = `/api/notes/${note.id}/voice`;
+    expect(isWriteRoute("POST", path)).toBe(true);
+    expect((await send(mod, "POST", path, {})).status).toBe(400);
+    expect((await send(mod, "POST", path, { text: "  " })).status).toBe(400);
+    expect((await send(mod, "POST", path, { text: "a".repeat(20_001) })).status).toBe(400);
+    expect((await send(mod, "POST", path, { text: "as I said it" })).status).toBe(200);
+    const as = async (agent: boolean, method: string, url: string) => {
+      const req = new Request(`${BASE}${url}`, { method, headers: { ...H, "content-type": "application/json" }, ...(method === "GET" ? {} : { body: '{"text":"agent words"}' }) });
+      if (agent) markActor(req, "manager:abc");
+      const res = (await (method === "GET" ? mod.read(db, new URL(req.url), req, RW) : mod.write(req, db, url, RW, PORT)))!;
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const before = sent.length;
+    expect((await as(true, "POST", path)).status).toBe(409);
+    expect(sent).toHaveLength(before);
+    expect((await as(false, "GET", `/api/notes/${note.id}`)).body.note.spoken).toMatchObject([{ text: "as I said it" }]);
+    const read = (await as(true, "GET", `/api/notes/${note.id}`)).body.note;
+    expect(read).toMatchObject({ kind: "voice" });
+    expect(read).not.toHaveProperty("spoken");
+    expect((await as(false, "GET", "/api/notes?kind=voice")).body).toMatchObject({ total: 1, facets: { kind: { voice: 1 } } });
+    expect((await as(false, "GET", "/api/notes?kind=text")).body.total).toBe(0);
+    expect((await as(false, "GET", "/api/notes?kind=audio")).status).toBe(400);
+    host.dispose();
+  });
   test("the route table knows the write routes and nothing else", () => {
     for (const [m, p] of [["POST", "/api/notes"], ["POST", "/api/notes/assets"], ["PUT", "/api/notes/abcdef123456"], ["POST", "/api/notes/abcdef123456/pin"], ["POST", "/api/notes/abcdef123456/items/a-b/task"]] as const) expect([m, p, isWriteRoute(m, p)]).toEqual([m, p, true]);
     for (const [m, p] of [["GET", "/api/notes"], ["DELETE", "/api/notes/abcdef123456"], ["POST", "/api/notes/abcdef123456/delete"], ["POST", "/api/notes/short/pin"]] as const) expect([m, p, isWriteRoute(m, p)]).toEqual([m, p, false]);

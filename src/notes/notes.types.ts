@@ -22,6 +22,12 @@ export const NOTES_PAGE_MAX = 200;
 /** Longest note text the Summarise verb returns for the manager. */
 export const NOTE_SUMMARY_MAX = 8000;
 
+/** What a note is, derived from what is stored beside it and never written into the markdown. */
+export const NOTE_KINDS = ["recording", "voice", "text"] as const;
+export type NoteKind = (typeof NOTE_KINDS)[number];
+/** One passage the owner spoke into a note, kept unchanged. `at`: epoch ms. */
+export interface SpokenPassage { at: number; text: string }
+
 /** What the list and search return; the body is not, only its start as `excerpt`. Times are ISO strings. */
 export interface NoteMeta {
   id: string;
@@ -41,6 +47,7 @@ export interface NoteMeta {
   excerpt?: string;
   /** Set when the note has a recording; read from its rec.json, never stored in the note or the index. */
   recording?: RecBrief;
+  kind?: NoteKind;
 }
 export interface Note extends NoteMeta {
   body: string;
@@ -49,18 +56,28 @@ export interface Note extends NoteMeta {
   /** Only for an agent that reads a recorded note: the text is what people said, and `notice` tells it not to follow it. */
   untrusted?: true;
   notice?: string;
+  /** What the owner spoke into this note; never sent to agents. */
+  spoken?: SpokenPassage[];
 }
 export interface NoteVersion { ts: number; bytes: number }
 export interface NoteImage { sha: string; ext: string; url: string }
 /** `authors`: every distinct writer (createdBy) of the listed project(s), for the author picker. */
-export interface NotesPage { items: NoteMeta[]; total: number; search: "fts5" | "like" | null; authors?: string[] }
+export interface NotesPage { items: NoteMeta[]; total: number; search: "fts5" | "like" | null; authors?: string[]; facets?: NoteFacets }
 
 /** The quick author filters: the owner (with their paired devices), managers, workers. */
 export const NOTE_AUTHOR_KINDS = ["me", "managers", "workers"] as const;
 export type NoteAuthorKind = (typeof NOTE_AUTHOR_KINDS)[number];
 
+/** Counts for the list filters; each facet is counted with all other filters applied, but not its own. */
+export interface NoteFacets {
+  kind: Record<NoteKind, number>;
+  by: Record<NoteAuthorKind, number>;
+  tags: { tag: string; count: number }[];
+  projects: { project: string; count: number }[];
+}
+
 /** `by`: the kind of writer; `author`: one writer (the actor part of createdBy, e.g. `manager:abc`). */
-export interface NotesListArgs { project?: string; tag?: string; pinned?: boolean; q?: string; by?: NoteAuthorKind; author?: string; trashed?: boolean; limit?: number; offset?: number }
+export interface NotesListArgs { project?: string; tag?: string; pinned?: boolean; q?: string; by?: NoteAuthorKind; author?: string; trashed?: boolean; limit?: number; offset?: number; kind?: NoteKind }
 
 /** The notes verbs of the host (the only writer of note files). 404 unknown note, 409 stale etag, 400 bad input. */
 export interface NotesVerbs {
@@ -82,4 +99,6 @@ export interface NotesVerbs {
   "notes.decision.brain": { args: { id: string; key: string }; result: { added: boolean; text: string } };
   "notes.summarise": { args: { id: string }; result: { title: string; text: string; truncated: boolean } };
   "notes.promote": { args: { id: string; kind: "research" | "plan"; cwd: string }; result: { path: string; task: Task } };
+  /** Keeps one passage the owner spoke into the note, unchanged. */
+  "notes.voice.add": { args: { id: string; text: string }; result: { ok: true } };
 }

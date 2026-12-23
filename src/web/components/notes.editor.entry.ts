@@ -43,6 +43,8 @@ export interface NotesEditorHandle {
   /** Links the selection to `href`, or removes the link when null. */
   setLink: (href: string | null) => void;
   addImages: (files: File[]) => void;
+  /** Puts plain words where the cursor is, or in a new paragraph at the end when the owner has not clicked into the text yet. */
+  insertText: (text: string) => void;
   focus: () => void;
   destroy: () => void;
 }
@@ -81,6 +83,23 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
   let reported: string | null = null;
   const insertImage = (url: string, alt: string) => editor.chain().focus().setImage({ src: url, alt }).run();
   const upload = (files: File[]) => void addImages(files, o.upload, insertImage, o.onProblem);
+
+  let placed = false; // the owner has put the cursor somewhere
+  const insertText = (text: string) => {
+    const { doc, selection } = editor.state;
+    const chain = editor.chain();
+    if (!placed && !editor.isEmpty) {
+      chain.insertContentAt(doc.content.size, { type: "paragraph", content: [{ type: "text", text }] }).focus("end").run();
+      return;
+    }
+    // After a selection, not over it: words that are heard never replace words that are written.
+    const at = selection.$to;
+    const { parent, parentOffset: i } = at;
+    const before = parent.isTextblock && i > 0 ? parent.textBetween(i - 1, i, " ", " ") : " ";
+    const after = parent.isTextblock && i < parent.content.size ? parent.textBetween(i, i + 1, " ", " ") : " ";
+    const words = `${/\s/.test(before) ? "" : " "}${text}${/[\s.,;:!?)]/.test(after) ? "" : " "}`;
+    chain.insertContentAt(at.pos, { type: "text", text: words }).focus().run();
+  };
 
   const run = (cmd: EditorCommand) => {
     if (cmd === "image") { choosePictures(upload); return; }
@@ -133,6 +152,7 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
       reported = md;
       o.onChange(md);
     },
+    onFocus: () => { placed = true; },
     onTransaction: () => o.onTransaction(),
   });
 
@@ -147,6 +167,7 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
     linkHref: () => (editor.getAttributes("link").href as string | undefined) ?? null,
     setLink: (href) => { const c = editor.chain().focus().extendMarkRange("link"); (href ? c.setLink({ href }) : c.unsetLink()).run(); },
     addImages: upload,
+    insertText,
     focus: () => editor.commands.focus(),
     destroy: () => editor.destroy(),
   };

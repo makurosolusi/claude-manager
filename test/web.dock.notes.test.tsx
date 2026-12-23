@@ -44,6 +44,14 @@ describe("the Notes widget", () => {
     expect(out.match(/<time /g)).toHaveLength(3);
     expect(out).toMatch(/title="Updated [^"]*&#10;Created [^"]*"|title="Updated [^"]*\nCreated [^"]*"/);
   });
+  test("a row shows what the note is, and a recording its length or that it is running", () => {
+    const out = view([note("n1", { kind: "recording", recording: { seconds: 724, state: "ready" } }), note("n2", { kind: "voice" }), note("n3"), note("n4", { recording: { seconds: 3, state: "recording" } })]);
+    expect(out.match(/aria-label="Recording"/g)).toHaveLength(2);
+    expect(out).toContain('aria-label="Voice note"');
+    expect(out).toContain('aria-label="Text note"');
+    expect(text(out)).toContain("12:04");
+    expect(text(out)).toContain("Recording now");
+  });
   test("an untitled note is named by its first line and previews the rest", () => {
     const out = text(view([note("n1", { title: "Untitled note", excerpt: "# Call the bank\nask about the **fee**" })]));
     expect(out).toContain("Call the bank");

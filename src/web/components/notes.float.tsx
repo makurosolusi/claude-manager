@@ -11,8 +11,8 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { inOwnKeys, isNotesShortcut, noteHeading, NOTES_PANEL_EVENT, notesShortcutLabel, type PanelRequest } from "@/lib/notes.float.ts";
 import { createNote } from "@/lib/notes.client.ts";
-import { useNotesList } from "@/lib/notes.list.use.ts";
-import type { Scope } from "@/lib/notes.view.ts";
+import { useNoteRoots, useNotesList } from "@/lib/notes.list.use.ts";
+import { NO_FILTER, projectOf, type NoteFilter } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { notesMark, notesWords } from "@/lib/workspace.floats.ts";
@@ -20,7 +20,6 @@ import { useFloatPeers } from "@/lib/workspace.floats.use.ts";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
 
 export const NOTES_SHORTCUT = notesShortcutLabel(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
-const ALL: Scope = { kind: "all" };
 const PANEL_ID = "notes-float";
 /** Fields that keep their own keys (N types an "n" there), and the Record dialog, which opens inside the panel. */
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], dialog";
@@ -57,26 +56,27 @@ export function NotesFloat({ badge = 0 }: { badge?: number }) {
 export const isNewNoteKey = (e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): boolean =>
   e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
 
-/** Where a note started here goes: the open project, else no project. */
+/** Where a note started here goes when the list shows no single project: the open project, else no project. */
 const panelProject = (): string => parseHash(location.hash).params.get("root") ?? GLOBAL_PROJECT;
 
 function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId: (id: string | null) => void; close: () => void }) {
   const now = useNow();
-  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<NoteFilter>(NO_FILTER);
   const [version, setVersion] = useState(0);
-  const [tag, setTag] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const list = useNotesList(ALL, query, tag, false, version);
+  const roots = useNoteRoots();
+  const list = useNotesList(filter, false, version);
+  const project = projectOf(filter.scope) ?? panelProject();
   const quick = useNoteQuickActions(() => setVersion((v) => v + 1));
   const [title, setTitle] = useState<string | null>(null);
   const back = () => { setNoteId(null); setTitle(null); setVersion((v) => v + 1); };
   const create = useCallback(async () => {
     setCreating(true); setProblem(null);
     try {
-      setNoteId((await createNote({ project: panelProject() })).note.id);
+      setNoteId((await createNote({ project })).note.id);
     } catch (e) { setProblem(couldnt("start a note", whyFailed(e))); } finally { setCreating(false); }
-  }, [setNoteId]);
+  }, [setNoteId, project]);
   useEffect(() => {
     if (noteId) return;
     const onKey = (e: KeyboardEvent) => {
@@ -86,7 +86,6 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [noteId, create]);
-  const filtered = !!(query || tag);
   return (
     <FloatPanel id={PANEL_ID} label="Notes" title={noteId ? noteHeading(title) : undefined} fullHref={hashHref("/notes", noteId ? { id: noteId } : {})} close={close}
       back={noteId ? { label: "All notes", onClick: back } : undefined} bare={!!noteId}>
@@ -95,15 +94,11 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
         : (
           <>
             {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-            <NotesList items={list.items} total={list.total} loading={list.loading} error={list.error} selectedId={null} query={query} tag={tag} now={now} onQuery={setQuery} onTag={setTag}
-              onOpen={setNoteId} actions={quick.actions}
-              toolbar={<>
-                <Button size="sm" variant="outline" onClick={() => void create()} disabled={creating} aria-keyshortcuts="N" title="New note (N)" className="flex-none max-sm:h-11"><Plus aria-hidden />{creating ? "Starting…" : "New note"}</Button>
-                <RecordButton target={{ project: panelProject() }} onStarted={setNoteId} />
-              </>}
-              empty={filtered
-                ? { title: "No notes match", line: "Try other words, or clear the tag filter.", action: tag ? { label: "Clear filter", onClick: () => setTag(null) } : undefined }
-                : { title: "No notes yet", line: "Jot down ideas, meeting notes and decisions; your managers can write here too.", action: { label: "New note", onClick: () => void create() } }} />
+            <div className="grid flex-none grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <Button size="sm" onClick={() => void create()} disabled={creating} aria-keyshortcuts="N" title="New note (N)"><Plus aria-hidden />{creating ? "Starting…" : "New note"}</Button>
+              <RecordButton target={{ project }} onStarted={setNoteId} />
+            </div>
+            <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={setNoteId} onNew={() => void create()} actions={quick.actions} surface="panel" />
             {quick.toast}
           </>
         )}

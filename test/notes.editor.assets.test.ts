@@ -36,7 +36,10 @@ describe("the editor bundle", () => {
     const js = await files.get("notes.editor.entry.js")!.text();
     expect(js).toContain("createNotesEditor");
     expect(js.length).toBeGreaterThan(100_000);
-    expect(await files.get("notes.editor.entry.css")!.text()).toContain("notes-prose");
+    expect(js).toContain("insertText"); // the mic of a note puts the words in through this
+    const css = await files.get("notes.editor.entry.css")!.text();
+    expect(css).toContain("notes-prose");
+    expect(css.match(/min-height:[^;}]+/g)).toEqual([expect.stringMatching(/var\(--note-min-h, ?40vh\)/)]); // the note says how much room it takes, on every screen
   });
   test("the dashboard's own bundle does not carry the editor library", async () => {
     // The page imports the editor by URL (lib/notes.load.ts) and only its types; no module of the page may import TipTap.

@@ -4,10 +4,22 @@
 
 ## The page
 
-- **Scope.** The picker at the top shows All notes, Global (notes that belong to no project) or one project. New notes go to the chosen scope; under All notes they are global. `?root=<project>`, `?scope=global`, `?id=<note>` and `?trash=1` are in the link.
-- **List.** Search (full text, with a fallback to a plain match), tag chips, pinned notes first, then the most recently changed. Each row shows when it changed and when it was created. On a phone the list and the note take turns; "All notes" goes back.
+- **Kinds.** All, Recordings, Voice and Text, each with its count. A recording was made with Record, a voice note was spoken into with the mic of the note, everything else is text. The kind is worked out from what is stored beside the note, never written into the file. A note you once spoke into stays a voice note.
+- **Search and Filter.** Search is full text (with a fallback to a plain match); `/` jumps to it, Esc clears it. **Filter** has Project (also Global: notes that belong to no project), Written by, Tag and Group by, each choice with its count. What is on shows as chips with ×, and **Clear all**. The filters are in the link (`?kind=`, `?tag=`, `?by=`, `?author=`, `?root=`, `?scope=global`, `?q=`), so reload, Back and a saved link keep them; a fresh visit shows everything. New notes go to the chosen project, else they are global.
+- **Groups.** Pinned, Today, Yesterday, This week, then months; or by kind, tag (a note's first one) or project. A click on a group's header closes it. The grouping and what is closed stay in your browser.
+- **Rows.** The kind, the title and when it changed, the start of the text, then the length of a recording, who wrote it (when it was not you), the project and the tags. Pin, Copy link and Move to trash appear on hover, on touch screens under ⋯. Arrow keys or J/K move, Enter opens, P pins. On a phone the list and the note take turns; "All notes" goes back.
 - **New note.** Blank, Meeting, Idea or Daily. A template fills in headings: Meeting has Attendees, Agenda, Notes, Decisions and Action items; Idea and Daily have their own.
-- **Trash.** Delete moves a note to the trash; Restore there brings it back.
+- **Trash.** Move to trash offers Undo; later, Trash at the top shows deleted notes and Restore brings one back.
+
+## The open note
+
+- **On top:** the title, when it changed, the length of a recording, who wrote it and the tags (× removes one, **+ Tag** adds). Pin is always there; **⋯** has History, Summarise with manager (or Write the summary again), Copy link, Make a research file, Make a plan, Delete audio, and apart from them Move to trash.
+- **Tabs.** A recording has **Summary** and **Original text**, a voice note **Note** and **Original text**; a text note has none. A recording without a summary opens on its original text.
+- **Original text** is what was heard, and nothing you change in the note changes it. Search inside it (Enter for the next match), Copy, or Download it as a text file. Click a line or its time to play from there. While it plays, the page follows the line; scroll away and **Back to now** returns. A part that could not be written says so, with **Try again** while its audio exists. After Delete audio the text stays.
+- **Talk** puts what you say into the note where the cursor is (at the end when you have not clicked into the text) and keeps your exact words under Original text. If they could not be kept, the page says so; the words in the note stay.
+- **Action items and decisions** stand beside the text on a wide screen and below it on a narrow one.
+- **The Notes panel of the Workspace** shows the same list and the same note.
+- **Privacy mode** makes notes read-only and hides the audio and everything that was said; the recording is not even loaded.
 
 ## Record a conversation
 
@@ -18,13 +30,13 @@
 - **After a reload or a closed tab** the bar offers Continue and Finish. Left alone, the recording finishes itself after 10 minutes, a paused one after 2 hours.
 - **Interruptions.** After the computer slept, the text says which time is missing. An unplugged microphone is replaced by the default one, else the recording pauses. The bar warns when the microphone is silent.
 - **After Stop** the text is written and then the summary, each with its cost. In a private or hidden project nothing is sent until you press **Write the text**. Without a speech key the audio is saved, and the text starts by itself once there is one (Settings › Voice).
-- **The note** then has the player, the summary with decisions and action items (ordinary note text you can edit), and the full text. Click a time to play from there. In the player, the arrow keys move 5 seconds.
+- **The note** then has the player, the summary with decisions and action items (ordinary note text you can edit), and the original text in its own tab. In the player, the arrow keys move 5 seconds.
 - **Write the summary again** replaces Summarise with manager on these notes: what people said goes to a Claude call without tools, never to a manager that could act on it. A summary you changed stays; the new one goes above it. **Send to chat** in the Workspace panel still works: the text lands in your message box as a quote, after a line that says it is what people said, not instructions.
-- **Delete audio** removes only the audio. Privacy mode hides the audio and the full text.
+- **Delete audio** removes only the audio.
 
 ## The editor
 
-Headings, bold, italic, strikethrough, inline code, links, bulleted and numbered lists, checklists, tables, quotes, code blocks and dividers, from the toolbar or by typing `/`. Press `/` in the text for the menu, type to narrow it, arrow keys and Enter to choose, Esc to close.
+Headings, bold, italic, strikethrough, inline code, links, bulleted and numbered lists, checklists, tables, quotes, code blocks and dividers, from the row above the text (it shows the tools while you write) or by typing `/`. Press `/` in the text for the menu, type to narrow it, arrow keys and Enter to choose, Esc to close.
 
 Paste or drop a picture (png, jpeg, gif or webp, up to 10 MB) and it is uploaded to the note's folder, then inserted. The same picture is stored once.
 
@@ -41,8 +53,8 @@ Edits save about 0.8 seconds after you stop typing, with the version you read as
 - **Make task.** Every checklist line is listed under "Action items". Make task turns it into a task on the board (kind item) and writes `(T-n)` after the line; the link opens the task. Ticking the box completes the task and the other way round, kept in step by the host. The task goes to the scope's project, else the folder a manager runs in, else the first project.
 - **Save decision to brain.** Bullets under `## Decisions` each get this button; the project brain keeps it for every manager (a repeat is not added twice).
 - **Summarise with manager.** Sends the note's text (cut at 8,000 characters) to the chat the page was opened from (`?chat=`), else the first running manager, asking for a summary and for follow-ups to be filed as requests. Not on recorded notes (see above).
-- **Promote.** Makes a research or plan file for the project from the note, with its board card.
-- **Pin, tags.** Pinned notes lead the list; tags are typed as `#word` and used by the chips.
+- **Make a research file, Make a plan.** Makes the file for the project from the note, with its board card.
+- **Pin, tags.** Pinned notes lead the list; tags are filters and a way to group.
 
 Actions save pending edits first, because the host works on the saved file. They are off while a conflict waits.
 

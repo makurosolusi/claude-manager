@@ -140,6 +140,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/dashboard/rebind/confirm", reason: "dashboard only: the page that opened the new address proves it arrived, with the one-time code of that change; without it the old address comes back" },
   { method: "POST", path: "/api/workspace/upload", reason: "dashboard only: the browser sends raw file bytes (a dropped file or pasted image); an agent writes files with its own tools" },
   { method: "POST", path: "/api/notes/assets", reason: "dashboard only: the notes editor sends raw image bytes (a pasted or dropped picture); an agent writes files with its own tools" },
+  { method: "POST", path: "/api/notes/:id/voice", reason: "dashboard only: keeps what the owner spoke into a note with the page's mic as its original text; the route refuses agent callers, and an agent writes a note's text with `notes.edit`" },
   { method: "POST", path: "/api/recordings", reason: VOICES },
   { method: "POST", path: "/api/recordings/:note/parts", reason: VOICES },
   { method: "POST", path: "/api/recordings/:note/state", reason: VOICES },
