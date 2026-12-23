@@ -14,7 +14,9 @@ export interface InboxRequestProps {
   review: MessageReview;
   /** Who wrote, already safe to show. */
   from: string;
-  /** The friend's words as stored; null when they are not on this device. */
+  /** Set when the message goes to the manager by itself later, and says when: no card then. */
+  later?: string | null;
+  /** The friend's words as stored, shown in the bubble above; null when they are not on this device. */
   text: string | null;
   file?: PeerFileView | null;
   /** The manager the message was written to; null when none on this device. */
@@ -98,9 +100,10 @@ export function InboxRequest(p: InboxRequestProps) {
       onConfirm={() => { setConfirming(false); act("reject-block"); }} onCancel={() => setConfirming(false)} />
   );
 
-  if (p.sent || (p.review.state === "direct" && !p.waits)) {
+  if (p.sent || p.later || (p.review.state === "direct" && !p.waits)) {
     return (
       <div className="flex flex-col items-start gap-1">
+        {p.later && !p.sent && <p className="text-xs text-muted-foreground">{p.later}</p>}
         {p.sent && manager && <p ref={p.note ? undefined : after} tabIndex={-1} role="status" className="focus-ring rounded-sm text-xs text-muted-foreground">{sentLine(manager)}</p>}
         {menu(<>{send}{yes}{no}{another}{block}{hint}</>)}
         {picker}
@@ -116,11 +119,7 @@ export function InboxRequest(p: InboxRequestProps) {
     <section aria-label={title} data-companion-row="never" className={`flex min-w-0 flex-col gap-2 rounded-xl border-2 bg-card p-3 text-sm text-card-foreground ${asks ? "border-tone-warning" : ""}`}>
       <h4 className="font-semibold [overflow-wrap:anywhere]">{title}</h4>
       {p.review.ask && <p className="[overflow-wrap:anywhere] text-muted-foreground">{revealHidden(p.review.ask).text}</p>}
-      {words === null ? <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p> : (
-        <blockquote tabIndex={0} aria-label={`${p.from}'s own words`} className="focus-ring max-h-48 overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {words.text || "No text, only a file."}
-        </blockquote>
-      )}
+      {words === null && <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p>}
       {words?.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
       {p.file && <p className="text-xs break-all text-muted-foreground">Attached: {fileLine(p.file)} (the manager only learns the file exists)</p>}
       <div className="flex flex-wrap items-center gap-2 max-sm:[&>button]:flex-1">

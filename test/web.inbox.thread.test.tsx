@@ -9,7 +9,7 @@ import {
 } from "../src/web/components/inbox.thread.tsx";
 import { fileLine } from "../src/web/components/peers.chat.file.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
-import { decide, findManager, oneAtATime, outcomeText, revealHidden, type Act } from "../src/web/lib/inbox.thread.view.ts";
+import { decide, findManager, oneAtATime, outcomeText, revealHidden, type Act, type WaitingItem } from "../src/web/lib/inbox.thread.view.ts";
 import type { MessageReview, ReviewItem } from "../src/web/lib/messages.client.ts";
 
 // test-only fixtures: invented people and devices
@@ -50,7 +50,7 @@ describe("hidden characters", () => {
   });
   test("a joiner outside an emoji is shown", () => expect(revealHidden("a‍b").text).toBe("a⟨U+200D⟩b"));
   test("the card, the bubble and file names show them", () => {
-    const out = card({ text: "delete ‮txt.all" });
+    const out = body([msg({ text: "delete ‮txt.all", review: review() })]);
     expect(out).toContain("delete ⟨U+202E⟩txt.all");
     expect(out).toContain("Hidden characters found");
     expect(body([msg({ text: "a​b" })])).toContain("a⟨U+200B⟩b");
@@ -60,16 +60,14 @@ describe("hidden characters", () => {
 
 describe("request card", () => {
   test("says who asks for what, the friend's words in full, and the four buttons", () => {
-    const long = "word ".repeat(600) + "THE-END";
-    const out = card({ text: long });
+    const out = body([msg({ text: "word ".repeat(600) + "THE-END", review: review() })]);
     expect(out).toContain("Rusa asks for work");
     expect(out).toContain("fix the login page");
-    expect(out).toContain("THE-END");
-    expect(out).toContain("overflow-y-auto");
+    expect(out.split("THE-END")).toHaveLength(2); // once, in the bubble the card hangs under
     for (const label of ["Yes, let Baru do it", ">No<", "Another manager…", ">Block<"]) expect(out).toContain(label);
   });
   test("friend text is never a link, image or HTML", () => {
-    const out = card({ text: '[x](https://evil.example) <img src="https://evil.example/a.png">' });
+    const out = body([msg({ text: '[x](https://evil.example) <img src="https://evil.example/a.png">', review: review() })]);
     expect(out).not.toMatch(/<(a|img)[\s>]/);
   });
   test("a phone sees why the decisions are off", () => {
@@ -246,6 +244,33 @@ describe("straight to the manager", () => {
     expect(header(withDirect(false))).toContain('aria-checked="false"');
     expect(header(withDirect(undefined))).not.toContain('role="switch"');
     expect(header(withDirect(true), true)).toMatch(/role="switch"[^>]*disabled=""/);
+  });
+  describe("the switch is on and a message waits all the same", () => {
+    const until = new Date(2026, 11, 23, 14, 5).getTime();
+    const held = (over: Partial<WaitingItem>): WaitingItem => ({ ...review({ ask: null }), fromDevice: "THEM", msgId: "1", threadId: "T1", target: "ME/web", toHandle: null, at: NOW, decidedAt: null, decidedBy: null, tag: "TH", name: "Nabila", ...over });
+    const withHeld = (...waits: WaitingItem[]): ThreadData => ({ ...data([greeting({ desk: null, review: review({ ask: null }) })]), waits });
+    const head = (d: ThreadData, direct = true) => html(createElement(ThreadHeader, { data: d, meta: withDirect(direct), now: NOW, phone: false, busy: false, onMute: () => {}, onNewTopic: () => {}, onReplies: () => {}, onDirect: () => {}, onBlock: () => {} }));
+
+    test("the line by the switch names the reason; off, or with only a request, it says nothing", () => {
+      expect(head(withHeld(held({ held: "first" })))).toContain("Their first message to Baru waits for you.");
+      expect(head(withHeld(held({ held: "unable" })))).toContain("Baru can&#x27;t take messages now, so this waits for you.");
+      expect(head(withHeld(held({ held: "limit", heldUntil: until })))).toContain("Hourly limit reached. The rest goes to Baru at 14:05.");
+      expect(head(withHeld(held({ held: null })))).toContain("A message here waits for you.");
+      expect(head(withHeld(held({ held: "limit", heldUntil: until }), held({ held: "first" })))).toContain("first message to Baru"); // what needs him comes first
+      for (const out of [head(withHeld(held({ held: "first" })), false), head(withHeld(held({ held: null, ask: "fix it" }))), head(withHeld())]) expect(out).not.toContain("waits for you.<");
+    });
+
+    test("one held by the hourly limit gets no card: it says when it goes in, the rest is in the menu", () => {
+      const out = body([], { data: withHeld(held({ held: "limit", heldUntil: until })) });
+      expect(out).toContain("Goes to Baru at 14:05.");
+      expect(out).not.toContain("wrote to Baru");
+      expect(out).toContain(">Send to Baru</button>");
+      expect(body([], { data: withHeld(held({ held: "first" })) })).toContain("Rusa wrote to Baru");
+    });
+
+    test("the card says nothing the bubble above it says already", () => {
+      expect(body([greeting()]).split("Hello there")).toHaveLength(2);
+    });
   });
   test("the manager reading is said in words, and its own answer has no automatic tag", () => {
     expect(body([greeting({ desk: "manager-running" })])).toContain("Baru is reading it…");

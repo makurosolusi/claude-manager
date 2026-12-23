@@ -17,7 +17,8 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import {
-  decide, failedLine, findManager, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, PHONE_DECIDE_HINT, readingLine, shown, THREAD_PAGE, tickText, type DeliveryView, type ThreadManager,
+  decide, failedLine, findManager, goesByItself, laterLine, MESSAGE_ONLY, MESSAGE_ONLY_HINT, offLine, oneAtATime, PAUSED_LINE, PHONE_DECIDE_HINT, readingLine, shown, THREAD_PAGE, tickText, waitsLine,
+  type DeliveryView, type ThreadManager, type WaitingItem,
 } from "@/lib/inbox.thread.view.ts";
 import { actOn, fetchReview, managerChoices, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
 import {
@@ -34,7 +35,7 @@ export const INBOX_THREAD_POLL_MS = 2_000;
 const META_POLL_MS = 10_000;
 
 export type ThreadMessageView = PeerMessage & { delivery?: DeliveryView | null; file?: PeerFileView | null; /** Null when the words are not on this device. */ missing?: boolean };
-export type ThreadData = Omit<PeerThreadView, "messages"> & { more?: boolean; messages: ThreadMessageView[]; /** No thread here: only waiting messages. */ orphan?: string };
+export type ThreadData = Omit<PeerThreadView, "messages"> & { more?: boolean; messages: ThreadMessageView[]; /** No thread here: only waiting messages. */ orphan?: string; /** This conversation's waiting messages, with why each waits. */ waits?: WaitingItem[] };
 export interface ThreadMeta { overview: PeersOverview; thread: PeerThread | null }
 
 /** Messages that wait without a thread on this device, shaped as a conversation so they can still be decided. */
@@ -139,13 +140,14 @@ export function ThreadBody(p: ThreadBodyProps) {
   const card = (m: ThreadMessageView) => {
     if (m.mine || !m.review) return null;
     const target = givenTo(m);
+    const later = m.review.state === "waiting" ? data.waits?.find((i) => i.id === m.review!.id && goesByItself(i)) : undefined;
     const yes = m.review.state === "forwarded" || m.review.state === "redirected";
     return (
       <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} manager={manager}
         givenTo={target} working={yes && target?.status === "working" && sinceManager.includes(m)} choices={choices} phone={p.phone}
         busy={p.busy === m.review.id} note={p.notes[m.review.id]} onDecide={(action, to) => p.onDecide(m, action, to)}
         handled={m.desk === "manager" || m.desk === "manager-running"} sent={p.sent?.has(m.review.id)}
-        waits={unanswered.includes(m) && (!m.desk || m.desk === "off" || m.desk === "failed")} />
+        later={later && laterLine(who, later.heldUntil)} waits={unanswered.includes(m) && (!m.desk || m.desk === "off" || m.desk === "failed")} />
     );
   };
 
@@ -194,6 +196,7 @@ export function ThreadHeader(p: ThreadHeaderProps) {
   const { manager, friend, contact, theirs, name, title, animal } = threadParts(p.data, p.meta);
   const off = p.busy || p.phone;
   const replies = contact?.perms.call === true;
+  const waits = contact?.direct && !contact.blocked ? waitsLine(p.data.waits ?? [], manager?.name ?? "your manager") : null;
   return (
     <header className="flex items-center gap-2 border-b bg-background px-2 py-1.5">
       {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:hidden" aria-label="Back to the list" onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
@@ -207,6 +210,7 @@ export function ThreadHeader(p: ThreadHeaderProps) {
           {contact?.direct !== undefined && !contact.blocked && (
             <DirectSwitch label={`Goes straight to ${manager?.name ?? "your manager"}`} checked={contact.direct} busy={p.busy} hint={p.phone ? PHONE_DECIDE_HINT : undefined} onChange={p.onDirect} />
           )}
+          {waits && <p role="status" className="text-tone-warning-fg">{waits}</p>}
         </div>
       </div>
       {!p.data.orphan && (
@@ -250,6 +254,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
   const load = useCallback(async () => {
     try {
       const next = await fetchThreadData(id, limit);
+      if (next.messages.some((m) => m.review?.state === "waiting" && !m.review.ask)) next.waits = (await fetchReview("waiting")).items.filter((i) => i.threadId === id);
       if (next.messages.some((m) => m.review?.state === "redirected")) {
         const items = (await fetchReview("redirected")).items;
         setRedirected(Object.fromEntries(items.flatMap((i) => (i.toHandle ? [[i.id, i.toHandle]] : []))));

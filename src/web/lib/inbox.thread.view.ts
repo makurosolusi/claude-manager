@@ -1,7 +1,8 @@
 import { ApiWriteError } from "./api.write.ts";
 import { couldnt } from "./error.copy.ts";
-import type { MessageReview, ReviewAction } from "./messages.client.ts";
+import type { MessageReview, ReviewAction, ReviewItem } from "./messages.client.ts";
 import type { PeersOverview } from "./peers.client.ts";
+import { timeLabel } from "./telegram.history.client.ts";
 import { whyFailed } from "./workspace.files.ts";
 
 // What the Inbox conversation says and does, apart from drawing it. Names and texts come from other devices.
@@ -17,6 +18,26 @@ export const PHONE_DECIDE_HINT = "Reviewing messages works on your computer. Thi
 export const HIDDEN_NOTE = "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
 export const failedLine = (manager: string): string => `${manager} couldn't reply. Write back yourself, or send it to ${manager}.`;
 export const offLine = (manager: string): string => `Automatic replies are off here. Write back yourself, or send it to ${manager}.`;
+
+/** A waiting message with why it waits although messages go straight to the manager (server: peers.review.ts HeldWhy); an older server leaves it out. */
+export interface WaitingItem extends ReviewItem { held?: "first" | "unable" | "limit" | null; /** When the hourly limit lets it in (ms). */ heldUntil?: number }
+/** It goes to the manager by itself once the hour is over: nothing for the owner to do. */
+export const goesByItself = (i: WaitingItem): boolean => i.state === "waiting" && i.held === "limit";
+const clock = (ms = Date.now()): string => timeLabel(new Date(ms).toISOString());
+export const laterLine = (manager: string, until?: number): string => `Goes to ${manager} at ${clock(until)}.`;
+
+/** Why messages of this conversation wait although the switch is on, what needs the owner first; null when only requests wait, or nothing. */
+export function waitsLine(items: readonly WaitingItem[], manager: string): string | null {
+  const plain = items.filter((i) => i.state === "waiting" && !i.ask);
+  const it = plain.find((i) => !goesByItself(i)) ?? plain[0];
+  if (!it) return null;
+  switch (it.held) {
+    case "first": return `Their first message to ${manager} waits for you.`;
+    case "unable": return `${manager} can't take messages now, so this waits for you.`;
+    case "limit": return `Hourly limit reached. The rest goes to ${manager} at ${clock(it.heldUntil)}.`;
+    default: return "A message here waits for you.";
+  }
+}
 
 /** How far one of the owner's messages got (server: peers.receipts.ts deliveryOf). */
 export interface DeliveryView { state: "queued" | "sent" | "delivered" | "review" | "read" | "declined" | "failed"; retry?: number; needsNewer?: boolean; reason?: string }

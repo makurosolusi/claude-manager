@@ -5,18 +5,19 @@ import { redactSecrets } from "../policy/secret.redact.ts";
 import { readMessageLock } from "../policy/message.lock.ts";
 import { CliError } from "../cli.error.ts";
 import { bodyOf, finish, gate, openJobs, type Job } from "./peers.auto.ts";
-import { isAuto, isThreadId, type ChatCtx } from "./peers.chat.types.ts";
+import { isAuto, isThreadId, type ChatCtx, type LocalManager } from "./peers.chat.types.ts";
 import { getContact } from "./peers.contacts.ts";
 import { openPeersDb } from "./peers.db.ts";
 import { managerHandle, quoted, quotedWhole, senderLabel } from "./peers.directory.ts";
 import { attachmentNote } from "./peers.files.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { ctxDir } from "./peers.relay.ts";
-import { admit, getReview, holdForOwner, messageSettings, ownerSentTo, raiseAsk, setDesk } from "./peers.review.ts";
+import { admit, getReview, messageSettings, ownerSentTo, raiseAsk, setDesk } from "./peers.review.ts";
 import { isDirect } from "./peers.settings.ts";
 import { fileOf } from "./peers.thread.ts";
 import { MESSAGE_NOTE } from "./peers.thread.gate.ts";
 import type { Identity } from "./peers.types.ts";
+import { giveWaiting, holdAll } from "./peers.waiting.ts";
 
 // A message from another device goes to the manager it names, as a message turn (#294): a turn of its own in which the manager can
 // answer, or ask the owner, and nothing else (host/manager.message.ts sets the lock). A busy manager gets it later. One that can't
@@ -28,8 +29,11 @@ const TEXT_SHOW = 1500;
 /** One user turn holds 32 KiB (USER_MESSAGE_MAX_BYTES); the rest is for the quoting and the rules around the messages. */
 const WHOLE_MAX_BYTES = 16 * 1024;
 const ASK_MAX = 200;
+/** A message older than this is given with the time it was written. */
+const LATE_MS = 10 * 60_000;
 
-export interface MessageItem { label: string; text: string; friend: boolean }
+/** `late`: when it was written, for one that waited. */
+export interface MessageItem { label: string; text: string; friend: boolean; late?: string }
 
 /** The whole text of a message turn: who writes, that it is only a message, and what the manager may do with it. */
 export function messageTurnText(threadId: string, items: readonly MessageItem[]): string {
@@ -37,7 +41,7 @@ export function messageTurnText(threadId: string, items: readonly MessageItem[])
   const shown = items.slice(-SHOW_MAX);
   // Whole, unless several long ones together would pass what one turn may hold.
   const whole = shown.reduce((n, m) => n + Buffer.byteLength(m.text), 0) <= WHOLE_MAX_BYTES;
-  const one = (m: MessageItem) => `From ${m.label} (${m.friend ? "a friend's device" : "another device of the owner"}):\n${whole ? quotedWhole(m.text) : quoted(m.text, TEXT_SHOW)}`;
+  const one = (m: MessageItem) => `From ${m.label} (${m.friend ? "a friend's device" : "another device of the owner"}${m.late ? `, written ${m.late}` : ""}):\n${whole ? quotedWhole(m.text) : quoted(m.text, TEXT_SHOW)}`;
   return chatSafe(`${APP_MARK} MESSAGE TURN, thread ${threadId}: ${MESSAGE_NOTE}.
 ${items.length > shown.length ? `(${items.length - shown.length} earlier: peer_read)\n` : ""}${shown.map(one).join("\n---\n")}
 You may answer with peer_send in this thread, read it with peer_read, or put a request before the owner with peer_ask_owner. Every other tool is off until this turn ends.
@@ -54,6 +58,12 @@ export function forManager(db: Database, j: Job): boolean {
 }
 
 const lastRow = (db: Database, threadId: string): number => (db.query("SELECT COALESCE(MAX(rowid), 0) AS n FROM messages WHERE thread_id = ?").get(threadId) as { n: number }).n;
+
+/** When a message was written, "2026-12-22 12:06" in this computer's time, once that is a while ago; undefined for a fresh one. */
+function writtenAt(db: Database, j: Job, now: number): string | undefined {
+  const row = db.query("SELECT at FROM messages WHERE from_device = ? AND id = ?").get(j.from_device, j.msg_id) as { at: number } | null;
+  return row && now - row.at > LATE_MS ? new Date(row.at).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" }) : undefined;
+}
 
 /** The manager `handle` itself wrote in the thread after row `after`. */
 function wrote(db: Database, me: string, threadId: string, handle: string, after: number): boolean {
@@ -77,7 +87,7 @@ function claim(db: Database, jobs: readonly Job[]): Job[] {
 }
 
 /** One group of messages (same thread, device and manager) as one message turn. */
-async function giveGroup(ctx: ChatCtx, me: Identity, jobs: readonly Job[], managerId: string): Promise<void> {
+async function giveGroup(ctx: ChatCtx, me: Identity, jobs: readonly Job[], manager: LocalManager, now: number): Promise<void> {
   const db = openPeersDb(ctx.dir); // its own: the round that started this ends long before the turn does
   const first = jobs[0]!;
   try {
@@ -86,13 +96,13 @@ async function giveGroup(ctx: ChatCtx, me: Identity, jobs: readonly Job[], manag
     const items = jobs.flatMap((j): MessageItem[] => {
       const m = bodyOf(db, j.from_device, j.msg_id);
       const file = m && fileOf(m);
-      return m ? [{ label: senderLabel(db, me.deviceId, j.from_device, m.from.handle, m.from.human === true), text: [m.text ?? "", file ? attachmentNote(file, true) : ""].filter(Boolean).join("\n"), friend }] : [];
+      return m ? [{ label: senderLabel(db, me.deviceId, j.from_device, m.from.handle, m.from.human === true), text: [m.text ?? "", file ? attachmentNote(file, true) : ""].filter(Boolean).join("\n"), friend, late: writtenAt(db, j, now) }] : [];
     });
     let mine: Job[] | null = null;
     let at = 0;
     let fresh = new Set<number>(); // not yet a card when the turn began: one that is a card afterwards was made one by the manager
     const text = items.length ? messageTurnText(first.thread_id, items) : "";
-    const out = text ? await ctx.message!(managerId, { text, thread: first.thread_id, msgs: jobs.map((j) => ({ device: j.from_device, id: j.msg_id })) }, () => {
+    const out = text ? await ctx.message!(manager.id, { text, thread: first.thread_id, msgs: jobs.map((j) => ({ device: j.from_device, id: j.msg_id })) }, () => {
       at = lastRow(db, first.thread_id);
       mine = claim(db, jobs);
       fresh = new Set(mine.filter((j) => getReview(db, j.from_device, j.msg_id)?.state === "direct").map((j) => j.seq));
@@ -102,6 +112,10 @@ async function giveGroup(ctx: ChatCtx, me: Identity, jobs: readonly Job[], manag
     const got = mine as Job[] | null;
     if (got === null) {
       if (!text) return void db.query("UPDATE work SET done = 1 WHERE seq = ?").run(first.seq);
+      if (manager.central && friend && first.kind !== "talk") { // nobody replies in Central's name
+        const open = jobs.filter((j) => db.query("UPDATE work SET done = 1 WHERE seq = ? AND done = 0").run(j.seq).changes === 1);
+        return holdAll(db, me.deviceId, open, "unable");
+      }
       for (const j of jobs) {
         admit(db, { from: j.from_device, id: j.msg_id, thread: j.thread_id, target: j.target });
         if (j.kind !== "talk") db.query("UPDATE work SET kind = 'reply' WHERE seq = ? AND done = 0").run(j.seq);
@@ -145,23 +159,23 @@ function settle(ctx: ChatCtx, db: Database, me: Identity, running: ReadonlySet<s
  * Starts a message turn for each manager that has a message and none running, and returns them (they can take minutes). `running`: the
  * handles that are busy with one, kept by the caller across rounds. What may not go out is closed, held, or left to the desk's own rules.
  */
-export async function directTick(ctx: ChatCtx, db: Database, running: Set<string>): Promise<Promise<void>[]> {
+export async function directTick(ctx: ChatCtx, db: Database, running: Set<string>, now = Date.now()): Promise<Promise<void>[]> {
   if (!ctx.message) return [];
   const me = await ensureIdentity(ctxDir(ctx));
   settle(ctx, db, me, running);
+  giveWaiting(ctx, db, me, now);
   const jobs = openJobs(db, ["desk", "wake", "talk"]).filter((j) => j.from_device !== me.deviceId && !running.has(j.target) && forManager(db, j));
   const started: Promise<void>[] = [];
   for (const target of new Set(jobs.map((j) => j.target))) {
     for (const f of jobs.filter((j) => j.target === target)) {
       if (running.has(target)) break;
-      const g = gate(ctx, db, me, f);
+      const g = gate(ctx, db, me, f, "manager");
       if (!g.ok) {
         const own = f.kind === "wake";
         if (own && g.hold) continue; // held until the owner resumes, as an own device's message always was
-        if (g.owner) { // Central or another owner-only rule: it waits for the owner, no automatic turn or reply.
-          holdForOwner(db, f.from_device, f.msg_id);
+        if (g.owner) { // a friend's first message to Central: no automatic turn or reply
           db.query("UPDATE work SET done = 1 WHERE seq = ?").run(f.seq);
-          finish(db, me.deviceId, [f], "off", "request");
+          holdAll(db, me.deviceId, [f], g.held ?? null);
           continue;
         }
         if (f.kind === "desk") db.query("UPDATE work SET kind = 'reply' WHERE seq = ?").run(f.seq); // the desk states why nothing goes out
@@ -173,7 +187,7 @@ export async function directTick(ctx: ChatCtx, db: Database, running: Set<string
       }
       running.add(target);
       const group = jobs.filter((j) => j.target === target && j.thread_id === f.thread_id && j.from_device === f.from_device && j.kind === f.kind);
-      started.push(giveGroup(ctx, me, group, g.manager.id).finally(() => running.delete(target)));
+      started.push(giveGroup(ctx, me, group, g.manager, now).finally(() => running.delete(target)));
     }
   }
   return started;

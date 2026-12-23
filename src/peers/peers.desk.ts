@@ -16,8 +16,9 @@ import { labelTail } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { mayReach } from "./peers.perms.ts";
 import { ctxDir } from "./peers.relay.ts";
-import { getReview, holdForOwner, raiseAsk, setDesk } from "./peers.review.ts";
+import { getReview, raiseAsk, setDesk } from "./peers.review.ts";
 import { fileOf } from "./peers.thread.ts";
+import { holdAll, retryUnable } from "./peers.waiting.ts";
 import type { Identity } from "./peers.types.ts";
 
 // The reply desk stands in for a manager that does not take another device's message itself (peers.direct.ts): the owner turned that off,
@@ -102,15 +103,8 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
     finish(db, me.deviceId, mine, "off", g.silent ? undefined : "unanswered");
   };
   try {
-    const before = gate(ctx, db, me, first);
-    if (!before.ok) {
-      if (before.owner) { // Central or another owner-only rule: it waits for the owner, no automatic reply.
-        const held = mine.filter((j) => holdForOwner(db, j.from_device, j.msg_id) !== null);
-        if (held.length) finish(db, me.deviceId, held, "off", "request");
-        return;
-      }
-      return off(before);
-    }
+    const before = gate(ctx, db, me, first, "desk");
+    if (!before.ok) return before.owner ? holdAll(db, me.deviceId, mine, before.held ?? null) : off(before);
     const m = before.manager;
     const name = cleanLine(m.call || m.name || labelTail(m.label), FACT_CHARS);
     const r = await oneshot({
@@ -125,7 +119,7 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
     const left = undecided(mine);
     if (left.length < mine.length) finish(db, me.deviceId, mine.filter((j) => !left.includes(j)), "quiet");
     if (!left.length) return; // the owner decided while it ran: the manager answers
-    const after = gate(ctx, db, await ensureIdentity(ctxDir(ctx)), first); // the owner may have hidden the project meanwhile
+    const after = gate(ctx, db, await ensureIdentity(ctxDir(ctx)), first, "desk"); // the owner may have hidden the project meanwhile
     if (!after.ok) return off(after);
     // Every message of the group becomes a card, so the real request is on one of them whatever the ask says.
     if (answer.ask) for (const j of left) raiseAsk(db, j.from_device, j.msg_id, answer.ask);
@@ -144,6 +138,7 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
 export async function deskRecover(ctx: DeskCtx, db: Database): Promise<void> {
   const cut = db.query("SELECT from_device, msg_id FROM review WHERE desk = 'running'").all() as Pick<Job, "from_device" | "msg_id">[];
   if (cut.length) finish(db, (await ensureIdentity(ctxDir(ctx))).deviceId, cut, "failed", "unanswered");
+  retryUnable(db);
   if (db.query("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(FIRST_USE_KEY, String(Date.now())).changes === 1 && listContacts(db).some((c) => c.trust !== "mine" && c.state === "active")) ctx.firstUse?.();
 }
 

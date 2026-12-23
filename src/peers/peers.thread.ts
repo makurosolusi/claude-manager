@@ -78,7 +78,7 @@ export function announce(db: Database, me: string, fromDevice: string, msg: Chat
 }
 
 /** Queues one job (a manager's wake, or a reply by the desk) for `target`; false when that message already has one for it (a second deliver or a replay adds nothing). */
-const insertWork = (db: Database, kind: "wake" | "desk" | "talk", fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
+export const insertWork = (db: Database, kind: "wake" | "desk" | "talk", fromDevice: string, msgId: string, target: string, threadId: string, now: number): boolean =>
   db.query(`INSERT INTO work (kind, from_device, msg_id, target, thread_id, at) SELECT ?6, ?1, ?2, ?3, ?4, ?5
     WHERE NOT EXISTS (SELECT 1 FROM work WHERE kind = ?6 AND from_device = ?1 AND msg_id = ?2 AND target = ?3)`).run(fromDevice, msgId, target, threadId, now, kind).changes === 1;
 
@@ -134,12 +134,18 @@ const HANDLE_RE = /^[0-9A-HJKMNP-TV-Z]{16}\/[^\x00-\x1f\x7f-\x9f]{1,80}$/;
 const ASKS_PER_HOUR = 60;
 
 /** True and counted while `key` has fewer than `max` events in the last hour; false (not counted) once it is used up. */
-function allow(db: Database, key: string, max: number, now: number): boolean {
+export function allow(db: Database, key: string, max: number, now: number): boolean {
   db.query("DELETE FROM rate WHERE key = ? AND at <= ?").run(key, now - RATE_WINDOW_MS);
   const n = (db.query("SELECT COUNT(*) AS n FROM rate WHERE key = ?").get(key) as { n: number }).n;
   if (n >= max) return false;
   db.query("INSERT INTO rate (key, at) VALUES (?, ?)").run(key, now);
   return true;
+}
+
+/** When the hourly limit lets this device's next message through again; `now` when it is not used up. */
+export function directFreeAt(db: Database, device: string, now = Date.now()): number {
+  const nth = db.query("SELECT at FROM rate WHERE key = ? ORDER BY at DESC LIMIT 1 OFFSET ?").get(`direct:${device}`, DIRECT_TURNS_PER_HOUR - 1) as { at: number } | null;
+  return Math.max(now, (nth?.at ?? 0) + RATE_WINDOW_MS);
 }
 
 /**
@@ -201,7 +207,8 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
       const overDirect = direct && !desk && !allow(db, `direct:${fromDevice}`, DIRECT_TURNS_PER_HOUR, now);
       const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over, directOver: overDirect, desk }, now);
       if (state === "direct" && !desk) insertWork(db, "desk", fromDevice, msg.id, target, t.id, now);
-      announce(db, me, fromDevice, msg, target, state, state !== "direct" || (!desk && isDirect(messageSettings(db), contact)) ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now); // the manager itself hears an answer to what it asked
+      // Over the hourly limit it goes in by itself later (peers.waiting.ts): nothing for the owner to do.
+      announce(db, me, fromDevice, msg, target, state, state === "waiting" ? "handled" : state !== "direct" || (!desk && isDirect(messageSettings(db), contact)) ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now); // the manager itself hears an answer to what it asked
     }
   } else if (wake && !auto && (remote || !isTalk(msg)) && (remote ? mayReachAny(contact, "call") : human || !friendStarted(db, me, t.id))) {
     // In a thread a friend started, a manager answers that friend only: the friend, not the owner, may have put the others in it.

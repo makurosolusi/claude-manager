@@ -5,6 +5,7 @@ import { isUnpaired } from "./api.write.ts";
 import { fetchReview, senderLabel, type DeskState, type ReviewItem } from "./messages.client.ts";
 import { hashHref } from "./hash.route.ts";
 import { fetchThreads, type PeerLast, type PeerPerson, type PeerThread, type ThreadKind } from "./peers.client.ts";
+import { goesByItself } from "./inbox.thread.view.ts";
 import { needsCount } from "./inbox.view.ts";
 import { isLocalOnly } from "./remote.only.ts";
 import { chatRows, fetchPage, mediaLabel } from "./telegram.history.client.ts";
@@ -64,9 +65,15 @@ export function buildConversations(i: { threads: readonly PeerThread[]; waiting:
   const waitingOf = (id: string) => byThread.get(id) ?? [];
   const latest = (items: readonly ReviewItem[]) => items.reduce<number | null>((m, w) => newest(m, w.at), null);
   const askOf = (items: readonly ReviewItem[]) => items.filter((w) => w.ask).sort((a, b) => b.at - a.at)[0]?.ask ?? null;
+  // The server also counts what goes to the manager by itself: messages over the hourly limit, and an answer until the manager has it.
+  const needing = (t: PeerThread): number => {
+    const items = waitingOf(t.id), all = t.waiting ?? items.length;
+    const onItsWay = t.desk === "running" || t.desk === "manager-running" ? Math.max(0, all - items.length) : 0;
+    return Math.max(0, all - items.filter(goesByItself).length - onItsWay);
+  };
   const out: Conversation[] = i.threads.map((t) => ({
     id: `t:${t.id}`, kind: "thread", title: t.title, detail: members(t.members), lastAt: newest(t.lastAt ?? null, latest(waitingOf(t.id))),
-    unread: t.unread, waiting: t.waiting ?? waitingOf(t.id).length, paused: t.paused, muted: t.mutedUntil != null, threadId: t.id,
+    unread: t.unread, waiting: needing(t), paused: t.paused, muted: t.mutedUntil != null, threadId: t.id,
     group: t.kind ?? "local", people: t.people ?? [], last: t.last ?? null, ask: askOf(waitingOf(t.id)), desk: t.desk ?? null,
   }));
   for (const [thread, items] of byThread) {
