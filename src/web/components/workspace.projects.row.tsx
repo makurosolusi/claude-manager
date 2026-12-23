@@ -134,20 +134,21 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const shownChats = allChats ? chats : chats.filter((c, n) => n < CHATS_SHOWN || c.id === h.chatId);
   const hiddenChats = chats.length - shownChats.length;
   // Its own chats are listed below with their state: only who is busy elsewhere (a folded or hidden worktree) still needs a line.
-  const managers = managersOf(node, !wtOpen).filter((m) => !chatsOpen || m.root !== id);
+  const everyone = managersOf(node, !wtOpen);
+  const managers = everyone.filter((m) => !chatsOpen || m.root !== id);
   const line = useRef<HTMLSpanElement>(null);
   const still = useStill(busyManagers(managers).map((m) => m.chat.id), () => line.current?.closest("[data-projects-tree]"));
   const busy = still.flatMap((chat) => managers.find((m) => m.chat.id === chat) ?? []);
   const shown = allBusy ? busy : busy.slice(0, MANAGERS_SHOWN);
   const more = busy.length - MANAGERS_SHOWN;
-  const last = busy.length ? undefined : lastManager(managers);
+  const last = busy.length ? undefined : lastManager(everyone);
   const indent = worktree ? "pl-11" : "pl-5";
   const kids = busy.length + node.worktrees.length + chats.length > 0 ? (
     <ul role="group" className="flex flex-col pb-0.5">
       {shown.map(({ root: home, chat, name: who }) => {
         const doing = chatWords(chat.state);
         return (
-          <Item key={chat.id} id={`chat:${chat.id}`} level={level + 1} label={[who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} extra={{ title: chat.title }} className={cn(FOLD_ROW, indent)}>
+          <Item key={chat.id} id={`chat:${chat.id}`} level={level + 1} label={[who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} extra={{ title: chat.title }} className={cn(FOLD_ROW, "h-auto min-h-7 max-sm:h-auto max-sm:min-h-11", indent)}>
             <RowMeta who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} words={doing} at={null} />
           </Item>
         );

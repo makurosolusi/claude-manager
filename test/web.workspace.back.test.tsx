@@ -125,6 +125,7 @@ describe("20: the chats under every project", () => {
   const managers = [chat("a", "/p/api"), ...Array.from({ length: 7 }, (_, n) => chat(`w${n}`, "/p/web"))];
   test("open for the project he is in, one click for another", () => {
     const html = tree({ managers });
+    expect(html).toContain('aria-label="api, kambing-gunung-yang-tinggi"'); // the project's own row still names its manager
     expect(html).toContain("Chat a");
     expect(html).not.toContain("Chat w0");
     expect(html).toMatch(/aria-label="7 chats in web, folded"/);

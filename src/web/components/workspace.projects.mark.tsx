@@ -36,7 +36,7 @@ export const UnreadDot = () => <span role="img" aria-label={SAY().unread} classN
 /** A project with a chat at hand and nothing to say about it. */
 export const ReadyDot = () => <span role="img" aria-label={SAY().connected} title={SAY().connected} className="size-2 flex-none rounded-full bg-tone-success" />;
 
-/** The small second line of a row: whose it is, what it does now, a few facts, and how long ago. The facts give way first when it is narrow, the name never. */
+/** The small second line of a row: whose it is, what it does now, a few facts, and how long ago. What does not fit goes on a second line; the name is never cut. */
 export function RowMeta({ who, mark, words, facts = [], at }: { who?: { animal?: string; name: string; /** Draws the face where no animal is known. */ role?: string }; mark: Mark | null; words: string; facts?: readonly (string | undefined | null | false)[]; at: string | null }) {
   const rest = facts.filter((f): f is string => !!f).join(" · ");
   const parts = [
@@ -46,5 +46,5 @@ export function RowMeta({ who, mark, words, facts = [], at }: { who?: { animal?:
     at && <span key="at" className="flex-none"><RelativeTime iso={at} /></span>,
   ].filter(Boolean);
   if (!parts.length) return null;
-  return <span data-slot="meta" className="flex min-w-0 items-center gap-1 overflow-hidden text-xs text-muted-foreground">{parts.map((p, n) => <Fragment key={n}>{n > 0 && <span aria-hidden className="flex-none">·</span>}{p}</Fragment>)}</span>;
+  return <span data-slot="meta" className="flex min-w-0 flex-wrap items-center gap-x-1 overflow-hidden text-xs text-muted-foreground">{parts.map((p, n) => <Fragment key={n}>{n > 0 && <span aria-hidden className="flex-none">·</span>}{p}</Fragment>)}</span>;
 }

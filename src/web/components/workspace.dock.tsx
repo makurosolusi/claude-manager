@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import type { Board } from "../../board/board.types.ts";
 import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
@@ -158,10 +158,12 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {said}
       {quiet && !said && <p role="status" className="px-1 text-sm text-muted-foreground">{t.quiet}</p>}
       {shown.map((id) => (
-        <DockCard key={id} id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
-          onExpand={docked && id !== "needs" && id !== "since" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
+        <Fragment key={id}>
+          <DockCard id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
+            onExpand={docked && id !== "needs" && id !== "since" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
+          {id === "coming" && place(id) === "line" && closed(id) && !gone && !loading && remind}
+        </Fragment>
       ))}
-      {visible.includes("coming") && place("coming") === "line" && closed("coming") && !gone && !loading && remind}
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
       {visible.length === 0 && <p className="text-xs text-muted-foreground">{t.allHidden}</p>}
       {expanded && (
