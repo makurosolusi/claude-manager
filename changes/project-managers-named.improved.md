@@ -1,0 +1,1 @@
+**Each project names its managers again.** Who works, waits for you or stopped with an error stands under the project with face, name and state; a click opens that chat. With nobody busy you see who was there last. [Open Workspace](#/workspace)

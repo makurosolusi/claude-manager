@@ -1,0 +1,74 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { WorkView } from "../src/board/work.state.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import type { GitChip } from "../src/server/workspace.git.ts";
+import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
+import { buildSidebar, NO_FILTERS, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
+import { inKeyOrder, stillKeys } from "../src/web/lib/workspace.still.ts";
+import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
+
+// T-1146: a project says which of its managers is at work, by face and name, not only "Working".
+
+// test-only fixtures
+const NOW = Date.now();
+const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+const noop = () => {};
+const view = (state: WorkView["state"], reason: WorkView["reason"]): WorkView => ({ state, reason, since: null, workers: 0, asks: 0 });
+const WORKS = view("working", "turn"), WAITS = view("waiting", "question"), FAILED = view("failed", "crash");
+const mgr = (name: string, cwd: string, state?: WorkView, over: object = {}): ManagerRow =>
+  ({ id: `c-${name}`, cwd, status: "waiting", exit: null, title: `Chat of ${name}`, callName: name, animal: "kangaroo", agent: "manager", createdAt: ago(30), lastEventAt: ago(2), ...(state ? { board: { line: "", step: null, done: 0, total: 0, stalled: false, debt: 0, card: null, state } } : {}), ...over }) as unknown as ManagerRow;
+const input = (managers: ManagerRow[], over: Partial<ModelInput> = {}): ModelInput => ({
+  roots: ["/p/api", "/p/web"].map((id) => ({ id, name: id.slice(3), path_display: id })), doc: emptySidebar(), managers, titleOf: (m) => m.title ?? m.id, sort: "manual", filters: NO_FILTERS, query: "", now: NOW, ...over,
+});
+const tree = (managers: ManagerRow[], over: Partial<ModelInput> = {}) => renderToStaticMarkup(createElement(ProjectsTree, {
+  model: buildSidebar(input(managers, over)), selected: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
+  handlers: { onOpen: noop, onMenu: noop },
+} as never));
+const labels = (html: string) => [...html.matchAll(/<li role="treeitem"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]);
+const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+afterEach(() => setCurrentLang("en"));
+
+describe("the managers of a project", () => {
+  test("who works, waits or stopped has a line of its own under the project: face, name, state", () => {
+    const html = tree([mgr("kangaroo", "/p/api", WORKS), mgr("koala", "/p/api", WAITS), mgr("lynx", "/p/api", FAILED), mgr("panda", "/p/api")]);
+    expect(labels(html)).toEqual(["api, Waiting on you, 1 working", "kangaroo, Working", "koala, Waiting on you", "lynx, Stopped by an error", "web"]);
+    expect(html.match(/data-animal="kangaroo"/g)).toHaveLength(3);
+    expect(text(html)).toContain("🦘 kangaroo · Working 🦘 koala · Waiting on you 🦘 lynx · Stopped by an error");
+    setCurrentLang("id");
+    expect(text(tree([mgr("koala", "/p/api", WAITS)]))).toContain("koala · Menunggu Anda");
+  });
+
+  test("three lines, then \"+2 more\" that opens the rest", () => {
+    const html = tree(["a", "b", "c", "d", "e"].map((n) => mgr(`m-${n}`, "/p/api", WORKS)));
+    expect(labels(html).filter((l) => l!.startsWith("m-"))).toHaveLength(3);
+    expect(text(html)).toContain("+2 more");
+    expect(html).toMatch(/aria-label="2 more managers in api"[^>]*aria-expanded="false"/);
+  });
+
+  test("nobody busy: the last manager's face and name, then the words the row has now", () => {
+    const html = tree([mgr("panda", "/p/api", undefined, { lastEventAt: ago(9) }), mgr("koala", "/p/api")]);
+    expect(labels(html)[0]).toBe("api, koala");
+    expect(text(html)).toContain("koala · 2h ago");
+    expect(html).not.toContain("panda");
+  });
+
+  test("the name keeps its room: only what stands after it is cut", () => {
+    const html = tree([mgr("a-very-long-name-for-one-manager", "/p/api", WAITS)]);
+    expect(html).toMatch(/data-slot="who" class="flex max-w-full flex-none"/);
+  });
+
+  test("a worktree names its own managers the same way; a plain chat and Central are no managers of the project", () => {
+    const git = { "/p/api": { branch: "main", main: true, repo: "/p/api" }, "/p/web": { branch: "fix/pay", main: false, repo: "/p/api" } } as unknown as Record<string, GitChip>;
+    const html = tree([mgr("koala", "/p/web", WORKS), mgr("Central", "/p/api", WORKS, { agent: "central" }), mgr("", "/p/api", WORKS, { callName: undefined, animal: undefined, agent: undefined })], { git });
+    expect(labels(html)).toEqual(["api, 3 working", "1 worktree in api, shown", "fix/pay, 1 working", "koala, Working"]);
+  });
+});
+
+test("while he points at the rows no line joins or leaves; when he looks away they are as they are", () => {
+  expect(stillKeys(["a", "b"], ["b", "c"], true)).toEqual(["a", "b"]);
+  expect(stillKeys(["a", "b"], ["b", "c"], false)).toEqual(["b", "c"]);
+  expect(inKeyOrder(["new", "b", "a"], ["a", "gone", "b"], (k) => k)).toEqual(["a", "b", "new"]);
+});

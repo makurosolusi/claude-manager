@@ -1,4 +1,4 @@
-import { useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
 import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 import { RowMeta, UnreadDot } from "@/components/workspace.projects.mark.tsx";
@@ -8,10 +8,12 @@ import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
 import { splitWorktrees, statesOf, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
-import { markOf, projectWords } from "@/lib/workspace.sidebar.words.ts";
+import { isBusy, lastManager, managersOf, MANAGERS_SHOWN } from "@/lib/workspace.sidebar.managers.ts";
+import { chatWords, markOf, projectWords } from "@/lib/workspace.sidebar.words.ts";
+import { useStill } from "@/lib/workspace.still.ts";
 
-// One project of the sidebar tree: its name, and under it what happens there in a few words, its branch and how long ago; its
-// worktrees below. Its chats are in the chat list of the open project, never here.
+// One project of the sidebar tree: its name, and under it its last manager, what happens there in a few words, its branch and how
+// long ago; then who works, waits or stopped there by face and name, and its worktrees. Its chats by title are in the chat list of the open project.
 
 const SAY = words(
   {
@@ -19,12 +21,14 @@ const SAY = words(
     synthetic: "This repo is not in your project list; its worktrees are", spent: (usd: string) => `Spent today ${usd}`, pinned: "Pinned", notOpened: "Not opened", dirty: "Uncommitted changes", merged: "Merged",
     count: (n: number) => plural(n, "worktree"), group: (n: number, project: string, shown: boolean) => `${plural(n, "worktree")} in ${project}, ${shown ? "shown" : "folded"}`,
     old: (n: number) => `+${n} old worktrees`, oldGroup: (n: number, project: string, shown: boolean) => `${n} old worktrees in ${project}, ${shown ? "shown" : "folded"}`, unread: ", unread", more: (name: string) => `More for ${name}`,
+    moreBusy: (n: number) => `+${n} more`, moreIn: (n: number, project: string) => `${plural(n, "more manager")} in ${project}`, fewer: "Show fewer", fewerIn: (project: string) => `Show fewer managers in ${project}`,
   },
   {
     branch: (name, dirty) => `Branch ${name}${dirty ? ", ada perubahan belum di-commit" : ""}`, mergedHint: "Sudah di-merge: hasilnya ada di branch utama",
     synthetic: "Repo ini tidak ada di daftar proyek Anda; worktree-nya ada", spent: (usd) => `Biaya hari ini ${usd}`, pinned: "Disematkan", notOpened: "Belum dibuka", dirty: "Belum di-commit", merged: "Sudah di-merge",
     count: (n) => `${fmtInt(n)} worktree`, group: (n, project, shown) => `${fmtInt(n)} worktree di ${project}, ${shown ? "ditampilkan" : "dilipat"}`,
     old: (n) => `+${fmtInt(n)} worktree lama`, oldGroup: (n, project, shown) => `${fmtInt(n)} worktree lama di ${project}, ${shown ? "ditampilkan" : "dilipat"}`, unread: ", belum dibaca", more: (name) => `Menu untuk ${name}`,
+    moreBusy: (n) => `+${fmtInt(n)} lagi`, moreIn: (n, project) => `${fmtInt(n)} manager lagi di ${project}`, fewer: "Lebih sedikit", fewerIn: (project) => `Lebih sedikit manager di ${project}`,
   },
 );
 
@@ -83,13 +87,14 @@ export function Item({ id, level, label, current, expanded, h, children, classNa
   );
 }
 
-/** A project with its worktrees; every row has the same height and the same room for its text, whatever happens there. */
+/** A project with a line for each busy manager and its worktrees; its own row keeps its height and the room for its text, whatever happens there. */
 export function ProjectRow({ node, level, selected, now, h, worktree }: { node: ProjectNode; level: number; selected: string | undefined; now: number; h: RowHandlers; worktree?: boolean }) {
   const { root, git } = node;
   const id = root.id;
   const isSel = selected === id;
   const [showOld, setShowOld] = useState(false); // old agent worktrees stay folded until asked
   const [wtOpen, setWtOpen] = useState(true); // the "N worktrees" row folds all of them (per project, in memory only)
+  const [allBusy, setAllBusy] = useState(false); // "+2 more" opened the lines of every busy manager
   const { fresh, old } = splitWorktrees(node.worktrees, now);
   const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} now={now} h={h} worktree />;
   const d = h.drag;
@@ -108,10 +113,27 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   ].filter(Boolean).join("\n");
   const facts = [node.pinned && t.pinned, node.synthetic && t.notOpened, ...(worktree ? [git?.dirty && t.dirty, git?.merged && t.merged] : [git?.branch && !USUAL_BRANCH.test(git.branch) && git.branch])];
   const unread = node.markers.unread;
-  const kids = node.worktrees.length > 0 ? (
+  const managers = managersOf(node, !wtOpen);
+  const line = useRef<HTMLSpanElement>(null);
+  const still = useStill(managers.filter(isBusy).map((m) => m.chat.id), () => line.current?.closest("[data-projects-tree]"));
+  const busy = still.flatMap((chat) => managers.find((m) => m.chat.id === chat) ?? []);
+  const shown = allBusy ? busy : busy.slice(0, MANAGERS_SHOWN);
+  const more = busy.length - MANAGERS_SHOWN;
+  const last = busy.length ? undefined : lastManager(managers);
+  const indent = worktree ? "pl-11" : "pl-5";
+  const kids = busy.length + node.worktrees.length > 0 ? (
     <ul role="group" className="flex flex-col pb-0.5">
-      <Item id={`wt:${id}`} level={level + 1} label={t.group(node.worktrees.length, root.name, wtOpen)} expanded={wtOpen} h={h} onActivate={() => setWtOpen((s) => !s)}
-        className={cn(FOLD_ROW, "pl-5")}><FoldArrow open={wtOpen} />{t.count(node.worktrees.length)}</Item>
+      {shown.map(({ root: home, chat, name: who }) => {
+        const doing = chatWords(chat.state);
+        return (
+          <Item key={chat.id} id={`chat:${chat.id}`} level={level + 1} label={[who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} extra={{ title: chat.title }} className={cn(FOLD_ROW, indent)}>
+            <RowMeta who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} words={doing} at={null} />
+          </Item>
+        );
+      })}
+      {more > 0 && <Item id={`more:${id}`} level={level + 1} label={allBusy ? t.fewerIn(root.name) : t.moreIn(more, root.name)} expanded={allBusy} h={h} onActivate={() => setAllBusy((s) => !s)} className={cn(FOLD_ROW, indent)}>{allBusy ? t.fewer : t.moreBusy(more)}</Item>}
+      {node.worktrees.length > 0 && <Item id={`wt:${id}`} level={level + 1} label={t.group(node.worktrees.length, root.name, wtOpen)} expanded={wtOpen} h={h} onActivate={() => setWtOpen((s) => !s)}
+        className={cn(FOLD_ROW, "pl-5")}><FoldArrow open={wtOpen} />{t.count(node.worktrees.length)}</Item>}
       {wtOpen && fresh.map(worktreeRow)}
       {wtOpen && old.length > 0 && (
         <Item id={`old:${id}`} level={level + 1} label={t.oldGroup(old.length, root.name, showOld)} expanded={showOld} h={h} onActivate={() => setShowOld((s) => !s)}
@@ -121,17 +143,17 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     </ul>
   ) : undefined;
   return (
-    <Item id={id} level={level} label={`${name}${said ? `, ${said}` : ""}${unread ? t.unread : ""}`} current={isSel} expanded={kids ? true : undefined} h={h}
+    <Item id={id} level={level} label={`${[name, last?.name, said].filter(Boolean).join(", ")}${unread ? t.unread : ""}`} current={isSel} expanded={kids ? true : undefined} h={h}
       onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={{ ...dragProps, title: hover }} group={kids}
       className={cn("h-auto min-h-11 py-1 max-sm:h-auto", ROW_ROOM, worktree && "pl-8", isSel && "bg-tone-info-bg")}>
       <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
       {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+      <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className={cn("min-w-0 truncate text-foreground", worktree ? "font-medium" : "font-semibold")}>{name}</span>
           {unread && <UnreadDot />}
         </span>
-        <RowMeta mark={said ? markOf(projectState(states)) : null} words={said} facts={facts} at={node.at} />
+        <RowMeta who={last && { animal: last.chat.animal, name: last.name }} mark={said ? markOf(projectState(states)) : null} words={said} facts={facts} at={node.at} />
       </span>
       {!node.synthetic && <button type="button" tabIndex={-1} aria-label={t.more(root.name)} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>}
     </Item>
