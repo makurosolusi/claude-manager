@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { GLOBAL_FEED, Subscribers } from "../src/host/host.dispatch.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { arrivalNotices, noticeText, playRing, PREVIEW_MAX, type ArrivalDeps } from "../src/host/review.notice.ts";
-import { BURST_MS, createBurst, SOFT_VOLUME, type RingEvent } from "../src/sounds/sounds.ring.ts";
+import { BURST_MS, createBurst, ringFor, SOFT_VOLUME, type RingEvent } from "../src/sounds/sounds.ring.ts";
 import { OS_NOTIFY_KINDS } from "../src/host/notify.ts";
 import { createFeeds, type Ws } from "../src/server/managers.hub.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { appSoundWav } from "../src/sounds/sounds.synth.ts";
 import { DEFAULT_SOUND_VOLUME } from "../src/sounds/sounds.types.ts";
-import { addCard, frameKey, isFrame, onceAcrossTabs, ring, sameComputer, tabPlays, type PeerMessage } from "../src/web/lib/peer.notice.ts";
+import { addCard, frameKey, isFrame, onceAcrossTabs, ring, sameComputer, tabPlays, type PeerMessage, type PopupCard } from "../src/web/lib/peer.notice.ts";
 
 const arrival = (msgId: string, o: Record<string, unknown> = {}) =>
   ({ fromDevice: "DEVICE0000000001", msgId, threadId: "thread-1", target: "me/otter", state: "waiting" as const, from: "linked device named Rina, manager fox", to: "otter", text: "hello\n\u0007‮there", muted: false, ...o });
@@ -253,6 +253,24 @@ describe("the dashboard tab", () => {
 
 describe("the dashboard server", () => {
   afterEach(() => setPrivacy(false));
+
+  test("a message told again as read or as a request reaches the page, once each: one card, and only the request rings again", async () => {
+    for (const [again, rings] of [["read", ["message"]], ["request", ["message", "request"]]] as const) {
+      const subscribers = new Subscribers();
+      const got: PeerMessage[] = [];
+      const ws = { readyState: 1, data: { hello: true, subs: new Set<string>(), deviceId: null }, send: (s: string) => got.push(JSON.parse(s) as PeerMessage), getBufferedAmount: () => 0, close: () => undefined } as unknown as Ws;
+      const feeds = createFeeds({ voiceTo: () => [ws], subscribe: (id, onEvent) => subscribers.add(id, onEvent as (e: HostEvent) => void) });
+      feeds.watchVoice(ws);
+      for (const kind of ["handled", "handled", again, again] as const) subscribers.emit({ ...EVENT, kind } as HostEvent);
+      feeds.stop();
+      expect(got.map((e) => e.kind)).toEqual(["handled", again]);
+      expect(got.reduce(addCard, [] as readonly PopupCard[])).toMatchObject([{ ids: ["d:m1"], latest: { kind: again } }]);
+      const store = new Map<string, string>(), rang: string[] = [];
+      const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+      for (const e of got) await onceAcrossTabs(ringFor(e.kind).event, () => rang.push(ringFor(e.kind).event), { storage, now: () => 1_000_000 });
+      expect(rang).toEqual([...rings]);
+    }
+  });
 
   test("every open page gets the notice once; privacy mode drops the preview", () => {
     const subscribers = new Subscribers();

@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../host/host.client.ts";
 import { GLOBAL_FEED } from "../host/host.dispatch.ts";
 import type { HostEvent } from "../host/host.types.ts";
+import type { PeerMessageFrame } from "../host/review.notice.ts";
 import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import { createDriveRelay, type DriveRelayDeps } from "./drive.relay.ts";
 import { withHealthLinks } from "./managers.service.ts";
@@ -108,9 +109,12 @@ export function createFeeds(opts: FeedOptions = {}) {
     }, wait);
   }
 
-  /** A clip announcement, a show offer or a voice-replies switch reaches every hello'd owner socket once, even if several manager feeds carry it. */
+  /**
+   * A clip announcement, a show offer or a voice-replies switch reaches every hello'd owner socket once, even if several manager feeds carry
+   * it. A message is told once per kind: one that was handled may turn out to be only read, or a request.
+   */
   function announce(event: Announced) {
-    const id = event.type === "peopleChat" ? `peopleChat:${event.at}` : event.id;
+    const id = event.type === "peopleChat" ? `peopleChat:${event.at}` : event.type === "peerMessage" ? `${event.id}:${(event as Partial<PeerMessageFrame>).kind ?? ""}` : event.id;
     if (voiceSeen.has(id)) return;
     voiceSeen.add(id);
     if (voiceSeen.size > VOICE_SEEN_MAX) voiceSeen.delete(voiceSeen.values().next().value!);

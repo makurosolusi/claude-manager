@@ -216,11 +216,12 @@ export const TOPICS: Record<string, Topic> = {
     aliases: ["config", "setting", "pengaturan", "ubah"],
   },
   sounds: {
-    summary: "Notification sounds for confirmations and turn ends",
+    summary: "Notification sounds for messages, confirmations and turn ends",
     text: [
-      "Three events can each play a sound: confirm (Claude asks for confirmation), turn_end (a turn ends while workers still run) and all_done (a turn ends and no worker is left). Every event starts off. With no all_done sound, that moment plays the turn_end sound, so setting only turn_end is heard at every turn end.",
+      "Each event has its own sound: confirm (Claude asks for permission) and request (a message needs the owner's yes or no) start with app:needs-you, message (any other message for a manager) with app:message, chat (a private chat message) with app:chat, browser_open (an agent opens a browser) with a system sound.",
+      "turn_end (a turn ends while workers still run) and all_done (a turn ends and no worker is left) start off. With no all_done sound, that moment plays the turn_end sound. On a machine without a display every event starts off.",
       "Pick a sound with `sounds set`, try it with `sounds test`. Your own files go in with `sounds add`. If you already play sounds from your own afplay hooks, `sounds adopt` moves them here so nothing plays twice.",
-      "The hooks come with `install`; a sound plays on the computer that runs Claude Code.",
+      "The hooks come with `install`; a sound plays on the computer that runs Claude Code. Quiet hours and sleep mode silence messages.",
     ],
     commands: ["sounds", "sounds list", "sounds set", "sounds test", "sounds volume", "sounds add", "sounds adopt"],
     aliases: ["sound", "notification", "suara", "bunyi", "notifikasi"],
