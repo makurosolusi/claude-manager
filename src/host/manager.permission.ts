@@ -3,6 +3,8 @@ import { managersSettings } from "../config/config.managers.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../config/config.managers.ts";
 import { awayDecision, type Approval, toCliResult, type ApprovalKind } from "./approvals.ts";
+import { branchOf, longWait } from "./approvals.wait.ts";
+import type { HandoffClock } from "./host.handoff.types.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { ChatProcess } from "./chat.process.ts";
 import type { ManagerRecord } from "./host.types.ts";
@@ -51,11 +53,19 @@ export function bridgePermission(o: {
   rec: ManagerRecord; child: ChatProcess; req: PermissionRequest; now: Date; changed: () => void; log: (line: string) => void;
   d: Pick<RegistryDeps, "approvals" | "loadSnapshot" | "onEvent">;
   notify?: (text: string) => Promise<void>; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (handle: unknown) => void;
+  /** A card restored after a host handoff: its id and clock. */
+  carried?: { id?: string } & Partial<HandoffClock>;
 }): void {
-  const { rec, req, now, d } = o;
+  const { rec, req, now, d, carried } = o;
+  const kind = kindOf(req.toolName);
+  // Only a helper's tool call may wait long; a restored card that was not long stays so.
+  const long = !!req.agentId && kind === "tool" && (!carried?.createdAt || carried.branch !== undefined) && longWait(req.toolName, req.input, rec.cwd, o.log);
+  const branch = long ? carried?.branch ?? branchOf(rec.cwd, o.log) : null;
   const a = d.approvals.createApproval({
-    managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
+    managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind,
     ...(req.agentId ? { agentId: req.agentId } : {}), suggestions: req.suggestions,
+    ...(carried?.id ? { id: carried.id } : {}), ...(carried?.createdAt ? { createdAt: carried.createdAt } : {}),
+    ...(branch !== null ? { wait: { cwd: rec.cwd, branch } } : {}),
   }, now);
   let grace: unknown;
   const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now, o.log);

@@ -71,7 +71,7 @@ describe("grace window", () => {
     setConfig({});
     const r = rig();
     const id = r.first().id;
-    r.approvals.answer(id, "manager:m1", "allow");
+    r.approvals.answer(id, "manager:m1", "allow", {}, NOW);
     r.timers[0]!.fn();
     expect(r.approvals.get(id)).toMatchObject({ status: "allowed", by: "manager:m1" });
   });
