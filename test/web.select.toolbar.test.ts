@@ -50,9 +50,9 @@ describe("action payloads", () => {
 
 describe("copy on select setting", () => {
   const store = (v: string | null) => ({ getItem: () => v });
-  test("F26: is off by default and when storage is unreadable, so a selection never replaces what he copied", () => {
-    expect(readCopyOnSelect(store(null))).toBe(false);
-    expect(readCopyOnSelect({ getItem: () => { throw new Error("blocked"); } })).toBe(false);
+  test("is on by default and when storage is unreadable: selected text is copied at once", () => {
+    expect(readCopyOnSelect(store(null))).toBe(true);
+    expect(readCopyOnSelect({ getItem: () => { throw new Error("blocked"); } })).toBe(true);
   });
   test("a stored choice stays as it was, on or off; writing round-trips", () => {
     expect([readCopyOnSelect(store("on")), readCopyOnSelect(store("off"))]).toEqual([true, false]);

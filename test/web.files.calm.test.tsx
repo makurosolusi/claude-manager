@@ -71,21 +71,20 @@ test("F17: size and date come first, permissions and octal sit under Advanced", 
   expect(html).not.toContain("<details open");
 });
 
-describe("F18: a right click offers about six choices", () => {
+describe("a right click offers every action directly", () => {
   const ctx = (over: Partial<MenuContext> = {}): MenuContext => ({
     item: item("src/a.md"), root: "/p", local: true, mac: true, expanded: false, canPaste: true, copyText: noop, open: noop, toggle: noop, openInBrowser: noop, create: noop, copy: noop, paste: noop,
     duplicate: noop, hostOpen: noop, mention: noop, download: noop, info: noop, rename: noop, remove: noop, ...over,
   });
-  const first = (c: MenuContext) => menuItemsFor(c).filter((i) => !i.more).map((i) => i.label);
-  test("the usual ones first, the rest under More, nothing lost", () => {
-    expect(first(ctx())).toEqual(["Open", "Mention in chat", "Download", "Copy", "Rename", "Delete"]);
-    expect(first(ctx({ item: item("src", "dir") }))).toEqual(["Expand", "New File", "New Folder", "Mention in chat", "Rename", "Delete"]);
+  test("no action waits under More, for a file or a folder", () => {
+    expect(menuItemsFor(ctx()).filter((i) => i.more)).toEqual([]);
+    expect(menuItemsFor(ctx({ item: item("src", "dir") })).filter((i) => i.more)).toEqual([]);
     expect(menuItemsFor(ctx())).toHaveLength(15);
   });
-  test("the menu draws More in place of them", () => {
+  test("the menu draws all of them", () => {
     const html = renderToStaticMarkup(<ContextMenu at={{ x: 1, y: 1 }} label="Actions" items={menuItemsFor(ctx())} onClose={noop} />);
-    expect(html.match(/role="menuitem"/g)).toHaveLength(7);
-    expect(html).toContain(">More<");
-    expect(html).not.toContain("Copy Relative Path");
+    expect(html.match(/role="menuitem"/g)).toHaveLength(15);
+    expect(html).not.toContain(">More<");
+    expect(html).toContain("Copy Relative Path");
   });
 });

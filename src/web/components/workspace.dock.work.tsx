@@ -119,12 +119,16 @@ function RowList({ label, rows }: { label: string; rows: Row[] }) {
 export const WORK_STATUSES: Record<WorkPart, string> = { next: "todo", check: "review", stuck: "blocked", doing: "in_progress", done: "done,cancelled" };
 const CHIP = "inline-flex h-7 items-center rounded-full border px-2.5 text-xs tabular-nums max-sm:min-h-11 motion-safe:transition-colors";
 
-/** Work: one line on the team's queue, then its parts as buttons that wrap (none is ever cut off); the one he opens lists its tasks. */
+/** The part open before he chose one: the first that has rows. */
+const firstPart = (w: ReturnType<typeof workSummary>): WorkPart | null => WORK_PARTS.find((id) => w[id].length > 0) ?? null;
+
+/** Work: one line on the team's queue, then its parts as buttons that wrap (none is ever cut off); the open one lists its tasks. */
 export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => void }) {
-  const [part, setPart] = useState<WorkPart | null>(loadWorkPart);
+  const [chosen, setPart] = useState(loadWorkPart);
   const tasksLink = useTasksLink();
   const his = finishedIds(useNeeds().view);
   const w = board && workSummary(board);
+  const part = chosen === undefined ? w && firstPart(w) : chosen;
   const fetched = useDoneTasks(part === "done" ? board?.managerId : undefined, `${w?.done.length ?? 0}`);
   const t = SAY();
   if (!w) return <p className="text-xs text-muted-foreground">{t.none}</p>;

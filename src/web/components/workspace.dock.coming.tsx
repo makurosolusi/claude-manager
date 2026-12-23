@@ -18,7 +18,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { words } from "../../lang/lang.ts";
-import { jobAction, kindLabel, runNowDone, runSummary, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { jobAction, kindLabel, lastRunText, runNowDone, runSummary, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { presetDue, TOMORROW_MORNING } from "@/lib/reminder.form.model.ts";
 import { useReminderActions } from "@/lib/reminders.actions.ts";
@@ -34,7 +34,7 @@ const SAY = words(
     done: "Done", snoozeOf: (text: string) => `Snooze: ${text}`, snooze: "Snooze", tookLong: "Took too long", failed: "Failed", live: "Live:", runAgainOf: (text: string) => `Run again: ${text}`,
     runAgain: "Run again", next: (what: string) => `Next: ${what}`, overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Coming up",
     empty: "No reminders and no scheduled jobs.", start: "start the job", takeBack: "take it back", undo: "Undo", stale: "reminders and jobs",
-    reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No open reminders. Ask your manager to remind you, or add one.",
+    nextList: "Next up", reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No open reminders. Ask your manager to remind you, or add one.",
     openReminders: "Open Reminders", jobs: "Scheduled jobs", noJobs: "No jobs yet. A job runs an agent on a schedule, on its own.", openSchedule: "Open Schedule",
   },
   {
@@ -42,7 +42,7 @@ const SAY = words(
     done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
     runAgain: "Jalankan lagi", next: (what) => `Berikutnya: ${what}`, overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Berikutnya",
     empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", takeBack: "membatalkannya", undo: "Batalkan", stale: "pengingat dan jadwal",
-    reminders: "Pengingat", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
+    nextList: "Segera", reminders: "Pengingat", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
     openReminders: "Buka Pengingat", jobs: "Jadwal otomatis", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agen sendiri pada waktunya.", openSchedule: "Buka Jadwal",
   },
 );
@@ -50,13 +50,16 @@ const SAY = words(
 const REMINDERS_HREF = hashHref("/reminders");
 const FAILED: ReadonlySet<JobRun["status"]> = new Set(["failed", "timeout"]);
 
-/** One thing with a time ahead: a reminder or a job's next run. */
-export interface NextThing { at: string; text: string; href: string }
+/** How many things to come the card lists. */
+const UPCOMING_MAX = 5;
 
-/** What is due, what runs, and the nearest thing ahead. A failed job is not here: "Needs you" has it, until he dismisses it there. */
-export interface Coming { due: Reminder[]; running: { job: JobView; run: JobRun }[]; next: NextThing | null }
+/** One thing with a time ahead: a reminder or a job's next run; `last` is how that job's previous run ended. */
+export interface NextThing { at: string; text: string; href: string; last?: JobRun }
 
-/** Sorts reminders and jobs into what needs a look now and the one thing that comes next. A running job is never also "next". */
+/** What is due, what runs, what comes (soonest first) and the nearest of those. A failure raises no alarm here: "Needs you" has it, until he dismisses it there. */
+export interface Coming { due: Reminder[]; running: { job: JobView; run: JobRun }[]; upcoming: NextThing[]; next: NextThing | null }
+
+/** Sorts reminders and jobs into what needs a look now and what comes next. A running job is never also "next". */
 export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[], lastRun: JobsData["lastRun"], now: number): Coming {
   const { due, upcoming } = remindersInOrder(reminders, now);
   const withRun = jobs.flatMap((job) => { const run = lastRun(job.id); return run ? [{ job, run }] : []; });
@@ -64,15 +67,18 @@ export function comingOf(reminders: readonly Reminder[], jobs: readonly JobView[
   const ahead: NextThing[] = [
     ...upcoming.filter((r) => r.due !== NEXT_SESSION).map((r) => ({ at: r.due, text: r.text, href: REMINDERS_HREF })),
     ...jobs.filter((j) => j.status === "active" && j.nextDueAt && Date.parse(j.nextDueAt) > now && !running.some((x) => x.job.id === j.id))
-      .map((j) => ({ at: j.nextDueAt!, text: j.brief, href: hashHref(`/jobs/${j.id}`) })),
+      .map((j) => ({ at: j.nextDueAt!, text: j.brief, href: hashHref(`/jobs/${j.id}`), last: lastRun(j.id) })),
   ];
-  return { due, running, next: ahead.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] ?? null };
+  const soonest = ahead.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, UPCOMING_MAX);
+  return { due, running, upcoming: soonest, next: soonest[0] ?? null };
 }
 
 /** "18:00, news summary"; another day keeps its name: "Tomorrow 09:00, news summary". */
 export const nextWords = (n: NextThing, now: number): string => `${shortWhen(n.at, now)}, ${n.text}`;
 
-export const comingCount = (c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
+export const hasComing = (c: Coming): boolean => c.due.length + c.running.length + c.upcoming.length > 0;
+
+export const comingCount =(c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
 
 /** The closed card: "2 due · 1 running", else what comes next. */
 export function comingMeta(c: Coming, now: number, count?: CardCount): string {
@@ -127,6 +133,19 @@ export const NextLine = ({ next, now }: { next: NextThing; now: number }) => (
   <a href={next.href} title={next.text} className={cn("flex min-h-7 min-w-0 items-center rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}><span className="truncate tabular-nums">{SAY().next(nextWords(next, now))}</span></a>
 );
 
+/** A thing to come in two lines: what, then when with the countdown, and a job's last result. */
+function UpcomingRow({ n, now }: { n: NextThing; now: number }) {
+  return (
+    <li className={ROW}>
+      <a href={n.href} title={n.text} className={TITLE}><span className="truncate">{n.text}</span></a>
+      <div className={cn(LINE, "flex-wrap text-muted-foreground tabular-nums")}>
+        <span>{shortWhen(n.at, now)} · {countdown(n.at, now)}</span>
+        {n.last && <span className="min-w-0 truncate">{lastRunText(n.last, now)}</span>}
+      </div>
+    </li>
+  );
+}
+
 /** From this many overdue on, one line stands for them. */
 const OVERDUE_ROWS_MAX = 3;
 
@@ -147,7 +166,7 @@ interface ViewProps {
   onDone: (r: Reminder) => void; onSnooze: (r: Reminder, at: string, label: string) => void; onMoveAll: (rs: readonly Reminder[]) => void; onRun?: (j: JobView) => void;
 }
 
-/** Due reminders (more than three as one line), then running jobs (5 rows at a time), then the one thing that comes next. */
+/** Due reminders (more than three as one line), then running jobs (5 rows at a time), then the next 5 things to come. */
 export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }: ViewProps) {
   const [open, setOpen] = useState(false);
   const many = c.due.length > OVERDUE_ROWS_MAX;
@@ -165,7 +184,12 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }:
         </ul>
       )}
       <ShowMore left={left} onMore={more} />
-      {c.next ? <NextLine next={c.next} now={now} /> : rows.length === 0 && !many && <NothingNow>{t.empty}</NothingNow>}
+      {c.upcoming.length > 0 && (
+        <ul aria-label={t.nextList} className="-my-1.5 flex min-w-0 flex-col divide-y">
+          {c.upcoming.map((n) => <UpcomingRow key={`${n.href} ${n.at} ${n.text}`} n={n} now={now} />)}
+        </ul>
+      )}
+      {!hasComing(c) && <NothingNow>{t.empty}</NothingNow>}
     </>
   );
 }
@@ -200,7 +224,7 @@ function useComing(on: boolean) {
   return {
     c, now, reload, reminders, jobs, acts,
     facts: {
-      content: c.due.length + c.running.length > 0, line: c.next ? nextWords(c.next, now) : undefined,
+      content: hasComing(c),
       loading: on && (list.loading || jobs.loading), fail: error ? failOf(error) : null, okAt: times.length === 2 ? Math.min(...times) : null,
     },
     busy: acts.busy || starting,
@@ -223,8 +247,8 @@ const Problems = ({ s }: { s: ComingState }) => (
 );
 
 /**
- * The Coming up card: what is due or running; with none of those only the next thing, as one line; and "Remind me…". `next`: the same
- * thing for the column's calm line. `remind`: the quiet "+ Remind me" for a column without this card; it never makes the card appear.
+ * The Coming up card: what is due or running, the next things to come, and "Remind me…". `next`: the nearest of them, for the
+ * column's calm line. `remind`: the quiet "+ Remind me" for a column without this card; it never makes the card appear.
  */
 export function useComingCard(on: boolean): CardView & { next: NextThing | null; now: number; remind: ReactNode } {
   const s = useComing(on);

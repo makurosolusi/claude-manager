@@ -6,7 +6,7 @@ import { readLine, RemindLine, understood } from "../src/web/components/reminder
 import { Elsewhere, elsewhereLine, elsewhereOf } from "../src/web/components/workspace.dock.elsewhere.tsx";
 import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
-import { ComingView, comingMeta, comingOf, failReason, JobRow, nextWords } from "../src/web/components/workspace.dock.coming.tsx";
+import { ComingView, comingMeta, comingOf, failReason, hasComing, JobRow, nextWords } from "../src/web/components/workspace.dock.coming.tsx";
 import { QuietLine, ServerGone } from "../src/web/components/workspace.dock.tsx";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
 import type { Reminder } from "../src/web/lib/reminders.client.ts";
@@ -40,15 +40,28 @@ describe("Coming up", () => {
     expect(out).not.toContain("Global");
     expect(out).toContain("max-sm:h-11");
   });
-  test("a running job says for how long; a healthy or failed one takes no row: Needs you has the failed one, until he dismisses it", () => {
+  test("a running job says for how long; a job to come says its last result, with no alarm or Run again: Needs you has that", () => {
     const jobs = [job("j1"), job("j2"), job("j3", { nextDueAt: at(19) })];
     const c = of([], jobs, { j1: run("j1", "failed", "exit 1"), j2: run("j2", "running"), j3: run("j3", "ok") });
     const out = text(view(c));
     expect(out).toContain("Brief j2 Live: Working now · 1h");
-    expect(out).toContain("Next: 18:00, Brief j1");
-    expect(out).not.toMatch(/Failed|Run again|Last run/);
+    expect(out).toContain("Brief j1 18:00 · in 8h Last run: failed");
+    expect(out).toContain("Brief j3 19:00 · in 9h Last run: OK");
+    expect(out).not.toContain("Run again");
     expect(view(c)).not.toContain("tone-danger");
     expect(comingMeta(c, NOW)).toBe("1 running");
+  });
+  test("the next 5 things, reminders and jobs together, soonest first, each with its countdown", () => {
+    const c = of([rem("r1", at(11), "Call"), rem("r2", at(20), "Late one")], Array.from({ length: 5 }, (_, i) => job(`j${i}`, { nextDueAt: at(12 + i) })));
+    const out = text(view(c));
+    expect(out).toStartWith("Call 11:00 · in 1h Brief j0 12:00 · in 2h");
+    expect(out).toContain("Brief j3 15:00 · in 5h");
+    expect(out).not.toContain("Brief j4");
+    expect(out).not.toContain("Late one");
+  });
+  test("something to come is enough to show the card", () => {
+    expect(hasComing(of([], [job("j1")]))).toBe(true);
+    expect(hasComing(of([]))).toBe(false);
   });
   test("the panel's row of a failed job gives its reason and Run again, but not on a page that may not write", () => {
     const row = (onRun?: (j: JobView) => void) => text(renderToStaticMarkup(createElement(JobRow, { job: job("j1"), run: run("j1", "failed", "exit 1"), now: NOW, busy: false, onRun })));

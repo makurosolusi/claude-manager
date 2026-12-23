@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserBody, BrowserPanelView, OwnedRow, SeenRow, browserMeta, ownedHead, ownedMeta, requestStop, seenMeta, seenStarterText, splitBrowsers, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { BrowserBody, BrowserPanelView, OwnedRow, SeenRow, browserCard, browserMeta, ownedHead, ownedMeta, requestStop, seenMeta, seenStarterText, splitBrowsers, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import type { SeenView } from "../src/server/browser.seen.hub.ts";
@@ -25,25 +25,35 @@ class FakeSock {
 }
 
 describe("Browser widget", () => {
-  test("is about this chat: its own browsers and one anywhere that waits for the owner; the rest is one closed line", () => {
+  test("lists every open browser, a waiting one first, then this chat's, then the others, each named for whose it is", () => {
     const list = { sessions: [owned("mine"), owned("theirs", { owner: { callerId: "c2", agent: "manager", task: "" } }), owned("stuck", { owner: { callerId: "c2", agent: "manager", task: "" }, attention: "log in to the bank" })], seen: [seen()] };
     const { here, others } = splitBrowsers(list, "c1");
     expect(here.map((s) => s.id)).toEqual(["stuck", "mine"]);
     expect([others.sessions.map((s) => s.id), others.seen.length]).toEqual([["theirs"], 1]);
     const out = card({ list });
     expect(out).toContain("Waits for you: log in to the bank");
-    expect(out).toContain("2 other browsers on this computer");
-    expect(out).not.toContain("Page theirs");
-    expect(out).not.toMatch(/<details open/);
-    expect(browserMeta(here, 2)).toBe("1 waits for you · 1 open");
-    expect(browserMeta([], 1)).toBe("1 other browser");
-    expect(browserMeta([], 0)).toBe("None open");
+    expect(out.indexOf("Page stuck")).toBeLessThan(out.indexOf("Page mine"));
+    expect(out.indexOf("Page mine")).toBeLessThan(out.indexOf("Page theirs"));
+    expect(out).toContain(">parrot&#x27;s browser · ");
+    expect(out).toContain("Started outside claude-manager");
+    expect(out).not.toContain("<details");
+    expect(browserMeta(list)).toBe("1 waits for you · 3 open");
+    expect(browserMeta({ sessions: [], seen: [seen()] })).toBe("1 open");
+    expect(browserMeta({ sessions: [], seen: [] })).toBe("None open");
+  });
+  test("the card shows when only other chats' or detected browsers are open", () => {
+    const theirs = owned("theirs", { owner: { callerId: "c2", agent: "manager", task: "" } });
+    for (const list of [{ sessions: [theirs], seen: [] }, { sessions: [], seen: [seen()] }]) {
+      const view = browserCard(state({ list }), "c1", () => undefined, false);
+      expect([view.facts.content, view.count?.n]).toEqual([true, 1]);
+    }
+    expect(browserCard(state({ list: { sessions: [], seen: [] } }), "c1", () => undefined, false).facts.content).toBe(false);
   });
   test("two browsers of one manager have different names beside Stop, with the name people call it by", () => {
     const out = card({ list: { sessions: [owned("a"), owned("b")], seen: [] } });
     expect(out).toContain('aria-label="Stop robin&#x27;s browser (Page a · example.com)"');
     expect(out).toContain('aria-label="Stop robin&#x27;s browser (Page b · example.com)"');
-    expect(out).toContain(">robin · ");
+    expect(out).toContain(">robin&#x27;s browser · ");
   });
   test("a detected browser with no starter says it started outside claude-manager, has Take over disabled and a Stop button", () => {
     const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
@@ -116,10 +126,14 @@ describe("Browser widget", () => {
     expect(rows.match(/aria-label="Live view of the page"/g)?.length).toBe(1); // only the one with a port
     expect(rows).not.toContain("Show more");
   });
-  test("the card shows 5 browsers, the large view 20, then Show more (N left)", () => {
+  test("the card shows 5 browsers a page with Previous and Next, the large view 20 then Show more", () => {
     const out = card({ list: { sessions: Array.from({ length: 8 }, (_, i) => owned(`o${i}`)), seen: [] } });
     expect(out.match(/aria-label="Watch /g)?.length).toBe(5);
-    expect(out).toContain("Show more (3 left)");
+    expect(out).toContain("Page 1 of 2");
+    expect(out).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Previous page"|<button[^>]*aria-label="Previous page"[^>]*disabled=""/);
+    expect(out).toContain('aria-label="Next page"');
+    expect(out).not.toContain("Show more");
+    expect(card({ list: { sessions: [owned("a")], seen: [] } })).not.toContain("Next page");
     const large = panel({ list: { sessions: [], seen: Array.from({ length: 22 }, (_, i) => seen({ id: `b-${i}`, kind: "chrome-debug-pipe" })) } });
     expect(large.match(/aria-label="Take over detected/g)?.length).toBe(20);
     expect(large).toContain("Show more (2 left)");
@@ -134,11 +148,11 @@ describe("Browser widget", () => {
     const s = { id: "o2", url: "http://127.0.0.1:5981/login", title: "claude-manager", startedBy: "agent", owner: { agent: "manager", task: "QC batch 7" }, lastAction: "eval", createdAt: 0 } as unknown as BrowserSession;
     expect(ownedHead(s)).toBe("claude-manager · This computer (port 5981)");
     expect(ownedHead({ title: "", url: "https://example.com/pay" })).toBe("example.com/pay");
-    expect(ownedMeta(s, 604_000)).toBe("manager · QC batch 7 · 10:04 open");
-    expect(ownedMeta({ ...s, startedBy: "owner" }, 61_000)).toBe("you · 1:01 open");
+    expect(ownedMeta(s, 604_000)).toBe("manager's browser · QC batch 7 · 10:04 open");
+    expect(ownedMeta({ ...s, startedBy: "owner" }, 61_000)).toBe("Your browser · 1:01 open");
     const out = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 604_000, onStopped: () => {} }));
     expect(out).toContain(">claude-manager · This computer (port 5981)<");
-    expect(out).toContain(">manager · QC batch 7 · 10:04 open<");
+    expect(out).toContain(">manager&#x27;s browser · QC batch 7 · 10:04 open<");
     expect(out).toContain(">Last: eval<");
     expect(out).not.toContain("Open for");
     expect(out).not.toContain("Started by");

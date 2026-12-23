@@ -34,8 +34,8 @@ const options = (over: Partial<Options> = {}) => renderToStaticMarkup(createElem
 } as Options));
 
 describe("E1: one Options button", () => {
-  test("the box has +, camera, voice with its menu, and Send; nothing else", () => {
-    expect(onScreen(box())).toEqual(["Add files", "Take a screenshot", "Talk", "More ways to use your voice", "Send message"]);
+  test("the box has +, camera, mic, conversation, the voice menu, and Send; nothing else", () => {
+    expect(onScreen(box())).toEqual(["Add files", "Take a screenshot", "Talk", "Conversation", "More ways to use your voice", "Send message"]);
   });
 
   test("the button writes what matters, its name says all of it", () => {
@@ -65,12 +65,12 @@ describe("E1: one Options button", () => {
   });
 });
 
-describe("E2 and E3: one voice button", () => {
-  test("dictate on the button; conversation and voice replies one step away", () => {
+describe("E2 and E3: the voice buttons", () => {
+  test("one mic to dictate, conversation beside it and still in the menu", () => {
     const html = box();
     expect(html).toContain('aria-label="Conversation: talk back and forth"');
     expect(html.match(/aria-label="Talk"/g)).toHaveLength(1);
-    expect(onScreen(html)).not.toContain("Conversation");
+    expect(onScreen(html)).toContain("Conversation");
   });
 
   test("without a running conversation or a chat to talk to, the button only dictates", () => {

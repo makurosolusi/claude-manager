@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { VoiceMenu, VoiceNote } from "../src/web/components/voice.button.tsx";
+import { VoiceButton, VoiceMenu, VoiceNote, VoiceToggles } from "../src/web/components/voice.button.tsx";
 import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
 const noop = () => {};
@@ -47,6 +47,33 @@ describe("voice replies in the voice menu", () => {
     const html = renderToStaticMarkup(createElement(VoiceNote, { text: REPLIES_SAY("en").idle, href: null, onDismiss: noop }));
     expect(html).toContain("Voice replies turned off after a quiet stretch");
     expect(html).toContain('aria-label="Dismiss"');
+  });
+});
+
+describe("conversation and voice replies beside the microphone", () => {
+  const conversation = { on: false, busy: false, start: noop, stop: noop };
+  const buttons = (view: RepliesView | null, conv: typeof conversation | undefined = conversation) => renderToStaticMarkup(createElement(VoiceToggles, { conversation: conv, replies: { view, turnOn: noop, turnOff: noop } }));
+  const tags = (html: string) => html.match(/<button[^>]*>/g) ?? [];
+
+  test("each is its own button; voice replies says whether it is on, to eyes and screen readers", () => {
+    const [conv, replies] = tags(buttons(on));
+    expect(conv).toContain('aria-label="Conversation"');
+    expect(replies).toContain('aria-label="Voice replies: on, answers are read aloud"');
+    expect(replies).toContain('aria-pressed="true"');
+    expect(replies).toContain("bg-tone-info-bg");
+    const off = tags(buttons({ ...on, on: false }))[1]!;
+    expect(off).toContain('aria-pressed="false"');
+    expect(off).not.toContain("bg-tone-info-bg");
+  });
+
+  test("on a phone they stay in the menu; a running conversation and an unknown host show no button for them", () => {
+    for (const b of tags(buttons(on))) expect(b).toContain("max-sm:hidden");
+    expect(buttons(null, { ...conversation, on: true })).toBe("");
+  });
+
+  test("the message box has them next to the microphone", () => {
+    const html = renderToStaticMarkup(createElement(VoiceButton, { managerId: "m1", canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: noop }));
+    expect(html.indexOf('aria-label="Conversation"')).toBeGreaterThan(html.indexOf('aria-label="Talk"'));
   });
 });
 

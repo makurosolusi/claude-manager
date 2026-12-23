@@ -50,13 +50,7 @@ export interface MenuContext {
 export const shortcut = (mac: boolean, key: string, opts: { alt?: boolean; shift?: boolean } = {}): string =>
   mac ? `⌘${opts.alt ? "⌥" : ""}${opts.shift ? "⇧" : ""}${key}` : `${SAY().ctrl}${opts.alt ? SAY().alt : ""}${opts.shift ? SAY().shift : ""}${key}`;
 
-/** The choices a row's menu opens with, in this order; every other entry waits under "More". */
-const FIRST: Record<"file" | "dir", readonly string[]> = {
-  file: ["open", "mention", "download", "copy", "rename", "delete"],
-  dir: ["open", "new-file", "new-folder", "mention", "rename", "delete"],
-};
-
-/** The right-click / "…" menu of a row: the six usual choices, and the rest (paths, paste, view, host-only reveal and open) under More. */
+/** The right-click / "…" menu of a row: every action that applies to it, directly. */
 export function menuItemsFor(c: MenuContext): MenuItem[] {
   const { item } = c;
   const isFile = item.kind === "file";
@@ -84,7 +78,5 @@ export function menuItemsFor(c: MenuContext): MenuItem[] {
     { id: "rename", label: t.rename, hint: "F2", icon: <Pencil />, onSelect: c.rename },
     { id: "delete", label: t.remove, hint: t.del, icon: <Trash2 />, danger: true, onSelect: c.remove },
   ];
-  const first = FIRST[isFile ? "file" : "dir"];
-  const all = items.filter((i): i is MenuItem => i !== false);
-  return [...first.flatMap((id) => all.find((i) => i.id === id) ?? []), ...all.filter((i) => !first.includes(i.id)).map((i) => ({ ...i, more: true }))];
+  return items.filter((i): i is MenuItem => i !== false);
 }
