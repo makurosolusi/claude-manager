@@ -3,21 +3,22 @@
 // and two booleans are taken from it. Every failure ends the same way: nothing is laid over the live picture.
 import { useSyncExternalStore } from "react";
 import { call, ManagersApiError, whyOf } from "@/lib/managers.client.ts";
+import { HOLE_MAX_SHARE, HOLES_MAX, joinBoxes, type Box } from "../../browser/video.stream.ts";
 
 const STREAM = "/api/browser/video/stream";
 const SOUND_KEY = "cm-video-sound";
-/** A rect and a page size are well under this. */
-const MESSAGE_MAX_CHARS = 500;
+/** A rect, a page size and HOLES_MAX holes are well under this. */
+const MESSAGE_MAX_CHARS = 800;
 /** The page sends at most 10 a second; faster ones wait, and only the newest is read. */
 const MESSAGE_GAP_MS = 100;
 const PAGE_MAX = 10_000;
 /** How long a browser may take to list its own loopback candidates before the answer goes as it is. */
 const GATHER_MS = 1_000;
 
-export interface Rect { x: number; y: number; w: number; h: number }
-export interface Place { rect: Rect | null; page: { w: number; h: number }; playing: boolean }
-/** Where to lay the video now: a rect in page pixels. */
-export interface Shown { rect: Rect; page: { w: number; h: number } }
+export type Rect = Box;
+export interface Place { rect: Rect | null; holes: Rect[]; page: { w: number; h: number }; playing: boolean }
+/** Where to lay the video now, and where to leave the live picture seen through it: page pixels. */
+export interface Shown { rect: Rect; holes: Rect[]; page: { w: number; h: number } }
 
 export interface StreamTiming {
   tickMs: number;
@@ -33,10 +34,25 @@ const TIMING: StreamTiming = { tickMs: 500, stallMs: 2_000, lostMs: 6_000, retry
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const clamp = (v: number, low: number, high: number) => Math.min(Math.max(v, low), high);
 
+/** The holes cut to the video, none bigger than a control may be and none over another (that would fill it again). */
+function holesOf(list: unknown, video: Rect): Rect[] {
+  if (!Array.isArray(list)) return [];
+  const max = video.w * video.h * HOLE_MAX_SHARE;
+  const inside = list.slice(0, HOLES_MAX).flatMap((hole: unknown) => {
+    if (!Array.isArray(hole) || hole.length !== 4 || !hole.every(finite)) return [];
+    const [hx, hy, hw, hh] = hole as [number, number, number, number];
+    const x = Math.max(hx, video.x), y = Math.max(hy, video.y);
+    const w = Math.min(hx + hw, video.x + video.w) - x, h = Math.min(hy + hh, video.y + video.h) - y;
+    return w > 0 && h > 0 && w * h <= max ? [{ x, y, w, h }] : [];
+  });
+  const over = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  return joinBoxes(inside, 0, max).filter((hole, i, all) => !all.slice(0, i).some((other) => over(other, hole)));
+}
+
 /** A channel message as far as it can be trusted: bounded numbers, or null for anything else. */
 export function parsePlace(data: unknown): Place | null {
   if (typeof data !== "string" || data.length > MESSAGE_MAX_CHARS) return null;
-  let m: { rect?: Partial<Record<keyof Rect, unknown>> | null; page?: { w?: unknown; h?: unknown } | null; playing?: unknown } | null;
+  let m: { rect?: Partial<Record<keyof Rect, unknown>> | null; holes?: unknown; page?: { w?: unknown; h?: unknown } | null; playing?: unknown } | null;
   try {
     m = JSON.parse(data);
   } catch {
@@ -48,7 +64,7 @@ export function parsePlace(data: unknown): Place | null {
   const rect = finite(x) && finite(y) && finite(w) && finite(h) && w > 0 && h > 0
     ? { x: clamp(x, -pw, pw), y: clamp(y, -ph, ph), w: Math.min(w, 2 * pw), h: Math.min(h, 2 * ph) }
     : null;
-  return { rect, page: { w: pw, h: ph }, playing: m?.playing === true };
+  return { rect, holes: rect ? holesOf(m?.holes, rect) : [], page: { w: pw, h: ph }, playing: m?.playing === true };
 }
 
 // Sound: the owner's choice (remembered), and whether this browser refused to play it without a click.
@@ -119,7 +135,7 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
 
   const show = () => {
     const fresh = frameAt !== null && Date.now() - frameAt < timing.stallMs;
-    onShow(fresh && place?.rect && pc?.connectionState === "connected" ? { rect: place.rect, page: place.page } : null);
+    onShow(fresh && place?.rect && pc?.connectionState === "connected" ? { rect: place.rect, holes: place.holes, page: place.page } : null);
   };
 
   const sendSound = () => {
