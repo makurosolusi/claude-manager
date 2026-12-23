@@ -108,6 +108,11 @@ export abstract class RegistryWorkers extends RegistryDelivery {
     return this.live.get(id)?.turnOpen === false || this.terms.get(id)?.working === false;
   }
 
+  /** The files a chat's workers changed lately, by worker task id; a terminal manager's workers are not followed that closely. */
+  workerEdits(id: string): ReadonlyMap<string, Readonly<Record<string, number>>> {
+    return (this.get(id).mode === "terminal" ? undefined : this.live.get(id)?.workers ?? this.lastWorkers.get(id))?.edits() ?? new Map();
+  }
+
   /**
    * What `workers.control` drives: the current child's workers, or the last one's while suspended. `send` resumes a
    * suspended manager first (`deliver`), and `workers` follows to the new child. A terminal manager's are its ledger

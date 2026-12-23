@@ -1,5 +1,6 @@
 // The shortcuts sheet's list (`?`). Each row holds the key press itself and the rule that listens for it, never a written-down name: the
 // sheet draws the keys from the press, and a test sends every press to its rule, so a changed shortcut cannot leave an old line here.
+import { isAppWindow } from "./install.app.ts";
 import { isNotesShortcut } from "./notes.float.ts";
 import { isWorkingShortcut } from "./presence.menu.ts";
 import { isScreenshotKey } from "./screenshot.keys.ts";
@@ -17,14 +18,29 @@ export const isSearchKey = (e: Pick<Press, "key" | "metaKey" | "ctrlKey">): bool
 const chord = (e: Mods & Pick<Press, "key">, key: string, shift: boolean): boolean => (e.metaKey || e.ctrlKey) && !e.altKey && e.shiftKey === shift && e.key.toLowerCase() === key;
 /** ⌘B / Ctrl+B in the Workspace: files and tools. */
 export const isFilesKey = (e: Mods & Pick<Press, "key">): boolean => chord(e, "b", false);
-/** ⌘⇧O / Ctrl+Shift+O in the Workspace: a new chat. */
-export const isNewChatKey = (e: Mods & Pick<Press, "key">): boolean => chord(e, "o", true);
+/** ⌘⇧O / Ctrl+Shift+O in the Workspace: a new chat. In an app window ⌘N / Ctrl+N too; in a tab that key stays the browser's own new window. */
+export const isNewChatKey = (e: Mods & Pick<Press, "key">, app = isAppWindow()): boolean => chord(e, "o", true) || (app && chord(e, "n", false));
 
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], .monaco-editor, .xterm";
 /** `?` on its own, not while typing: the sheet itself. `covered`: a dialog is open and keeps its keys. */
 export function isHelpKey(e: Pick<Press, "key" | "metaKey" | "ctrlKey" | "altKey"> & { isComposing?: boolean; defaultPrevented?: boolean }, target: { closest?: (s: string) => unknown } | null, covered: boolean): boolean {
   return e.key === "?" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented && !covered && !target?.closest?.(TYPING);
 }
+
+type Plain = Mods & Pick<Press, "key"> & { isComposing?: boolean; repeat?: boolean; defaultPrevented?: boolean };
+const bare = (e: Plain): boolean => !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !e.defaultPrevented;
+/** ⌥⇧A: the focus goes to the newest approval on the page. */
+export const isAnswerFocusKey = (e: Mods & Pick<Press, "key" | "code">): boolean => isAltShift(e, "A");
+/** Y and N on an approval that has the focus. A held key is one press. */
+export function answerKeyOf(e: Plain): "allow" | "deny" | null {
+  if (!bare(e) || e.repeat) return null;
+  const key = e.key.toLowerCase();
+  return key === "y" ? "allow" : key === "n" ? "deny" : null;
+}
+const MESSAGE_KEYS: Record<string, "next" | "previous" | "newest"> = { j: "next", k: "previous", g: "newest" };
+/** J, K and G in the open chat, not while typing. */
+export const messageKeyOf = (e: Plain, target: { closest?: (s: string) => unknown } | null): "next" | "previous" | "newest" | null =>
+  bare(e) && !target?.closest?.(TYPING) ? MESSAGE_KEYS[e.key.toLowerCase()] ?? null : null;
 
 export interface Shortcut {
   what: string;
@@ -49,7 +65,7 @@ const sidebar = (kind: NonNullable<ReturnType<typeof sidebarKey>>["kind"]) => (e
 /** The ten that help most, most used first. */
 export const TOP_SHORTCUTS: readonly Shortcut[] = [
   { what: "Search everything", press: cmd("k"), heard: isSearchKey },
-  { what: "New chat", press: cmd("o", { shiftKey: true }), heard: isNewChatKey },
+  { what: "New chat", press: cmd("o", { shiftKey: true }), heard: (e) => isNewChatKey(e, false) },
   { what: "Find a project", press: cmd("p"), heard: sidebar("find") },
   { what: "Next chat that needs you", press: alt("n"), heard: sidebar("next-needs") },
   { what: "Files and tools", press: cmd("b"), heard: isFilesKey },
@@ -59,6 +75,10 @@ export const TOP_SHORTCUTS: readonly Shortcut[] = [
   { what: "Messages", press: altShift("c"), heard: (e) => isAltShift(e, "C") },
   { what: "This list", press: plain("?", { shiftKey: true }), heard: (e) => isHelpKey(e, null, false) },
 ];
+
+/** The first ten as this window hears them: an app window's New chat is written as ⌘N. */
+export const topShortcuts = (app: boolean): readonly Shortcut[] =>
+  app ? TOP_SHORTCUTS.map((s) => (s.what === "New chat" ? { ...s, press: cmd("n"), heard: (e: Press) => isNewChatKey(e, true) } : s)) : TOP_SHORTCUTS;
 
 /** The other page-wide ones, behind "Show all". Keys of one list or editor are written where they work. */
 export const MORE_SHORTCUTS: readonly Shortcut[] = [
@@ -72,6 +92,10 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   { what: "Compact or wide chats", press: alt("l"), heard: sidebar("rail") },
   { what: "Collapse the projects", press: cmd("\\", { shiftKey: true }), heard: sidebar("collapse") },
   { what: "Collapse the menu on the left", press: cmd("\\"), heard: (e) => shellShortcut(e, null) === "sidebar" },
+  { what: "Go to the newest approval", press: altShift("a"), heard: isAnswerFocusKey },
+  { what: "Allow or refuse, on that approval", press: plain("y"), heard: (e) => answerKeyOf(e) === "allow", keyText: "Y / N" },
+  { what: "Next or previous message", press: plain("j"), heard: (e) => messageKeyOf(e, null) === "next", keyText: "J / K" },
+  { what: "Newest message", press: plain("g"), heard: (e) => messageKeyOf(e, null) === "newest" },
 ];
 
 /** The keys of a press as the owner reads them: ["⌘", "⇧", "O"] on a Mac, ["Ctrl", "Shift", "O"] elsewhere. */

@@ -42,6 +42,10 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
 - Agent "claude" = plain Claude (no `--agent`, no manager prompt); "manager" and divisions keep theirs.
 - `.git` is never writable, including through a symlink in the project that points into it.
 - `permissionMode`: `applied: "live"` = the running child acked within 5 s; `"next-start"` = kept, passed as `--permission-mode` at the next spawn (`reason` says why).
+- `permissionMode { task: true }` (bypass only, with `confirm`; 403 for an agent on the REST route) lends bypass for one request. `ManagerRecord.permissionMode` keeps the chat's own mode; the loan is `modeTask`
+  (written to disk before Claude Code is told, valid only once it took the mode). The host ends it when the request is done, cancelled or in review, on another request, on Stop, after 30 quiet minutes, after 8 h, or when anything about it is unclear, also after a restart; a child that does not confirm the way back is stopped. A message from another device is answered in the chat's own mode. `modeBack` says when and why.
+- `recover { how: "next" }` (owner only on the REST route): a nearly full chat goes on in a new one. The new chat gets the takeover turn; open tasks, open questions and unfiled messages move to it in one write, and back when it can't take over. 409 while the old chat works; asked again, it answers with the same new chat (`continuedIn`, `continuedFrom`).
+- `GET /api/tasks/usual?project=`: the usual minutes and cost per kind of request, from at least five finished ones.
 
 ## Data
 - `Approval.suggestions?: Record<string, unknown>[]` (the CLI's `permission_suggestions`, e.g. `{type:"setMode",mode:"acceptEdits",destination:"session"}`,

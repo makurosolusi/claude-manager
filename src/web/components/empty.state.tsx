@@ -46,10 +46,11 @@ export function EmptyState({ title, line, bot, icon: Icon, action, secondary, ex
     )
     : action && <ActionButton action={action} className="mt-2" />;
   return (
-    <section aria-label={title} className={cn("flex flex-col items-center gap-2 text-center", page ? "rounded-lg border border-dashed px-6 py-10 sm:py-14" : "px-4 py-6", className)}>
+    // A group, and its title a line: an empty place is no stop in a screen reader's lists of areas and headings.
+    <div role="group" aria-label={title} className={cn("flex flex-col items-center gap-2 text-center", page ? "rounded-lg border border-dashed px-6 py-10 sm:py-14" : "px-4 py-6", className)}>
       {bot ? <AgentAvatar role={bot} size={page ? 64 : 40} decorative />
         : Icon && <span aria-hidden className={cn("flex items-center justify-center rounded-full bg-muted text-muted-foreground", page ? "size-12" : "size-9")}><Icon className={page ? "size-6" : "size-4"} /></span>}
-      <h2 className={cn("font-semibold text-foreground", page ? "mt-1 text-base" : "text-sm")}>{title}</h2>
+      <p className={cn("font-semibold text-foreground", page ? "mt-1 text-base" : "text-sm")}>{title}</p>
       {line && <p className="max-w-prose text-[13px] text-muted-foreground"><InlineCode text={line} /></p>}
       {actions}
       {examples && examples.length > 0 && (
@@ -63,6 +64,6 @@ export function EmptyState({ title, line, bot, icon: Icon, action, secondary, ex
           ))}
         </ul>
       )}
-    </section>
+    </div>
   );
 }

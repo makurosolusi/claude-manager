@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import {
-  decide, findManager, managersBack, oneAtATime, ownNotDirect, PHONE_DECIDE_HINT, shown, stateLine, switchesOff, THREAD_PAGE, tickText, turnOn,
+  decide, findManager, managersBack, oneAtATime, ownNotDirect, PHONE_LINE_HINT, shown, stateLine, switchesOff, THREAD_PAGE, tickText, turnOn,
   type DeliveryView, type Pace, type StateLine, type TurnOn, type WaitingItem,
 } from "@/lib/inbox.thread.view.ts";
 import { actOn, fetchReview, managerChoices, saveSettings, type MessageSettings, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
@@ -103,6 +103,8 @@ export interface ThreadBodyProps {
   data: ThreadData;
   meta: ThreadMeta;
   now: number;
+  /** A paired phone: it answers requests and blocks, the rest works on the computer. */
+  phone: boolean;
   /** Review id a decision is running for, or LINE while the line's button works. */
   busy: string | null;
   /** What the last press led to, by review id; LINE for the line's button. */
@@ -154,7 +156,7 @@ export function ThreadBody(p: ThreadBodyProps) {
     if (m.mine || !m.review) return null;
     const { id, state } = m.review;
     return (
-      <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} choices={choices}
+      <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} choices={choices} phone={p.phone}
         manager={state === "redirected" ? findManager(meta.overview, p.redirected[id] ?? "") : manager} busy={p.busy === id} note={p.notes[id]} onDecide={(action, to) => p.onDecide(m, action, to)} />
     );
   };
@@ -179,7 +181,8 @@ export function ThreadBody(p: ThreadBodyProps) {
         <div className={cn(CHAT_COLUMN, "text-xs max-sm:px-2")}>
           <div className="flex flex-wrap items-center gap-x-2 py-1">
             <p role="status" className={cn("[overflow-wrap:anywhere]", line.tone === "danger" ? "text-tone-danger-fg" : line.tone === "warning" ? "text-tone-warning-fg" : "text-muted-foreground", line.live && "animate-pulse motion-reduce:animate-none")}>{line.text}</p>
-            {line.act && <Button type="button" size="sm" variant="link" className="min-h-11 px-0 text-xs underline sm:h-6" disabled={p.busy !== null} onClick={() => p.onLine(line.act!.kind, message)}>{line.act.label}</Button>}
+            {line.act && (p.phone ? <span className="text-muted-foreground">{PHONE_LINE_HINT}</span>
+              : <Button type="button" size="sm" variant="link" className="min-h-11 px-0 text-xs underline sm:h-6" disabled={p.busy !== null} onClick={() => p.onLine(line.act!.kind, message)}>{line.act.label}</Button>)}
           </div>
           {p.notes[LINE] && <p role="alert" className="pb-1 text-tone-warning-fg">{p.notes[LINE]}</p>}
         </div>
@@ -222,7 +225,7 @@ export function ThreadHeader(p: ThreadHeaderProps) {
             {!orphan && <MuteControl name={name} mutedUntil={p.meta.thread?.mutedUntil} now={p.now} busy={p.busy} hint={p.phone ? "Muting works on your computer." : undefined} onMute={p.onMute} />}
             {!orphan && theirs && <Button type="button" variant="ghost" className="min-h-11 justify-start" onClick={p.onNewTopic}>New topic</Button>}
             {block && (
-              <Button type="button" variant="ghost" className="min-h-11 justify-start text-tone-danger-fg" disabled={p.busy || p.phone || contact.blocked} onClick={p.onBlock}>
+              <Button type="button" variant="ghost" className="min-h-11 justify-start text-tone-danger-fg" disabled={p.busy || contact.blocked} onClick={p.onBlock}>
                 {contact.blocked ? "Blocked" : "Block"}
               </Button>
             )}
@@ -311,7 +314,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     const review = m.review!;
     setBusy(review.id);
     const target = findManager(meta.overview, to ?? "") ?? parts.manager;
-    const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? "That manager", phone });
+    const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? "That manager" });
     setNotes((n) => ({ ...n, [action === "message" ? LINE : review.id]: note ?? "" }));
     await refresh();
     setBusy(null);
@@ -320,7 +323,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     if (kind === "go") { if (message) onDecide(message, "message"); return; }
     void once(async () => {
       setBusy(LINE);
-      const note = phone ? PHONE_DECIDE_HINT : await lineAct(kind, parts.contact?.deviceId ?? null, threadOff(data, meta, message));
+      const note = await lineAct(kind, parts.contact?.deviceId ?? null, threadOff(data, meta, message));
       setNotes((n) => ({ ...n, [LINE]: note ?? "" }));
       await refresh();
       setBusy(null);
@@ -334,7 +337,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
         onNewTopic={() => setTopic(true)}
         onBlock={() => setBlocking(true)} />
       {(error || actionError) && <p role="alert" className="px-3 py-1 text-xs text-tone-danger-fg">{actionError ?? error}</p>}
-      <ThreadBody data={data} meta={meta} now={Date.now()} busy={busy} notes={notes} redirected={redirected}
+      <ThreadBody data={data} meta={meta} now={Date.now()} phone={phone} busy={busy} notes={notes} redirected={redirected}
         older={data.more === true && data.messages.length < limit - THREAD_PAGE + 1} onOlder={() => setLimit((n) => n + THREAD_PAGE)} onDecide={onDecide} onLine={onLine} />
       {!data.orphan && (
         <ThreadComposer id={id} to={parts.name} topic={topic} onCancelTopic={() => setTopic(false)}

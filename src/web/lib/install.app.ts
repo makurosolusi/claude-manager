@@ -1,7 +1,10 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { getJson } from "./api.client.ts";
 import type { Route } from "./hash.route.ts";
 import { hasNativeBridge } from "./native.bridge.ts";
+import { useDashboardPlace } from "./remote.only.ts";
+import { CONFIG_PATH, type ConfigView } from "./settings.client.ts";
 import { chatTitle } from "./workspace.use.ts";
 
 // The dashboard as an installed app (docs/app-window.md): what this browser can offer, and the few things its own window does differently.
@@ -12,14 +15,16 @@ const APP_HOST = "127.0.0.1";
 const OTHER_NAMES = new Set(["localhost", "[::1]"]);
 /** The first Safari with File › Add to Dock…. */
 const SAFARI_WITH_DOCK = 17;
-const STANDALONE = "(display-mode: standalone)";
+/** What an address without a port means. */
+const HTTP_PORT = "80";
+const STANDALONE ="(display-mode: standalone)";
 
 /** `prompt` = one click; `address` = go to the one address first; `safari`, `chrome`, `edge` = said in words; null = nothing to offer. */
 export type InstallKind = "prompt" | "address" | "safari" | "chrome" | "edge" | "unsupported" | null;
 export interface InstallEnv {
   hostname: string; ua: string;
-  /** Touch points: an iPad calls itself a Mac. */
-  touch: number;
+  /** This computer serves the page, on its saved port. Another computer's (a tunnel) would be a second icon with the same name. */
+  own: boolean;
   /** This is an app window already. */
   standalone: boolean;
   /** Inside the macOS app (native/macos). */
@@ -28,11 +33,10 @@ export interface InstallEnv {
   prompt: boolean;
 }
 
-export function installKind({ hostname, ua, touch, standalone, native, prompt }: InstallEnv): InstallKind {
-  if (native || standalone) return null;
+export function installKind({ hostname, ua, own, standalone, native, prompt }: InstallEnv): InstallKind {
+  if (native || standalone || !own) return null;
   if (OTHER_NAMES.has(hostname)) return "address";
   if (prompt) return "prompt";
-  if (hostname !== APP_HOST || touch > 1 || /Android|iPhone|iPad|Mobile/.test(ua)) return null;
   if (/Edg\//.test(ua)) return "edge";
   if (/Chrome\//.test(ua)) return "chrome";
   const safari = /Macintosh.*Version\/(\d+).*Safari\//.exec(ua);
@@ -51,14 +55,33 @@ const listeners = new Set<() => void>();
 const keep = (e: PromptEvent | null) => { waiting = e; listeners.forEach((l) => l()); };
 
 /** This window is an app window: the installed app, or one without browser bars. */
-export const isAppWindow = (): boolean => matchMedia(STANDALONE).matches;
+export const isAppWindow = (): boolean => typeof matchMedia === "function" && matchMedia(STANDALONE).matches;
 
-const kindNow = (): InstallKind => installKind({
-  hostname: location.hostname, ua: navigator.userAgent, touch: navigator.maxTouchPoints, standalone: isAppWindow(), native: hasNativeBridge(), prompt: waiting !== null,
+/** `local` is the server's word (null = not asked yet); a tunnel or another device is not local. */
+export const isOwnPage = (local: boolean | null, savedPort: unknown, at: Pick<Location, "port">): boolean => local === true && String(savedPort) === (at.port || HTTP_PORT);
+
+/** The dashboard's saved port, read once per page: changing it moves the page anyway. */
+let savedPort: Promise<unknown> | null = null;
+const readSavedPort = (): Promise<unknown> => (savedPort ??= getJson<ConfigView>(CONFIG_PATH).then(
+  (c) => c.settings.find((s) => s.key === "dashboardPort")?.value,
+  (err: unknown) => { savedPort = null; console.warn(`install: the saved port is unknown, so nothing is offered: ${(err as Error).message}`); },
+));
+
+const kindNow = (own: boolean): InstallKind => installKind({
+  hostname: location.hostname, ua: navigator.userAgent, own, standalone: isAppWindow(), native: hasNativeBridge(), prompt: waiting !== null,
 });
 
-export const useInstallKind = (): InstallKind =>
-  useSyncExternalStore((l) => { listeners.add(l); return () => void listeners.delete(l); }, kindNow, () => null);
+export function useInstallKind(): InstallKind {
+  const { local } = useDashboardPlace();
+  const [own, setOwn] = useState(false);
+  useEffect(() => {
+    if (!local) return;
+    let alive = true;
+    void readSavedPort().then((port) => { if (alive) setOwn(isOwnPage(local, port, location)); });
+    return () => { alive = false; };
+  }, [local]);
+  return useSyncExternalStore((l) => { listeners.add(l); return () => void listeners.delete(l); }, () => kindNow(own), () => null);
+}
 
 /** Shows the browser's own question. Call from a click; an event asks only once, the browser sends a new one after a No. */
 export async function askInstall(): Promise<void> {

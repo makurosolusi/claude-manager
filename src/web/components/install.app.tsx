@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { CopyButton } from "@/components/agent.copy.tsx";
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { SettingBlock } from "@/components/settings.generic.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { MoreEntry } from "@/components/workspace.header.more.tsx";
 import { askInstall, inMenu, isAppWindow, isOffline, oneAddress, useInstallKind, type InstallKind } from "@/lib/install.app.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import type { SettingEntry } from "@/lib/settings.registry.ts";
 
@@ -78,6 +78,7 @@ export function OfflineLine({ here, onClose }: { here: boolean; onClose: () => v
 
 /** In an app window, which has no browser to say it: the service is off. `error` is the shell's last failed read. */
 export function OfflineNotice({ error }: { error: Error | undefined }) {
+  const { local } = useDashboardPlace(); // through a tunnel the dashboard to start is on the other computer
   const off = isOffline(error);
   const [show, setShow] = useState(false);
   useEffect(() => {
@@ -87,5 +88,5 @@ export function OfflineNotice({ error }: { error: Error | undefined }) {
     return () => clearTimeout(timer);
   }, [off]);
   const close = useCallback(() => setShow(false), []);
-  return show ? <OfflineLine here={isLoopbackHost(location.hostname)} onClose={close} /> : null;
+  return show ? <OfflineLine here={local === true} onClose={close} /> : null;
 }

@@ -56,6 +56,8 @@ export interface NeedsDeps {
 
 export interface Needs {
   handlers: Pick<HostHandlers, "needs.list" | "needs.snooze">;
+  /** The list, for other parts of the host. */
+  view(): Promise<NeedsView>;
   /** Something changed for these chats (none = for no chat in particular): one `work` event follows. */
   changed(managerIds: readonly string[]): void;
   /** Reads the slow sources again and tells the pages when the list differs. Never throws. */
@@ -234,5 +236,5 @@ export function startNeeds(d: NeedsDeps): Needs {
     return { until: end };
   }
 
-  return { handlers: { "needs.list": view, "needs.snooze": snooze }, changed, tick, dispose: () => { disposed = true; } };
+  return { handlers: { "needs.list": view, "needs.snooze": snooze }, view, changed, tick, dispose: () => { disposed = true; } };
 }

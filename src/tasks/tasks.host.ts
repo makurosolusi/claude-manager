@@ -19,6 +19,7 @@ import { fire, mirrored, syncRemoved, syncReview, syncRuns, type SyncCtx, type T
 import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateFields, upsertTask } from "./tasks.store.ts";
 import { indexDocs } from "./tasks.docs.ts";
 import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
+import { usualSamples } from "./tasks.usual.ts";
 import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, tasksByMessage } from "./tasks.inbox.ts";
 import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
 import type { TypedArgs } from "./questions.host.ts";
@@ -159,7 +160,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
 };
 
 const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close"] as const satisfies readonly (keyof TasksVerbs)[];
+  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual","tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close"] as const satisfies readonly (keyof TasksVerbs)[];
 /** What the needs list reads while the database is closed: nothing, and it says so. */
 const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], complete: false }), closed: () => [] };
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
@@ -253,6 +254,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     },
     "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: String(a.project) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}) }) }),
     "tasks.byMessage": (a) => ({ items: tasksByMessage(db, a?.uuids) }),
+    "tasks.usual": (a) => ({ samples: usualSamples(db, String(a?.project ?? ""), now()) }),
     "tasks.file": (a) => fileRows({ db, now, ...(d.originOf ? { originOf: d.originOf } : {}),
       onFiled: (id, title) => {
         try { d.retitle?.(id, title); } catch (err) { d.log(`tasks: chat title of manager ${id} not set from the filed request: ${(err as Error).message}`); }

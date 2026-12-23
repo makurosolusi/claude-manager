@@ -44,8 +44,8 @@ export interface ModeResult { manager?: ManagerRecord; applied?: "live" | "next-
 
 /** Sets the chat's permission mode; a live refusal (e.g. bypass disabled by settings) is a 409 with Claude Code's reason. */
 /** Bypass is sent with `confirm: true`: the Mode chip only offers it after its own confirm (or when the chat already runs in it). */
-export const setPermissionMode = (id: string, mode: PermissionMode) =>
-  call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode, ...(mode === "bypassPermissions" ? { confirm: true } : {}) });
+export const setPermissionMode = (id: string, mode: PermissionMode, /** Bypass for the current task only. */ task = false) =>
+  call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode, ...(mode === "bypassPermissions" ? { confirm: true } : {}), ...(task ? { task } : {}) });
 
 /** Starts a chat in a project folder as the chosen agent (required: no implicit plain Claude), without a first prompt. `separate`: without it the host hands back the project's pinned manager, so "New chat" would reopen the old conversation; `workspace`: the host pauses it after a short idle time. `confirmNew`: the owner chose another chat next to the project's live manager (else 409 manager-exists). */
 export const startChat = (cwd: string, key: AgentKey, confirmNew = false) =>

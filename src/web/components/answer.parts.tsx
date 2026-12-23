@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight, CircleStop, Eye, Flag } from "lucide-react";
+import { ChevronRight, CircleStop, Eye, Flag, ShieldAlert } from "lucide-react";
 import { stopWords } from "@/lib/answer.facts.ts";
 
 // The small lines around an answer: its result above, one thing to look at and what else there is below. Each stays away when
@@ -25,6 +25,13 @@ export const ResultLine = ({ text }: { text: string }) => (
 /** Under a risky answer: the one reason to look at it. */
 export const LookLine = ({ reason }: { reason: string }) => (
   <p className="flex items-center gap-1.5 text-sm text-tone-warning-fg"><Eye aria-hidden className="size-3.5 shrink-0" /><span className="font-medium">Look at this one: </span><span>{reason}</span></p>
+);
+
+/** What an answer did for good without asking; a click opens the commands behind it. */
+export const RiskFold = ({ text, list }: { text: string; list: readonly string[] }) => (
+  <FoldLine label="Done without asking" line={<><ShieldAlert aria-hidden className="size-3.5 shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span></>}>
+    <ul className="flex flex-col gap-1">{list.map((c, i) => <li key={i} className="font-mono text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{c}</li>)}</ul>
+  </FoldLine>
 );
 
 /** Where an answer was stopped, in place of Claude Code's own row. */

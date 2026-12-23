@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MANIFEST_PATH, webappResponse } from "../src/server/webapp.ts";
 import { InstallHow, OFFLINE_COMMAND, OfflineLine } from "../src/web/components/install.app.tsx";
 import { ApiRequestError } from "../src/web/lib/api.client.ts";
-import { inMenu, installKind, isOffline, launchHash, oneAddress, windowTitle, type InstallEnv } from "../src/web/lib/install.app.ts";
+import { inMenu, installKind, isOffline, isOwnPage, launchHash, oneAddress, windowTitle, type InstallEnv } from "../src/web/lib/install.app.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { pickRoot } from "../src/web/lib/workspace.restore.ts";
 
@@ -17,7 +17,7 @@ const UA = {
   firefox: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0",
   iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 19_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.2 Mobile/15E148 Safari/604.1",
 };
-const env = (over: Partial<InstallEnv> = {}): InstallEnv => ({ hostname: "127.0.0.1", ua: UA.chrome, touch: 0, standalone: false, native: false, prompt: false, ...over });
+const env = (over: Partial<InstallEnv> = {}): InstallEnv => ({ hostname: "127.0.0.1", ua: UA.chrome, own: true, standalone: false, native: false, prompt: false, ...over });
 
 describe("what is offered", () => {
   test("the browser's own question when it has one; else its words", () => {
@@ -34,14 +34,15 @@ describe("what is offered", () => {
     for (const hostname of ["localhost", "[::1]"]) expect(installKind(env({ hostname, prompt: true }))).toBe("address");
     expect(oneAddress({ port: "5757", hash: "#/settings" })).toBe("http://127.0.0.1:5757/#/settings");
   });
-  test("a phone, another device or another computer's page gets no computer command; only a browser's own question", () => {
-    for (const hostname of ["192.168.1.9", "office.localhost", "cm.example.com"]) {
-      expect(installKind(env({ hostname, ua: UA.firefox }))).toBeNull();
-      expect(installKind(env({ hostname }))).toBeNull();
+  test("a phone, another device or another computer's page through a tunnel is offered nothing, not even the browser's question", () => {
+    for (const hostname of ["127.0.0.1", "localhost", "192.168.1.9", "office.localhost", "cm.example.com"]) {
+      for (const ua of Object.values(UA)) for (const prompt of [true, false]) expect(installKind(env({ hostname, ua, prompt, own: false }))).toBeNull();
     }
-    expect(installKind(env({ hostname: "cm.example.com", ua: UA.iphone }))).toBeNull();
-    expect(installKind(env({ ua: UA.safari, touch: 5 }))).toBeNull(); // an iPad says it is a Mac
-    expect(installKind(env({ hostname: "cm.example.com", prompt: true }))).toBe("prompt");
+  });
+  test("this computer's own page: the server says so, and it is on the saved port", () => {
+    expect(isOwnPage(true, 5757, { port: "5757" })).toBe(true);
+    expect(isOwnPage(true, 80, { port: "" })).toBe(true);
+    expect([isOwnPage(false, 5757, { port: "5757" }), isOwnPage(null, 5757, { port: "5757" }), isOwnPage(true, 5757, { port: "5891" }), isOwnPage(true, undefined, { port: "5757" })]).toEqual([false, false, false, false]);
   });
   test("the More menu keeps quiet where the browser asks nothing: there it is most likely installed already", () => {
     expect((["prompt", "address", "safari", "unsupported", "chrome", "edge", null] as const).map(inMenu)).toEqual([true, true, true, true, false, false, false]);

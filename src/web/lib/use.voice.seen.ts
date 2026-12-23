@@ -11,7 +11,7 @@ export const inputDue = (first: boolean, last: number, now: number): boolean => 
 
 /** Tells the host this tab is open: `visible`, whether sound can play here (the switch is on and the page was clicked) and `input`.
  *  A heartbeat (load, every 60 s while visible, a visibility or switch change) sends `input: false`, so an idle open tab never counts as the owner being active.
- *  `input: true` goes out only after a real click or key, at most once a minute (at once for the first click, which also unlocks sound).
+ *  `input: true` goes out only after a real click, key or scroll, at most once a minute (at once for the first click, which also unlocks sound).
  *  A failed ping is ignored: the next one tries again. */
 export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVoiceSeen, now: () => number = Date.now): void {
   useEffect(() => {
@@ -19,22 +19,26 @@ export function useVoiceSeen(send: (body: SeenBody) => Promise<unknown> = markVo
     const visible = () => document.visibilityState === "visible";
     const ping = (input: boolean) => { send({ visible: visible(), audio: audioReady(), input }).catch(() => undefined); };
     const heartbeat = () => ping(false);
-    const onInput = () => {
+    const report = (first: boolean) => {
       const t = now();
-      if (!inputDue(noteInput(), lastInput, t)) return;
+      if (!inputDue(first, lastInput, t)) return;
       lastInput = t;
       ping(true);
     };
+    const onInput = () => report(noteInput());
+    const onWheel = () => report(false); // he reads; a wheel does not unlock sound
     const timer = setInterval(() => { if (visible()) heartbeat(); }, SEEN_EVERY_MS);
     document.addEventListener("visibilitychange", heartbeat);
     window.addEventListener(PREF_EVENT, heartbeat);
     for (const e of INPUT_EVENTS) document.addEventListener(e, onInput, { passive: true });
+    document.addEventListener("wheel", onWheel, { passive: true });
     heartbeat();
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", heartbeat);
       window.removeEventListener(PREF_EVENT, heartbeat);
       for (const e of INPUT_EVENTS) document.removeEventListener(e, onInput);
+      document.removeEventListener("wheel", onWheel);
     };
   }, [send, now]);
 }

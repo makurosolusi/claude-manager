@@ -1,4 +1,5 @@
 import type { ShellInfo } from "../../host/shells.types.ts";
+import type { NowHints } from "../../since/since.types.ts";
 import { divisionHref } from "@/components/division.card.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
@@ -14,6 +15,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { plainTaskTitle } from "@/lib/worker.title.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
+import { clashLine, slowLine } from "@/lib/workspace.now.hints.ts";
 import { botLabel, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import type { ActiveBot, Mood } from "@/lib/workspace.turn.ts";
@@ -26,6 +28,7 @@ export interface RunData {
   /** Commands the host found finished without an end event, and what Dismiss needs. */
   ended?: readonly ShellInfo[]; managerId?: string; readOnly?: boolean;
   onOpenShell?: (taskId: string) => void; onOpenWorker?: (taskId: string) => void;
+  /** Helpers on one file, and those that take long for their role. */ hints?: NowHints | null;
 }
 
 /** A helper that stopped and goes on only when the owner says so. */
@@ -76,8 +79,11 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
     ...(r.managerId ? (r.ended ?? []).map((ended) => ({ ended })) : []),
   ];
   const { visible, left, more } = useShowMore(rows, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
+  const clash = r.hints ? clashLine(r.hints.clashes, r.bots) : null;
+  const slow = new Map(r.hints?.slow.map((s) => [s.taskId, slowLine(s)]));
   return (
     <>
+      {clash && <p role="status" className={cn("text-xs [overflow-wrap:anywhere]", TONE_CLASSES.warning.text)}>{clash}</p>}
       {/* px-1: the face's mood ring is drawn outside its box and must not spill past the card's edge. */}
       {managerRow(r) && (
         <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
@@ -89,7 +95,7 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
       {visible.length > 0 && (
         <ul aria-label="Working now" className="flex flex-col gap-2">
           {visible.map((v) => ("waits" in v ? <li key={v.waits.taskId} className="min-w-0"><WaitingRow bot={v.waits} onOpen={r.onOpenWorker} /></li>
-            : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} onOpenWorker={r.onOpenWorker} layout="row" /></li>
+            : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} onOpenWorker={r.onOpenWorker} layout="row" />{slow.has(v.bot.taskId) && <p className="pt-0.5 pl-9 text-xs text-muted-foreground">{slow.get(v.bot.taskId)}</p>}</li>
             : "shell" in v ? <li key={v.shell.taskId}><ShellChip shell={v.shell} info={r.shellInfos.find((i) => i.taskId === v.shell.taskId)} onOpen={r.onOpenShell} layout="row" /></li>
             : <li key={v.ended.taskId}><EndedShellRow info={v.ended} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>))}
         </ul>

@@ -157,6 +157,6 @@ describe("the rule of the column", () => {
     expect(text(renderToStaticMarkup(createElement(QuietLine, { next: { at: at(18), text: "news summary", href: "#/jobs/j1" }, now: NOW })))).toBe("All quiet here. Next: 18:00, news summary");
   });
   test("a move is said aloud, counted among the cards he sees", () => {
-    expect(movedText("files", ["work", "files", "notes", "now"], ["work", "files", "now"])).toBe("Images moved, 2 of 3");
+    expect(movedText("files", ["work", "files", "notes", "now"], ["work", "files", "now"])).toBe("Images moved to position 2 of 3");
   });
 });

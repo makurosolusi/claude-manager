@@ -115,7 +115,7 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
   const person = (c: PeerContact) => (
     <Person key={c.deviceId} face={face(c)} name={c.name} line={c.blocked ? undefined : personLine(c, now)} note={contactLine(c)}
       managers={!c.blocked && <Managers of={c.name} projects={c.projects} onPick={(m, project) => onWrite(managerTarget(c.name, project, m, threads))} />}>
-      {c.blocked ? <ManageButton size="sm" variant="outline" className="min-h-11" hint={manageHint} aria-label={`Unblock ${c.name}`} onClick={() => onUnblock(c.deviceId)}>Unblock</ManageButton>
+      {c.blocked ? <Button size="sm" variant="outline" className="min-h-11" aria-label={`Unblock ${c.name}`} onClick={() => onUnblock(c.deviceId)}>Unblock</Button>
         : <Button size="sm" className="min-h-11" aria-label={`Write to ${c.name}`} onClick={() => onWrite({ device: c.deviceId })}>Write</Button>}
       {details(c)}
     </Person>
@@ -123,7 +123,7 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
   return (
     <div className="flex flex-col gap-5">
       {firstRun && <p className="text-sm text-muted-foreground">Send someone a code. Once they join, you can write to each other.</p>}
-      <ConnectChoices onPick={onConnect} manageHint={manageHint} />
+      <ConnectChoices onPick={onConnect} phone={manageHint !== undefined} />
       {manageHint && <p className={NOTE}>{manageHint}</p>}
       {requests.length > 0 && (
         <Group title="Just joined">
@@ -143,7 +143,7 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
           {data.linking.map((l) => <LinkingRow key={l.node} linking={l} />)}
         </Group>
       )}
-      <PendingInvites invites={data.invites} links={links} manageHint={manageHint} onCancel={onCancelInvite} />
+      <PendingInvites invites={data.invites} links={links} onCancel={onCancelInvite} />
       <Group title="This computer">
         <Person face={<Face animal={mainManager(data.me.projects)?.animal} name={data.me.name} />} name={data.me.name} line={`#${data.me.tag} · its name and what others see`}>
           <Button size="sm" variant="ghost" className="min-h-11" aria-label="Details of this computer" onClick={() => onDetails("me")}>Details</Button>
@@ -180,7 +180,7 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
   const [refused, setRefused] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const place = useDashboardPlace();
-  // A paired phone reads and chats, but the server refuses the changes to who is linked.
+  // A paired phone invites friends and blocks; the server refuses the other changes to who is linked.
   const manageHint = phoneHint(place);
 
   const failed = useCallback((what: string, e: unknown) => {
@@ -234,12 +234,11 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
     setView("join");
     onUsed();
   }, [join]); // eslint-disable-line react-hooks/exhaustive-deps -- once per address, whatever the callback's identity
-  // Only once it is known that this is no paired phone, which may not invite.
   useEffect(() => {
-    if (!add || place.local === null) return;
-    if (manageHint) setView("friend"); else connect("friend");
+    if (!add) return;
+    connect("friend");
     onUsed();
-  }, [add, place.local]); // eslint-disable-line react-hooks/exhaustive-deps -- once per address
+  }, [add]); // eslint-disable-line react-hooks/exhaustive-deps -- once per address
 
   // They joined with the code on screen: their chat opens by itself.
   const joined = made && data ? joinedWith(made, data.contacts) : null;
@@ -271,8 +270,8 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
             {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button></div>}
             {note && <p role="status" className={NOTE}>{note}</p>}
             {view && <Button size="sm" variant="ghost" className="min-h-11 self-start" onClick={() => connect(null)}>Back to people</Button>}
-            {view && manageHint && <p role="status" className={NOTE}>To connect a computer, open this page on your computer. {manageHint}</p>}
-            {(view === "friend" || view === "mine") && !manageHint && (made
+            {view === "join" && manageHint && <p role="status" className={NOTE}>To use a code, open this page on your computer.</p>}
+            {(view === "friend" || view === "mine") && (made
               ? <InvitePanel made={made} contacts={data?.contacts ?? []} now={Date.now()} onRenew={() => invite(made.mine)} onAccept={(d) => void run("accept this device", () => acceptDevice(d))} />
               : error && !busy ? <Button size="sm" className="min-h-11 self-start" onClick={() => invite(view === "mine")}>Make a code</Button>
                 : waiting("Making a code…"))}

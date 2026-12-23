@@ -29,6 +29,7 @@ import { kickPeople } from "../people/people.host.ts";
 import type { BoardSummary } from "../board/board.types.ts";
 import { titleArgs } from "../server/chat.title.ts";
 import { recordSpoken } from "../voice/voice.spoken.ts";
+import type { ModeAnchor } from "./task.mode.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -88,6 +89,10 @@ export interface DispatchDeps extends ContinueDeps {
   changes?: { handlers: () => HostHandlers };
   /** The Work board's one-line summary of a manager; `list` rows carry it as `board`. */
   board?: { summary(id: string): BoardSummary | undefined };
+  /** `recover { how: "next" }` (chat.next.ts); unset without a task database. */
+  goOn?: (id: string) => Promise<ManagerRecord>;
+  /** The request "Don't ask" for one task is given for; unset without a task database (it is refused then). */
+  taskAnchor?: (id: string) => ModeAnchor;
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
   stopping?: () => boolean;
   /** Config for `start { division }` (resolves to the division's manager agent); without it a division is refused. */
@@ -124,7 +129,7 @@ const bad = (message: string): never => { throw new CliError(message); };
 const optStr = (args: Record<string, unknown>, key: string): string | undefined => (args[key] === undefined ? undefined : str(args, key));
 /** `owner: true` = an owner channel (dashboard owner, owner CLI, Telegram) sent it: a spawn may try an exhausted connection. */
 const ownerArg = (args: Record<string, unknown>): boolean => (args.owner === undefined ? false : typeof args.owner === "boolean" ? args.owner : bad("owner must be true or false"));
-const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain" };
+const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain", next: "next" };
 
 /** Handlers for every manager verb. `ping`, `shutdown` are the daemon's; policy verbs come from `policyHandlers`. */
 export function buildHandlers(d: DispatchDeps): HostHandlers {
@@ -139,6 +144,10 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     if (!how) throw new CliError(`how must be one of: ${Object.keys(HOW).join(", ")}`);
     const old = reg.status(id).manager; // 404 first
     gate(id, "start");
+    if (how === "next") {
+      if (!d.goOn) throw new CliError("The task list is not available, so open requests could not be moved", 1, "conflict");
+      return d.goOn(id);
+    }
     if (how === "new" || how === "brain") {
       const started = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
       // The new session is the same manager to the owner: it takes the call name and animal, the old record gets a new pair.
@@ -162,7 +171,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     ...d.budget?.handlers(),
     ...modelHandlers(reg),
-    ...permissionModeHandlers(reg),
+    ...permissionModeHandlers(reg, d.taskAnchor),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
     list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id) ?? d.drive?.waitingOn(m.id) ?? null, board: d.board?.summary(m.id) })) }),

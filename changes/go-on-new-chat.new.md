@@ -1,0 +1,1 @@
+**Go on in a new chat before this one is full.** When a chat has less than 20% of its memory left, one line offers it: the new chat takes over what is known, your open requests and unanswered questions move along, and the old chat goes to Archived, with Undo.

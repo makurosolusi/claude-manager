@@ -32,6 +32,7 @@ export interface Rec {
   name: string; // the worker's own name from the call input ("wkr-coder-01"), or ""
   sized?: Sized | null; // size label, minutes and Own globs read from its brief (absent in records saved before this field)
   outside?: string[]; // files it edited that no Own glob covers
+  edits?: Record<string, number>; // files it edited lately, as it named them, with the time (ms)
   noted?: boolean; // the outage note already named it
 }
 

@@ -150,7 +150,7 @@ describe("EmptyState", () => {
   });
   test("a single action keeps its old markup: no wrapper, mt-2 on the button", () => {
     const out = html(<EmptyState title="Nothing" action={{ label: "Retry", onClick: noop }} />);
-    expect(out).toMatch(/<\/h2><button[^>]*class="[^"]*mt-2[^"]*"[^>]*>Retry<\/button><\/section>/);
+    expect(out).toMatch(/<\/p><button[^>]*class="[^"]*mt-2[^"]*"[^>]*>Retry<\/button><\/div>/);
     expect(out).not.toContain("Examples");
   });
   test("a secondary action is an outline button next to the primary", () => {

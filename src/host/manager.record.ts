@@ -1,6 +1,7 @@
 import type { ConnStamp } from "../claude/connections.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import type { TurnError } from "./connection.types.ts";
+import type { ModeBack, ModeTask } from "./task.mode.ts";
 import type { WaitingOn } from "./waiting.on.ts";
 
 // One manager session the host owns, as persisted in host/state.json; host.types.ts re-exports it with the verbs.
@@ -67,6 +68,10 @@ export interface ManagerRecord {
   resumeAt?: string;
   /** Session a `continue { mode: "fork" }` branched from. */
   forkedFrom?: string;
+  /** The chat this one goes on from (chat.next.ts): its Claude session and title. */
+  continuedFrom?: { session: string; title?: string };
+  /** The chat that goes on with this one's work. */
+  continuedIn?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
   note?: string;
   /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
@@ -98,6 +103,10 @@ export interface ManagerRecord {
   titleRank?: 1 | 2 | 3 | 4;
   /** Owner-picked permission mode (`permissionMode` verb); wins over the policy preset at the next spawn. */
   permissionMode?: PermissionMode;
+  /** "Don't ask" lent for one task (task.mode.ts); `permissionMode` stays the chat's own mode. */
+  modeTask?: ModeTask;
+  /** How the last loan ended, for the chat's one line. */
+  modeBack?: ModeBack;
   /** The live Claude session when `/clear` replaced it (the record `id` stays); resume and transcript lookup use it. */
   sessionId?: string;
   /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */

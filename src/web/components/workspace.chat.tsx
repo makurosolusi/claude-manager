@@ -9,7 +9,8 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
 import type { Approval } from "../../host/approvals.ts";
-import { LookLine, ResultLine, StoppedLine } from "@/components/answer.parts.tsx";
+import { LookLine, ResultLine, RiskFold, StoppedLine } from "@/components/answer.parts.tsx";
+import { riskLine } from "@/lib/answer.risk.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
 import { replyEntry } from "@/lib/workspace.changes.ts";
@@ -30,13 +31,15 @@ import { WorkCard } from "@/components/work.card.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
+import { titleText } from "../../control/message.mark.ts";
+import { MESSAGE_ATTR } from "@/lib/chat.keys.ts";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { isForManager } from "@/lib/chat.system.ts";
 import { BLOCKED_PREFIX, blockedReason, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
-import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
+import { delegationOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
@@ -45,6 +48,12 @@ const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_
 const PENDING_ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 
 const allIds =(ids: string[], extra?: string[]) => (extra ? [...ids, ...extra] : ids);
+
+/** Enough of his message to know it by in a screen reader's list of headings. */
+const HEAD_CHARS = 60;
+const yourWords = (text: string): string => { const t = titleText(text).replace(/(^|\s)@(?=\S)/g, "$1").replace(/\s+/g, " ").trim(); return t ? `You: ${t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t}` : "You"; };
+/** The heading of a message, for a screen reader only: it jumps from one to the next. Left out of what he selects and copies. */
+const MessageHead = ({ words }: { words: string }) => <h2 className="sr-only select-none">{words}</h2>;
 
 /** How long each reply was thought about, measured on the streaming text (the finished message no longer carries its thinking). */
 export function useThoughts(streaming: ChatState["streaming"]): Record<string, { ms: number; text: string }> {
@@ -171,6 +180,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const fate = (id: string) => <FateLine fate={fates.find((f) => f.uuid === id)} answering={id === answering} />;
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
+  const answers = <MessageHead words={speakerName(crew.speaker)} />;
+  /** Who spoke last among the earlier rows: a reply of several rows gets one heading. */
+  let before: string | null = null;
   return (
     <ol className="flex flex-col gap-6" aria-label="Conversation" data-select-source="chat">
       {hasTranscript && earlier.before !== null && (
@@ -191,10 +203,13 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (m.role === "user" && isHostNote(m)) return <li key={`t:${m.id}`} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>;
         const steps = [...(m.steps ?? []), ...(olderRuns.extra.get(m.id) ?? []).flatMap((id) => olderSteps.get(id) ?? [])];
         const others = m.tools.length - (m.agents?.length ?? 0);
+        const starts = m.role === "user" || before !== m.role;
+        before = m.role;
         return (
           <Fragment key={`t:${m.id}`}>
           {m.id === newAt && <NewLine />}
-          <li id={m.role === "user" ? messageAnchor(m.id) : undefined} className={`${ROW} scroll-mt-4`}>
+          <li id={m.role === "user" ? messageAnchor(m.id) : undefined} {...(starts && { [MESSAGE_ATTR]: "" })} className={`${ROW} scroll-mt-4`}>
+            {starts && (m.role === "user" ? <MessageHead words={yourWords(m.text)} /> : answers)}
             {m.role === "user" ? <><UserBubble images={m.images} owner={m.id}><SentText text={m.text || "(prompt text not stored)"}>{words}</SentText></UserBubble>{fate(m.id)}</> : (
               <div className="flex flex-col gap-2">
                 {m.text && <PictureContext.Provider value={pictures.at.get(m.id)!}><Prose text={m.text} /></PictureContext.Provider>}
@@ -225,12 +240,16 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const card = isLast ? crew.card : null;
         const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
-        const look = end ? lookReason(calls, changed) : null;
+        const risk = end ? riskLine(calls, answered) : null;
+        // Deleted files are said once: by the risk line when it knows them.
+        const look = end ? lookReason(calls, risk?.deletes ? undefined : changed) : null;
         const refill = !!onRefill && mayHaveChanged(changed, calls);
+        const own = m.role === "user" && !isHostNote(m);
         return (
           <Fragment key={m.id}>
           {m.id === newAt && <NewLine />}
-          <li id={messageAnchor(m.id)} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
+          <li id={messageAnchor(m.id)} {...((own || first) && { [MESSAGE_ATTR]: "" })} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
+            {own ? <MessageHead words={yourWords(m.text)} /> : first && answers}
             {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
               <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} reason={blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length))} />
             ) : m.role === "notice" && isStopMark(m.text) ? (
@@ -254,6 +273,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
                 {answeredLines(answeredAt.get(m.id))}
                 {look && <LookLine reason={look} />}
+                {risk && <RiskFold text={risk.text} list={risk.list.map((c) => taskText(c, crew.hidePaths))} />}
                 {(recap.length > 0 || (end && card)) && (
                   <div className="flex flex-wrap items-center gap-x-4">
                     {end && card && <WorkCard fold card={card} onAsk={crew.onAsk} summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}

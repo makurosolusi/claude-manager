@@ -111,7 +111,7 @@ function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: () => voi
 /** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. Collapsed, the top holds the logo (Workspace) over the expand button. */
 export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onSearch }: Props) {
   return (
-    <aside className={cn(`sticky top-0 ${Z.nav} hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")}>
+    <aside className={cn(`sticky top-0 ${Z.nav} hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex`, rail ? "w-14" : "w-60")} aria-label="Menu">
       <div className={cn("flex shrink-0 items-center border-b", rail ? "flex-col justify-center gap-1 py-2" : "h-12 pr-2")}>
         <a href={workspaceNavHref({ range: rangeParam(range) })} aria-label={rail ? "claude-manager, Workspace" : undefined}
           className={cn("flex min-w-0 flex-1 items-center gap-2 px-5", rail && "size-9 flex-none justify-center rounded-md px-0 hover:bg-surface-hover", !rail && "h-full", FOCUS)}>

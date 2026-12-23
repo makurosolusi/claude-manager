@@ -33,6 +33,10 @@
       manifest.crossOrigin = "use-credentials";
       manifest.href = "/manifest.webmanifest";
       document.head.appendChild(manifest);
+      var touchIcon = document.createElement("link"); // an iPhone's home screen
+      touchIcon.rel = "apple-touch-icon";
+      touchIcon.href = "/app-icon-192.png";
+      document.head.appendChild(touchIcon);
     </script>
     <link rel="stylesheet" href="./index.css" />
   </head>

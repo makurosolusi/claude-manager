@@ -116,6 +116,8 @@ export const interrupt = (id: string) => call<{ accepted: true }>("POST", `${BAS
 export const stop = (id: string) => call("POST", `${BASE}/${enc(id)}/stop`, {});
 export const pin = (id: string, on: boolean) => call("POST", `${BASE}/${enc(id)}/pin`, { on });
 export const recover = (id: string, how: RecoverHow, note?: boolean) => call("POST", `${BASE}/${enc(id)}/recover`, { how, ...(note === undefined ? {} : { note }) });
+/** A full chat goes on in a new one, which takes its open requests and questions along; asking again gives the same new chat. */
+export const goOnInNewChat = (id: string) => call<ManagerRecord>("POST", `${BASE}/${enc(id)}/recover`, { how: "next" });
 /** Sets (null clears) the manager's display name; the record comes back. */
 export const rename = (id: string, name: string | null) => call<ManagerRecord>("POST", `${BASE}/${enc(id)}/rename`, { name });
 export const forget = (id: string) => call<{ forgotten: true }>("DELETE", `${BASE}/${enc(id)}`);

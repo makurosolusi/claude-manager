@@ -59,6 +59,10 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
           <input type="checkbox" className="size-4 accent-primary" disabled={disabled} checked={settings.reminders} onChange={(e) => save(() => putTelegramSetting("reminders", e.target.checked))} />
           Reminders when they come due
         </label>
+        <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+          <input type="checkbox" className="size-4 accent-primary" disabled={disabled} checked={settings.morning} onChange={(e) => save(() => putTelegramSetting("morning", e.target.checked))} />
+          Morning summary, on days with something to say
+        </label>
       </fieldset>
       <Row label="Quiet hours">
         <label htmlFor={ids.from} className="sr-only">Quiet from</label>

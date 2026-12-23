@@ -6,7 +6,7 @@ import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { PAGE_WORDS, SETTING_WORDS } from "../src/web/lib/palette.words.ts";
 import { SECTIONS } from "../src/web/lib/settings.registry.ts";
 import { NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
-import { isHelpKey, keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS } from "../src/web/lib/shortcuts.ts";
+import { isHelpKey, isNewChatKey, keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, topShortcuts } from "../src/web/lib/shortcuts.ts";
 import { notesShortcutLabel } from "../src/web/lib/notes.float.ts";
 import { altShiftLabel } from "../src/web/lib/workspace.floats.ts";
 
@@ -28,6 +28,15 @@ describe("F21: one sheet with the shortcuts", () => {
     expect(of("Schedule", false).join("+")).toBe(altShiftLabel("J", false));
     expect(JOBS_SHORTCUT).toContain("J");
     expect([of("New chat", true), of("New chat", false), of("This list", true)]).toEqual([["⌘", "⇧", "O"], ["Ctrl", "Shift", "O"], ["?"]]);
+  });
+  test("Cmd+N is New chat in an app window only: in a tab it stays the browser's", () => {
+    const press = (key: string, shiftKey = false, over = {}) => ({ key, metaKey: true, ctrlKey: false, altKey: false, shiftKey, ...over });
+    expect([isNewChatKey(press("n"), true), isNewChatKey(press("n", false, { metaKey: false, ctrlKey: true }), true), isNewChatKey(press("o", true), true)]).toEqual([true, true, true]);
+    expect([isNewChatKey(press("n")), isNewChatKey(press("n"), false), isNewChatKey(press("n", true), true)]).toEqual([false, false, false]);
+    expect(isNewChatKey(press("o", true))).toBe(true);
+    for (const mac of [true, false]) expect(topShortcuts(true).every((s) => s.heard(s.press(mac), mac))).toBe(true);
+    const sheet = (app: boolean) => renderToStaticMarkup(<ShortcutsList mac all={false} app={app} onAll={noop} />).match(/New chat<\/dt>.*?<\/dd>/)![0].match(/>([^<]+)<\/kbd>/g)!.join("");
+    expect([sheet(true), sheet(false)]).toEqual([">⌘</kbd>>N</kbd>", ">⌘</kbd>>⇧</kbd>>O</kbd>"]);
   });
   test("ten first, all behind one button", () => {
     const html = renderToStaticMarkup(<ShortcutsList mac all={false} onAll={noop} />);
