@@ -16,7 +16,7 @@ import { useNoteActions } from "@/lib/notes.actions.use.ts";
 import { createNote, restoreNote } from "@/lib/notes.client.ts";
 import { useNoteRoots, useNotesList } from "@/lib/notes.list.use.ts";
 import { useOpenNote } from "@/lib/notes.open.use.ts";
-import { filterOf, filterParams, NO_FILTER, projectOf, type NoteFilter, type Scope } from "@/lib/notes.view.ts";
+import { atOf, filterOf,filterParams, NO_FILTER, projectOf, type NoteFilter, type Scope } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -24,14 +24,16 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 export const NOTES_ROUTE = "/notes";
 
 type Patch = Record<string, string | undefined>;
-/** The link of the page with `patch` applied. */
-export const notesHref = (params: URLSearchParams, patch: Patch): string => withParams({ path: NOTES_ROUTE, params }, patch);
+/** The link of the page with `patch` applied. `at` belongs to one opening of a note: a patch that names a note drops it unless it brings its own. */
+export const notesHref = (params: URLSearchParams, patch: Patch): string => withParams({ path: NOTES_ROUTE, params }, "id" in patch ? { at: undefined, ...patch } : patch);
+/** Opens note `id`, at the spoken line `at` when the search found one. */
+export const openPatch = (id: string, at?: number): Patch => ({ id, at: at === undefined ? undefined : String(at) });
 const go = (params: URLSearchParams, patch: Patch) => { location.hash = notesHref(params, patch); };
 
 /** The link after a filter change. Another project closes the open note: its tasks and plans go to the project on screen. */
 export function filterHref(params: URLSearchParams, patch: Partial<NoteFilter>): string {
   const next = { ...filterOf(params), ...patch };
-  return notesHref(params, { ...filterParams(next), ...(patch.scope && projectOf(patch.scope) !== projectOf(filterOf(params).scope) ? { id: undefined } : {}) });
+  return notesHref(params, { ...filterParams(next), ...("q" in patch ? { at: undefined } : {}), ...(patch.scope && projectOf(patch.scope) !== projectOf(filterOf(params).scope) ? { id: undefined } : {}) });
 }
 
 /**
@@ -88,6 +90,8 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
     if (Object.keys(patch).join() === "q") location.replace(href); else location.hash = href;
   };
   const showPane = !!id && !trash;
+  // #331 F adds the `at` prop to NotesPane; spread so that this type-checks until the two branches meet.
+  const paneAt: { at?: number } = { at: atOf(params) };
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -108,10 +112,10 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
           </div>}
           {trash
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
-            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={(n) => go(params, { id: n })} onNew={canWrite ? () => void create("none") : undefined} actions={canWrite ? rowActions : undefined} />}
+            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={(n, at) => go(params, openPatch(n, at))} onNew={canWrite ? () => void create("none") : undefined} actions={canWrite ? rowActions : undefined} />}
         </aside>
         <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label="Open note">
-          {showPane ? <NotesPane open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
+          {showPane ? <NotesPane {...paneAt} open={open}actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
             : <EmptyState icon={NotebookPen} title={trash ? "Deleted notes" : "No note open"} line={trash ? "Restore a note to open it again." : "Pick a note on the left, or start a new one."} />}
         </section>
       </div>

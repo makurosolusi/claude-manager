@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Ellipsis, Folder, Link2, NotebookPen, Pin, PinOff, Trash2 } from "lucide-react";
+import { AudioLines, Ellipsis, Folder, Link2, NotebookPen, Pin, PinOff, Trash2 } from "lucide-react";
 import { authorKind } from "../../notes/notes.author.ts";
 import { GLOBAL_PROJECT, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
@@ -19,7 +19,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { ANY_VERSION, restoreNote, saveNote, trashNote } from "@/lib/notes.client.ts";
 import { useNoteGrouping } from "@/lib/notes.list.use.ts";
-import { cutGroups, groupNotes, kindOf, NO_FILTER, previewOf, projectNamer, recordingWords, rowTime, tagCounts, timesTitle, titleOf, type NoteFilter } from "@/lib/notes.view.ts";
+import { cutGroups, groupNotes, heardParts, kindOf, NO_FILTER, previewOf, projectNamer, recordingWords, rowTime, tagCounts, timesTitle, titleOf, type NoteFilter } from "@/lib/notes.view.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -46,7 +46,8 @@ interface Props {
   selectedId: string | null;
   /** The clock the times and the Today / Yesterday groups count from. */
   now: number;
-  onOpen: (id: string) => void;
+  /** `at`: the spoken line the search found, when the row shows one. */
+  onOpen: (id: string, at?: number) => void;
   /** Starts a note from the empty list. */
   onNew?: () => void;
   /** Pin, Copy link and Trash on each row: on hover or focus, behind one button on touch screens. */
@@ -83,18 +84,33 @@ function RowActions({ n, title, actions }: { n: NoteMeta; title: string; actions
   );
 }
 
-interface RowProps { n: NoteMeta; selected: boolean; time: string; nameOf: ManagerNameOf; project: string | null; onOpen: (id: string) => void; actions?: NoteQuickActions; rowProps: ListKeys["rowProps"] }
+/** The piece of speech the search found, in place of the start of the text. */
+function Said({ text, q }: { text: string; q: string }) {
+  return (
+    <span className="flex min-w-0 gap-1 text-meta text-muted-foreground">
+      <AudioLines aria-hidden className="mt-0.5 size-3 shrink-0" />
+      <span className="line-clamp-2 min-w-0 break-words">
+        <span className="sr-only">Said: </span>
+        {heardParts(text, q).map((p, i) => (p.hit ? <mark key={i} className="rounded-[2px] bg-tone-warning-bg text-foreground">{p.text}</mark> : p.text))}
+      </span>
+    </span>
+  );
+}
+
+interface RowProps { n: NoteMeta; q: string; selected: boolean; time: string; nameOf: ManagerNameOf; project: string | null; onOpen: (id: string, at?: number) => void; actions?: NoteQuickActions; rowProps: ListKeys["rowProps"] }
 
 /** One note: what kind it is, its title and when it changed; the start of its text; then the length, who wrote it (when not the owner), the project and the tags. */
-function Row({ n, selected, time, nameOf, project, onOpen, actions, rowProps }: RowProps) {
+function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps }: RowProps) {
   const title = titleOf(n);
   const preview = previewOf(n);
+  // Rows of the last search stay until the next answer: without a search, none of them shows a hit.
+  const heard = q.trim() ? n.heard : undefined;
   const writer = authorKind(n.createdBy) === "me" ? undefined : n.createdBy;
   const live = n.recording?.state === "recording";
   const details = !!(n.recording || writer || project || n.tags.length);
   return (
     <li {...rowProps(n.id)} className="focus-ring-inset group relative flex min-w-0 scroll-mt-10 rounded-lg max-md:scroll-mt-24">
-      <button type="button" onClick={() => onOpen(n.id)} aria-current={selected ? "true" : undefined}
+      <button type="button" onClick={() => onOpen(n.id, heard?.n)}aria-current={selected ? "true" : undefined}
         className={cn("focus-ring-inset flex w-full min-w-0 flex-1 items-start gap-2.5 rounded-lg px-2 py-2 text-left motion-safe:transition-colors motion-safe:duration-(--motion-press) max-sm:min-h-touch", selected ? SELECTED_FILL : "hover:bg-surface-hover")}>
         <NoteKindIcon kind={kindOf(n)} className="mt-0.5" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -103,7 +119,7 @@ function Row({ n, selected, time, nameOf, project, onOpen, actions, rowProps }: 
             {n.pinned && <Pin role="img" aria-label="Pinned" className="size-3 shrink-0 self-center fill-current text-muted-foreground" />}
             <time dateTime={n.updated} title={`${timesTitle(n)}${editedByOther(n) ? `\nEdited by ${personIn(n.updatedBy, nameOf)}` : ""}`} className="shrink-0 text-meta text-muted-foreground tabular-nums">{time}</time>
           </span>
-          {preview && <span className="line-clamp-2 text-meta break-words text-muted-foreground">{preview}</span>}
+          {heard ? <Said text={heard.text} q={q} /> : preview && <span className="line-clamp-2 text-meta break-words text-muted-foreground">{preview}</span>}
           {details && (
             // One line: what doesn't fit wraps out of sight as a whole, so no row is cut in the middle of a word.
             <span className="flex h-4 min-w-0 flex-wrap items-center gap-x-2 overflow-hidden text-meta text-muted-foreground">
@@ -138,7 +154,7 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
   const unread = total > items.length;
   const more = (key: string) => unread && (by !== "date" || key === all.at(-1)?.key);
   const { listProps, rowProps } = useListKeys({
-    enter: onOpen,
+    enter: (id) => onOpen(id, filter.q.trim() ? items.find((x) => x.id === id)?.heard?.n : undefined),
     keys: { p: (id) => { const n = items.find((x) => x.id === id); if (n && actions) actions.onPin(n); } },
   });
   const empty = !loading && !error && items.length === 0;
@@ -158,7 +174,7 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
           <NoteGroupSection key={g.key} title={g.title} count={g.items.length} more={more(g.key)} open={g.open} surface={surface} onToggle={() => grouping.toggle(g.key)}>
             <ul className="flex flex-col gap-0.5">
               {g.rows.map((n) => (
-                <Row key={n.id} n={n} selected={n.id === selectedId} time={rowTime(n.updated, now, by === "date" && !n.pinned)} nameOf={nameOf} onOpen={onOpen} actions={actions} rowProps={rowProps}
+                <Row key={n.id} n={n} q={filter.q} selected={n.id === selectedId} time={rowTime(n.updated, now, by === "date" && !n.pinned)} nameOf={nameOf} onOpen={onOpen} actions={actions} rowProps={rowProps}
                   project={filter.scope.kind === "all" && by !== "project" && n.project !== GLOBAL_PROJECT ? projectName(n.project) : null} />
               ))}
             </ul>

@@ -46,9 +46,11 @@ export function createSeenHub(o: SeenHubOptions) {
   let state: SeenState = { seen: [], error: null };
   let last = JSON.stringify(state); // an empty first scan is not news
   let running: Promise<void> | null = null;
+  let stopped = false;
 
   /** One scan (a call during one joins it); never throws: a failure is kept as `error` and shown. */
   function scan(): Promise<void> {
+    if (stopped) return Promise.resolve();
     running ??= once().finally(() => (running = null));
     return running;
   }
@@ -56,6 +58,7 @@ export function createSeenHub(o: SeenHubOptions) {
   async function once(): Promise<void> {
     try {
       const r = await listRows();
+      if (stopped) return; // no write of the seen list and no push after stop
       if (r.error) {
         state = { seen: state.seen, error: r.error };
       } else if (r.supported) {
@@ -77,6 +80,9 @@ export function createSeenHub(o: SeenHubOptions) {
   return {
     scan,
     state: (): SeenState => state,
-    stop: () => clearInterval(timer),
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
   };
 }

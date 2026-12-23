@@ -23,6 +23,29 @@ unix.test("the leak guard finds a process by HOME in its environment or the dir 
   }
 });
 
+unix.test("what the guard reports about a leftover has no environment, and argv secrets are redacted and cut", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cm-leak-")); // test-only
+  const envValue = "fake-env-value-not-a-secret"; // test-only: stands in for a token of the parent's environment
+  const argValue = "fake-argv-value-not-a-secret"; // test-only
+  try {
+    const sleep = "setTimeout(() => {}, 30000)";
+    // Before HOME in the environment, so cutting at HOME would not hide it.
+    const run = (...args: string[]) => Bun.spawn([process.execPath, "-e", sleep, ...args], { env: { CLAUDE_CODE_MESSAGING_TOKEN: envValue, HOME: dir }, detached: true, stdout: "ignore", stderr: "ignore" });
+    const short = run("--token", argValue);
+    const long = run("word ".repeat(100));
+    for (const end = Date.now() + 3000; (await procsUnder(dir)).length < 2 && Date.now() < end; ) await Bun.sleep(25);
+    const left = await reapUnder(dir, 1000);
+    const of = (pid: number) => left.find((p) => p.pid === pid)!.command;
+    expect(of(short.pid)).not.toContain(envValue);
+    expect(of(short.pid)).not.toContain("CLAUDE_CODE_MESSAGING_TOKEN");
+    expect(of(short.pid)).toContain("--token ***");
+    expect(of(short.pid)).not.toContain(argValue);
+    expect(of(long.pid).length).toBeLessThanOrEqual(200);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // Bun's spawnSync can miss a child's exit and spin forever; the guard runs at every temp-HOME cleanup, so it must never
 // use it, and its own `ps` must not count as a spawn (or every cleanup would look like one that needs a scan).
 unix.test("the leak guard never calls Bun.spawnSync and its own ps is not counted as a spawn", async () => {
