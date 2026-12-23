@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InboxPeople, managerTarget, PeopleList, personLine, type PeopleListProps } from "../src/web/components/inbox.people.tsx";
-import { AutoReplies, MessagesSettingsView, type MessagesData } from "../src/web/components/settings.messages.tsx";
 import { PHONE_MANAGE_HINT, type PeerContact, type PeersOverview, type PeerThread } from "../src/web/lib/peers.client.ts";
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0);
@@ -128,26 +127,5 @@ describe("people list", () => {
     expect(personLine(online, NOW)).toBe("Online");
     expect(personLine({ ...online, direct: true }, NOW)).toBe("Online");
     expect(personLine({ ...online, direct: false }, NOW)).toBe("Online · What they write to your managers waits for you");
-  });
-});
-
-describe("Settings › Messages", () => {
-  const data: MessagesData = {
-    settings: { talk: true, stopAll: false, expiryDays: 7, managersOff: [], devicesOff: [] },
-    devices: [{ deviceId: "A", name: "budi-mbp" }], managers: Array.from({ length: 9 }, (_, i) => ({ handle: `d/${i}`, label: `m${i}` })),
-    friends: [contact({ perms: { directory: true, call: false, projects: null } })],
-  };
-  const view = (d: MessagesData | null) => renderToStaticMarkup(<MessagesSettingsView data={d} busy={false} dataVersion={0} onSave={noop} onReply={noop} onDirect={noop} />);
-
-  test("has every setting, the switches folded with a search when many, and the audit fold", () => {
-    const html = view(data);
-    for (const s of ["Stop all", "Messages wait", "Managers may message other managers", "Devices (1)", "Managers (9)", "Search devices and managers", "budi-mbp", "Show the audit log"]) expect(html).toContain(s);
-    expect(view({ ...data, managers: [] })).not.toContain("Search devices");
-    expect(view({ ...data, settings: { ...data.settings, stopAll: true } })).toContain("Resume");
-  });
-
-  test("automatic replies show the stored grant", () => {
-    expect(renderToStaticMarkup(<AutoReplies friends={data.friends} busy={false} onReply={noop} />)).not.toContain("checked");
-    expect(renderToStaticMarkup(<AutoReplies friends={[contact()]} busy={false} onReply={noop} />)).toContain("checked");
   });
 });

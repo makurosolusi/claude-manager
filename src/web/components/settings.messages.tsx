@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { DirectSwitch } from "@/components/messages.direct.tsx";
-import { PeerSwitches, TalkSwitch } from "@/components/messages.switches.tsx";
+import { OffRow } from "@/components/messages.off.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
-import { Input } from "@/components/ui/input.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
-import { actionText, AUDIT_PAGE, EXPIRY_DAYS_MAX, EXPIRY_DAYS_MIN, fetchAudit, loadMessageSettings, managerChoices, saveSettings, type AuditEntry, type MessageSettings, type SettingsPatch } from "@/lib/messages.client.ts";
-import { setPerms, type PeerContact } from "@/lib/peers.client.ts";
+import { settingsOff, turnOn, type OffLine } from "@/lib/inbox.thread.view.ts";
+import { actionText, AUDIT_PAGE, fetchAudit, loadMessageSettings, saveSettings, type AuditEntry, type MessageSettings, type SettingsPatch } from "@/lib/messages.client.ts";
+import type { PeersOverview } from "@/lib/peers.client.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { ENTRIES, sectionOf } from "@/lib/settings.registry.ts";
 
-// Settings › Messages: Stop all, how long a request waits, who may message whom, whether messages go straight to the manager, automatic replies per friend and the audit log.
+// Settings › Messages: Stop all, a line for each stored value that is not the default (only the command line sets those), and the audit log.
 
 export const MESSAGES_PHONE_HINT = "Changing message settings works on your computer. This phone can only look.";
 export const MESSAGES_READ_ONLY_HINT = "This dashboard is read-only.";
@@ -74,10 +73,8 @@ export function AuditTab({ dataVersion }: { dataVersion: number }) {
   );
 }
 
-interface BarProps { settings: MessageSettings; manageHint?: string; busy: boolean; onSave: (p: SettingsPatch) => void }
-
 /** Stop all, or the banner with Resume while everything is stopped. */
-function StopAll({ settings, manageHint, busy, onSave }: BarProps) {
+function StopAll({ settings, manageHint, busy, onSave }: { settings: MessageSettings; manageHint?: string; busy: boolean; onSave: (p: SettingsPatch) => void }) {
   const off = busy || manageHint !== undefined;
   if (!settings.stopAll) return <Button size="sm" variant="destructive" className="self-start max-sm:min-h-11" disabled={off} onClick={() => onSave({ stopAll: true })}>Stop all</Button>;
   return (
@@ -88,91 +85,26 @@ function StopAll({ settings, manageHint, busy, onSave }: BarProps) {
   );
 }
 
-/** How many days a request waits for the owner. */
-function WaitDays({ settings, manageHint, busy, onSave }: BarProps) {
-  const [days, setDays] = useState(String(settings.expiryDays));
-  useEffect(() => setDays(String(settings.expiryDays)), [settings.expiryDays]);
-  const off = busy || manageHint !== undefined;
-  const n = Number(days);
-  const valid = Number.isInteger(n) && n >= EXPIRY_DAYS_MIN && n <= EXPIRY_DAYS_MAX;
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <label className="flex items-center gap-2">
-        Messages wait
-        <Input type="number" min={EXPIRY_DAYS_MIN} max={EXPIRY_DAYS_MAX} value={days} disabled={off} className="w-20 max-sm:min-h-11" aria-invalid={!valid}
-          onChange={(e) => setDays(e.target.value)} />
-        days
-      </label>
-      <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={off || !valid || n === settings.expiryDays} onClick={() => onSave({ expiryDays: n })}>Save</Button>
-    </div>
-  );
-}
-
-type Device = { deviceId: string; name: string; direct?: boolean };
-
-/** The global switch, then one row for each device that differs from it. */
-export function DirectSettings({ settings, devices, manageHint, busy, onSave, onDirect }: BarProps & { devices: Device[]; onDirect: (device: string, on: boolean) => void }) {
-  const main = useRef<HTMLButtonElement>(null);
-  if (settings.direct === undefined) return <p className="text-sm text-muted-foreground">This version cannot change this yet.</p>;
-  const differs = devices.filter((d) => d.direct !== undefined && d.direct !== settings.direct);
-  return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      <DirectSwitch ref={main} label="Goes straight to the manager" checked={settings.direct} busy={busy} hint={manageHint} onChange={(direct) => onSave({ direct })} />
-      {differs.map((d) => (
-        // The row leaves the list once it matches, so focus moves to the switch above first.
-        <DirectSwitch key={d.deviceId} label={`${d.name}: goes straight to the manager`} checked={d.direct!} busy={busy} hint={manageHint}
-          onChange={(on) => { main.current?.focus(); onDirect(d.deviceId, on); }} />
-      ))}
-    </div>
-  );
-}
-
-/** Each accepted friend with its automatic-reply switch (stored as `perms.call`). */
-export function AutoReplies({ friends, manageHint, busy, onReply }: { friends: PeerContact[]; manageHint?: string; busy: boolean; onReply: (device: string, on: boolean) => void }) {
-  if (!friends.length) return <p className="text-sm text-muted-foreground">No friends linked yet.</p>;
-  return (
-    <ul className="flex flex-col" title={manageHint}>
-      {friends.map((f) => (
-        <li key={f.deviceId}>
-          <label className="flex min-h-11 min-w-0 items-center gap-3 text-sm sm:min-h-9">
-            <input type="checkbox" className="size-4 shrink-0 rounded" checked={f.perms.call} disabled={busy || manageHint !== undefined} onChange={(e) => onReply(f.deviceId, e.target.checked)} />
-            <span className="min-w-0 break-all">Reply to {f.name} automatically</span>
-          </label>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-export interface MessagesData {
-  settings: MessageSettings;
-  managers: { handle: string; label: string }[];
-  devices: Device[];
-  friends: PeerContact[];
-}
+interface MessagesData { settings: MessageSettings; overview: PeersOverview }
 
 const entry = (id: string) => ENTRIES.find((e) => e.id === id)!;
 
 /** The rows of the section. Every row is there before the data is, so a link to it always has its target. */
-export function MessagesSettingsView({ data, manageHint, busy, dataVersion, onSave, onReply, onDirect }: {
-  data: MessagesData | null; manageHint?: string; busy: boolean; dataVersion: number; onSave: (p: SettingsPatch) => void; onReply: (device: string, on: boolean) => void;
-  onDirect: (device: string, on: boolean) => void;
+export function MessagesSettingsView({ data, manageHint, busy, dataVersion, onSave, onTurnOn }: {
+  data: MessagesData | null; manageHint?: string; busy: boolean; dataVersion: number; onSave: (p: SettingsPatch) => void; onTurnOn: (line: OffLine) => void;
 }) {
-  const loading = <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
-  const bar = data && { settings: data.settings, manageHint, busy, onSave };
+  const list = useRef<HTMLDivElement>(null);
+  const off = data ? settingsOff(data.settings, data.overview) : [];
   return (
     <>
       <SettingGroup>
-        <SettingBlock entry={entry("messages-direct")} stack>{data && bar ? <DirectSettings {...bar} devices={data.devices} onDirect={onDirect} /> : loading}</SettingBlock>
-        <SettingBlock entry={entry("messages-stop")} stack>{bar ? <StopAll {...bar} /> : loading}</SettingBlock>
-        <SettingBlock entry={entry("messages-wait")} stack>{bar ? <WaitDays {...bar} /> : loading}</SettingBlock>
-        <SettingBlock entry={entry("messages-replies")} stack>
-          {data ? <Fold title="Show friends" className="rounded-md border"><div className="px-3 py-1"><AutoReplies friends={data.friends} manageHint={manageHint} busy={busy} onReply={onReply} /></div></Fold> : loading}
+        <SettingBlock entry={entry("messages-stop")} stack>
+          {/* A line leaves once it is turned on, so focus moves to the block that stays first. */}
+          <div ref={list} tabIndex={-1} className="flex flex-col gap-3 outline-hidden">
+            {data ? <StopAll settings={data.settings} manageHint={manageHint} busy={busy} onSave={onSave} /> : <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+            {off.map((l) => <OffRow key={l.text} line={l} busy={busy} hint={manageHint} onTurnOn={() => { list.current?.focus(); onTurnOn(l); }} />)}
+          </div>
         </SettingBlock>
-      </SettingGroup>
-      <SettingGroup title="Who may message whom">
-        <SettingBlock entry={entry("messages-talk")} stack>{bar ? <TalkSwitch {...bar} /> : loading}</SettingBlock>
-        <SettingBlock entry={entry("messages-switches")} stack>{data && bar ? <PeerSwitches {...bar} devices={data.devices} managers={data.managers} /> : loading}</SettingBlock>
       </SettingGroup>
       <SettingGroup>
         <SettingBlock entry={entry("messages-audit")} stack>
@@ -198,9 +130,7 @@ export function MessagesSettings({ write, dataVersion }: { write: boolean; dataV
   }, []);
   const load = useCallback(async () => {
     try {
-      const r = await loadMessageSettings();
-      const active = r.overview.contacts.filter((c) => !c.blocked && c.state === "active");
-      setData({ settings: r.settings, managers: managerChoices(r.overview), devices: active.map((c) => ({ deviceId: c.deviceId, name: c.name, direct: c.direct })), friends: active.filter((c) => c.trust !== "mine") });
+      setData(await loadMessageSettings());
       setError(null);
     } catch (e) {
       failed("load the message settings", e);
@@ -226,8 +156,7 @@ export function MessagesSettings({ write, dataVersion }: { write: boolean; dataV
         {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button></div>}
         {manageHint && <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">{manageHint}</p>}
         <MessagesSettingsView data={data} manageHint={manageHint} busy={busy} dataVersion={dataVersion}
-          onSave={(p) => void run("save the settings", () => saveSettings(p))} onReply={(device, on) => void run("change automatic replies", () => setPerms(device, { call: on }))}
-          onDirect={(device, on) => void run("change where their messages go", () => setPerms(device, { direct: on }))} />
+          onSave={(p) => void run("save the settings", () => saveSettings(p))} onTurnOn={(l) => void run("turn this on", () => turnOn(l.device, l.on))} />
       </>}
     </>
   );

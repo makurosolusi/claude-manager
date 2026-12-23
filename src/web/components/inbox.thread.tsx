@@ -14,13 +14,13 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
 import {
-  decide, findManager, oneAtATime, PHONE_DECIDE_HINT, shown, stateLine, switchesOff, THREAD_PAGE, tickText,
-  type DeliveryView, type Pace, type StateLine, type WaitingItem,
+  decide, findManager, managersBack, oneAtATime, ownNotDirect, PHONE_DECIDE_HINT, shown, stateLine, switchesOff, THREAD_PAGE, tickText, turnOn,
+  type DeliveryView, type Pace, type StateLine, type TurnOn, type WaitingItem,
 } from "@/lib/inbox.thread.view.ts";
 import { actOn, fetchReview, managerChoices, saveSettings, type MessageSettings, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
 import {
-  fetchPeers, fetchThreads, muteTarget, openThread, PEERS_PATH, presenceText, setBlocked, setPerms,
-  type PeerContact, type PeerMessage, type PeersOverview, type PeerThread, type PeerThreadView,
+  fetchPeers, fetchThreads, muteTarget, openThread, PEERS_PATH, presenceText, setBlocked,
+  type PeerMessage, type PeersOverview, type PeerThread, type PeerThreadView,
 } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
@@ -129,15 +129,24 @@ function lineMessage(messages: readonly ThreadMessageView[]): ThreadMessageView 
   return (theirs?.why === "terminal" || theirs?.why === "loop") && messages.slice(at + 1).every((m) => m.who?.name !== "You") ? theirs : null;
 }
 
+/** The switches that hold this conversation back, as the changes that turn them on; null when none does. `message`: the one the line speaks of. */
+export function threadOff(data: ThreadData, meta: ThreadMeta, message: ThreadMessageView | null): TurnOn | null {
+  const { theirs, contact } = threadParts(data, meta);
+  const handles = [...data.thread.members.map((m) => m.handle), ...(data.orphan ? [data.orphan] : [])];
+  if (theirs) return switchesOff(contact, meta.settings, handles) ?? (message?.why === "off" ? ownNotDirect(contact) : null);
+  const settings = managersBack(meta.settings, handles); // our managers with each other
+  return settings.length ? { perms: {}, settings } : null;
+}
+
 /** The messages, the requests under them, and one line that says what is happening. */
 export function ThreadBody(p: ThreadBodyProps) {
   const { data, meta } = p;
-  const { manager, contact, name } = threadParts(data, meta);
+  const { manager, theirs, contact, name } = threadParts(data, meta);
   const rows = useMemo(() => data.messages.map((m) => ({ ...m, at: new Date(m.at).toISOString() })), [data.messages]);
   const message = lineMessage(data.messages);
   const line = stateLine({
-    manager: manager?.name ?? null, other: name, device: shown(contact?.name ?? message?.who?.device ?? name), now: p.now, message,
-    stopAll: meta.settings?.stopAll === true, off: switchesOff(contact, meta.settings, manager?.handle ?? null) !== null, paused: data.thread.paused,
+    manager: manager?.name ?? null, other: name, device: shown(contact?.name ?? (theirs ? message?.who?.device : undefined) ?? name), now: p.now, message,
+    stopAll: meta.settings?.stopAll === true, off: threadOff(data, meta, message) !== null, paused: data.thread.paused,
     item: meta.waiting.find((i) => i.id === message?.review?.id),
   });
   const choices = managerChoices(meta.overview);
@@ -224,13 +233,11 @@ export function ThreadHeader(p: ThreadHeaderProps) {
   );
 }
 
-/** Takes back Stop all, or turns every switch that holds this contact's messages on again. Returns what went wrong, else null. */
-async function turnOn(kind: "resume" | "on", contact: PeerContact | null, settings: MessageSettings | null, manager: string | null): Promise<string | null> {
+/** Takes back Stop all, or turns every switch that holds these messages on again. Returns what went wrong, else null. */
+async function lineAct(kind: "resume" | "on", device: string | null, off: TurnOn | null): Promise<string | null> {
   try {
-    if (kind === "resume") { await saveSettings({ stopAll: false }); return null; }
-    const off = switchesOff(contact, settings, manager);
-    if (off && Object.keys(off.perms).length) await setPerms(contact!.deviceId, off.perms);
-    for (const patch of off?.settings ?? []) await saveSettings(patch);
+    if (kind === "resume") await saveSettings({ stopAll: false });
+    else if (off) await turnOn(device, off);
     return null;
   } catch (err) {
     return couldnt(kind === "resume" ? "resume messages" : "turn their messages on", whyFailed(err));
@@ -313,7 +320,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     if (kind === "go") { if (message) onDecide(message, "message"); return; }
     void once(async () => {
       setBusy(LINE);
-      const note = phone ? PHONE_DECIDE_HINT : await turnOn(kind, parts.contact, meta.settings, parts.manager?.handle ?? null);
+      const note = phone ? PHONE_DECIDE_HINT : await lineAct(kind, parts.contact?.deviceId ?? null, threadOff(data, meta, message));
       setNotes((n) => ({ ...n, [LINE]: note ?? "" }));
       await refresh();
       setBusy(null);

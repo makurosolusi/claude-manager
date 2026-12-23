@@ -1,12 +1,11 @@
 import { ApiWriteError } from "./api.write.ts";
 import { couldnt } from "./error.copy.ts";
-import type { MessageReview, MessageSettings, ReviewAction, ReviewItem, SettingsPatch } from "./messages.client.ts";
-import { clock, type PeerContact, type PeerMessage, type PeersOverview, type PermsPatch } from "./peers.client.ts";
+import { EXPIRY_DAYS_DEFAULT, managerChoices, saveSettings, type MessageReview, type MessageSettings, type ReviewAction, type ReviewItem, type SettingsPatch } from "./messages.client.ts";
+import { clock, setPerms, type PeerContact, type PeerMessage, type PeersOverview, type PermsPatch } from "./peers.client.ts";
 import { whyFailed } from "./workspace.files.ts";
 
 // What the Inbox conversation says and does, apart from drawing it. Names and texts come from other devices.
 
-export const DIRECT_HINT = "On: the manager reads and answers their messages itself (Central only reads them), but starts no work. Off: their messages wait for you.";
 export const PHONE_DECIDE_HINT = "This works on your computer for now. On this phone you can read and write.";
 /** Machine messages in a row after which a conversation stops (server: peers.chat.types.ts AUTO_TURN_LIMIT). */
 export const LOOP_STOP = 40;
@@ -34,18 +33,58 @@ export function mustRead(text: string, file: unknown, place: keyof typeof WHOLE)
   return !!file || words.text.length > chars || words.text.split("\n").length > lines || (place === "chat" && (words.hidden || MASKS.test(text)));
 }
 
-/** The changes that turn a contact's messages on again: empty when every switch is on. `manager`: the handle here they write to. */
+/** The changes that put the message switches back to their default. No page shows the switches: only the command line changes them. */
 export interface TurnOn { perms: PermsPatch; settings: SettingsPatch[] }
-export function switchesOff(c: PeerContact | null, s: MessageSettings | null, manager: string | null): TurnOn | null {
+/** What to turn on so that these managers get and send messages again. */
+export const managersBack = (s: MessageSettings | null, managers: readonly string[]): SettingsPatch[] =>
+  managers.filter((h) => s?.managersOff.includes(h)).map((manager) => ({ manager, talk: true }));
+/** What to turn on so that a contact's messages come through again; null when nothing is off. `managers`: the handles in the conversation. */
+export function switchesOff(c: PeerContact | null, s: MessageSettings | null, managers: readonly string[] = []): TurnOn | null {
   if (!c || c.blocked || c.state === "pending") return null;
   const friend = c.trust !== "mine"; // the general switch and "direct" don't stop the owner's own computers
   const perms: PermsPatch = { ...(!c.perms.call && { call: true }), ...(friend && c.direct === false && { direct: true }) };
   const settings: SettingsPatch[] = [
     ...(friend && s?.talk === false ? [{ talk: true }] : []),
     ...(s?.devicesOff?.includes(c.deviceId) ? [{ device: c.deviceId, talk: true }] : []),
-    ...(manager && s?.managersOff.includes(manager) ? [{ manager, talk: true }] : []),
+    ...managersBack(s, managers),
   ];
   return settings.length || Object.keys(perms).length ? { perms, settings } : null;
+}
+/** The owner's own computer whose messages go around the message turn. They still arrive, except one that already waits. */
+export const ownNotDirect = (c: PeerContact | null): TurnOn | null =>
+  c?.trust === "mine" && c.direct === false && !c.blocked && c.state === "active" ? { perms: { direct: true }, settings: [] } : null;
+
+/** Writes the changes. `device`: whose grants `perms` are. */
+export async function turnOn(device: string | null, on: TurnOn): Promise<void> {
+  if (device && Object.keys(on.perms).length) await setPerms(device, on.perms);
+  for (const patch of on.settings) await saveSettings(patch);
+}
+
+/** A stored value that is not the default, in one sentence, with the button that puts it back. */
+export interface OffLine { text: string; label: string; device: string | null; on: TurnOn }
+
+/** The line for one contact, or null when its messages come through. */
+export function contactOff(c: PeerContact, s: MessageSettings | null): OffLine | null {
+  const line = { label: "Turn on", device: c.deviceId };
+  const off = switchesOff(c, s);
+  if (off) return { ...line, text: `Messages from ${shown(c.name)} are off.`, on: off };
+  const own = ownNotDirect(c);
+  return own && { ...line, text: `Messages from ${shown(c.name)} don't go straight to your managers.`, on: own };
+}
+
+/** Every stored value that is not the default: the general ones first, then each contact and manager it is about. */
+export function settingsOff(s: MessageSettings, o: PeersOverview): OffLine[] {
+  const general = (text: string, patch: SettingsPatch, label = "Turn on"): OffLine => ({ text, label, device: null, on: { perms: {}, settings: [patch] } });
+  const choices = managerChoices(o);
+  // A contact's `direct` includes the general value, so with that one off it says nothing about the contact.
+  const contacts = o.contacts.map((c) => contactOff(s.direct === false ? { ...c, direct: undefined } : c, { ...s, talk: true }));
+  return [
+    ...(s.talk ? [] : [general("Messages between your managers and friends are off.", { talk: true })]),
+    ...(s.direct === false ? [general("Messages from other devices don't go straight to your managers.", { direct: true })] : []),
+    ...(s.expiryDays === EXPIRY_DAYS_DEFAULT ? [] : [general(`A request waits ${s.expiryDays} day${s.expiryDays === 1 ? "" : "s"} for you, then it expires.`, { expiryDays: EXPIRY_DAYS_DEFAULT }, `Use ${EXPIRY_DAYS_DEFAULT} days`)]),
+    ...contacts.filter((l) => l !== null),
+    ...s.managersOff.map((h) => general(`Messages for ${shown(choices.find((m) => m.handle === h)?.label ?? h.slice(h.indexOf("/") + 1))} are off.`, { manager: h, talk: true })),
+  ];
 }
 
 export interface LineFacts {
@@ -66,7 +105,9 @@ export function stateLine(f: LineFacts): StateLine | null {
   const why = m?.why;
   const who = f.manager ?? "Your manager";
   if (f.stopAll || why === "stopped") return { text: "All messages are stopped.", tone: "warning", act: { kind: "resume", label: "Resume" } };
-  if (f.off || why === "off") return { text: `Messages from ${f.device} are off.`, tone: "warning", act: { kind: "on", label: "Turn on" } };
+  if (f.off) return { text: `Messages from ${f.device} are off.`, tone: "warning", act: { kind: "on", label: "Turn on" } };
+  // No switch is off, so the project is hidden or not shared with them: only the owner's ticks change that.
+  if (why === "off") return { text: `Messages from ${f.device} don't reach ${who}. Check what ${f.device} can see in Inbox › People.`, tone: "warning" };
   // Only a message still undecided can be given to the manager.
   const open = m?.review?.state === "waiting" || m?.review?.state === "direct";
   const stopped = why === "loop" && m?.goesAt === undefined;

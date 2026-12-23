@@ -1,4 +1,3 @@
-import { DIRECT_HINT } from "@/lib/inbox.thread.view.ts";
 import { TIER_ORDER } from "@/lib/model.tier.ts";
 import { EVENTS, soundSpot } from "@/lib/sounds.api.ts";
 import { SOUND_KEYS } from "../../sounds/sounds.types.ts";
@@ -20,7 +19,7 @@ export const valueLabel = (key: string, value: string): string => (key === "name
 export const SECTIONS = [
   { id: "general", label: "General", description: "Appearance, language, privacy and updates." },
   { id: "notifications", label: "Notifications", description: "How you hear from managers: Telegram, sounds and alerts." },
-  { id: "messages", label: "Messages", description: "Friends' requests, who may message whom, automatic replies and the audit log." },
+  { id: "messages", label: "Messages", description: "Your managers may talk with people you connected about projects you share; work, files, commands, secrets and money always need your Do it." },
   { id: "voice", label: "Voice", description: "Talk to your managers: the mic, conversation mode, spoken replies and the services behind them." },
   { id: "managers", label: "Managers", description: "How managers run and recover." },
   { id: "protection", label: "Protection", description: "What Claude does by itself and what it asks you first." },
@@ -93,12 +92,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("notifications", "notifyCommand","Notification command", "Program and arguments run for a notification; none uses the OS notifier.", ["notify", "alert"], ADV),
   cfg("notifications", "nodes.escalateAfterMin", "Escalate node reports", "Minutes before an unread node blocker, approval or alert sends you a notification; none turns it off.", ["node", "remote", "escalate"], { ...ADV, when: "remotes" }),
 
-  { id: "messages-direct", section: "messages", label: "Messages from other devices go straight to the manager", help: DIRECT_HINT, keywords: ["message", "direct", "straight", "manager", "device", "friend", "wait"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "messages-stop", section: "messages", label: "Stop all messages", help: "Stop every manager message at once, or let them flow again.", keywords: ["message", "stop", "pause", "resume", "halt"], store: "dashboard", scope: "machine", gate: "local" },
-  { id: "messages-wait", section: "messages", label: "Days a request waits", help: "How many days a friend's request waits for your yes before it expires.", keywords: ["message", "expire", "expiry", "days", "request"], store: "dashboard", scope: "machine", gate: "local" },
-  { id: "messages-replies", section: "messages", label: "Automatic replies", help: "Answers only when a message does not go straight to the manager. Work they ask for still needs your yes.", keywords: ["message", "friend", "auto", "reply", "answer"], store: "dashboard", scope: "machine", gate: "local" },
-  { id: "messages-talk", section: "messages", label: "Managers may message each other", help: "The one switch for managers messaging other managers.", keywords: ["message", "allow"], store: "dashboard", scope: "machine", gate: "local" },
-  { id: "messages-switches", section: "messages", label: "Messaging per device and manager", help: "Turn messaging off for one device or one manager.", keywords: ["message", "device", "manager", "switch"], store: "dashboard", scope: "machine", gate: "local" },
   { id: "messages-audit", section: "messages", label: "Message audit log", help: "Who let which message through or turned it away.", keywords: ["message", "audit", "log", "history", "review"], store: "dashboard", scope: "machine", gate: "none" },
 
   { id: "voice", section: "voice", label: "Spoken updates", help: "A short spoken update when a manager is done or needs you, played in a browser tab or on this computer while you are away.", keywords: ["voice", "speak", "speech", "tts", "audio", "away", "spoken", "manager voice"], store: "config", scope: "machine", gate: "local", covers: ["voice.enabled", "voice.where", "voice.awayMin", "voice.maxPerHour", "voice.whenPresent"], group: "Spoken updates",
@@ -199,10 +193,12 @@ export const sectionOf = (id: SectionId) => SECTIONS.find((s) => s.id === id)!;
 
 /** Ids of controls in the Voice cards that are not ⌘K rows (voice-key, voice-browser, speech-<provider>): their old Notifications links land on Voice. */
 const VOICE_SPOT = /^(?:voice|speech)-/;
+/** Ids of the message switches that left the page (messages-direct, messages-wait, ...): old links to them land on Messages. */
+const MESSAGES_SPOT = /^messages-/;
 
 /** The section holding a `?focus=` target: an entry id or one of its spot ids. */
 export const focusSection = (id: string | null): SectionId | undefined =>
-  id ? (ENTRIES.find((e) => e.id === id || e.spots?.some((s) => s.id === id))?.section ?? (VOICE_SPOT.test(id) ? "voice" : undefined)) : undefined;
+  id ? (ENTRIES.find((e) => e.id === id || e.spots?.some((s) => s.id === id))?.section ?? (VOICE_SPOT.test(id) ? "voice" : MESSAGES_SPOT.test(id) ? "messages" : undefined)) : undefined;
 
 /** Whether an entry is on this dashboard at all, before config is known (searchSettings applies the same rules with values). */
 export const entryOnDashboard = (e: SettingEntry): boolean => entryShown(e, undefined);

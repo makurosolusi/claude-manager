@@ -28,9 +28,8 @@ export interface ReviewFile { name: string; type: string; size: number; sha256: 
 /** "message": the manager gets it as a message only and starts no work; "forward": yes, do it. */
 export type ReviewAction = "message" | "forward" | "redirect" | "reject" | "reject-block";
 
-/** The days a message may wait, as the server checks them (peers.review.command.ts MAX_EXPIRY_DAYS). */
-export const EXPIRY_DAYS_MIN = 1;
-export const EXPIRY_DAYS_MAX = 365;
+/** The days a request waits unless the command line changed it (server: peers.review.ts DEFAULT_SETTINGS). */
+export const EXPIRY_DAYS_DEFAULT = 7;
 /** Rows one audit page holds (peers.audit.ts AUDIT_PAGE): a full page means there may be older ones. */
 export const AUDIT_PAGE = 100;
 
