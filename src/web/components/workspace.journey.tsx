@@ -6,6 +6,7 @@ import { LiveDot } from "@/components/live.dot.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { taskWhy } from "@/lib/host.words.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { isDismissed, JOURNEY_TONE, JOURNEY_WORD, orderJourneys, readDismissed, saveDismissed, STEP_WORD, stepsText, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -126,7 +127,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
                   <span className="min-w-0 flex-1 break-words">
                     <span className={cn(s.state === "now" && "font-medium")}>{mask(s.title)}</span>
                     <span className="text-xs text-muted-foreground"> · {STEP_WORD[s.state]}{s.who ? ` · ${s.who}` : ""}</span>
-                    {s.why && (s.state === "stuck" || s.state === "waiting") && <span className="block text-xs text-muted-foreground">{mask(s.why)}</span>}
+                    {s.why && (s.state === "stuck" || s.state === "waiting") && <span className="block text-xs text-muted-foreground" title={mask(s.why)}>{mask(taskWhy(s.why))}</span>}
                   </span>
                 </li>
               );

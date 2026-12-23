@@ -1,6 +1,7 @@
 import { useState, type MouseEvent } from "react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { PUT_OFF } from "../../needs/needs.build.ts";
+import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { useAnswer } from "@/components/approval.parts.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
@@ -91,22 +92,26 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
     }
     onLeave?.();
   };
-  const go = link && <a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={`${link.label}: ${item.title}`}>{link.label}</a>;
+  const title = row.title ?? item.title;
+  const go = link &&<a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={`${link.label}: ${title}`}>{link.label}</a>;
   const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={item.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
-  const detail = row.what || (tasks && tasks.length > 1) ? undefined : item.detail;
+  const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : item.detail;
   return (
     <li className="flex min-w-0 items-start gap-2 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>
       <LiveDot tone={item.tone} label={item.tone === "danger" ? "Problem" : "Needs you"} pulse={false} className="mt-1.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className="text-sm font-medium [overflow-wrap:anywhere]">{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{item.title}</a> : item.title}</p>
+        <p className="text-sm font-medium [overflow-wrap:anywhere]">{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
         <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">{meta}</p>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
+        {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
         {detail && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{detail}</p>}
         {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
         {!row.buttons.length && own}
         {!readOnly && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {row.buttons.map((b) => (
+            {row.buttons.map((b) => b.twice ? (
+              <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
+            ) : (
               <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={WRAP} disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
                 {b.label}{b.best && <span className="font-normal opacity-80">recommended</span>}
               </Button>

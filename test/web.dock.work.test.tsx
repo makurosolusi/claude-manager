@@ -70,8 +70,14 @@ describe("the Work widget is the team's queue", () => {
     stop = subscribeNeeds({ you: "x", on: () => () => {} } as unknown as ManagersSocket, () => {}, { fetch: async () => view, readOnly: () => false, doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear() {} } });
     await new Promise((r) => setImmediate(r));
     const after = text(work(b, "check"));
-    expect(after).toContain("Item 2 Finished. Check it.");
-    expect(after.match(/Check it\./g)).toHaveLength(1);
+    expect(after).toContain("Item 2 Finished. See if the result is what you asked for.");
+    expect(after.match(/See if the result/g)).toHaveLength(1);
+    expect(work(b, "check")).toMatch(/href="[^"]*task=T-2[^"]*"/);
+  });
+  test("a stop by the watchdog is said in plain words", () => {
+    const out = work(board([step("T-3", "blocked", { why: "stopped by the watchdog" })]), "stuck");
+    expect(text(out)).toContain("Stuck: claude-manager stopped the helper, which hung or was cut off");
+    expect(out).not.toContain("watchdog");
   });
   test("a 200-character title wraps to 2 lines with the full title on hover, and every text row may shrink", () => {
     const long = "Worker governor and time limits ".repeat(7).slice(0, 200);

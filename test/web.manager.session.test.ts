@@ -130,7 +130,8 @@ describe("session view render", () => {
     const html = render({ approvals: [approval(), approval({ id: "a2", status: "allowed", by: "loopback", answeredAt: "2026-11-28T10:02:00Z" })] });
     const pinned = html.slice(html.indexOf('aria-label="Waiting for you"'));
     expect(pinned).toContain("rm -rf dist");
-    expect(pinned).toContain(">Allow<");
+    expect(pinned).toContain("Delete the folder dist");
+    expect(pinned).toContain('aria-label="Delete"'); // the button names the action (C18)
     expect(html.indexOf("Allowed from this computer")).toBeLessThan(html.indexOf('aria-label="Waiting for you"'));
   });
 
@@ -188,6 +189,7 @@ describe("session view render", () => {
     expect(html).not.toContain("Message the manager");
     expect(html).not.toContain(">Resume</button>");
     expect(html).not.toContain(">Allow<");
+    expect(html).not.toContain('aria-label="Delete"');
     expect(html).toContain("claude-manager run");
   });
 });

@@ -44,9 +44,21 @@ export function whoAnswered(by: string | undefined, names: Record<string, string
   return names[by] ?? by;
 }
 
+/** `by` of an answer no person gave here: the prompt was answered in the terminal, the host closed it (the chat stopped or changed mode), or nobody answered. */
+const BY_ITSELF: Record<string, string> = {
+  terminal: "Answered in the terminal",
+  host: "Cancelled: the chat stopped before you answered",
+  timeout: "Refused by itself: nobody answered in time",
+  away: "Refused by itself: you were away",
+};
+/** How an approval ended without an answer from the owner, in plain words; null when a person answered. */
+export const endedByItself = (by: string | undefined): string | null => (by && BY_ITSELF[by]) || null;
+
 /** Collapsed text for a 409 `already answered by <id>`. */
-export const alreadyAnswered = (serverMessage: string, names: Record<string, string>): string =>
-  `Already answered by ${whoAnswered(/answered by (.+)$/.exec(serverMessage)?.[1], names)}`;
+export function alreadyAnswered(serverMessage: string, names: Record<string, string>): string {
+  const by = /answered by (.+)$/.exec(serverMessage)?.[1];
+  return endedByItself(by) ?? `Already answered by ${whoAnswered(by, names)}`;
+}
 
 export type Risk = "low" | "medium" | "high";
 // Mirrors riskOf in policy/policy.request.ts (server-only module): high = allow on shell, web, mcp or push; medium = other allow.

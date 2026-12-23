@@ -5,6 +5,7 @@ import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tas
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtRelative, fmtUsd } from "@/lib/format.ts";
+import { taskWhy } from "@/lib/host.words.ts";
 import { cardTitle, kindLabel, planProgress } from "@/lib/tasks.docs.ts";
 import { mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, tokensText } from "@/lib/tasks.view.ts";
 import { PRIORITY_LABELS, taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
@@ -65,7 +66,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
           {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>merge not detected</ToneBadge>}
         </span>
       )}
-      {t.why && <span className="flex items-start gap-1 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="break-words">{t.why}</span></span>}
+      {t.why && <span className="flex items-start gap-1 text-xs text-tone-danger-fg"><CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" /><span className="break-words" title={t.why}>{taskWhy(t.why)}</span></span>}
       {(usage || (t.subtasks > 0 && !prog)) && (
         <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground tabular-nums">
           {usage && <span>{usage}</span>}

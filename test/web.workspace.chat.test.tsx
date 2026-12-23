@@ -81,7 +81,7 @@ describe("attribution of turns", () => {
     const html = renderToStaticMarkup(<ChatThread view={v} earlier={earlier} onLoadEarlier={noop} hasTranscript={false} pending={[]} onDismissPending={noop} running crew={{ speaker: max, pool, mood: "waiting" }} />);
     expect(html).toContain("Max delegated to Cody (coder) and Tess (tester)");
     expect(html).toContain("Manager · Default");
-    expect(html).toContain('data-mood="waiting"');
+    expect(html).not.toContain("data-mood="); // a running step or "Working…" says it works; the face only says how a turn ended (C23)
     expect(html).toContain('aria-label="Plan"');
     const solo = [{ type: "user", uuid: "u1", text: "hi" }, { type: "message", msgId: "m1", text: "Hello.", toolUses: [] }].reduce((x, ev) => reduceView(x, ev as never), emptyView());
     const alone = renderToStaticMarkup(<ChatThread view={solo} earlier={earlier} onLoadEarlier={noop} hasTranscript={false} pending={[]} onDismissPending={noop} running={false} crew={{ speaker: max, pool }} />);
@@ -203,7 +203,7 @@ describe("recap and footer", () => {
 
   test("the footer shows model, time, cost and tools, with Copy, Retry and Ask a bot", () => {
     const html = renderToStaticMarkup(<ReplyFooter model="claude-sonnet-4-6" ms={12_000} costUsd={0.04} tools={[{ name: "Read", count: 3 }]} copyText="x" onRetry={noop} bots={["coder"]} pool={pool} onAsk={noop} />);
-    for (const s of ["Sonnet 4.6 · 12s · $0.04", 'aria-label="Tools used: Read 3"', 'aria-label="Copy reply"', 'aria-label="Retry"', 'aria-label="Ask a bot to follow up"']) expect(html).toContain(s);
+    for (const s of ["Sonnet 4.6 · 12s · $0.04", "3 file reads", 'aria-label="Copy reply"', 'aria-label="Retry"', 'aria-label="Ask a bot to follow up"']) expect(html).toContain(s);
     expect(renderToStaticMarkup(<ReplyFooter tools={[]} bots={[]} onAsk={noop} />)).not.toContain("Ask a bot");
   });
 });

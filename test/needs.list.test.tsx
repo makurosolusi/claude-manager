@@ -29,6 +29,20 @@ describe("a row", () => {
     expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Open Later");
     for (const b of out.match(/<(button|a) [^>]*>/g)!) expect(b).toMatch(/max-sm:min-h-11/); // 44 px on a phone
   });
+  test("an approval says what it does; what cannot be undone asks twice, with everything it asks for under Details", () => {
+    const push: NeedRow = {
+      item: item("approval", ["approval:a"], { title: "Bash wants your approval" }), title: "Send commits to GitHub", details: "git push <b>", shown: false, warning: "This cannot be undone.",
+      buttons: [{ label: "Send", twice: true, act: { kind: "approve", ids: ["a"], allow: true } }, { label: "Don't send", act: { kind: "approve", ids: ["a"], allow: false } }],
+    };
+    const out = html(push);
+    expect(out).toContain("Send commits to GitHub");
+    expect(out).not.toContain("Bash wants your approval");
+    expect(out.match(/data-twice="true"/g)).toHaveLength(1);
+    expect(out).toMatch(/<details(?![^>]* open="")[^>]*>.*git push &lt;b&gt;/);
+    expect(html({ ...push, shown: true })).toMatch(/<details[^>]* open=""/);
+    expect(html(push, { readOnly: true })).toContain("git push &lt;b&gt;");
+    for (const b of out.match(/<(button|a) [^>]*>/g)!) expect(b).toMatch(/max-sm:min-h-11/);
+  });
   test("read-only: the words and a way to them, no button and no field", () => {
     for (const row of [question, { ...question, field: { id: 7, open: true } }]) {
       const out = html(row, { readOnly: true });

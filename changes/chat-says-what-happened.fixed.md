@@ -1,0 +1,1 @@
+**The chat keeps its story straight.** An answer you stopped still says so after a reload, "Allowed" stands at the step it was for, Retry puts your message back in the box when the answer had changed files, and stops by the spending limit are said in plain words.

@@ -5,7 +5,7 @@ import { denialKind, denialText } from "../../policy/policy.denial.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
-import { whoAnswered } from "@/lib/approval.summary.ts";
+import { endedByItself, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
@@ -30,12 +30,9 @@ export function ApprovalReadOnlyHint() {
   );
 }
 
-/** Mirrors BY_TERMINAL in host/approvals.ts (a server module, kept out of the browser bundle). */
-const BY_TERMINAL = "terminal";
-
-/** "Allowed from Laptop", or "Answered in the terminal" for a prompt the TUI answered (its outcome is unknown). */
+/** "Allowed from Laptop", or how it ended without an answer from him ("Answered in the terminal": its outcome is unknown). */
 export const settledText = (a: Pick<Approval, "status" | "by">, names: Record<string, string>): string =>
-  a.by === BY_TERMINAL ? "Answered in the terminal" : `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, names)}`;
+  endedByItself(a.by) ?? `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, names)}`;
 
 /** Rule suggestions the CLI attached to a tool prompt ("Always allow in this project"); none for questions, plans and prompts without any. */
 export const suggestionsOf = (a: Approval): unknown[] => {

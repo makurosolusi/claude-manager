@@ -4,6 +4,7 @@ import { ClaudeLocation } from "@/components/claude.location.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { isStartCap } from "@/lib/host.words.ts";
 import { listManagers, startHost, stop } from "@/lib/managers.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { Problem } from "@/lib/workspace.model.ts";
@@ -51,19 +52,27 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
     setFailure(null);
     try { await startHost(); onStarted(); } catch (e) { setFailure((e as Error).message); } finally { setBusy(false); }
   };
+  // The host gave up after several starts: its own text (times, exit codes) stays under Details.
+  const capped = [failure, stoppedByOwner ? null : cause].find((t) => t && isStartCap(t)) ?? null;
   return (
     <div className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <WifiOff aria-hidden className="size-8 text-muted-foreground" />
       <h2 className="text-lg font-medium">Claude is not running</h2>
-      <p className="text-sm text-muted-foreground">{stoppedByOwner ? "You stopped it, so it stays off until you start it." : `The background service is not running (${cause}).`}</p>
+      <p className="text-sm text-muted-foreground">{capped ? "It could not be started. Wait a minute, then try again." : stoppedByOwner ? "You stopped it, so it stays off until you start it." : `The background service is not running (${cause}).`}</p>
       {canStart && (
         <div className="flex flex-wrap justify-center gap-2">
-          <Button disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start Claude"}</Button>
+          <Button disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : capped ? "Try again" : "Start Claude"}</Button>
           <Button variant="outline" onClick={() => location.reload()}>Reload</Button>
         </div>
       )}
       {!canStart && <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
-      {failure && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
+      {capped && (
+        <details className="max-w-full text-xs text-muted-foreground">
+          <summary className="mx-auto w-fit cursor-pointer max-sm:py-3.5">Details</summary>
+          <p className="mt-1 [overflow-wrap:anywhere]">{capped}</p>
+        </details>
+      )}
+      {failure && failure !== capped && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
       {/* Shown only while Claude Code is not found; once it is, the host is started again (unless the owner stopped it). */}
       <ClaudeLocation compact readOnly={!canStart} onFound={canStart && !stoppedByOwner ? () => void start() : undefined} />
     </div>

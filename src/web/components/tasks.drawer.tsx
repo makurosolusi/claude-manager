@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { addComment, fetchTask, setPriority, whyFailed } from "@/lib/tasks.client.ts";
 import { byLabel, minVsEst, STATUS_LABEL, STATUS_TONE, tokensText } from "@/lib/tasks.view.ts";
 import { fmtRelative, fmtTime } from "@/lib/format.ts";
+import { taskWhy } from "@/lib/host.words.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
 import { BOUNCE_WHY, PRIORITY_LABELS, TASK_COMMENT_MAX, taskRef, type Task, type TaskDetail, type TaskHistory, type TaskPriority } from "../../tasks/tasks.types.ts";
 
@@ -66,7 +67,8 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
         {!d && !error && <p role="status" className="text-muted-foreground">Loading…</p>}
         {t && d && (
           <>
-            {t.why && <p className="text-tone-danger-fg">{t.why}</p>}
+            {/* The host's own text stays in the history below. */}
+            {t.why && <p className="text-tone-danger-fg">{taskWhy(t.why)}</p>}
             {(t.kind || t.parentId != null) && (
               <section aria-label="Kind and links" className="flex flex-col gap-2">
                 <span className="flex flex-wrap items-center gap-2"><KindChip t={t} /><ParentChip t={t} href={taskHref} /></span>

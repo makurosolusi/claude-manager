@@ -48,6 +48,16 @@ export function alwaysLabel(suggestions: readonly Suggestion[]): string | null {
   return items && items.map((p, i) => `${i === 0 ? (p.once ? "Allow" : "Always allow") : p.once ? "allow" : "always allow"} ${p.what} ${p.scope}`).join(" and ");
 }
 
+/** Where an "Always" answer is taken back: the Claude setting that holds it (`project`: this project's own), or null when it ends with the chat. */
+export interface AlwaysUndo { list: "permissions.allow" | "permissions.additionalDirectories" | null; project: boolean }
+
+/** The first list a lasting suggestion is written to; one that only lasts for the chat has none. */
+export function alwaysUndo(suggestions: readonly Suggestion[]): AlwaysUndo {
+  const lasting = suggestions.find((s) => whereOf(s.destination)?.once === false && (s.type === "addRules" || s.type === "addDirectories"));
+  if (!lasting) return { list: null, project: false };
+  return { list: lasting.type === "addRules" ? "permissions.allow" : "permissions.additionalDirectories", project: lasting.destination !== "userSettings" };
+}
+
 /** The short "Always" button and the items it remembers, listed under the buttons; null as for `alwaysLabel`. */
 export function alwaysChoice(suggestions: readonly Suggestion[]): { button: string; items: string[] } | null {
   const items = described(suggestions);
