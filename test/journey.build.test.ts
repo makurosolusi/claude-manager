@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { buildJourney, etaOf, fallbackSteps, plain, type JourneyInput } from "../src/board/journey.build.ts";
+import { buildJourney, etaOf, plain, type JourneyInput } from "../src/board/journey.build.ts";
 import type { RoleTime } from "../src/board/journey.types.ts";
+import type { WorkView } from "../src/board/work.state.ts";
 import { BOUNCE_WHY, type Task, type TaskHistory, type TaskRun } from "../src/tasks/tasks.types.ts";
 
 const MIN = 60_000;
@@ -18,8 +19,10 @@ const run = (taskId: number, over: Partial<TaskRun> = {}): TaskRun => ({
 const hist = (taskId: number, over: Partial<TaskHistory>): TaskHistory => ({ id: ++seq, taskId, at: T0, by: "host", kind: "status", field: "status", old: null, new: null, why: null, ref: null, ...over });
 const times = (m: Record<string, [number, number, number]>): Map<string, RoleTime> => new Map(Object.entries(m).map(([k, [runs, med, p90]]) => [k, { runs, medianMs: med * MIN, p90Ms: p90 * MIN }]));
 
+const chat: WorkView = { state: "idle", reason: "ready", since: null, workers: 0, asks: 0 };
+
 function input(over: Partial<JourneyInput> & { request: Task }): JourneyInput {
-  return { now: T0 + 10 * MIN, steps: [], runs: new Map(), history: new Map(), approvals: [], times: new Map(), ...over };
+  return { now: T0 + 10 * MIN, steps: [], runs: new Map(), history: new Map(), approvals: [], asks: [], current: false, chat, times: new Map(), ...over };
 }
 
 describe("buildJourney steps", () => {
@@ -34,12 +37,17 @@ describe("buildJourney steps", () => {
       task({ parentId: request.id, title: "Kirim", status: "blocked", why: "no access" }),
       task({ parentId: request.id, title: "Dibatalkan", status: "cancelled" }),
     ];
-    const j = buildJourney(input({ request, steps }));
+    const runs = new Map([[steps[1]!.id, [run(steps[1]!.id)]]]);
+    const j = buildJourney(input({ request, steps, runs }));
     expect(j.steps.map((s) => s.state)).toEqual(["done", "now", "checking", "next", "waiting", "stuck"]);
     expect([j.done, j.total]).toEqual([1, 6]);
     expect(j.steps[5]).toMatchObject({ why: "no access" });
-    expect(j.state).toBe("stuck");
+    expect(j.state).toBe("working");
     expect(j.waiting).toEqual(["Pilih warna (needs your pick)"]);
+    const ended = buildJourney(input({ request, steps })); // the helper is gone: its step waits again and the owner's pick comes first
+    expect(ended.steps[1]!.state).toBe("next");
+    expect(ended.state).toBe("waiting");
+    expect(buildJourney(input({ request, steps: steps.filter((s) => s.assigneeName !== "owner") })).state).toBe("stuck");
   });
 
   test("an open run makes a todo step 'now'; a done request is done with no ETA", () => {
@@ -51,20 +59,36 @@ describe("buildJourney steps", () => {
     expect(j.eta).toBeNull();
   });
 
-  test("a request left open in review whose every step is done is finished, never 'working' with N of N done", () => {
+  test("a request left open in review whose every step is done only waits for its check, never 'working' with N of N done", () => {
     const request = task({ kind: "request", status: "review" });
     const step = task({ parentId: request.id, status: "done", doneAt: T0 });
     const j = buildJourney(input({ request, steps: [step] }));
-    expect([j.state, j.done, j.total]).toEqual(["done", 1, 1]);
+    expect([j.state, j.work?.reason, j.done, j.total]).toEqual(["paused", "check", 1, 1]);
     expect(j.eta).toBeNull();
-    const asked = buildJourney(input({ request, steps: [step], approvals: ["waits on you: Bash"] }));
+    const asked = buildJourney(input({ request, steps: [step], approvals: ["Bash"] }));
     expect(asked.state).toBe("waiting");
-    expect(buildJourney(input({ request })).state).toBe("working"); // filed, no steps yet: still live
+  });
+
+  test("no steps: the request itself is the one step once it has begun, in its own state", () => {
+    const own = (over: Partial<Task>, more: Partial<JourneyInput> = {}) => {
+      const j = buildJourney(input({ request: task({ kind: "request", title: "Bangun", ...over }), ...more }));
+      return [j.state, j.steps.map((s) => s.state)];
+    };
+    expect(own({ status: "todo" })).toEqual(["next", []]);
+    expect(own({ status: "todo" }, { current: true })).toEqual(["working", ["now"]]);
+    expect(own({ status: "in_progress" })).toEqual(["paused", ["next"]]);
+    expect(own({ status: "blocked", why: "no access" })).toEqual(["stuck", ["stuck"]]);
+    expect(own({ status: "todo", assigneeName: "owner" })).toEqual(["waiting", ["waiting"]]);
+  });
+
+  test("the state's own words carry no ids", () => {
+    const j = buildJourney(input({ request: task({ kind: "request", status: "blocked", why: "waits for T-12" }) }));
+    expect(j.work).toMatchObject({ state: "failed", reason: "blocked", detail: "waits for" });
   });
 
   test("pending approvals wait on the owner and set the state", () => {
     const request = task({ kind: "request", status: "in_progress" });
-    const j = buildJourney(input({ request, steps: [task({ parentId: request.id, status: "in_progress" })], approvals: ["waits on you: Bash"] }));
+    const j = buildJourney(input({ request, steps: [task({ parentId: request.id, status: "in_progress" })], approvals: ["Bash"] }));
     expect(j.waiting).toEqual(["Your approval for Bash"]);
     expect(j.state).toBe("waiting");
   });
@@ -79,58 +103,48 @@ describe("buildJourney steps", () => {
   });
 });
 
-describe("fallbackSteps", () => {
-  test("takes this manager's top-level plain tasks created from the request up to the next request", () => {
-    const r1 = task({ kind: "request", createdAt: T0 });
-    const r2 = task({ kind: "request", createdAt: T0 + 100 });
-    const before = task({ createdAt: T0 - 5 });
-    const a = task({ createdAt: T0 + 10 });
-    const sub = task({ createdAt: T0 + 20, parentId: a.id });
-    const cancelled = task({ createdAt: T0 + 30, status: "cancelled" });
-    const b = task({ createdAt: T0 + 100 });
-    const all = [r1, r2, before, a, sub, cancelled, b];
-    expect(fallbackSteps(r1, [r1, r2], all).map((t) => t.id)).toEqual([a.id]);
-    expect(fallbackSteps(r2, [r1, r2], all).map((t) => t.id)).toEqual([b.id]);
-  });
-
-  test("buildJourney reports the steps it was given", () => {
-    const r = task({ kind: "request", createdAt: T0 });
-    const a = task({ createdAt: T0 + 1, title: "Satu", status: "done", doneAt: T0 + 2 });
-    const j = buildJourney(input({ request: r, steps: fallbackSteps(r, [r], [a]) }));
-    expect([j.done, j.total, j.steps[0]!.title]).toEqual([1, 1, "Satu"]);
-  });
-});
-
 describe("time left", () => {
   const request = task({ kind: "request", status: "in_progress" });
   const now = T0 + 4 * MIN;
   const running = task({ parentId: request.id, status: "in_progress", startedAt: T0, assigneeRole: "coder" });
   const next = task({ parentId: request.id, status: "todo", assigneeRole: "coder" });
+  const runs = new Map([[running.id, [run(running.id)]]]);
 
   test("a running step counts down from the median and p90, the next step adds its own; enough runs = not partial", () => {
-    const j = buildJourney(input({ request, steps: [running, next], now, times: times({ coder: [5, 10, 20] }) }));
+    const j = buildJourney(input({ request, steps: [running, next], runs, now, times: times({ coder: [5, 10, 20] }) }));
     expect(j.eta).toEqual({ minMin: 6 + 10, maxMin: 16 + 20, partial: false });
   });
 
+  test("steps running side by side count once: the longest", () => {
+    const other = task({ parentId: request.id, status: "in_progress", assigneeRole: "tester" });
+    const both = new Map([...runs, [other.id, [run(other.id, { role: "tester" })]]]);
+    const j = buildJourney(input({ request, steps: [running, other, next], runs: both, now, times: times({ coder: [5, 10, 20], tester: [5, 30, 35] }) }));
+    expect(j.eta).toEqual({ minMin: 26 + 10, maxMin: 31 + 20, partial: false });
+  });
+
   test("floors of 1 and 2 minutes once the step ran past its median and p90", () => {
-    const j = buildJourney(input({ request, steps: [running], now: T0 + 60 * MIN, times: times({ coder: [5, 10, 20] }) }));
+    const j = buildJourney(input({ request, steps: [running], runs, now: T0 + 60 * MIN, times: times({ coder: [5, 10, 20] }) }));
     expect(j.eta).toEqual({ minMin: 1, maxMin: 2, partial: false });
   });
 
   test("fewer than 3 runs of a role, or a step whose role has no data, makes it partial", () => {
-    expect(buildJourney(input({ request, steps: [running], now, times: times({ coder: [2, 10, 20] }) })).eta).toMatchObject({ partial: true });
+    expect(buildJourney(input({ request, steps: [running], runs, now, times: times({ coder: [2, 10, 20] }) })).eta).toMatchObject({ partial: true });
     const noRole = task({ parentId: request.id, status: "todo" });
-    expect(buildJourney(input({ request, steps: [running, noRole], now, times: times({ coder: [5, 10, 20] }) })).eta).toMatchObject({ partial: true });
+    expect(buildJourney(input({ request, steps: [running, noRole], runs, now, times: times({ coder: [5, 10, 20] }) })).eta).toMatchObject({ partial: true });
   });
 
-  test("a step in review uses the reviewer's measured time", () => {
+  test("a step in review still needs its whole check: the reviewer's measured time, not less for the time its builder took", () => {
     const review = task({ parentId: request.id, status: "review", assigneeRole: "coder", startedAt: T0 });
-    const j = buildJourney(input({ request, steps: [review], now, times: times({ coder: [9, 50, 90], reviewer: [4, 8, 12] }) }));
-    expect(j.eta).toEqual({ minMin: 4, maxMin: 8, partial: false });
+    const j = buildJourney(input({ request, steps: [running, review], runs, now, times: times({ coder: [9, 50, 90], reviewer: [4, 8, 12] }) }));
+    expect(j.eta).toEqual({ minMin: 46 + 8, maxMin: 86 + 12, partial: false });
+  });
+
+  test("nothing moving: no time left", () => {
+    expect(buildJourney(input({ request, steps: [running, next], now, times: times({ coder: [5, 10, 20] }) }))).toMatchObject({ state: "paused", eta: null });
   });
 
   test("no measured data: null, never a guess; waiting and stuck steps add nothing", () => {
-    expect(buildJourney(input({ request, steps: [running, next], now })).eta).toBeNull();
+    expect(buildJourney(input({ request, steps: [running, next], runs, now })).eta).toBeNull();
     const owner = task({ parentId: request.id, status: "todo", assigneeName: "owner", assigneeRole: "coder" });
     expect(etaOf([{ step: { title: "x", state: "waiting" }, role: owner.assigneeRole, since: null }], now, times({ coder: [5, 10, 20] }))).toBeNull();
   });

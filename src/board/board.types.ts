@@ -1,6 +1,7 @@
 // The Work board's shapes (workboard-spec §1, re-based on tasks by tasks-plan §12). Types and constants only, no node imports.
 
 import type { Journey } from "./journey.types.ts";
+import type { WorkView } from "./work.state.ts";
 
 export type StepState = "done" | "doing" | "review" | "next" | "blocked";
 
@@ -11,6 +12,8 @@ export interface Step {
   state: StepState;
   owner?: string;
   why?: string;
+  /** Parked on the owner and nobody on it: it waits on him, whatever `state` says. */
+  parked?: true;
 }
 
 /** Something running now: the manager itself, a worker or a background shell. `task` = "T-n title" for a worker with a task run. */
@@ -53,6 +56,8 @@ export interface Debt {
   verify?: VerifyFacts;
 }
 
+export type OpenStep = Pick<Step, "id" | "text">;
+
 /** The closing card. Invariant: `done` state ⇒ no debt and nothing open. `done` may be empty (the web then shows the turn summary). */
 export interface Card {
   at: string;
@@ -67,6 +72,8 @@ export interface Card {
   nextMore?: number;
   /** Unfinished steps plus running workers and shells: the N of "Still open: N". */
   open: number;
+  /** What `open` means: steps to come, to check and stuck, in board order. What runs now or is parked on the owner is in none of them. Absent on a card of an older host. */
+  openBy?: { next: OpenStep[]; check: OpenStep[]; stuck: OpenStep[] };
 }
 
 export interface Board {
@@ -89,6 +96,8 @@ export interface BoardSummary {
   stalled: boolean;
   debt: number;
   card: Card["state"] | null;
+  /** What the chat does now and why (`chatState`), computed for each `list`; no `detail` (the row has `exit` and `lastError`). Absent from an older host, or when its facts cannot be read. */
+  state?: WorkView;
 }
 
 /** Longest summary line and debt text. */

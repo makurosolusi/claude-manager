@@ -18,7 +18,7 @@ function setup() {
   const add = (title: string, status: TaskStatus, extra: { kind?: "request"; source?: TaskSource; parentId?: number; managerId?: string } = {}) =>
     upsertTask(db, { project: "pk", cwd: "/w", title, source: extra.source ?? "manager", managerId: extra.managerId ?? MID, status, extId: `x${++n}`, ...extra }, "test", T0 + n).task;
   const request = (title: string, status: TaskStatus, extra: { source?: TaskSource; managerId?: string } = {}) => add(title, status, { kind: "request", source: "owner", ...extra });
-  return { db, add, request, journeys: () => buildJourneys(db, MID, T0 + 1000, []) };
+  return { db, add, request, journeys: () => buildJourneys(db, MID, T0 + 1000, { view: { state: "idle", reason: "ready", since: null, workers: 0, asks: 0 }, turnOpen: false, approvals: [] }) };
 }
 
 describe("buildJourneys picks live owner work only", () => {
@@ -37,7 +37,7 @@ describe("buildJourneys picks live owner work only", () => {
     s.add("Build form", "in_progress", { parentId: live.id });
     s.add("Check it", "todo", { parentId: live.id });
     const js = s.journeys();
-    expect(js.map((j) => [j.title, j.state, j.done, j.total])).toEqual([["Add login", "working", 0, 2]]);
+    expect(js.map((j) => [j.title, j.state, j.done, j.total])).toEqual([["Add login", "paused", 0, 2]]); // begun, and no helper runs
   });
 
   test("the manager's internal tasks yield no headline, nor does a request the manager made itself", () => {
@@ -48,13 +48,14 @@ describe("buildJourneys picks live owner work only", () => {
     expect(s.journeys()).toEqual([]);
   });
 
-  test("internal tasks appear as steps inside the owner's request", () => {
+  test("only tasks filed under the owner's request are its steps", () => {
     const s = setup();
-    s.request("Fix login", "in_progress");
-    s.add("Internal step", "in_progress");
+    const r = s.request("Fix login", "in_progress");
+    s.add("Its step", "in_progress", { parentId: r.id });
+    s.add("Internal task", "in_progress");
     const [j] = s.journeys();
     expect(j!.title).toBe("Fix login");
-    expect(j!.steps.map((x) => x.title)).toEqual(["Internal step"]);
+    expect(j!.steps.map((x) => x.title)).toEqual(["Its step"]);
   });
 
   test("stale open requests do not take the live slots; another chat's requests never show", () => {

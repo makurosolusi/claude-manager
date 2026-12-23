@@ -27,13 +27,13 @@ const REPORT: ReportRecord = {
   risk: { level: "high", reasons: ["auth"] }, checks: [], shape: { chars: 1, reshaped: false }, need: "verify", spot: false, blocks: 0, mgrOffset: 0, label: "[verify r-aaaa1111] coder: unchecked",
 };
 
-function setup(over: Partial<{ workers: WorkerView[]; approvals: { tool: string }[]; working: boolean }> = {}) {
+function setup(over: Partial<{ workers: WorkerView[]; approvals: { tool: string; agentId?: string }[]; working: boolean }> = {}) {
   const cwd = mkdtempSync(join(tmpdir(), "cm-board-")); // not a git repo: git debt is null with one log line
   const logs: string[] = [];
   let now = T0;
   const state = { workers: over.workers ?? [], approvals: over.approvals ?? [], working: over.working ?? true };
   const reg: BoardReg = {
-    list: () => [REC(cwd)], workerList: () => state.workers, approvalsOf: () => state.approvals,
+    list: () => [REC(cwd)], workerList: () => state.workers, approvalsOf: () => state.approvals.map((a) => ({ kind: "tool", createdAt: new Date(T0).toISOString(), ...a })),
     workNow: () => ({ working: state.working, last: "Edit", shells: [{ taskId: "sh1", cmd: "bun test", startedAt: T0 - 3 * MIN }] }),
   };
   const db: Database = openTasksDb(join(home.app, "tasks", "tasks.db"));
@@ -146,25 +146,26 @@ describe("journeys", () => {
   };
 
   test("the board verb carries the request's journey with measured time left; the list summary and a board with no request carry none", async () => {
-    const s = setup({ approvals: [{ tool: "Bash" }] });
+    const s = setup();
     expect((await s.board.handlers.board!({ managerId: MID }, undefined as never)).journeys).toBeUndefined();
     const r = request(s, "Rapikan halaman Aktivitas");
     const a = s.task("Tulis filter", "in_progress", { parentId: r.id, assigneeRole: "coder", extId: "a" });
     s.task("Pasang tampilan", "todo", { parentId: r.id, assigneeRole: "coder", extId: "b" });
     for (const [i, min] of [10, 12, 20].entries()) finished(s, a.id, `old${i}`, min);
+    upsertRun(s.db, { managerId: MID, runKey: "now", taskId: a.id, agentId: "ag1", name: "coder", role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: T0 });
     const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
     expect(b.journeys).toHaveLength(1);
     const j = b.journeys![0]!;
-    expect(j).toMatchObject({ requestId: r.id, title: "Rapikan halaman Aktivitas", state: "waiting", done: 0, total: 2, waiting: ["Your approval for Bash"] });
+    expect(j).toMatchObject({ requestId: r.id, title: "Rapikan halaman Aktivitas", state: "working", done: 0, total: 2, waiting: [] });
     expect(j.steps.map((x) => x.state)).toEqual(["now", "next"]);
     expect(j.eta).toEqual({ minMin: 12 + 12, maxMin: 20 + 20, partial: false }); // median 12 min, p90 20 min; the running step has run 0 min
     expect(s.board.summary(MID)).not.toHaveProperty("journeys");
   });
 
-  test("no finished runs: no time left; steps fall back to the tasks made after the request", async () => {
+  test("no finished runs: no time left", async () => {
     const s = setup({ working: false });
-    request(s, "Perbaiki login");
-    s.task("Satu", "todo", { assigneeRole: "coder", extId: "x" });
+    const r = request(s, "Perbaiki login", { status: "todo" });
+    s.task("Satu", "todo", { assigneeRole: "coder", extId: "x", parentId: r.id });
     const j = (await s.board.handlers.board!({ managerId: MID }, undefined as never)).journeys![0]!;
     expect([j.total, j.eta]).toEqual([1, null]);
   });
@@ -188,7 +189,7 @@ describe("summary (list)", () => {
     expect(first.line.length).toBeLessThanOrEqual(120);
     expect(first).toMatchObject({ total: 1, done: 0, debt: 0, card: null });
     s.task("More", "todo");
-    expect(s.board.summary(MID)).toBe(first); // memo
+    expect(s.board.summary(MID)).toEqual(first); // memo
     s.tick(SUMMARY_MEMO_MS + 1);
     expect(s.board.summary(MID)!.total).toBe(2);
     expect(s.board.summary("other")).toBeUndefined();

@@ -1,8 +1,9 @@
-import { BOARD_LINE_MAX, CARD_NEXT_MAX, type Board, type BoardInput, type BoardSummary, type BoardTask, type Card, type Debt, type NowRow, type Step, type StepState } from "./board.types.ts";
+import { BOARD_LINE_MAX, CARD_NEXT_MAX, type Board, type BoardInput, type BoardSummary, type BoardTask, type Card, type Debt, type NowRow, type OpenStep, type Step, type StepState } from "./board.types.ts";
+import { isParked } from "./journey.build.ts";
+import { stepState } from "./work.state.ts";
 
-// Pure board builder: BoardInput (gathered by the host) in, Board, Card and BoardSummary out. No node or host imports.
+// Pure board builder: BoardInput (gathered by the host) in, Board, Card and BoardSummary out. No node imports.
 
-const STATE_OF: Record<BoardTask["status"], StepState | null> = { done: "done", in_progress: "doing", review: "review", todo: "next", backlog: "next", blocked: "blocked", cancelled: null };
 // Doing first, then blocked, next, and finished work last.
 const RANK: Record<BoardTask["status"], number> = { in_progress: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5, cancelled: 6 };
 
@@ -18,17 +19,6 @@ const prevAt = (i: BoardInput): number => (i.prevCard ? Date.parse(i.prevCard.at
 /** Done since the previous card (everything done when there is none). */
 const doneSince = (t: BoardTask, i: BoardInput): boolean => t.status === "done" && (!i.prevCard || (t.doneAt ?? 0) > prevAt(i));
 
-/**
- * The step state of a task. "Doing" means a worker runs on it now: a task in Review is one whose worker already reported (it waits for
- * the check or the merge, sometimes for good), and an in_progress task no open run holds is one whose worker ended without moving it.
- * Counting both as Doing made the dock say "Doing 74" while one worker ran.
- */
-function stateOf(t: BoardTask, live: ReadonlySet<number>): StepState {
-  if (t.status === "review") return live.has(t.id) ? "doing" : "review";
-  if (t.status === "in_progress") return live.has(t.id) ? "doing" : "next";
-  return STATE_OF[t.status] as StepState;
-}
-
 function stepsOf(i: BoardInput): Step[] {
   const live = new Set(i.runs.map((r) => r.taskId));
   return i.tasks
@@ -36,7 +26,9 @@ function stepsOf(i: BoardInput): Step[] {
     .sort(byOrder)
     .map((t) => {
       const owner = t.assigneeName ?? t.assigneeRole;
-      return { id: `T-${t.id}`, text: t.title, state: stateOf(t, live), ...(owner ? { owner } : {}), ...(t.why ? { why: t.why } : {}) };
+      const parked = stepState({ status: t.status, parked: isParked(t) }, live.has(t.id)) === "waiting";
+      const state = stepState({ status: t.status, parked: false }, live.has(t.id)) as StepState; // never null (cancelled is filtered) nor "waiting"
+      return { id: `T-${t.id}`, text: t.title, state, ...(owner ? { owner } : {}), ...(t.why ? { why: t.why } : {}), ...(parked ? { parked } : {}) };
     });
 }
 
@@ -93,7 +85,11 @@ export function buildCard(i: BoardInput, b: Board): Card {
   const state: Card["state"] = owed.length > 0 ? "done-debt" : running > 0 || unfinished > 0 ? "open" : "done";
   const next = nextOf(i);
   const more = next.length - CARD_NEXT_MAX;
-  return { at: b.at, state, done, debt: owed, ...(owed.length < b.debt.length ? { internalDebt: b.debt.filter((d) => !ownerDebt(d)) } : {}), next: next.slice(0, CARD_NEXT_MAX), ...(more > 0 ? { nextMore: more } : {}), open: running + unfinished };
+  const by = (s: StepState): OpenStep[] => open.filter((x) => x.state === s && !x.parked).map((x) => ({ id: x.id, text: clip(x.text) }));
+  return {
+    at: b.at, state, done, debt: owed, ...(owed.length < b.debt.length ? { internalDebt: b.debt.filter((d) => !ownerDebt(d)) } : {}), next: next.slice(0, CARD_NEXT_MAX), ...(more > 0 ? { nextMore: more } : {}),
+    open: running + unfinished, openBy: { next: by("next"), check: by("review"), stuck: by("blocked") },
+  };
 }
 
 const minutes = (r: NowRow): string => (r.elapsedMin === undefined ? "" : r.expectedMin === undefined ? `${r.elapsedMin}m` : `${r.elapsedMin}/${r.expectedMin}m`);

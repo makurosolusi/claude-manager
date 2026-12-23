@@ -8,8 +8,8 @@ export const STEP_WORD: Record<JourneyStepState, string> = {
 };
 
 /** Tone of a whole request's status dot. */
-export const JOURNEY_TONE: Record<Journey["state"], ToneKey> = { working: "info", waiting: "warning", done: "success", stuck: "danger" };
-export const JOURNEY_WORD: Record<Journey["state"], string> = { working: "Working", waiting: "Waiting on you", done: "Done", stuck: "Stuck" };
+export const JOURNEY_TONE: Record<Journey["state"], ToneKey> = { working: "info", waiting: "warning", done: "success", stuck: "danger", paused: "neutral", next: "neutral" };
+export const JOURNEY_WORD: Record<Journey["state"], string> = { working: "Working", waiting: "Waiting on you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next" };
 
 /** "45 min", "1 h", "1 h 15 min". */
 export function minutesText(min: number): string {

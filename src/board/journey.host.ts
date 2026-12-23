@@ -1,9 +1,10 @@
 import type { Database } from "bun:sqlite";
-import { getTask, listHistory, listTasks, runsOf, subtasksOf } from "../tasks/tasks.store.ts";
-import { OPEN_STATUSES, TASKS_PAGE_MAX, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
+import { getTask, listHistory, runsOf, subtasksOf } from "../tasks/tasks.store.ts";
+import { OPEN_STATUSES, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
 import { roleStats, STATS_WINDOW_MS } from "../workers/workers.stats.ts";
-import { buildJourney, fallbackSteps } from "./journey.build.ts";
+import { buildJourney } from "./journey.build.ts";
 import { JOURNEYS_OPEN_MAX, JOURNEYS_SCAN_MAX, type Journey, type RoleTime } from "./journey.types.ts";
+import type { WorkView } from "./work.state.ts";
 
 // The host side of the journey card: reads tasks.db for one manager's owner requests and builds a Journey for each (no model tokens).
 
@@ -34,32 +35,48 @@ export function roleTimes(db: Database, now: number): Map<string, RoleTime> {
  * The manager's open owner requests (filed from the owner's own words, source "owner"), newest first, up to JOURNEYS_SCAN_MAX:
  * the caller drops the ones whose work is already finished, so a stale request left open does not take a slot.
  */
-function requestsOf(db: Database, managerId: string): { shown: Task[]; all: Task[] } {
-  const ids = (sql: string, ...binds: (string | number)[]) => db.query<{ id: number }, (string | number)[]>(sql).all(...binds).map((r) => r.id);
-  const open = ids(`SELECT id FROM tasks WHERE manager_id = ? AND kind = 'request' AND source = 'owner' AND status IN (${OPEN_STATUSES.map(() => "?").join(",")}) ORDER BY id DESC LIMIT ?`, managerId, ...OPEN_STATUSES, JOURNEYS_SCAN_MAX);
-  const get = (id: number) => getTask(db, id)!;
-  const all = ids("SELECT id FROM tasks WHERE manager_id = ? AND kind = 'request' ORDER BY id", managerId).map(get);
-  return { shown: open.map(get), all };
+function requestsOf(db: Database, managerId: string): Task[] {
+  return db.query<{ id: number }, (string | number)[]>(
+    `SELECT id FROM tasks WHERE manager_id = ? AND kind = 'request' AND source = 'owner' AND status IN (${OPEN_STATUSES.map(() => "?").join(",")}) ORDER BY id DESC LIMIT ?`,
+  ).all(managerId, ...OPEN_STATUSES, JOURNEYS_SCAN_MAX).map((r) => getTask(db, r.id)!);
 }
 
-/**
- * The journeys of one manager's live owner requests (≤ JOURNEYS_OPEN_MAX): a request whose steps are all done, or that is closed,
- * is left out; `approvals` = its pending approvals ("waits on you: <tool>").
- */
-export function buildJourneys(db: Database, managerId: string, now: number, approvals: string[]): Journey[] {
-  const { shown, all } = requestsOf(db, managerId);
+/** The manager's open filed questions (`owner_questions`), oldest first. */
+export const openAsks = (db: Database, managerId: string): { taskId: number | null; text: string }[] =>
+  db.query<{ taskId: number | null; text: string }, [string]>("SELECT task_id AS taskId, text FROM owner_questions WHERE state = 'open' AND manager_id = ? ORDER BY asked_at, id").all(managerId);
+
+/** The task the owner's last filed message went to: what the chat's open turn works on. */
+const lastFiledTask = (db: Database, managerId: string): number | null =>
+  db.query<{ taskId: number }, [string]>("SELECT task_id AS taskId FROM task_inbox WHERE manager_id = ? AND state IN ('filed','merged') AND task_id IS NOT NULL ORDER BY at DESC, id DESC LIMIT 1").get(managerId)?.taskId ?? null;
+
+/** What the chat itself does now, gathered by the board. */
+export interface JourneyChat {
+  view: WorkView;
+  turnOpen: boolean;
+  /** Pending approvals: the tool, and the agent id and run key of the helper that asked (none: the chat itself). */
+  approvals: { tool: string; agentId?: string; runKey?: string }[];
+}
+
+/** The journeys of one manager's live owner requests (≤ JOURNEYS_OPEN_MAX): a request whose steps are all done, or that is closed, is left out. */
+export function buildJourneys(db: Database, managerId: string, now: number, chat: JourneyChat): Journey[] {
+  const shown = requestsOf(db, managerId);
   if (!shown.length) return [];
   const times = roleTimes(db, now);
-  const loose = listTasks(db, { managerId, docs: "hide", limit: TASKS_PAGE_MAX }).items;
+  const asks = openAsks(db, managerId);
+  const currentTask = chat.turnOpen ? lastFiledTask(db, managerId) : null;
   return shown.map((request) => {
-    const subs = subtasksOf(db, request.id);
-    const steps = (subs.length ? subs : fallbackSteps(request, all, loose)).slice(0, STEPS_MAX);
+    const steps = subtasksOf(db, request.id).slice(0, STEPS_MAX);
     const runs = new Map<number, TaskRun[]>();
     const history = new Map<number, TaskHistory[]>();
     for (const t of [request, ...steps]) {
       runs.set(t.id, runsOf(db, t.id));
       history.set(t.id, listHistory(db, t.id).items);
     }
-    return buildJourney({ now, request, steps, runs, history, approvals, times });
-  }).filter((j) => j.state !== "done").slice(0, JOURNEYS_OPEN_MAX);
+    const own = [...runs.values()].flat();
+    const approvals = chat.approvals.filter((a) => own.some((r) => (!!a.agentId && r.agentId === a.agentId) || r.runKey === a.runKey)).map((a) => a.tool);
+    return buildJourney({
+      now, request, steps, runs, history, approvals, times, chat: chat.view,
+      asks: asks.filter((a) => a.taskId !== null && runs.has(a.taskId)).map((a) => a.text), current: currentTask !== null && runs.has(currentTask),
+    });
+  }).filter((j) => j.state !== "done" && (j.waiting.length > 0 || j.total === 0 || j.done < j.total)).slice(0, JOURNEYS_OPEN_MAX);
 }

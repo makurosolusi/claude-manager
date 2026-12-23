@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
+import type { Approval } from "../host/approvals.ts";
+import { stoppedExit } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
 import type { ShellRow } from "../host/workers.shells.ts";
@@ -13,8 +15,9 @@ import type { ReportRecord } from "../verify/verify.types.ts";
 import { buildBoard, boardSummary, buildCard } from "./board.build.ts";
 import { readCard, saveCard } from "./board.card.ts";
 import { cachedGitDebt, gitDebt } from "./board.git.ts";
-import { buildJourneys } from "./journey.host.ts";
+import { buildJourneys, openAsks, type JourneyChat } from "./journey.host.ts";
 import type { Journey } from "./journey.types.ts";
+import { budgetHolds, chatState, type WorkView } from "./work.state.ts";
 import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
 
 // The Work board inside the host (workboard spec §2): gathers a manager's tasks, workers, shells, verify records, approvals and git
@@ -37,7 +40,7 @@ const ID_RE = /\b(?:r-[0-9a-f]{8}|T-\d+)\b/g;
 export interface BoardReg {
   list(): ManagerRecord[];
   workerList(id: string): WorkerView[];
-  approvalsOf(id: string): { tool: string }[];
+  approvalsOf(id: string): Pick<Approval, "tool" | "kind" | "createdAt" | "agentId">[];
   workNow(id: string): { working: boolean; last: string; shells: ShellRow[] };
 }
 
@@ -49,7 +52,12 @@ export interface BoardDeps {
   now?: () => number;
   /** Called with each saved closing card (the Telegram done report). */
   onCard?: (managerId: string, card: Card) => void;
+  /** Called with the questions to the owner the Stop hook found in the turn's reply; never with none. */
+  onAsks?: (managerId: string, asks: ProseAsk[]) => void;
 }
+
+/** A question found in a reply's own words (`board.close`). */
+export interface ProseAsk { text: string; recommend?: string }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, BOARD_LINE_MAX) : "");
@@ -62,6 +70,13 @@ export function shellsFromHook(tasks: unknown, now: number): NowRow[] {
     ...(typeof t.started_at === "number" ? { elapsedMin: Math.max(0, Math.floor((now - t.started_at) / MIN_MS)) } : {}), stalled: false,
   }));
 }
+
+/** The hook's `asks`, checked: only entries with words. */
+const asksFromHook = (asks: unknown): ProseAsk[] =>
+  Array.isArray(asks) ? asks.filter(isObject).flatMap((a) => (typeof a.text === "string" && a.text.trim() ? [{ text: a.text, ...(typeof a.recommend === "string" ? { recommend: a.recommend } : {}) }] : [])) : [];
+
+const msg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const epoch = (iso: string | null | undefined): number | null => (iso && Date.parse(iso)) || null;
 
 const roleOf = (r: ReportRecord): string => r.role || "worker";
 
@@ -103,7 +118,7 @@ export function withCarriedDebt(b: Board): Board {
   return carried.length ? { ...b, debt: [...b.debt, ...carried] } : b;
 }
 
-export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: string): BoardSummary | undefined } {
+export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: string): BoardSummary | undefined; state(id: string): WorkView | undefined } {
   const now = d.now ?? Date.now;
   const memo = new Map<string, { at: number; value: BoardSummary | undefined }>();
   const warming = new Set<string>(); // cwds whose git debt is being read for `list`
@@ -112,6 +127,46 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     if (!rec) throw new CliError(`no manager ${typeof id === "string" ? id.slice(0, 40) : String(id).slice(0, 20)}`, 1, "not_found");
     return rec;
   };
+
+  /** What the chat itself does now, from live facts, with its helpers' approvals. */
+  function chatNow(rec: ManagerRecord): JourneyChat {
+    const work = d.reg.workNow(rec.id);
+    const workers = d.reg.workerList(rec.id);
+    const approvals = d.reg.approvalsOf(rec.id);
+    const view = chatState({
+      status: rec.status, exit: rec.exit, resumeAt: rec.resumeAt, lastTurnOk: rec.lastTurnOk, lastError: rec.lastError,
+      turnOpen: work.working, workers: workers.filter((w) => RUNNING.has(w.status)).length, shells: work.shells.length,
+      budgetPaused: budgetHolds(rec.exit), ownerStopped: stoppedExit(rec) || rec.ownerStopHeld === true,
+      approvals: approvals.map((a) => ({ kind: a.kind, at: epoch(a.createdAt) ?? now() })), asks: d.db ? openAsks(d.db, rec.id).length : 0, lastEventAt: epoch(rec.lastEventAt),
+    }, now());
+    return {
+      view, turnOpen: work.working,
+      approvals: approvals.map((a) => {
+        const w = a.agentId ? workers.find((x) => x.agentId === a.agentId) : undefined; // a run stored before its agent id was known is found by its key
+        return { tool: a.tool, agentId: a.agentId, runKey: w && (w.toolUseId ?? w.taskId) };
+      }),
+    };
+  }
+
+  /** The state of manager `id`, never memoised; undefined for an unknown one, or (one log line) when a fact cannot be read. */
+  function state(id: string): WorkView | undefined {
+    const rec = d.reg.list().find((m) => m.id === id);
+    try {
+      return rec && chatNow(rec).view;
+    } catch (err) {
+      d.log(`board: no state for manager ${id}: ${msg(err)}`);
+      return undefined;
+    }
+  }
+
+  /** `value` with the fresh state. The state's `detail` stays out: it quotes the exit and the last error, which the row carries itself. */
+  function withState(id: string, value: BoardSummary | undefined): BoardSummary | undefined {
+    if (!value) return undefined;
+    const view = state(id);
+    if (!view) return value;
+    const { detail: _onRow, ...bare } = view;
+    return { ...value, state: bare };
+  }
 
   /** The input of one manager's board; `git` is the caller's choice (awaited for the verbs, cached for `list`), `extraShells` the hook's. */
   function gather(rec: ManagerRecord, git: BoardGit | null, extraShells: NowRow[]): BoardInput {
@@ -162,12 +217,12 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
   }
 
   /** The journeys of the board's manager; none (one log line) when the task system is off or the read fails: the board never fails for them. */
-  function journeysOf(input: BoardInput): Journey[] {
+  function journeysOf(rec: ManagerRecord): Journey[] {
     if (!d.db) return [];
     try {
-      return buildJourneys(d.db, input.managerId, input.now, input.questions);
+      return buildJourneys(d.db, rec.id, now(), chatNow(rec));
     } catch (err) {
-      d.log(`board: no journeys for manager ${input.managerId}: ${err instanceof Error ? err.message : String(err)}`);
+      d.log(`board: no journeys for manager ${rec.id}: ${msg(err)}`);
       return [];
     }
   }
@@ -180,9 +235,9 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
   return {
     handlers: {
       board: async (a) => {
-        const { input, board: b } = await board(recOf(a?.managerId));
-        const out = withCarriedDebt(b);
-        const journeys = journeysOf(input);
+        const rec = recOf(a?.managerId);
+        const out = withCarriedDebt((await board(rec)).board);
+        const journeys = journeysOf(rec);
         return journeys.length ? { ...out, journeys } : out;
       },
       "board.close": async (a) => {
@@ -192,13 +247,20 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
         saveCard(rec.id, card);
         memo.delete(rec.id);
         d.onCard?.(rec.id, card);
+        const asks = asksFromHook(a.asks);
+        try {
+          if (asks.length) d.onAsks?.(rec.id, asks);
+        } catch (err) {
+          d.log(`board: ${asks.length} question(s) of manager ${rec.id} not filed: ${msg(err)}`); // the card is still his
+        }
         return { card };
       },
     },
-    /** The one-line summary of manager `id` for `list`: cached git only, reused for SUMMARY_MEMO_MS; undefined (one log line) when it cannot be built. */
+    state,
+    /** The one-line summary of manager `id` for `list`: cached git only, reused for SUMMARY_MEMO_MS, its `state` always fresh; undefined (one log line) when it cannot be built. */
     summary(id) {
       const hit = memo.get(id);
-      if (hit && now() - hit.at < SUMMARY_MEMO_MS) return hit.value;
+      if (hit && now() - hit.at < SUMMARY_MEMO_MS) return withState(id, hit.value);
       let value: BoardSummary | undefined;
       try {
         const rec = d.reg.list().find((m) => m.id === id);
@@ -209,10 +271,10 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
           value = boardSummary(withCarriedDebt(buildBoard(input)), input.stalled);
         }
       } catch (err) {
-        d.log(`board: no summary for manager ${id}: ${err instanceof Error ? err.message : String(err)}`);
+        d.log(`board: no summary for manager ${id}: ${msg(err)}`);
       }
       memo.set(id, { at: now(), value });
-      return value;
+      return withState(id, value);
     },
   };
 }
