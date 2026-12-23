@@ -27,7 +27,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const thinkTier = (_rec: ManagerRecord, tiers: ModState["tiers"]) => tiers.think;
 
 export interface HostBudgetDeps {
-  reg: Pick<ManagerRegistry, "list" | "stop" | "interrupt" | "quietChild" | "stopWhenQuiet">;
+  reg: Pick<ManagerRegistry, "list" | "stop" | "interrupt" | "quietChild" | "stopWhenQuiet" | "recordExit">;
   log: (line: string) => void;
   /** Broadcasts the `budget` event. */
   onEvent: (e: HostEvent) => void;
@@ -51,6 +51,8 @@ export interface HostBudgetDeps {
   notice?: (code: string, message: string) => void;
   /** Takes a host notice back (a no-op when it is gone). */
   withdraw?: (code: string) => void;
+  /** A manager the budget stopped is paused no more, or again: its health changed. */
+  onPause?: (rec: ManagerRecord) => void;
 }
 
 const OVER_GUIDE = "budget-over-guide";
@@ -160,10 +162,18 @@ export class HostBudget {
       const level = this.level(m.id);
       if (level === "runaway") this.halt(m.id, true);
       else if (level === "paused") this.pauseWhenQuiet(m.id);
+      this.markLifted(m, !at(level, "paused"));
     }
     this.noticeOverGuide(state);
     this.writeMod();
     this.d.onEvent({ type: "budget", state });
+  }
+
+  /** A manager the budget stopped says so only while the budget still pauses it. It stays suspended: the owner's send or Resume wakes it. */
+  private markLifted(m: ManagerRecord, lifted: boolean): void {
+    if (m.exit?.reason !== "budget" || !!m.exit.lifted === lifted) return;
+    const { lifted: _was, ...exit } = m.exit;
+    this.d.onPause?.(this.d.reg.recordExit(m.id, { exit: lifted ? { ...exit, lifted } : exit }));
   }
 
   /**
@@ -278,8 +288,8 @@ export function checkState(v: unknown): BudgetState {
   return v as unknown as BudgetState;
 }
 
-/** "Paused by budget" for a manager the budget stopped; its action opens the budget page (override or limits). */
+/** "Paused by budget" for a manager the budget stopped, until the pause is lifted; its action opens the budget page (override or limits). */
 export function budgetHealth(rec: ManagerRecord): Warning[] {
-  if (rec.exit?.reason !== "budget") return [];
+  if (rec.exit?.reason !== "budget" || rec.exit.lifted) return [];
   return [{ code: "budget-paused", severity: "warn", message: "Paused by budget", primaryAction: { label: "Open budget", verb: BUDGET_PAGE_VERB, args: {} } }];
 }

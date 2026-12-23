@@ -31,10 +31,11 @@ import { classifyProblem } from "@/lib/workspace.model.ts";
 import { useNewChatAgent } from "@/lib/workspace.agent.use.ts";
 import { DraftCarry } from "@/lib/workspace.draft.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
-import { terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
+import { terminalChatId, terminalSessionOf, TERMINAL_UNTITLED } from "@/lib/workspace.sidebar.model.ts";
 import { ReopenChat } from "@/components/workspace.reopen.tsx";
 import { wantsReopen } from "@/lib/chat.reopen.ts";
-import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
+import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, rootOfChat } from "@/lib/workspace.restore.ts";
+import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { chatActionsShown, tasksPlace } from "@/lib/tasks.route.ts";
@@ -56,14 +57,19 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const recents = useRecents(root?.id);
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   const restoring = !!lastChat && !recents.loaded;
+  // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
+  const linkOnly = !!chat && !!roots && !roots.some((r) => r.id === rootId);
+  const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
+  const finding = linkOnly && (!recents.loaded || !!ownRoot);
+  useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
-    if (!root || !roots) return;
+    if (!root || !roots || finding) return;
     if (!bare) { rememberRoot(root.id); rememberChat(root.id, chat ?? null); return; }
     if (!lastChat || !recents.loaded) return;
     // A chat that was deleted since is forgotten instead of opened.
     if (recents.live.some((m) => m.id === lastChat)) location.replace(workspaceHref(root.id, lastChat));
     else rememberChat(root.id, null);
-  }, [root?.id, roots, bare, chat, lastChat, recents.loaded]);
+  }, [root?.id, roots, bare, chat, lastChat, recents.loaded, finding]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
@@ -143,7 +149,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
-  else if (!roots || restoring || awaitingOpen) body = <ConnectingSkeleton />;
+  else if (!roots || restoring || finding || awaitingOpen) body = <ConnectingSkeleton />;
   else if (tasksTab) body = <TasksPanel place="full" params={params}>{tasksView}</TasksPanel>;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
@@ -167,7 +173,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
 
   const header = chatHeader(!tasksTab && !termId && isCentralChat(chat, recents.all ?? recents.live),
     tasksTab ? "Tasks" : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat",
-    awaitingOpen ? undefined : root?.name);
+    awaitingOpen || finding ? undefined : root?.name);
   return (
     <WorkspaceFrame
       open={open}

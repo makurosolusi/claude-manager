@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
-import { apiJson, whyFailed } from "@/lib/workspace.files.ts";
+import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 
 // The Terminal tab's shell list: REST for the list, create and close; the socket for output, exit and hints.
 // Wire shapes follow PLAN/plan.workspace-phase4.md (Data shapes).
@@ -59,6 +59,19 @@ export const shellStatus = (i: ShellInfo, unseen: boolean): string =>
 const BASE = "/api/workspace/shells";
 const q = (root: string) => `root=${encodeURIComponent(root)}`;
 
+/** Closes a shell. One that runs a command stays open unless `end`: resolves to that command ("" without a name to show), null once closed. */
+export async function closeShell(root: string, id: string, end: boolean): Promise<string | null> {
+  try {
+    await apiJson("DELETE", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}${end ? "&end=1" : ""}`);
+    return null;
+  } catch (e) {
+    if (e instanceof FilesError && e.code === "running") return String(e.body.command ?? "");
+    throw e;
+  }
+}
+/** The question before a running command is ended. */
+export const endTitle = (command: string): string => `${command || "A command"} is still running. End it?`;
+
 /** The shells of one project. Idle (no fetch, no subscriptions) until `enabled`; `visible` says the Terminal tab is on screen. */
 export function useShells(socket: ManagersSocket, root: string, enabled: boolean, visible: boolean) {
   const [state, dispatch] = useReducer(reduceShells, undefined, emptyShells);
@@ -106,10 +119,10 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
       return made.id;
     } catch (e) { setError(`Couldn't start a terminal. ${whyFailed(e)}`); return null; }
   };
-  /** Ends a shell (or removes an exited one) from the list. */
-  const close = async (id: string) => {
-    try { await apiJson("DELETE", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`); await reload(); }
-    catch (e) { setError(`Couldn't close the terminal. ${whyFailed(e)}`); }
+  /** Ends a shell (or removes an exited one) from the list; resolves as `closeShell` does. */
+  const close = async (id: string, end = false): Promise<string | null> => {
+    try { const running = await closeShell(root, id, end); if (running === null) await reload(); return running; }
+    catch (e) { setError(`Couldn't close the terminal. ${whyFailed(e)}`); return null; }
   };
   /** Gives a shell a new name (1-40 characters, unique in the project); resolves to the reason when refused, else null. */
   const rename = async (id: string, title: string): Promise<string | null> => {

@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import type { TermWs } from "../src/server/managers.term.ts";
 import type { ServerFrame } from "../src/server/managers.types.ts";
 import { createShellFrames, makeShellsModule } from "../src/server/workspace.shells.api.ts";
+import { foregroundOf } from "../src/server/workspace.shells.busy.ts";
 import { createShellRegistry, type ShellEvent } from "../src/server/workspace.shells.ts";
 import { BASE, makeProject, PORT, RO, RW, TOKEN, write } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -93,6 +94,40 @@ describe("REST", () => {
     expect(((await (await list(mod, db as never, cwd)).json()) as { items: unknown[] }).items).toEqual([]);
     expect((await write(mod, db, "DELETE", `/api/workspace/shells${q}&id=${info.id}`)).status).toBe(404);
     expect((await write(mod, db, "POST", `/api/workspace/shells${q}`, { cols: 9999 })).status).toBe(400);
+  });
+
+  test("closing a terminal with a running command is refused with its name until `end=1`; back at its prompt it closes at once", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    const reg = createShellRegistry();
+    const mod = makeShellsModule(reg);
+    const at = (id: string, more = "") => `/api/workspace/shells?root=${encodeURIComponent(cwd)}&id=${id}${more}`;
+    const info = reg.start(realpathSync(cwd));
+    const got: ShellEvent[] = [];
+    reg.subscribe(info.id, (e) => got.push(e));
+    reg.write(info.id, Buffer.from("echo re''ady; sleep 300\n"));
+    await until(() => text(got).includes("ready"), "the command to start");
+    await Bun.sleep(200); // `sleep` follows the echo
+
+    const refused = await write(mod, db, "DELETE", at(info.id));
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "running", command: "sleep 300" });
+    expect(reg.has(info.id)).toBe(true);
+
+    reg.write(info.id, Buffer.from("\x03")); // ctrl-c: idle again
+    await Bun.sleep(300);
+    expect((await write(mod, db, "DELETE", at(info.id))).status).toBe(200);
+
+    const task = reg.start(realpathSync(cwd), { command: "sleep 300" });
+    expect(await (await write(mod, db, "DELETE", at(task.id))).json()).toMatchObject({ code: "running", command: "sleep 300" });
+    expect((await write(mod, db, "DELETE", at(task.id, "&end=1"))).status).toBe(200);
+    expect(reg.has(task.id)).toBe(false);
+  });
+
+  test("the foreground job is read from the shell's own row; a listing without the shell says nothing runs", () => {
+    const rows = "  10  10  30 -zsh\n  20  30  30 node helper.js\n  30  30  30 npm run dev\n  40  40  40 other\n";
+    expect(foregroundOf(rows, 10)).toBe("npm run dev");
+    expect(foregroundOf("  10  10  10 -zsh\n  30  30  10 sleep 9\n", 10)).toBeNull(); // the prompt has the terminal
+    expect(foregroundOf(rows, 99)).toBeNull();
   });
 
   test("a read-only dashboard gets 403 on every verb", async () => {

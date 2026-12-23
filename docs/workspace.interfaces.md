@@ -191,7 +191,7 @@ All routes need `?root=<id from /roots>`. GETs use `checkRead`, writes use `chec
 |---|---|---|
 | `GET /api/workspace/shells` | `{items: ShellInfo[]}` | 403, 501 |
 | `POST /api/workspace/shells` `{command?, title?, cols?, rows?}` | 201 `ShellInfo` | 400 non-string field or cols/rows outside 1-500 / 1-200 |
-| `DELETE /api/workspace/shells?id=` | `{closed:true}` | 404 not a shell of this project |
+| `DELETE /api/workspace/shells?id=[&end=1]` | `{closed:true}` | 404 not a shell of this project; 409 `{code:"running",command}` a command runs in it and `end=1` is missing |
 
 - Windows answers 501 `unsupported` (no PTY).
 - Without `command` the shell is `$SHELL -l` (default `/bin/zsh`); with it, a task: `$SHELL -lc <command>`. Both run in the project folder with `COLORTERM=truecolor`, 100x30 unless sized. Id is `sh-<8 hex>`.

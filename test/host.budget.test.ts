@@ -6,6 +6,8 @@ import type { BudgetLevel, BudgetState, CutBy, HostEvent, ManagerRecord } from "
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import type { ModState } from "../src/mod/mod.state.ts";
 import { withHealthLinks } from "../src/server/managers.service.ts";
+import { managerStatus } from "../src/web/lib/managers.status.ts";
+import { pausedNote } from "../src/web/lib/workspace.model.ts";
 
 const TIERS = { basic: "b", work: "w", think: "t" }; // test-only
 
@@ -30,15 +32,17 @@ function setup(records: Partial<ManagerRecord>[], now = () => NOW) {
     interrupt: async (id: string, cut: CutBy) => void calls.push(`interrupt ${id} by ${cut.by}`),
     stop, quietChild,
     stopWhenQuiet: async (id: string, reason: string) => quietChild(id) && (await stop(id, reason), true),
+    recordExit: (id: string, patch: { exit: ManagerRecord["exit"] }) => Object.assign(recs.find((r) => r.id === id)!, patch),
   };
+  const told: string[] = [];
   const budget = new HostBudget({
     reg, log: () => undefined, onEvent: (e) => void events.push(e), writeModState: (s) => void mods.push(s),
-    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }), now,
+    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }), now, onPause: (rec) => void told.push(`${rec.id}:${budgetHealth(rec).length}`),
   });
-  return { recs, calls, events, mods, budget, busy };
+  return { recs, calls, events, mods, budget, busy, told };
 }
 
-const NO_REG = { list: () => [], stop: async () => ({}) as ManagerRecord, interrupt: async () => undefined, quietChild: () => false, stopWhenQuiet: async () => false };
+const NO_REG = { recordExit: () => ({}) as ManagerRecord, list: () => [], stop: async () => ({}) as ManagerRecord, interrupt: async () => undefined, quietChild: () => false, stopWhenQuiet: async () => false };
 
 const state = (level: BudgetLevel, perManager: BudgetState["perManager"] = {}, spent = 10, limit = 20): BudgetState =>
   ({ level, spentTodayUsd: spent, limitTodayUsd: limit, perManager, at: AT });
@@ -288,6 +292,42 @@ describe("budget verbs in dispatch", () => {
 
 test("checkState rejects a malformed perManager entry", () => {
   expect(() => checkState({ ...state("ok"), perManager: { a: { level: "ok" } } })).toThrow("state: perManager.a is malformed");
+});
+
+describe("'Paused by budget' ends with the pause (X14)", () => {
+  const exit = { code: 0, signal: null, at: AT, reason: "budget" as const };
+  const stopped = () => setup([{ id: "a", pid: null, status: "suspended", exit }, { id: "b", pid: null, status: "suspended", exit: { ...exit, reason: "owner" } }]);
+  const shows = (s: ReturnType<typeof setup>) => budgetHealth(s.recs[0]!).length === 1;
+
+  test("raised or switched off: it goes at once, pages are told, and the chat stays suspended until the owner acts", async () => {
+    for (const lifted of [state("ok", {}, 20, 50), state("ok", {}, 20, 0)]) { // raised; off (sent as limit 0)
+      const s = stopped();
+      s.budget.apply(state("paused", {}, 20, 20));
+      expect(shows(s)).toBe(true);
+      s.budget.apply(lifted);
+      expect(shows(s)).toBe(false);
+      expect(s.told).toEqual(["a:0"]);
+      await settle();
+      expect(s.calls).toEqual([]);
+      expect(s.recs[0]).toMatchObject({ status: "suspended", pid: null, exit: { reason: "budget", at: AT } });
+      expect(s.recs[1]!.exit).toEqual({ ...exit, reason: "owner" });
+      expect(pausedNote(s.recs[0]!, false)).toBe("The budget pause is over. Send a message and Claude picks up where you left off.");
+      expect(managerStatus(s.recs[0]!, NOW.getTime()).reason).toContain("The budget pause is over.");
+      s.budget.apply(lifted); // the next tick changes nothing more
+      expect(s.told).toEqual(["a:0"]);
+    }
+  });
+
+  test("paused again before it was woken: it says so again; its own limit counts, not only the global one", () => {
+    const s = stopped();
+    s.budget.apply(state("ok"));
+    expect(shows(s)).toBe(false);
+    s.budget.apply(state("ok", { a: entry("paused", 5, 5) }));
+    expect(shows(s)).toBe(true);
+    expect(s.recs[0]!.exit).toEqual(exit);
+    expect(s.told).toEqual(["a:0", "a:1"]);
+    expect(pausedNote(s.recs[0]!, false)).toBeNull();
+  });
 });
 
 test("budgetHealth: 'Paused by budget' with the budget page action, only for a budget exit", () => {

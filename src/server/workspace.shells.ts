@@ -2,6 +2,7 @@ import { signalGroup } from "../host/chat.lines.ts";
 import { PtyProcess, type Exit } from "../host/pty.process.ts";
 import { configNameStyle, type NameStyle } from "../config/config.namestyle.ts";
 import { checkName, pickName } from "../web/lib/terminal.names.ts";
+import { foregroundCommand } from "./workspace.shells.busy.ts";
 import { createHintScanner, type ShellHint } from "./workspace.shells.hints.ts";
 import { createShellLog, type ShellLog } from "./workspace.shells.log.ts";
 
@@ -212,6 +213,12 @@ export function createShellRegistry(spawn: ShellSpawn = (cmd, o) => PtyProcess.s
     },
     rename,
     find,
+    /** The command a shell is running now ("" when it could not be checked), or null: at its prompt, ended, an agent's log or an unknown id. */
+    async running(id: string): Promise<string | null> {
+      const s = shells.get(id);
+      if (!s || s.info.state !== "running" || s.pty.pid <= 0) return null;
+      return s.info.command ?? foregroundCommand(s.pty.pid);
+    },
     has: (id: string) => shells.has(id),
     /** The raw scrollback of a shell, or null for an unknown id (what an agent reads). */
     snapshot: (id: string) => shells.get(id)?.pty.snapshot() ?? null,

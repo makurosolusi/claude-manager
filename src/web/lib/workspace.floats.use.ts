@@ -14,6 +14,34 @@ import { BADGE_POLL_MS, changedSince, FLOAT_STATE_EVENT, FLOAT_TOGGLE_EVENT, isA
 /** Asks panel `name` to toggle (the phone menu). */
 export const toggleFloat = (name: FloatName): void => void window.dispatchEvent(new CustomEvent<FloatDetail>(FLOAT_TOGGLE_EVENT, { detail: { name } }));
 
+/** The window parts `holdBack` uses (tests pass their own). */
+export type BackWindow = Pick<Window, "addEventListener" | "removeEventListener"> & { history: Pick<History, "state" | "pushState" | "back"> };
+/** Marks the history entry a full-screen panel adds; it keeps the address, so the page below never moves. */
+const SHEET_ENTRY = "sheet";
+const onSheetEntry = (win: BackWindow): boolean => (win.history.state as Record<string, unknown> | null)?.[SHEET_ENTRY] === true;
+/** The panel that owns the entry now: a panel opened over another takes it over instead of adding a second one. */
+let holder: symbol | null = null;
+
+/**
+ * While a panel covers the screen, Back closes it (`close`) instead of leaving the chat below. Returns the release for when the
+ * panel closes another way: its entry goes too, so the next Back is the chat's again.
+ * ponytail: after a link inside the panel the entry stays behind, one extra Back on the way home.
+ */
+export function holdBack(close: () => void, win: BackWindow = window): () => void {
+  const me = Symbol("sheet");
+  holder = me;
+  if (!onSheetEntry(win)) win.history.pushState({ ...(win.history.state as object | null), [SHEET_ENTRY]: true }, "");
+  const onPop = () => { if (holder === me && !onSheetEntry(win)) { holder = null; close(); } };
+  win.addEventListener("popstate", onPop);
+  return () => {
+    win.removeEventListener("popstate", onPop);
+    if (holder !== me) return; // closed by Back, or another panel took over
+    holder = null;
+    // A moment later: a panel opening in the same step takes the entry over.
+    setTimeout(() => { if (holder === null && onSheetEntry(win)) win.history.back(); });
+  };
+}
+
 /** Keeps one panel open at a time: says when `name` opens or closes, closes it when another opens, and toggles it on a FLOAT_TOGGLE_EVENT. */
 export function useFloatPeers(name: FloatName, open: boolean, setOpen: (f: (o: boolean) => boolean) => void): void {
   useEffect(() => {

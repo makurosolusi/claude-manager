@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ManagersSocket, type SocketLike } from "../src/web/lib/managers.socket.ts";
-import { emptyShells, reduceShells, shellStatus, type ShellInfo, type ShellsAction, type ShellsState } from "../src/web/lib/workspace.shells.ts";
+import { closeShell, emptyShells, endTitle, reduceShells, shellStatus, type ShellInfo, type ShellsAction, type ShellsState } from "../src/web/lib/workspace.shells.ts";
 
 // test-only fixtures
 class FakeSocket implements SocketLike {
@@ -52,6 +52,31 @@ describe("socket shell frames", () => {
     s.fsUnsubscribe("root1");
     expect(last().sent.at(-1)).toEqual({ type: "funsub", root: "root1" });
     s.close();
+  });
+});
+
+describe("closing a shell (X4)", () => {
+  test("a running command comes back to be asked about; `end` closes it; any other failure is thrown", async () => {
+    const real = globalThis.fetch;
+    const urls: string[] = [];
+    let answer = () => Response.json({ error: "a command is still running in mango", code: "running", command: "sleep 300" }, { status: 409 });
+    globalThis.fetch = (async (url: string) => {
+      if (url === "/api/session") return Response.json({ token: "t", readOnly: false });
+      urls.push(url);
+      return answer();
+    }) as never;
+    try {
+      expect(await closeShell("/p", "sh-1", false)).toBe("sleep 300");
+      expect(endTitle("sleep 300")).toBe("sleep 300 is still running. End it?");
+      expect(endTitle("")).toBe("A command is still running. End it?");
+      answer = () => Response.json({ closed: true });
+      expect(await closeShell("/p", "sh-1", true)).toBeNull();
+      expect(urls.map((u) => u.includes("end=1"))).toEqual([false, true]);
+      answer = () => Response.json({ error: "not found" }, { status: 404 });
+      await expect(closeShell("/p", "sh-1", false)).rejects.toThrow("not found");
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });
 

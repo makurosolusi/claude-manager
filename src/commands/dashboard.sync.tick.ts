@@ -9,6 +9,7 @@ import { clockOf } from "../policy/policy.sleep.ts";
 import { announceSleepEnded } from "../policy/sleep.control.ts";
 import { SYNC_INTERVAL_MS } from "../server/dashboard.api.ts";
 import type { SyncMeta, SyncStep } from "../server/dashboard.types.ts";
+import { closeArchivedTick } from "../server/workspace.chats.closing.ts";
 import { budgetTick } from "./dashboard.budget.tick.ts";
 import { managersTick } from "./dashboard.managers.tick.ts";
 import { watcherTick } from "./dashboard.watcher.tick.ts";
@@ -102,7 +103,8 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
     const engine = await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: (d, at) => watcherTick(d, at) });
     step("budget");
     const budget = await budgetTick(db, readOnly, now, { managerIds: () => managers().map((m) => m.id), loadConfig: config });
-    steps = [sleep, engine, budget];
+    step("archive");
+    steps = [sleep, engine, budget, await closeArchivedTick(db, readOnly, now)];
   } finally {
     delete state.busy;
   }

@@ -9,12 +9,13 @@ import type { ApiModule } from "./api.routes.ts";
 import { pathOfId } from "./privacy.state.ts";
 import { rootParam } from "./workspace.api.ts";
 import { busyReasons, liveManagers, sessionOf } from "./workspace.chats.busy.ts";
+import { archiveChats, closingChats, type OpenChat } from "./workspace.chats.closing.ts";
 import { restoreTrash, transcriptMtime, trashSessions, type TrashResult } from "./workspace.chats.trash.ts";
 import { defaultCaller, errorResponse, fail, type HostCaller } from "./workspace.http.ts";
 import { loadSidebar } from "./workspace.sidebar.store.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
-// /api/workspace/chats/*: Delete (to the trash, with Undo) and the clean-up of old chats. Writes are the owner's only; an agent's
+// /api/workspace/chats/*: Archive, Delete (to the trash, with Undo) and the clean-up of old chats. Writes are the owner's only; an agent's
 // in-process request is refused. A chat that is busy (workspace.chats.busy.ts) is never deleted: it is skipped with its reason,
 // as are ids already removed, so a delete is tolerant (a double click, a stale list) and the rest still goes.
 
@@ -22,8 +23,10 @@ const BASE = "/api/workspace/chats";
 const CLEANUP = `${BASE}/cleanup`;
 const TRASH = `${BASE}/trash`;
 const UNTRASH = `${BASE}/untrash`;
+const ARCHIVE = `${BASE}/archive`;
 const ARCHIVE_STALE = `${BASE}/archive-stale`;
-const WRITES = [TRASH, UNTRASH, ARCHIVE_STALE];
+const WRITES = [TRASH, UNTRASH, ARCHIVE, ARCHIVE_STALE];
+const CLOSING_REASON = "it was archived a moment ago and is still closing";
 const STATUS = { forbidden: 403 } as const;
 const MAX_DAYS = 3650;
 const DAY_MS = 86_400_000;
@@ -76,12 +79,23 @@ async function trash(db: Database, body: Record<string, unknown>, call: HostCall
   const batch = ids.slice(0, MAX_SESSION_IDS);
   assertIdCount(batch.length);
   const busy = await busyReasons(db, call, batch);
+  for (const c of closingChats()) if (batch.includes(c.sessionId)) busy.set(c.sessionId, CLOSING_REASON); // its session is still open
   const kept = [...busy].map(([id, reason]) => ({ id, reason }));
   const go = batch.filter((id) => !busy.has(id));
   // `empty`: ids with no transcript yet (an open chat with no message saved); the page stops those and counts them deleted.
   if (body.dryRun === true) return Response.json({ dryRun: true, ids: go, skipped: kept, empty: go.filter((id) => transcriptMtime(id) === null) });
   const result: TrashResult = go.length ? trashSessions(db, go, ARCHIVE_EMPTY_SESSIONS) : { batch: "", trashed: [], skipped: [] };
   return Response.json({ ...result, skipped: [...kept, ...result.skipped], more });
+}
+
+/** `{ids, open}`: hides the chats; the `open` ones ({id: manager, sessionId}) keep their session until the Undo time is over. */
+function archive(db: Database, body: Record<string, unknown>): Response {
+  const ids = sessionIds(body.ids, "ids");
+  assertIdCount(ids.length);
+  const open = Array.isArray(body.open) ? (body.open as Partial<OpenChat>[]) : [];
+  sessionIds(open.map((c) => c?.id), "open.id");
+  if (open.some((c) => !ids.includes(c.sessionId!))) throw new CliError("open: every open chat's sessionId must be one of ids");
+  return Response.json({ archived: archiveChats(db, ids, open as OpenChat[]) });
 }
 
 async function archiveStale(db: Database, body: Record<string, unknown>, call: HostCaller): Promise<Response> {
@@ -101,6 +115,7 @@ async function put(req: Request, db: Database, pathname: string, session: WriteS
     // Queued behind the background sync, as the sessions archive and forget writes are.
     const res = await withWriteLock(db, async () => {
       if (path === TRASH) return trash(db, body, call);
+      if (path === ARCHIVE) return archive(db, body);
       if (path === ARCHIVE_STALE) return archiveStale(db, body, call);
       if (typeof body.batch !== "string") throw new CliError("batch: expected the trash batch id from the delete answer");
       return Response.json(restoreTrash(db, body.batch));

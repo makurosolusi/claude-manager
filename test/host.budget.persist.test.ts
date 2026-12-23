@@ -18,7 +18,7 @@ function host(statePath: string, now = () => NOW) {
   const logs: string[] = [];
   const reg = {
     list: () => [{ id: "a", pid: null, status: "suspended" } as unknown as ManagerRecord],
-    stop: async () => ({}) as ManagerRecord, interrupt: async () => undefined, quietChild: () => false, stopWhenQuiet: async () => false,
+    stop: async () => ({}) as ManagerRecord, interrupt: async () => undefined, quietChild: () => false, stopWhenQuiet: async () => false, recordExit: () => ({}) as ManagerRecord,
   };
   const budget = new HostBudget({
     reg, log: (l) => void logs.push(l), onEvent: () => undefined, writeModState: (s) => void mods.push(s), statePath, now,

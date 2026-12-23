@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Sidebar } from "../src/web/components/shell.sidebar.tsx";
-import { closeManagersSocket } from "../src/web/lib/use.managers.ts";import { lastChatKey, LAST_ROOT_KEY, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, workspaceNavHref } from "../src/web/lib/workspace.restore.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";import { lastChatKey, LAST_ROOT_KEY, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, rootOfChat, workspaceNavHref } from "../src/web/lib/workspace.restore.ts";
 
 // test-only fixtures
 const store = () => {
@@ -20,6 +20,18 @@ describe("pickRoot precedence", () => {
   test("a removed linked project falls back to the last used", () => expect(pickRoot(roots, "gone", "nguirim")?.id).toBe("nguirim"));
   test("roots not loaded yet or empty: none", () => { expect(pickRoot(undefined, null, "x")).toBeUndefined(); expect(pickRoot([], null, "x")).toBeUndefined(); });
   test("a privacy-masked id works like any other", () => expect(pickRoot([{ id: "~/a1b2" }, { id: "~/c3d4" }], null, "~/c3d4")?.id).toBe("~/c3d4"));
+});
+
+describe("rootOfChat: a link that names only the chat (X21)", () => {
+  const listed = [{ id: "/p/toko" }, { id: "/p/cm" }, { id: "/p/cm/wt/x" }];
+  const chats = [{ id: "m1", cwd: "/p/cm/src" }, { id: "m2", cwd: "/p/cm/wt/x" }, { id: "m3", cwd: "/p/cm-old" }, { id: "terminal:t1", cwd: null }];
+  test("the project that holds the chat's folder, the innermost one", () => {
+    expect(rootOfChat(listed, chats, "m1")?.id).toBe("/p/cm");
+    expect(rootOfChat(listed, chats, "m2")?.id).toBe("/p/cm/wt/x");
+  });
+  test("a name that only starts alike, an unknown folder and an unknown chat give none", () => {
+    for (const id of ["m3", "terminal:t1", "gone"]) expect(rootOfChat(listed, chats, id)).toBeUndefined();
+  });
 });
 
 describe("remembering", () => {

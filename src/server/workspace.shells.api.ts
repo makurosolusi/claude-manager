@@ -14,6 +14,8 @@ export { createShellFrames, type ShellFramesOptions } from "./workspace.shells.f
 // Loopback only while phone development is on hold; a read-only dashboard is refused (403); Windows has no PTY (501).
 
 export const SHELLS_PATH = "/api/workspace/shells";
+/** Code of a refused close: a command runs in the terminal (`command`, "" when it has no name to show). */
+const SHELL_RUNNING = "running";
 const HTTP = { created: 201, badRequest: 400, forbidden: 403, notFound: 404, conflict: 409, unsupported: 501 } as const;
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -56,6 +58,9 @@ export function makeShellsModule(registry: ShellRegistry = shells, agentDeps?: A
           const id = url.searchParams.get("id") ?? "";
           const info = registry.list(root).find((i) => i.id === id);
           if (!info) return fail(HTTP.notFound, `shell ${id || "(none)"}: not found in this project`);
+          // A running command cannot come back: the page asks the owner first, then sends `end=1`.
+          const command = url.searchParams.get("end") === "1" ? null : agent.busy(id) ? "" : await registry.running(id);
+          if (command !== null) return fail(HTTP.conflict, `a command is still running in ${info.title}`, { code: SHELL_RUNNING, command });
           await registry.close(id);
           return Response.json({ closed: true });
         }

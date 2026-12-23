@@ -52,6 +52,8 @@ export interface ManagerRecord {
     problem?: "signed-out" | "interrupted";
     /** Who interrupted the turn before the child ended, when something did: a rule of the host, or a person (`owner`). */
     cut?: CutBy;
+    /** `reason: "budget"` only: the pause is over (raised, switched off, a new day). The chat stays suspended until a send or Resume. */
+    lifted?: true;
     /** Open tasks when the watchdog found it still suspended (suspend.watch.ts); the status event carries the alert to Telegram. */
     stillOpen?: number;
   } | null;

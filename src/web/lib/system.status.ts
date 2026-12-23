@@ -30,6 +30,7 @@ export const STEP_TEXT: Record<SyncStep, string> = {
   sleep: "ending sleep mode",
   engine: "checking the managers engine",
   budget: "sending budget limits to the engine",
+  archive: "closing archived chats",
 };
 
 /**

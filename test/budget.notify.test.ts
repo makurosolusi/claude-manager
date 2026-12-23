@@ -18,7 +18,7 @@ function host(now = () => NOW) {
   const reg = {
     list: () => [{ ...rec }], interrupt: async (id: string) => void calls.push(`interrupt ${id}`),
     stop: async (id: string) => (calls.push(`stop ${id}`), rec), quietChild: () => true,
-    stopWhenQuiet: async (id: string) => (calls.push(`stop ${id}`), true),
+    stopWhenQuiet: async (id: string) => (calls.push(`stop ${id}`), true), recordExit: () => rec,
   };
   const budget = new HostBudget({ reg, log: () => undefined, onEvent: () => undefined, writeModState: () => undefined, modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }), now, notice: (code) => void notices.push(code) });
   return { budget, notices, calls };

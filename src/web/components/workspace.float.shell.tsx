@@ -7,6 +7,7 @@ import { Z } from "@/lib/layers.ts";
 import { usePanelPlacement } from "@/lib/notes.float.use.ts";
 import { escClosesTasks, OVERLAY_OPEN } from "@/lib/tasks.route.ts";
 import type { BadgeMark } from "@/lib/workspace.floats.ts";
+import { holdBack } from "@/lib/workspace.floats.use.ts";
 
 // The frame the Reminders and Jobs panels share with Notes: the same place on screen (floating, docked, or a sheet on phones),
 // drag and resize, Esc to close, and a link to the full page.
@@ -61,6 +62,9 @@ export function FloatPanel({ id, label, fullHref, close, back, title, bare, chil
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [close, beside]);
+  const closeNow = useRef(close);
+  closeNow.current = close;
+  useEffect(() => (sheet ? holdBack(() => closeNow.current()) : undefined), [sheet]);
   const { rect, docked } = pref;
   const style = sheet ? undefined : docked ? { width: dockW } : { left: rect.x, top: rect.y, width: rect.w, height: rect.h };
   const place = sheet ? "inset-x-0 bottom-0 top-12 rounded-t-xl" : docked ? "top-12 right-0 bottom-0 border-l" : "rounded-xl";

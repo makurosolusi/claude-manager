@@ -171,6 +171,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/storage/delete", reason: IMAGE_DELETE },
   { method: "POST", path: "/api/storage/restore", reason: IMAGE_DELETE },
   { method: "POST", path: "/api/workspace/chats/untrash", reason: "dashboard only: Undo of a chat delete; the route refuses agent callers" },
+  { method: "POST", path: "/api/workspace/chats/archive", reason: "dashboard only: the owner archives Workspace chats and may undo it; the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/chats/archive-stale", reason: "dashboard only: the owner's Clean up of old chats; the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/projects/clean", reason: "dashboard button; the same cleanup is the CLI command `claude-manager projects clean`, and the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/worktree", reason: "dashboard only: the owner removes a clean, merged git worktree from the sidebar; the route refuses agent callers" },

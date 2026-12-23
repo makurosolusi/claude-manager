@@ -66,10 +66,11 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
     void Promise.all([loadLive(), loadHistory()]).then(() => setLoaded(true));
     return startVisiblePoll(loadLive, RECENTS_POLL_MS);
   }, [loadLive, loadHistory]);
-  const live = all.filter((m) => within(m.cwd, root));
-  const held = new Set(live.flatMap((m) => [m.id, m.sessionId ?? m.id]));
+  const open = all.filter((m) => !m.closing); // archived a moment ago: out of every list, but still held, so it is no past chat either
+  const live = open.filter((m) => within(m.cwd, root));
+  const held = new Set(all.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
-    live, all, terminal, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
+    live, all: open, terminal, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
     loadMore: () => hist.next && void loadHistory(hist.next), reload: () => void Promise.all([loadLive(), loadHistory()]),
   };
 }
