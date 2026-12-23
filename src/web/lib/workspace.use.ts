@@ -3,12 +3,10 @@ import { titleText } from "../../control/message.mark.ts";
 import { useCallback, useEffect, useState } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
-import { listManagers } from "./managers.client.ts";
+import { nextPollMs, pollManagers, readManagers } from "./managers.list.shared.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { listHistory, listRoots, type HistoryItem, type WorkspaceRoot } from "./workspace.client.ts";
 
-/** Recents refresh interval while the tab is visible, in ms. */
-export const RECENTS_POLL_MS = 10_000;
 /** Width from which the rail sits beside the chat (below it, a drawer). */
 export const WIDE_QUERY = "(min-width: 1024px)";
 
@@ -53,7 +51,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const [terminal, setTerminal] = useState<OutsideSession[]>([]);
   const [hist, setHist] = useState<{ items: HistoryItem[]; next: string | null }>({ items: [], next: null });
   const [loaded, setLoaded] = useState(false);
-  const loadLive = useCallback(() => listManagers().then(
+  const loadLive = useCallback((read: typeof readManagers = readManagers) => read().then(
     (r) => { setAll(r.managers); setTerminal(r.others ?? []); },
     (e: unknown) => console.warn(`recents unavailable: ${(e as Error).message}`),
   ), [root]);
@@ -64,7 +62,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   useEffect(() => {
     setHist({ items: [], next: null });
     void Promise.all([loadLive(), loadHistory()]).then(() => setLoaded(true));
-    return startVisiblePoll(loadLive, RECENTS_POLL_MS);
+    return startVisiblePoll(() => loadLive(pollManagers), nextPollMs);
   }, [loadLive, loadHistory]);
   const open = all.filter((m) => !m.closing); // archived a moment ago: out of every list, but still held, so it is no past chat either
   const live = open.filter((m) => within(m.cwd, root));

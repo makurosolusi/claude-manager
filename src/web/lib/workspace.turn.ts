@@ -2,7 +2,7 @@ import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import { fmtUsd, plural } from "./format.ts";
-import type { ChatState, ToolCall } from "./managers.model.ts";
+import { messagesById, type ChatState, type ToolCall } from "./managers.model.ts";
 import { stripTaskId } from "./task.title.ts";
 import { andList, botLabel, personaFor, speakerName, type Speaker } from "./workspace.persona.ts";
 import { botStateOf, delegationOf, workingNow } from "./workspace.team.ts";
@@ -28,7 +28,8 @@ export function repliesOf(messages: ChatState["messages"]): Reply[] {
 
 /** Every tool call of a reply, in stream order. */
 export function callsOf(reply: Pick<Reply, "ids">, chat: Pick<ChatState, "messages" | "tools">): ToolCall[] {
-  return reply.ids.flatMap((id) => chat.messages.find((m) => m.id === id)?.toolIds ?? []).flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
+  const messages = messagesById(chat.messages);
+  return reply.ids.flatMap((id) => messages.get(id)?.toolIds ?? []).flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
 }
 
 /** The bots a reply handed work to (sub-agent types, first call first, each once). */

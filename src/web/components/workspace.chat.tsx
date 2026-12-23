@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { QueuedLine } from "@/components/workspace.queue.tsx";
+import { useKeptRows } from "@/lib/draw.kept.ts";
 import { retryNote } from "@/lib/claude.retry.ts";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { Card } from "../../board/board.types.ts";
@@ -36,7 +37,7 @@ import { titleText } from "../../control/message.mark.ts";
 import { MESSAGE_ATTR } from "@/lib/chat.keys.ts";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { isForManager } from "@/lib/chat.system.ts";
-import { BLOCKED_PREFIX, blockedReason, type ChatState } from "@/lib/managers.model.ts";
+import { BLOCKED_PREFIX, blockedReason, messagesById, type ChatState } from "@/lib/managers.model.ts";
 import { replySegments } from "@/lib/workspace.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
@@ -112,7 +113,7 @@ interface Props {
   after?: ReactNode;
   /** A turn is in flight (the page decides: a chat whose child died is not running, whatever its last event said). */
   running: boolean;
-  /** Shown in the footer of each reply; `userUuid` is the owner message that started it. */
+  /** Shown in the footer of each reply; `userUuid` is the owner message that started it. The rows are drawn again when it is another function: keep it the same while it shows the same. */
   footer?: (userUuid: string) => ReactNode;
   /** Sends a question again; offered under the last reply while nothing runs. */
   onRetry?: (text: string) => void;
@@ -136,51 +137,69 @@ interface Props {
 export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
-  const older = olderThanLive(earlier.items, chat);
+  // While an answer streams only `chat.streaming` changes: what is read from the messages is kept, and so are the rows drawn from it.
+  const keep = useKeptRows();
+  const byId = messagesById(chat.messages);
+  const older = useMemo(() => olderThanLive(earlier.items, chat), [earlier.items, chat.messages]);
   // Every earlier item, not only the rows shown: the memo then changes only with the page of history or the worker list.
   const earlierCards = useMemo(() => earlierCalls(earlier.items, view.workerViews), [earlier.items, view.workerViews]);
   // Worker notifications attach to their card; one no card claims shows as a single event line, never an owner bubble.
   const notes = useMemo(() => notesByCard([...earlier.items, ...chat.messages].filter((m) => m.role === "user"), view.workerViews), [earlier.items, chat.messages, view.workerViews]);
-  const ctx = { ...crew, notes: notes.byCard, manager: speakerName(crew.speaker) };
+  // The page hands these over anew on every render. The rows keep the first one they were drawn with, so it asks for the newest.
+  const now = useRef(crew);
+  now.current = crew;
+  const askLatest = useCallback((text: string) => now.current.onAsk?.(text), []);
+  const openLatest = useCallback((task: string) => now.current.onOpenWorker?.(task), []);
+  const onAsk = crew.onAsk && askLatest;
+  const ctx = { ...crew, onOpenWorker: crew.onOpenWorker && openLatest, notes: notes.byCard, manager: speakerName(crew.speaker) };
   /** A machine-written user turn: a peer's collapsed line, its loose event line, or nothing. */
   const injected = (m: { id: string; text: string }) => { const n = notes.loose.get(m.id); return n ? <SystemRow text={noteLine(n, noteWho(n))} /> : parsePeer(m.text) && <PeerLines text={m.text} workers={view.workerViews} />; };
   const streaming = Object.entries(chat.streaming);
-  const replies = repliesOf(chat.messages);
-  const replyOf = new Map(replies.flatMap((r) => r.ids.map((id) => [id, r] as const)));
+  const replies = useMemo(() => repliesOf(chat.messages), [chat.messages]);
+  const replyOf = useMemo(() => new Map(replies.flatMap((r) => r.ids.map((id) => [id, r] as const))), [replies]);
   const last = chat.messages.at(-1);
   const lastReply = replies.at(-1);
   const working = new Set(workingNow(view.workerViews).map((w) => w.type));
-  const userText = (id: string | null) => chat.messages.find((x) => x.id === id)?.text;
+  const userText = (id: string | null) => (id === null ? undefined : byId.get(id)?.text);
   const asked = onRetry && !running && streaming.length === 0 && last?.role === "assistant" ? userText(lastReply?.user ?? null) : undefined;
   const retryText = asked && !isInjected(asked) ? asked : undefined; // never send a machine's words again as the owner's
   /** All of a reply's text, for Copy. */
-  const replyText = (ids: string[]) => ids.map((id) => chat.messages.find((x) => x.id === id)?.text ?? "").filter(Boolean).join("\n\n");
+  const replyText = (ids: string[]) => ids.map((id) => byId.get(id)?.text ?? "").filter(Boolean).join("\n\n");
   const toolsOf = (ids: string[]) => ids.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
   // Tool-only messages fold into the call group before them, so five calls read as one block, not five rows with gaps.
-  const liveRuns = toolRuns(chat.messages, { lastOfReply: new Set(replies.flatMap((r) => r.ids.slice(-1))), thoughts });
-  const olderRuns = toolRuns(older);
-  const olderSteps = new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, t] as const));
-  const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
+  const liveRuns = useMemo(() => toolRuns(chat.messages, { lastOfReply: new Set(replies.flatMap((r) => r.ids.slice(-1))), thoughts }), [chat.messages, replies, thoughts]);
+  const olderRuns = useMemo(() => toolRuns(older), [older]);
+  const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, t] as const)), [older]);
+  const shownPending = pending.filter((p) => !(p.uuid && byId.has(p.uuid)));
   const sentImages = new Map(pending.flatMap((p) => (p.uuid && p.images ? [[p.uuid, p.images] as const] : [])));
   const imagesOf = (m: { id: string; images?: readonly AttachmentRef[] }) => withSentNames(m.images, sentImages.get(m.id));
   /** What a picture mark in a reply opens: the owner's pictures sent before it. */
-  const pictures = pictureTrail([...older, ...chat.messages.map((m) => ({ id: m.id, role: m.role, images: imagesOf(m) }))]);
+  const pictures = useMemo(() => pictureTrail([...older, ...chat.messages.map((m) => ({ id: m.id, role: m.role, images: imagesOf(m) }))]), [older, chat.messages, pending]);
   const words = (text: string) => <PictureText text={text}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</PictureText>;
   // One sign while it works: the running step, else the "Working…" line below. The face only says how a turn ended.
   const moodOf = (r: unknown) => (r === lastReply && !running && (crew.mood === "done" || crew.mood === "stopped" || crew.mood === "failed") ? crew.mood : undefined);
   const stepRuns = !!lastReply && callsOf(lastReply, chat).some((t) => t.status === "running");
   const { at: answeredAt, rest: answeredLoose } = placeAnswered(answered, chat, liveRuns.folded);
   const answeredLines = (list: readonly Approval[] | undefined) => list?.map((a) => <AnsweredLine key={a.id} text={settledText(a, sys?.deviceNames ?? {})} at={a.answeredAt} />);
+  const footerAt = useMemo(() => Map.groupBy(view.footers, (f) => f.afterId), [view.footers]);
+  /** The ends of the turns a reply was made in, in order. */
+  const footersOf = (ids: readonly string[]) => ids.flatMap((id) => footerAt.get(id) ?? []);
   /** The call that ended a reply's work: its last one, when the reply ended as failed. Every other error is only a note. */
   const brokeOn = (r: Reply): string | undefined => {
     if (r === lastReply && (running || crew.mood === "stopped")) return undefined;
-    const isError = view.footers.filter((f) => f.afterId !== null && r.ids.includes(f.afterId)).at(-1)?.isError;
-    const errored = !!chat.messages.find((m) => m.id === r.ids.at(-1))?.error;
+    const isError = footersOf(r.ids).at(-1)?.isError;
+    const errored = !!byId.get(r.ids.at(-1)!)?.error;
     return outcomeOf({ isError }, false, errored) === "failed" ? callsOf(r, chat).at(-1)?.id : undefined;
   };
   /** The word under a message of his; `answering` is the one the running turn is for. */
   const answering = running ? chat.messages.findLast((m) => m.role === "user" && (m.own || (!isInjected(m.text) && !isHostNote(m))))?.id : undefined;
-  const fate = (id: string) => <FateLine fate={fates.find((f) => f.uuid === id)} answering={id === answering} />;
+  const fateAt = new Map(fates.toReversed().map((f) => [f.uuid, f] as const));
+  const fate = (id: string) => <FateLine fate={fateAt.get(id)} answering={id === answering} />;
+  /** What a hand-off card is drawn from, besides its call. */
+  const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, ctx.onOpenWorker];
+  /** What his own message is drawn from, besides itself. */
+  const hisOf = (id: string) => [sentImages.get(id), fateAt.get(id), id === answering, crew.onOpenFile, crew.known];
+  const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf];
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
   const answers = <MessageHead words={speakerName(crew.speaker)} />;
@@ -201,14 +220,15 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {older.map((m) => {
         if (isForManager(m)) return null;
         if (m.role === "user" && isStopMark(m.text)) return <li key={`t:${m.id}`} className={ROW}><StoppedLine /></li>;
-        if (m.role === "user" && !m.own && isInjected(m.text)) { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; }
+        if (m.role === "user" && !m.own && isInjected(m.text)) return keep(`t:${m.id}`, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={`t:${m.id}`} className={ROW}>{row}</li>; });
         if (olderRuns.folded.has(m.id)) return null;
-        if (m.role === "user" && isHostNote(m)) return <li key={`t:${m.id}`} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>;
+        if (m.role === "user" && isHostNote(m)) return keep(`t:${m.id}`, [m, sysParts], () => <li key={`t:${m.id}`} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>);
         const steps = [...(m.steps ?? []), ...(olderRuns.extra.get(m.id) ?? []).flatMap((id) => olderSteps.get(id) ?? [])];
         const others = m.tools.length - (m.agents?.length ?? 0);
         const starts = m.role === "user" || before !== m.role;
         before = m.role;
-        return (
+        const from = [m, m.id === newAt, starts, m.role === "user" ? hisOf(m.id) : [steps, pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths], m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        return keep(`t:${m.id}`, from, () => (
           <Fragment key={`t:${m.id}`}>
           {m.id === newAt && <NewLine />}
           <li id={m.role === "user" ? messageAnchor(m.id) : undefined} {...(starts && { [MESSAGE_ATTR]: "" })} className={`${ROW} scroll-mt-4`}>
@@ -223,11 +243,11 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             )}
           </li>
           </Fragment>
-        );
+        ));
       })}
       {chat.messages.map((m) => {
         if (isForManager(m)) return null;
-        if (m.role === "user" && !m.own && isInjected(m.text)) { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; }
+        if (m.role === "user" && !m.own && isInjected(m.text)) return keep(m.id, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; });
         if (liveRuns.folded.has(m.id)) return null;
         const reply = replyOf.get(m.id);
         const first = reply?.ids[0] === m.id;
@@ -235,28 +255,41 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const calls = reply && (first || end) ? callsOf(reply, chat) : [];
         const plan = first ? planOf(calls, crew.pool) : null;
         const turnWorkers = end ? workersOf(calls, view.workerViews) : [];
-        const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
-        const foot = end ? totalsOf(view.footers, end.ids) : {};
-        const text = end ? replyText(end.ids) : "";
+        const foot = end ? totalsOf(footersOf(end.ids), end.ids) : {};
         const failedId = reply && brokeOn(reply);
         const isLast = reply !== undefined && reply === lastReply && !running;
         const card = isLast ? crew.card : null;
-        const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
         const risk = end ? riskLine(calls, answered) : null;
+        const own = m.role === "user" && !isHostNote(m);
+        const tools = toolsOf(allIds(m.toolIds, liveRuns.extra.get(m.id)));
+        const model = end ? byId.get(end.ids.at(-1)!)?.model ?? crew.model : undefined;
+        const again = end === lastReply && retryText ? retryText : undefined;
+        const cutBy = m.role === "notice" ? footerAt.get(m.id)?.[0]?.cutBy : undefined;
+        const blocked = m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length)) : null;
+        // Everything the row below reads that can change; each line of it only for the rows it can change.
+        const from = [
+          m, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
+          calls, tools, liveRuns.extra.get(m.id), failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
+          thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
+          risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk,
+        ];
+        return keep(m.id, from, () => {
+        const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
+        const text = end ? replyText(end.ids) : "";
+        const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
         // Deleted files are said once: by the risk line when it knows them.
         const look = end ? lookReason(calls, risk?.deletes ? undefined : changed) : null;
         const refill = !!onRefill && mayHaveChanged(changed, calls);
-        const own = m.role === "user" && !isHostNote(m);
         return (
           <Fragment key={m.id}>
           {m.id === newAt && <NewLine />}
           <li id={messageAnchor(m.id)} {...((own || first) && { [MESSAGE_ATTR]: "" })} data-last={(end && end === lastReply) || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
             {own ? <MessageHead words={yourWords(m.text)} /> : first && answers}
             {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
-              <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} reason={blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length))} />
+              <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} reason={blocked} />
             ) : m.role === "notice" && isStopMark(m.text) ? (
-              <StoppedLine by={view.footers.find((f) => f.afterId === m.id)?.cutBy} />
+              <StoppedLine by={cutBy} />
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
             ) : m.role === "user" ? (
@@ -279,17 +312,16 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 {risk && <RiskFold text={risk.text} list={risk.list.map((c) => taskText(c, crew.hidePaths))} />}
                 {(recap.length > 0 || (end && card)) && (
                   <div className="flex flex-wrap items-center gap-x-4">
-                    {end && card && <WorkCard fold card={card} onAsk={crew.onAsk} summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}
-                    {recap.length > 0 && <TeamRecap items={recap} onOpen={crew.onOpenWorker} />}
+                    {end && card && <WorkCard fold card={card} onAsk={onAsk} summary={summaryOf(botNamesOf(calls).length, spanOf(foot.ms, turnWorkers), foot.costUsd)} />}
+                    {recap.length > 0 && <TeamRecap items={recap} onOpen={ctx.onOpenWorker} />}
                   </div>
                 )}
                 {/* One footer under a whole reply, not under each of its messages. */}
                 {end && (
                   <ReplyFooter
-                    model={chat.messages.find((x) => x.id === end.ids.at(-1))?.model ?? crew.model} ms={spanOf(foot.ms, turnWorkers)} costUsd={foot.costUsd}
-                    tokens={end === lastReply ? chat.lastModels?.reduce((n, x) => n + (x.inputTokens ?? 0) + (x.outputTokens ?? 0), 0) : undefined}
-                    tools={toolTally(calls)} copyText={text || undefined} refill={refill} onRetry={end === lastReply && retryText ? () => (refill ? onRefill! : onRetry!)(retryText) : undefined}
-                    bots={crew.roster ?? []} pool={crew.pool} onAsk={crew.onAsk} changes={footer && end.user ? footer(end.user) : undefined}
+                    model={model} ms={spanOf(foot.ms, turnWorkers)} costUsd={foot.costUsd}
+                    tools={toolTally(calls)} copyText={text || undefined} refill={refill} onRetry={again ? () => (refill ? onRefill! : onRetry!)(again) : undefined}
+                    bots={crew.roster ?? []} pool={crew.pool} onAsk={onAsk} changes={footer && end.user ? footer(end.user) : undefined}
                   />
                 )}
               </>
@@ -297,6 +329,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           </li>
           </Fragment>
         );
+        });
       })}
       {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} /></li>}
       {streaming.map(([mid, s]) => (

@@ -19,10 +19,11 @@ export function CodeScroll({ code, className, tools }: { code: string; className
     setEdges((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
   }, []);
   useEffect(() => {
-    measure();
-    const watch = typeof ResizeObserver === "undefined" || !ref.current ? null : new ResizeObserver(measure);
-    watch?.observe(ref.current!);
-    return () => watch?.disconnect();
+    if (typeof ResizeObserver === "undefined" || !ref.current) return measure();
+    // The observer tells once by itself, after the layout and before the paint. Asking here would lay the page out anew for each block of a long chat.
+    const watch = new ResizeObserver(measure);
+    watch.observe(ref.current);
+    return () => watch.disconnect();
   }, [measure, code, wrap]);
   const button = (wrap || edges.start || edges.end) && (
     <button type="button" aria-pressed={wrap} onClick={toggle}

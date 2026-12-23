@@ -52,9 +52,10 @@ export function ScrollFade({ axis = "x", className, children, keep, keepKey }: S
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    measure();
     el.addEventListener("scroll", measure, { passive: true });
     const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    // The observer tells once by itself, after the layout and before the paint. Asking here would lay the page out anew for each table of a long chat.
+    if (!watch) measure();
     watch?.observe(el);
     if (el.firstElementChild) watch?.observe(el.firstElementChild);
     return () => { el.removeEventListener("scroll", measure); watch?.disconnect(); };
