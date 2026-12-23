@@ -4,7 +4,7 @@ import { restartTick, type RestartTickDeps } from "../src/commands/dashboard.upd
 import { markActor } from "../src/server/access.guard.ts";
 import { HOLD_MS, HOLD_PATH, isHeld, resetHolds, setHold, updateHoldModule } from "../src/server/dashboard.update.hold.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
-import { carriesFile, HOLD_BEAT_MS, holdBeat } from "../src/web/components/shell.system.tsx";
+import { HOLD_BEAT_MS, holdBeat } from "../src/web/components/shell.system.tsx";
 
 // test-only values
 const PORT = 5999;
@@ -92,10 +92,5 @@ describe("the tab's side", () => {
     beat(false);
     beat(false);
     expect(sent).toEqual([true, true, false]);
-  });
-
-  test("a request that carries a file counts as an upload, a JSON one does not", () => {
-    for (const body of [new Blob(["x"]), new FormData(), new ArrayBuffer(1), new Uint8Array(1)]) expect(carriesFile(body)).toBe(true);
-    for (const body of ["{}", undefined, null]) expect(carriesFile(body)).toBe(false);
   });
 });

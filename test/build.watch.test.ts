@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, type BuildEnv } from "../src/web/lib/build.watch.ts";
+import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, TYPING_MS, type BuildEnv } from "../src/web/lib/build.watch.ts";
 import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import { ReloadNotice, RELOAD_TEXT } from "../src/web/components/whatsnew.toast.tsx";
 
@@ -91,16 +91,30 @@ describe("BuildWatch", () => {
     expect(box.reloads).toBe(1);
   });
 
-  test("a focused text field holds the reload however long it stays idle; hiding the tab releases it", async () => {
+  test("typing in a text field holds the reload until no key for TYPING_MS; hiding the tab releases it", async () => {
     const { box, watch } = fake();
     await watch.check();
     box.build = "3.28.1+b";
     box.editing = true;
-    box.now += IDLE_MS * 10;
+    watch.activity(true);
+    box.now += TYPING_MS - 1;
     await watch.check();
     expect(box.reloads).toBe(0);
     box.hidden = true;
+    expect(watch.safe()).toBe(true);
+    box.hidden = false;
+    box.now += 1;
     expect(watch.trySafe()).toBe(true);
+  });
+
+  test("a parked cursor without keys does not hold", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.editing = true;
+    box.now += IDLE_MS;
+    watch.activity(); // a scroll or click, no key
+    box.now += IDLE_MS;
+    expect(watch.safe()).toBe(true);
   });
 
   test("activity restarts the idle wait", async () => {

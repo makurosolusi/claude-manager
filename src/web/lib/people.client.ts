@@ -3,6 +3,7 @@ import {
   type ReadAnswer, type SendAnswer, type SendBody, type SettingsAnswer, type SettingsPatch, type UploadAnswer,
 } from "../../people/people.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
+import { whileUploading } from "./uploads.busy.ts";
 import { apiJson, FilesError } from "./workspace.files.ts";
 
 // The page's calls to /api/people-chat. Every one carries the page token, reads too. A failure is a FilesError with the server's
@@ -33,7 +34,7 @@ const token = async (): Promise<string> => (getSession() ?? (await loadSession()
 async function upload(file: Blob, name: string, onProgress: (part: number) => void): Promise<UploadAnswer> {
   const url = `${PEOPLE_PATH}/files`;
   const pass = await token();
-  return new Promise((resolve, reject) => {
+  return whileUploading(new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url);
     xhr.setRequestHeader("X-CM-Token", pass);
@@ -49,7 +50,7 @@ async function upload(file: Blob, name: string, onProgress: (part: number) => vo
       else reject(new FilesError("POST", url, xhr.status, body.error ?? `The dashboard answered ${xhr.status}`, body.code));
     };
     xhr.send(file);
-  });
+  }));
 }
 
 /** A file's bytes; read with the token, so it is not a plain link anybody on this computer could open. */

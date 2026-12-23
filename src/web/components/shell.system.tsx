@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { tabSafe } from "@/lib/build.watch.ts";
+import { uploadsBusy } from "@/lib/uploads.busy.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
@@ -141,39 +142,17 @@ export function holdBeat(post: (busy: boolean) => void, now: () => number = Date
   };
 }
 
-/** A request body that is a file: cutting it would lose the upload. */
-export const carriesFile = (body: unknown): boolean => body instanceof Blob || body instanceof FormData || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
-
-let uploads = 0;
-
-/** Counts this page's running file uploads, over fetch and XMLHttpRequest alike. */
-function countUploads(): void {
-  const done = () => { uploads--; };
-  const fetchNow = window.fetch;
-  window.fetch = Object.assign((...args: Parameters<typeof fetch>) => {
-    if (!carriesFile(args[1]?.body)) return fetchNow(...args);
-    uploads++;
-    return fetchNow(...args).finally(done);
-  }, { preconnect: fetchNow.preconnect });
-  const sendNow = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.send = function (body) {
-    if (carriesFile(body)) { uploads++; this.addEventListener("loadend", done, { once: true }); }
-    sendNow.call(this, body);
-  };
-}
-
 let holding = false;
 
 /** Tells the dashboard, for as long as the page lives, while a restart would cut something in this tab. */
 function startHolding(): void {
   if (holding) return;
   holding = true;
-  countUploads();
   const tab = `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`; // randomUUID needs https
   const beat = holdBeat((busy) => {
     sendJson("POST", "/api/update/hold", { tab, busy }, "*").catch((e: unknown) => console.warn(`system card: update hold (busy ${busy}) not sent: ${whyOf(e)}`));
   });
-  setInterval(() => beat(uploads > 0 || !tabSafe()), HOLD_CHECK_MS);
+  setInterval(() => beat(uploadsBusy() || !tabSafe()), HOLD_CHECK_MS);
 }
 
 /**

@@ -6,13 +6,15 @@ import { WHATSNEW_IO } from "./whatsnew.client.ts";
 
 // Keeps an open tab on the dashboard's running build. The page remembers the build it loaded with (version + build time
 // from GET /api/whatsnew); when the server later reports another one (a restart with a new web bundle), the tab reloads
-// itself at a safe moment: hidden, or no text field focused and no input for IDLE_MS. Until then a banner offers Reload.
+// itself at a safe moment: hidden, or no input for IDLE_MS and nobody typing (TYPING_MS). Until then a banner offers Reload.
 // At most one automatic reload per build (sessionStorage), so a flapping server can never loop the page.
 
 /** How often a visible tab asks for the server's build; focus and coming back to the tab ask at once too. */
 export const BUILD_POLL_MS = 3 * 60_000;
 /** No key, pointer or input event and no focused text field for this long counts as idle. */
 export const IDLE_MS = 30_000;
+/** A focused text field counts as typing only this long after the last key: a parked cursor is the page's normal state. */
+export const TYPING_MS = 2 * 60_000;
 /** How often a pending reload looks for its safe moment. */
 export const SAFE_CHECK_MS = 5_000;
 /** sessionStorage: the build this tab already reloaded for by itself. */
@@ -43,6 +45,7 @@ export interface BuildState { loaded: string | null; next: string | null; banner
 export class BuildWatch {
   state: BuildState = { loaded: null, next: null, banner: false };
   private lastActivity: number;
+  private lastKey = -Infinity;
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly env: BuildEnv) { this.lastActivity = env.now(); }
@@ -51,8 +54,11 @@ export class BuildWatch {
   snapshot = (): BuildState => this.state;
   private set(patch: Partial<BuildState>): void { this.state = { ...this.state, ...patch }; this.listeners.forEach((l) => l()); }
 
-  /** Key, pointer or input event: the owner is using the page. */
-  activity(): void { this.lastActivity = this.env.now(); }
+  /** Key, pointer or input event: the owner is using the page; `typed` for a key or input. */
+  activity(typed = false): void {
+    this.lastActivity = this.env.now();
+    if (typed) this.lastKey = this.lastActivity;
+  }
 
   /** Reads the server's build: the first answer is the tab's own; a different later one is a new version. */
   async check(): Promise<void> {
@@ -69,11 +75,13 @@ export class BuildWatch {
     this.trySafe();
   }
 
-  /** Safe: voice is idle, and the tab is hidden or no text field has focus and the page has been idle for IDLE_MS.
+  /** Safe: voice is idle, and the tab is hidden, or the page has been idle for IDLE_MS and nobody is typing in a focused field.
    *  Talking is not keys or pointer, so a busy voice counts as activity: the idle time starts when voice ends. */
   safe(): boolean {
     if (this.env.voiceBusy?.()) { this.lastActivity = this.env.now(); return false; }
-    return this.env.hidden() || (!this.env.editing() && this.env.now() - this.lastActivity >= IDLE_MS);
+    const now = this.env.now();
+    const typing = this.env.editing() && now - this.lastKey < TYPING_MS;
+    return this.env.hidden() || (!typing && now - this.lastActivity >= IDLE_MS);
   }
 
   /** Reloads for a pending build when it is safe and this tab has not reloaded for that build already; returns whether it did. */
@@ -151,7 +159,7 @@ function start(w: BuildWatch): () => void {
   const stopPoll = startVisiblePoll(() => w.check(), BUILD_POLL_MS);
   const onFocus = () => void w.check();
   const onVisibility = () => { if (env.hidden()) w.trySafe(); };
-  const onActivity = () => w.activity();
+  const onActivity = (e: Event) => w.activity(e.type === "keydown" || e.type === "input");
   const timer = setInterval(() => w.trySafe(), SAFE_CHECK_MS);
   window.addEventListener("focus", onFocus);
   document.addEventListener("visibilitychange", onVisibility);

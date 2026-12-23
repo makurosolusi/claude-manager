@@ -4,6 +4,7 @@ import { words } from "../../lang/lang.ts";
 import { imageTooLargeText, MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 import type { DraftImage } from "./chat.draft.ts";
+import { whileUploading } from "./uploads.busy.ts";
 
 /** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
 export const IMAGE_MAX_BYTES = MAX_IMAGE_BYTES;
@@ -95,7 +96,7 @@ export function uploadQuery(target: UploadTarget, name: string): string {
 
 /** Uploads one file, reporting progress (fetch has no upload progress, XHR does). Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
 export function uploadFile(file: File, target: UploadTarget, token: string, onProgress: (pct: number) => void): Promise<{ id?: string; path?: string }> {
-  return new Promise((resolve, reject) => {
+  return whileUploading(new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${UPLOAD_PATH}?${uploadQuery(target, file.name)}`);
     xhr.setRequestHeader("X-CM-Token", token);
@@ -109,7 +110,7 @@ export function uploadFile(file: File, target: UploadTarget, token: string, onPr
       else reject(new Error(body.error ?? SAY().failed(xhr.status)));
     };
     xhr.send(file);
-  });
+  }));
 }
 
 /** The image as the draft and a failed send keep it: id, name and the small preview (`thumb`). */
