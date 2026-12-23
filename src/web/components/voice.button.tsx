@@ -134,7 +134,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
     : conv.note ? { text: conv.note, href: conv.noteHref, onDismiss: conv.dismiss }
     : view?.idle && !view.on ? { text: REPLIES_SAY().idle, href: null, onDismiss: replies.dismiss } : null;
   return (
-    <span className="inline-flex flex-wrap items-center justify-end gap-1">
+    <span className="inline-flex min-w-0 items-center justify-end gap-1">
       {/* The state sits in its own slot beside the button, in the row's flow, so it never covers other composer text. A pause counting
           down turns it into a button that sends at once. */}
       {on && (conv.pause !== null

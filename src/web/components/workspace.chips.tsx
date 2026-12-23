@@ -143,7 +143,7 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
     </ParkedPopover>
   );
   return (
-    <span className="relative inline-flex max-w-full min-w-0 flex-wrap [&>span]:min-w-0">
+    <span className="relative inline-flex max-w-full min-w-0 [&>span]:min-w-0">
       {one ? (
         <>
           <Popover label={t.options} trigger={(p) => (
