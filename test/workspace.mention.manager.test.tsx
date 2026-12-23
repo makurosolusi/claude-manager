@@ -46,7 +46,7 @@ describe("manager mentions", () => {
     const menu = atMenu(o, undefined, "");
     expect(menu.items.map((c) => c.name)).toEqual(["Otter", "Rusa"]);
     expect(menu.lines).toEqual(["macbook-air: getting its managers…", "old-mac: offline: its managers show when it is back", "quiet-pc has not answered yet"]);
-    expect(atMenu(o, undefined, "quiet")).toEqual({ items: [], lines: ["quiet-pc has not answered yet"] });
+    expect(atMenu(o, undefined, "quiet")).toEqual({ groups: [], items: [], lines: ["quiet-pc has not answered yet"] });
     const out = renderToStaticMarkup(createElement(ManagerMenu, { listId: "l", ...menu, active: 0, onPick: () => {}, onHover: () => {} }));
     expect(out.match(/role="option"/g)).toHaveLength(2);
     expect(out).toMatch(/role="status".*>macbook-air: getting its managers…<.*>quiet-pc has not answered yet</s);
@@ -61,7 +61,7 @@ describe("manager mentions", () => {
   });
   test("text that matches nobody gets one quiet line, without options", () => {
     const menu = atMenu(overview, undefined, "Makefile");
-    expect(menu).toEqual({ items: [], lines: ["Nobody by that name"] });
+    expect(menu).toEqual({ groups: [], items: [], lines: ["Nobody by that name"] });
     const out = renderToStaticMarkup(createElement(ManagerMenu, { listId: "l", ...menu, active: 0, onPick: () => {}, onHover: () => {} }));
     expect(out).toContain("Nobody by that name");
     expect(out).not.toContain('role="option"');
@@ -123,10 +123,67 @@ describe("manager mentions", () => {
     expect(filterChoices(all, "Makefile")).toEqual([]);
     expect(withChoice("ask @pea", filterChoices(all, "pea")[0]!)).toBe("ask @peacock@tracea.office-nabila ");
   });
-  test("the menu is a listbox of names with project and device", () => {
-    const out = renderToStaticMarkup(createElement(ManagerMenu, { listId: "l", items: managerChoices(overview), lines: [], active: 0, onPick: () => {}, onHover: () => {} }));
-    expect(out).toContain('role="listbox"');
-    expect(out).toMatch(/aria-selected="true".*Peacock.*tracea · office-nabila/s);
+  const render = (menu: ReturnType<typeof atMenu>, active = 0) => renderToStaticMarkup(createElement(ManagerMenu, { listId: "l", groups: menu.groups, lines: menu.lines, active, onPick: () => {}, onHover: () => {} }));
+  const HOUR = 3_600_000;
+  const many = (project: string, calls: string[], over: Partial<PeerManager> = {}) => ({ project, managers: calls.map((c) => mgr(c, over)) });
+  const grouped: PeersOverview = { ...overview, me: { ...overview.me, projects: [many("here", ["otter"], { label: "here 2" })] }, contacts: [
+    contact({ deviceId: "old", name: "old-mac", online: false, lastSeen: 7 * HOUR, projects: [many("here", ["ant"])] }),
+    contact({ deviceId: "air", name: "air", projects: [{ project: "tmpl", managers: [mgr("a"), mgr("b", { status: "working", task: "Fix the login" }), mgr("c", { status: "needs_you" }), mgr("d", { status: "suspended" }), mgr("e"), mgr("f"), mgr("g"), mgr("h")] }] }),
+  ] };
+  const open = (query = "") => atMenu(grouped, "studio · here 2", query, 10 * HOUR);
+
+  test("one group per project on a device, with one header; rows carry face, name, task and state only", () => {
+    const menu = open();
+    expect(menu.groups.map((g) => [g.project, g.device, g.presence, g.online])).toEqual([["here", "old-mac", "Seen 3h ago", false], ["tmpl", "air", "Online", true]]);
+    const out = render(menu);
+    expect(out).toContain("Mention a manager");
+    expect(out.match(/role="group"/g)).toHaveLength(2);
+    expect(out).toMatch(/role="group" aria-labelledby="l-group-1".*id="l-group-1"[^>]*>.*tmpl.*air.*Online/s);
+    expect(out.match(/>tmpl</g)).toHaveLength(1);
+    expect(out.match(/>air</g)).toHaveLength(1);
+    expect(out).toMatch(/>B<\/span>.*Fix the login.*>Working<\/span>/s);
+    expect(out).toContain(">Needs you<");
+    expect(out).toContain(">Sleeping<");
+  });
+  test("this computer's group says so", () => {
+    const menu = atMenu(overview, undefined, "");
+    expect(menu.groups.find((g) => g.project === "shop")?.presence).toBe("This computer");
+    expect(render(menu)).toContain("This computer");
+  });
+  test("working comes first in its group; five show and the others are counted in a line that is no option", () => {
+    const menu = open();
+    expect(menu.items.map((c) => c.name)).toEqual(["Ant", "B", "A", "C", "D", "E"]);
+    expect(menu.groups[1]!.more).toBe(3);
+    const out = render(menu);
+    expect(out).toContain("3 more: type a name");
+    expect(out.match(/role="option"/g)).toHaveLength(6);
+  });
+  test("a typed query shows every match, by name, project, device or task, and drops empty groups", () => {
+    const all = open("tmpl");
+    expect(all.items).toHaveLength(8);
+    expect(all.groups.map((g) => [g.project, g.more])).toEqual([["tmpl", 0]]);
+    expect(open("login").items.map((c) => c.name)).toEqual(["B"]);
+  });
+  test("more than eight managers are all listed", () => {
+    const o: PeersOverview = { ...overview, me: { ...overview.me, projects: [] }, contacts: [contact({ projects: ["p", "q", "r"].map((p) => many(p, [`${p}1`, `${p}2`, `${p}3`, `${p}4`])) })] };
+    expect(atMenu(o, undefined, "").items).toHaveLength(12);
+  });
+  test("arrows go over rows only, across groups, and each index is the row drawn there", () => {
+    const menu = open();
+    let active = 0;
+    for (let i = 1; i < menu.items.length; i++) active = (menuKey("ArrowDown", active, menu.items.length, true) as { index: number }).index;
+    expect(active).toBe(5);
+    expect(menuKey("ArrowDown", active, menu.items.length, true)).toEqual({ do: "move", index: 0 });
+    const rows = [...render(menu, 1).matchAll(/<li id="l-opt-(\d)" role="option" aria-selected="(\w+)".*?<\/li>/gs)];
+    expect(rows.map((r) => r[1])).toEqual(["0", "1", "2", "3", "4", "5"]);
+    expect(rows.filter((r) => r[2] === "true").map((r) => r[1])).toEqual(["1"]);
+    expect(rows[1]![0]).toContain(">B<");
+  });
+  test("direction marks in names, projects and tasks are written out", () => {
+    const o: PeersOverview = { ...overview, me: { ...overview.me, projects: [] }, contacts: [contact({ name: "pc‮", projects: [many("pr‮", ["x"], { task: "t‮k" })] })] };
+    const out = render(atMenu(o, undefined, ""));
+    expect(out).not.toContain("‮");
+    for (const seen of ["t⟨U+202E⟩k", "pr⟨U+202E⟩", "pc⟨U+202E⟩"]) expect(out).toContain(seen);
   });
   test("a sent address is a manager, never a file; files stay files", () => {
     const text = "ask @peacock@tracea.office-nabila. see @src/x.ts";

@@ -280,7 +280,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
       <MentionDropZone {...drag} />
       {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
       {fbq !== null && <FeedbackMenu listId={listId} items={fbMatches} active={Math.min(active, Math.max(count - 1, 0))} loading={fb.loading} onPick={pickFb} onHover={setActive} />}
-      {at && <ManagerMenu listId={listId} items={at.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
+      {at && <ManagerMenu listId={listId} groups={at.groups} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} />
