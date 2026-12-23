@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { NotesEditorHandle, SlashView } from "@/components/notes.editor.entry.ts";
+import type { NotesEditorHandle, SaidMark, SlashView } from "@/components/notes.editor.entry.ts";
 import { SlashMenu } from "@/components/notes.slash.menu.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -20,18 +20,21 @@ interface Props {
   onHandle: (handle: NotesEditorHandle | null) => void;
   /** The selection or formatting changed: the tools redraw. */
   onTransaction: () => void;
+  /** Where bullets of the text were said, shown as a time behind each; `onSaid` gets the segment of the one that is clicked. */
+  said: readonly SaidMark[];
+  onSaid: (n: number) => void;
 }
 
 /** The text and the "/" menu of one note; its tools are drawn above it (notes.body.tsx). The editor itself loads on demand (lib/notes.load.ts). */
-export function NotesEditor({ markdown, editable, project, onChange, onProblem, onHandle, onTransaction }: Props) {
+export function NotesEditor({ markdown, editable, project, onChange, onProblem, onHandle, onTransaction, said, onSaid }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [handle, setHandle] = useState<NotesEditorHandle | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [slash, setSlash] = useState<{ view: SlashView; index: number } | null>(null);
   // The editor is created once per mount, so what it calls back into is read from here, current at call time.
-  const live = useRef({ markdown, onChange, onProblem, onHandle, onTransaction, project, slash });
-  live.current = { markdown, onChange, onProblem, onHandle, onTransaction, project, slash };
+  const live = useRef({ markdown, onChange, onProblem, onHandle, onTransaction, onSaid, project, slash });
+  live.current = { markdown, onChange, onProblem, onHandle, onTransaction, onSaid, project, slash };
 
   useEffect(() => {
     let alive = true;
@@ -43,6 +46,7 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem, 
         element: host.current, markdown: live.current.markdown, editable,placeholder: "Write, or press / for headings, lists, tables and images",
         onChange: (md) => live.current.onChange(md),
         onTransaction: () => live.current.onTransaction(),
+        onSaid: (n) => live.current.onSaid(n),
         upload: (f) => uploadNoteImage(f, live.current.project),
         onProblem: (msg) => live.current.onProblem(msg),
         slash: {
@@ -68,6 +72,7 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem, 
   }, [attempt]);
 
   useEffect(() => { handle?.setEditable(editable); }, [handle, editable]);
+  useEffect(() => { handle?.setSaid(said); }, [handle, said]);
 
   return (
     <div className="flex min-h-0 flex-col gap-3">

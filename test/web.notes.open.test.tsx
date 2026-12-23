@@ -77,7 +77,7 @@ describe("the body, on the page and in the floating window", () => {
   const note = (over: Partial<Note>): Note => ({ id: "note000001", project: "_global", path: "a.md", title: "Talk", tags: [], pinned: false, template: "none", created: "2026-12-22T07:00:00Z", updated: "2026-12-22T07:00:00Z", body: "one two", etag: "e", ...over });
   const body = (n: Note, d: RecDetail | null, privacy: boolean | undefined, inPanel = false) => {
     const open: OpenNote = { note: n, body: n.body, title: n.title, loading: false, loadError: null, save: "saved", saveError: null, rev: 1, edit: noop, flush: async () => true, adopt: noop, reload: async () => undefined, keepMine: async () => undefined, keepSpoken: async () => undefined };
-    return html(<NoteBody open={open} note={n} rec={{ detail: d, error: null, busy: false, refresh: noop, act: noop }} privacy={privacy} onProblem={noop} inPanel={inPanel} />);
+    return html(<NoteBody open={open} note={n} rec={{ detail: d, error: null, busy: false, refresh: noop, act: noop, fix: async () => undefined }} privacy={privacy} onProblem={noop} inPanel={inPanel} />);
   };
   const recorded = note({ kind: "recording", recording: { seconds: 724, state: "ready" } });
   const spoken: SpokenPassage[] = [{ at: T0, text: "secret words" }];
@@ -176,7 +176,7 @@ describe("the original text", () => {
     const d = detail({ segs: [seg(1, { text: "Part one, part two" }), seg(2, { state: "failed", text: null }), seg(3, { text: "a PART" })] });
     const rows = textRows(d, [{ at: T0, text: "my part" }]);
     const hits = hitsOf(rows, "part");
-    expect(hits).toEqual([{ key: "part-1", nth: 0 }, { key: "part-1", nth: 1 }, { key: "part-3", nth: 0 }, { key: "spoken-0", nth: 0 }]);
+    expect(hits).toEqual([{ key: "part-1", nth: 0 }, { key: "part-1", nth: 1 }, { key: "part-3", nth: 0 }, { key: "spoken-1", nth: 0 }]);
     expect(hitsOf(rows, "  ")).toEqual([]);
     const out = html(view(d, { find: { ...noFind, query: "part", hits, at: 1 } }));
     expect(out.match(/<mark/g)).toHaveLength(3);

@@ -11,7 +11,7 @@ import { fmtBytes } from "@/lib/machine.ts";
 import { SPEECH_SETTINGS_HREF } from "@/lib/mic.record.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
-import { deleteAudio, recordingOf, retryRecording, segmentBlob } from "@/lib/rec.client.ts";
+import { deleteAudio, fixLine, recordingOf, retryRecording, segmentBlob } from "@/lib/rec.client.ts";
 import { fmtRecTime, tracksOf, type RecTrack } from "@/lib/rec.cut.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -30,7 +30,13 @@ export interface RecordingState {
   refresh: () => void;
   /** Runs a change of the recording, then reads it again. */
   act: (fn: () => Promise<unknown>) => void;
+  /** Corrects segment `n`, or takes its correction back (null); rejects when the host did not take it. */
+  fix: (n: number, text: string | null) => Promise<void>;
 }
+
+/** `d` with the correction the host stored for segment `n` (null: none), so the line changes without reading all of it again. */
+export const withFixed = (d: RecDetail, n: number, fixed: string | null): RecDetail =>
+  ({ ...d, recording: { ...d.recording, segs: d.recording.segs.map(({ fixed: old, ...s }) => { const text = s.n === n ? fixed : old; return text ? { ...s, fixed: text } : s; }) } });
 
 const isRunning = (d: RecDetail): boolean => d.recording.state === "recording" || d.recording.state === "paused";
 
@@ -73,7 +79,12 @@ export function useRecording(id: string | null, open: Pick<OpenNote, "save" | "r
     setBusy(true);
     fn().then(refresh, (e: unknown) => setState((s) => ({ ...s, error: whyFailed(e) }))).finally(() => setBusy(false));
   }, [refresh]);
-  return { detail, error: state.id === id ? state.error : null, busy, refresh, act };
+  const fix = useCallback(async (n: number, text: string | null) => {
+    if (!id) return;
+    const { fixed } = await fixLine(id, n, text);
+    setState((s) => (s.id === id && s.detail ? { ...s, detail: withFixed(s.detail, n, fixed) } : s));
+  }, [id]);
+  return { detail, error: state.id === id ? state.error : null, busy, refresh, act, fix };
 }
 
 // --- the player
