@@ -56,6 +56,7 @@ import { startFeedback } from "../feedback/feedback.host.ts";
 import { withPeers } from "../peers/peers.host.ts";
 import { hostChat } from "../peers/peers.wake.ts";
 import { startDesk } from "../peers/peers.desk.ts";
+import { onDirectoryChange } from "../peers/peers.directory.ts";
 import { onReviewArrival } from "../peers/peers.thread.ts";
 import { arrivalNotices, DASHBOARD_PORT, playRing, tabVisibility } from "./review.notice.ts";
 import { onPeopleChange } from "../people/people.host.ts";
@@ -343,6 +344,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The private chat between people: the same rules, never Telegram, and no sound while the owner records or talks with a manager.
   const people = peopleNotices({ ...noticeRules, busy: async () => notes.isRecording() || Object.values((await replies?.state())?.web ?? {}).some((m) => m.on && Date.now() - m.at < FRESH_MS) });
   const offPeople = onPeopleChange(people.hear);
+  const offDirectory = onDirectoryChange(() => subscribers.emit({ type: "peerDirectory", id: crypto.randomUUID() }));
   // The reply desk answers friends' messages (peers.desk.ts); started after the listener above, so what it reports is heard.
   const desk = startDesk({
     log, ...hostChat(reg, paused), claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, model: () => loadConfigSync().tiers.basic,
@@ -368,7 +370,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onStopping: () => {
       shuttingDown = true;
       for (const t of timers) clearInterval(t);
-      claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); offPeople(); people.dispose(); desk.dispose();
+      claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); offPeople(); offDirectory(); people.dispose(); desk.dispose();
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();

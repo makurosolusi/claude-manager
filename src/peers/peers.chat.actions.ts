@@ -9,7 +9,7 @@ import { callPeer, humanSender, managerSender, openAndSend, postMessage, refresh
 import { AUTO_TURN_LIMIT, isThreadId, type LocalManager, type Sender } from "./peers.chat.types.ts";
 import { getContact, listContacts } from "./peers.contacts.ts";
 import { showId } from "./peers.crypto.ts";
-import { allEntries, deviceOfHandle, findEntries, managerHandle, plainStatus, plainWord, quotedWhole, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
+import { allEntries, deviceOfHandle, directoryAt, findEntries, managerHandle, plainStatus, plainWord, quotedWhole, resolveEntry, senderLabel, type Entry } from "./peers.directory.ts";
 import { parseCallAddress, shortAddress } from "./peers.handle.ts";
 import { ensureIdentity } from "./peers.identity.ts";
 import { unseenProject } from "./peers.names.ts";
@@ -47,7 +47,8 @@ export async function contactsText(ctx: PeersCtx, db: Database, managers: readon
     const rows = all.filter((e) => e.deviceId === d.id);
     const projects = [...new Set(rows.map((e) => e.project))];
     const body = projects.map((p) => `  ${show(p)}\n${rows.filter((e) => e.project === p).map((e) => `    ${entryLine(e, me.name, onFriendDevice(db, e))}`).join("\n")}`).join("\n");
-    return `${show(d.name, 60)} ${showId(d.id)} (${d.note})${body ? `\n${body}` : rows.length ? "" : "\n  (no directory yet: `peers find` asks for it)"}`;
+    const waits = d.id !== me.deviceId && directoryAt(db, d.id) === null;
+    return `${show(d.name, 60)} ${showId(d.id)} (${d.note})${body ? `\n${body}` : waits ? "\n  (its managers are not here yet: they come by themselves once it is online)" : "\n  (no managers)"}`;
   }).join("\n");
 }
 
@@ -64,7 +65,7 @@ export async function callText(ctx: PeersCtx, db: Database, managers: readonly L
   const { target, card } = await callPeer(ctx, db, managers, from, spec, waitMs);
   if (!card) return `No answer from ${target.address}: its device is offline or its host is not running. Your call is kept; try again later.`;
   if (card.refused === true) return `${target.address}'s device answered that its owner has not allowed calls to its managers. You can still chat with them.`;
-  if (card.found === false) return `${target.address} answered that it is not available there any more (hidden or gone). Use \`peers find\` to look again.`;
+  if (card.found === false) return `${target.address} answered that it is not available there any more (hidden or gone).`;
   const dev = (card.device ?? {}) as Record<string, unknown>;
   // A friend's card is answered from what this device already holds, plus its project and status: no user, name or task text.
   if (onFriendDevice(db, target)) {

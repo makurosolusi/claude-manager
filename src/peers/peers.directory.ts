@@ -116,8 +116,52 @@ export function senderLabel(db: Database, me: string, fromDevice: string, handle
   return `linked device #${fromDevice.slice(0, 4)} named ${JSON.stringify(plain(name, 40))}, manager ${tail}`;
 }
 
-export const cacheDirectory =(db: Database, deviceId: string, dir: DirData): void =>
-  void db.query("UPDATE contacts SET dir_json = ?, last_seen = ? WHERE device_id = ?").run(JSON.stringify(dir), Date.now(), deviceId);
+const storedDirectory = (db: Database, deviceId: string): string | null =>
+  (db.query("SELECT dir_json FROM contacts WHERE device_id = ?").get(deviceId) as { dir_json: string | null } | null)?.dir_json ?? null;
+
+/** When the stored list of managers of this device arrived; 0 for one an older version stored, null without a usable one. */
+export function directoryAt(db: Database, deviceId: string): number | null {
+  try {
+    const dir = JSON.parse(storedDirectory(db, deviceId) ?? "null") as { at?: unknown } | null;
+    return dir ? (typeof dir.at === "number" ? dir.at : 0) : null;
+  } catch {
+    return null; // a damaged cache counts as none, so the device is asked again
+  }
+}
+
+const directoryListeners = new Set<() => void>();
+/** Calls `fn` when a device's list of managers arrived and says something new. A listener must not throw. Returns the way to stop listening. */
+export function onDirectoryChange(fn: () => void): () => void {
+  directoryListeners.add(fn);
+  return () => void directoryListeners.delete(fn);
+}
+
+export function cacheDirectory(db: Database, deviceId: string, dir: DirData): void {
+  const now = Date.now();
+  const same = storedDirectory(db, deviceId) === JSON.stringify({ ...dir, at: directoryAt(db, deviceId) });
+  db.query("UPDATE contacts SET dir_json = ?, last_seen = ? WHERE device_id = ?").run(JSON.stringify({ ...dir, at: now }), now, deviceId);
+  if (!same) for (const fn of [...directoryListeners]) fn();
+}
+
+// What peers.directory.sync.ts keeps per device, in `meta`.
+export const syncKey = (deviceId: string): string => `dir-sync:${deviceId}`;
+const heardKey = (deviceId: string): string => `dir-heard:${deviceId}`;
+const askedUsKey = (deviceId: string): string => `dir-asked-us:${deviceId}`;
+
+/** Remembers that a contact wrote here just now (`asked`: a question for our list). It proves the contact accepts this device. */
+export function noteHeard(db: Database, deviceId: string, asked: boolean, now = Date.now()): void {
+  for (const key of [heardKey(deviceId), ...(asked ? [askedUsKey(deviceId)] : [])]) db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, String(now));
+}
+
+/** When this contact last wrote here, and last asked for our list; 0 for never. */
+export function heardFrom(db: Database, deviceId: string): { at: number; asked: number } {
+  const at = (key: string) => Number((db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null)?.value ?? 0);
+  return { at: at(heardKey(deviceId)), asked: at(askedUsKey(deviceId)) };
+}
+
+/** Forgets the above for a device that was unlinked: linked again, it starts anew. */
+export const forgetSync = (db: Database, deviceId: string): void =>
+  void db.query("DELETE FROM meta WHERE key IN (?, ?, ?)").run(syncKey(deviceId), heardKey(deviceId), askedUsKey(deviceId));
 
 const flatten = (dir: DirData, local: boolean): Omit<Entry, "address">[] =>
   dir.projects.flatMap((p) => p.managers.map((m) => ({
@@ -140,7 +184,7 @@ export function allEntries(db: Database, me: Identity, managers: readonly LocalM
   const rows = flatten(buildDirectory(me, managers, false), true);
   for (const c of listContacts(db)) {
     if (c.blocked) continue;
-    const raw = (db.query("SELECT dir_json FROM contacts WHERE device_id = ?").get(c.deviceId) as { dir_json: string | null } | null)?.dir_json;
+    const raw = storedDirectory(db, c.deviceId);
     if (!raw) continue;
     try {
       const dir = parseDirectory(JSON.parse(raw), c.deviceId);
@@ -197,7 +241,7 @@ export function resolveEntry(all: readonly Entry[], spec: string, fromHandle?: s
   const [only] = hits;
   if (only && hits.length === 1) return only;
   const list = hits.slice(0, 5).map(fullName).join(", ");
-  throw new CliError(hits.length ? `"${spec}" matches ${hits.length} managers (${list}): use the full address` : `no manager "${spec}" is known (try \`peers find\`)`, 1, hits.length ? "invalid" : "not_found");
+  throw new CliError(hits.length ? `"${spec}" matches ${hits.length} managers (${list}): use the full address` : `no manager "${spec}" is known here (a linked device that is offline shows its managers when it is back)`, 1, hits.length ? "invalid" : "not_found");
 }
 
 /** The address a local manager answers to: "device:project[-N]". */

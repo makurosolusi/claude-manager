@@ -10,7 +10,7 @@ import { ManagerMenu } from "../src/web/components/workspace.mention.menu.tsx";
 import { buildConversations } from "../src/web/lib/inbox.conversations.ts";
 import type { PeerContact, PeerManager, PeersOverview, PeerThread } from "../src/web/lib/peers.client.ts";
 import { mentionCandidates, mentionSegments } from "../src/web/lib/workspace.mention.ts";
-import { atQuery, filterChoices, managerAt, managerChoices, mentionInsert, withChoice } from "../src/web/lib/workspace.mention.manager.ts";
+import { atQuery, filterChoices, loadPeers, managerAt, managerChoices, mentionInsert, peersChanged, withChoice } from "../src/web/lib/workspace.mention.manager.ts";
 
 // test-only fixtures
 const mgr = (call: string, over: Partial<PeerManager> = {}): PeerManager =>
@@ -35,6 +35,35 @@ describe("manager mentions", () => {
   });
   test("offers accepted contacts and this computer's other projects, running managers only", () => {
     expect(managerChoices(overview, "studio · here 2").map((c) => [c.name, c.project, c.device])).toEqual([["Peacock", "tracea", "office-nabila"], ["Rusa", "shop", "studio"]]);
+  });
+  test("a device whose managers are not known yet is offered itself, with why; not when blocked, pending or its list is empty", () => {
+    const none = (over: Partial<PeerContact>) => contact({ projects: [], listed: false, ...over });
+    const o: PeersOverview = { ...overview, contacts: [
+      none({ deviceId: "new", name: "macbook-air", online: false, lastSeen: null }), none({ deviceId: "off", name: "old-mac", online: false }),
+      none({ deviceId: "b", name: "b", blocked: true }), none({ deviceId: "p", name: "p", state: "pending" }), none({ deviceId: "e", name: "e", listed: true }),
+    ] };
+    const all = managerChoices(o);
+    expect(all.map((c) => [c.name, c.waiting])).toEqual([["macbook-air", "Getting its managers…"], ["old-mac", "Offline: its managers show when it is back"], ["Otter", undefined], ["Rusa", undefined]]);
+    expect(withChoice("ask @mac", filterChoices(all, "mac")[0]!)).toBe("ask macbook-air ");
+    const out = renderToStaticMarkup(createElement(ManagerMenu, { listId: "l", items: all, active: 0, onPick: () => {}, onHover: () => {} }));
+    expect(out).toMatch(/macbook-air.*>Getting its managers…<.*old-mac.*>Offline: its managers show when it is back</s);
+  });
+  test("a changed list drops the kept answer once per change, so what is open reads it again", async () => {
+    const real = globalThis.fetch;
+    let reads = 0;
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).endsWith("/api/session")) return Response.json({ write: true, token: "t" }); // test-only token
+      reads++;
+      return Response.json(overview);
+    }) as unknown as typeof fetch;
+    try {
+      peersChanged("start");
+      for (const id of [null, null, "c1", "c1", "c2"]) { if (id) peersChanged(id); await loadPeers(); }
+      expect(reads).toBe(3);
+    } finally {
+      peersChanged("end");
+      globalThis.fetch = real;
+    }
   });
   test("an @ that starts a word opens it; an e-mail, a word or a file path does not", () => {
     expect(atQuery("@")).toBe("");

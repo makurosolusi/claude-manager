@@ -13,8 +13,8 @@ import { isPrivacy, maskPaths, privateApproval, privateRecord } from "./privacy.
 // socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
 
 /** Frames for owner tabs (a drive op for one of them), not for the watchers of one manager. */
-type Announced = Extract<HostEvent, { type: "voice" | "show" | "drive" | "peerMessage" | "peopleChat" }> | VoiceModeEvent;
-const isAnnounced = (e: { type: string }): e is Announced => e.type === "voice" || e.type === "show" || e.type === "drive" || e.type === "voiceMode" || e.type === "peerMessage" || e.type === "peopleChat";
+type Announced = Extract<HostEvent, { type: "voice" | "show" | "drive" | "peerMessage" | "peopleChat" | "peerDirectory" }> | VoiceModeEvent;
+const isAnnounced = (e: { type: string }): e is Announced => e.type === "voice" || e.type === "show" || e.type === "drive" || e.type === "voiceMode" || e.type === "peerMessage" || e.type === "peopleChat" || e.type === "peerDirectory";
 
 export const MAX_BUFFERED_BYTES = 1024 * 1024;
 /** First delay before re-subscribing after the host connection ended (host restart); doubles per failure. */

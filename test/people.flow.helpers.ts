@@ -100,6 +100,6 @@ export const ready = (at: Person, other: Person) => {
 };
 /** The contact was seen by the relay just now (the host reads that every 10 minutes). */
 export const seen = (at: Person, other: Person): void => void at.db.query("UPDATE contacts SET last_seen = ? WHERE device_id = ?").run(at.now(), other.id);
-/** Rows the managers' side keeps: nothing of this chat may ever add one. */
+/** Rows the managers' side keeps: nothing of this chat may ever add one. The hosts' own question and answer about their managers (peers.directory.sync.ts) are not counted. */
 export const managerRows = (p: Person): number =>
-  ["messages", "work", "threads", "review", "audit"].reduce((n, t) => n + (p.db.query(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n, 0);
+  ["messages WHERE json_extract(body, '$.k') NOT IN ('dir', 'dir?')", "work WHERE kind != 'dir'", "threads", "review", "audit"].reduce((n, t) => n + (p.db.query(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n, 0);

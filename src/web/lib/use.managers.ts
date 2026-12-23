@@ -12,19 +12,29 @@ export const INBOX_POLL_MS = 5000;
 let socket: ManagersSocket | null = null;
 let users = 0;
 
+/** Counts one user of the shared socket; the returned function takes it off again. */
+function holdSocket(): () => void {
+  users++;
+  return () => {
+    if (--users > 0) return;
+    setTimeout(() => {
+      if (users === 0) { socket?.close(); socket = null; }
+    }, 0);
+  };
+}
+
 /** App-wide socket, created on first use and closed once the last user unmounts (a remount in the same tick keeps it). */
 export function useManagersSocket(): ManagersSocket {
   const current = (socket ??= new ManagersSocket());
-  useEffect(() => {
-    users++;
-    return () => {
-      if (--users > 0) return;
-      setTimeout(() => {
-        if (users === 0) { socket?.close(); socket = null; }
-      }, 0);
-    };
-  }, []);
+  useEffect(holdSocket, []);
   return current;
+}
+
+/** For an effect: calls `fn` when a linked device's list of managers arrived or changed (`id` is one per change). Returns the way to stop. */
+export function onPeerDirectory(fn: (id: string) => void): () => void {
+  const off = (socket ??= new ManagersSocket()).on("peerDirectory", (e: { id: string }) => fn(e.id));
+  const release = holdSocket();
+  return () => { off(); release(); };
 }
 
 /** Closes the shared socket (tests): a static render opens it but runs no effect that would ever close it. */
