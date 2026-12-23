@@ -53,6 +53,11 @@ export interface AckInfo { doing: string | null; elapsedMs: number | null }
 export function t(l: OwnerLang) {
   const id = l === "id";
   return {
+    /** His Allow on a waiting request became a deny. */
+    voided: (expired: boolean) => {
+      if (expired) return id ? "Tidak diizinkan: permintaan ini sudah kedaluwarsa, jadi tidak ada yang dijalankan." : "Not allowed: this request had already expired, so nothing ran.";
+      return id ? "Tidak diizinkan: proyek atau berkasnya berubah selama menunggu, jadi tidak ada yang dijalankan." : "Not allowed: the project or file changed while this waited, so nothing ran.";
+    },
     ack: ({ doing, elapsedMs }: AckInfo) => {
       const how = elapsedMs && elapsedMs >= 60_000 ? ` (${id ? "sudah" : "running for"} ${mins(l, elapsedMs)})` : "";
       return id

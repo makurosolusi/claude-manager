@@ -10,7 +10,7 @@ import { UNATTENDED_ENV } from "../policy/policy.unattended.ts";
 import { HOST_RESTART_NOTE, reapOrphans } from "./crash.recovery.ts";
 import { loadBootState } from "./host.state.ts";
 import type { ExitReason, ManagerRecord } from "./host.types.ts";
-import { bridgePermission } from "./manager.permission.ts";
+import { bridgePermission, sleepCards, tendCards } from "./manager.permission.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { BootReport, HandoffFile, HandoffSummary } from "./host.handoff.types.ts";
 import { scheduleCheckpoint } from "./manager.checkpoint.ts";
@@ -246,8 +246,10 @@ export abstract class RegistryCore extends RegistryBase {
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
-    const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>, carried?: Parameters<typeof bridgePermission>[0]["carried"]) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d, ...(notify ? { notify } : {}), ...(carried ? { carried } : {}) });
-    child.onPermission((req) => this.answerInMessage(live, child, req) || bridge(req, this.d, (text) => this.send(rec.id, text, crypto.randomUUID())));
+    const knows = (agentId: string) => live.workers.find(agentId) !== null;
+    const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>, carried?: Parameters<typeof bridgePermission>[0]["carried"]) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d, knows, ...(notify ? { notify } : {}), ...(carried ? { carried } : {}) });
+    // A new card goes into the checkpoint at once, so a host killed by force keeps its id, age and file.
+    child.onPermission((req) => this.answerInMessage(live, child, req) || (bridge(req, this.d, (text) => this.send(rec.id, text, crypto.randomUUID())), this.checkpoint(rec.id, live)));
     // Announced before the handoff: no second `approval` fan-out (Telegram, notifications) and no second notice to the manager.
     const silent: RegistryDeps = { ...this.d, onEvent: (e) => e.type !== "approval" && this.d.onEvent(e) };
     // A restored approval keeps its id, so Telegram and dashboard buttons sent before the handoff still answer it.
@@ -266,13 +268,18 @@ export abstract class RegistryCore extends RegistryBase {
 
   /** The manager's pending approvals: request id -> approval id (carried by a handoff or checkpoint). */
   private approvalIds = (id: string) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, a.id]));
-  private approvalClocks = (id: string) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, { createdAt: a.createdAt, ...(a.wait ? { branch: a.wait.branch } : {}) }]));
+  private approvalClocks = (id: string) => Object.fromEntries(this.pendingFor(id).map((a) => [a.requestId, { createdAt: a.createdAt, ...(a.wait ? { branch: a.wait.branch, file: a.wait.file } : {}) }]));
 
-  /** A long-waiting card goes with its helper: an ended one is denied, so nothing runs later. */
-  private dropOrphanCards(rec: ManagerRecord, live: Live): void {
-    for (const a of this.pendingFor(rec.id)) {
-      const status = a.wait && a.agentId ? live.workers.find(a.agentId)?.status : undefined;
-      if (status && status !== "running" && status !== "stopping") this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: "The helper that asked has ended; nothing was run." }, this.now());
+  /** Sleep mode started: the live managers' long-waiting cards are handled like new ones. */
+  sleepStarted(): void {
+    for (const [id, live] of this.live) {
+      const rec = this.state.managers.find((m) => m.id === id);
+      if (!rec) continue;
+      this.guard(id, "putting its waiting requests away for sleep", () => sleepCards(this.pendingFor(id), {
+        d: this.d, log: this.log, managerId: id, cwd: rec.cwd, snapshot: this.d.loadSnapshot(), now: this.now(),
+        notify: (text) => this.send(id, text, crypto.randomUUID()),
+      }));
+      this.refresh(rec, live);
     }
   }
 
@@ -333,7 +340,7 @@ export abstract class RegistryCore extends RegistryBase {
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
     if (rec.sessionId && rec.sessionId !== session) this.guard(rec.id, "linking its images to the session it moved to", () => followSession(session, rec.sessionId!));
     this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
-    this.guard(rec.id, "dropping ended helpers' requests", () => this.dropOrphanCards(rec, live));
+    this.guard(rec.id, "dropping ended helpers' requests", () => tendCards(this.pendingFor(rec.id), (agentId) => live.workers.find(agentId), this.d.approvals, this.now()));
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
     const fallback = bypassFallback(rec, e);
     if (fallback) {

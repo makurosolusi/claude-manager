@@ -1,19 +1,19 @@
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
-import { isPlainDevLine } from "../policy/policy.plain.line.ts";
-import { callRunsSecret } from "../policy/policy.runs.secret.ts";
-import { shellCalls } from "../policy/policy.shell.ts";
-import { fileOperands, isProtectionFile, touchesSecret } from "../policy/policy.three.ts";
+import { isProtectionFile } from "../policy/policy.three.ts";
 
 // Which helper cards may wait long for the owner (#431), and when a late yes no longer counts. This loosens a strict
 // rule, so every doubt answers "no": the card then keeps the normal timeout.
 
-/** What a long-waiting card remembers: the manager folder and its branch when the card was made. */
-export interface CardWait { cwd: string; branch: string }
+/** What a long-waiting card remembers from the moment it was made: the manager folder, its branch and the target file. */
+export interface CardWait { cwd: string; branch: string; file: string }
 
 const EDIT_TOOLS = new Set(["Edit", "Write", "NotebookEdit"]);
-const MINUTE_MS = 60_000;
+/** Folders whose files run code or steer agents. */
+const RUNS_DIR_RE = /(?:^|\/)(?:\.git|\.claude|\.github|\.husky|\.githooks|\.vscode|node_modules|scripts)(?:\/|$)/i;
+/** File names that run code, pick what gets installed, or steer agents. */
+const RUNS_FILE_RE = /(?:^|\/)(?:package\.json|bunfig\.toml|[^/]*\.lockb?|[^/]*-lock\.(?:json|ya?ml)|npm-shrinkwrap\.json|[tj]sconfig[^/]*\.json|\.mcp\.json|claude[^/]*\.md|agents[^/]*\.md|\.env[^/]*|(?:gnu)?makefile|[^/]*\.sh)$/i;
 
 /** `path` with its links resolved, through the nearest existing parent. A dangling link throws: where it writes is unknown. */
 function realOf(path: string): string {
@@ -22,34 +22,31 @@ function realOf(path: string): string {
   }
 }
 
-/** A file inside the project that is no secret, no protection file and not under `.git` or `.claude` (a worktree there is project code). */
-function safeEdit(path: string, cwd: string): boolean {
-  if (path.startsWith("~")) return false;
-  const named = resolve(cwd, path);
+/** The resolved target when it is a plain project file (a worktree under `.claude` is project code); null otherwise. */
+function safeTarget(tool: string, input: Record<string, unknown>, cwd: string): string | null {
+  const path = input.file_path ?? input.notebook_path;
+  if (!EDIT_TOOLS.has(tool) || typeof path !== "string" || path.startsWith("~")) return null;
+  const root = realpathSync(cwd);
+  const named = resolve(root, path);
   const full = realOf(named);
-  const rel = relative(realpathSync(cwd), full);
-  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
-  const inner = rel.split(sep).join("/").replace(/^\.claude\/worktrees\/[^/]+\//i, "");
-  if (/(?:^|\/)\.(?:git|claude)(?:\/|$)/i.test(inner)) return false;
-  return !isSecretPath(named) && !isSecretPath(full) && !isProtectionFile(full, cwd);
+  const inner = (p: string) => relative(root, p).split(sep).join("/").replace(/^\.claude\/worktrees\/[^/]+\//i, "");
+  const rel = relative(root, full);
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  // Both spellings: a link may carry a steering name, or point at a steering file.
+  if ([inner(full), inner(named)].some((p) => RUNS_DIR_RE.test(p) || RUNS_FILE_RE.test(p))) return null;
+  return isSecretPath(named) || isSecretPath(full) || isProtectionFile(full, root) ? null : full;
 }
 
-/** An allow-listed developer line (readers, tests, type check) with no git, no secret file and no file pattern. */
-function safeCommand(command: string, cwd: string): boolean {
-  const calls = shellCalls(command);
-  return calls.length > 0 && isPlainDevLine(command, calls) && calls.every((c) =>
-    c.raw[0] !== "git" && !touchesSecret(c) && !callRunsSecret(c, cwd) && !fileOperands(c).some((f) => /[*?[]/.test(f)));
-}
-
-/** True when a helper's call is harmless enough to wait long for the owner. */
-export function longWait(tool: string, input: Record<string, unknown>, cwd: string, log: (line: string) => void): boolean {
+/** The target as it is now: where the path leads, and its mtime and size or "absent". Null when the call may not wait long. */
+export function fileStamp(tool: string, input: Record<string, unknown>, cwd: string, log: (line: string) => void): string | null {
   try {
-    if (tool === "Bash") return typeof input.command === "string" && safeCommand(input.command, cwd);
-    const path = input.file_path ?? input.notebook_path;
-    return EDIT_TOOLS.has(tool) && typeof path === "string" && safeEdit(path, cwd);
+    const full = safeTarget(tool, input, cwd);
+    if (full === null) return null;
+    const stat = statSync(full, { throwIfNoEntry: false });
+    return `${full}|${stat ? `${stat.mtimeMs}:${stat.size}` : "absent"}`;
   } catch (err) {
-    log(`approval wait: cannot classify a ${tool} call in ${cwd}, keeping the normal timeout: ${(err as Error).message}`);
-    return false;
+    log(`approval wait: cannot check a ${tool} call in ${cwd}, keeping the normal timeout: ${(err as Error).message}`);
+    return null;
   }
 }
 
@@ -71,10 +68,10 @@ export function branchOf(cwd: string, log: (line: string) => void = () => undefi
   }
 }
 
-/** Why an allow given later than `afterMin` must be a deny; null when it stands. */
-export function lateRefusal(card: { createdAt: string; wait: CardWait }, by: string, now: Date, afterMin: number): string | null {
-  if (now.getTime() - Date.parse(card.createdAt) <= afterMin * MINUTE_MS) return null;
-  if (by.startsWith("manager:")) return `Nothing was run: after ${afterMin} minutes only the owner can allow this, not a manager. Ask again if it is still needed.`;
-  if (branchOf(card.wait.cwd) !== card.wait.branch) return "Nothing was run: the project's branch changed while this request waited. Ask again if it is still needed.";
+/** Why a late allow of this card must be a deny; null when the project and the file are as they were. */
+export function lateRefusal(card: { tool: string; input: Record<string, unknown>; wait: CardWait }, log: (line: string) => void = () => undefined): string | null {
+  const { cwd, branch, file } = card.wait;
+  if (branchOf(cwd, log) !== branch) return "Nothing was run: the project's branch changed while this request waited. Ask again if it is still needed.";
+  if (fileStamp(card.tool, card.input, cwd, log) !== file) return "Nothing was run: the file changed while this request waited. Ask again if it is still needed.";
   return null;
 }

@@ -27,6 +27,8 @@ export interface Opts {
   firstTurn?: (rec: ManagerRecord, text: string) => string;
   /** The host's spending pause, as the wiring passes it. */
   paused?: (id: string) => boolean;
+  /** The approval timeout; 0 (never) unless a test is about it. */
+  timeoutMin?: number;
 }
 
 export function setup(o: Opts = {}) {
@@ -36,7 +38,7 @@ export function setup(o: Opts = {}) {
   const cmds: string[][] = [];
   const children: ChatProcess[] = [];
   const clock = { t: T0 };
-  const approvals = new Approvals({ timeoutMin: 0, audit: () => null });
+  const approvals = new Approvals({ timeoutMin: o.timeoutMin ?? 0, audit: () => null });
   const reg = new ManagerRegistry({
     claudeBin: ["bun", o.bin ?? FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
     settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: o.save ?? (() => undefined),

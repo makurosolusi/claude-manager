@@ -16,7 +16,7 @@ const STRANGER = 7;
 const NOW = 1_800_000_000_000;
 useTempHome();
 
-function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null; listen?: InboundDeps["listen"]; listenTimeoutMs?: number; voiceNote?: InboundDeps["voiceNote"]; spoken?: InboundDeps["spoken"] } = {}) {
+function setup(o: { target?: string | null; recordOrder?: (session: string, text: string, by: string) => void; more?: () => boolean; statusNote?: (id: string) => Promise<string | null>; profile?: ProfileScreens; voiceWords?: (id: string, text: string) => string | null; listen?: InboundDeps["listen"]; listenTimeoutMs?: number; voiceNote?: InboundDeps["voiceNote"]; spoken?: InboundDeps["spoken"]; answered?: Record<string, unknown> } = {}) {
   const pushed: OutItem[] = [];
   const apiCalls: { method: string; params: unknown }[] = [];
   const delivered: { id: string; text: string; uuid: string }[] = [];
@@ -50,7 +50,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
     "tasks.digest": { at: NOW, counts: { open: 2, running: 1, done: 0 }, open: [{ id: 1, title: "Login", status: "open" }, { id: 2, title: "Logout", status: "running" }] },
     "workers.control": { results: [{ taskId: "w1", outcome: "paused" }, { taskId: "w2", outcome: "refused" }] },
     approvals: { items: [{ id: "ap1", input: { questions: [{ question: "Which DB?", options: [{ label: "Postgres" }, { label: "SQLite" }] }] } }] },
-    "approval.answer": {}, interrupt: { accepted: true },
+    "approval.answer": o.answered ?? {}, interrupt: { accepted: true },
   };
   const inbound = createInbound({
     pairing, callbacks, api: () => api, push: (i) => void pushed.push(i), target: () => (o.target === undefined ? "m1" : o.target),
@@ -310,6 +310,17 @@ describe("telegram inbound: commands and buttons", () => {
       { verb: "approvals", args: {} }, { verb: "approval.answer", args: { approvalId: "ap0", decision: "deny", by: `telegram:${OWNER}` } },
     ]);
     expect(s.pushed.map((p) => p.text)).toEqual(["Allowed once.", "Denied."]);
+  });
+
+  test("an Allow that became a no says why, in the language he writes", async () => {
+    const s = setup({ answered: { status: "denied", voided: true, by: `telegram:${OWNER}` } });
+    await s.press(s.issue("approval.allow", "ap0", 1000));
+    await s.say("sudah belum yang itu?");
+    await s.press(s.issue("approval.allow", "ap0", 1000));
+    expect(s.pushed.map((p) => p.text).filter((text) => /allowed|diizinkan/i.test(text))).toEqual([
+      "Not allowed: the project or file changed while this waited, so nothing ran.",
+      "Tidak diizinkan: proyek atau berkasnya berubah selama menunggu, jadi tidak ada yang dijalankan.",
+    ]);
   });
 
   test("a question option button answers with that option's label", async () => {

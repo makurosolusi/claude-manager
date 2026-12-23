@@ -51,6 +51,8 @@ export interface Approval {
   always?: boolean;
   /** Set on a card that waits `APPROVAL_LONG_WAIT_MIN`: a late allow is checked against it. */
   wait?: CardWait;
+  /** An allow that was turned into a deny: the project changed, or the card had already expired. */
+  voided?: true;
 }
 
 export interface ApprovalDecision {
@@ -149,12 +151,34 @@ export class Approvals {
       ...(wait ? { wait } : {}),
     };
     this.items.set(approval.id, approval);
-    if (min > 0) {
-      this.timers.set(approval.id, this.setTimer(() => {
-        this.settle(approval.id, { decision: "deny", by: "timeout", message: timeoutMessage(min) }, new Date());
-      }, Math.max(0, end - now.getTime())));
-    }
+    if (min > 0) this.arm(approval.id, min, end - now.getTime());
     return approval;
+  }
+
+  private arm(id: string, min: number, ms: number): void {
+    this.timers.set(id, this.setTimer(() => {
+      this.settle(id, { decision: "deny", by: "timeout", message: timeoutMessage(min) }, new Date());
+    }, Math.max(0, ms)));
+  }
+
+  /** A long-waiting card falls back to the normal timeout, counted from its creation; past that it is denied now. */
+  shorten(id: string, now: Date): void {
+    const a = this.items.get(id);
+    if (!a?.wait || a.status !== "pending") return;
+    delete a.wait;
+    const end = Date.parse(a.createdAt) + this.timeoutMin * MINUTE_MS;
+    a.expiresAt = new Date(end).toISOString();
+    const t = this.timers.get(id);
+    if (t !== undefined) this.clearTimer(t);
+    if (now.getTime() >= end) this.settle(id, { decision: "deny", by: "timeout", message: timeoutMessage(this.timeoutMin) }, now);
+    else this.arm(id, this.timeoutMin, end - now.getTime());
+  }
+
+  /** Why a manager may no longer allow this card: a long wait is the owner's alone past the normal timeout. */
+  managerTooLate(id: string, now: Date): string | null {
+    const a = this.items.get(id);
+    if (!a?.wait || now.getTime() - Date.parse(a.createdAt) <= this.timeoutMin * MINUTE_MS) return null;
+    return `After ${this.timeoutMin} minutes only the owner can allow this, not a manager. It is still waiting for them.`;
   }
 
   get(id: string): Approval | undefined {
@@ -180,6 +204,8 @@ export class Approvals {
     if (payload.always && (decision !== "allow" || !a.suggestions?.length)) {
       throw new CliError(`approval ${id}: "always" needs an allow on a request that carries permission suggestions`, 1, "invalid");
     }
+    const tooLate = decision === "allow" && by.startsWith("manager:") ? this.managerTooLate(id, now) : null;
+    if (tooLate) throw new CliError(tooLate, 1, "conflict");
     return this.resolve(id, { decision, by, ...payload }, now);
   }
 
@@ -211,8 +237,19 @@ export class Approvals {
     const t = this.timers.get(id);
     if (t !== undefined) this.clearTimer(t);
     this.timers.delete(id);
-    const late = d.decision === "allow" && a.wait ? lateRefusal({ createdAt: a.createdAt, wait: a.wait }, d.by, now, this.timeoutMin) : null;
-    if (late) d = { decision: "deny", by: d.by, message: late };
+    if (d.decision === "allow") {
+      // Timers run late after the computer slept, so the expiry holds here too.
+      if (a.expiresAt && now.getTime() >= Date.parse(a.expiresAt)) {
+        d = { decision: "deny", by: "timeout", message: timeoutMessage(Math.round((Date.parse(a.expiresAt) - Date.parse(a.createdAt)) / MINUTE_MS)) };
+        a.voided = true;
+      } else if (a.wait && now.getTime() - Date.parse(a.createdAt) > this.timeoutMin * MINUTE_MS) {
+        const late = lateRefusal({ tool: a.tool, input: a.input, wait: a.wait });
+        if (late) {
+          d = { decision: "deny", by: d.by, message: late };
+          a.voided = true;
+        }
+      }
+    }
     const resolution: Resolution = d.by === "timeout" ? "timeout" : d.by === "away" ? "away" : d.by === BY_TERMINAL ? "terminal" : d.decision;
     Object.assign(a, {
       status: d.decision === "allow" ? "allowed" : "denied", resolution, by: d.by, answeredAt: now.toISOString(),

@@ -1,34 +1,54 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Config } from "../src/config/config.store.ts";
 import { Approvals } from "../src/host/approvals.ts";
-import { longWait } from "../src/host/approvals.wait.ts";
+import { managerAnswer } from "../src/host/approvals.manager.ts";
+import { fileStamp } from "../src/host/approvals.wait.ts";
 import type { ChatProcess } from "../src/host/chat.process.ts";
 import type { PermissionRequest } from "../src/host/chat.permission.ts";
-import type { ManagerRecord } from "../src/host/host.types.ts";
-import { bridgePermission } from "../src/host/manager.permission.ts";
+import { childPaths } from "../src/host/chat.stdio.ts";
+import type { HandoffFile } from "../src/host/host.handoff.types.ts";
+import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
+import { bridgePermission, sleepCards, tendCards } from "../src/host/manager.permission.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { PolicySnapshot } from "../src/policy/policy.types.ts";
+import { t } from "../src/telegram/telegram.lang.ts";
+import { settledText } from "../src/web/components/approval.parts.tsx";
+import { one, projectIn, regs, setup, type Opts } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
-// A helper's harmless card waits 8 h for the owner; everything else keeps 60 min. The clock and timers are fake.
+// A helper's ordinary file edit waits 8 h for the owner; everything else keeps 60 min. The clock and timers are fake.
 
-useTempHome();
+const home = useTempHome();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const NOW = new Date("2026-12-23T08:00:00Z");
 const at = (ms: number) => new Date(NOW.getTime() + ms);
+const setConfig = (c: unknown) => { mkdirSync(home.app, { recursive: true }); writeFileSync(join(home.app, "config.json"), JSON.stringify(c)); };
+const asleep = (cwd: string, from = NOW.getTime()): PolicySnapshot => ({
+  version: 3, compiledBy: "test", configSha: "test", protect: "ask", matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
+  sleep: { since: new Date(from).toISOString(), until: new Date(from + 9 * HOUR).toISOString(), projectDir: cwd, maxContinues: 5 },
+});
+
+afterEach(async () => {
+  setCurrentLang("en");
+  await Promise.all(regs.splice(0).map((r) => r.stopAll()));
+});
 
 function project() {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), "wait-"))); // test-only
   mkdirSync(join(cwd, ".git"));
   writeFileSync(join(cwd, ".git", "HEAD"), "ref: refs/heads/main\n");
   mkdirSync(join(cwd, "src"));
+  writeFileSync(join(cwd, "src", "a.ts"), "a");
   return cwd;
 }
 
 type Carried = Parameters<typeof bridgePermission>[0]["carried"];
 
-function card(o: { cwd?: string; tool?: string; input?: Record<string, unknown>; agentId?: string | null; now?: Date; carried?: Carried } = {}) {
+function card(o: { cwd?: string; tool?: string; input?: Record<string, unknown>; agentId?: string | null; now?: Date; carried?: Carried; known?: boolean } = {}) {
   const cwd = o.cwd ?? project();
   const delays: number[] = [];
   const approvals = new Approvals({ timeoutMin: 60, setTimer: (_fn, ms) => delays.push(ms), clearTimer: () => undefined, audit: () => null });
@@ -38,76 +58,192 @@ function card(o: { cwd?: string; tool?: string; input?: Record<string, unknown>;
   } as PermissionRequest;
   bridgePermission({
     rec: { id: "m1", cwd } as ManagerRecord, child: { answerPermission: () => true } as unknown as ChatProcess, req, now: o.now ?? NOW,
-    changed: () => undefined, log: () => undefined, d: { approvals, loadSnapshot: () => null, onEvent: () => undefined }, ...(o.carried ? { carried: o.carried } : {}),
+    changed: () => undefined, log: () => undefined, knows: () => o.known ?? true,
+    d: { approvals, loadSnapshot: () => null, onEvent: () => undefined }, ...(o.carried ? { carried: o.carried } : {}),
   });
   return { cwd, approvals, delays, a: approvals.pending()[0]! };
 }
 
 describe("which cards wait 8 h", () => {
-  test("a safe edit waits past 60 min and the allow runs", () => {
+  test("an ordinary edit waits past 60 min and the allow runs", () => {
     const { approvals, delays, a } = card();
     expect(delays).toEqual([8 * HOUR]);
     expect(approvals.answer(a.id, "loopback", "allow", {}, at(7 * HOUR)).status).toBe("allowed");
   });
 
-  test("new files, notebooks, worktree files and an allow-listed test line wait too", () => {
+  test("new files, notebooks and worktree files wait too", () => {
     const cwd = project();
-    const ok = (tool: string, input: Record<string, unknown>) => longWait(tool, input, cwd, () => undefined);
+    const ok = (tool: string, input: Record<string, unknown>) => fileStamp(tool, input, cwd, () => undefined) !== null;
     expect(ok("Write", { file_path: join(cwd, "new", "deep", "b.ts") })).toBe(true);
     expect(ok("NotebookEdit", { notebook_path: join(cwd, "n.ipynb") })).toBe(true);
     expect(ok("Edit", { file_path: join(cwd, ".claude", "worktrees", "agent-1", "src", "a.ts") })).toBe(true);
-    expect(ok("Bash", { command: "bun test test/a.test.ts && bunx tsc --noEmit" })).toBe(true);
   });
 
-  test.each([
-    "git push origin main", "git status", "rm -rf dist", "rm a.txt", "bash -c 'ls'", "eval ls", "ls | xargs cat", "cat .env", "cat .e*",
-    "echo x > a.txt", "npm publish", "bun run build", "cat $HOME/x",
-  ])("Bash %p stays at 60 min", (command) => {
+  test.each(["bun test test/a.test.ts", "bunx tsc --noEmit", "ls", "cat src/a.ts", "git status"])("Bash %p stays at 60 min", (command) => {
     expect(card({ tool: "Bash", input: { command } }).delays).toEqual([HOUR]);
   });
 
-  test("secret, outside, git, settings and linked paths, MCP and unknown tools stay at 60 min", () => {
+  test.each([
+    "package.json", "web/package.json", "bunfig.toml", "bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "npm-shrinkwrap.json", "tsconfig.json", "tsconfig.build.json",
+    ".github/workflows/ci.yml", ".husky/pre-commit", ".githooks/pre-push", ".mcp.json", ".vscode/tasks.json", "CLAUDE.md", "docs/AGENTS.md", "node_modules/x/index.js", "scripts/build.ts",
+    ".env", ".env.example", "Makefile", "deploy.sh", ".git/hooks/pre-commit", ".claude/settings.json", ".claude/worktrees/agent-1/package.json",
+  ])("%p runs code or steers agents: 60 min", (path) => {
+    const cwd = project();
+    expect(card({ cwd, input: { file_path: join(cwd, path) } }).delays).toEqual([HOUR]);
+  });
+
+  test("outside and linked paths, MCP and unknown tools, the manager's own request and an unknown helper stay at 60 min", () => {
     const cwd = project();
     symlinkSync(tmpdir(), join(cwd, "out"));
     symlinkSync(join(tmpdir(), "nowhere-431"), join(cwd, "dangling"));
-    const paths = [".env", "../x.ts", "/etc/hosts", ".git/hooks/pre-commit", ".claude/settings.json", "out/x.ts", "dangling"];
-    for (const p of paths) expect([p, card({ cwd, input: { file_path: p.startsWith("/") ? p : join(cwd, p) } }).delays]).toEqual([p, [HOUR]]);
+    writeFileSync(join(cwd, "package.json"), "{}");
+    symlinkSync(join(cwd, "package.json"), join(cwd, "src", "pkg.ts"));
+    for (const p of ["../x.ts", "/etc/hosts", "out/x.ts", "dangling", "src/pkg.ts"]) {
+      expect([p, card({ cwd, input: { file_path: p.startsWith("/") ? p : join(cwd, p) } }).delays]).toEqual([p, [HOUR]]);
+    }
     for (const tool of ["mcp__x__write", "SomethingElse"]) expect(card({ cwd, tool }).delays).toEqual([HOUR]);
-  });
-
-  test("the manager's own request stays at 60 min", () => {
     expect(card({ agentId: null }).delays).toEqual([HOUR]);
+    expect(card({ known: false }).delays).toEqual([HOUR]);
   });
 });
 
 describe("a late allow", () => {
-  test("is a deny when the branch changed after 60 min, but not before", () => {
-    const early = card();
-    writeFileSync(join(early.cwd, ".git", "HEAD"), "ref: refs/heads/other\n");
-    expect(early.approvals.answer(early.a.id, "loopback", "allow", {}, at(59 * MIN)).status).toBe("allowed");
-    const late = card();
-    writeFileSync(join(late.cwd, ".git", "HEAD"), "ref: refs/heads/other\n");
-    expect(late.approvals.answer(late.a.id, "loopback", "allow", {}, at(2 * HOUR))).toMatchObject({ status: "denied", message: expect.stringContaining("branch changed") });
+  const voidedBy = (change: (cwd: string) => void, path = "src/a.ts") => {
+    const cwd = project();
+    const r = card({ cwd, input: { file_path: join(cwd, path) } });
+    expect(r.delays).toEqual([8 * HOUR]);
+    change(cwd);
+    return r.approvals.answer(r.a.id, "loopback", "allow", {}, at(2 * HOUR));
+  };
+
+  test("is a deny after the branch or the file changed, or a new link appeared in the path", () => {
+    expect(voidedBy((cwd) => writeFileSync(join(cwd, ".git", "HEAD"), "ref: refs/heads/other\n"))).toMatchObject({ status: "denied", voided: true, message: expect.stringContaining("branch changed") });
+    expect(voidedBy((cwd) => writeFileSync(join(cwd, "src", "a.ts"), "changed"))).toMatchObject({ status: "denied", message: expect.stringContaining("file changed") });
+    expect(voidedBy((cwd) => writeFileSync(join(cwd, "src", "new.ts"), "x"), "src/new.ts")).toMatchObject({ status: "denied" });
+    expect(voidedBy((cwd) => (mkdirSync(join(cwd, "lib")), symlinkSync(join(cwd, "lib"), join(cwd, "src", "gen"))), "src/gen/b.ts")).toMatchObject({ status: "denied", voided: true });
   });
 
-  test("by a manager is a deny after 60 min, but not before", () => {
-    const early = card();
-    expect(early.approvals.answer(early.a.id, "manager:m1", "allow", {}, at(59 * MIN)).status).toBe("allowed");
-    const late = card();
-    expect(late.approvals.answer(late.a.id, "manager:m1", "allow", {}, at(61 * MIN))).toMatchObject({ status: "denied", message: expect.stringContaining("only the owner") });
+  test("before 60 min nothing is checked again", () => {
+    const r = card();
+    writeFileSync(join(r.cwd, "src", "a.ts"), "changed");
+    expect(r.approvals.answer(r.a.id, "loopback", "allow", {}, at(59 * MIN)).status).toBe("allowed");
+  });
+
+  test("an allow past the expiry is a deny even when the timer has not fired", () => {
+    const r = card();
+    expect(r.approvals.answer(r.a.id, "loopback", "allow", {}, at(9 * HOUR))).toMatchObject({ status: "denied", by: "timeout", voided: true });
+  });
+
+  test("by a manager is refused after 60 min, not logged, and the card stays for the owner", async () => {
+    const r = card();
+    const logged: unknown[] = [];
+    const answer = (now: Date) => managerAnswer({ managerId: "m1", approvalId: r.a.id, decision: "allow", reason: "an ordinary edit inside the project" }, {
+      approvals: r.approvals, loadConfig: () => ({ managerApprovals: true }) as unknown as Config, loadSnapshot: () => ({ ...asleep(r.cwd), sleep: undefined }),
+      cwdOf: () => r.cwd, now: () => now, record: ((line: unknown) => void logged.push(line)) as never,
+    });
+    await expect(answer(at(61 * MIN))).rejects.toThrow("only the owner");
+    expect(() => r.approvals.answer(r.a.id, "manager:m1", "allow", {}, at(61 * MIN))).toThrow("only the owner");
+    expect([logged.length, r.a.status]).toEqual([0, "pending"]);
+    expect((await answer(at(59 * MIN))).status).toBe("allowed");
+  });
+
+  test("tells him why in his language", () => {
+    const denied = { status: "denied" as const, voided: true as const, by: "loopback" };
+    expect(settledText(denied, {})).toBe("Not allowed: the project or file changed while this waited, so nothing ran");
+    expect(settledText({ ...denied, by: "timeout" }, {})).toContain("already expired");
+    setCurrentLang("id");
+    expect(settledText(denied, {})).toStartWith("Tidak diizinkan: proyek atau berkasnya berubah");
+    expect(t("id").voided(true)).toContain("sudah kedaluwarsa");
+    expect(t("en").voided(false)).toContain("changed while this waited");
   });
 });
 
-describe("after a host handoff", () => {
-  test("a card restored at 7 h has 1 h left and keeps the old branch", () => {
-    const cwd = project();
-    const r = card({ cwd, now: at(7 * HOUR), carried: { id: "a1", createdAt: NOW.toISOString(), branch: "ref: refs/heads/old" } });
-    expect(r.delays).toEqual([HOUR]);
-    expect([r.a.id, r.a.createdAt]).toEqual(["a1", NOW.toISOString()]);
-    expect(r.approvals.answer("a1", "loopback", "allow", {}, at(7 * HOUR + MIN)).status).toBe("denied");
+describe("the helper and sleep", () => {
+  test("an ended helper's card is denied; an unknown helper's keeps 60 min from its creation", () => {
+    const ended = card();
+    tendCards([ended.a], () => ({ status: "completed" }), ended.approvals, at(MIN));
+    expect(ended.a).toMatchObject({ status: "denied", by: "host" });
+    const unknown = card();
+    tendCards([unknown.a], () => null, unknown.approvals, at(10 * MIN));
+    expect([unknown.a.status, unknown.a.expiresAt, unknown.delays.at(-1)]).toEqual(["pending", at(HOUR).toISOString(), 50 * MIN]);
+    const old = card();
+    tendCards([old.a], () => null, old.approvals, at(2 * HOUR));
+    expect(old.a).toMatchObject({ status: "denied", by: "timeout" });
   });
 
-  test("a short card stays short and its clock does not start again", () => {
-    expect(card({ now: at(50 * MIN), carried: { createdAt: NOW.toISOString() } }).delays).toEqual([10 * MIN]);
+  const sleepStart = (r: ReturnType<typeof card>, o: { told?: string[]; timers?: (() => void)[] }) => sleepCards([r.a], {
+    d: { approvals: r.approvals }, log: () => undefined, managerId: "m1", cwd: r.cwd, snapshot: asleep(r.cwd), now: NOW,
+    notify: async (text) => void o.told?.push(text), setTimer: (fn) => o.timers?.push(fn), clearTimer: () => undefined,
   });
+
+  test("sleep starting denies a long card at once without the manager path", () => {
+    setConfig({ managerApprovals: false });
+    const r = card();
+    sleepStart(r, {});
+    expect(r.a).toMatchObject({ status: "denied", by: "away", message: expect.stringContaining("Queued for the owner") });
+  });
+
+  test("with the manager path it gets the same grace window as a new card", () => {
+    setConfig({});
+    const r = card();
+    const [told, timers]: [string[], (() => void)[]] = [[], []];
+    sleepStart(r, { told, timers });
+    expect([r.a.status, told.length, timers.length]).toEqual(["pending", 1, 1]);
+    timers[0]!();
+    expect(r.a).toMatchObject({ status: "denied", by: "away" });
+  });
+});
+
+describe("in a running host (fake claude child)", () => {
+  /** A helper starts, then asks to edit `src/a.ts`, as the CLI writes it on stdout. */
+  async function asking(o: Opts) {
+    let saved: HostState | null = null;
+    const opts: Opts = { ...o, timeoutMin: 60, save: (s) => void (saved = structuredClone(s)) };
+    const r = setup(opts);
+    const cwd = projectIn(home.home, "p1");
+    mkdirSync(join(cwd, "src"), { recursive: true });
+    writeFileSync(join(cwd, "src", "a.ts"), "a");
+    const rec = await r.reg.start({ cwd });
+    const say = (line: unknown) => appendFileSync(childPaths(rec.id).out, `${JSON.stringify(line)}\n`);
+    say({ type: "assistant", message: { id: "m9", role: "assistant", content: [{ type: "tool_use", id: "toolu_w1", name: "Agent", input: { run_in_background: true, description: "edit", prompt: "p" } }] } });
+    say({ type: "system", subtype: "task_started", task_id: "aw1", tool_use_id: "toolu_w1", agent_id: "aw1", task_type: "local_agent", description: "edit" });
+    say({ type: "control_request", request_id: "r-1", request: { subtype: "can_use_tool", tool_name: "Edit", input: { file_path: join(cwd, "src", "a.ts") }, agent_id: "aw1" } });
+    const a = await r.approval();
+    expect(a.wait).toBeDefined();
+    return { r, opts, rec, cwd, a, say, state: () => saved! };
+  }
+
+  test("the new card is in the checkpoint, and a handoff 7 h later keeps its id, age and file", async () => {
+    const h = await asking({});
+    const path = childPaths(h.rec.id).handoff;
+    const read = () => (existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as HandoffFile) : undefined);
+    const saved = await h.r.until(() => (read()?.approvalClocks?.["r-1"] ? read() : undefined), "the checkpoint with the card");
+    expect(saved.approvalIds).toEqual({ "r-1": h.a.id });
+    expect(saved.approvalClocks!["r-1"]).toEqual({ createdAt: h.a.createdAt, branch: h.a.wait!.branch, file: h.a.wait!.file });
+
+    regs.splice(regs.indexOf(h.r.reg), 1); // handed off: this registry must not stop the child
+    expect((await h.r.reg.handoffAll()).handedOff).toEqual([h.rec.id]);
+    const next = setup({ state: h.state(), timeoutMin: 60 });
+    next.clock.t += 7 * HOUR;
+    await next.reg.reattachAll();
+    const restored = next.approvals.get(h.a.id)!;
+    expect(restored).toMatchObject({ status: "pending", createdAt: h.a.createdAt, expiresAt: h.a.expiresAt, wait: h.a.wait });
+    expect(next.approvals.answer(h.a.id, "owner", "allow", {}, new Date(next.clock.t)).status).toBe("allowed");
+  }, 20_000);
+
+  test("sleep starting reaches the pending card", async () => {
+    setConfig({ managerApprovals: false });
+    const h = await asking({});
+    h.opts.snapshot = asleep(h.cwd, h.r.clock.t);
+    h.r.reg.sleepStarted();
+    expect(h.r.approvals.get(h.a.id)).toMatchObject({ status: "denied", by: "away" });
+    expect(one(h.r.reg, h.rec.id).status).not.toBe("needs_you");
+  }, 20_000);
+
+  test("a helper that ends takes its card with it", async () => {
+    const h = await asking({});
+    h.say({ type: "system", subtype: "task_notification", task_id: "aw1", tool_use_id: "toolu_w1", status: "completed", summary: "done" });
+    const done = await h.r.until(() => (h.r.approvals.get(h.a.id)!.status === "pending" ? undefined : h.r.approvals.get(h.a.id)), "the deny");
+    expect(done).toMatchObject({ status: "denied", by: "host" });
+  }, 20_000);
 });

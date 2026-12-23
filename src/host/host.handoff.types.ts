@@ -81,8 +81,9 @@ export interface ChildSnapshot {
 
 export interface HandoffClock {
   createdAt: string;
-  /** Only on a long-waiting card: the manager folder's branch when it was made. */
+  /** Only on a long-waiting card: the manager folder's branch and the target file's stamp when it was made. */
   branch?: string;
+  file?: string;
 }
 
 /** `handoff.json`. */

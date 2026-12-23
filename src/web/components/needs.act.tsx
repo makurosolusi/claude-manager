@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
+import { voidedText } from "@/components/approval.parts.tsx";
 import { answerAll } from "@/components/policy.request.group.tsx";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
@@ -56,17 +57,19 @@ export function ClosedLine({ titles, undo }: { titles: readonly string[]; undo?:
   );
 }
 
-/** Answers equal approvals one by one, never with "always"; one that somebody answered first is left as it is. */
-async function approve(ids: readonly string[], body: Parameters<typeof answerApproval>[1]): Promise<void> {
+/** Answers equal approvals one by one, never with "always"; one that somebody answered first is left as it is. Returns why a yes became a no. */
+async function approve(ids: readonly string[], body: Parameters<typeof answerApproval>[1]): Promise<string | null> {
+  let voided: string | null = null;
   try {
     for (const id of ids) {
-      try { await answerApproval(id, body); }
+      try { voided = voidedText(await answerApproval(id, body)) ?? voided; }
       catch (e) { if (!(e instanceof ManagersApiError && e.status === 409)) throw e; }
     }
   } finally {
     refreshInbox();
     void refreshNeeds();
   }
+  return voided;
 }
 
 async function answer(answers: readonly OwnerAnswer[]): Promise<Done> {
@@ -78,9 +81,10 @@ async function answer(answers: readonly OwnerAnswer[]): Promise<Done> {
 export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonly RequestView[]): Promise<Done> {
   switch (act.kind) {
     case "answer": return answer([{ id: act.id, answer: act.answer }]);
-    case "approve":
-      await approve(act.ids, { decision: act.allow ? "allow" : "deny", ...(act.message ? { message: act.message } : {}) });
-      return { text: act.allow ? SAY().allowed : SAY().denied };
+    case "approve": {
+      const voided = await approve(act.ids, { decision: act.allow ? "allow" : "deny", ...(act.message ? { message: act.message } : {}) });
+      return { text: voided ?? (act.allow ? SAY().allowed : SAY().denied) };
+    }
     case "policy":
       await answerAll(requests.filter((r) => act.ids.includes(r.id)), act.allow ? "approve" : "deny").finally(() => { refreshInbox(); void refreshNeeds(); });
       return { text: act.allow ? SAY().approved : SAY().denied };

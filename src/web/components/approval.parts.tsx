@@ -27,6 +27,7 @@ const SAY = words(
     planReady: "Plan ready —", review: "review the plan above", inChat: "in the chat",
     waiting: (tool: string) => `${tool} waiting in terminal`, waitingIn: "Waiting in terminal", openTerminal: "Open terminal",
     blocked: (tool: string) => `Blocked by Protection: ${tool || "tool"}, one step was stopped.`, rules: "Review rules", details: "Details", denial: denialText,
+    changed: "Not allowed: the project or file changed while this waited, so nothing ran", expired: "Not allowed: this request had already expired, so nothing ran",
   },
   {
     gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
@@ -37,6 +38,7 @@ const SAY = words(
     denial: (kind, tool) => (kind === "connection"
       ? "Satu langkah yang bisa membaca kunci masuk Anda yang tersimpan dihentikan. Tidak ada yang dibaca."
       : `Satu langkah ${tool || "alat"} dihentikan: aturan keamanan claude-manager tidak mengizinkannya.`),
+    changed: "Tidak diizinkan: proyek atau berkasnya berubah selama menunggu, jadi tidak ada yang dijalankan", expired: "Tidak diizinkan: permintaan ini sudah kedaluwarsa, jadi tidak ada yang dijalankan",
   },
 );
 /** Button class shared by the cards: full-width tap targets at phone width. */
@@ -52,9 +54,12 @@ export function ApprovalReadOnlyHint() {
   );
 }
 
+/** Why his yes became a no; null for any other answer. */
+export const voidedText = (a: Pick<Approval, "voided" | "by">): string | null => (a.voided ? (a.by === "timeout" ? SAY().expired : SAY().changed) : null);
+
 /** "Allowed from Laptop", or how it ended without an answer from him ("Answered in the terminal": its outcome is unknown). */
-export const settledText = (a: Pick<Approval, "status" | "by">, names: Record<string, string>): string =>
-  endedByItself(a.by) ?? SAY().answeredFrom(a.status === "allowed", whoAnswered(a.by, names));
+export const settledText = (a: Pick<Approval, "status" | "by" | "voided">, names: Record<string, string>): string =>
+  voidedText(a) ?? endedByItself(a.by) ?? SAY().answeredFrom(a.status === "allowed", whoAnswered(a.by, names));
 
 /** Rule suggestions the CLI attached to a tool prompt ("Always allow in this project"); none for questions, plans and prompts without any. */
 export const suggestionsOf = (a: Approval): unknown[] => {
