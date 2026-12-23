@@ -6,27 +6,40 @@ import { fmtRelative } from "@/lib/format.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
 import { PRIORITY_TONE, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText, type RemoteRow } from "@/lib/tasks.view.ts";
 import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+import { words } from "../../lang/lang.ts";
 
 interface ListProps { items: TaskListItem[]; href: (id: number) => string; now: number; more: boolean; onMore: () => void }
 
+const SAY = words(
+  {
+    tasks: "Tasks", tok: (n: string) => `${n} tok · `, more: "Load more", others: "Other machines", readOnly: "open tasks only, read-only",
+    on: (ref: string, title: string, machine: string) => `${ref} ${title} on ${machine}`,
+  },
+  {
+    tasks: "Tugas", tok: (n) => `${n} tok · `, more: "Muat lagi", others: "Mesin lain", readOnly: "hanya tugas terbuka, hanya baca",
+    on: (ref, title, machine) => `${ref} ${title} di ${machine}`,
+  },
+);
+
 /** One row per task: a table from `sm` up, stacked lines on a phone. */
 export function TasksList({ items, href, now, more, onMore }: ListProps) {
+  const say = SAY();
   return (
     <div className="flex flex-col gap-2">
-      <ul aria-label="Tasks" className="flex flex-col divide-y rounded-lg border">
+      <ul aria-label={say.tasks}className="flex flex-col divide-y rounded-lg border">
         {items.map((t) => (
           <li key={t.id}>
             <a href={href(t.id)} aria-label={`${taskRef(t.id)} ${cardTitle(t)}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40">
               <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span>
               <span className="min-w-0 flex-1 basis-40 font-medium break-words">{cardTitle(t)}</span>
-              <ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL[t.status]}</ToneBadge>
+              <ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge>
               <span className="flex flex-wrap gap-1"><TaskChips t={t} now={now} /></span>
-              <span className="ml-auto text-xs text-muted-foreground">{t.tokens != null ? `${tokensText(t.tokens)} tok · ` : ""}{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
+              <span className="ml-auto text-xs text-muted-foreground">{t.tokens != null ? say.tok(tokensText(t.tokens)) : ""}{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
             </a>
           </li>
         ))}
       </ul>
-      {more && <Button variant="outline" size="sm" onClick={onMore} className="self-center">Load more</Button>}
+      {more && <Button variant="outline" size="sm" onClick={onMore} className="self-center">{say.more}</Button>}
     </div>
   );
 }
@@ -34,9 +47,10 @@ export function TasksList({ items, href, now, more, onMore }: ListProps) {
 /** Open tasks of the other machines: tagged with the machine, read-only, opening on that machine's dashboard. */
 export function RemoteTasks({ rows, now }: { rows: RemoteRow[]; now: number }) {
   if (rows.length === 0) return null;
+  const say = SAY();
   return (
-    <section aria-label="Other machines" className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">Other machines <span className="text-xs font-normal text-muted-foreground">open tasks only, read-only</span></h3>
+    <section aria-label={say.others} className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold">{say.others} <span className="text-xs font-normal text-muted-foreground">{say.readOnly}</span></h3>
       <ul className="flex flex-col divide-y rounded-lg border">
         {rows.map((r) => {
           const body = (
@@ -44,7 +58,7 @@ export function RemoteTasks({ rows, now }: { rows: RemoteRow[]; now: number }) {
               <ToneBadge>{r.machine}</ToneBadge>
               <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{taskRef(r.task.id)}</span>
               <span className="min-w-0 flex-1 basis-40 font-medium break-words">{r.task.title}</span>
-              <ToneBadge tone={STATUS_TONE[r.task.status]}>{STATUS_LABEL[r.task.status]}</ToneBadge>
+              <ToneBadge tone={STATUS_TONE[r.task.status]}>{STATUS_LABEL()[r.task.status]}</ToneBadge>
               {r.task.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[r.task.priority]}>{priorityLabel(r.task.priority)}</ToneBadge>}
               <span className="ml-auto text-xs text-muted-foreground">{fmtRelative(new Date(r.task.updatedAt).toISOString(), now)}</span>
               {r.href && <ExternalLink aria-hidden className="size-3.5 text-muted-foreground" />}
@@ -53,7 +67,7 @@ export function RemoteTasks({ rows, now }: { rows: RemoteRow[]; now: number }) {
           const cls = "flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm";
           return (
             <li key={`${r.machine}:${r.task.id}`}>
-              {r.href ? <a href={r.href} target="_blank" rel="noreferrer" aria-label={`${taskRef(r.task.id)} ${r.task.title} on ${r.machine}`} className={`${cls} hover:bg-accent`}>{body}</a> : <div className={cls}>{body}</div>}
+              {r.href ? <a href={r.href} target="_blank" rel="noreferrer" aria-label={say.on(taskRef(r.task.id), r.task.title, r.machine)} className={`${cls} hover:bg-accent`}>{body}</a> : <div className={cls}>{body}</div>}
             </li>
           );
         })}

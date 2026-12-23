@@ -25,19 +25,33 @@ import { taskOf, tasksHref } from "@/lib/tasks.route.ts";
 import { distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, useWide, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
+import { words } from "../../lang/lang.ts";
 import { taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
 
 const SEARCH_DEBOUNCE_MS = 300;
 /** Rows of "Needs you" and cards of "For the team" shown above the board on the other tabs; the Needs you tab shows them all. */
 const STRIP_MAX = 3;
 
-const isFiltered = (f: TaskFilters) => !!(f.q || f.statuses.length || f.manager || f.agent);
+const SAY = words(
+  {
+    newTask: "New task", clear: "Clear filters", manager: (id: string) => `Manager ${id} (removed)`, thisProject: "This project", status: "Status", insights: "Insights",
+    failed: (why: string) => `Could not read the tasks: ${why}`, retry: "Retry", loading: "Loading tasks", noDocs: "No documents here", docsLine: "Research and plan documents of the project show up here.",
+    noTasks: "No tasks here", filtered: "No task matches these filters.", tasksLine: "The manager's tasks and the ones you create show up here.",
+  },
+  {
+    newTask: "Tugas baru", clear: "Kosongkan filter", manager: (id) => `Manager ${id} (sudah dihapus)`, thisProject: "Proyek ini", status: "Status", insights: "Wawasan",
+    failed: (why) => `Tugas tidak bisa dibaca: ${why}`, retry: "Coba lagi", loading: "Memuat tugas", noDocs: "Tidak ada dokumen di sini", docsLine: "Dokumen riset dan rencana proyek tampil di sini.",
+    noTasks: "Tidak ada tugas di sini", filtered: "Tidak ada tugas yang cocok dengan filter ini.", tasksLine: "Tugas dari manager dan yang Anda buat tampil di sini.",
+  },
+);
+
+const isFiltered = (f: TaskFilters) =>!!(f.q || f.statuses.length || f.manager || f.agent);
 
 /** Actions of the "No tasks here" state: "Clear filters" first when a filter hides tasks, and "New task" when the owner can create one. */
 export function emptyActions(f: TaskFilters, go: (next: TaskFilters) => void, onNew?: () => void): { action?: EmptyAction; secondary?: EmptyAction } {
-  const create = onNew ? { label: "New task", onClick: onNew } : undefined;
+  const create = onNew ? { label: SAY().newTask, onClick: onNew } : undefined;
   if (!isFiltered(f)) return { action: create };
-  return { action: { label: "Clear filters", onClick: () => go({ ...f, q: "", statuses: [], manager: "", agent: "" }) }, secondary: create };
+  return { action: { label: SAY().clear,onClick: () => go({ ...f, q: "", statuses: [], manager: "", agent: "" }) }, secondary: create };
 }
 
 interface Props { params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean }
@@ -80,7 +94,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   }, [canCreate, taskId, creating]);
   const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m) }));
   const activity = useLastActivity(managers, t.items.length);
-  const labelOf =(id: string) => managers.find((m) => m.id === id)?.label ?? `Manager ${id.slice(0, 8)} (removed)`;
+  const labelOf =(id: string) => managers.find((m) => m.id === id)?.label ?? SAY().manager(id.slice(0, 8));
   const newest = [...recents.live].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
   const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
   const managerIds = useMemo(() => distinct([...t.items.map((i) => i.managerId), f.manager]), [t.items, f.manager]);
@@ -96,15 +110,16 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const acts = emptyActions(f, go, canCreate ? () => setCreating(true) : undefined);
   // Insights (Last activity, Analytics) is one closed line below lg, so the list comes first on small screens; open from lg.
   const wide = useWide();
+  const say = SAY();
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
-      <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={count || null} projectName={root ? root.name : "This project"}
+      <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={count || null} projectName={root ? root.name : say.thisProject}
         managerIds={managerIds} labelOf={labelOf} agents={agents} machines={local !== false} onNew={canCreate ? () => setCreating(true) : undefined} />
       {f.mode === "list" && !needs && (
         <ScrollFade className="-mx-1 shrink-0 px-1 py-0.5">
-          <div role="group" aria-label="Status" className="flex w-max gap-1.5">
+          <div role="group" aria-label={say.status}className="flex w-max gap-1.5">
             {TASK_STATUSES.map((s) => (
-              <button key={s} type="button" aria-pressed={f.statuses.includes(s)} onClick={() => toggle(s)} className={cn("inline-flex h-7 flex-none items-center rounded-full border px-2.5 text-xs whitespace-nowrap focus-ring max-sm:min-h-11", f.statuses.includes(s) ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent")}>{STATUS_LABEL[s]}{t.counts ? ` ${t.counts[s]}` : ""}</button>
+              <button key={s} type="button" aria-pressed={f.statuses.includes(s)} onClick={() => toggle(s)} className={cn("inline-flex h-7 flex-none items-center rounded-full border px-2.5 text-xs whitespace-nowrap focus-ring max-sm:min-h-11", f.statuses.includes(s) ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent")}>{STATUS_LABEL()[s]}{t.counts ? ` ${t.counts[s]}` : ""}</button>
             ))}
           </div>
         </ScrollFade>
@@ -114,17 +129,17 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}
       {!needs && f.tab !== "docs" && t.items.length > 0 && (
-        <PanelSection title="Insights" collapsible defaultOpen={wide} className="shrink-0">
+        <PanelSection title={say.insights}collapsible defaultOpen={wide} className="shrink-0">
           <LastActivity rows={activity} />
           <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length}
             links={{ list: tasksHref(params, paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
         </PanelSection>
       )}
-      {t.error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the tasks: {t.error} <button type="button" onClick={t.reload} className="underline">Retry</button></p>}
-      {t.loading && t.items.length === 0 && <div role="status" aria-label="Loading tasks" className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
+      {t.error && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(t.error)} <button type="button" onClick={t.reload} className="underline">{say.retry}</button></p>}
+      {t.loading && t.items.length === 0 && <div role="status" aria-label={say.loading}className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
       {empty && (f.tab === "docs"
-        ? <EmptyState size="compact" icon={FileText} title="No documents here" line="Research and plan documents of the project show up here." />
-        : <EmptyState size="compact" icon={List} title="No tasks here" line={filtered ? "No task matches these filters." : "The manager's tasks and the ones you create show up here."}
+        ? <EmptyState size="compact" icon={FileText} title={say.noDocs} line={say.docsLine} />
+        : <EmptyState size="compact" icon={List} title={say.noTasks} line={filtered ? say.filtered : say.tasksLine}
             {...acts} />)}
       {!needs && t.items.length > 0 && (f.mode === "board"
         ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} />

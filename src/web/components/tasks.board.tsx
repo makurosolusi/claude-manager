@@ -7,7 +7,28 @@ import { boardColumns, boardKey, columnOrder, doneGroups, dropAction, type Board
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import { BOARD_COLUMNS, mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
-import { PRIORITY_LABELS, taskRef, type TaskListItem, type TaskStatus } from "../../tasks/tasks.types.ts";
+import { taskRef, type TaskListItem, type TaskStatus } from "../../tasks/tasks.types.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    unverified: "unverified", merge: "merge not detected", to: (status: string) => `to ${status}`, toPriority: (p: string) => `to ${p} priority`,
+    moved: (ref: string, what: string) => `Moved ${ref} ${what}.`, changed: (ref: string) => `${ref} changed meanwhile and was not moved. The board now shows where it is.`,
+    failed: (ref: string, what: string, why: string) => `Could not move ${ref} ${what}: ${why}`, board: "Task board", tasks: (n: number) => `${n} task${n === 1 ? "" : "s"}`,
+    nothing: "Nothing here.", done: { Today: "Today", "This week": "This week", Older: "Older" }, more: (n: number) => `Show more (${n} left)`,
+    keys: "Arrows move between cards. Alt+Left or Right moves a card to the next status, Alt+Up or Down changes its priority. On a card in Review, A accepts it and B sends it back. Drag a card to move it.",
+    cancelled: (n: number) => `Cancelled (${n})`, drop: "drop a card here to cancel it",
+  },
+  {
+    unverified: "belum diperiksa", merge: "merge belum terlihat", to: (status) => `ke ${status}`, toPriority: (p) => `ke prioritas ${p}`,
+    moved: (ref, what) => `${ref} dipindahkan ${what}.`, changed: (ref) => `${ref} sudah berubah sementara itu, jadi tidak dipindahkan. Papan kini menunjukkan posisinya.`,
+    failed: (ref, what, why) => `${ref} tidak bisa dipindahkan ${what}: ${why}`, board: "Papan tugas", tasks: (n) => `${fmtInt(n)} tugas`,
+    nothing: "Tidak ada apa-apa di sini.", done: { Today: "Hari ini", "This week": "Minggu ini", Older: "Lebih lama" }, more: (n) => `Tampilkan lagi (tersisa ${fmtInt(n)})`,
+    keys: "Tombol panah berpindah antarkartu. Alt+Kiri atau Kanan memindahkan kartu ke status berikutnya, Alt+Atas atau Bawah mengubah prioritasnya. Pada kartu yang perlu dicek, A menerimanya dan B mengirimnya balik. Seret kartu untuk memindahkannya.",
+    cancelled: (n) => `Dibatalkan (${fmtInt(n)})`, drop: "taruh kartu di sini untuk membatalkannya",
+  },
+);
 
 /** The chips a task shows in a row and in the drawer: priority (when not normal), assignee, unverified, merge not detected. */
 export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assigneeName" | "unverified" | "status" | "updatedAt">; now: number }) {
@@ -15,8 +36,8 @@ export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assi
     <>
       {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
       {t.assigneeName && <ToneBadge icon={User}>{t.assigneeName}</ToneBadge>}
-      {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>unverified</ToneBadge>}
-      {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>merge not detected</ToneBadge>}
+      {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>{SAY().unverified}</ToneBadge>}
+      {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>{SAY().merge}</ToneBadge>}
     </>
   );
 }
@@ -71,19 +92,20 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
   const run = useCallback(async (a: BoardAction) => {
     const t = items.find((x) => x.id === a.id);
     if (!t || a.kind === "focus") return;
-    const what = a.kind === "status" ? `to ${STATUS_LABEL[a.to]}` : `to ${PRIORITY_LABELS[a.to]} priority`;
+    const say = SAY();
+    const what = a.kind === "status" ? say.to(STATUS_LABEL()[a.to]) : say.toPriority(priorityLabel(a.to));
     setNotice(null);
     try {
       if (a.kind === "status") await setStatus(a.id, a.to, t.status);
       else await setPriority(a.id, a.to);
-      setSaid(`Moved ${taskRef(a.id)} ${what}.`);
+      setSaid(say.moved(taskRef(a.id), what));
       onMoved?.();
     } catch (e) {
       // 409: the task moved after this board was drawn (manager, ticker, another tab). Show its real place, move nothing.
       if (e instanceof ApiWriteError && e.status === CONFLICT) {
-        setNotice(`${taskRef(a.id)} changed meanwhile and was not moved. The board now shows where it is.`);
+        setNotice(say.changed(taskRef(a.id)));
         onMoved?.();
-      } else setNotice(`Could not move ${taskRef(a.id)} ${what}: ${whyFailed(e)}`);
+      } else setNotice(say.failed(taskRef(a.id), what, whyFailed(e)));
     }
   }, [items, onMoved]);
 
@@ -132,40 +154,42 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
     },
   });
   const tabId = focusId != null && byId(focusId) ? focusId : cols.find((c) => c.length)?.[0]?.id;
+  const t = SAY();
+  const status = STATUS_LABEL();
 
   return (
     <div ref={root} className="flex min-h-[max(20rem,75dvh)] flex-1 flex-col gap-3" onKeyDown={onKey}>
       <p role="status" aria-live="polite" className="sr-only">{said}</p>
       {notice && <p role="alert" className="text-xs text-tone-danger-fg">{notice}</p>}
-      <div ref={scroller} role="list" aria-label="Task board" aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}
+      <div ref={scroller} role="list" aria-label={t.board} aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}
         style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end) }}
         className="grid min-h-0 flex-1 auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-auto overscroll-x-contain pb-2">
         {columns.map((s, i) => {
           const all = cols[i]!;
           const n = counts?.[s] ?? all.length;
           return (
-            <section key={s} role="listitem" aria-label={STATUS_LABEL[s]} {...dropOn(s)}
+            <section key={s} role="listitem" aria-label={status[s]}{...dropOn(s)}
               className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 px-2 pb-2", over === s && "ring-2 ring-ring/50")}>
               <h3 className="sticky top-0 z-10 -mx-2 flex items-center gap-2 rounded-t-lg bg-muted px-3 py-2 text-xs font-semibold">
-                <ToneBadge tone={STATUS_TONE[s]}>{STATUS_LABEL[s]}</ToneBadge>
-                <span className="text-muted-foreground tabular-nums" aria-label={`${n} task${n === 1 ? "" : "s"}`}>{n}</span>
+                <ToneBadge tone={STATUS_TONE[s]}>{status[s]}</ToneBadge>
+                <span className="text-muted-foreground tabular-nums" aria-label={t.tasks(n)}>{n}</span>
               </h3>
-              {all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">Nothing here.</p>
+              {all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">{t.nothing}</p>
                 : (s === "done" ? doneGroups(all, now) : [{ label: null, cards: all }]).map((g) => (
-                  <div key={g.label ?? s} role="group" aria-label={g.label ?? undefined} className="flex flex-col gap-2">
-                    {g.label && <h4 className="px-1 pt-1 text-xs font-medium text-muted-foreground">{g.label}</h4>}
-                    {g.cards.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={t.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}
+                  <div key={g.label ?? s} role="group" aria-label={g.label ? t.done[g.label] : undefined} className="flex flex-col gap-2">
+                    {g.label && <h4 className="px-1 pt-1 text-xs font-medium text-muted-foreground">{t.done[g.label]}</h4>}
+                    {g.cards.map((c) => <TaskCard key={c.id} t={c} href={href(c.id)} now={now} tabbable={c.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}
                   </div>))}
-              {nexts?.[s] && <button type="button" onClick={() => onMore?.(s)} className="min-h-8 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">Show more ({Math.max(n - all.length, 0)} left)</button>}
+              {nexts?.[s] && <button type="button" onClick={() => onMore?.(s)} className="min-h-8 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">{t.more(Math.max(n - all.length, 0))}</button>}
             </section>
           );
         })}
       </div>
-      {!readOnly && <p id="board-keys" className="sr-only">Arrows move between cards. Alt+Left or Right moves a card to the next status, Alt+Up or Down changes its priority. On a card in Review, A accepts it and B sends it back. Drag a card to move it.</p>}
+      {!readOnly && <p id="board-keys" className="sr-only">{t.keys}</p>}
       {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0 || !readOnly) && (
         <details {...dropOn("cancelled")} className={cn("rounded-lg border p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
-          <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">Cancelled ({counts?.cancelled ?? cancelled.length}){!readOnly && <span className="ml-2 font-normal text-muted-foreground">drop a card here to cancel it</span>}</summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((t) => <TaskCard key={t.id} t={t} href={href(t.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(t.id)} />)}</div>
+          <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">{t.cancelled(counts?.cancelled ?? cancelled.length)}{!readOnly && <span className="ml-2 font-normal text-muted-foreground">{t.drop}</span>}</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}</div>
         </details>
       )}
     </div>

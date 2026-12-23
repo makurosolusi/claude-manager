@@ -5,8 +5,14 @@ import { PolicyRequestCard } from "@/components/policy.request.card.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { PolicyRequestGroup } from "@/components/policy.request.group.tsx";
 import { managerLabel, pendingId, slotsOf, type NeedsGroup } from "@/lib/needs.group.ts";
+import { words } from "../../lang/lang.ts";
 
-const projectOf = (id: string | null, cwds: Record<string, string>) => (id ? cwds[id]?.split("/").filter(Boolean).at(-1) : undefined) ?? "this project";
+const SAY = words(
+  { thisProject: "this project", empty: "Nothing is waiting for you", line: "When a manager or an agent needs your answer, it shows here.", policy: "Policy requests", open: "Open" },
+  { thisProject: "proyek ini", empty: "Tidak ada yang menunggu Anda", line: "Saat manager atau agen membutuhkan jawaban Anda, tampilnya di sini.", policy: "Permintaan aturan izin", open: "Buka" },
+);
+
+const projectOf = (id: string | null, cwds: Record<string, string>) => (id ? cwds[id]?.split("/").filter(Boolean).at(-1) : undefined) ?? SAY().thisProject;
 
 interface Props {
   groups: NeedsGroup[];
@@ -21,16 +27,17 @@ interface Props {
 /** Pending items grouped per manager, oldest first; each group links to its session. */
 export function NeedsView({ groups, cwds, names, deviceNames, readOnly }: Props) {
   const label = (id: string) => names?.[id] ?? managerLabel(id, cwds[id]);
-  if (!groups.length) return <EmptyState bot="manager" title="Nothing is waiting for you" line="When a manager or an agent needs your answer, it shows here." />;
+  const t = SAY();
+  if (!groups.length) return <EmptyState bot="manager" title={t.empty} line={t.line} />;
   return (
     <div className="flex flex-col gap-6">
       {groups.map((g) => (
-        <section key={g.managerId ?? "policy"} aria-label={g.managerId ? label(g.managerId) : "Policy requests"} className="flex flex-col gap-3">
+        <section key={g.managerId ?? "policy"} aria-label={g.managerId ? label(g.managerId) : t.policy} className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="min-w-0 truncate text-[13px] font-medium text-muted-foreground">{g.managerId ? label(g.managerId) : "Policy requests"}</h2>
+            <h2 className="min-w-0 truncate text-[13px] font-medium text-muted-foreground">{g.managerId ? label(g.managerId) : t.policy}</h2>
             {g.managerId && (
               <a href={hashHref(`/managers/${encodeURIComponent(g.managerId)}`)} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-xs text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-6">
-                Open <ArrowRight aria-hidden className="size-3.5" />
+                {t.open} <ArrowRight aria-hidden className="size-3.5" />
               </a>
             )}
           </div>

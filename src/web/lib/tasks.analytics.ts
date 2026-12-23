@@ -1,5 +1,7 @@
 // Pure helpers of the Tasks analytics strip and drawer: roles grouped with their models, the one-line summary, readable times.
 import type { RoleStats, TaskAnalytics } from "../../tasks/tasks.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 
 const MIN_PER_HOUR = 60;
 const MIN_PER_DAY = 24 * MIN_PER_HOUR;
@@ -70,15 +72,27 @@ export function mostBounced(a: Pick<TaskAnalytics, "tasks">): { id: number; boun
 }
 
 /** "1 of 2 runs passed": the runs a person can count, not a percentage over a handful of them. */
-export const passedText = (successPct: number, runs: number): string => `${Math.round((successPct * runs) / 100)} of ${runs} ${runs === 1 ? "run" : "runs"} passed`;
+export const passedText = (successPct: number, runs: number): string => SAY().passed(Math.round((successPct * runs) / 100), runs);
+
+const SAY = words(
+  {
+    passed: (ok: number, runs: number) => `${ok} of ${runs} ${runs === 1 ? "run" : "runs"} passed`, under: "<1m",
+    mins: (m: number) => `${m}m`, hours: (h: number) => `${h}h`, hoursMins: (h: number, m: number) => `${h}h ${m}m`, days: (d: number) => `${d}d`, daysHours: (d: number, h: number) => `${d}d ${h}h`,
+  },
+  {
+    passed: (ok, runs) => `${fmtInt(ok)} dari ${fmtInt(runs)} run berhasil`, under: "<1 mnt",
+    mins: (m) => `${fmtInt(m)} mnt`, hours: (h) => `${fmtInt(h)} jam`, hoursMins: (h, m) => `${fmtInt(h)} jam ${fmtInt(m)} mnt`, days: (d) => `${fmtInt(d)} hari`, daysHours: (d, h) => `${fmtInt(d)} hari ${fmtInt(h)} jam`,
+  },
+);
 
 /** "—", "<1m", "45m", "2h 5m", "3d 4h": minutes as a person reads them. */
 export function humanMin(min: number | null | undefined): string {
   if (min == null || !Number.isFinite(min)) return "—";
-  if (min < 1) return "<1m";
+  const t = SAY();
+  if (min < 1) return t.under;
   const m = Math.round(min);
-  if (m < MIN_PER_HOUR) return `${m}m`;
-  if (m < MIN_PER_DAY) return m % MIN_PER_HOUR ? `${Math.floor(m / MIN_PER_HOUR)}h ${m % MIN_PER_HOUR}m` : `${m / MIN_PER_HOUR}h`;
+  if (m < MIN_PER_HOUR) return t.mins(m);
+  if (m < MIN_PER_DAY) return m % MIN_PER_HOUR ? t.hoursMins(Math.floor(m / MIN_PER_HOUR), m % MIN_PER_HOUR) : t.hours(m / MIN_PER_HOUR);
   const h = Math.floor((m % MIN_PER_DAY) / MIN_PER_HOUR);
-  return h ? `${Math.floor(m / MIN_PER_DAY)}d ${h}h` : `${Math.floor(m / MIN_PER_DAY)}d`;
+  return h ? t.daysHours(Math.floor(m / MIN_PER_DAY), h) : t.days(Math.floor(m / MIN_PER_DAY));
 }

@@ -8,6 +8,19 @@ import { isDocCard } from "./tasks.docs.ts";
 import { stripTaskId } from "./task.title.ts";
 import { suggestTitle, unfiled } from "./tasks.inbox.ts";
 import { mergeNotDetected } from "./tasks.view.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
+
+const SAY = words(
+  {
+    notSeen: "Waiting for review over a day; the merge was not seen", check: "Waits to be checked", like: (what: string) => `Looks like ${what}`,
+    question: "Looks like a question", file: "New message to file", over: (el: number, est: number) => `Over estimate: ${el} min of ${est} min`, nobody: "Nobody was told",
+  },
+  {
+    notSeen: "Perlu dicek sudah lebih dari sehari; merge belum terlihat", check: "Menunggu dicek", like: (what) => `Mirip ${what}`,
+    question: "Sepertinya pertanyaan", file: "Pesan baru untuk dicatat", over: (el, est) => `Melewati perkiraan: ${fmtInt(el)} mnt dari ${fmtInt(est)} mnt`, nobody: "Belum ada yang diberi tahu",
+  },
+);
 
 /** Elapsed time over this many times the estimate counts as over estimate. */
 export const OVER_EST_FACTOR = 1.5;
@@ -47,11 +60,11 @@ export function attention(items: readonly TaskListItem[], inbox: readonly InboxI
   const out: Attention[] = [];
   // One parked on him waits in "Needs you", with the same buttons.
   for (const t of work.filter((x) => x.status === "review" && x.assigneeName !== OWNER_ASSIGNEE).sort(byAge)) {
-    out.push({ kind: "review", key: `review:${t.id}`, task: t, reason: mergeNotDetected(t, now) ? "Waiting for review over a day; the merge was not seen" : "Waits to be checked" });
+    out.push({ kind: "review", key: `review:${t.id}`, task: t, reason: mergeNotDetected(t, now) ? SAY().notSeen : SAY().check });
   }
   for (const item of unfiled(inbox)) {
     const suggest = inboxSuggestion(item.text, open);
-    const reason = suggest.action === "merge" ? `Looks like ${taskRef(suggest.into.id)} ${stripTaskId(suggest.into.title)}` : suggest.action === "question" ? "Looks like a question" : "New message to file";
+    const reason = suggest.action === "merge" ? SAY().like(`${taskRef(suggest.into.id)} ${stripTaskId(suggest.into.title)}`) : suggest.action === "question" ? SAY().question : SAY().file;
     out.push({ kind: "inbox", key: `inbox:${item.id}`, item, suggest, reason });
   }
   for (const t of work.filter((x) => x.status === "in_progress").sort(byAge)) {
@@ -59,10 +72,10 @@ export function attention(items: readonly TaskListItem[], inbox: readonly InboxI
     const el = elapsedMin(t, now);
     const stuck = stuckReason(t, now);
     if (stuck && t.managerId) out.push({ kind: "stuck", key: `stuck:${t.id}`, task: t, reason: stuck });
-    else if (est != null && est > 0 && el != null && el > est * OVER_EST_FACTOR) out.push({ kind: "over", key: `over:${t.id}`, task: t, reason: `Over estimate: ${el} min of ${est} min` });
+    else if (est != null && est > 0 && el != null && el > est * OVER_EST_FACTOR) out.push({ kind: "over", key: `over:${t.id}`, task: t, reason: SAY().over(el, est) });
   }
   for (const t of work.filter((x) => !x.managerId && (x.status === "todo" || x.status === "in_progress")).sort(byAge)) {
-    out.push({ kind: "unassigned", key: `unassigned:${t.id}`, task: t, reason: "Nobody was told" });
+    out.push({ kind: "unassigned", key: `unassigned:${t.id}`, task: t, reason: SAY().nobody });
   }
   return out;
 }

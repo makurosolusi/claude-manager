@@ -2,13 +2,31 @@
 import { nameUrl } from "../../nodes/remotes.label.ts";
 import { PRIORITY_LABELS, REVIEW_STALE_MS, TASK_STATUSES, taskRef, type Task, type TaskDigest, type TaskListItem, type TaskPriority, type TaskStatus } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { fmtTokens } from "./format.ts";
+import { fmtInt, fmtTokens } from "./format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    priority: PRIORITY_LABELS as Readonly<Record<TaskPriority, string>>,
+    mins: (m: number) => `${m}m`, hours: (h: number) => `${h}h`, hoursMins: (h: number, m: number) => `${h}h ${m}m`, of: (a: string, b: string) => `${a} of ${b}`,
+    you: "You", manager: "Manager", brain: "Brain", host: "Host",
+  },
+  {
+    priority: { 0: "mendesak", 1: "tinggi", 2: "normal", 3: "rendah" },
+    mins: (m) => `${fmtInt(m)} mnt`, hours: (h) => `${fmtInt(h)} jam`, hoursMins: (h, m) => `${fmtInt(h)} jam ${fmtInt(m)} mnt`, of: (a, b) => `${a} dari ${b}`,
+    you: "Anda", manager: "Manager", brain: "Otak proyek", host: "Host",
+  },
+);
 
 export type TasksMode = "board" | "list";
 /** The view tabs: what needs the owner, open work, all work, or the research/plan documents. */
 export type TasksTab = "needs" | "active" | "all" | "docs";
 export const TASKS_TABS: readonly TasksTab[] = ["needs", "active", "all", "docs"];
-export const TAB_LABEL: Readonly<Record<TasksTab, string>> = { needs: "Needs you", active: "Active", all: "All", docs: "Docs" };
+/** The tabs' names, in the page's language. */
+export const TAB_LABEL = words<Record<TasksTab, string>>(
+  { needs: "Needs you", active: "Active", all: "All", docs: "Docs" },
+  { needs: "Menunggu Anda", active: "Aktif", all: "Semua", docs: "Dokumen" },
+);
 /** The statuses the Active tab reads when no status filter is set. */
 export const ACTIVE_STATUSES: readonly TaskStatus[] = ["todo", "in_progress", "review", "blocked"];
 
@@ -26,7 +44,11 @@ export interface TaskFilters {
   q: string;
 }
 
-export const STATUS_LABEL: Readonly<Record<TaskStatus, string>> = { backlog: "Backlog", todo: "To do", in_progress: "In progress", review: "Review", done: "Done", blocked: "Blocked", cancelled: "Cancelled" };
+/** The statuses' names, in the page's language; the stored value stays English. */
+export const STATUS_LABEL = words<Record<TaskStatus, string>>(
+  { backlog: "Backlog", todo: "To do", in_progress: "In progress", review: "Review", done: "Done", blocked: "Blocked", cancelled: "Cancelled" },
+  { backlog: "Backlog", todo: "Akan dikerjakan", in_progress: "Sedang dikerjakan", review: "Perlu dicek", done: "Selesai", blocked: "Macet (diblokir)", cancelled: "Dibatalkan" },
+);
 export const STATUS_TONE: Readonly<Record<TaskStatus, ToneKey>> = { backlog: "neutral", todo: "info", in_progress: "info", review: "warning", done: "success", blocked: "danger", cancelled: "neutral" };
 /** Board columns in order; Cancelled is a collapsed strip under them. */
 export const BOARD_COLUMNS: readonly TaskStatus[] = ["backlog", "todo", "in_progress", "review", "blocked", "done"];
@@ -95,18 +117,19 @@ export const filterKey = (f: TaskFilters, project: string | undefined): string =
 /** Review for more than 24 h: the merge was probably never seen (squash merges are not detected). */
 export const mergeNotDetected = (t: Pick<Task, "status" | "updatedAt">, now: number): boolean => t.status === "review" && now - t.updatedAt > REVIEW_STALE_MS;
 
-export const priorityLabel = (p: TaskPriority): string => PRIORITY_LABELS[p];
+export const priorityLabel = (p: TaskPriority): string => SAY().priority[p];
 
 /** "45m", "2h 5m", "—". */
 export function fmtMin(min: number | null | undefined): string {
   if (min == null) return "—";
-  if (min < 60) return `${min}m`;
-  return min % 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min / 60}h`;
+  const t = SAY();
+  if (min < 60) return t.mins(min);
+  return min % 60 ? t.hoursMins(Math.floor(min / 60), min % 60) : t.hours(min / 60);
 }
 export const tokensText = (n: number | null | undefined): string => (n == null ? "—" : fmtTokens(n));
 
 /** Actual against estimated minutes: "12m of 30m" or "12m". */
-export const minVsEst = (actual: number | null, est: number | null): string => (est == null ? fmtMin(actual) : `${fmtMin(actual)} of ${fmtMin(est)}`);
+export const minVsEst = (actual: number | null, est: number | null): string => (est == null ? fmtMin(actual) : SAY().of(fmtMin(actual), fmtMin(est)));
 
 /** One open task of a remote machine, tagged with where it lives. Read-only: it opens on that machine's dashboard. */
 export interface RemoteRow { machine: string; href: string | null; task: TaskDigest["open"][number] }
@@ -140,7 +163,8 @@ export const distinct = (values: readonly (string | null | undefined)[]): string
 
 /** Who a history row names: `host`, `brain`, `manager:ab12cd34`, `owner:loopback`. */
 export function byLabel(by: string): string {
-  if (by.startsWith("owner")) return "You";
-  if (by.startsWith("manager")) return "Manager";
-  return by === "brain" ? "Brain" : "Host";
+  const t = SAY();
+  if (by.startsWith("owner")) return t.you;
+  if (by.startsWith("manager")) return t.manager;
+  return by === "brain" ? t.brain : t.host;
 }

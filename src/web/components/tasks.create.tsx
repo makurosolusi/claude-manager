@@ -2,18 +2,38 @@ import { useState, type FormEvent } from "react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { createDoc, createTask, whyFailed } from "@/lib/tasks.client.ts";
-import { DEFAULT_PRIORITY, PRIORITY_LABELS, TASK_BODY_MAX, TASK_TITLE_MAX, type TaskPriority } from "../../tasks/tasks.types.ts";
+import { DEFAULT_PRIORITY, TASK_BODY_MAX, TASK_TITLE_MAX, type TaskPriority } from "../../tasks/tasks.types.ts";
+import { priorityLabel } from "@/lib/tasks.view.ts";
+import { words } from "../../lang/lang.ts";
 
 export interface ManagerChoice { id: string; label: string }
 const FIELD = "h-9 w-full rounded-md border bg-background px-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40 max-sm:min-h-11";
 const PRIORITIES: TaskPriority[] = [0, 1, 2, 3];
 type CreateKind = "task" | "research" | "plan";
-const KIND_TITLE: Record<CreateKind, string> = { task: "New task", research: "New research", plan: "New plan" };
-const KIND_OPTION: Record<CreateKind, string> = { task: "Task", research: "Research (a question to investigate)", plan: "Plan (steps that become tasks)" };
-const DOC_HELP: Record<Exclude<CreateKind, "task">, string> = {
-  research: "Creates docs/research/<name>.md in this project; the manager fills in the findings.",
-  plan: "Creates docs/plans/<name>.md in this project; each step you add becomes a task.",
-};
+const KINDS: readonly CreateKind[] = ["task", "research", "plan"];
+
+const SAY = words(
+  {
+    title: { task: "New task", research: "New research", plan: "New plan" }, create: { task: "Create task", research: "Create research", plan: "Create plan" },
+    option: { task: "Task", research: "Research (a question to investigate)", plan: "Plan (steps that become tasks)" },
+    help: {
+      task: "The manager gets it as a note and plans it. It is not an order to push or deploy.",
+      research: "Creates docs/research/<name>.md in this project; the manager fills in the findings.",
+      plan: "Creates docs/plans/<name>.md in this project; each step you add becomes a task.",
+    },
+    kind: "Kind", question: "Question", name: "Title", details: "Details", priority: "Priority", parent: "Parent task", none: "None", manager: "Manager", noManager: "No manager is running", cancel: "Cancel",
+  },
+  {
+    title: { task: "Tugas baru", research: "Riset baru", plan: "Rencana baru" }, create: { task: "Buat tugas", research: "Buat riset", plan: "Buat rencana" },
+    option: { task: "Tugas", research: "Riset (pertanyaan untuk diselidiki)", plan: "Rencana (langkah yang menjadi tugas)" },
+    help: {
+      task: "Manager menerimanya sebagai catatan lalu merencanakannya. Ini bukan perintah untuk push atau deploy.",
+      research: "Membuat docs/research/<name>.md di proyek ini; manager mengisi temuannya.",
+      plan: "Membuat docs/plans/<name>.md di proyek ini; setiap langkah yang Anda tambahkan menjadi tugas.",
+    },
+    kind: "Jenis", question: "Pertanyaan", name: "Judul", details: "Rincian", priority: "Prioritas", parent: "Tugas induk", none: "Tidak ada", manager: "Manager", noManager: "Tidak ada manager yang berjalan", cancel: "Tidak jadi",
+  },
+);
 
 interface Props {
   open: boolean;
@@ -55,41 +75,42 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
       setBusy(false);
     }
   };
+  const t = SAY();
   return (
-    <SidePanel open={open} title={KIND_TITLE[kind]} description={kind === "task" ? "The manager gets it as a note and plans it. It is not an order to push or deploy." : DOC_HELP[kind]} onClose={onClose}>
+    <SidePanel open={open} title={t.title[kind]} description={t.help[kind]} onClose={onClose}>
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 text-sm sm:px-6">
-        <label className="flex flex-col gap-1">Kind
-          <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as CreateKind)} className={FIELD}>
-            {(Object.keys(KIND_TITLE) as CreateKind[]).map((k) => <option key={k} value={k}>{KIND_OPTION[k]}</option>)}
+        <label className="flex flex-col gap-1">{t.kind}
+          <select aria-label={t.kind} value={kind} onChange={(e) => setKind(e.target.value as CreateKind)} className={FIELD}>
+            {KINDS.map((k) => <option key={k} value={k}>{t.option[k]}</option>)}
           </select>
         </label>
-        <label className="flex flex-col gap-1">{kind === "research" ? "Question" : "Title"}
-          <input aria-label="Title" required maxLength={TASK_TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} className={FIELD} />
+        <label className="flex flex-col gap-1">{kind === "research" ? t.question : t.name}
+          <input aria-label={t.name}required maxLength={TASK_TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} className={FIELD} />
         </label>
         {kind === "task" && <>
-        <label className="flex flex-col gap-1">Details
-          <textarea aria-label="Details" rows={4} maxLength={TASK_BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
+        <label className="flex flex-col gap-1">{t.details}
+          <textarea aria-label={t.details}rows={4} maxLength={TASK_BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
         </label>
-        <label className="flex flex-col gap-1">Priority
-          <select aria-label="Priority" value={priority} onChange={(e) => setPriority(Number(e.target.value) as TaskPriority)} className={FIELD}>
-            {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
+        <label className="flex flex-col gap-1">{t.priority}
+          <select aria-label={t.priority}value={priority} onChange={(e) => setPriority(Number(e.target.value) as TaskPriority)} className={FIELD}>
+            {PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(p)}</option>)}
           </select>
         </label>
-        <label className="flex flex-col gap-1">Parent task
-          <select aria-label="Parent task" value={parent} onChange={(e) => setParent(e.target.value)} className={FIELD}>
-            <option value="">None</option>
+        <label className="flex flex-col gap-1">{t.parent}
+          <select aria-label={t.parent} value={parent} onChange={(e) => setParent(e.target.value)} className={FIELD}>
+            <option value="">{t.none}</option>
             {parents.map((p) => <option key={p.id} value={p.id}>T-{p.id} {p.title}</option>)}
           </select>
         </label>
-        <label className="flex flex-col gap-1">Manager
-          <select aria-label="Manager" value={manager || defaultManager} onChange={(e) => setManager(e.target.value)} className={FIELD}>
-            {managers.length === 0 && <option value="">No manager is running</option>}
+        <label className="flex flex-col gap-1">{t.manager}
+          <select aria-label={t.manager} value={manager || defaultManager} onChange={(e) => setManager(e.target.value)} className={FIELD}>
+            {managers.length === 0 && <option value="">{t.noManager}</option>}
             {managers.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </label>
         </>}
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-        <div className="mt-auto flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !title.trim()}>{KIND_TITLE[kind].replace("New", "Create")}</Button></div>
+        <div className="mt-auto flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>{t.cancel}</Button><Button type="submit" disabled={busy || !title.trim()}>{t.create[kind]}</Button></div>
       </form>
     </SidePanel>
   );

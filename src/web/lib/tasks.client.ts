@@ -13,6 +13,12 @@ import { useDashboardPlace } from "./remote.only.ts";
 import { appendColumn, COLUMN_LIMIT, columnStatuses, mergeColumns, type ColumnNexts } from "./tasks.columns.ts";
 import { filterKey, mergeFirstPage, queryOf, type RemoteSource, type TaskFilters } from "./tasks.view.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { noteLost: (why: string) => `it is with the team again, but your note was not saved: ${why}` },
+  { noteLost: (why) => `tugas sudah kembali ke tim, tetapi catatan Anda tidak tersimpan: ${why}` },
+);
 
 export const TASKS_PATH = "/api/tasks";
 export { whyFailed };
@@ -40,7 +46,7 @@ export async function sendBack(id: number, note: string): Promise<void> {
   try {
     await addComment(id, note);
   } catch (e) {
-    throw new Error(`it is with the team again, but your note was not saved: ${whyOf(e)}`, { cause: e });
+    throw new Error(SAY().noteLost(whyOf(e)), { cause: e });
   }
 }
 

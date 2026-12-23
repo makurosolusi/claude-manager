@@ -11,11 +11,25 @@ import { cardTitle } from "@/lib/tasks.docs.ts";
 import { addComment, sendBack, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import type { Attention } from "@/lib/tasks.signals.ts";
 import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { NUDGE_TEXT } from "@/lib/tasks.nudge.ts";
+import { words } from "../../lang/lang.ts";
 
 /** How long the Undo of an Accept stays offered. */
 export const UNDO_MS = 10_000;
-/** The note a Nudge sends the manager. */
-export const NUDGE_TEXT = "Owner nudge: nobody seems to be working on this task. Please pick it up or say what blocks it.";
+
+const SAY = words(
+  {
+    failed: (what: string, ref: string, why: string) => `Could not ${what} ${ref}: ${why}`, verb: { accept: "accept", nudge: "nudge the manager of", back: "send back", undo: "undo" },
+    accept: "Accept", back: "Send back", nudged: "Manager nudged", nudge: "Nudge manager", open: "Open", undo: "Undo", accepted: (ref: string) => `Accepted ${ref}.`,
+    team: "For the team", seeAll: (n: number) => `See all ${n}`,
+  },
+  {
+    failed: (what, ref, why) => `Tidak bisa ${what} ${ref}: ${why}`, verb: { accept: "menerima", nudge: "mengingatkan manager untuk", back: "mengirim balik", undo: "membatalkan" },
+    accept: "Terima", back: "Kirim balik", nudged: "Manager sudah diingatkan", nudge: "Ingatkan manager", open: "Buka", undo: "Batalkan", accepted: (ref) => `${ref} diterima.`,
+    team: "Untuk tim", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
+  },
+);
 
 const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
   inbox: "text-tone-info-fg", review: "text-tone-warning-fg", stuck: "text-tone-danger-fg", over: "text-tone-warning-fg", unassigned: "text-tone-neutral-fg",
@@ -26,6 +40,7 @@ interface CardProps { a: Exclude<Attention, { kind: "inbox" }>; href: string; re
 /** One task that needs the owner: its reason, its title, and the main action (Accept / Send back, Nudge manager, or Open). */
 function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) {
   const t = a.task;
+  const say = SAY();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
@@ -38,7 +53,7 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
   const act = async (what: string, run: () => Promise<unknown>, then?: () => void) => {
     setBusy(true);
     setError(null);
-    try { await run(); then?.(); onChanged(); } catch (e) { setError(`Could not ${what} ${taskRef(t.id)}: ${whyFailed(e)}`); } finally { setBusy(false); }
+    try { await run(); then?.(); onChanged(); } catch (e) { setError(say.failed(what, taskRef(t.id), whyFailed(e))); } finally { setBusy(false); }
   };
   // `a` accepts and `b` opens Send back on the focused review item; ignored while typing (the Send back note) and while busy.
   const onKey = (e: KeyboardEvent<HTMLLIElement>) => {
@@ -47,7 +62,7 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
     const what = reviewKey(e.key, { tag: el.tagName, editable: el.isContentEditable, mod: e.ctrlKey || e.metaKey || e.altKey });
     if (!what) return;
     e.preventDefault();
-    if (what === "accept") void act("accept", () => setStatus(t.id, "done", "review"), () => onAccepted(t));
+    if (what === "accept") void act(say.verb.accept,() => setStatus(t.id, "done", "review"), () => onAccepted(t));
     else setBack(kept);
   };
   return (
@@ -58,20 +73,20 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
       {!readOnly && back === null && (
         <div className="flex flex-wrap gap-2">
           {a.kind === "review" && <>
-            <Button size="sm" disabled={busy} onClick={() => void act("accept", () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>Accept</Button>
-            <Button ref={backButton} size="sm" variant="outline" disabled={busy} onClick={() => setBack(kept)}>Send back</Button>
+            <Button size="sm" disabled={busy} onClick={() => void act(say.verb.accept, () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{say.accept}</Button>
+            <Button ref={backButton} size="sm" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{say.back}</Button>
           </>}
           {(a.kind === "stuck" || a.kind === "over") && t.managerId && (
-            <Button size="sm" variant="outline" disabled={busy || nudged} onClick={() => void act("nudge the manager of", () => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>
-              <BellRing aria-hidden />{nudged ? "Manager nudged" : "Nudge manager"}
+            <Button size="sm" variant="outline" disabled={busy || nudged} onClick={() => void act(say.verb.nudge,() => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>
+              <BellRing aria-hidden />{nudged ? say.nudged : say.nudge}
             </Button>
           )}
-          {a.kind === "unassigned" && <a href={href} className={buttonVariants({ size: "sm", variant: "outline" })}>Open</a>}
+          {a.kind === "unassigned" && <a href={href} className={buttonVariants({ size: "sm", variant: "outline" })}>{say.open}</a>}
         </div>
       )}
       {back !== null && (
         <SendBackForm note={back} onNote={setBack} busy={busy} onCancel={() => { setBack(null); setKept(""); }}
-          onSend={(note) => void act("send back", () => sendBack(t.id, note), () => { setBack(null); setKept(""); })}
+          onSend={(note) => void act(say.verb.back,() => sendBack(t.id, note), () => { setBack(null); setKept(""); })}
           onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} />
       )}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
@@ -99,27 +114,28 @@ interface Props {
 export function AttentionStrip({ signals, now, readOnly, href, open, limit, allHref, onChanged }: Props) {
   // The Accept just made, offered for Undo in a toast; an Undo that failed shows its own error toast.
   const [accepted, setAccepted] = useState<TaskListItem | null>(null);
+  const say = SAY();
   const [undoError, setUndoError] = useState<string | null>(null);
   const closeAccepted = useCallback(() => setAccepted(null), []);
   const closeError = useCallback(() => setUndoError(null), []);
   const undoAccept = async (t: TaskListItem) => {
-    try { await setStatus(t.id, "review", "done"); onChanged(); } catch (e) { setUndoError(`Could not undo ${taskRef(t.id)}: ${whyFailed(e)}`); }
+    try { await setStatus(t.id, "review", "done"); onChanged(); } catch (e) { setUndoError(say.failed(say.verb.undo, taskRef(t.id), whyFailed(e))); }
   };
   const cap = useShowMore(signals);
   const shown = limit == null ? cap.visible : signals.slice(0, limit);
   const toasts = <>
     {accepted && (
-      <Toast tone="success" onClose={closeAccepted} autoDismissMs={UNDO_MS} action={{ label: "Undo", onClick: () => void undoAccept(accepted) }}>
-        Accepted {taskRef(accepted.id)}.
+      <Toast tone="success" onClose={closeAccepted} autoDismissMs={UNDO_MS} action={{ label: say.undo, onClick: () => void undoAccept(accepted) }}>
+        {say.accepted(taskRef(accepted.id))}
       </Toast>
     )}
     {undoError && <Toast tone="danger" onClose={closeError}>{undoError}</Toast>}
   </>;
   if (signals.length === 0) return toasts;
   return (
-    <section aria-label="For the team" className="@container flex flex-col gap-2">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">For the team <span className="text-muted-foreground tabular-nums">{signals.length}</span>
-        {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {signals.length}</a>}
+    <section aria-label={say.team} className="@container flex flex-col gap-2">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">{say.team} <span className="text-muted-foreground tabular-nums">{signals.length}</span>
+        {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{say.seeAll(signals.length)}</a>}
       </h2>
       {toasts}
       <ul className="grid gap-2 grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3">

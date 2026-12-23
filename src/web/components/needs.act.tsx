@@ -2,21 +2,43 @@ import { useState, type ReactNode } from "react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { answerAll } from "@/components/policy.request.group.tsx";
-import { couldnt } from "@/lib/error.copy.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { sayOf } from "@/lib/host.say.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
 import { answerApproval, ManagersApiError, recover, whyOf } from "@/lib/managers.client.ts";
 import { answerQuestions, closeFinished, putOff, refreshNeeds, undoAnswers, undoFinished, UNDO_ANSWER_MS, type OwnerAnswer } from "@/lib/needs.store.ts";
 import type { NeedAct } from "@/lib/overview.suggest.ts";
 import { sendBack, setStatus } from "@/lib/tasks.client.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
-import { clockAt } from "@/lib/workspace.dock.read.ts";
+import { clockAt, COULDNT } from "@/lib/workspace.dock.read.ts";
+import { currentLang, words } from "../../lang/lang.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
+
+const SAY = words(
+  {
+    closedOne: (title: string) => `Closed “${title}”`, closedMany: (n: number) => `Closed ${plural(n, "finished request")}`, closedList: "Closed requests",
+    answered: (answer: string) => `Answered: ${answer}`, sent: (n: number) => `Sent ${plural(n, "answer")}`, allowed: "Allowed", denied: "Denied", approved: "Approved",
+    ran: "Started a new run", resumed: "Resumed", accepted: (title: string) => `Accepted “${title}”`, sentBack: (title: string) => `Sent back “${title}”`,
+    what: { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "send it back" },
+    today: (at: string) => `today at ${at}`, tomorrow: (at: string) => `tomorrow at ${at}`, onDay: (day: string, at: string) => `${day} at ${at}`,
+    dismissed: "Dismissed", putOff: (title: string, at: string) => `${title}: back ${at}`,
+    undo: "Undo", undoIt: "undo it", bringBack: "bring it back", sendAnswers: "send the answers", dismissIt: "dismiss it", putItOff: "put it off",
+  },
+  {
+    closedOne: (title) => `“${title}” ditutup`, closedMany: (n) => `${fmtInt(n)} permintaan yang selesai ditutup`, closedList: "Permintaan yang ditutup",
+    answered: (answer) => `Dijawab: ${answer}`, sent: (n) => `${fmtInt(n)} jawaban terkirim`, allowed: "Diizinkan", denied: "Ditolak", approved: "Disetujui",
+    ran: "Dijalankan lagi", resumed: "Dilanjutkan", accepted: (title) => `“${title}” diterima`, sentBack: (title) => `“${title}” dikirim balik`,
+    what: { answer: "mengirim jawaban", approve: "menjawab permintaan izin", policy: "menjawab permintaan", run: "menjalankan pekerjaan terjadwal", resume: "melanjutkan chat", close: "menutup permintaan", accept: "menerimanya", back: "mengirim balik tugasnya" },
+    today: (at) => `hari ini pukul ${at}`, tomorrow: (at) => `besok pukul ${at}`, onDay: (day, at) => `${day} pukul ${at}`,
+    dismissed: "Diabaikan", putOff: (title, at) => `${title}: kembali ${at}`,
+    undo: "Batalkan", undoIt: "membatalkannya", bringBack: "memunculkannya lagi", sendAnswers: "mengirim jawaban", dismissIt: "mengabaikannya", putItOff: "menundanya",
+  },
+);
 
 /** What a done action says, and how it is taken back. */
 interface Done { text: string; undo?: () => Promise<unknown>; undoMs?: number; /** The requests it closed. */ closed?: string[] }
 
-const closedText = (titles: readonly string[]): string => (titles.length === 1 ? `Closed “${titles[0]}”` : `Closed ${plural(titles.length, "finished request")}`);
+const closedText = (titles: readonly string[]): string => (titles.length === 1 ? SAY().closedOne(titles[0]!) : SAY().closedMany(titles.length));
 
 /** Which finished requests were closed: one by its title, cut to fit; more as a number that opens to their titles. `undo`: the button after it. */
 export function ClosedLine({ titles, undo }: { titles: readonly string[]; undo?: ReactNode }) {
@@ -29,7 +51,7 @@ export function ClosedLine({ titles, undo }: { titles: readonly string[]; undo?:
           : <button type="button" aria-expanded={open} title={titles.join("\n")} onClick={() => setOpen((o) => !o)} className="rounded-sm text-left hover:underline focus-ring max-sm:min-h-11">{text}</button>}
         {undo && <><span> · </span>{undo}</>}
       </p>
-      {open && <ul aria-label="Closed requests" className="flex list-disc flex-col gap-0.5 pl-4">{titles.map((t, i) => <li key={i} className="[overflow-wrap:anywhere]">{t}</li>)}</ul>}
+      {open && <ul aria-label={SAY().closedList}className="flex list-disc flex-col gap-0.5 pl-4">{titles.map((t, i) => <li key={i} className="[overflow-wrap:anywhere]">{t}</li>)}</ul>}
     </div>
   );
 }
@@ -49,7 +71,7 @@ async function approve(ids: readonly string[], body: Parameters<typeof answerApp
 
 async function answer(answers: readonly OwnerAnswer[]): Promise<Done> {
   const { items } = await answerQuestions(answers);
-  return { text: items.length === 1 ? `Answered: ${items[0]!.answer}` : `Sent ${plural(items.length, "answer")}`, undo: () => undoAnswers(items.map((q) => q.id)), undoMs: UNDO_ANSWER_MS };
+  return { text: items.length === 1 ? SAY().answered(items[0]!.answer!) : SAY().sent(items.length), undo: () => undoAnswers(items.map((q) => q.id)), undoMs: UNDO_ANSWER_MS };
 }
 
 /** Does what a button says, through the routes that existed for it. */
@@ -58,19 +80,19 @@ export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonl
     case "answer": return answer([{ id: act.id, answer: act.answer }]);
     case "approve":
       await approve(act.ids, { decision: act.allow ? "allow" : "deny", ...(act.message ? { message: act.message } : {}) });
-      return { text: act.allow ? "Allowed" : "Denied" };
+      return { text: act.allow ? SAY().allowed : SAY().denied };
     case "policy":
       await answerAll(requests.filter((r) => act.ids.includes(r.id)), act.allow ? "approve" : "deny").finally(() => { refreshInbox(); void refreshNeeds(); });
-      return { text: act.allow ? "Approved" : "Denied" };
+      return { text: act.allow ? SAY().approved : SAY().denied };
     case "run":
       await jobAction("run", act.job);
       // The failure he acted on leaves the list now; the new run brings its own if it fails too.
       await putOff(item.keys, "dismiss").catch((e: unknown) => console.warn(`needs: ${item.key} runs again but stays listed until the host's next look: ${whyOf(e)}`));
-      return { text: "Started a new run" };
+      return { text: SAY().ran };
     case "resume":
       await recover(act.chat, "resume");
       void refreshNeeds();
-      return { text: "Resumed" };
+      return { text: SAY().resumed };
     case "close": {
       const { batch, tasks } = await closeFinished(act.ids);
       const closed = tasks.map((t) => t.title);
@@ -78,26 +100,26 @@ export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonl
     }
     case "accept":
       await setStatus(act.task, "done", "review");
-      return { text: `Accepted “${item.title}”`, undo: () => setStatus(act.task, "review", "done") };
+      return { text: SAY().accepted(sayOf(item).title), undo: () => setStatus(act.task, "review", "done") };
     case "back":
       await sendBack(act.task, act.note);
-      return { text: `Sent back “${item.title}”`, undo: () => setStatus(act.task, "review", "in_progress") };
+      return { text: SAY().sentBack(sayOf(item).title), undo: () => setStatus(act.task, "review", "in_progress") };
   }
 }
 
-const WHAT: Record<NeedAct["kind"], string> = { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "send it back" };
-const BACK_DAY = new Intl.DateTimeFormat("en", { weekday: "short" });
+const BACK_DAY = { en: new Intl.DateTimeFormat("en", { weekday: "short" }), id: new Intl.DateTimeFormat("id-ID", { weekday: "short" }) };
 /** "today at 19:00", "tomorrow at 09:00", "Wed at 09:00": when something put off returns. */
 export function backAt(until: number, now = Date.now()): string {
   const [at, today] = [new Date(until), new Date(now)];
   const isDay = (add: number) => at.toDateString() === new Date(today.getFullYear(), today.getMonth(), today.getDate() + add).toDateString();
-  return `${isDay(0) ? "today" : isDay(1) ? "tomorrow" : BACK_DAY.format(at)} at ${clockAt(until)}`;
+  const [t, time] = [SAY(), clockAt(until)];
+  return isDay(0) ? t.today(time) : isDay(1) ? t.tomorrow(time) : t.onDay(BACK_DAY[currentLang()].format(at), time);
 }
 
 /** Puts `item` off (Later, or a swipe that takes its row away): which one it was, and when it is back. */
 export async function laterDone(item: NeedItem, until: "tonight" | "tomorrow" | "dismiss"): Promise<Done> {
   const r = await putOff(item.keys, until);
-  return { text: until === "dismiss" || r.until === null ? "Dismissed" : `${item.title}: back ${backAt(r.until)}`, undo: () => putOff(item.keys, null) };
+  return { text: until === "dismiss" || r.until === null ? SAY().dismissed : SAY().putOff(sayOf(item).title, backAt(r.until)), undo: () => putOff(item.keys, null) };
 }
 
 export interface NeedsActions {
@@ -119,8 +141,8 @@ interface Said extends Done { id: number; failed?: boolean }
 function SaidLine({ said, onGone, onFail, onUndone }: { said: Said; onGone: (id: number) => void; onFail: (text: string) => void; onUndone?: () => void }) {
   const [close] = useState(() => () => onGone(said.id));
   const { undo } = said;
-  const takeBack = () => { close(); void undo!().then(onUndone, (e: unknown) => onFail(couldnt("undo it", whyOf(e)))); };
-  const button = undo && <button type="button" onClick={takeBack} className="rounded-sm font-medium underline underline-offset-2 focus-ring max-sm:-my-3 max-sm:min-h-11 max-sm:min-w-11">Undo</button>;
+  const takeBack = () => { close(); void undo!().then(onUndone, (e: unknown) => onFail(COULDNT()(SAY().undoIt, whyOf(e)))); };
+  const button = undo && <button type="button" onClick={takeBack} className="rounded-sm font-medium underline underline-offset-2 focus-ring max-sm:-my-3 max-sm:min-h-11 max-sm:min-w-11">{SAY().undo}</button>;
   return (
     <NoticeBar tone={said.failed ? "danger" : "success"} onClose={close} autoDismissMs={said.undoMs}>
       {said.closed ? <ClosedLine titles={said.closed} undo={button} /> : <><span className="[overflow-wrap:anywhere]">{said.text}</span>{button && <> · {button}</>}</>}
@@ -143,19 +165,19 @@ export function useNeedsActions(onDone?: () => void): NeedsActions {
       const done = await fn();
       if (done) say(done);
     } catch (e) {
-      fail(couldnt(what, whyOf(e)));
+      fail(COULDNT()(what, whyOf(e)));
     } finally {
       setBusy((b) => new Set([...b].filter((k) => !keys.includes(k))));
       onDone?.();
     }
   };
-  const back = (keys: readonly string[]) => void go(keys, "bring it back", async () => { await putOff(keys, null); return null; });
+  const back = (keys: readonly string[]) => void go(keys, SAY().bringBack, async () => { await putOff(keys, null); return null; });
   return {
     busy, back,
-    act: (item, act, requests = []) => void go(item.keys, WHAT[act.kind], () => runNeedAct(act, item, requests)),
-    answerAll: (answers) => void go(answers.map((a) => `question:${a.id}`), "send the answers", () => answer(answers)),
-    later: (item, until) => void go(item.keys, until === "dismiss" ? "dismiss it" : "put it off", () => laterDone(item, until)),
-    undoClosed: (batch) => void go([batch], "undo it", async () => { await undoFinished(batch); return null; }),
+    act: (item, act, requests = []) => void go(item.keys, SAY().what[act.kind], () => runNeedAct(act, item, requests)),
+    answerAll: (answers) => void go(answers.map((a) => `question:${a.id}`), SAY().sendAnswers, () => answer(answers)),
+    later: (item, until) => void go(item.keys, until === "dismiss" ? SAY().dismissIt : SAY().putItOff, () => laterDone(item, until)),
+    undoClosed: (batch) => void go([batch], SAY().undoIt, async () => { await undoFinished(batch); return null; }),
     said: said.map((s) => <SaidLine key={s.id} said={s} onGone={gone} onFail={fail} onUndone={onDone} />),
   };
 }

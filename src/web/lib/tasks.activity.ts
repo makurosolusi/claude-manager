@@ -2,6 +2,9 @@
 import { useEffect, useState } from "react";
 import type { Board } from "../../board/board.types.ts";
 import { fetchBoard } from "./board.client.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ idle: "Idle" }, { idle: "Menganggur" });
 
 /** Managers listed at most (the newest first); more would push the board down. */
 export const ACTIVITY_MAX = 4;
@@ -12,7 +15,7 @@ export interface Activity { id: string; label: string; line: string; stalled: bo
 /** What a board says is happening: the first running row ("worker: last thing it did"), or "Idle" when nothing runs. */
 export function activityOf(id: string, label: string, board: Pick<Board, "now">): Activity {
   const row = board.now.find((r) => !r.stalled) ?? board.now[0];
-  const text = row ? `${row.who}: ${row.last}`.replace(/\s+/g, " ").trim() : "Idle";
+  const text = row ? `${row.who}: ${row.last}`.replace(/\s+/g, " ").trim() : SAY().idle;
   return { id, label, line: text.length > LINE_MAX ? `${text.slice(0, LINE_MAX - 1)}…` : text, stalled: !!row?.stalled };
 }
 

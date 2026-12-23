@@ -16,10 +16,22 @@ import { FAMILY_ICON } from "@/lib/icon.map.ts";
 import type { ModelFamily } from "@/lib/model.tier.ts";
 import { requestsPath, type RequestDim } from "@/lib/requests.query.ts";
 import { GROUP_PREVIEW_ROWS, type TableState } from "@/lib/table.query.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    noStop: "No stop reason", rowsFailed: (why: string) => `Couldn't load rows. ${why}`, retry: "Try again", showing: (a: number, b: number) => `Showing ${fmtInt(a)} of ${fmtInt(b)}`,
+    showAll: "Show all →", grouped: "Requests grouped", groupsFailed: (why: string) => `Couldn't load request groups. ${why}`, groups: "Groups", noun: "groups",
+  },
+  {
+    noStop: "Tanpa alasan berhenti", rowsFailed: (why) => `Baris tidak bisa dimuat. ${why}`, retry: "Coba lagi", showing: (a, b) => `${fmtInt(a)} dari ${fmtInt(b)} ditampilkan`,
+    showAll: "Tampilkan semua →", grouped: "Permintaan per kelompok", groupsFailed: (why) => `Kelompok permintaan tidak bisa dimuat. ${why}`, groups: "Kelompok", noun: "kelompok",
+  },
+);
 
 function GroupLabel({ dim, value, roles }: { dim: RequestDim; value: string; roles?: readonly RoleMeta[] }) {
   if (dim === "agent") return <RoleBadge role={value} roles={roles} />;
-  if (dim === "stop") return value === STOP_NONE ? <span className="text-muted-foreground">No stop reason</span> : <StopReasonBadge reason={value} />;
+  if (dim === "stop") return value === STOP_NONE ? <span className="text-muted-foreground">{SAY().noStop}</span> : <StopReasonBadge reason={value} />;
   const family = (Object.hasOwn(FAMILY_ICON, value) ? value : "other") as ModelFamily;
   return <ToneBadge hue={FAMILY_CLASSES[family]} icon={FAMILY_ICON[family]}>{value}</ToneBadge>;
 }
@@ -63,13 +75,13 @@ export function GroupedRequests({ sessionId, state, go, columns, hidden, density
     rows: preview instanceof Error ? [] : preview?.items,
     footer: preview instanceof Error ? (
       <span className="inline-flex items-center gap-2 text-destructive">
-        Couldn't load rows. {preview.message}
-        <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)} className="max-sm:min-h-11">Try again</Button>
+        {SAY().rowsFailed(preview.message)}
+        <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)} className="max-sm:min-h-11">{SAY().retry}</Button>
       </span>
     ) : preview && g.count > preview.items.length ? (
       <span>
-        Showing {fmtInt(preview.items.length)} of {fmtInt(g.count)} ·{" "}
-        <Button size="xs" variant="link" className="px-0" onClick={() => showAll(g.key)}>Show all →</Button>
+        {SAY().showing(preview.items.length, g.count)} ·{" "}
+        <Button size="xs" variant="link" className="px-0" onClick={() => showAll(g.key)}>{SAY().showAll}</Button>
       </span>
     ) : undefined,
   };
@@ -77,7 +89,7 @@ export function GroupedRequests({ sessionId, state, go, columns, hidden, density
   return (
     <>
       <DataTable
-        label="Requests grouped"
+        label={SAY().grouped}
         rows={undefined}
         columns={columns}
         rowKey={(r) => r.message_id}
@@ -85,11 +97,11 @@ export function GroupedRequests({ sessionId, state, go, columns, hidden, density
         hidden={hidden}
         density={density}
         loading={api.loading}
-        error={api.error && new Error(`Couldn't load request groups. ${api.error.message}`)}
+        error={api.error && new Error(SAY().groupsFailed(api.error.message))}
         onRetry={() => setRetry((n) => n + 1)}
       />
       {api.data && all.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">{empty}</p>}
-      <TablePagination label="Groups" noun="groups" page={state.page} pageSize={state.size} total={all.length} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />
+      <TablePagination label={SAY().groups} noun={SAY().noun}page={state.page} pageSize={state.size} total={all.length} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />
     </>
   );
 }
