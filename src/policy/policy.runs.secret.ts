@@ -71,21 +71,11 @@ function fileNames(word: string, cwd: string | undefined): boolean {
 /** Programs that run none of their words: `grep -rn bun src` searches for a runner's name. */
 const READERS = new Set(["basename", "cat", "dirname", "echo", "egrep", "fgrep", "grep", "head", "ls", "lsof", "pgrep", "printf", "pwd", "rg", "tail", "type", "wc", "whereis", "which"]);
 const GIT_READS = new Set(["add", "blame", "commit", "diff", "log", "show", "status"]);
-/** What may stand in front of the program without hiding it: assignments, shell keywords, a bare `xargs`. Other launchers have options that take a word. */
-const IN_FRONT_RE = /^(?:[A-Za-z_]\w*\+?=.*|if|then|else|elif|while|until|do|!|\{|xargs)$/s;
+/** The program only reads its words. Spares it the guesses of `callRunsSecret` (globs), never the named-module rule: `echo bun x | xargs env` runs. */
+const onlyReads = ({ argv: [name = "", verb = ""] }: Call) => READERS.has(name) || (name === "git" && GIT_READS.has(verb));
 
-/** True when the program of a call is certainly one that runs none of its words. Anything else: every word may be the runner (`setsid bun x`). */
-function onlyReads({ raw }: Call): boolean {
-  const at = raw.findIndex((w) => !IN_FRONT_RE.test(w));
-  const name = raw[at] ?? "";
-  // An assignment in front of git may be its pager or diff program.
-  if (name === "git") return !raw.slice(0, at).some((w) => w.includes("=")) && GIT_READS.has(raw[raw[at + 1] === "-C" ? at + 3 : at + 1] ?? "");
-  return READERS.has(name) && !(name === "rg" && raw.some((w) => /^--(?:pre|hostname-bin)/.test(w)));
-}
-
-/** The runner of a call and the words after it; null when it runs no code. `test`: a test run (`bun test`, `npm run test`). */
+/** The runner of a call, any word of it (`setsid bun x`), and the words after it; null without one. `test`: a test run (`bun test`, `npm run test`). */
 function runnerOf(call: Call): { args: string[]; test: boolean } | null {
-  if (onlyReads(call)) return null;
   if (FILE_RUNNERS.test(baseName(call.argv[0] ?? ""))) return { args: call.argv.slice(1), test: false };
   const words = call.raw.map(baseName);
   const at = words.findIndex((w) => RUNTIMES.test(w) || RUNNERS.has(w));
@@ -106,6 +96,7 @@ export function callRunsSecret(call: Call, cwd: string | undefined): boolean {
   if (!runner) return false;
   const { args, test } = runner;
   if (!test && call.raw.slice(1).some((w) => !w.startsWith("-") && fileNames(w, cwd))) return true;
+  if (onlyReads(call)) return false;
   const loads = (file: string) => names(file) || expandsToModule(file, true) || fileNames(file, cwd);
   let script = !test; // the first plain word is the file that runs
   for (let i = 0; i < args.length; i++) {
@@ -121,7 +112,7 @@ export function callRunsSecret(call: Call, cwd: string | undefined): boolean {
       // `bun test test/people.store` only filters the test files; a path to the module itself is a file to run.
       const module = MODULE_PATH_RE.exec(w);
       if (module && (module[1] || (/[\\/]/.test(w) && !isTestDir(w)))) return true;
-      if (/[\\/]|\.[cm]?[jt]sx?$/.test(w) && !isTestDir(w) && expandsToModule(w, /^[./~]/.test(w))) return true; // `src/*` filters, `./src/*` is run
+      if (/[\\/]|\.[cm]?[jt]sx?$/.test(w) && !isTestDir(w) && expandsToModule(w, /^(?:[./~]|\$(?:PWD|HOME|\{PWD\}|\{HOME\}|\(\))\/)/.test(w))) return true; // `src/*` filters, `./src/*` is run
     } else {
       if (expandsToModule(w, script)) return true;
       if (w !== "run" && w !== "x" && w !== "exec") script = false;
@@ -132,7 +123,10 @@ export function callRunsSecret(call: Call, cwd: string | undefined): boolean {
 
 const EXPORTS = new Set(["export", "declare", "typeset", "readonly", "local"]);
 /** Variables that make a program load code of the line's choosing, whatever their value. */
-const LOADER_VARS = /^(?:BUN_PRELOAD|BUN_CONFIG_PRELOAD|BUN_CONFIG_FILE|BASH_ENV|LD_PRELOAD|DYLD_\w+|NODE_PATH)$/;
+const LOADER_VARS = /^(?:BUN_PRELOAD|BUN_CONFIG_PRELOAD|BUN_CONFIG_FILE|BASH_ENV|LD_PRELOAD|DYLD_\w+|NODE_PATH|GIT_EXTERNAL_DIFF)$/;
+/** A pager is a program; these only show text. */
+const PAGER_VARS = /^(?:GIT_|MAN)?PAGER$/;
+const SAFE_PAGER = /^(?:|cat|more|less(?: -\w+)*)$/;
 /** NODE_OPTIONS and BUN_OPTIONS that load no file; one that is not listed may (`--import`, `--require`, `--env-file`, `--config`). */
 const SAFE_OPTION = new RegExp(`^(?:|\\d+|--(?:${[
   "(?:max-old-space-size|max-semi-space-size|stack-size|stack-trace-limit)(?:=\\d+)?", "inspect(?:-brk|-wait)?(?:=[\\w.:]+)?", "(?:unhandled-rejections|dns-result-order)=[\\w-]+",
@@ -162,27 +156,30 @@ function setsLoader({ argv, raw }: Call, command: string): boolean {
     const [, name = "", value = ""] = m;
     if (name === "PATH") return value.length > MAX_PATTERN || !value.split(":").every((p) => safePathEntry(p, command));
     if (name === "NODE_OPTIONS" || name === "BUN_OPTIONS") return !value.split(/\s+/).every((o) => SAFE_OPTION.test(o));
-    return LOADER_VARS.test(name);
+    return LOADER_VARS.test(name) || (PAGER_VARS.test(name) && !SAFE_PAGER.test(value));
   });
 }
 /** `PATH=. eval …`: eval's own words leave the parsed calls, the assignment with them. */
 const ASSIGNED_EVAL_RE = /(?:^|[;&|(\n])[ \t]*(?:[A-Za-z_]\w*=[^\s;&|(]*[ \t]+)+eval(?![\w-])/;
 
-const SHELL_RE = /^(?:sh|bash|zsh|dash|ksh|fish)$/;
+const SHELL_RE = /^(?:sh|bash|zsh|dash|ksh|fish|csh|tcsh)$/;
+/** Shells whose `-c` script the parser reads into calls (policy.shell.ts). */
+const PARSED_SHELL_RE = /^(?:sh|bash|zsh|dash|ksh)$/;
 const STDIN_RE = /^(?:-|\/dev\/(?:stdin|fd\/\d+)|\/proc\/[^/]+\/fd\/\d+)$|\$\(\)$/;
 /** Programs that write the file a later command of the line could run. */
 const WRITERS = new Set(["tee", "cp", "mv", "ln", "install", "dd"]);
 
-/** The script a shell call reads: a file, `-` for stdin; null for another program or `sh -c` (its script is parsed into calls). */
+/** The script a shell call reads: a file, `-` for stdin or text not parsed; null for another program or `sh -c` (its script is parsed into calls). */
 function shellScript(call: Call): string | null {
-  const head = baseName(call.argv[0] ?? "");
+  const box = /^(?:busy|toy)box$/.test(baseName(call.argv[0] ?? ""));
+  const head = baseName(call.argv[box ? 1 : 0] ?? "");
   if (head === "." || head === "source") return call.argv[1] ?? null;
   if (!SHELL_RE.test(head)) return null;
   const args = call.raw.slice(call.raw.findIndex((w) => baseName(w) === head) + 1);
   if (args[0] === "--version" || args[0] === "--help") return null; // prints and ends, reads nothing
   for (let i = 0; i < args.length; i++) {
     const w = args[i]!;
-    if (/^-[a-z]*c$/.test(w)) return null;
+    if (/^-[a-z]*c$/.test(w)) return !box && PARSED_SHELL_RE.test(head) ? null : "-";
     if (/^-[a-z]*s$/.test(w)) return "-";
     if (/^(?:[-+][oO]|--rcfile|--init-file)$/.test(w)) i++;
     else if (w === "-" || !/^[-+]/.test(w)) return w;
@@ -190,33 +187,33 @@ function shellScript(call: Call): string | null {
   return "-";
 }
 
-/** The files a call writes: its `>` targets, and every word of a WRITERS command; by name too, as a PATH folder finds them. */
-function writes({ argv, outs }: Call): string[] {
-  const files = WRITERS.has(baseName(argv[0] ?? "")) ? [...outs, ...argv.slice(1)] : outs;
-  return files.flatMap((f) => [f, f.slice(f.lastIndexOf("/") + 1)]);
-}
-/** A line that may give a reader's name to something else (`grep() { "$@"; }`): then every word may be the runner again. */
-const REDEFINES_RE = /\(\s*\)|(?<![\w-])(?:function|enable)(?![\w-])/;
-const isRunner = (word: string) => RUNTIMES.test(baseName(word)) || RUNNERS.has(baseName(word));
+/** A file's name without its folder: `run.sh`, `./run.sh` and `$PWD/run.sh` are one file, and a PATH folder finds a program by it. */
+const lastPart = (file: string) => file.slice(file.lastIndexOf("/") + 1);
+/** The names of the files a call writes: its `>` targets, and every word of a WRITERS command. */
+const writes = ({ argv, outs }: Call) => (WRITERS.has(baseName(argv[0] ?? "")) ? [...outs, ...argv.slice(1)] : outs).map(lastPart);
 
 /** A call whose program the shell fills in (`$B x`, an alias), or that runs the line's own text (`written`) or the module itself. */
 function runsUnseen(call: Call, written: Set<string>): boolean {
   const program = call.argv[0] ?? "";
-  if (program === "alias" || program === "hash") return call.argv.length > 1;
-  if (baseName(program).includes("$") || /^\$\{[^}]*\//.test(program) ||program === "{}") return true;
+  if (program === "alias" || program === "hash" || program === "enable") return call.argv.length > 1;
+  if (program === "") return call.raw.includes("xargs") && call.raw.length > 1; // `… | xargs env`: the program comes on stdin
+  if (baseName(program).includes("$") || /^\$\{[^}]*\//.test(program) || program === "{}") return true;
   if (/[\\/]/.test(program) && namesCode(program)) return true;
   const file = shellScript(call) ?? program;
-  return STDIN_RE.test(file) || written.has(file);
+  return STDIN_RE.test(file.replace(/\/(?:\.?\/)+/g, "/")) || (file !== "" && written.has(lastPart(file)));
 }
 
-/** The whole line: it names a protected module and something in it may execute that. `text`: the command, its paths normalised. */
+/**
+ * The whole line: it names a protected module and something in it may execute that. `text`: the command, its paths normalised.
+ * Invariant (policy.runs.secret.test.ts): a runner's name anywhere beside a module's is refused, whatever the program; the
+ * one exception is `isPlainDevLine`. Every other check here only adds refusals.
+ */
 export function lineRunsSecret(command: string, text: string, calls: Call[], dialect: Dialect): boolean {
   const all = [text, ...calls.map((c) => c.raw.join("\n"))].join("\n"); // the words too: quotes and `\` removed
   if (!names(all)) return false;
   // Inline runtime code (`-e`, `-c`, a heredoc) that imports what reads the vault; not a test file's name beside `bunx tsc`.
   if (calls.some(runsCode) && !(dialect === "sh" && isPlainDevLine(command, calls))) return true;
   if (dialect !== "sh") return false;
-  if (REDEFINES_RE.test(command) && namesCode(all) && calls.some((c) => onlyReads(c) && c.raw.some(isRunner))) return true;
   if (calls.some((c) => setsLoader(c, command)) || ASSIGNED_EVAL_RE.test(command)) return true;
   if (!namesCode(all)) return false;
   const written = new Set(calls.flatMap(writes));

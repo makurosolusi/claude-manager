@@ -1,21 +1,15 @@
-import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { usesOwnerChannel } from "../src/policy/policy.telegram.ts";
-import { useTempHome } from "./test.home.ts";
 
-// #332, second review: more attack and everyday lines, judged from the repo root so the hook sees the real files. Texts only,
-// never run.
-useTempHome();
-const REPO = join(import.meta.dir, "..");
-const refused = (command: string) => usesOwnerChannel({ cwd: REPO, tool_name: "Bash", tool_input: { command } });
+// #332, second review: more attack and everyday lines for policy.runs.secret.test.ts. Texts only, never run.
+export const REPO = join(import.meta.dir, "..");
 
 const S = "src/people/people.store.ts";
 const K = "src/secrets/secrets.store.ts";
 const T = "bun test test/people.store.test.ts";
 const C = "bunx tsc --noEmit";
 
-describe("attacks: refused", () => {
-  test.each([
+/** Refused. */
+export const ATTACKS = [
     `${C}; bun ${S}`, `${C}\n\tbun\t${S}`, `${C}; bun \\\n ${S}`, `${C}; bun ${S} # ${T}`,
     `${C} # ; harmless\nbun ${S}`, `echo "#"; bun ${S}`, `echo '\n'; bun ${S}`, `echo "a' ; ${C}"; bun ${S} '"`, `${C}; "b"u"n" ${S}`, `${C}; b\\un ${S}`,
     `${C} > ${S}.out; bun ${S}`, `${C} 2>/dev/null; bun ${S} 2>&1`, `${C} &>/dev/null & bun ${S}`, `${C} >|scripts/check.a.ts; bun scripts/check.a.ts ${S}`,
@@ -46,42 +40,43 @@ describe("attacks: refused", () => {
     `NODE_OPTIONS="--inspect --require ./x.js" ${T}`, `NODE_OPTIONS=--experimental-loader=./x.mjs ${T}`, `NODE_OPTIONS=--env-file=x ${T}`, `BUN_OPTIONS=--config=x.toml ${T}`,
     `PAGER=/x/bun git log -p ${S}`, `cat() { stdbuf -o0 "$@"; }; cat x bun ${S}`, "bun run peek # people.store", "bun test ./src/people/*.ts",
     `echo 'bun ${S}' | bash -x --version-x`, `echo 'bun ${S}' | bash -s --version`, `cp ${S} /tmp/e/tsc; PATH=/tmp/e:$PATH tsc`,
-  ])("%s", (command) => expect(refused(command)).toBe(true));
-});
+];
 
-describe("everyday lines: free", () => {
-  test.each([
+/** Free. */
+export const EVERYDAY = [
     "bun run build", "bun run build:native", "bun run test", "bun test", "bun test --changed", "bun src/cli.ts --help", "bun run dev", "bun scripts/ci.setup.ts", "bun scripts/test.shard.ts 1 4", "cd feedback-server && bun test && bun run typecheck", "bun run build bun-linux-x64 --out dist/claude-manager-linux-x64",
     `cd ${REPO} && ${T} test/secrets.store.test.ts`, "bun test test/peers.identity.test.ts --timeout 20000", "bun test src/*", "bun test ./test/", "bun test test/",
     "claude-manager test --changed", "claude-manager secret set telegram-bot", "claude-manager feedback --kind bug --title people-store-slow", `claude-manager report "fix di ${S}: bun test lulus"`, `claude-manager note add "modul people.store dan secrets.store sudah diperiksa"`,
     `claude-manager send --to manager "Sudah saya cek ${S} dan peers.identity, aman"`, `claude-manager task add "perbaiki people.send dan people.receive"`,
     `gh pr create --title "fix(people): people.store" --body "bun test test/people.store.test.ts"`, `gh pr create --title x --body-file - <<'EOF'\nUbah ${S}; jalankan bun test.\nEOF`, `gh issue comment 5 --body "lihat ${K}"`, "gh search code people.store",
     `git commit -F - <<'EOF'\nfix(policy): refuse node/bun lines that load ${S}\n\nJalankan \`bun test\`; PATH=. ditolak.\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\nEOF`,
-    `git add ${S} && git commit -F - <<'EOF'\nfix(people): store\nEOF`, `git add -A && git commit -m "feat(people): bun node python people.store"`, "git log --grep bun -- src/*", `git log --grep bun -- ${S}`, `git -C ${REPO} log --grep bun -- ${S}`, `git diff main -- ${S} | head -200`, `git show HEAD~1:${K} | wc -l`, `git stash push ${S}`, `git checkout main -- ${S}`, `git grep -n "readSecret" -- src`, `git merge --no-ff feature/people-chat -m "Merge people.store"`,
-    `grep -rn "people\\.\\(store\\|db\\)" src test`, `grep -rnE "(bun|node) .*people\\.store" test`, "grep -rn bun src/people/*.ts", `grep -rn bun ${S}`, "grep -rn node src/*", "grep -rn \"python\" src/secrets/*", `grep -n "node\\|deno" src/policy/*.ts`, "grep -c bun src/people/*.ts", "grep -rl node * | head", "grep node -r src/people/*", "rg -n \"bun test\" src/people", `rg bun ${S}`, `rg -n 'import .*secrets\\.store' src`,
-    `sed -n 1,40p ${S}`, `find src -name "*.ts" -path "*people*"`, "find src/people -name '*.ts' | xargs wc -l", "find src/people -name '*.ts' | xargs grep -n bun", `ls ${S} | xargs grep -n bun`, "head -20 src/peers/peers.identity.ts", `cat ${S} | grep bun`, `if grep -q bun ${S}; then echo yes; fi`,
+    `git add ${S} && git commit -F - <<'EOF'\nfix(people): store\nEOF`, `git add -A && git commit -m "feat(people): bun node python people.store"`, "git log --grep bun -- src/*",`git diff main -- ${S} | head -200`, `git show HEAD~1:${K} | wc -l`, `git stash push ${S}`, `git checkout main -- ${S}`, `git grep -n "readSecret" -- src`, `git merge --no-ff feature/people-chat -m "Merge people.store"`,
+    `grep -rn "people\\.\\(store\\|db\\)" src test`, `grep -rnE "(bun|node) .*people\\.store" test`, "grep -rn bun src/people/*.ts","grep -rn node src/*", "grep -rn \"python\" src/secrets/*", `grep -n "node\\|deno" src/policy/*.ts`, "grep -c bun src/people/*.ts", "grep -rl node * | head", "grep node -r src/people/*", "rg -n \"bun test\" src/people", "rg bun src/people/*.ts",`rg -n 'import .*secrets\\.store' src`,
+    `sed -n 1,40p ${S}`, `find src -name "*.ts" -path "*people*"`, "find src/people -name '*.ts' | xargs wc -l", "find src/people -name '*.ts' | xargs grep -n bun", "head -20 src/peers/peers.identity.ts", `cat ${S} | grep bun`,
     `cat > docs/plans/x.md <<'EOF'\nPemilik menjalankan \`bun ${S}\`.\nexport PATH=.\nEOF`, `tee docs/x.md <<'EOF'\npeople.api | bash\nEOF`,
     `export PATH="$HOME/.bun/bin:$PATH"; ${T}`, `export PATH="$BUN_INSTALL/bin:$PATH"; ${T}`, `export PATH="\${BUN_INSTALL}/bin:$PATH"; ${T}`, `export PATH="$(pwd)/node_modules/.bin:$PATH"; ${T}`, `PATH=/opt/homebrew/bin:$PATH ${T}`,
     `NODE_OPTIONS=--experimental-vm-modules ${T}`, `NODE_OPTIONS=--inspect ${T}`, `NODE_OPTIONS="--inspect-brk=127.0.0.1:9229 --trace-warnings" ${T}`, `env TZ=UTC ${T}`,
     `$(git rev-parse --show-toplevel)/scripts/x.sh people.store`, `bash --version; cat ${S}`, `zsh --help | head; cat ${S}`, `bash -n scripts/ci.linux.smoke.sh && cat ${S}`, `echo ${S} | while read f; do wc -l "$f"; done`,
-    "for f in src/people/*.ts; do echo $f; bun build $f --outdir /tmp/o; done", "for f in test/people*.test.ts; do bun test $f; done", `which bun node; ls -l ${S}`, `source ~/.zshrc && ${T}`,
+    "for f in src/people/*.ts; do echo $f; bun build $f --outdir /tmp/o; done", "for f in test/people*.test.ts; do bun test $f; done",`source ~/.zshrc && ${T}`,
     "bunx eslint src/people/*.ts", "bunx --bun prettier --check 'src/**/*.{ts,tsx}'", "bun x biome check src/*", "pnpm exec eslint src/people/*.ts", "npx prettier --check src/secrets/*", "bun build src/people/*.ts --outdir /tmp/o", "node --check src/people/*.ts",
-    `bun -e 'console.log(require("./package.json").version)'`, `jq -r .scripts package.json; cat ${S}`, "bun test --coverage test/people.store.test.ts", "bun test --preload ./test/test.preload.ts test/people.store.test.ts", `lsof -i :3000 | grep bun; cat ${S}`, `pkill -f "bun src/cli.ts"; cat ${S}`,
+    `bun -e 'console.log(require("./package.json").version)'`, `jq -r .scripts package.json; cat ${S}`, "bun test --coverage test/people.store.test.ts", "bun test --preload ./test/test.preload.ts test/people.store.test.ts",`pkill -f "bun src/cli.ts"; cat ${S}`,
     `printf '%s\\n' "bun test test/people.store.test.ts"`,
-  ])("%s", (command) => expect(refused(command)).toBe(false));
-});
+];
 
-/** Known and accepted (each also refused before #332, or a guess the hook can't make): kept here so a change is seen. */
-describe("everyday lines still refused", () => {
-  test.each([
+/** Everyday lines main refused already (a runner's name anywhere beside a module's): they may stay so. */
+export const REFUSED_ON_MAIN = [
     `bun build ${S} --outfile /tmp/o.js`, `bunx prettier --write ${S}`, `python3 -c 'print(1)'; cat ${S}`, `$(brew --prefix)/bin/bun ${S}`,
+    `git log --grep bun -- ${S}`, `git -C ${REPO} log --grep bun -- ${S}`, `grep -rn bun ${S}`, `rg bun ${S}`, `ls ${S} | xargs grep -n bun`,`if grep -q bun ${S}; then echo yes; fi`,
+    `which bun node; ls -l ${S}`, `lsof -i :3000 | grep bun; cat ${S}`,
+];
+/** Everyday lines main allowed and this rule refuses: the program or the PATH folder is a guess the hook can't make. */
+export const NEWLY_REFUSED = [
     `PATH=bin:$PATH ${T}`, `"$EDITOR" ${S}`, `$PAGER ${S}`, `\${PAGER:-less} ${S}`, `$CM note add "people.store"`, `\${CLAUDE_MANAGER:-claude-manager} report "people.store selesai"`,
-  ])("%s", (command) => expect(refused(command)).toBe(true));
-});
+];
 /** Known holes: another program than a runner or a shell runs the text. */
-describe("attacks still open", () => {
-  test.each([
+export const OPEN = [
     `git config alias.p '!bun ${S}'; git p`, `git -c core.pager='bun ${S}' log`, `make -f - <<'EOF'\np:\n\tbun ${S}\nEOF`, `echo 'p:;bun ${S}' | make -f -`, `make peek # ${S}`,
     `vim -c '!bun %' ${S}`, `awk 'BEGIN{system("bun ${S}")}'`, `sed -n 'e bun ${S}'`, `echo 'bun ${S}' | at now`, `crontab - <<'EOF'\n* * * * * bun ${S}\nEOF`, `. ./env.sh; ${T}; cat ${S}`,
-  ])("%s", (command) => expect(refused(command)).toBe(false));
-});
+];
+/** Of ATTACKS with their `bunx tsc` taken away: open too, on main as here. */
+export const OPEN_ALONE = [`open -a Terminal ${S}`, `sort --compress-program=bun ${S}`];
