@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronRight, CircleAlert, Info, LoaderCircle } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Info } from "lucide-react";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { groupSummary, workStepsLabel } from "@/lib/chat.tool.line.ts";
@@ -29,7 +29,8 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId }: {
   const broke = tools.some((t) => t.id === failedId && t.status === "error");
   const notes = s.failed - (broke ? 1 : 0);
   const shown = open ? tools : tools.filter((t) => t.status === "running" || (broke && t.id === failedId));
-  const Status = s.running > 0 ? <LoaderCircle aria-label="running" className="size-3.5 shrink-0 text-muted-foreground motion-safe:animate-spin" />
+  // A running call stands right under this line with its own spinner and time: one sign, not two.
+  const Status = s.running > 0 ? null
     : broke ? <CircleAlert aria-label="failed" className="size-3.5 shrink-0 text-tone-danger-fg" />
     : notes > 0 ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
     : <Check aria-label="done" className="size-3.5 shrink-0 text-tone-success-fg" />;
@@ -41,7 +42,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId }: {
         {broke && <ToneBadge tone="danger">1 failed</ToneBadge>}
         {notes > 0 && <span className="shrink-0">{plural(notes, "note")}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
-          {s.ms !== null && <span>· {fmtSpan(s.ms)}</span>}
+          {s.ms !== null && s.running === 0 && <span>· {fmtSpan(s.ms)}</span>}
           {Status}
         </span>
       </button>

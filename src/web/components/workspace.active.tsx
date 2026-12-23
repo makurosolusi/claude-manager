@@ -49,7 +49,8 @@ import { takeDraft } from "@/lib/workspace.draft.ts";
 import { chatDraftKey, clearDraft } from "@/lib/chat.draft.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
-import { lastStop } from "@/lib/answer.facts.ts";
+import { StoppedLine } from "@/components/answer.parts.tsx";
+import { lastStop, stoppedAsleep } from "@/lib/answer.facts.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { agentKeyOf, classifyProblem, pausedNote, pausedResumable, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
@@ -206,6 +207,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   };
   const after = (
     <>
+      {stoppedAsleep(m, chat.messages, act.earlier.items) && <StoppedLine by="owner" />}
       {!startup && systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
       <AnsweredCards {...cards} approvals={[]} />
     </>

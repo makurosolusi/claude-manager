@@ -68,7 +68,7 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
       {!canStart && <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
       {capped && (
         <details className="max-w-full text-xs text-muted-foreground">
-          <summary className="mx-auto flex w-fit cursor-pointer items-center max-sm:min-h-11">Details</summary>
+          <summary className="mx-auto w-fit cursor-pointer max-sm:py-3.5">Details</summary>
           <p className="mt-1 [overflow-wrap:anywhere]">{capped}</p>
         </details>
       )}

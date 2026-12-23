@@ -13,7 +13,7 @@ const approval = (over: Partial<Approval> = {}): Approval => ({
   createdAt: new Date().toISOString(), expiresAt: null, status: "pending", ...over,
 });
 const html = (a: Approval, extra: object = {}) => renderToStaticMarkup(<ApprovalCard approval={a} deviceNames={{}} readOnly={false} {...extra} />).replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
-const buttons = (h: string) => [...h.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);
+const buttons = (h: string) => [...h.matchAll(/<button(?:[^>]* aria-label="([^"]*)")?[^>]*>([^<]*)</g)].map((m) => m[1] ?? m[2]);
 const run = (command: string) => html(approval({ input: { command } }));
 
 describe("the approval card in plain words", () => {

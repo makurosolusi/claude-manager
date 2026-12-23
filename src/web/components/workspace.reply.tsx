@@ -107,15 +107,16 @@ export function toolWords(tools: Props["tools"]): string {
   return [...n].map(([noun, count]) => plural(count, noun, MANY[noun])).join(" · ");
 }
 
-/** Under a reply: Copy, Retry, ask a bot, the changes; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
+/** Under a reply: the changes, Copy, Retry, ask a bot; then the model, time and cost (both of the whole reply), which open to the tools used in words. */
 export function ReplyFooter({ model, ms, costUsd, tools, copyText, onRetry, refill, bots, pool, onAsk, changes }: Props) {
   const meta = [model ? modelShort(model) : "", ms !== undefined ? fmtSpan(ms) : "", costUsd ? fmtUsd(costUsd) : ""].filter(Boolean).join(" · ");
   return (
     <div className="-ml-2 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
+      {/* First: the buttons after it only show on hover under an older answer, and would leave a gap in front. */}
+      {changes && <div className="pl-2 empty:hidden">{changes}</div>}
       {copyText && <CopyText text={copyText} />}
       {onRetry && <RetryReply onRetry={onRetry} refill={refill} />}
       {onAsk && bots.length > 0 && <AskBot bots={bots} pool={pool} onAsk={onAsk} />}
-      {changes}
       {tools.length > 0 ? (
         <FoldLine label="Answer details" className="ml-auto pl-2 tabular-nums" line={<span className="truncate">{meta || "Details"}</span>}>
           <p className="text-xs text-muted-foreground">{toolWords(tools)}</p>

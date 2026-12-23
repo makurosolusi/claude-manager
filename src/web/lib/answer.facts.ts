@@ -52,6 +52,12 @@ export function lastStop(messages: readonly ChatMessage[], footers: readonly { a
   return mark ? footers.find((f) => f.afterId === mark.id)?.cutBy ?? "" : null;
 }
 
+/** His Stop also ended the chat's process: only the record still knows, unless Claude Code wrote its own row as the last one. */
+export function stoppedAsleep(m: { status: string; exit: { cut?: { by: string } } | null }, live: readonly { text: string }[], earlier: readonly { text: string }[]): boolean {
+  const last = live.at(-1) ?? earlier.at(-1);
+  return m.status === "suspended" && m.exit?.cut?.by === "owner" && !(last && isStopMark(last.text));
+}
+
 /** The call an approval was asked for: the same tool and input, the one opened closest to the question when several match. */
 function callOf(a: Approval, calls: readonly ToolCall[], taken: ReadonlySet<string>): ToolCall | undefined {
   const input = JSON.stringify(a.input);

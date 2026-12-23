@@ -64,7 +64,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       {words?.twice && <p className="text-xs text-tone-warning-fg">{words.neutral ? "This may not be undoable." : "This cannot be undone."}</p>}
       {details && (
         <details open={words.neutral} className="text-xs">
-          <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:flex max-sm:min-h-11 max-sm:items-center">Details</summary>
+          <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:py-3.5">Details</summary>
           <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted/50 px-3 py-2 font-mono break-all whitespace-pre-wrap">{details}</pre>
         </details>
       )}

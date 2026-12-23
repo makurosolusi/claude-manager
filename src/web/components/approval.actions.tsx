@@ -9,6 +9,12 @@ import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 
 interface PressProps extends Pick<ComponentProps<typeof Button>, "variant" | "disabled" | "title"> { label: string; /** It cannot be undone: the first press only asks for the second. */ twice: boolean; onPress: () => void }
 
+const AGAIN = "Press again";
+/** Both labels take their room at once, so the refuse button beside it never moves under his finger. */
+const TwoLabels = ({ first, again, armed }: { first: string; again: string; armed: boolean }) => (
+  <span className="grid *:[grid-area:1/1]"><span className={armed ? "invisible" : undefined}>{first}</span><span className={armed ? undefined : "invisible"}>{again}</span></span>
+);
+
 /** An answer button. One that cannot be undone turns into "Press again" at the same place, and forgets the first press after a while. */
 export function PressButton({ label, twice, onPress, variant, ...rest }: PressProps) {
   const [armedAt, setArmedAt] = useState<number | null>(null);
@@ -26,8 +32,8 @@ export function PressButton({ label, twice, onPress, variant, ...rest }: PressPr
     else if (does === "go") { setArmedAt(null); onPress(); }
   };
   return (
-    <Button size="sm" {...rest} variant={armed ? "destructive" : variant} data-twice={twice || undefined} aria-live={twice ? "polite" : undefined} className={BTN} onClick={press} onBlur={armed ? () => setArmedAt(null) : undefined}>
-      {armed ? `Press again: ${label}` : label}
+    <Button size="sm" {...rest} variant={armed ? "destructive" : variant} data-twice={twice || undefined} aria-label={armed ? `Press again: ${label}` : label} aria-live={twice ? "polite" : undefined}className={BTN} onClick={press} onBlur={armed ? () => setArmedAt(null) : undefined}>
+      {twice ? <TwoLabels first={label} again={AGAIN} armed={armed} /> : label}
     </Button>
   );
 }

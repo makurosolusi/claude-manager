@@ -10,7 +10,7 @@ import { ChangesPill } from "../src/web/components/workspace.changes.pill.tsx";
 import { ChatThread, type Crew } from "../src/web/components/workspace.chat.tsx";
 import { ReplyFooter } from "../src/web/components/workspace.reply.tsx";
 import { HostDownCard } from "../src/web/components/workspace.states.tsx";
-import { lastStop, placeAnswered } from "../src/web/lib/answer.facts.ts";
+import { lastStop, placeAnswered, stoppedAsleep } from "../src/web/lib/answer.facts.ts";
 import type { ChatMessage, ToolCall } from "../src/web/lib/managers.model.ts";
 import { replyEntry, undoReach } from "../src/web/lib/workspace.changes.ts";
 import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
@@ -82,6 +82,7 @@ describe("while it works", () => {
   const busy = view([msg("u1", "user", "go"), msg("a1", "assistant", "", { toolIds: ["t1"] })], [call("t1", "Read", { file_path: "a" }, { status: "running" })]);
   test("C23: a running step is the sign; without one the thread says Working once", () => {
     expect(thread(busy, { running: true }, { mood: "planning" })).not.toContain("Working…");
+    expect(thread(busy, { running: true }, { mood: "planning" }).match(/animate-spin/g)).toHaveLength(1);
     const quiet = thread(view([msg("u1", "user", "go")]), { running: true }, { mood: "planning" });
     expect(quiet.match(/Working…/g)).toHaveLength(1);
     expect(quiet).not.toContain("animate-pulse");
@@ -112,6 +113,13 @@ describe("after it ended", () => {
     const v = replay("owner");
     expect(lastStop(v.chat.messages, v.footers)).toBe("owner");
     expect(lastStop([...v.chat.messages, msg("u2", "user", "next")], v.footers)).toBeNull();
+  });
+  test("C26: his Stop that also put the chat to sleep is read from its record, once", () => {
+    const m = { status: "suspended", exit: { cut: { by: "owner" } } };
+    expect(stoppedAsleep(m, [], [{ text: "Half" }])).toBe(true);
+    expect(stoppedAsleep(m, [], [{ text: "[Request interrupted by user]" }])).toBe(false);
+    expect(stoppedAsleep({ status: "suspended", exit: { cut: { by: "budget" } } }, [], [{ text: "Half" }])).toBe(false);
+    expect(stoppedAsleep({ status: "waiting", exit: null }, [], [])).toBe(false);
   });
   test("C26: the same line for a turn read from the transcript, never an owner bubble", () => {
     const h = thread(view([]), { earlier: { items: [{ id: "x", role: "user", ts: null, text: "[Request interrupted by user]", tools: [] }], before: null, loading: false, error: null } });
