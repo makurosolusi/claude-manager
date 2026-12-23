@@ -3,6 +3,9 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { InlineCode } from "@/components/inline.code.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ examples: "Examples" }, { examples: "Contoh" });
 
 /** The one call to action of an empty state: a link (`href`) or a button (`onClick`). */
 export interface EmptyAction { label: string; href?: string; onClick?: () => void }
@@ -54,7 +57,7 @@ export function EmptyState({ title, line, bot, icon: Icon, action, secondary, ex
       {line && <p className="max-w-prose text-[13px] text-muted-foreground"><InlineCode text={line} /></p>}
       {actions}
       {examples && examples.length > 0 && (
-        <ul aria-label="Examples" className="mt-1 flex max-w-full flex-wrap justify-center gap-1.5">
+        <ul aria-label={SAY().examples}className="mt-1 flex max-w-full flex-wrap justify-center gap-1.5">
           {examples.map((ex) => (
             <li key={ex.label} className="min-w-0">
               <button type="button" onClick={ex.onClick} className="focus-ring inline-flex max-w-full items-center rounded-full border bg-background px-3 py-1 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)">

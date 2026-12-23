@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { fmtTime } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { cutWords } from "@/lib/host.words.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { calmError, errorLine } from "@/lib/managers.status.ts";
@@ -11,14 +12,19 @@ type TurnError = NonNullable<ManagerRecord["lastError"]>;
 /** How long "Copied" shows after a copy. */
 const COPIED_MS = 1500;
 
+const SAY = words(
+  { copyLabel: "Copy the error details", copy: "Copy", copied: "Copied", switching: "Switching connection…", connection: (name: string) => ` (connection ${name})`, details: "Details" },
+  { copyLabel: "Salin rincian kesalahan", copy: "Salin", copied: "Tersalin", switching: "Beralih koneksi…", connection: (name) => ` (koneksi ${name})`, details: "Rincian" },
+);
+
 /** Copies the raw error text and flips its label for a moment. */
 function CopyRaw({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
-    <Button size="xs" variant="outline" aria-label="Copy the error details" className="max-sm:min-h-11" onClick={() => {
+    <Button size="xs" variant="outline" aria-label={SAY().copyLabel} className="max-sm:min-h-11" onClick={() => {
       void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), COPIED_MS); }, (e: unknown) => console.warn("copy failed", e));
     }}>
-      <UI_ICON.copy aria-hidden />{done ? "Copied" : "Copy"}
+      <UI_ICON.copy aria-hidden />{done ? SAY().copied : SAY().copy}
     </Button>
   );
 }
@@ -30,18 +36,18 @@ function CopyRaw({ text }: { text: string }) {
  * recorded. `conn`, the chat's connection now, is still passed by workspace.active.tsx and not used: it may be another one.
  */
 export function TurnErrorLine({ error }: { error: TurnError; conn?: string | null }) {
-  if (error.retrying) return <p role="status" className="text-sm text-muted-foreground">Switching connection…</p>;
+  if (error.retrying) return <p role="status" className="text-sm text-muted-foreground">{SAY().switching}</p>;
   const cut = cutWords(error.message);
   const calm = calmError(error);
   const raw = error.raw ?? (cut ? error.message : undefined);
   return (
     <div className="flex flex-col gap-1">
       <p role={calm ? "status" : "alert"} className={calm ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>
-        {cut ? <>{cut} · {fmtTime(error.at)}</> : <>{errorLine(error)}{error.conn && !error.message.includes(error.conn) ? ` (connection ${error.conn})` : ""}</>}
+        {cut ? <>{cut} · {fmtTime(error.at)}</> : <>{errorLine(error)}{error.conn && !error.message.includes(error.conn) ? SAY().connection(error.conn) : ""}</>}
       </p>
       {raw && (
         <details className="text-xs">
-          <summary className="cursor-pointer text-muted-foreground">Details</summary>
+          <summary className="cursor-pointer text-muted-foreground">{SAY().details}</summary>
           <div className="mt-1 flex flex-col items-start gap-1">
             <pre data-testid="turn-error-raw" className="max-h-64 w-full overflow-auto rounded-md border bg-muted p-2 whitespace-pre-wrap break-words">{raw}</pre>
             <CopyRaw text={raw} />
