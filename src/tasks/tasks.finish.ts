@@ -1,0 +1,344 @@
+import type { SQLQueryBindings } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import type { NeedsVerbs, NeedsView } from "../needs/needs.types.ts";
+import type { GitCheck } from "./tasks.git.ts";
+import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts";
+import { statusNote } from "./tasks.owner.ts";
+import { applyStep, getTask, runsOf, subtasksOf } from "./tasks.store.ts";
+import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks.sync.ts";
+import { BOUNCE_WHY, isOpen, OPEN_STATUSES, taskRef, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
+
+// Finished owner requests (docs/plans/improve-backbone.md §4). One that is proven finished closes by itself, with Undo for a day; one
+// that looks finished but cannot be proven is offered once in the "Needs you" list. Proof is strict: every run ended, was checked and
+// has its commits in the main branch, every done step has a run, and nothing about it waits, runs or changed a moment ago.
+
+/** No judging this long after the host started: a chat that was mid-turn may still be coming back. */
+export const BOOT_QUIET_MS = 2 * 60_000;
+/** Without a change for this long, a proven request closes. */
+export const FINISH_QUIET_MS = 10 * 60_000;
+/** One request is checked at most this often. */
+export const FINISH_CHECK_MS = 10 * 60_000;
+/** Most git questions per tick, over all requests. */
+export const CHECKS_PER_TICK = 5;
+/** A request that looks finished but is not proven is offered after this quiet time. */
+export const ASK_QUIET_MS = 24 * 3_600_000;
+/** Any open request is offered when nothing moved for this long. */
+export const ASK_STALE_MS = 14 * 24 * 3_600_000;
+export const FINISH_UNDO_MS = 24 * 3_600_000;
+/** The one-time pass over the requests that were open before this rule (`task_sweeps`). */
+export const FINISHED_SWEEP = "finished-requests-v1";
+const IDS_MAX = 200;
+const CLOSED_WHY = "every step checked and merged";
+/** History `ref` of a close by this rule, and of one he asked for: both can be undone, only the first is listed. */
+const AUTO = "auto:";
+const ASKED = "closed:";
+const BY_RE = /^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
+/** SQL: a history row he wrote. */
+const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
+
+/** Why a request is not proven; `not looked` = the check itself broke. */
+type Unproven = GuardFail | "a step without a run" | "the last report is not a finished one" | "not looked";
+
+/** An open request offered to him for closing. */
+export interface FinishAsk {
+  id: number;
+  /** Changes only when the request does, so a "Not yet" on this key lasts until then. */
+  key: string;
+  managerId: string | null;
+  project: string;
+  title: string;
+  /** When it last changed. */
+  moved: number;
+  why: string;
+}
+
+type Args = NeedsVerbs["tasks.finish"]["args"];
+type Result = NeedsVerbs["tasks.finish"]["result"];
+
+export interface Finish {
+  /** Closes what is proven; at most CHECKS_PER_TICK git questions. */
+  tick(): Promise<void>;
+  /** `tasks.finish`: he closes requests (`ids`), or takes a batch back (`batch`, `undo`). */
+  handle(a: Args): Result;
+  /** What to offer him. `complete` false: some requests were not looked at yet, so an empty list is not "nothing". */
+  asks(): { items: FinishAsk[]; complete: boolean };
+  /** The batches closed by themselves in the last day, newest first, without what moved again. */
+  closed(): NeedsView["closed"];
+}
+
+/** One request as the database has it now. */
+interface Facts {
+  t: Task;
+  /** Its steps, and theirs. */
+  steps: Task[];
+  runs: Map<number, TaskRun[]>;
+  /** Its last change: any history row but the host's own "held" notes, or a run that started or ended. */
+  moved: number;
+  /** It waits on something that is not over: a run, an open turn, a question, or him. */
+  held: boolean;
+  reopenedAt: number | null;
+}
+type Proof = { id: number; moved: number };
+type CloseRow = { id: number; taskId: number; title: string; at: number; ref: string; old: TaskStatus; latest: number };
+
+const conflict = (message: string) => new CliError(message, 1, "conflict");
+const marks = (n: number) => Array(n).fill("?").join(",");
+const doneSteps = (f: Facts) => f.steps.filter((x) => x.status === "done");
+const allRuns = (f: Facts) => [...f.runs.values()].flat();
+
+/** All of it is over, and each done step was somebody's work. */
+const settled = (f: Facts): boolean => allRuns(f).length > 0 && !f.steps.some((x) => isOpen(x.status)) && doneSteps(f).every((x) => f.runs.get(x.id)!.length > 0) && f.reopenedAt === null;
+
+/** The board says it is over, proven or not. After he reopened it, only new work can say so. */
+const looksDone = (f: Facts): boolean => !f.steps.some((x) => isOpen(x.status)) && (doneSteps(f).length > 0 || f.t.status === "review")
+  && (f.reopenedAt === null || allRuns(f).some((r) => (r.endedAt ?? 0) > f.reopenedAt!));
+
+/** The run that ended last came back with a finished report. */
+const endedWell = (runs: readonly TaskRun[]): boolean => {
+  const last = runs.reduce<TaskRun | null>((a, r) => ((r.endedAt ?? 0) >= (a?.endedAt ?? 0) ? r : a), null);
+  return last?.outcome === "verified" || last?.outcome === "unverified";
+};
+
+/** The tick's git questions are used up; the check goes on in the next one. */
+class OutOfChecks extends Error {}
+
+export function startFinish(s: SyncCtx): Finish {
+  const { db } = s;
+  const checked = new Map<number, { at: number; moved: number; fail: Unproven | null }>();
+  /** The check under way and the answers it has, so a request with many commits gets through in several ticks. */
+  let begun: (Proof & { answers: Map<string, boolean> }) | null = null;
+  let sweep: { left: number[]; proven: Proof[] } | null = null;
+  let left = 0;
+  let swept = false;
+
+  const num = (sql: string, ...binds: SQLQueryBindings[]): number | null => db.query<{ n: number | null }, SQLQueryBindings[]>(sql).get(...binds)?.n ?? null;
+  const openIds = (): number[] => db.query<{ id: number }, SQLQueryBindings[]>(`SELECT id FROM tasks WHERE kind = 'request' AND source = 'owner' AND status IN (${marks(OPEN_STATUSES.length)}) ORDER BY id`)
+    .all(...OPEN_STATUSES).map((r) => r.id);
+
+  /** The open owner request `id` with all it stands on; null when it is none. */
+  function factsOf(id: number): Facts | null {
+    const t = getTask(db, id);
+    if (!t || !isOwnerRequest(t) || !isOpen(t.status)) return null;
+    const all = new Map([[t.id, t]]);
+    for (const x of all.values()) for (const y of subtasksOf(db, x.id)) if (!all.has(y.id)) all.set(y.id, y);
+    const family = [...all.values()];
+    const ids = [...all.keys()];
+    const runs = new Map(ids.map((x) => [x, runsOf(db, x)]));
+    const flat = [...runs.values()].flat();
+    const chats = new Set([...family.map((x) => x.managerId), ...flat.map((r) => r.managerId)].filter((x) => x !== null));
+    // A question filed without a task may be about any request of its chat. An answer still on its way to the manager is not over
+    // either, for a day: one to a chat that is gone never arrives.
+    const asked = num(`SELECT 1 AS n FROM owner_questions WHERE (state = 'open' OR (state = 'answered' AND delivered_at IS NULL AND closed_at > ?))
+      AND (task_id IN (${marks(ids.length)}) OR (task_id IS NULL AND manager_id IN (${marks(chats.size)}))) LIMIT 1`, s.now() - ASK_QUIET_MS, ...ids, ...chats) !== null;
+    return {
+      t, steps: family.slice(1), runs,
+      moved: Math.max(num(`SELECT MAX(at) AS n FROM task_history WHERE kind <> 'held' AND task_id IN (${marks(ids.length)})`, ...ids) ?? t.updatedAt, ...flat.map((r) => Math.max(r.startedAt, r.endedAt ?? 0))),
+      held: asked || flat.some((r) => r.endedAt === null) || family.some((x) => isOpen(x.status) && x.assigneeName === "owner") || [...chats].some((c) => s.host.workNow?.(c).working === true),
+      reopenedAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id = ? AND kind = 'status' AND old = 'done' AND new <> 'done' AND ${HIS}`, t.id),
+    };
+  }
+
+  /** What is missing for a proof (rules 3 and 4), or null. A branch's name proves nothing here: each commit itself must be in the main branch. */
+  async function missing(f: Facts, git: GitCheck): Promise<Unproven | null> {
+    const guards = new Map<number, GuardRun[]>();
+    for (const x of [f.t, ...f.steps]) guards.set(x.id, await guardRuns({ ...s, git }, x, true));
+    const failOf = (runs: GuardRun[]): Unproven | null => {
+      const g = completeGuard(runs);
+      return g.ok ? (g.unverified ? "unverified" : null) : g.reason;
+    };
+    const fail = failOf([...guards.values()].flat());
+    if (fail) return fail;
+    if (!endedWell(allRuns(f))) return "the last report is not a finished one";
+    for (const x of doneSteps(f)) {
+      if (!f.runs.get(x.id)!.length) return "a step without a run";
+      const own = failOf(guards.get(x.id)!); // a failed run without a report is excused only by another run of the same step
+      if (own) return own;
+      if (!endedWell(f.runs.get(x.id)!)) return "the last report is not a finished one";
+    }
+    return null;
+  }
+
+  /** Checks one request and remembers the answer; false when this tick's git questions ran out first. */
+  async function check(f: Facts): Promise<boolean> {
+    if (begun?.id !== f.t.id || begun.moved !== f.moved) begun = { id: f.t.id, moved: f.moved, answers: new Map() };
+    const { answers } = begun;
+    const ask = async (key: string, run: () => Promise<boolean>): Promise<boolean> => {
+      const known = answers.get(key);
+      if (known !== undefined) return known;
+      if (left <= 0) throw new OutOfChecks();
+      left--;
+      const yes = await run();
+      answers.set(key, yes);
+      return yes;
+    };
+    let fail: Unproven | null;
+    try {
+      fail = await missing(f, {
+        ...s.git, branchMerged: async () => false,
+        merged: (root, sha) => ask(`merged ${root} ${sha}`, () => s.git.merged(root, sha)),
+        cleanInBase: async (root, files, ended) => files.length > 0 && ask(`clean ${root} ${ended} ${files.join("\0")}`, () => s.git.cleanInBase(root, files, ended)),
+      });
+    } catch (err) {
+      if (err instanceof OutOfChecks) return false;
+      s.log(`tasks: checking whether ${taskRef(f.t.id)} is finished failed: ${(err as Error).message}`);
+      fail = "not looked";
+    }
+    begun = null;
+    checked.set(f.t.id, { at: s.now(), moved: f.moved, fail });
+    return true;
+  }
+  const proven = (f: Facts): boolean => {
+    const c = checked.get(f.t.id);
+    return c?.moved === f.moved && c.fail === null && settled(f);
+  };
+
+  function closeOne(t: Task, by: string, why: string, ref: string): Task | null {
+    if (!applyStep(db, t, { status: "done", why: null, history: [{ kind: "status", field: "status", old: t.status, new: "done", why, ref }] }, by, s.now())) return null;
+    settleOutcomes(db, t.id);
+    return getTask(db, t.id);
+  }
+
+  /** Closes the proven ones as one batch, each only if nothing changed since its proof. */
+  function closeProven(list: readonly Proof[]): void {
+    if (!list.length) return;
+    const ref = `${AUTO}${crypto.randomUUID()}`;
+    db.transaction(() => {
+      for (const p of list) {
+        const f = factsOf(p.id);
+        if (f && !f.held && f.moved === p.moved && settled(f)) closeOne(f.t, "host", CLOSED_WHY, ref);
+      }
+    }).immediate();
+  }
+
+  /** The old pile, once: checked over as many ticks as it takes, closed with its marker in one write, so a restart begins anew. */
+  async function sweepOld(): Promise<boolean> {
+    db.run("CREATE TABLE IF NOT EXISTS task_sweeps (name TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+    if (db.query("SELECT 1 FROM task_sweeps WHERE name = ?").get(FINISHED_SWEEP)) return (swept = true);
+    sweep ??= { left: openIds(), proven: [] };
+    while (sweep.left.length) {
+      const f = factsOf(sweep.left[0]!);
+      if (f && !f.held && settled(f)) {
+        if (!(await check(f))) return false;
+        if (proven(f)) sweep.proven.push({ id: f.t.id, moved: f.moved });
+      }
+      sweep.left.shift();
+    }
+    const found = sweep.proven;
+    db.transaction(() => {
+      if (db.run("INSERT OR IGNORE INTO task_sweeps (name, at) VALUES (?, ?)", [FINISHED_SWEEP, s.now()]).changes) closeProven(found);
+    }).immediate();
+    swept = true;
+    sweep = null;
+    return true;
+  }
+
+  async function tick(): Promise<void> {
+    const now = s.now();
+    if (now - s.since < BOOT_QUIET_MS) return;
+    left = CHECKS_PER_TICK;
+    if (!swept && !(await sweepOld())) return;
+    const open = openIds();
+    const known = new Set(open);
+    for (const id of checked.keys()) if (!known.has(id)) checked.delete(id);
+    const at = (id: number) => (id === begun?.id ? -1 : (checked.get(id)?.at ?? 0)); // the one under way first, then the longest not looked at
+    const found: Proof[] = [];
+    for (const id of open.filter((x) => now - (checked.get(x)?.at ?? 0) >= FINISH_CHECK_MS).sort((a, b) => at(a) - at(b))) {
+      const f = factsOf(id);
+      if (!f || f.held || !allRuns(f).length || now - f.moved < FINISH_QUIET_MS) continue;
+      if (!settled(f) && !looksDone(f) && now - f.moved < ASK_STALE_MS) continue;
+      if (!(await check(f))) break;
+      if (proven(f)) found.push({ id, moved: f.moved });
+    }
+    closeProven(found);
+  }
+
+  function asks(): ReturnType<Finish["asks"]> {
+    const items: FinishAsk[] = [];
+    let complete = true;
+    for (const id of openIds()) {
+      const f = factsOf(id);
+      if (!f || f.held) continue;
+      const quiet = s.now() - f.moved;
+      const stale = quiet >= ASK_STALE_MS;
+      if (!stale && !(quiet >= ASK_QUIET_MS && looksDone(f))) continue;
+      let why: string | null = allRuns(f).length ? null : "a step without a run";
+      if (!why) {
+        const c = checked.get(id);
+        if (c?.moved !== f.moved || c.fail === "not looked") { complete = false; continue; }
+        if (c.fail === "running" || c.fail === "uncommitted" || proven(f)) continue; // work left, or it closes by itself
+        why = c.fail ?? "opened again";
+      }
+      items.push({ id, key: `finished:${id}:${f.moved}`, managerId: f.t.managerId, project: f.t.project, title: f.t.title, moved: f.moved, why: stale ? "no change for 14 days" : why });
+    }
+    return { items, complete };
+  }
+
+  /** Closing rows by `where`, each with the newest status row of its task: they differ once the task moved again. */
+  const closeRows = (where: string, ...binds: SQLQueryBindings[]): CloseRow[] => db.query<CloseRow, SQLQueryBindings[]>(`SELECT h.id, h.task_id AS taskId, t.title, h.at, h.ref, h.old,
+      (SELECT MAX(id) FROM task_history WHERE task_id = h.task_id AND kind = 'status') AS latest
+    FROM task_history h JOIN tasks t ON t.id = h.task_id WHERE h.kind = 'status' AND ${where} ORDER BY h.at DESC, h.id`).all(...binds);
+
+  function closed(): NeedsView["closed"] {
+    const rows = closeRows(`h.at >= ? AND h.ref LIKE '${AUTO}%'`, s.now() - FINISH_UNDO_MS).filter((r) => r.latest === r.id);
+    return [...Map.groupBy(rows, (r) => r.ref)].map(([ref, of]) => ({ batch: ref.slice(AUTO.length), at: of[0]!.at, tasks: of.map((r) => ({ id: r.taskId, title: r.title })) }));
+  }
+
+  /** Why the task stood where it stood before the close, for its card. */
+  const whyBefore = (r: CloseRow): string | null => {
+    const h = db.query<{ why: string | null }, SQLQueryBindings[]>("SELECT why FROM task_history WHERE task_id = ? AND id < ? AND kind IN ('created','status') AND new = ? ORDER BY id DESC LIMIT 1").get(r.taskId, r.id, r.old);
+    return h?.why === BOUNCE_WHY ? null : (h?.why ?? null);
+  };
+
+  /** Tells each manager once what he changed; no turn is started for it. */
+  function tell(moves: readonly { task: Task; from: TaskStatus }[]): void {
+    const live = new Set(s.host.list().map((m) => m.id));
+    for (const [id, of] of Map.groupBy(moves, (m) => m.task.managerId)) {
+      if (!id || !live.has(id)) continue;
+      void s.host.workerControl(id).note(of.map((m) => statusNote(m.task, m.from)).join("\n"))
+        .catch((err: unknown) => s.log(`tasks: note on ${of.map((m) => taskRef(m.task.id)).join(", ")} to manager ${id} failed: ${(err as Error).message}`));
+    }
+  }
+
+  /** Puts back what this batch closed and nothing moved since. */
+  function undo(batch: string, by: string): Result {
+    const rows = closeRows("h.ref IN (?, ?)", AUTO + batch, ASKED + batch);
+    if (!rows.length) throw new CliError(`no closed batch ${batch.slice(0, 40)}`, 1, "not_found");
+    if (s.now() - rows[0]!.at > FINISH_UNDO_MS) throw conflict("Undo is over after 24 hours; move the request on the Tasks page");
+    const tasks = db.transaction(() => rows.flatMap((r) => {
+      const t = getTask(db, r.taskId)!;
+      const back = { status: r.old, why: whyBefore(r), history: [{ kind: "status" as const, field: "status", old: "done", new: r.old, why: "closing undone" }] };
+      return r.latest === r.id && t.status === "done" && applyStep(db, t, back, by, s.now()) ? [getTask(db, t.id)!] : [];
+    })).immediate();
+    if (!tasks.length) throw conflict("already undone or moved on");
+    tell(tasks.map((task) => ({ task, from: "done" })));
+    return { batch, tasks };
+  }
+
+  /** He closes these himself, proven or not; one that runs again or is closed already is left out. */
+  function closeAsked(ids: number[], by: string): Result {
+    const batch = crypto.randomUUID();
+    const moves = db.transaction(() => [...new Set(ids)].flatMap((id) => {
+      const t = getTask(db, id);
+      if (!t) throw new CliError(`no task ${taskRef(id)}`, 1, "not_found");
+      if (!isOwnerRequest(t)) throw new CliError(`${taskRef(id)} is not a request of the owner`);
+      const f = factsOf(id);
+      const task = f && !allRuns(f).some((r) => r.endedAt === null) ? closeOne(t, by, "closed from the finished list", ASKED + batch) : null;
+      return task ? [{ task, from: t.status }] : [];
+    })).immediate();
+    if (!moves.length) throw conflict("nothing closed: already closed, or work runs on it again");
+    tell(moves);
+    return { batch, tasks: moves.map((m) => m.task) };
+  }
+
+  function handle(a: Args): Result {
+    if (typeof a?.by !== "string" || !BY_RE.test(a.by)) throw new CliError('by must be "owner:<device id|loopback>" or "telegram:<id>": only the owner closes these');
+    if (a.batch !== undefined || a.undo !== undefined) {
+      if (typeof a.batch !== "string" || !a.batch || a.undo !== true || a.ids !== undefined) throw new CliError("to undo, pass batch and undo: true");
+      return undo(a.batch, a.by);
+    }
+    if (!Array.isArray(a.ids) || !a.ids.length || a.ids.length > IDS_MAX || !a.ids.every((n) => Number.isSafeInteger(n) && n > 0)) throw new CliError(`ids must be 1 to ${IDS_MAX} task numbers`);
+    return closeAsked(a.ids, a.by);
+  }
+
+  return { tick, handle, asks, closed };
+}

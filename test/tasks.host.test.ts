@@ -100,7 +100,7 @@ describe("tasks.db that cannot be opened", () => {
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain("tasks: the task system is off, the host runs without it (tasks unavailable: tasks.db schema v99");
     expect(notices).toHaveLength(1);
-    for (const v of ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest"] as const) {
+    for (const v of ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.comment", "tasks.analytics", "tasks.digest", "tasks.finish"] as const) {
       let err: unknown;
       try {
         (t.handlers[v] as (a: unknown, c: unknown) => unknown)({}, {});
@@ -112,6 +112,7 @@ describe("tasks.db that cannot be opened", () => {
       expect((err as CliError).message).toStartWith("tasks unavailable: ");
     }
     await t.tick();
+    expect([t.finish.closed(), t.finish.asks()]).toEqual([[], { items: [], complete: false }]); // never read as "all clear"
     t.dispose();
   });
 });
@@ -229,6 +230,58 @@ describe("API → host, no mocks on either side", () => {
       headers: { origin: BASE, "content-type": "application/json" } }), undefined as never, "/api/tasks/1/status", { readOnly: false, token: TOKEN }, 5759);
     expect(agent.status).toBe(403);
     expect(getTask(s.db, 1)!.status).toBe("done");
+  });
+});
+
+describe("what the host hears of tasks", () => {
+  function heard(o: { fail?: boolean } = {}) {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    const texts: unknown[] = [];
+    const changes: string[][] = [];
+    const logs: string[] = [];
+    const fail = () => { if (o.fail) throw new Error("listener broke"); };
+    const t = startTasks({ reg: fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: null }]), log: (l) => logs.push(l), budgetPaused: () => false,
+      dbPath: join(d, "tasks.db"), now: () => 1000, everyMs: 3_600_000, onOwnerText: (a) => { texts.push(a); fail(); }, onChanged: (ids) => { changes.push(ids); fail(); } });
+    t.dispose();
+    const call = <V extends keyof TasksVerbs>(v: V, a: TasksVerbs[V]["args"]) => (t.handlers[v] as (x: unknown, c: unknown) => TasksVerbs[V]["result"])(a, {});
+    return { ...t, call, texts, changes, logs };
+  }
+
+  test("every own message is passed on, also those the inbox skips; a backfilled one is not", () => {
+    const h = heard();
+    const say = (uuid: string, text: string, channel: "web" | "telegram" | "backfill", question?: boolean) => h.call("tasks.capture", { managerId: MID, uuid, text, channel, ...(question ? { question } : {}) }).captured;
+    expect([say("u1", "ya", "web"), say("u2", "?why is it red", "telegram", true), say("u3", "please tidy the page", "web"), say("u4", "an old message here", "backfill")]).toEqual([false, false, true, true]);
+    expect(h.texts).toEqual([
+      { managerId: MID, uuid: "u1", text: "ya", channel: "web" },
+      { managerId: MID, uuid: "u2", text: "?why is it red", channel: "telegram" },
+      { managerId: MID, uuid: "u3", text: "please tidy the page", channel: "web" },
+    ]);
+    expect(status(() => h.call("tasks.capture", { managerId: "nobody", uuid: "u5", text: "ya", channel: "web" }))).toBe(404);
+    expect(h.texts).toHaveLength(3);
+  });
+
+  test("a write or a tick that changed a task tells its chats once; a read, a quiet tick or a refused write says nothing", async () => {
+    const h = heard();
+    h.call("tasks.list", {});
+    await h.tick();
+    expect(h.changes).toEqual([]);
+    h.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title: "one", by });
+    h.call("tasks.create", { cwd: "/tmp/proj", title: "nobody's", by });
+    expect(status(() => h.call("tasks.comment", { id: 99, text: "hi", by }))).toBe(404);
+    expect(h.changes).toEqual([[MID], []]);
+    upsertTask(h.db!, { project: "p", cwd: "/p", title: "found by the ticker", source: "manager", managerId: MID }, "host", 5);
+    await h.tick();
+    await h.tick();
+    expect(h.changes).toEqual([[MID], [], [MID]]);
+  });
+
+  test("a listener that breaks fails neither the message nor the write", () => {
+    const h = heard({ fail: true });
+    expect(h.call("tasks.capture", { managerId: MID, uuid: "u1", text: "please tidy the page", channel: "web" }).captured).toBe(true);
+    expect(h.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title: "one", by }).task.id).toBe(1);
+    expect(h.logs).toHaveLength(2);
+    expect(h.logs[0]).toContain("u1");
   });
 });
 

@@ -20,6 +20,8 @@ export interface TasksHost {
   workerList(id: string): WorkerView[];
   workerControl(id: string): { workers: { brief(taskId: string): { prompt: string } | null | undefined }; note(text: string): Promise<void> };
   send(id: string, text: string, uuid: string): Promise<void>;
+  /** Whether a turn of the chat is open now. */
+  workNow?(id: string): { working: boolean };
 }
 
 export interface SyncCtx {
@@ -68,7 +70,7 @@ function recordOf(s: SyncCtx, managerId: string, rid: string | null): ReportReco
 }
 
 /** The guard's view of a task's runs; git is asked only when the event can complete the task. */
-async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<GuardRun[]> {
+export async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<GuardRun[]> {
   const out: GuardRun[] = [];
   for (const r of runsOf(s.db, t.id)) {
     const e = r.evidence;
@@ -87,6 +89,15 @@ async function guardRuns(s: SyncCtx, t: Task, withGit: boolean): Promise<GuardRu
   return out;
 }
 
+/** Fixes the outcomes of a task's runs as it closes: "unverified" is final only now (§7), a run still unresolved stays unverified. */
+export function settleOutcomes(db: Database, taskId: number): void {
+  for (const run of runsOf(db, taskId)) {
+    if (run.outcome === "verified" || run.outcome === "unverified") {
+      db.run("UPDATE task_runs SET outcome = ? WHERE manager_id = ? AND run_key = ?", [outcomeOf(run.evidence), run.managerId, run.runKey]);
+    }
+  }
+}
+
 /**
  * Applies `ev` to task `taskId` (compare-and-set); on done, fixes the runs' outcomes and writes a brain item back. True when it moved.
  * `seen` gets the guard's view of the runs (the Review check flags a task that stays stuck).
@@ -100,12 +111,7 @@ export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string
   const at = s.now();
   if (!r || !applyStep(s.db, t, r, by, at)) return false;
   if (r.status !== "done" || t.status === "done") return r.status !== t.status;
-  // "unverified" is final only now (§7 run outcomes): a run still unresolved when its task completes stays unverified.
-  for (const run of runsOf(s.db, t.id)) {
-    if (run.outcome === "verified" || run.outcome === "unverified") {
-      s.db.run("UPDATE task_runs SET outcome = ? WHERE manager_id = ? AND run_key = ?", [outcomeOf(run.evidence), run.managerId, run.runKey]);
-    }
-  }
+  settleOutcomes(s.db, t.id);
   if (t.source === "brain" && t.extId) {
     try {
       s.brainDone(t.scope, t.extId);
@@ -233,6 +239,9 @@ export async function syncRemoved(s: SyncCtx, known: ReadonlySet<string>): Promi
   }
 }
 
+/** A request of the owner: only tasks.finish.ts closes it by itself, never the Review check (its steps, questions and Undo count too). */
+export const isOwnerRequest = (t: Task): boolean => t.kind === "request" && t.source === "owner";
+
 /** Review tasks: refresh their ended runs' evidence (a manager verifies after the report) and complete them when the guard passes. */
 export async function syncReview(s: SyncCtx): Promise<void> {
   const now = s.now();
@@ -248,7 +257,9 @@ export async function syncReview(s: SyncCtx): Promise<void> {
         [JSON.stringify(evidenceOf(rec)), JSON.stringify(rec.commits), run.managerId, run.runKey]);
     }
     let runs: GuardRun[] = [];
-    if (!(await fire(s, t.id, { kind: "complete" }, "host", (r) => (runs = r)))) flagStuck(s, t, runs, now);
+    if (isOwnerRequest(t)) runs = await guardRuns(s, t, true);
+    else if (await fire(s, t.id, { kind: "complete" }, "host", (r) => (runs = r))) continue;
+    flagStuck(s, t, runs, now);
   }
 }
 
