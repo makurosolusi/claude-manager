@@ -1,4 +1,4 @@
-import { dropMessageLock, MESSAGE_DENY, MESSAGE_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
+import { denyAllBut, dropMessageLock, MESSAGE_DENY, messageTools, READ_ONLY_NOTE, READ_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { within } from "./chat.lines.ts";
 import type { ChatProcess } from "./chat.process.ts";
@@ -13,7 +13,7 @@ import { workerBusyMaxMs } from "./manager.worker.busy.ts";
 // Message turns (#294): a message from another device reaches the manager in its own session, as a turn of its own in which it can
 // answer and nothing else. Two layers shut its tools and each holds alone: the lock file every tool call's hook reads
 // (message.lock.ts), and deny rules laid over the live Claude Code process (`apply_flag_settings`), which need no hook. Both stand
-// before the text is sent. The turn never shares anything: a pending note stays pending, a running turn is waited out, and the owner's
+// before the text is sent. Central only reads: for it both also shut peer_send (#326). The turn never shares anything: a pending note stays pending, a running turn is waited out, and the owner's
 // own words end it (`leaveMessageTurn`).
 
 /**
@@ -32,6 +32,8 @@ const LOCK_ACK_MS = 20_000;
 /** After a restart autopilot resumes the managers it cut (BOOT_WAKE_MS, 30 s): they get that turn before a message. */
 const RESTART_GRACE_MS = 2 * 60_000;
 const NOT_NOW = "You are answering a message from another device: only peer_send, peer_read and peer_ask_owner work in this turn.";
+/** The deny rules of Central's message turn: MESSAGE_DENY and peer_send. Here, not beside it: no hook needs them. */
+export const READ_DENY: readonly string[] = denyAllBut(READ_TOOLS);
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** Kept on the live child while its message turn runs, until both layers are off again. */
@@ -43,6 +45,8 @@ export interface OpenMessage {
   yielding: boolean;
   /** The text was written to the child; before that there is nothing to interrupt. */
   sent: boolean;
+  /** Central's: it reads and does not answer. */
+  readOnly?: boolean;
   /** Set once the locks are being taken off: what the turn came to. */
   outcome?: MessageOutcome;
   timer: ReturnType<typeof setTimeout>;
@@ -86,9 +90,9 @@ export abstract class RegistryMessage extends RegistrySwitch {
         if (stoppedExit(rec)) rec.ownerStopHeld = true; // waking it clears the exit record Drive reads
         const live = await this.ensureLive(rec);
         const turn = crypto.randomUUID();
-        writeMessageLock(id, { turn, thread: m.thread, msgs: m.msgs, at: this.now().getTime() });
+        writeMessageLock(id, { turn, thread: m.thread, msgs: m.msgs, at: this.now().getTime(), ...(rec.central ? { readOnly: true as const } : {}) });
         const o = this.openMessage(rec, live, turn);
-        const set = await live.child.applyFlagSettings({ permissions: { ...this.ownPermissions(rec), deny: MESSAGE_DENY } }, this.ackMs());
+        const set = await live.child.applyFlagSettings({ permissions: { ...this.ownPermissions(rec), deny: rec.central ? READ_DENY : MESSAGE_DENY } }, this.ackMs());
         if (set !== "applied" || live.turnOpen || o.yielding || this.live.get(id) !== live) {
           this.log(`manager ${id}: no message turn: ${set === "applied" ? "it got other work meanwhile" : `Claude Code did not take the deny rules (${set})`}`);
           await this.liftMessage(rec, live, "failed", set);
@@ -126,7 +130,7 @@ export abstract class RegistryMessage extends RegistrySwitch {
       void this.endMessage(rec, live);
     }, MESSAGE_TURN_MAX_MS);
     timer.unref();
-    return (live.message = { turn, seen, yielding: false, sent: seen, timer, ended: promise, settle: resolve });
+    return (live.message = { turn, seen, yielding: false, sent: seen, readOnly: rec.central, timer, ended: promise, settle: resolve });
   }
 
   /** Interrupts the running message turn and waits until it is off; a child that does not end it is stopped. */
@@ -216,8 +220,9 @@ export abstract class RegistryMessage extends RegistrySwitch {
   /** In a message turn the host answers every permission question itself; the owner is never asked for one. */
   protected override answerInMessage(live: Live, child: ChatProcess, req: PermissionRequest): boolean {
     if (!live.message) return false;
-    const ok = !req.agentId && (MESSAGE_TOOLS as readonly string[]).includes(req.toolName);
-    child.answerPermission(req.requestId, ok ? { behavior: "allow" } : { behavior: "deny", message: NOT_NOW });
+    const { readOnly } = live.message;
+    const ok = !req.agentId && messageTools(readOnly).includes(req.toolName);
+    child.answerPermission(req.requestId, ok ? { behavior: "allow" } : { behavior: "deny", message: readOnly ? READ_ONLY_NOTE : NOT_NOW });
     return true;
   }
 }

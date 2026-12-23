@@ -123,6 +123,21 @@ describe("threads list", () => {
     expect((await view(thread)).at(-1).desk).toBe("running");
     setDesk(mine.db, otherId, msgId, "manager");
     expect((await list())[0]).toMatchObject({ desk: "manager", waiting: 0 });
+    expect((await view(thread)).at(-1)).not.toHaveProperty("reads");
+  });
+
+  test("Central only reads: it is reading, queued or not, then it has read it, and nothing waits for the owner (#326)", async () => {
+    const { otherId, msgId, thread } = await askAndAnswer();
+    peersApiDeps.managers = () => [{ ...managers[0]!, central: true }, managers[1]!];
+    mine.db.query("UPDATE work SET done = 0 WHERE kind = 'desk'").run();
+    expect((await list())[0].desk).toBe("manager-running");
+    mine.db.query("UPDATE work SET done = 1").run();
+    setDesk(mine.db, otherId, msgId, "manager-running");
+    expect((await list())[0]).toMatchObject({ desk: "manager-running", waiting: 0 });
+    setDesk(mine.db, otherId, msgId, "manager");
+    expect((await list())[0]).toMatchObject({ desk: "manager", waiting: 0 });
+    expect((await view(thread)).at(-1)).toMatchObject({ desk: "manager", reads: true });
+    expect((await view(thread))[0]).not.toHaveProperty("reads");
   });
 });
 

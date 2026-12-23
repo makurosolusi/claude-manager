@@ -23,7 +23,7 @@ const arrivalKind = (a: Pick<ReviewArrival, "state" | "kind">): ArrivalKind | un
  */
 export function arrivalNotice(a: Pick<ReviewArrival, "state" | "muted" | "kind">, o: { asleep: () => boolean; soundOn: () => boolean; quiet?: () => boolean }): ArrivalNotice {
   const kind = arrivalKind(a);
-  if (!kind || kind === "handled" || a.muted) return { telegram: false, sound: false };
+  if (!kind || kind === "handled" || kind === "read" || a.muted) return { telegram: false, sound: false };
   return { telegram: true, sound: !o.asleep() && !o.quiet?.() && o.soundOn() };
 }
 
@@ -84,7 +84,7 @@ export async function playMessageSound(config: Record<string, unknown>, d: PlayD
 
 /** The dashboard's frame. `kind` came later: a page without it reads every frame as a message that waits. */
 export type PeerMessageFrame = Extract<HostEvent, { type: "peerMessage" }> & { kind: ArrivalKind };
-const OS_TITLE: Record<Exclude<ArrivalKind, "handled">, string> = { request: "needs your yes or no", answer: "is an answer", unanswered: "got no automatic reply" };
+const OS_TITLE: Record<Exclude<ArrivalKind, "handled" | "read">, string> = { request: "needs your yes or no", answer: "is an answer", unanswered: "got no automatic reply" };
 
 export interface ArrivalDeps {
   asleep: () => boolean;
@@ -128,7 +128,7 @@ export function arrivalNotices(d: ArrivalDeps): (a: ReviewArrival) => void {
     const at = now(), from = noticeText(a.from, WHO_MAX);
     const frame: PeerMessageFrame = { type: "peerMessage", id, threadId: a.threadId, from, preview: noticeText(a.text, PREVIEW_MAX), at, sound: n.sound, port: d.port, kind };
     d.emit(frame);
-    if (kind === "handled" || d.asleep() || d.quiet() || at - loudAt < BURST_MS) return;
+    if (kind === "handled" || kind === "read" || d.asleep() || d.quiet() || at - loudAt < BURST_MS) return;
     loudAt = at;
     if (n.sound) report("the message sound did not play", d.play(), `peers: message ${id}: the sound played on this computer`);
     if (!d.tabVisible()) report("the OS notice for a message did not show", d.osNotify(`${OS_TITLE[kind]}, from ${from}`));

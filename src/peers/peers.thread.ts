@@ -51,9 +51,10 @@ export function openThread(db: Database, opener: string, others: readonly string
 
 /**
  * Why the owner is told of a message: "request" waits for a yes or no, "answer" follows what a manager or the owner wrote,
- * "unanswered" gets no automatic reply, "handled" was answered by the reply desk or needed no answer.
+ * "unanswered" gets no automatic reply, "handled" was answered by the reply desk or needed no answer,
+ * "read" was read by Central, which does not answer (#326).
  */
-export type ArrivalKind = "request" | "answer" | "unanswered" | "handled";
+export type ArrivalKind = "request" | "answer" | "unanswered" | "handled" | "read";
 /**
  * What a friend's message turned into, on arrival and again after the reply desk; notifications listen for it. State "direct" without
  * a `kind`: the desk has yet to say.

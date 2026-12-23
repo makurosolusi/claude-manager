@@ -1,4 +1,4 @@
-import { MESSAGE_TOOLS, readMessageLock, type LockState } from "../policy/message.lock.ts";
+import { messageTools, READ_ONLY_NOTE, readMessageLock, type LockState } from "../policy/message.lock.ts";
 import { readStdin } from "./hook.stdin.ts";
 
 // The hook layer of a message turn's lock (#294). It decides before anything else in PreToolUse, with protection on or off, and it
@@ -16,13 +16,13 @@ export const messageLock = (env: Record<string, string | undefined>): LockState 
 export function lockDecision(lock: Exclude<LockState, null>, raw: string | null): string {
   const out = (permissionDecision: "allow" | "deny", permissionDecisionReason: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } });
   try {
-    const i = JSON.parse(raw ?? "null") as { tool_name?: unknown; tool_input?: { thread?: unknown } | null; agent_id?: unknown } | null;
+    const i = JSON.parse(raw ?? "null") as { tool_name?: string; tool_input?: { thread?: unknown } | null; agent_id?: unknown } | null;
     const own = i?.agent_id === undefined || i.agent_id === null; // a worker has no part in the conversation
-    if (lock !== "broken" && own && (MESSAGE_TOOLS as readonly unknown[]).includes(i?.tool_name) && i?.tool_input?.thread === lock.thread) return out("allow", "answers the message of this turn");
+    if (lock !== "broken" && own && i?.tool_name && messageTools(lock.readOnly).includes(i.tool_name) && i.tool_input?.thread === lock.thread) return out("allow", "belongs to the message of this turn");
   } catch {
     // an unreadable call is denied below
   }
-  return out("deny", MESSAGE_TURN_DENY);
+  return out("deny", lock !== "broken" && lock.readOnly ? READ_ONLY_NOTE : MESSAGE_TURN_DENY);
 }
 
 /** The match-all lock group's entry (`hook message-lock`): no lock prints nothing at all (the cheap path); with a lock, the same decision as `lockDecision`. */

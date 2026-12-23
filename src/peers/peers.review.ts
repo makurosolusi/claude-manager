@@ -17,10 +17,10 @@ export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | 
 export type DeskState = "running" | "replied" | "quiet" | "failed" | "off" | "manager-running" | "manager";
 export const givenToManager = (r: Pick<ReviewRow, "desk"> | null): boolean => r?.desk === "manager" || r?.desk === "manager-running";
 /**
- * Why a message waits although messages go straight to the manager. "first": in a conversation a friend started with Central that
- * is not open yet (peers.auto.ts); "unable": Central can't take a message turn; "limit": the hourly limit, it goes in by itself (peers.waiting.ts).
+ * Why a message waits although messages go straight to the manager. "unable": Central can't take a message turn; "limit": the hourly
+ * limit, it goes in by itself (peers.waiting.ts). A row from before #326 may still say "first" until the next round of the host lets it in.
  */
-export type HeldWhy = "first" | "unable" | "limit";
+export type HeldWhy = "unable" | "limit";
 export type ReviewAction = "forward" | "redirect" | "reject" | "expire";
 export interface ReviewRow { fromDevice: string; msgId: string; threadId: string; target: string; toHandle: string | null; state: ReviewState; at: number; expiresAt: number; decidedAt: number | null; decidedBy: AuditActor | null; ask: string | null; desk: DeskState | null; held: HeldWhy | null }
 

@@ -254,12 +254,11 @@ describe("straight to the manager", () => {
     const head = (d: ThreadData, direct = true) => html(createElement(ThreadHeader, { data: d, meta: withDirect(direct), now: NOW, phone: false, busy: false, onMute: () => {}, onNewTopic: () => {}, onReplies: () => {}, onDirect: () => {}, onBlock: () => {} }));
 
     test("the line by the switch names the reason; off, or with only a request, it says nothing", () => {
-      expect(head(withHeld(held({ held: "first" })))).toContain("They started this, so it waits for you. Baru takes over once you send it a message.");
       expect(head(withHeld(held({ held: "unable" })))).toContain("Baru can&#x27;t take messages now, so this waits for you.");
       expect(head(withHeld(held({ held: "limit", heldUntil: until })))).toContain("Hourly limit reached. The rest goes to Baru at 14:05.");
       expect(head(withHeld(held({ held: null })))).toContain("A message here waits for you.");
-      expect(head(withHeld(held({ held: "limit", heldUntil: until }), held({ held: "first" })))).toContain("They started this"); // what needs him comes first
-      for (const out of [head(withHeld(held({ held: "first" })), false), head(withHeld(held({ held: null, ask: "fix it" }))), head(withHeld())]) expect(out).not.toContain("waits for you.<");
+      expect(head(withHeld(held({ held: "limit", heldUntil: until }), held({ held: "unable" })))).toContain("can&#x27;t take messages now"); // what needs him comes first
+      for (const out of [head(withHeld(held({ held: "unable" })), false), head(withHeld(held({ held: null, ask: "fix it" }))), head(withHeld())]) expect(out).not.toContain("waits for you.<");
     });
 
     test("one held by the hourly limit gets no card: it says when it goes in, the rest is in the menu", () => {
@@ -267,7 +266,7 @@ describe("straight to the manager", () => {
       expect(out).toContain("Goes to Baru at 14:05.");
       expect(out).not.toContain("wrote to Baru");
       expect(out).toContain(">Send to Baru</button>");
-      expect(body([], { data: withHeld(held({ held: "first" })) })).toContain("Rusa wrote to Baru");
+      expect(body([], { data: withHeld(held({ held: "unable" })) })).toContain("Rusa wrote to Baru");
     });
 
     test("the plain card repeats the bubble above it only when hidden characters were found", () => {
@@ -276,6 +275,18 @@ describe("straight to the manager", () => {
       expect(out.split("Hello⟨U+200B⟩ there")).toHaveLength(3);
       expect(out).toContain("Hidden characters found");
     });
+  });
+  test("a manager that only reads: Read by, never a promise of an answer (#326)", () => {
+    const read = body([greeting({ desk: "manager", reads: true })]);
+    expect(read).toContain("Read by Baru.");
+    expect(read).not.toContain("wrote to Baru");
+    expect(body([greeting({ desk: "manager" })])).not.toContain("Read by");
+    expect(body([greeting({ desk: "manager", reads: true }), msg({ id: "2", mine: true })])).not.toContain("Read by");
+    expect(body([greeting({ desk: "manager", reads: true, review: review() })])).not.toContain("Read by"); // a request: the card says it
+    expect(body([greeting({ desk: "failed", reads: true })])).toContain("Baru couldn&#x27;t read it. Write back yourself, or send it to Baru.");
+    const waits = body([greeting({ reads: true })]);
+    expect(waits).toContain("It only reads it: no answer, no work.");
+    expect(waits).not.toContain("It can answer");
   });
   test("the manager reading is said in words, and its own answer has no automatic tag", () => {
     expect(body([greeting({ desk: "manager-running" })])).toContain("Baru is reading it…");

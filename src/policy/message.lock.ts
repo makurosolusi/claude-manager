@@ -1,19 +1,24 @@
 // The lock of a message turn (#294): while a manager answers a message from another device, `host/message-turn/<id>.json` exists and
 // its tools are shut. The host alone writes and removes it. Two layers read or carry the same rule and neither needs the other: the
 // PreToolUse hook (hook.message.ts) reads this file, and Claude Code itself gets MESSAGE_DENY as deny rules (manager.message.ts). The
-// MCP server reads the file too, so peer_send stays in the one thread. Kept light: every tool call's hook imports it.
+// MCP server reads the file too, so peer_send stays in the one thread, and is off for Central. Kept light: every tool call's hook imports it.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 
 /** One message as stored here: the sending device and the message id. */
 export interface MessageRef { device: string; id: string }
-export interface MessageLock { turn: string; thread: string; at: number; msgs: MessageRef[] }
+/** `readOnly`: Central's turn, which may not answer. Missing means an ordinary one; any other value makes the lock "broken". */
+export interface MessageLock { turn: string; thread: string; at: number; msgs: MessageRef[]; readOnly?: true }
 /** null: no message turn. "broken": there is one, but the file can't be read, so nothing is allowed. */
 export type LockState = MessageLock | "broken" | null;
 
 /** What a manager may use in a message turn, as Claude Code names the tools. */
 export const MESSAGE_TOOLS = ["mcp__cm__peer_send", "mcp__cm__peer_read", "mcp__cm__peer_ask_owner"] as const;
+/** What is left of them for Central, which reads messages and does not answer them (#326). */
+export const READ_TOOLS: readonly string[] = MESSAGE_TOOLS.filter((t) => t !== "mcp__cm__peer_send");
+export const messageTools = (readOnly?: boolean): readonly string[] => (readOnly ? READ_TOOLS : MESSAGE_TOOLS);
+export const READ_ONLY_NOTE = "Central only reads messages from other devices, it does not answer them. In this turn only peer_read for its thread and peer_ask_owner work; end it with one short line for the owner.";
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const dir = () => join(appDir(), "host", "message-turn");
@@ -26,7 +31,7 @@ export function readMessageLock(id: string | null | undefined): LockState {
     const path = id ? pathOf(id) : null;
     if (!path) return null; // not a host manager, or an id the host never writes a file for
     const v = JSON.parse(readFileSync(path, "utf8")) as Partial<MessageLock> | null;
-    return typeof v?.turn === "string" && typeof v.thread === "string" && typeof v.at === "number" && Array.isArray(v.msgs) && v.msgs.every(isRef) ? (v as MessageLock) : "broken";
+    return typeof v?.turn === "string" && typeof v.thread === "string" && typeof v.at === "number" && Array.isArray(v.msgs) && v.msgs.every(isRef) && (v.readOnly === undefined || v.readOnly === true) ?(v as MessageLock) : "broken";
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : "broken";
   }

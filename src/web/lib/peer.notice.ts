@@ -7,7 +7,7 @@ import { audioUnlocked } from "./voice.browser.ts";
 // (review.notice.ts), as one pop-up card per conversation. `from` and `preview` are untrusted text, shown as plain text only.
 
 /** As the host's ArrivalKind (peers.thread.ts). An older host sends none: each of its messages waits for the owner. */
-export type PeerMessageKind = "request" | "answer" | "unanswered" | "handled";
+export type PeerMessageKind = "request" | "answer" | "unanswered" | "handled" | "read";
 export interface PeerMessage { type: "peerMessage"; id: string; threadId: string; from: string; preview: string; at: number; sound: boolean; port: number; kind?: PeerMessageKind }
 /** The card of one conversation: every message it stands for and the newest to show; a higher `seq` sits on top. */
 export interface PopupCard { thread: string; ids: string[]; keys: string[]; latest: PeerMessage; seq: number }

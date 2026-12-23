@@ -6,7 +6,7 @@ import { ownerAskedToRead } from "../host/owner.words.ts";
 import { callText, contactsText, findText, openText, readText, selfSender, sendText } from "./peers.chat.actions.ts";
 import type { Database } from "bun:sqlite";
 import { TEXT_MAX, type LocalManager, type Sender } from "./peers.chat.types.ts";
-import { readMessageLock, type MessageLock } from "../policy/message.lock.ts";
+import { READ_ONLY_NOTE, readMessageLock, type MessageLock } from "../policy/message.lock.ts";
 import { openPeersDb, peersDbPath } from "./peers.db.ts";
 import { askOwner } from "./peers.direct.ts";
 import { stateManagers } from "./peers.directory.ts";
@@ -54,6 +54,8 @@ async function guarded(d: ToolDeps, name: string, thread: string, fn: Act) {
   }
   const ctx: PeersCtx = {};
   const managers = stateManagers();
+  // The host's record counts on its own: a lock written before an update does not say it.
+  if (turn && name === "peer_send" && (turn.readOnly || managers.some((m) => m.id === d.managerId && m.central))) return toolError(READ_ONLY_NOTE);
   const db = openPeersDb();
   try {
     return toolOk(await fn(db, ctx, await selfSender(ctx, managers, d.managerId), managers, turn));

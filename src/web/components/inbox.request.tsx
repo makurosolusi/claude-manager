@@ -5,7 +5,7 @@ import { fileLine, type PeerFileView } from "@/components/peers.chat.file.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
-import { HIDDEN_NOTE, outcomeText, PHONE_DECIDE_HINT, revealHidden, SEND_HINT, sentLine, type ThreadManager } from "@/lib/inbox.thread.view.ts";
+import { HIDDEN_NOTE, outcomeText, PHONE_DECIDE_HINT, READ_HINT, revealHidden, SEND_HINT, sentLine, type ThreadManager } from "@/lib/inbox.thread.view.ts";
 import type { MessageReview, ReviewAction } from "@/lib/messages.client.ts";
 
 const TAP = "max-sm:min-h-11";
@@ -23,6 +23,8 @@ export interface InboxRequestProps {
   file?: PeerFileView | null;
   /** The manager the message was written to; null when none on this device. */
   manager: ThreadManager | null;
+  /** That manager is Central: it reads messages and does not answer them. */
+  reads?: boolean;
   /** The manager it was given to, and whether that one is busy now. */
   givenTo?: ThreadManager | null;
   working?: boolean;
@@ -136,7 +138,7 @@ export function InboxRequest(p: InboxRequestProps) {
           {menu(<>{yes}{another}{block}</>)}
         </>}
       </div>
-      {send && <p className="text-xs text-muted-foreground">{SEND_HINT}</p>}
+      {send && <p className="text-xs text-muted-foreground">{p.reads ? READ_HINT : SEND_HINT}</p>}
       {picker}
       {hint}
       {note}
