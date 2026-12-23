@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ConvState } from "@/lib/conversation.vad.ts";
 import { micLevel, mouthLevel, smoothMouth } from "@/lib/companion.mouth.ts";
 import { AgentAvatar } from "./agent.avatar.tsx";
+import { words } from "../../lang/lang.ts";
 
 // The companion's face (T-857, T-868): the manager's own bot (AgentAvatar, the purple face the app shows for a manager) inside a status ring drawn
 // in the app's tone colours. Its mood follows the conversation: idle floats, breathes its glow and blinks now and then; listening leans in and
@@ -19,7 +20,10 @@ export function moodOf(s: ConvState): Mood {
 }
 
 /** The face's spoken name for each mood (its button's label says it). */
-export const MOOD_SAY: Record<Mood, string> = { idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking", paused: "paused" };
+export const MOOD_SAY = words<Record<Mood, string>>(
+  { idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking", paused: "paused" },
+  { idle: "diam", listening: "mendengarkan", thinking: "berpikir", speaking: "berbicara", paused: "dijeda" },
+);
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 

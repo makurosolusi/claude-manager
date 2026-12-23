@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import type { Task, TaskDetail, TaskHistory, TaskRun } from "../src/tasks/tasks.types.ts";
 import { Draft, PastWork } from "../src/web/components/request.similar.tsx";
 import { howItWent, similarRequest, type PastRequest } from "../src/web/lib/request.similar.ts";
@@ -35,7 +36,12 @@ describe("how it went", () => {
     expect(howItWent(detail({ unverified: true }, { bounces: 2, history: [blocked("no access to the shop")], runs: [run("failed")] }))).toBe("done 23 Dec, 3h after it started · sent back 2 times · got stuck: no access to the shop · closed without a check");
     expect(howItWent(detail({ startedAt: null }, { bounces: 1, runs: [run("failed"), run("verified")] }))).toBe("done 23 Dec · sent back once · 1 helper failed");
   });
-  test("one that is not finished has no such story", () => expect(howItWent(detail({ status: "review", doneAt: null }))).toBeNull());
+  test("in Indonesian", () => {
+    setCurrentLang("id");
+    try { expect(howItWent(detail({}, { bounces: 2 }))).toBe("selesai 23 Des, 3 jam setelah dimulai · dikembalikan 2 kali"); }
+    finally { setCurrentLang("en"); }
+  });
+  test("one that is not finished has no such story",() => expect(howItWent(detail({ status: "review", doneAt: null }))).toBeNull());
 });
 
 describe("over the box", () => {
@@ -66,6 +72,15 @@ describe("over the box", () => {
     expect(html).toContain("got stuck: <b>no access</b>"); // text of the row: this box writes text as it is
     expect(html).not.toContain("Usually");
     expect(html.match(/role="status"/g)).toHaveLength(1);
+    // The language changes while the line is up: how it went follows, though it was read before.
+    try {
+      setCurrentLang("id");
+      flushSync(() => root.render(createElement(PastWork, { draft, project: "p" })));
+      expect(markupOf(box)).toContain("Mirip dengan:");
+      expect(markupOf(box)).toContain("sempat macet: <b>no access</b>");
+      expect(markupOf(box)).not.toContain("got stuck");
+    } finally { setCurrentLang("en"); }
+    flushSync(() => root.render(createElement(PastWork, { draft, project: "p" })));
     draft.type("tambah halaman bantuan untuk pelanggan baru");
     await Bun.sleep(900);
     flushSync(() => {});

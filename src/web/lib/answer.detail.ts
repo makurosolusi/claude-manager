@@ -7,6 +7,7 @@ import { fmtProject, fmtTime } from "@/lib/format.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { NOT_RECORDED, UNKNOWN_AGENT } from "@/lib/notice.detail.ts";
 import { agentLabel, CAP_VERB, DECISION_LABEL } from "@/lib/protection.text.ts";
+import { currentLang, words } from "../../lang/lang.ts";
 
 // "Your answers" rows in plain words (v3.13.0): who asked, what for, your answer, where it applies and whether it still does.
 
@@ -15,11 +16,66 @@ export const PROTECTION_HREF = settingsHref("protection");
 /** Where an "Always allow" rule (a Claude Code permission rule of the project) is seen and removed. */
 export const CLAUDE_RULES_HREF = settingsHref("claude-code");
 
-/** What a capability lets an agent do, a bit more spelled out than CAP_VERB where the short form is unclear. */
+/**
+ * What a capability lets an agent do, a bit more spelled out than CAP_VERB where the short form is unclear. English only: "(subagents)"
+ * is a word the tables refuse and the English on screen stays, so this file is not on web.lang.test.ts's DONE list.
+ */
 const LET: Partial<Record<Capability, string>> = { agents: "start other agents (subagents)", mcp: "use MCP tools (other apps' tools)", control: "change this protection" };
-const verbOf = (c: Capability) => LET[c] ?? CAP_VERB[c] ?? c;
+const verbOf = (c: Capability): string => (currentLang() === "id" ? SAY().verb[c] : LET[c] ?? CAP_VERB[c]) ?? c;
 
-export type Scope = "This chat" | "This project" | "Everywhere";
+const SAY = words(
+  {
+    verb: CAP_VERB,
+decision: DECISION_LABEL, session: agentLabel("main"), otherAgent: agentLabel("unknown"), unrecognised: "an unrecognised agent",
+    unknownAgent: UNKNOWN_AGENT, notRecorded: NOT_RECORDED,
+    allow: (who: string, verb: string) => `Let ${who} ${verb}`, stop: (who: string, verb: string) => `Stop ${who} from being able to ${verb}`,
+    ask: (who: string, verb: string) => `Ask you before ${who} may ${verb}`, back: (who: string, verb: string) => `Go back to the default for ${who}: ${verb}`,
+    notKnown: (worker: string) => `Not recognised: ${worker} is not one of your agents, so the rule for any other agent applies`,
+    revoke: "Change or revoke in Protection", nothing: "Nothing was changed", expiredNothing: "Expired before an answer; nothing was changed",
+    ended: (at: string) => `Ended ${at}`, checking: "Checking…", stillIn: (until: string | null) => `Still in effect${until ? ` until ${until}` : ""}`, noLonger: "No longer in effect: changed since",
+    denied: "Denied", notAnswered: "Not answered", forDay: "Allowed for 24 h", always: "Always", once: "Allowed once", timedOut: "Timed out", away: "Not answered (away)",
+    thisChat: "This chat", thisProject: "This project", everywhere: "Everywhere",
+    watcher: "claude-manager (you kept being asked for this)", itsManager: "Its manager", projectAt: (dir: string) => `This project (${dir})`, changeIt: "Change the protection",
+    question: "Ask you a question", plan: "Go ahead with its plan", use: (tool: string, object: string) => `Use ${tool}${object ? `: ${object}` : ""}`,
+    saved: "Saved as a Claude Code permission rule of this project", seeRule: "See or remove it on the Claude page", usedOnce: "Used once; nothing stays allowed", nothingAllowed: "Nothing was allowed",
+    workerOf: "A helper of this manager", theManager: "The manager", aWorker: "A helper",
+    agent: "Agent", why: "Why unrecognised", askedBy: "Asked by", what: "What", rule: "Rule", blocked: "Blocked tool", reason: "Reason given", times: "Times asked",
+    yours: "Your answer", applies: "Applies to", note: "Your note", manager: "Manager", worker: "Helper", tool: "Tool", answeredBy: "Answered by", asked: "Asked", answered: "Answered",
+    chat: "Chat", status: "Status",
+  },
+  {
+    verb: {
+      read: "membaca file", edit: "mengubah file", test: "menjalankan tes", shell: "menjalankan perintah shell", web: "memakai web", agents: "memulai agen lain (pembantu)", git: "memakai git",
+      push: "melakukan push", mcp: "memakai alat MCP (alat aplikasi lain)", secrets: "memakai file rahasia", control: "mengubah perlindungan ini", delete: "menghapus folder",
+    },
+    decision: { allow: "Izinkan", ask: "Tanya", deny: "Blokir", default: "Bawaan" }, session: "Sesi Anda", otherAgent: "Agen lain mana pun", unrecognised: "agen yang tidak dikenali",
+    unknownAgent: "Agen yang tidak dikenali claude-manager", notRecorded: "Rincian kejadian ini tidak tercatat (sebelum versi ini).",
+    allow: (who, verb) => `Izinkan ${who} ${verb}`, stop: (who, verb) => `Hentikan ${who} agar tidak bisa ${verb}`,
+    ask: (who, verb) => `Tanya Anda dulu sebelum ${who} boleh ${verb}`, back: (who, verb) => `Kembali ke bawaan untuk ${who}: ${verb}`,
+    notKnown: (worker) => `Tidak dikenali: ${worker} bukan salah satu agen Anda, jadi yang berlaku aturan untuk agen lain`,
+    revoke: "Ubah atau cabut di Perlindungan", nothing: "Tidak ada yang diubah", expiredNothing: "Kedaluwarsa sebelum dijawab; tidak ada yang diubah",
+    ended: (at) => `Berakhir ${at}`, checking: "Memeriksa…", stillIn: (until) => `Masih berlaku${until ? ` sampai ${until}` : ""}`, noLonger: "Tidak berlaku lagi: sudah diubah",
+    denied: "Ditolak", notAnswered: "Tidak dijawab", forDay: "Diizinkan 24 jam", always: "Selalu", once: "Diizinkan sekali", timedOut: "Waktunya habis", away: "Tidak dijawab (tidak di tempat)",
+    thisChat: "Chat ini", thisProject: "Proyek ini", everywhere: "Di mana saja",
+    watcher: "claude-manager (Anda terus ditanya soal ini)", itsManager: "Manager-nya", projectAt: (dir) => `Proyek ini (${dir})`, changeIt: "Ubah perlindungan",
+    question: "Mengajukan pertanyaan kepada Anda", plan: "Lanjut dengan rencananya", use: (tool, object) => `Memakai ${tool}${object ? `: ${object}` : ""}`,
+    saved: "Disimpan sebagai aturan izin Claude Code di proyek ini", seeRule: "Lihat atau hapus di halaman Claude", usedOnce: "Dipakai sekali; tidak ada yang tetap diizinkan", nothingAllowed: "Tidak ada yang diizinkan",
+    workerOf: "Pembantu dari manager ini", theManager: "Manager", aWorker: "Pembantu",
+    agent: "Agen", why: "Kenapa tidak dikenali", askedBy: "Diminta oleh", what: "Apa", rule: "Aturan", blocked: "Alat yang diblokir", reason: "Alasan yang diberikan", times: "Berapa kali ditanya",
+    yours: "Jawaban Anda", applies: "Berlaku untuk", note: "Catatan Anda", manager: "Manager", worker: "Pembantu", tool: "Alat", answeredBy: "Dijawab oleh", asked: "Ditanyakan", answered: "Dijawab",
+    chat: "Chat", status: "Status",
+  },
+);
+
+/** The labels of the expanded row that the page draws or matches: one source for both ends. */
+export const answerLabels = (): { chat: string; status: string; mono: string[] } => {
+  const t = SAY();
+  return { chat: t.chat, status: t.status, mono: [t.manager, t.worker] };
+};
+/** The line of an old record that lacks details. */
+export const notRecorded = (): string => SAY().notRecorded;
+
+export type Scope = string;
 /** null = unknown (the policy has not loaded, or nothing remains to check). */
 export interface Effect { text: string; active: boolean | null; href?: string; linkText?: string }
 
@@ -47,49 +103,56 @@ export interface AnswerRow {
 
 /** The agent a change is about, as a person reads it. */
 function whoOfChange(row: string, worker: string | undefined): AnswerRow["who"] {
-  if (row !== "unknown") return { face: row, name: agentLabel(row) };
-  if (worker && worker !== "unknown") return { face: worker, name: worker, why: `Not recognised: ${worker} is not one of your agents, so the rule for any other agent applies` };
-  return { face: "unknown", name: UNKNOWN_AGENT };
+  if (row !== "unknown") return { face: row, name: rowName(row) };
+  if (worker && worker !== "unknown") return { face: worker, name: worker, why: SAY().notKnown(worker) };
+  return { face: "unknown", name: SAY().unknownAgent };
 }
+
+/** agentLabel in the page's language. */
+const rowName = (row: string): string => (row === "main" ? SAY().session : row === "unknown" ? SAY().otherAgent : agentLabel(row));
 
 /** "Let coder start other agents (subagents)" · "Block an unrecognised agent from running …" · "Ask you before …". */
 export function changeText(c: Pick<PolicyChange, "row" | "capability" | "decision">): string {
-  const who = c.row === "unknown" ? "an unrecognised agent" : agentLabel(c.row);
+  const t = SAY();
+  const who = c.row === "unknown" ? t.unrecognised : rowName(c.row);
   const verb = verbOf(c.capability);
-  if (c.decision === "allow") return `Let ${who} ${verb}`;
-  if (c.decision === "deny") return `Stop ${who} from being able to ${verb}`;
-  if (c.decision === "ask") return `Ask you before ${who} may ${verb}`;
-  return `Go back to the default for ${who}: ${verb}`;
+  if (c.decision === "allow") return t.allow(who, verb);
+  if (c.decision === "deny") return t.stop(who, verb);
+  if (c.decision === "ask") return t.ask(who, verb);
+  return t.back(who, verb);
 }
 
 /** Whether each change is still what the Protection page has. */
 function policyEffect(r: RequestView, policy: PolicyResponse | undefined, now: number): Effect {
-  const link = { href: PROTECTION_HREF, linkText: "Change or revoke in Protection" };
-  if (r.status === "denied") return { text: "Nothing was changed", active: null };
-  if (r.status !== "approved") return { text: "Expired before an answer; nothing was changed", active: null };
-  if (r.temporary && Date.parse(r.temporary.until) <= now) return { text: `Ended ${fmtTime(r.temporary.until)}`, active: false, ...link };
-  if (!policy) return { text: "Checking…", active: null, ...link };
+  const t = SAY();
+  const link = { href: PROTECTION_HREF, linkText: t.revoke };
+  if (r.status === "denied") return { text: t.nothing, active: null };
+  if (r.status !== "approved") return { text: t.expiredNothing, active: null };
+  if (r.temporary && Date.parse(r.temporary.until) <= now) return { text: t.ended(fmtTime(r.temporary.until)), active: false, ...link };
+  if (!policy) return { text: t.checking, active: null, ...link };
   const held = r.changes.every((c) => policy.rows.find((x) => x.row === c.row)?.cells[c.capability]?.decision === c.decision);
-  const until = r.temporary ? ` until ${fmtTime(r.temporary.until)}` : "";
-  return held ? { text: `Still in effect${until}`, active: true, ...link } : { text: "No longer in effect: changed since", active: false, ...link };
+  const until = r.temporary ? fmtTime(r.temporary.until) : null;
+  return held ? { text: t.stillIn(until), active: true, ...link } : { text: t.noLonger, active: false, ...link };
 }
 
 /** One answered policy request as an answer row. */
 export function policyAnswer(r: RequestView, policy: PolicyResponse | undefined, now = Date.now()): AnswerRow {
   const first = r.changes[0];
   const who = whoOfChange(first?.row ?? "unknown", r.blocked?.worker);
-  const answer = r.status === "denied" ? "Denied" : r.status === "expired" ? "Not answered" : r.answer === "temporary" ? "Allowed for 24 h" : "Always";
-  const scope: Scope = policy?.config?.scope === "project" ? "This project" : "Everywhere";
-  const asker = r.source === "watcher" ? "claude-manager (you kept being asked for this)" : r.managerId ? "Its manager" : undefined;
+  const t = SAY();
+  const answer = r.status === "denied" ? t.denied : r.status === "expired" ? t.notAnswered : r.answer === "temporary" ? t.forDay : t.always;
+  const inProject = policy?.config?.scope === "project";
+  const scope: Scope = inProject ? t.thisProject : t.everywhere;
+  const asker = r.source === "watcher" ? t.watcher : r.managerId ? t.itsManager : undefined;
   const fields: [string, string | undefined][] = [
-    ["Agent", who.name], ["Why unrecognised", who.why], ["Asked by", asker], ["What", r.changes.map(changeText).join("; ")],
-    ["Rule", r.changes.map((c) => `${agentLabel(c.row)} · ${c.capability} → ${DECISION_LABEL[c.decision]}`).join("; ")],
-    ["Blocked tool", r.blocked?.tool], ["Reason given", r.reasons.at(-1)], ["Times asked", r.count > 1 ? String(r.count) : undefined],
-    ["Your answer", answer], ["Applies to", scope === "This project" && policy?.config?.projectDir ? `This project (${fmtProject(policy.config.projectDir)})` : scope],
-    ["Your note", r.message], ["Manager", r.managerId], ["Asked", r.createdAt && fmtTime(r.createdAt)], ["Answered", r.answeredAt && fmtTime(r.answeredAt)],
+    [t.agent, who.name], [t.why, who.why], [t.askedBy, asker], [t.what, r.changes.map(changeText).join("; ")],
+    [t.rule, r.changes.map((c) => `${rowName(c.row)} · ${c.capability} → ${t.decision[c.decision]}`).join("; ")],
+    [t.blocked, r.blocked?.tool], [t.reason, r.reasons.at(-1)], [t.times, r.count > 1 ? String(r.count) : undefined],
+    [t.yours, answer], [t.applies, inProject && policy?.config?.projectDir ? t.projectAt(fmtProject(policy.config.projectDir)) : scope],
+    [t.note, r.message], [t.manager, r.managerId], [t.asked, r.createdAt && fmtTime(r.createdAt)], [t.answered, r.answeredAt && fmtTime(r.answeredAt)],
   ];
   return {
-    id: r.id, kind: "policy", who, what: r.changes.map(changeText).join("; ") || "Change the protection", answer,
+    id: r.id, kind: "policy", who, what: r.changes.map(changeText).join("; ") || t.changeIt, answer,
     answerTone: r.status === "denied" ? "danger" : r.status === "approved" ? "success" : "neutral", scope, effect: policyEffect(r, policy, now),
     managerId: r.managerId ?? null, at: r.answeredAt, askedAt: r.createdAt, fields: fields.filter((f): f is [string, string] => !!f[1]),
     partial: !r.blocked && !r.managerId && r.source !== "watcher", ...(r.temporary ? { temporary: r.temporary } : {}),
@@ -101,20 +164,21 @@ const QUIET_BY = new Set(["timeout", "away"]);
 /** One answered approval (a single tool call the CLI asked about) as an answer row. */
 export function approvalAnswer(a: Approval, names: Record<string, string>): AnswerRow {
   const quiet = QUIET_BY.has(a.by ?? "");
-  const answer = quiet ? (a.by === "timeout" ? "Timed out" : "Not answered (away)") : a.status === "denied" ? "Denied" : a.always ? "Always" : "Allowed once";
+  const t = SAY();
+  const answer = quiet ? (a.by === "timeout" ? t.timedOut : t.away) : a.status === "denied" ? t.denied : a.always ? t.always : t.once;
   const object = summarizeInput(a.input ?? {});
-  const what = a.kind === "question" ? "Ask you a question" : a.kind === "plan" ? "Go ahead with its plan" : `Use ${a.tool}${object ? `: ${object}` : ""}`;
-  const scope: Scope = a.always ? "This project" : "This chat";
+  const what = a.kind === "question" ? t.question : a.kind === "plan" ? t.plan : t.use(a.tool, object);
+  const scope: Scope = a.always ? t.thisProject : t.thisChat;
   const effect: Effect = a.always
-    ? { text: "Saved as a Claude Code permission rule of this project", active: true, href: CLAUDE_RULES_HREF, linkText: "See or remove it on the Claude page" }
-    : { text: a.status === "allowed" ? "Used once; nothing stays allowed" : "Nothing was allowed", active: null };
+    ? { text: t.saved, active: true, href: CLAUDE_RULES_HREF, linkText: t.seeRule }
+    : { text: a.status === "allowed" ? t.usedOnce : t.nothingAllowed, active: null };
   const fields: [string, string | undefined][] = [
-    ["Asked by", a.agentId ? "A worker of this manager" : "The manager"], ["Worker", a.agentId], ["Tool", a.tool], ["What", object || undefined],
-    ["Your answer", answer], ["Answered by", whoAnswered(a.by, names)], ["Applies to", scope], ["Your note", a.message], ["Manager", a.managerId],
-    ["Asked", fmtTime(a.createdAt)], ["Answered", a.answeredAt && fmtTime(a.answeredAt)],
+    [t.askedBy, a.agentId ? t.workerOf : t.theManager], [t.worker, a.agentId], [t.tool, a.tool], [t.what, object || undefined],
+    [t.yours, answer], [t.answeredBy, whoAnswered(a.by, names)], [t.applies, scope], [t.note, a.message], [t.manager, a.managerId],
+    [t.asked, fmtTime(a.createdAt)], [t.answered, a.answeredAt && fmtTime(a.answeredAt)],
   ];
   return {
-    id: a.id, kind: "approval", who: { face: a.agentId ? "unknown" : "main", name: a.agentId ? "A worker" : "Manager" }, what, answer,
+    id: a.id, kind: "approval", who: { face: a.agentId ? "unknown" : "main", name: a.agentId ? t.aWorker : t.manager }, what, answer,
     answerTone: a.status === "denied" ? "danger" : quiet ? "warning" : "success", scope, effect, managerId: a.managerId, at: a.answeredAt, askedAt: a.createdAt,
     fields: fields.filter((f): f is [string, string] => !!f[1]), partial: !object && a.kind === "tool",
   };
@@ -130,4 +194,4 @@ export function answerRows(approvals: readonly Approval[], requests: readonly Re
 }
 
 /** "Copy details" text of one answer. */
-export const answerText = (r: AnswerRow): string => [...r.fields.map(([k, v]) => `${k}: ${v}`), `Status: ${r.effect.text}`, ...(r.partial ? [NOT_RECORDED] : [])].join("\n");
+export const answerText = (r: AnswerRow): string => [...r.fields.map(([k, v]) => `${k}: ${v}`), `${SAY().status}: ${r.effect.text}`, ...(r.partial ? [notRecorded()] : [])].join("\n");

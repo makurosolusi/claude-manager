@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { setPopOut } from "@/lib/conversation.app.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ title: "Companion" }, { title: "Pendamping" });
 
 // The companion's pop-out (T-857): a Document Picture-in-Picture window that stays on top of other apps. Only the companion is drawn
 // there (createPortal into its body); the mic, the audio and the conversation stay in this tab. While it is open a hidden tab does not
@@ -48,7 +51,7 @@ export function useCompanionPip() {
     try {
       const w = await api.requestWindow(PIP_SIZE);
       copyStyles(document, w.document);
-      w.document.title = "Companion";
+      w.document.title = SAY().title;
       setWin(w);
     } catch (err) {
       console.warn(`companion: the pop-out window could not open: ${(err as Error)?.message ?? String(err)}`);

@@ -4,6 +4,7 @@ import { listNotes } from "./notes.client.ts";
 import { fetchTask, fetchTasks, whyFailed } from "./tasks.client.ts";
 import { cleanTitle, fbInsert, fbQuery, filterFb } from "./workspace.feedback.pick.ts";
 import { SEARCH_DEBOUNCE_MS } from "./workspace.files.search.ts";
+import { words } from "../../lang/lang.ts";
 
 // The `#` menu of the message box: tasks and requests of the open project, notes and feedback reports. A pick puts in words, never an
 // order: the title goes along because a manager has no command that reads a task by its number (tasks_close, request_file and a brief's
@@ -16,7 +17,16 @@ export const refKey = (r: Ref): string => `${r.kind}:${r.kind === "report" ? r.r
 export const REF_MAX = 5;
 /** How long the reports are kept before they are read again. */
 const REPORTS_CACHE_MS = 60_000;
-const NO_TITLE = "Untitled";
+const SAY = words(
+  {
+    untitled: "Untitled", searching: "Searching…", nothing: "Nothing by that name", noReports: "No reports yet", none: "No tasks, notes or reports yet",
+    source: { tasks: "tasks", notes: "notes", reports: "reports" } as Record<string, string>, unread: (what: string[]) => `Couldn't read the ${what.join(" and the ")}.`,
+  },
+  {
+    untitled: "Tanpa judul", searching: "Mencari…", nothing: "Tidak ada dengan nama itu", noReports: "Belum ada laporan", none: "Belum ada tugas, catatan, atau laporan",
+    source: { tasks: "tugas", notes: "catatan", reports: "laporan" }, unread: (what) => `Tidak bisa membaca ${what.join(" dan ")}.`,
+  },
+);
 
 /** What is typed after a `#` that ends the box and starts a word; `reports`: `#fb`, which lists reports only. Null: closed. */
 export interface RefQuery { q: string; reports: boolean }
@@ -59,7 +69,7 @@ async function findTasks(project: string, q: string): Promise<Ref[]> {
   return found && found.task.project === own ? [{ kind: "task", id: n, title: found.task.title }] : [];
 }
 const findNotes = async (q: string): Promise<Ref[]> =>
-  (await listNotes({ q: q || undefined, limit: REF_MAX })).items.map((n) => ({ kind: "note", id: n.id, title: n.title || n.excerpt || NO_TITLE }));
+  (await listNotes({ q: q || undefined, limit: REF_MAX })).items.map((n) => ({ kind: "note", id: n.id, title: n.title || n.excerpt || SAY().untitled }));
 
 /** Tasks, then notes; a kind that cannot be read is named in `failed` and the other still shows. */
 export async function findRefs(project: string | undefined, q: string): Promise<Found> {
@@ -75,12 +85,12 @@ export async function findRefs(project: string | undefined, q: string): Promise<
 
 /** What the menu says when it lists nothing: never silence. */
 export function refEmpty({ q, reports }: RefQuery, loading: boolean, failed: readonly string[]): string | undefined {
-  if (loading) return "Searching…";
+  if (loading) return SAY().searching;
   if (failed.length) return undefined; // the line about what could not be read says it
-  if (q) return "Nothing by that name";
-  return reports ? "No reports yet" : "No tasks, notes or reports yet";
+  if (q) return SAY().nothing;
+  return reports ? SAY().noReports : SAY().none;
 }
-export const refFailed = (failed: readonly string[]): string | null => (failed.length ? `Couldn't read the ${failed.join(" and the ")}.` : null);
+export const refFailed = (failed: readonly string[]): string | null => (failed.length ? SAY().unread(failed.map((f) => SAY().source[f] ?? f)) : null);
 
 const fits = (r: Ref, q: string): boolean => r.kind !== "report" && `${r.kind === "task" ? `t-${r.id} ` : ""}${r.title}`.toLowerCase().includes(q.toLowerCase());
 

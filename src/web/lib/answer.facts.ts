@@ -19,7 +19,7 @@ const SAY = words(
     youStopped: "You stopped this answer.", stopped: "This answer was stopped.",
   },
   {
-    early: "Dihentikan sebelum selesai", error: "Berakhir dengan galat", done: "Selesai", team: (n) => `${fmtInt(n)} tugas menunggu tim`,
+    early: "Dihentikan sebelum selesai", error: "Berakhir dengan error", done: "Selesai", team: (n) => `${fmtInt(n)} tugas menunggu tim`,
     you: (n) => `${fmtInt(n)} keputusan menunggu Anda`, checkFailed: "pemeriksaan terakhirnya gagal", deleted: (n) => `ada ${fmtInt(n)} file yang dihapus`,
     youStopped: "Anda menghentikan jawaban ini.", stopped: "Jawaban ini dihentikan.",
   },

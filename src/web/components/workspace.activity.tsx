@@ -6,6 +6,18 @@ import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { plainTaskTitle } from "@/lib/worker.title.ts";
 import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    working: (task: string) => `Working on ${task}`, openLive: (who: string) => `${who}. Open its live view`, showCard: (who: string) => `${who}. Show its card`,
+    bots: "Bots working", team: "Team activity",
+  },
+  {
+    working: (task) => `Mengerjakan ${task}`, openLive: (who) => `${who}. Buka tampilan langsungnya`, showCard: (who) => `${who}. Tampilkan kartunya`,
+    bots: "Bot yang bekerja", team: "Aktivitas tim",
+  },
+);
 
 /** DOM id of a delegation card, so the strip can jump to it. */
 export const delegationAnchor = (toolUseId: string): string => `delegation-${toolUseId}`;
@@ -35,7 +47,7 @@ const BotChip = ({ bot: b, row }: { bot: ActiveBot; row?: boolean }) => {
             <span className="min-w-0 flex-1 truncate font-medium">{b.nickname} <span className="font-normal text-muted-foreground">({b.name})</span></span>
             <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">· <Elapsed since={b.since} /></span>
           </span>
-          <span className="line-clamp-2 break-words text-xs text-muted-foreground">{b.task ? `Working on ${plainTaskTitle(b.task)}` : b.step}</span>
+          <span className="line-clamp-2 break-words text-xs text-muted-foreground">{b.task ? SAY().working(plainTaskTitle(b.task)) : b.step}</span>
         </span>
       </>
     );
@@ -54,8 +66,8 @@ const BotChip = ({ bot: b, row }: { bot: ActiveBot; row?: boolean }) => {
 export function WorkerChip({ bot: b, onOpenWorker, layout = "chip" }: { bot: ActiveBot; onOpenWorker?: (taskId: string) => void; layout?: "chip" | "row" }) {
   const row = layout === "row";
   const cls = `${row ? CHIP_ROW : CHIP} `;
-  if (onOpenWorker) return <button type="button" onClick={() => onOpenWorker(b.taskId)} aria-label={`${who(b)}. Open its live view`} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}><BotChip bot={b} row={row} /></button>;
-  if (b.toolUseId) return <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={`${who(b)}. Show its card`} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}><BotChip bot={b} row={row} /></button>;
+  if (onOpenWorker) return <button type="button" onClick={() => onOpenWorker(b.taskId)} aria-label={SAY().openLive(who(b))} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}><BotChip bot={b} row={row} /></button>;
+  if (b.toolUseId) return <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={SAY().showCard(who(b))} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}><BotChip bot={b} row={row} /></button>;
   // No card to jump to: plain text, not a dead button.
   return <span role="img" aria-label={who(b)} title={tip(b)} className={cls}><BotChip bot={b} row={row} /></span>;
 }
@@ -80,7 +92,7 @@ interface Props {
 /** The working bots as chips; they wrap onto more lines rather than hide. */
 function StripChips({ bots, onOpenWorker }: { bots: ActiveBot[]; onOpenWorker?: (taskId: string) => void }) {
   return (
-    <ul aria-label="Bots working" className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:-space-x-1.5 max-sm:gap-0">
+    <ul aria-label={SAY().bots} className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:-space-x-1.5 max-sm:gap-0">
       {bots.map((b) => <li key={b.taskId} className="shrink-0"><WorkerChip bot={b} onOpenWorker={onOpenWorker} /></li>)}
     </ul>
   );
@@ -95,7 +107,7 @@ export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, 
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
   return (
-    <section aria-label="Team activity" className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+    <section aria-label={SAY().team} className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
       {live ? (
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />

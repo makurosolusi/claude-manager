@@ -2,8 +2,23 @@
 import { normalizeText } from "../../brain/brain.score.ts";
 import { containment } from "../../tasks/tasks.link.ts";
 import { FUZZY_MIN, isOpen, type Task, type TaskDetail } from "../../tasks/tasks.types.ts";
-import { fmtDuration, plural } from "./format.ts";
+import { fmtDuration, fmtInt, plural } from "./format.ts";
 import { taskWhy } from "./host.words.ts";
+import { words } from "../../lang/lang.ts";
+
+const DAY_MONTH = { day: "numeric", month: "short" } as const;
+const SAY = words(
+  {
+    done: (at: number) => `done ${new Date(at).toLocaleDateString("en-GB", DAY_MONTH)}`, after: (span: string) => `, ${span} after it started`,
+    sentBack: (n: number) => `sent back ${n === 1 ? "once" : `${n} times`}`, stuck: (why: string) => `got stuck: ${why}`,
+    failed: (n: number) => `${plural(n, "helper")} failed`, unchecked: "closed without a check",
+  },
+  {
+    done: (at) => `selesai ${new Date(at).toLocaleDateString("id-ID", DAY_MONTH)}`, after: (span) => `, ${span} setelah dimulai`,
+    sentBack: (n) => `dikembalikan ${fmtInt(n)} kali`, stuck: (why) => `sempat macet: ${why}`,
+    failed: (n) => `${fmtInt(n)} pembantu gagal`, unchecked: "ditutup tanpa diperiksa",
+  },
+);
 
 export type PastRequest = Pick<Task, "id" | "title" | "status" | "kind" | "doneAt" | "updatedAt" | "managerId">;
 /** A finished request is worth naming this long; an older one only when each says what the other says, for how it went then. */
@@ -21,11 +36,12 @@ export function howItWent({ task: t, history, runs, bounces }: Pick<TaskDetail, 
   if (t.status !== "done" || t.doneAt === null) return null;
   const stuck = history.find((h) => h.kind === "status" && h.new === "blocked" && h.why)?.why;
   const failed = runs.filter((r) => r.outcome === "failed" || r.outcome === "stalled").length;
+  const say = SAY();
   return [
-    `done ${new Date(t.doneAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}${t.startedAt !== null && t.doneAt > t.startedAt ? `, ${fmtDuration(t.doneAt - t.startedAt)} after it started` : ""}`,
-    bounces ? `sent back ${bounces === 1 ? "once" : `${bounces} times`}` : "",
-    stuck ? `got stuck: ${taskWhy(stuck)}` : failed ? `${plural(failed, "helper")} failed` : "",
-    t.unverified ? "closed without a check" : "",
+    `${say.done(t.doneAt)}${t.startedAt !== null && t.doneAt > t.startedAt ? say.after(fmtDuration(t.doneAt - t.startedAt)) : ""}`,
+    bounces ? say.sentBack(bounces) : "",
+    stuck ? say.stuck(taskWhy(stuck)) : failed ? say.failed(failed) : "",
+    t.unverified ? say.unchecked : "",
   ].filter(Boolean).join(" · ");
 }
 

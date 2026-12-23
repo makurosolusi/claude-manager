@@ -1,22 +1,43 @@
 // What the journey card says, in plain words: step labels, time left, the bar and which request shows first. Pure; the host sends the data.
 import type { Journey, JourneyEta, JourneyStepState } from "../../board/journey.types.ts";
 import { dismissedMark } from "./dismissed.ts";
-import { fmtRelative } from "./format.ts";
+import { fmtInt, fmtRelative } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
+import { words } from "../../lang/lang.ts";
 
-export const STEP_WORD: Record<JourneyStepState, string> = {
-  done: "Done", now: "In progress", checking: "Being checked", next: "Up next", waiting: "Waiting on you", stuck: "Stuck",
-};
+const SAY = words(
+  {
+    step: { done: "Done", now: "In progress", checking: "Being checked", next: "Up next", waiting: "Waiting on you", stuck: "Stuck" },
+    journey: { working: "Working", waiting: "Waiting on you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next" },
+    minutes: (m: number) => `${m} min`, hours: (h: number) => `${h} h`, hoursMinutes: (h: number, m: number) => `${h} h ${m} min`,
+    range: (lo: number, hi: number) => `${lo}–${hi} min`, left: (range: string, atLeast: boolean) => `${atLeast ? "At least" : "About"} ${range} left`,
+    allDone: (total: number) => `All ${total} ${total === 1 ? "step" : "steps"} done`, notStarted: "Not started", progress: (done: number, total: number) => `${done} of ${total} done`,
+    paused: "Paused until you answer",
+  },
+  {
+    step: { done: "Selesai", now: "Sedang berjalan", checking: "Sedang diperiksa", next: "Berikutnya", waiting: "Menunggu Anda", stuck: "Macet" },
+    journey: { working: "Bekerja", waiting: "Menunggu Anda", done: "Selesai", stuck: "Macet", paused: "Dijeda", next: "Berikutnya" },
+    minutes: (m) => `${fmtInt(m)} mnt`, hours: (h) => `${fmtInt(h)} jam`, hoursMinutes: (h, m) => `${fmtInt(h)} jam ${fmtInt(m)} mnt`,
+    range: (lo, hi) => `${fmtInt(lo)}–${fmtInt(hi)} mnt`, left: (range, atLeast) => `${atLeast ? "Paling tidak" : "Sekitar"} ${range} lagi`,
+    allDone: (total) => `Semua ${fmtInt(total)} langkah selesai`, notStarted: "Belum dimulai", progress: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} selesai`,
+    paused: "Dijeda sampai Anda menjawab",
+  },
+);
+
+export const stepWord = (state: JourneyStepState): string => SAY().step[state];
+export const journeyWord = (state: Journey["state"]): string => SAY().journey[state];
+/** The English words, for message.fate.ts, which is not translated yet. */
+export const STEP_WORD: Readonly<Record<JourneyStepState, string>> = SAY("en").step;
+export const JOURNEY_WORD: Readonly<Record<Journey["state"], string>> = SAY("en").journey;
 
 /** Tone of a whole request's status dot. */
 export const JOURNEY_TONE: Record<Journey["state"], ToneKey> = { working: "info", waiting: "warning", done: "success", stuck: "danger", paused: "neutral", next: "neutral" };
-export const JOURNEY_WORD: Record<Journey["state"], string> = { working: "Working", waiting: "Waiting on you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next" };
 
 /** "45 min", "1 h", "1 h 15 min". */
 export function minutesText(min: number): string {
   const m = Math.max(1, Math.round(min));
-  if (m < 60) return `${m} min`;
-  return m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  if (m < 60) return SAY().minutes(m);
+  return m % 60 === 0 ? SAY().hours(m / 60) : SAY().hoursMinutes(Math.floor(m / 60), m % 60);
 }
 
 /** "About 10–25 min left", "At least 10–25 min left" (some step has too few measured runs); null when no time was measured. */
@@ -24,13 +45,13 @@ export function etaText(eta: JourneyEta | null): string | null {
   if (!eta) return null;
   const lo = Math.max(1, Math.round(eta.minMin));
   const hi = Math.max(1, Math.round(eta.maxMin));
-  const range = lo === hi ? minutesText(lo) : hi < 60 ? `${lo}–${hi} min` : `${minutesText(lo)}–${minutesText(hi)}`;
-  return `${eta.partial ? "At least" : "About"} ${range} left`;
+  const range = lo === hi ? minutesText(lo) : hi < 60 ? SAY().range(lo, hi) : `${minutesText(lo)}–${minutesText(hi)}`;
+  return SAY().left(range, eta.partial);
 }
 
 /** The one step count the card shows: "2 of 5 done" while it runs, "Not started" before it has steps, "All 5 steps done" once finished. */
 export const stepsText = (j: Pick<Journey, "done" | "total" | "state">): string =>
-  j.state === "done" ? `All ${j.total} ${j.total === 1 ? "step" : "steps"} done` : j.total === 0 ? "Not started" : `${j.done} of ${j.total} done`;
+  j.state === "done" ? SAY().allDone(j.total) : j.total === 0 ? SAY().notStarted : SAY().progress(j.done, j.total);
 
 /** Live work only: not finished, or still waiting on the owner. Also guards against an older host that still sends finished requests. */
 export const isLiveJourney = (j: Journey): boolean => j.waiting.length > 0 || (j.state !== "done" && !(j.total > 0 && j.done >= j.total));
@@ -49,13 +70,11 @@ export const saveDismissed = (chatId: string, requestId: number): void => void d
 export const isDismissed = (journeys: readonly Journey[], dismissedAt: number): boolean =>
   dismissedAt > 0 && journeys.every((j) => j.requestId <= dismissedAt);
 
-/** While the request waits on the owner the time left means nothing: this replaces it. */
-export const PAUSED_TEXT = "Paused until you answer";
-
 /** The time line under the head: paused while waiting on the owner, the measured time left while it runs, else nothing. */
 export function timeText(j: Pick<Journey, "state" | "eta" | "waiting">): string | null {
   if (j.state === "done") return null;
-  if (j.state === "waiting" || j.waiting.length > 0) return PAUSED_TEXT;
+  // While the request waits on the owner the time left means nothing.
+  if (j.state === "waiting" || j.waiting.length > 0) return SAY().paused;
   return etaText(j.eta);
 }
 

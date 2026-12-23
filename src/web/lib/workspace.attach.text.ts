@@ -1,11 +1,16 @@
 import { getSession, loadSession } from "./api.write.ts";
 import { uploadFile } from "./workspace.attach.ts";
 import { mentionToken } from "./workspace.mention.ts";
+import { words } from "../../lang/lang.ts";
 
 // A message that is too long goes along as a file of the project. The box keeps the text until the file is saved; then it holds the
 // file's `@path`, which a saved draft keeps too.
 
 const FILE_NAME = "long-message.md";
+const SAY = words(
+  { unmentionable: (path: string | null) => `The file was saved, but its name cannot be mentioned: ${path ?? "none was given"}` },
+  { unmentionable: (path) => `File tersimpan, tapi namanya tidak bisa disebut: ${path ?? "tidak ada nama"}` },
+);
 
 /** How many characters at the end of `text` do not fit in `max` bytes, the host's limit; 0 when all of it fits. */
 export function charsOver(text: string, max: number): number {
@@ -18,7 +23,7 @@ export async function textToFile(text: string, rootId: string): Promise<string> 
   const { token } = getSession() ?? (await loadSession());
   const { path } = await uploadFile(new File([text], FILE_NAME, { type: "text/markdown" }), { rootId }, token ?? "", () => {});
   const mention = path ? mentionToken(path) : null;
-  if (!mention) throw new Error(`The file was saved, but its name cannot be mentioned: ${path ?? "none was given"}`);
+  if (!mention) throw new Error(SAY().unmentionable(path ?? null));
   return mention;
 }
 

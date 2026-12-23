@@ -19,7 +19,7 @@ const PROTECTION_HREF = "#/policy";
 const SAY = words(
   {
     guardTitle: "Still guarded in \"Don't ask\"", defaultOf: (what: string) => `${what} (default)`, default: "(default)",
-    manager: "Manager", teamHint: "A team you hired", plain: "Plain Claude", plainHint: "One Claude, no team", team: "Team",
+    manager: "Manager", managerHint: "Plans the work and hands it to helpers", teamHint: "A team you hired", plain: "Plain Claude", plainHint: "One Claude, no team", team: "Team",
     options: "Options", all: (list: string) => `Options: ${list}`, role: "Role", model: "Model", mode: "Mode", fixed: (role: string, reason: string) => `Role: ${role}. ${reason}.`,
     chooseRole: "Choose who answers", chooseModel: "Choose a model", chooseMode: "Choose how much Claude asks", now: (name: string) => `Now: ${name}`, outside: "Set outside the dashboard",
     protection: "Open Protection", newWith: (name: string | undefined) => `Start a new chat with ${name ?? "this agent"}?`, newBody: "This chat stays in Recents. The new chat starts empty.", start: "Start new chat",
@@ -28,7 +28,7 @@ const SAY = words(
   },
   {
     guardTitle: "Yang tetap dijaga saat \"Tanpa bertanya\"", defaultOf: (what) => `${what} (bawaan)`, default: "(bawaan)",
-    manager: "Manager", teamHint: "Tim yang Anda rekrut", plain: "Claude biasa", plainHint: "Satu Claude, tanpa tim", team: "Tim",
+    manager: "Manager", managerHint: "Merencanakan pekerjaan dan menyerahkannya ke pembantu", teamHint: "Tim yang Anda rekrut", plain: "Claude biasa", plainHint: "Satu Claude, tanpa tim", team: "Tim",
     options: "Opsi", all: (list) => `Opsi: ${list}`, role: "Peran", model: "Model", mode: "Mode", fixed: (role, reason) => `Peran: ${role}. ${reason}.`,
     chooseRole: "Pilih siapa yang menjawab", chooseModel: "Pilih model", chooseMode: "Pilih seberapa sering Claude bertanya", now: (name) => `Sekarang: ${name}`, outside: "Diatur di luar dashboard",
     protection: "Buka Perlindungan", newWith: (name) => `Mulai chat baru dengan ${name ?? "agen ini"}?`, newBody: "Chat ini tetap ada di Terbaru. Chat baru dimulai kosong.", start: "Mulai chat baru",
@@ -68,8 +68,7 @@ function useRoles(cwd: string | undefined, on: boolean): { key: AgentKey; label:
   }, [cwd, on]);
   const t = SAY();
   return [
-    // TODO(T-1053): still English in both languages: a table refuses "workers", and the English on screen may not change yet.
-    { key: "manager", label: t.manager, hint: "Plans the work and hands it to workers" },
+    { key: "manager", label: t.manager, hint: t.managerHint },
     ...divisions.map((d) => ({ key: `division:${d.id}` as AgentKey, label: d.name, hint: t.teamHint })),
     { key: "claude", label: t.plain, hint: t.plainHint },
   ];
