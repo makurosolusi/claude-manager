@@ -14,6 +14,8 @@ import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
 import { FeedbackMenu, fbOptionId } from "@/components/workspace.feedback.menu.tsx";
 import { getInbox, type InboxRow } from "@/lib/feedback.client.ts";
 import { fbQuery, filterFb, withFb } from "@/lib/workspace.feedback.pick.ts";
+import { ManagerMenu } from "@/components/workspace.mention.menu.tsx";
+import { atQuery, filterChoices, managerChoices, useMentionPeers, useOwnLabel, withChoice, type ManagerChoice } from "@/lib/workspace.mention.manager.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { stagedImage, textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
@@ -156,9 +158,14 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
   const fbq = useNavPresenceValue().feedback === true && !dismissed ? fbQuery(text) : null;
   const fb = useFeedbackRows(fbq !== null);
   const fbMatches = fbq === null ? [] : filterFb(fb.rows, fbq, managerId);
-  const menu = query !== null || fbq !== null;
-  const count = fbq !== null ? fbMatches.length : matches.length;
-  const optionId = (i: number) => (fbq !== null ? fbOptionId : slashOptionId)(listId, i);
+  const atq = dismissed || query !== null || fbq !== null ? null : atQuery(text);
+  const peers = useMentionPeers(atq !== null);
+  const ownLabel = useOwnLabel(atq !== null, managerId);
+  // Nobody matching leaves the menu closed, so `@Makefile` and an Enter after it go on as before.
+  const atMatches = atq === null || !peers ? [] : filterChoices(managerChoices(peers, ownLabel), atq);
+  const menu = query !== null || fbq !== null || atMatches.length > 0;
+  const count = fbq !== null ? fbMatches.length : atMatches.length || matches.length;
+  const optionId = (i: number) => (fbq !== null || atMatches.length ? fbOptionId : slashOptionId)(listId, i);
 
   useEffect(() => {
     const el = ref.current;
@@ -228,6 +235,11 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
     setActive(0);
     ref.current?.focus();
   };
+  const pickManager = (c: ManagerChoice) => {
+    setText((cur) => withChoice(cur, c));
+    setActive(0);
+    ref.current?.focus();
+  };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (menu && count > 0) {
@@ -236,7 +248,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
         const i = Math.min(active, count - 1);
-        if (fbq !== null) pickFb(fbMatches[i]!); else pick(matches[i]!);
+        if (fbq !== null) pickFb(fbMatches[i]!); else if (atMatches.length) pickManager(atMatches[i]!); else pick(matches[i]!);
         return;
       }
     }
@@ -262,7 +274,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, onStop
       <MentionDropZone {...drag} />
       {query !== null && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
       {fbq !== null && <FeedbackMenu listId={listId} items={fbMatches} active={Math.min(active, Math.max(count - 1, 0))} loading={fb.loading} onPick={pickFb} onHover={setActive} />}
-      <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
+      {atMatches.length > 0 && <ManagerMenu listId={listId} items={atMatches} active={Math.min(active, count - 1)} onPick={pickManager} onHover={setActive} />}
+      <div className={`group/composerflex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
         {managerId && <PointingChip onRemoved={focusComposer} />}

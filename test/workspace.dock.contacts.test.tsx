@@ -51,11 +51,11 @@ describe("Contacts widget", () => {
     expect(out).not.toContain(">m4<");
     expect(out).toMatch(/<button[^>]*aria-expanded="false"[^>]*>2 more</);
   });
-  test("a manager links to a new message in the Inbox; a blocked or pending contact's does not", () => {
+  test("a manager with no conversation yet links to a new message; a blocked or pending contact's does not", () => {
     const m = [mgr("d1/a b", { call: "peacock" })];
     const out = rows([one(m)]);
     expect(out).toContain(`href="${composeHref("all", "d1/a b").replace(/&/g, "&amp;")}"`);
-    expect(out).toContain('aria-label="Write to Peacock, tracea"');
+    expect(out).toContain('aria-label="Message Peacock, tracea"');
     for (const over of [{ blocked: true }, { state: "pending" as const }]) {
       const plain = rows([one(m, "tracea", over)]);
       expect(plain).toContain(">Peacock<");
@@ -66,7 +66,7 @@ describe("Contacts widget", () => {
     const out = rows([one([mgr("h", { name: "<b>x</b>" })], "<i>p</i>")]);
     expect(out).not.toContain("<b>x</b>");
     expect(out).not.toContain("<i>p</i>");
-    expect(out).toMatch(/title="&lt;b&gt;x&lt;\/b&gt;" class="[^"]*truncate/);
+    expect(out).toMatch(/title="Message &lt;b&gt;x&lt;\/b&gt;" class="[^"]*truncate/);
     expect(out).toMatch(/title="&lt;i&gt;p&lt;\/i&gt;" class="[^"]*truncate/);
   });
   test("Stop messages and Allow messages sit in the opened row", () => {
