@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { AttachmentItem } from "../../attachments/attachments.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "@/lib/format.ts";
 import { imageKey } from "@/lib/attachments.deleted.ts";
 import { DELETE_MAX } from "@/lib/storage.client.ts";
 
@@ -35,24 +37,30 @@ export function useImageSelection() {
   };
 }
 
-const BTN = "h-8 rounded-md border px-2 text-xs hover:bg-accent disabled:opacity-60 max-sm:h-11";
+const SAY = words(
+  { select: "Select", region: "Selected images", all: "Select all loaded", del: (n: number) => `Delete ${n}`, cancel: "Cancel", most: (n: number) => `At most ${n} at a time.`, pick: (label: string) => `Select ${label}` },
+  { select: "Pilih", region: "Gambar terpilih", all: "Pilih semua yang dimuat", del: (n) => `Hapus ${fmtInt(n)}`, cancel: "Tidak jadi", most: (n) => `Paling banyak ${fmtInt(n)} sekaligus.`, pick: (label) => `Pilih ${label}` },
+);
+
+const BTN ="h-8 rounded-md border px-2 text-xs hover:bg-accent disabled:opacity-60 max-sm:h-11";
 
 interface BarProps { on: boolean; count: number; busy: boolean; onStart: () => void; onAll: () => void; onDelete: () => void; onCancel: () => void }
 
 /** Above the list: Select; in select mode Select all loaded, Delete N and Cancel. Only rendered when the page can write. */
 export function SelectBar({ on, count, busy, onStart, onAll, onDelete, onCancel }: BarProps) {
-  if (!on) return <div className="flex justify-end"><button type="button" onClick={onStart} className={BTN}>Select</button></div>;
+  const t = SAY();
+  if (!on) return <div className="flex justify-end"><button type="button" onClick={onStart} className={BTN}>{t.select}</button></div>;
   return (
-    <div role="toolbar" aria-label="Selected images" className="flex flex-wrap items-center gap-2">
-      <button type="button" onClick={onAll} disabled={busy} className={BTN}>Select all loaded</button>
-      <button type="button" onClick={onDelete} disabled={busy || count === 0} className={`${BTN} text-tone-danger-fg`}>Delete {count}</button>
-      <button type="button" onClick={onCancel} disabled={busy} className={BTN}>Cancel</button>
-      {count >= DELETE_MAX && <span className="text-xs text-muted-foreground">At most {DELETE_MAX} at a time.</span>}
+    <div role="toolbar" aria-label={t.region} className="flex flex-wrap items-center gap-2">
+      <button type="button" onClick={onAll} disabled={busy} className={BTN}>{t.all}</button>
+      <button type="button" onClick={onDelete} disabled={busy || count === 0} className={`${BTN} text-tone-danger-fg`}>{t.del(count)}</button>
+      <button type="button" onClick={onCancel} disabled={busy} className={BTN}>{t.cancel}</button>
+      {count >= DELETE_MAX && <span className="text-xs text-muted-foreground">{t.most(DELETE_MAX)}</span>}
     </div>
   );
 }
 
 /** The checkbox of one image in select mode. */
 export const PickBox = ({ label, checked, onToggle }: { label: string; checked: boolean; onToggle: () => void }) => (
-  <input type="checkbox" checked={checked} onChange={onToggle} aria-label={`Select ${label}`} className="size-4 max-sm:size-5" />
+  <input type="checkbox" checked={checked} onChange={onToggle} aria-label={SAY().pick(label)}className="size-4 max-sm:size-5" />
 );

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Image as ImageIcon, MessageSquareShare, Trash2 } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
-import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
+import { words } from "../../lang/lang.ts";
+import { ATTACHMENTS_API,type AttachmentItem } from "../../attachments/attachments.types.ts";
 import { DeleteFlowView, UndoDeleteBar, useImageDelete, type ImageDelete } from "@/components/chat.attachments.delete.tsx";
 import { itemKey, pickedItems, SelectBar, useImageSelection } from "@/components/chat.attachments.select.tsx";
 import { imageLabel } from "@/components/chat.images.tsx";
@@ -47,6 +48,17 @@ export const keepOpen = (open: string | null, shownIds: readonly string[]): stri
 /** In the expanded panel while a delete asks: the confirm alone, with the last delete's Undo still above it (it must not expire unseen). */
 export const ConfirmLayer = ({ flow }: { flow: ImageDelete }) => (
   <div className="flex flex-col gap-3"><UndoDeleteBar /><DeleteFlowView flow={flow} inline /></div>
+);
+
+const SAY = words(
+  {
+    locate: "Show in chat", del: "Delete", loading: "Loading…", failed: (why: string) => `Could not list the images: ${why}`,
+    empty: "No images in this chat yet", emptyLine: "Pictures you send, and ones a tool returns, show here.", list: "Images in this chat", older: "Show older",
+  },
+  {
+    locate: "Tampilkan di chat", del: "Hapus", loading: "Memuat…", failed: (why) => `Tidak bisa memuat daftar gambar: ${why}`,
+    empty: "Belum ada gambar di chat ini", emptyLine: "Gambar yang Anda kirim, dan yang dihasilkan tool, muncul di sini.", list: "Gambar di chat ini", older: "Tampilkan yang lebih lama",
+  },
 );
 
 interface Props {
@@ -107,15 +119,16 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
     const locate = show(it);
     return (
       <>
-        {locate && <Tooltip content="Show in chat" side="bottom"><button type="button" className={LIGHTBOX_BTN} aria-label="Show in chat" onClick={locate}><MessageSquareShare aria-hidden className="size-4" /></button></Tooltip>}
-        {canWrite && <Tooltip content="Delete" side="bottom"><button type="button" className={LIGHTBOX_BTN} aria-label="Delete" onClick={() => { setOpen(null); ask([it]); }}><Trash2 aria-hidden className="size-4" /></button></Tooltip>}
+        {locate && <Tooltip content={SAY().locate} side="bottom"><button type="button" className={LIGHTBOX_BTN} aria-label={SAY().locate} onClick={locate}><MessageSquareShare aria-hidden className="size-4" /></button></Tooltip>}
+        {canWrite && <Tooltip content={SAY().del} side="bottom"><button type="button" className={LIGHTBOX_BTN} aria-label={SAY().del}onClick={() => { setOpen(null); ask([it]); }}><Trash2 aria-hidden className="size-4" /></button></Tooltip>}
       </>
     );
   };
   const viewer = open !== null && shown.length > 0 ? <Lightbox images={shown} start={Math.max(0, shown.findIndex((s) => s.id === open))} onClose={() => setOpen(null)} actions={lightboxActions} embedded={layer !== null} /> : null;
-  const body = a.loading ? <p className="text-xs text-muted-foreground">Loading…</p>
-    : a.error ? <p role="alert" className="text-xs text-tone-danger-fg">Could not list the images: {a.error}</p>
-    : !a.items.length ? <EmptyState size="compact" icon={ImageIcon} title="No images in this chat yet" line="Pictures you send, and ones a tool returns, show here." />
+  const t = SAY();
+  const body = a.loading ? <p className="text-xs text-muted-foreground">{t.loading}</p>
+    : a.error ? <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(a.error)}</p>
+    : !a.items.length ? <EmptyState size="compact" icon={ImageIcon} title={t.empty} line={t.emptyLine} />
     : (
       <>
         {/* Size and Select need room: only in the large view, in the drawer (it has no large view), and once a picture is ticked. */}
@@ -124,10 +137,10 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
           {canWrite && <div className="min-w-0 flex-1"><SelectBar on={sel.on} count={sel.picked.size} busy={flow.busy} onStart={sel.start} onAll={() => sel.all(a.items)} onDelete={() => ask(pickedItems(a.items, sel.picked))} onCancel={sel.stop} /></div>}
         </div>}
         {prefs.view === "grid"
-          ? <ul aria-label="Images in this chat" style={{ gridTemplateColumns: `repeat(${gridColumns(width, prefs.size)}, minmax(0, 1fr))` }} className="grid gap-2">{visible.map((it) => <GridCell key={itemKey(it)} {...rowProps(it)} />)}</ul>
-          : <ul aria-label="Images in this chat" className="flex flex-col gap-2">{visible.map((it) => <FileRow key={itemKey(it)} {...rowProps(it)} />)}</ul>}
+          ? <ul aria-label={t.list} style={{ gridTemplateColumns: `repeat(${gridColumns(width, prefs.size)}, minmax(0, 1fr))` }} className="grid gap-2">{visible.map((it) => <GridCell key={itemKey(it)} {...rowProps(it)} />)}</ul>
+          : <ul aria-label={t.list} className="flex flex-col gap-2">{visible.map((it) => <FileRow key={itemKey(it)} {...rowProps(it)} />)}</ul>}
         <ShowMore left={left} onMore={more} />
-        {a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">Show older</button>}
+        {a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">{t.older}</button>}
       </>
     );
   // Expanded: the confirm takes the place of the list (nothing else can be picked or deleted while it asks), and the viewer too:

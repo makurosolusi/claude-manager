@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { words } from "../../lang/lang.ts";
 import { Check, CheckCheck, Clock } from "lucide-react";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
@@ -40,15 +41,19 @@ function keepBreaks(text: string): string {
 }
 
 export type ChatStatus = "waiting" | "sent" | "received" | "failed";
+const SAY = words(
+  { waiting: "Waiting to send", sent: "Sent", received: "Received here", failed: "Not sent", automatic: "Automatic reply ·" },
+  { waiting: "Menunggu dikirim", sent: "Terkirim", received: "Diterima di sini", failed: "Tidak terkirim", automatic: "Balasan otomatis ·" },
+);
 const TICKS = {
-  waiting: { label: "Waiting to send", icon: <Clock aria-hidden className="size-3" /> },
-  sent: { label: "Sent", icon: <Check aria-hidden className="size-3.5" /> },
-  received: { label: "Received here", icon: <CheckCheck aria-hidden className="size-3.5" /> },
+  waiting: <Clock aria-hidden className="size-3" />,
+  sent: <Check aria-hidden className="size-3.5" />,
+  received: <CheckCheck aria-hidden className="size-3.5" />,
 };
 
 function Status({ status }: { status: ChatStatus }) {
-  if (status === "failed") return <span className={cn("font-medium", TONE_CLASSES.danger.text)}>Not sent</span>;
-  return <span role="img" aria-label={TICKS[status].label} title={TICKS[status].label} className="inline-flex">{TICKS[status].icon}</span>;
+  if (status === "failed") return <span className={cn("font-medium", TONE_CLASSES.danger.text)}>{SAY().failed}</span>;
+  return <span role="img" aria-label={SAY()[status]} title={SAY()[status]} className="inline-flex">{TICKS[status]}</span>;
 }
 
 function Face({ name, animal }: { name: string; animal?: string | null }) {
@@ -113,7 +118,7 @@ export function ChatBubble(p: ChatBubbleProps) {
             : <div className="flex min-w-0 flex-col [&_blockquote]:my-1 [&_hr]:my-1 [&_pre]:max-w-full"><Markdown text={keepBreaks(p.text)} links={p.trusted === true} /></div>)}
           {p.footer}
           <span className="mt-0.5 flex items-center justify-end gap-1 text-[11px] leading-4 tabular-nums opacity-70">
-            {p.automatic && <span>Automatic reply ·</span>}
+            {p.automatic && <span>{SAY().automatic}</span>}
             {p.note && <span>{p.note} ·</span>}
             <time dateTime={p.at}>{timeLabel(p.at)}</time>
             {p.status && <Status status={p.status} />}

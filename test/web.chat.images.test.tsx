@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MISSING } from "../src/attachments/attachments.types.ts";
 import { senderOf } from "../src/web/components/chat.attachments.list.tsx";
-import { DeletedActions, failReason, fmtBytes, ImageGrid, LOAD_FAILED, LocateLink, RESTORED_RELOAD, thumbUrl, TrashedActions } from "../src/web/components/chat.images.tsx";
+import { DeletedActions, failReason, fmtBytes, ImageGrid, loadFailed, LocateLink, restoredReload,thumbUrl, TrashedActions } from "../src/web/components/chat.images.tsx";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { deletedOf, markDeleted, markRestored, resetDeleted } from "../src/web/lib/attachments.deleted.ts";
 import { ToolBlocks } from "../src/web/components/chat.tool.blocks.tsx";
@@ -86,7 +86,7 @@ describe("an image whose chats are all in the trash", () => {
       answer({ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID, 7] });
       expect(await failReason("/api/attachments/x")).toEqual({ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID] });
       answer({ nope: 1 });
-      expect(await failReason("/api/attachments/x")).toEqual({ error: LOAD_FAILED });
+      expect(await failReason("/api/attachments/x")).toEqual({ error: loadFailed() });
     } finally {
       globalThis.fetch = real;
     }
@@ -167,6 +167,6 @@ describe("an image the owner deleted", () => {
     expect(deletedOf(ref, "restored")).toBeNull();
     expect(deletedOf(png, { batch: "B2", until: 1 })).toEqual({ batch: "B2", until: 1 });
     markRestored(BATCH, ["u1:0"]);
-    expect(renderToStaticMarkup(<ImageGrid owner="u1" images={[{ mime: "image/png", missing: MISSING.deleted, deleted: { batch: BATCH, until: UNTIL } }]} />)).toContain(RESTORED_RELOAD);
+    expect(renderToStaticMarkup(<ImageGrid owner="u1" images={[{ mime: "image/png", missing: MISSING.deleted, deleted: { batch: BATCH, until: UNTIL } }]} />)).toContain(restoredReload());
   });
 });
