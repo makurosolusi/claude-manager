@@ -9,13 +9,14 @@ import { canDo, isProviderId, NO_KEY, providerBase, RETIRED_PROVIDER, SPEECH_PRO
 import { customOpen, namesRetired, RETIRED_NOTICE, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { SpeechCallError, speechCall } from "../speech/speech.http.ts";
+import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import { AUDIO_MAX_BYTES, audioFileName, SAY, SETTINGS_PLACE, transcribe } from "../speech/speech.listen.ts";
 import { probeProvider } from "../speech/speech.probe.ts";
 import { noteAccess } from "../speech/speech.rank.ts";
 import { appendUsage, readUsage } from "../speech/speech.usage.ts";
 import type { ProviderTest, SpeechProviderId, SpeechRole, SpeechView, UsageRow } from "../speech/speech.types.ts";
 import { speechView } from "../speech/speech.view.ts";
-import { listenLang } from "../telegram/telegram.lang.ts";
+import { listenLang, pickLang } from "../telegram/telegram.lang.ts";
 import { listenModelOf } from "../telegram/telegram.listen.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -76,6 +77,8 @@ export interface SpeechApiDeps {
   /** API base per provider instead of the saved address (tests: a local fake server). */
   base?: Partial<Record<SpeechProviderId, string>>;
   fetch?: typeof fetch;
+  /** The machine's own voice; absent = none. */
+  builtIn?: MacVoice | null;
 }
 
 const vault: SpeechVault = {
@@ -87,7 +90,7 @@ const writeSetting = async (key: string, value: unknown, db: Database) => {
   const { changeSetting } = await import("../control/config.change.ts"); // lazy, same import cycle as voice.api.ts
   await changeSetting(key, value === null ? null : { value }, { db, caller: OWNER_PAGE, dryRun: false }); // null = back to the default
 };
-export const SPEECH_DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, write: writeSetting, rows: () => readUsage(0), usage: (row) => appendUsage(row), health: new SpeechHealth() };
+export const SPEECH_DEFAULT_DEPS: SpeechApiDeps = { vault, config: loadConfig, write: writeSetting, rows: () => readUsage(0), usage: (row) => appendUsage(row), health: new SpeechHealth(), builtIn: systemMacVoice() };
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 export const isRole = (v: unknown): v is SpeechRole => v === "listen" || v === "speak";
@@ -117,7 +120,10 @@ export async function speechViewResponse(d: SpeechApiDeps): Promise<Response> {
   const providers = v.providers.map((p) => (p.status === "ready" && d.health.view(p.id, print(p.id)).status === "refused" ? { ...p, status: "refused" as const } : p));
   const open = customOpen(c); // Custom with "No key needed" works without a saved key
   const ready = (role: SpeechRole) => providers.some((p) => p[role] !== null && (p.keySaved || (p.id === "server" && open)) && p.status !== "refused");
-  return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: ready("speak") } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
+  const speaks = ready("speak");
+  const lang = pickLang(managersSettings(c).settings.ownerLanguage, ""); // as the host speaks (host.voice.ts)
+  const builtInVoice = d.builtIn ? { only: !speaks, lacks: (await d.builtIn.lacks(lang)) ? new Intl.DisplayNames(["en"], { type: "language" }).of(lang)! : null } : undefined;
+  return Response.json({ ...v, providers, listenReady: ready("listen"), speakReady: speaks || !!d.builtIn, ...(builtInVoice ? { builtInVoice } : {}) } satisfies SpeechView, { headers: { "Cache-Control": "no-store" } });
 }
 
 type ProviderRoute = "PUT key" | "DELETE key" | "PUT address" | "POST test";

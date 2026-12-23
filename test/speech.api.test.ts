@@ -7,6 +7,7 @@ import { makeSpeechModule } from "../src/server/speech.api.ts";
 import { makeSpeechUsageModule } from "../src/server/speech.usage.api.ts";
 import { keyPrint, SpeechHealth } from "../src/speech/speech.health.ts";
 import { AUDIO_MAX_BYTES } from "../src/speech/speech.listen.ts";
+import type { MacVoice } from "../src/speech/speech.mac.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -21,6 +22,7 @@ let vault: Map<string, string>;
 let cfg: Config;
 let rows: UsageRow[];
 let mod: ReturnType<typeof makeSpeechModule>;
+let makeMod: (builtIn?: MacVoice | null) => ReturnType<typeof makeSpeechModule>;
 let transcribeStatus = 200;
 let seenAuth: string[] = [];
 let seenLang: unknown[] = [];
@@ -54,7 +56,8 @@ beforeEach(() => {
   seenAuth = [];
   seenLang = [];
   const base = `http://127.0.0.1:${fake.port}`;
-  mod = makeSpeechModule({
+  makeMod = (builtIn) => makeSpeechModule({
+    builtIn: builtIn ?? null, // never this machine's own voice
     vault: { read: async (n) => vault.get(n) ?? null, put: async (n, v) => void vault.set(n, v), remove: async (n) => vault.delete(n) },
     config: async () => cfg,
     write: async (key, value) => { cfg = { ...cfg, speech: { ...cfg.speech, [key.split(".")[1]!]: value } } as Config; },
@@ -63,6 +66,7 @@ beforeEach(() => {
     health: new SpeechHealth(),
     base: { openai: base, openrouter: base },
   });
+  mod = makeMod();
 });
 afterEach(() => db.close());
 
@@ -88,6 +92,16 @@ function watched(): { body: ReadableStream<Uint8Array>; read: () => boolean } {
   return { body: new ReadableStream({ pull(c) { pulled = true; c.enqueue(new Uint8Array([1, 2, 3])); c.close(); } }, { highWaterMark: 0 }), read: () => pulled };
 }
 const audio = (headers: Record<string, string> = {}) => ({ headers: { "content-type": "audio/webm;codecs=opus", ...headers } });
+
+test("without a key, a Mac can speak but not listen; elsewhere neither", async () => {
+  vault.clear();
+  expect((await view()).body).toMatchObject({ listenReady: false, speakReady: false });
+  expect((await view()).body.builtInVoice).toBeUndefined();
+  mod = makeMod({ speak: async () => new Uint8Array(), lacks: async (lang) => lang !== "" });
+  const mac = (await view()).body;
+  expect(mac).toMatchObject({ listenReady: false, speakReady: true, builtInVoice: { only: true } });
+  expect(["English", "Indonesian"]).toContain(mac.builtInVoice.lacks);
+});
 
 describe("who may call /api/speech", () => {
   test("an agent gets 409 before the body is read, on every write route and the view", async () => {

@@ -53,6 +53,29 @@ describe("heroLine", () => {
   });
 });
 
+describe("this Mac's voice", () => {
+  const mac = (providers: ProviderView[], lacks: string | null = null) => view(providers, false, true, { builtInVoice: { only: true, lacks } });
+
+  test("no key: it says managers already speak, with an Add a key button", () => {
+    const v = mac([openrouter()]);
+    expect(heroLine(v)).toEqual({ state: "speak", tone: "info", text: "Your managers can already speak with this Mac's voice. Add a key so they can hear you too, with better voices." });
+    expect(heroFix(v)).toEqual({ label: "Add a key", spot: "speech-openrouter" });
+    expect(factsOf(v, NOW)[1]).toEqual({ label: "Speaks with", value: "This Mac's voice" });
+  });
+
+  test("a refused key is still named and fixable", () => {
+    const v = mac([openai({ keySaved: true, status: "refused" })]);
+    expect(heroLine(v).text).toContain("OpenAI refused its key");
+    expect(heroFix(v)).toEqual({ label: "Fix the OpenAI key", spot: "speech-openai" });
+  });
+
+  test("no voice for the language is said in the replies line", () => {
+    const replies = (v: SpeechView) => abilitiesOf(v, VOICE, CTX).find((a) => a.id === "replies")!;
+    expect(replies(mac([openrouter()], "Indonesian")).note).toBe("This Mac has no Indonesian voice, so it reads with its default one.");
+    expect(replies(mac([openrouter()])).note).toBeUndefined();
+  });
+});
+
 test("factsOf: who hears and speaks with their typical time and age, and this month", () => {
   const v = view([server(KEY), openai({ ...KEY, health: { ...H, p50Ms: 400, month: { ...MONTH, listenSec: 2520, usd: 0.03 } } }), openrouter({ ...KEY, health: { ...H, month: { ...MONTH, speakChars: 3100 } } })], true, true, {
     last: { listen: { id: "openai", at: ago(2), fallback: false, ms: 900 }, speak: null }, monthUsd: 0.03,

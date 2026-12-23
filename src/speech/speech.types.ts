@@ -204,6 +204,8 @@ export interface SpeechView {
   providers: ProviderView[];
   listenReady: boolean;
   speakReady: boolean;
+  /** Set on a Mac (speech.mac.ts). `only`: no provider with a key can speak, so this voice does. `lacks`: the owner's language when no installed voice speaks it. */
+  builtInVoice?: { only: boolean; lacks: string | null };
   /** speech.auto: the order is picked automatically (ProviderView.listen/.speak are then the automatic places). */
   auto: boolean;
   /** The owner's own order ("My order"), used when auto is off. */

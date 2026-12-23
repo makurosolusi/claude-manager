@@ -7,6 +7,7 @@ import { isTokenShape } from "../feedback/feedback.tokens.ts";
 import { readVaultValue } from "../feedback/feedback.vault.ts";
 import { removeSecret, storeSecret } from "../secrets/secrets.store.ts";
 import { speechSettings } from "../speech/speech.config.ts";
+import { systemMacVoice } from "../speech/speech.mac.ts";
 import { anySpeakKey } from "../speech/speech.speak.ts";
 import { TTS_TOKEN_SECRET, voiceSettings, type VoiceSettings } from "../voice/voice.config.ts";
 import { audioType } from "../voice/voice.tts.ts";
@@ -61,11 +62,11 @@ const VOICE_NAME_MAX = 64;
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 
 /** The speech server key in the secret vault (name `tts-token`); the engine re-reads it on every speak, so a change needs no restart. */
-/** `speaks`: any provider in speech.speak has a key, as the host decides it (anySpeakKey); missing means only the speech server key counts. */
+/** `speaks`: something can speak, as the host decides it (a key of a speech.speak provider, or the Mac's voice); missing means only the speech server key counts. */
 export interface VoiceKeyVault { has: () => Promise<boolean>; put: (key: string) => Promise<void>; remove: () => Promise<boolean>; speaks?: () => Promise<boolean> }
 const vaultKey: VoiceKeyVault = {
   has: async () => (await readVaultValue(TTS_TOKEN_SECRET)) !== null,
-  speaks: async () => (await anySpeakKey(speechSettings(await loadConfig()).speak, readVaultValue)) !== null,
+  speaks: async () => systemMacVoice() !== null || (await anySpeakKey(speechSettings(await loadConfig()).speak, readVaultValue)) !== null,
   put: (key) => storeSecret(TTS_TOKEN_SECRET, key, { note: "manager voice speech server key" }),
   remove: () => removeSecret(TTS_TOKEN_SECRET),
 };

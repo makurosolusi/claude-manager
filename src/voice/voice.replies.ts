@@ -118,7 +118,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   };
   async function refreshReady() {
     const s = d.settings();
-    ready = s.addressProblem ? { ready: false, why: ADDRESS_PROBLEM_TEXT } : (await d.token().catch(() => null)) ? { ready: true, why: null } : { ready: false, why: NO_KEY_WHY };
+    ready = s.addressProblem ? { ready: false, why: ADDRESS_PROBLEM_TEXT } : (await d.token().catch(() => null)) !== null ? { ready: true, why: null } : { ready: false, why: NO_KEY_WHY };
     return ready;
   }
   void refreshReady();
