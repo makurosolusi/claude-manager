@@ -1,7 +1,7 @@
 import { hostPath } from "../browser/browser.audit.ts";
-import { ACTING_STALE_MS } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { readSession, updateSession } from "../browser/browser.registry.ts";
+import { RUNNER_TIMEOUT_MS } from "../browser/browser.runner.ts";
 import { isSeenId } from "../browser/browser.seen.ts";
 import { BLANK_URL } from "../browser/browser.session.ts";
 import { openUpstream, type StreamTab, type Upstream, type UpstreamFrame } from "./browser.frames.ts";
@@ -65,12 +65,18 @@ export function savePage(id: string, s: PageState): void {
 /** How often a viewer of a session still being opened checks whether the open is done. */
 const OPEN_POLL_MS = 100;
 
-/** True while the session's own open runs (browser.session.ts keeps `acting` set through its launch and `stream disable`); a crashed open counts as done after ACTING_STALE_MS. */
+/** Longest an open can take: the runner's limit for each agent-browser call it makes (launch, dashboard check, stream disable, status). */
+export const OPEN_WAIT_MS = 4 * RUNNER_TIMEOUT_MS;
+
+/**
+ * True while the session's own open runs: openSession writes one time to `createdAt` and `acting` and clears `acting`
+ * when done (a later verb stamps its own time). A crashed open counts as done after OPEN_WAIT_MS.
+ */
 function opening(id: string): boolean {
   if (isSeenId(id)) return false; // a detected browser has no session file and no open of ours
   const r = readSession(id);
   if (!r) throw new Error(`browser session ${id} was closed`);
-  return r.lastAction === "open" && !!r.acting && Date.now() - r.acting < ACTING_STALE_MS;
+  return r.lastAction === "open" && r.acting === r.createdAt && Date.now() - r.createdAt < OPEN_WAIT_MS;
 }
 
 /** Waits while the session's own open runs; returns early once nobody watches or the session is gone. */
