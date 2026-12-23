@@ -123,20 +123,23 @@ describe("19: a project row says what it hid", () => {
 
 describe("20: the chats under every project", () => {
   const managers = [chat("a", "/p/api"), ...Array.from({ length: 7 }, (_, n) => chat(`w${n}`, "/p/web"))];
-  test("open for the project he is in, one click for another", () => {
+  test("folded until he opens them, also for the project he is in", () => {
     const html = tree({ managers });
     expect(html).toContain('aria-label="api, kambing-gunung-yang-tinggi"'); // the project's own row still names its manager
-    expect(html).toContain("Chat a");
+    expect(html).toMatch(/aria-label="1 chat in api, folded"/);
+    expect(html).not.toContain("Chat a");
     expect(html).not.toContain("Chat w0");
     expect(html).toMatch(/aria-label="7 chats in web, folded"/);
   });
   test("opened there, five and then more; the choice is remembered for each project", () => {
     let prefs = DEFAULT_PREFS;
     const act = () => prefActions(prefs, (fn) => { prefs = fn(prefs); });
-    expect([act().chatsOpen("/p/api", true), act().chatsOpen("/p/web", false)]).toEqual([true, false]);
+    expect([act().chatsOpen("/p/api"), act().chatsOpen("/p/web")]).toEqual([false, false]);
+    act().onChats("/p/api", true);
+    expect(act().chatsOpen("/p/api")).toBe(true);
     act().onChats("/p/web", true);
     act().onChats("/p/api", false);
-    expect([act().chatsOpen("/p/api", true), act().chatsOpen("/p/web", false)]).toEqual([false, true]);
+    expect([act().chatsOpen("/p/api"), act().chatsOpen("/p/web")]).toEqual([false, true]);
     const html = tree({ managers }, { chatsOpen: act().chatsOpen });
     expect(html.match(/>Chat w\d</g)).toHaveLength(5);
     expect(text(html)).toContain("+2 more");

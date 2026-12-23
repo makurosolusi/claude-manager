@@ -82,10 +82,10 @@ describe("D7 New chat", () => {
 });
 
 describe("D8 one chat list", () => {
-  test("every chat is in the list once, and under its project while that is open", () => {
+  test("every chat is in the list once, and not a second time under its project while the chats are folded", () => {
     const html = rail([mgr("a", "/p/api"), mgr("b", "/p/api", {}, view("working", "turn"))], [past("s1", "Old one", 40)]);
     for (const id of ["a", "b", "s1"]) expect(html.split(`data-chat-row="${id}"`).length - 1).toBe(1);
-    for (const id of ["a", "b"]) expect(html.split(`data-tree-id="chat:${id}"`).length - 1).toBe(1); // the busy one has no second line there
+    expect(["a", "b"].map((id) => html.split(`data-tree-id="chat:${id}"`).length - 1)).toEqual([0, 0]);
     expect(tree(input({ managers: [mgr("a", "/p/api")] }))).not.toContain("Chat a");
   });
 
@@ -134,7 +134,7 @@ describe("D9 and D10 title first, few marks", () => {
 describe("D11 one way to write time", () => {
   test("projects, open chats and earlier chats all read '2h ago', with the full time on hover", () => {
     const html = rail([mgr("a", "/p/api")], [past("s1", "Old one", 2 / 24)]);
-    expect(html.match(/<time [^>]*title="[^"]*\d{1,2}:\d\d[^"]*"[^>]*>2h ago<\/time>/g)).toHaveLength(4); // the project, the open chat (under it and in the list), the earlier one
+    expect(html.match(/<time [^>]*title="[^"]*\d{1,2}:\d\d[^"]*"[^>]*>2h ago<\/time>/g)).toHaveLength(3); // the project, the open chat in the list, the earlier one
     expect(html).not.toMatch(/>\d+[mhdw]</);
   });
 });
