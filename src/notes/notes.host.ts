@@ -5,7 +5,7 @@ import type { HostHandlers } from "../host/host.socket.ts";
 import { TASKS_TICK_MS } from "../tasks/tasks.types.ts";
 import { storeStaged, sweepStaging } from "./notes.assets.ts";
 import { cleanAuthor } from "./notes.author.ts";
-import { dropNote, locate, openNotesIndex, putNote, queryNotes, refresh, type NotesIndex } from "./notes.index.ts";
+import { dropNote, kindOf, locate, openNotesIndex, putNote, queryNotes, refresh, type NotesIndex } from "./notes.index.ts";
 import { decisionToBrain, itemToTask, notesWithItems, promoteNote, summaryOf, syncNote } from "./notes.links.ts";
 import { NOTE_ID_RE, projectOf } from "./notes.paths.ts";
 import { startRecordings, type RecSteps } from "./notes.rec.host.ts";
@@ -13,6 +13,7 @@ import { hasRecording } from "./notes.rec.store.ts";
 import { REC_VERBS } from "./notes.rec.types.ts";
 import { createNote, projectsOnDisk, readNote, restoreNote, restoreVersion, saveNote, statOf, trashedIn, trashNote, trashOf, versionsOf, type Loc } from "./notes.store.ts";
 import { NOTES_PAGE_DEFAULT, type Note, type NoteMeta, type NotesVerbs } from "./notes.types.ts";
+import { addSpoken, readSpoken, voiceIds } from "./notes.voice.ts";
 
 // The notes verbs of the host, the only writer of note files. The index (notes.db) follows every write at once and the files that
 // changed outside (another editor) on each list, search and lookup miss. A ticker moves item tasks and their boxes in step.
@@ -115,11 +116,13 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
       trash: (id) => toTrash(where(id), id),
     },
   });
-  /** Rows with the state and length of their recording. */
-  const withRecordings = <T extends NoteMeta>(items: T[]): T[] => {
+  const kindIds = () => {
     const briefs = rec.briefs();
-    return briefs.size ? items.map((n) => (briefs.has(n.id) ? { ...n, recording: briefs.get(n.id)! } : n)) : items;
+    return { briefs, recording: new Set(briefs.keys()), voice: voiceIds(d.log) };
   };
+  /** Rows with their kind, and the state and length of their recording. */
+  const decorate = <T extends NoteMeta>(items: T[], k = kindIds()): T[] =>
+    items.map((n) => ({ ...n, kind: kindOf(n.id, k), ...(k.briefs.has(n.id) ? { recording: k.briefs.get(n.id)! } : {}) }));
 
   const verbs: { [V in keyof NotesVerbs]: (a: NotesVerbs[V]["args"]) => NotesVerbs[V]["result"] | Promise<NotesVerbs[V]["result"]> } = {
     "notes.list": (a) => {
@@ -128,13 +131,18 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
       if (args.trashed) {
         const all = (args.project ? [args.project] : projectsOnDisk()).flatMap((p) => trashOf(p).map(({ body: _body, etag: _etag, ...meta }) => meta));
         const items = all.slice(args.offset ?? 0, (args.offset ?? 0) + (args.limit ?? NOTES_PAGE_DEFAULT));
-        return { items: withRecordings(items), total: all.length, search: null };
+        return { items: decorate(items), total: all.length, search: null };
       }
       fresh();
-      const page = queryNotes(ix, args);
-      return { ...page, items: withRecordings(page.items) };
+      const k = kindIds();
+      const page = queryNotes(ix, args, k);
+      return { ...page, items: decorate(page.items, k) };
     },
-    "notes.get": (a) => ({ note: withRecordings([read(a?.id).note])[0]! }),
+    "notes.get": (a) => {
+      const { note } = read(a?.id);
+      const spoken = readSpoken(note.project, note.id, d.log);
+      return { note: decorate([spoken.length ? { ...note, spoken } : note])[0]! };
+    },
     "notes.create": (a) => ({ note: indexed(createNote({ ...a, by: cleanAuthor(a?.by) }, new Date(now()))) }),
     "notes.update": (a) => {
       const { loc } = read(a?.id);
@@ -183,9 +191,10 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
       if (a.kind !== "research" && a.kind !== "plan") throw new CliError('kind must be "research" or "plan"');
       return promoteNote(linkDeps(), read(a.id).note, { kind: a.kind, cwd: a.cwd }, d.log);
     },
-    // TODO(T-1021, step A of docs/plans/notes-redesign.md): store the passage in <project>/.voice/<id>.json.
     "notes.voice.add": (a) => {
-      throw new CliError(`notes.voice.add for note ${String(a?.id).slice(0, 20)}: keeping spoken text is not built yet`, UNAVAILABLE, "server");
+      const { note } = read(a?.id);
+      addSpoken(note.project, note.id, a.text, now());
+      return { ok: true };
     },
   };
   return { handlers: { ...verbs, ...rec.handlers } as HostHandlers, dispose: () => { clearInterval(timer); rec.dispose(); }, tick, isRecording: rec.isRecording };

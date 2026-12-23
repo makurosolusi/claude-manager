@@ -11,7 +11,7 @@ const TEMPLATES = ["meeting", "idea", "daily", "none"];
 
 export const NOTE_OPS: readonly Op[] = [
   { id: "notes.list", method: "GET", path: N, summary: "List or search notes (--q full-text), newest first, pinned first",
-    fields: [text("project", { hint: "key|_global" }), text("tag"), { name: "pinned", type: "bool" }, text("q"), { name: "trashed", type: "bool" }, { name: "limit", type: "int" }, { name: "offset", type: "int" }] },
+    fields: [text("project", { hint: "key|_global" }), text("tag"), text("kind", { values: ["recording", "voice", "text"] }), text("by", { values: ["me", "managers", "workers"] }), { name: "pinned", type: "bool" }, text("q"), { name: "trashed", type: "bool" }, { name: "limit", type: "int" }, { name: "offset", type: "int" }] },
   { id: "notes.get", method: "GET", path: `${N}/:id`, summary: "One note: its text, tags and etag" },
   { id: "notes.versions", method: "GET", path: `${N}/:id/history`, summary: "The saved versions of a note, newest first" },
   { id: "notes.create", method: "POST", path: N, summary: "Create a note, empty or from a template (meeting, idea, daily)",

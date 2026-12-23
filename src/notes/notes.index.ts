@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { filesOf, projectsOnDisk, readNote, statOf } from "./notes.store.ts";
 import { notesRoot, NOTES_DIR_MODE } from "./notes.paths.ts";
-import { NOTES_PAGE_DEFAULT, NOTES_PAGE_MAX, type Note, type NoteAuthorKind, type NoteMeta, type NotesListArgs, type NotesPage } from "./notes.types.ts";
+import { NOTE_AUTHOR_KINDS, NOTE_KINDS, NOTES_PAGE_DEFAULT, NOTES_PAGE_MAX, type Note, type NoteAuthorKind, type NoteFacets, type NoteKind, type NoteMeta, type NotesListArgs, type NotesPage } from "./notes.types.ts";
 
 // notes.db: a search index over the note files, never the truth. It is rebuilt from the files at any time (delete it, or `rebuild`).
 // Search uses FTS5 when this SQLite has it (detected by creating the table) and a LIKE scan otherwise.
@@ -134,36 +134,79 @@ const KIND_SQL: Readonly<Record<NoteAuthorKind, string>> = {
   workers: "n.created_by LIKE 'worker:%'",
 };
 
-/** Filtered, paged note list: project, tag, pinned, author kind (`by`), one author, and `q` (FTS5 or LIKE). Pinned first, then newest. */
-export function queryNotes(ix: NotesIndex, a: NotesListArgs): NotesPage {
-  const where: string[] = [];
-  const args: (string | number)[] = [];
-  if (a.project) { where.push("n.project = ?"); args.push(a.project); }
+/** The ids that make a note's kind; they come from files beside the notes, not from notes.db. */
+export interface KindIds { recording: ReadonlySet<string>; voice: ReadonlySet<string> }
+const NO_KINDS: KindIds = { recording: new Set(), voice: new Set() };
+/** A recording stays one when something was also spoken into it. */
+export const kindOf = (id: string, k: KindIds): NoteKind => (k.recording.has(id) ? "recording" : k.voice.has(id) ? "voice" : "text");
+
+/** The filters that have a facet: each facet is counted without its own. */
+type Facet = "project" | "by" | "tag" | "kind";
+interface Clause { facet?: Facet; sql: string; args: (string | number)[] }
+
+function kindClause(kind: NoteKind, k: KindIds): Clause {
+  const IN = "n.id IN (SELECT value FROM json_each(?))";
+  const rec = JSON.stringify([...k.recording]);
+  const voice = JSON.stringify([...k.voice]);
+  if (kind === "recording") return { facet: "kind", sql: IN, args: [rec] };
+  if (kind === "voice") return { facet: "kind", sql: `${IN} AND NOT ${IN}`, args: [voice, rec] };
+  return { facet: "kind", sql: `NOT ${IN} AND NOT ${IN}`, args: [rec, voice] };
+}
+
+/** WHERE and its arguments for every clause but those of facet `skip`. */
+function condOf(clauses: readonly Clause[], skip?: Facet): { cond: string; args: (string | number)[] } {
+  const used = clauses.filter((c) => !skip || c.facet !== skip);
+  return { cond: used.length ? `WHERE ${used.map((c) => c.sql).join(" AND ")}` : "", args: used.flatMap((c) => c.args) };
+}
+
+function facetsOf(ix: NotesIndex, clauses: readonly Clause[], k: KindIds): NoteFacets {
+  const rows = <T>(skip: Facet, select: string, extra: (string | number)[] = [], tail = ""): T[] => {
+    const { cond, args } = condOf(clauses, skip);
+    return ix.db.query<T, (string | number)[]>(`SELECT ${select} FROM notes n ${cond} ${tail}`).all(...extra, ...args);
+  };
+  const sum = (sql: string) => `COALESCE(SUM(${sql}), 0)`;
+  const kinds = NOTE_KINDS.map((kind) => ({ kind, ...kindClause(kind, k) }));
+  const kind = rows<NoteFacets["kind"]>("kind", kinds.map((c) => `${sum(c.sql)} AS "${c.kind}"`).join(", "), kinds.flatMap((c) => c.args))[0]!;
+  const by = rows<NoteFacets["by"]>("by", NOTE_AUTHOR_KINDS.map((w) => `${sum(KIND_SQL[w])} AS "${w}"`).join(", "))[0]!;
+  const tags = new Map<string, number>();
+  for (const r of rows<{ tags: string }>("tag", "n.tags")) for (const t of r.tags.split(" ")) if (t) tags.set(t, (tags.get(t) ?? 0) + 1);
+  return {
+    kind,
+    by,
+    tags: [...tags].map(([tag, count]) => ({ tag, count })).sort((x, y) => y.count - x.count || x.tag.localeCompare(y.tag)),
+    projects: rows<NoteFacets["projects"][number]>("project", "n.project AS project, COUNT(*) AS count", [], "GROUP BY n.project ORDER BY count DESC, project"),
+  };
+}
+
+/** Filtered, paged note list: project, tag, pinned, kind, author kind (`by`), one author, and `q` (FTS5 or LIKE). Pinned first, then newest. */
+export function queryNotes(ix: NotesIndex, a: NotesListArgs, kinds: KindIds = NO_KINDS): NotesPage {
+  const clauses: Clause[] = [];
+  const add = (sql: string, args: (string | number)[] = [], facet?: Facet) => void clauses.push({ sql, args, facet });
+  if (a.project) add("n.project = ?", [a.project], "project");
   const authors = ix.db.query<{ a: string }, (string | number)[]>(`SELECT DISTINCT n.created_by AS a FROM notes n WHERE n.created_by IS NOT NULL ${a.project ? "AND n.project = ?" : ""} ORDER BY a`)
-    .all(...args).map((r) => r.a);
-  if (a.by && Object.hasOwn(KIND_SQL, a.by)) where.push(KIND_SQL[a.by]);
-  if (a.author) { where.push("(n.created_by = ? OR n.created_by LIKE ? ESCAPE '\\')"); args.push(a.author, `${likeEscape(a.author)} %`); }
-  if (a.pinned !== undefined) { where.push("n.pinned = ?"); args.push(a.pinned ? 1 : 0); }
-  if (a.tag) { where.push("(' ' || n.tags || ' ') LIKE ? ESCAPE '\\'"); args.push(`% ${likeEscape(a.tag.toLowerCase())} %`); }
+    .all(...(a.project ? [a.project] : [])).map((r) => r.a);
+  if (a.by && Object.hasOwn(KIND_SQL, a.by)) add(KIND_SQL[a.by], [], "by");
+  if (a.author) add("(n.created_by = ? OR n.created_by LIKE ? ESCAPE '\\')", [a.author, `${likeEscape(a.author)} %`]);
+  if (a.pinned !== undefined) add("n.pinned = ?", [a.pinned ? 1 : 0]);
+  if (a.tag) add("(' ' || n.tags || ' ') LIKE ? ESCAPE '\\'", [`% ${likeEscape(a.tag.toLowerCase())} %`], "tag");
+  if (a.kind) clauses.push(kindClause(a.kind, kinds));
   const q = a.q?.trim();
   let search: NotesPage["search"] = null;
   if (q) {
     if (ix.fts) {
       search = "fts5";
       const m = ftsQuery(q);
-      where.push(m ? "n.id IN (SELECT id FROM notes_fts WHERE notes_fts MATCH ?)" : "0 = ?");
-      args.push(m || 1);
+      add(m ? "n.id IN (SELECT id FROM notes_fts WHERE notes_fts MATCH ?)" : "0 = ?", [m || 1]);
     } else {
       search = "like";
       const like = `%${likeEscape(q)}%`;
-      where.push("(n.title LIKE ? ESCAPE '\\' OR n.body LIKE ? ESCAPE '\\' OR n.tags LIKE ? ESCAPE '\\')");
-      args.push(like, like, like);
+      add("(n.title LIKE ? ESCAPE '\\' OR n.body LIKE ? ESCAPE '\\' OR n.tags LIKE ? ESCAPE '\\')", [like, like, like]);
     }
   }
-  const cond = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const { cond, args } = condOf(clauses);
   const total = ix.db.query<{ n: number }, (string | number)[]>(`SELECT COUNT(*) AS n FROM notes n ${cond}`).get(...args)!.n;
   const limit = Math.min(Math.max(a.limit ?? NOTES_PAGE_DEFAULT, 1), NOTES_PAGE_MAX);
   const offset = Math.max(a.offset ?? 0, 0);
   const rows = ix.db.query<Row, (string | number)[]>(`SELECT ${COLS} FROM notes n ${cond} ORDER BY n.pinned DESC, n.updated DESC, n.id LIMIT ? OFFSET ?`).all(...args, limit, offset);
-  return { items: rows.map(metaOf), total, search, authors };
+  return { items: rows.map(metaOf), total, search, authors, facets: facetsOf(ix, clauses, kinds) };
 }

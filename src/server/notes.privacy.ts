@@ -7,7 +7,9 @@ import { checkRead, TOKEN_HEADER, type WriteSession } from "./write.guard.ts";
 
 const FORBIDDEN = 403;
 /** The note fields that hold what the owner wrote (the rest is ids, hashes and times, which the mask would damage). */
-const TEXT_KEYS = new Set(["title", "body", "text", "path", "tags", "excerpt"]);
+const TEXT_KEYS = new Set(["title", "body", "text", "path", "tags", "tag", "excerpt"]);
+/** Left out altogether: what the owner said aloud is hidden, not masked. */
+const HIDDEN_KEY = "spoken";
 export const PRIVACY_WRITE_REFUSED = "Notes are read-only in privacy mode: turn it off to edit titles, text and tags.";
 
 const mask = (s: string) => maskText(s, { prose: true }).text;
@@ -17,13 +19,15 @@ export function maskNotes<T>(value: T, key = ""): T {
   if (!isPrivacy()) return value;
   if (typeof value === "string") return (TEXT_KEYS.has(key) ? mask(value) : value) as T;
   if (Array.isArray(value)) return value.map((v) => maskNotes(v, key)) as T;
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, maskNotes(v, k)])) as T;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([k]) => k !== HIDDEN_KEY).map(([k, v]) => [k, maskNotes(v, k)])) as T;
   return value;
 }
 
-/** True when an update would rewrite text the owner only saw masked (title, body, tags); pin alone is fine. */
+/** True when an update would rewrite text the owner only saw masked (title, body, tags), or add spoken text; pin alone is fine. */
 export function refusesMaskedWrite(verb: string, args: unknown): boolean {
-  if (!isPrivacy() || verb !== "notes.update") return false;
+  if (!isPrivacy()) return false;
+  if (verb === "notes.voice.add") return true;
+  if (verb !== "notes.update") return false;
   const a = args as { title?: unknown; body?: unknown; tags?: unknown };
   return a.title !== undefined || a.body !== undefined || a.tags !== undefined;
 }

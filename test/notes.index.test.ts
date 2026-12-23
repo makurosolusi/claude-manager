@@ -87,6 +87,32 @@ test("a file edited outside the host is picked up by refresh; a file that went i
   expect(queryNotes(ix, {}).total).toBe(2);
 });
 
+test("kinds filter the list, and each facet is counted with every other filter but not its own", () => {
+  const ix = openNotesIndex();
+  const { a, b, c } = seed(ix); // a: -proj-a work planning; b: -proj-a home; c: _global work, pinned
+  const ids_ = { recording: new Set([a.id]), voice: new Set([a.id, b.id]) };
+  expect(ids(queryNotes(ix, { kind: "recording" }, ids_))).toEqual([a.id]);
+  expect(ids(queryNotes(ix, { kind: "voice" }, ids_))).toEqual([b.id]); // a recording is not also a voice note
+  expect(ids(queryNotes(ix, { kind: "text" }, ids_))).toEqual([c.id]);
+  expect(queryNotes(ix, {}, ids_).facets).toEqual({
+    kind: { recording: 1, voice: 1, text: 1 },
+    by: { me: 0, managers: 0, workers: 0 },
+    tags: [{ tag: "work", count: 2 }, { tag: "home", count: 1 }, { tag: "planning", count: 1 }],
+    projects: [{ project: "-proj-a", count: 2 }, { project: "_global", count: 1 }],
+  });
+  const combined = queryNotes(ix, { project: "-proj-a", tag: "work", kind: "recording", q: "parser" }, ids_);
+  expect(combined.total).toBe(1);
+  expect(combined.facets!.kind).toEqual({ recording: 1, voice: 0, text: 0 });
+  expect(combined.facets!.tags).toEqual([{ tag: "planning", count: 1 }, { tag: "work", count: 1 }]);
+  expect(combined.facets!.projects).toEqual([{ project: "-proj-a", count: 1 }]);
+  const narrowed = queryNotes(ix, { tag: "work", kind: "text" }, ids_).facets!;
+  expect(narrowed.kind).toEqual({ recording: 1, voice: 0, text: 1 });
+  expect(narrowed.tags).toEqual([{ tag: "work", count: 1 }]);
+  expect(narrowed.projects).toEqual([{ project: "_global", count: 1 }]);
+  ix.db.run("UPDATE notes SET created_by = 'manager:x' WHERE id = ?", [c.id]);
+  expect(queryNotes(ix, { by: "me" }, ids_).facets!.by).toEqual({ me: 0, managers: 1, workers: 0 });
+});
+
 test("list rows carry the start of the body as excerpt, and none for an empty body", () => {
   const ix = openNotesIndex({ fts: false });
   const { a } = seed(ix);
