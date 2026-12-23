@@ -6,7 +6,7 @@ import { Approvals } from "../src/host/approvals.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import type { HostState } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
-import { ENGINE_RESTART_NOTE, pausedNote } from "../src/web/lib/workspace.model.ts";
+import { pausedNote } from "../src/web/lib/workspace.model.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { pidAlive } from "../src/storage/file.lock.owner.ts";
 import { useTempHome } from "./test.home.ts";
@@ -34,7 +34,7 @@ function fixture(): string {
 }
 
 describe("host restart vs a chat with a running background worker", () => {
-  test("the busy verb lists the chat and its worker; stopAll records host-restart with the engine-restart banner", async () => {
+  test("the busy verb lists the chat and its worker; stopAll records host-restart with the cut-off banner", async () => {
     const clock = { t: Date.parse("2026-12-06T09:39:00Z") }; // test-only
     let saved: HostState | null = null;
     let turnEnded = false;
@@ -58,10 +58,11 @@ describe("host restart vs a chat with a running background worker", () => {
     expect(pidAlive(pid)).toBe(false); // the child, and so its background subagents, are gone
     const rec = r.status(m.id).manager;
     expect(rec).toMatchObject({ status: "suspended", exit: { reason: "host-restart" } });
-    expect(pausedNote(rec, false)).toBe(ENGINE_RESTART_NOTE);
+    const note = "Cut off by a restart · send a message to continue";
+    expect(pausedNote(rec, false)).toBe(note);
     // Every suspended row ends with "since <local clock>" (managers.status.ts `since`).
     const since = new Date(rec.exit!.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    expect(managerStatus(rec, clock.t).reason).toBe(`${ENGINE_RESTART_NOTE} · since ${since}`);
+    expect(managerStatus(rec, clock.t).reason).toBe(`${note} · since ${since}`);
     // next host boot: record is suspended, workers carried as stopped-by-host, never "running"
     const r2 = mk(saved!);
     regs.push(r2);

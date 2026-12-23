@@ -58,8 +58,8 @@ export function crashWords(detail = "crash"): string {
 
 /** A restart or a crash in the chat: the strip over the message box and the line in the timeline say the same. */
 export const RESTART_SAY = words(
-  { cut: "Cut off by a restart in the middle of the work.", again: "Started again after a restart", crash: "Restarted after crash", times: "Restarted" },
-  { cut: "Terputus di tengah pekerjaan karena dimulai ulang.", again: "Dimulai lagi setelah dimulai ulang", crash: "Dimulai ulang setelah error", times: "Dimulai ulang" },
+  { cut: "Cut off by a restart in the middle of the work.", stopped: "Cut off by a restart · send a message to continue", again: "Started again after a restart", crash: "Restarted after crash", times: "Restarted" },
+  { cut: "Terputus di tengah pekerjaan karena dimulai ulang.", stopped: "Terputus karena dimulai ulang · kirim pesan untuk melanjutkan", again: "Dimulai lagi setelah dimulai ulang", crash: "Dimulai ulang setelah error", times: "Dimulai ulang" },
 );
 /** A restart line as the host (`sys("host-restart", …)`) or the record (`systemRows`) writes it, in the page's words; any other text as it is. */
 export function restartWords(line: string): string {

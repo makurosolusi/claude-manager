@@ -1,9 +1,15 @@
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt, plural } from "./format.ts";
 import { hashHref } from "./hash.route.ts";
 import type { NeedsState } from "./needs.store.ts";
 import { needsNote } from "./overview.suggest.ts";
+
+const SAY = words(
+  { needs: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`, inTerminal: (n: number) => `${n} waiting in a terminal`, stalled: (n: number) => plural(n, "stalled helper") },
+  { needs: (n) => `${fmtInt(n)} menunggu Anda`, inTerminal: (n) => `${fmtInt(n)} menunggu di terminal`, stalled: (n) => `${fmtInt(n)} pembantu macet` },
+);
 
 /** An `others` row as GET /api/managers sends it: the server adds the stalled-worker count. */
 export type OtherRow = OutsideSession & { stalledWorkers?: number };
@@ -30,9 +36,9 @@ export function attentionItems(needs: NeedsState, managers: readonly ManagerRow[
   const asking = terminalManagers(others, managers).filter((o) => o.status === "waiting");
   const note = needs.count || needs.allClear ? null : needsNote(needs);
   return [
-    { key: "needs", n: needs.count, text: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`, href: NEEDS_HREF },
+    { key: "needs", n: needs.count, text: SAY().needs, href: NEEDS_HREF },
     { key: "unknown", n: note ? 1 : 0, text: () => note ?? "", href: NEEDS_HREF },
-    { key: "terminal", n: asking.length, text: (n: number) => `${n} waiting in a terminal`, href: asking[0] ? hashHref(`/sessions/${encodeURIComponent(asking[0].sessionId)}`) : NEEDS_HREF },
-    { key: "stalled", n: stalledTotal, text: (n: number) => plural(n, "stalled helper"), href: stalled[0] ? hashHref(`/sessions/${encodeURIComponent(stalled[0].sessionId)}`) : hostStalled[0] ? managerHref(hostStalled[0].id) : NEEDS_HREF },
+    { key: "terminal", n: asking.length, text: SAY().inTerminal, href: asking[0] ? hashHref(`/sessions/${encodeURIComponent(asking[0].sessionId)}`) : NEEDS_HREF },
+    { key: "stalled", n: stalledTotal, text: SAY().stalled, href: stalled[0] ? hashHref(`/sessions/${encodeURIComponent(stalled[0].sessionId)}`) : hostStalled[0] ? managerHref(hostStalled[0].id) : NEEDS_HREF },
   ].filter((i) => i.n > 0).map((i) => ({ key: i.key, text: i.text(i.n), href: i.href }));
 }

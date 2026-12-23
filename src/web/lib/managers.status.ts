@@ -1,8 +1,9 @@
 import { waitingText, type WaitingOn } from "../../host/waiting.on.ts";
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { fmtDuration, plural } from "./format.ts";
-import { crashWords } from "./host.words.ts";
+import { fmtDuration, fmtInt, plural } from "./format.ts";
+import { crashWords, RESTART_SAY } from "./host.words.ts";
 
 // One status vocabulary for a manager row (docs/ux.md): label, tone and the reason line. Pure: `now` is passed in.
 
@@ -18,6 +19,45 @@ export interface RowStatus {
   reason?: string;
 }
 
+const SAY = words(
+  {
+    byYou: "Stopped by you", afterIdle: "Stopped after being idle", background: "Moved to a background session", budget: "Daily budget reached",
+    resuming: (span: string) => `resuming in ${span}`, since: (at: string) => `since ${at}`,
+    interrupted: "Interrupted", suspendedMidWork: "Suspended mid-work; no person rejected it",
+    sleeping: "Sleeping", budgetOver: "The budget pause is over. A message wakes it.", paused: "Paused",
+    stoppedIdle: (min: number | null) => `Stopped after ${min === null ? "being" : `${min} min`} idle. A message wakes it.`,
+    asleep: "Asleep", wakes: "A message wakes it.", stopped: "Stopped",
+    transcript: "Transcript missing", crashLoop: "Crash loop", crashed: "Crashed", ended: "Ended",
+    retrying: (at: string) => `retrying (sent again at ${at})`, retried: (at: string, outcome: string) => `retried at ${at}, ${outcome}`,
+    ok: "ok", unknown: "result unknown", retryFailed: "retry failed", signInFailed: "Sign-in failed", errorOf: (kind: string) => `Error (${kind})`,
+    folder: "Folder missing", folderGone: "Its folder no longer exists. Forget it.", terminal: "Running in a terminal", terminalReply: "Reply in that terminal",
+    noConnection: "Waiting — no usable connection", addConnection: "Add or fix a connection under Settings › Claude › Connections",
+    switching: "Switching connection…", switchingWhy: "The connection failed; the host is moving to the next one and will run the turn again.",
+    turnFailed: "Turn failed", starting: "Starting", working: "Working", needsYou: "Needs you", answer: "Waiting for an answer",
+    forHelpers: (n: number) => `Waiting for ${plural(n, "helper")}`, canMessage: "You can message it now", waiting: "Waiting",
+    idle: "Idle", ready: "Ready for your next message", stuck: "Stuck", noProgress: (min: number | null) => (min === null ? "No progress" : `No progress for ${min} min`),
+    running: (n: number) => `${n} running`, stalled: (n: number) => `${n} stalled`, none: "None running",
+  },
+  {
+    byYou: "Dihentikan oleh Anda", afterIdle: "Dihentikan setelah menganggur", background: "Dipindahkan ke sesi latar belakang", budget: "Anggaran harian tercapai",
+    resuming: (span) => `dilanjutkan dalam ${span}`, since: (at) => `sejak ${at}`,
+    interrupted: "Terputus", suspendedMidWork: "Ditangguhkan di tengah pekerjaan; bukan ditolak oleh orang",
+    sleeping: "Tidur", budgetOver: "Jeda anggaran sudah selesai. Pesan akan membangunkannya.", paused: "Dijeda",
+    stoppedIdle: (min) => `Dihentikan setelah ${min === null ? "" : `${fmtInt(min)} mnt `}menganggur. Pesan akan membangunkannya.`,
+    asleep: "Tidur", wakes: "Pesan akan membangunkannya.", stopped: "Dihentikan",
+    transcript: "Transkrip hilang", crashLoop: "Error berulang", crashed: "Berhenti karena error", ended: "Berakhir",
+    retrying: (at) => `mencoba lagi (dikirim ulang pukul ${at})`, retried: (at, outcome) => `dicoba lagi pukul ${at}, ${outcome}`,
+    ok: "berhasil", unknown: "hasil belum diketahui", retryFailed: "gagal lagi", signInFailed: "Gagal masuk", errorOf: (kind) => `Error (${kind})`,
+    folder: "Folder hilang", folderGone: "Foldernya sudah tidak ada. Lupakan saja.", terminal: "Berjalan di terminal", terminalReply: "Balas di terminal itu",
+    noConnection: "Menunggu — tidak ada koneksi yang bisa dipakai", addConnection: "Tambah atau perbaiki koneksi di Pengaturan › Claude › Connections",
+    switching: "Mengganti koneksi…", switchingWhy: "Koneksinya gagal; host pindah ke koneksi berikutnya dan menjalankan giliran itu lagi.",
+    turnFailed: "Giliran gagal", starting: "Memulai", working: "Bekerja", needsYou: "Menunggu Anda", answer: "Menunggu jawaban",
+    forHelpers: (n) => `Menunggu ${fmtInt(n)} pembantu`, canMessage: "Anda bisa mengirim pesan sekarang", waiting: "Menunggu",
+    idle: "Menganggur", ready: "Siap untuk pesan berikutnya", stuck: "Macet", noProgress: (min) => (min === null ? "Tidak ada kemajuan" : `Tidak ada kemajuan selama ${fmtInt(min)} mnt`),
+    running: (n) => `${fmtInt(n)} berjalan`, stalled: (n) => `${fmtInt(n)} macet`, none: "Tidak ada yang berjalan",
+  },
+);
+
 type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & Partial<Pick<ManagerRecord, "lastTurnOk" | "lastError" | "conn">> & { resumeAt?: string; waitingOn?: WaitingOn | null; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
 
 const MS_PER_MIN = 60_000;
@@ -27,43 +67,50 @@ const minutesSince = (iso: string | null | undefined, now: number): number | nul
 };
 
 const CRASHES: readonly ExitReason[] = ["crash", "crash-loop", "crash-unsafe", "startup-failed", "missing-transcript"];
-const ENDED: Partial<Record<ExitReason, string>> = {
-  owner: "Stopped by you", reaped: "Stopped after being idle", "bg-session": "Moved to a background session", "host-restart": "Stopped by an engine restart · send a message to continue",
-  budget: "Daily budget reached",
+
+/** A chat cut off by a restart, in the words of the strip. */
+const cutOff = (): string => RESTART_SAY().stopped;
+
+const endedReason = (why: ExitReason): string | undefined => {
+  const t = SAY();
+  const ended: Partial<Record<ExitReason, string>> = { owner: t.byYou, reaped: t.afterIdle, "bg-session": t.background, "host-restart": cutOff(), budget: t.budget };
+  return ended[why];
 };
 
 /** "resuming in 45s" while an automatic crash resume is pending. */
 const countdown = (resumeAt: string | undefined, now: number): string | null => {
   const t = resumeAt ? Date.parse(resumeAt) : NaN;
-  return Number.isFinite(t) && t > now ? `resuming in ${fmtDuration(t - now)}` : null;
+  return Number.isFinite(t) && t > now ? SAY().resuming(fmtDuration(t - now)) : null;
 };
 
 const row = (key: StatusKey, label: string, tone: ToneKey, reason?: string): RowStatus => ({ key, label, tone, ...(reason ? { reason } : {}) });
 
 function suspended(m: Source, now: number): RowStatus {
+  const t = SAY();
   const why = m.exit?.reason;
   // "since 10:42": how long it has been suspended shows on every suspended row.
-  const since = (text: string | undefined) => [text, m.exit ? `since ${clockOf(m.exit.at)}` : null].filter(Boolean).join(" · ");
+  const since = (text: string | undefined) => [text, m.exit ? t.since(clockOf(m.exit.at)) : null].filter(Boolean).join(" · ");
   if (m.exit?.problem === "interrupted") {
-    return row("stopped", "Interrupted", "danger", since([m.lastError?.message, countdown(m.resumeAt, now)].filter(Boolean).join(" · ") || "Suspended mid-work; no person rejected it"));
+    return row("stopped", t.interrupted, "danger", since([m.lastError?.message, countdown(m.resumeAt, now)].filter(Boolean).join(" · ") || t.suspendedMidWork));
   }
-  if (why === "budget" && m.exit?.lifted) return row("sleeping", "Sleeping", "neutral", since("The budget pause is over. A message wakes it."));
-  if (why === "budget") return row("paused", "Paused", "warning", since("Daily budget reached"));
+  if (why === "budget" && m.exit?.lifted) return row("sleeping", t.sleeping, "neutral", since(t.budgetOver));
+  if (why === "budget") return row("paused", t.paused, "warning", since(t.budget));
   if (why === "reaped") {
     const n = minutesSince(m.lastEventAt, m.exit ? Date.parse(m.exit.at) : now);
-    return row("sleeping", "Sleeping", "neutral", since(`Stopped after ${n === null ? "being" : `${n} min`} idle. A message wakes it.`));
+    return row("sleeping", t.sleeping, "neutral", since(t.stoppedIdle(n)));
   }
-  if (why === "host-stop") return row("sleeping", "Asleep", "neutral", "A message wakes it."); // it was quiet when the engine went down: nobody stopped it
-  return row("stopped", "Stopped", "neutral", since(why === "host-restart" ? "Stopped by an engine restart · send a message to continue" : why === "owner" ? "Stopped by you" : undefined));
+  if (why === "host-stop") return row("sleeping", t.asleep, "neutral", t.wakes); // it was quiet when the engine went down: nobody stopped it
+  return row("stopped", t.stopped, "neutral", since(why === "host-restart" ? cutOff() : why === "owner" ? t.byYou : undefined));
 }
 
 function exited(m: Source, now: number): RowStatus {
+  const t = SAY();
   const why = m.exit?.reason;
   if (why && CRASHES.includes(why)) {
-    const base = why === "missing-transcript" ? "Transcript missing" : crashWords(m.exit?.detail);
-    return row(why === "crash-loop" ? "crash-loop" : "crashed", why === "crash-loop" ? "Crash loop" : "Crashed", "danger", [base, countdown(m.resumeAt, now)].filter(Boolean).join(" · "));
+    const base = why === "missing-transcript" ? t.transcript : crashWords(m.exit?.detail);
+    return row(why === "crash-loop" ? "crash-loop" : "crashed", why === "crash-loop" ? t.crashLoop : t.crashed, "danger", [base, countdown(m.resumeAt, now)].filter(Boolean).join(" · "));
   }
-  return row("ended", "Ended", "neutral", why ? ENDED[why] ?? m.exit?.detail : undefined);
+  return row("ended", t.ended, "neutral", why ? endedReason(why) ?? m.exit?.detail : undefined);
 }
 
 /** Workers a manager waits for (a paused one does not work). */
@@ -75,11 +122,15 @@ const clockOf = (iso: string): string => new Date(iso).toLocaleTimeString([], { 
 type TurnError = NonNullable<ManagerRecord["lastError"]>;
 
 /** How the one automatic resend went: "retried at 12:01, ok", "… retry failed", or still running; "" when none ran. */
-const retryWords = (r: TurnError["retry"]): string =>
-  !r ? "" : r.outcome === "running" ? ` · retrying (sent again at ${clockOf(r.at)})` : ` · retried at ${clockOf(r.at)}, ${r.outcome === "ok" ? "ok" : r.outcome === "unknown" ? "result unknown" : "retry failed"}`;
+const retryWords = (r: TurnError["retry"]): string => {
+  if (!r) return "";
+  const t = SAY();
+  if (r.outcome === "running") return ` · ${t.retrying(clockOf(r.at))}`;
+  return ` · ${t.retried(clockOf(r.at), r.outcome === "ok" ? t.ok : r.outcome === "unknown" ? t.unknown : t.retryFailed)}`;
+};
 
 /** The line for a failed last turn: when it failed (first, so it never reads as when to send again), class, message (cause and next step) and the retry's outcome. Never carries a token. */
-export const errorLine = (e: TurnError): string => `${clockOf(e.at)} · ${e.class === "auth" ? "Sign-in failed" : `Error (${e.class})`}: ${e.message}${retryWords(e.retry)}`;
+export const errorLine = (e: TurnError): string => `${clockOf(e.at)} · ${e.class === "auth" ? SAY().signInFailed : SAY().errorOf(e.class)}: ${e.message}${retryWords(e.retry)}`;
 
 /** A failure nothing has to be done about: ignorable, or its automatic retry is running or went through. */
 export const calmError = (e: TurnError): boolean => e.next === "ignore" || e.retry?.outcome === "ok" || e.retry?.outcome === "running";
@@ -89,26 +140,24 @@ export const connLabel = (c: ManagerRecord["conn"]): string | null => (c?.name ?
 
 /** Label, tone and reason of one manager row; a missing folder wins over every other state. `workers` = how many run for it. */
 export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
-  if (m.cwdMissing) return row("folder-missing", "Folder missing", "danger", "Its folder no longer exists. Forget it.");
-  if (m.outside) return row("working", "Running in a terminal", "info", "Reply in that terminal");
+  const t = SAY();
+  if (m.cwdMissing) return row("folder-missing", t.folder, "danger", t.folderGone);
+  if (m.outside) return row("working", t.terminal, "info", t.terminalReply);
   if (m.exit?.reason === "connection" && (m.status === "exited" || m.status === "suspended")) {
-    return row("paused", "Waiting — no usable connection", "warning", countdown(m.resumeAt, now) ?? "Add or fix a connection under Settings › Claude › Connections");
+    return row("paused", t.noConnection, "warning", countdown(m.resumeAt, now) ?? t.addConnection);
   }
-  if (m.lastError?.retrying) return row("working", "Switching connection…", "info", "The connection failed; the host is moving to the next one and will run the turn again.");
-  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError)) return row("stuck", m.lastError.class === "auth" ? "Sign-in failed" : "Turn failed", "danger", errorLine(m.lastError));
+  if (m.lastError?.retrying) return row("working", t.switching, "info", t.switchingWhy);
+  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError)) return row("stuck", m.lastError.class === "auth" ? t.signInFailed : t.turnFailed, "danger", errorLine(m.lastError));
   switch (m.status) {
-    case "starting": return row("starting", "Starting", "info");
-    case "working": return row("working", "Working", "info");
-    case "needs_you": return row("needs_you", "Needs you", "warning", waitingText(m.waitingOn, now) ?? "Waiting for an answer");
+    case "starting": return row("starting", t.starting, "info");
+    case "working": return row("working", t.working, "info");
+    case "needs_you": return row("needs_you", t.needsYou, "warning", waitingText(m.waitingOn, now) ?? t.answer);
     case "waiting": {
       const why = waitingText(m.waitingOn, now);
-      if (workers > 0) return row("idle", `Waiting for ${plural(workers, "helper")}`, "info", why ?? "You can message it now");
-      return why ? row("idle", "Waiting", "info", why) : row("idle", "Idle", "success", "Ready for your next message");
+      if (workers > 0) return row("idle", t.forHelpers(workers), "info", why ?? t.canMessage);
+      return why ? row("idle", t.waiting, "info", why) : row("idle", t.idle, "success", t.ready);
     }
-    case "stuck": {
-      const n = minutesSince(m.lastEventAt ?? m.createdAt, now);
-      return row("stuck", "Stuck", "warning", n === null ? "No progress" : `No progress for ${n} min`);
-    }
+    case "stuck": return row("stuck", t.stuck, "warning", t.noProgress(minutesSince(m.lastEventAt ?? m.createdAt, now)));
     case "suspended": return suspended(m, now);
     case "exited": return exited(m, now);
   }
@@ -117,6 +166,7 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
 /** "3 running · 1 stalled", "None running", or "—" while unknown. */
 export function workersLine(running: number | undefined, stalled = 0): string {
   if (running === undefined) return "—";
-  const parts = [running > 0 ? `${running} running` : "", stalled > 0 ? `${stalled} stalled` : ""].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "None running";
+  const t = SAY();
+  const parts = [running > 0 ? t.running(running) : "", stalled > 0 ? t.stalled(stalled) : ""].filter(Boolean);
+  return parts.length ? parts.join(" · ") : t.none;
 }

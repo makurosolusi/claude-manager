@@ -1,4 +1,5 @@
 import type { RecoverHow } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
 import { call, continueSession } from "@/lib/managers.client.ts";
 
 export type ContinueMode = "resume" | "fork";
@@ -17,8 +18,12 @@ export type RestartOutcome = "restarted" | "pending" | "none";
 export const restartConnection = (id: string) => call<{ outcome: RestartOutcome }>("POST", `/api/managers/${encodeURIComponent(id)}/connection-restart`);
 
 /** What the owner is told after a connection restart. */
-export const restartText = (o: RestartOutcome): string =>
-  o === "restarted" ? "Restarted on the current connection." : o === "pending" ? "It is busy: it restarts on the current connection as soon as its turn ends." : "Nothing to restart: it already runs on the current connection.";
+export const restartText = (o: RestartOutcome): string => SAY()[o];
+
+const SAY = words(
+  { restarted: "Restarted on the current connection.", pending: "It is busy: it restarts on the current connection as soon as its turn ends.", none: "Nothing to restart: it already runs on the current connection." },
+  { restarted: "Dimulai ulang dengan koneksi saat ini.", pending: "Sedang sibuk: dimulai ulang dengan koneksi saat ini begitu gilirannya selesai.", none: "Tidak perlu dimulai ulang: sudah memakai koneksi saat ini." },
+);
 
 /** Runs a warning's primary action; false when the verb is not one the dashboard handles yet. */
 export function runHealthAction(a: { verb: string; args: Record<string, unknown> }, h: HealthHandlers): boolean {

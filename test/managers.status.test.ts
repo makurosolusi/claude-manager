@@ -36,7 +36,7 @@ describe("status vocabulary", () => {
   });
   test("owner and host restart are Stopped with their reason and since when", () => {
     expect(managerStatus(src("suspended", { exit: exit("owner") }), NOW)).toMatchObject({ label: "Stopped", tone: "neutral", reason: `Stopped by you · since ${clock(ago(0))}` });
-    expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: `Stopped by an engine restart · send a message to continue · since ${clock(ago(0))}` });
+    expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: `Cut off by a restart · send a message to continue · since ${clock(ago(0))}` });
   });
   test("quiet when the engine went down: Asleep and calm, nobody stopped it, and no strip asks for Resume", () => {
     const m = src("suspended", { exit: exit("host-stop") });
