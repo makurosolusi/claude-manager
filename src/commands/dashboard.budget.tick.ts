@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { dayStart, evaluateBudget, weekWindowStart, type BudgetSpend } from "../budget/budget.eval.ts";
+import { managerSessions, type SpendSession } from "../budget/budget.sessions.ts";
 import { smartSettings, type SmartSettings } from "../config/config.smart.ts";
 import { loadConfig, type Config } from "../config/config.store.ts";
 import { spendBySessions } from "../db/budget.repository.ts";
@@ -24,17 +25,24 @@ const DEFAULTS: BudgetTickDeps = {
 const sum = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
 
 /**
- * Today's and this week's (rolling 7 local days) spend of the manager sessions `ids` (subagents are keyed to their parent
- * session, so they are included): per manager, and summed as the global total. Sessions outside `ids` (the owner's own
- * interactive claude) never count.
+ * Today's and this week's (rolling 7 local days) spend: per manager of `ids` (subagents are keyed to their parent session, so they are
+ * included), and as the global total, which also holds what a chat spent before it was archived, deleted or left for another session
+ * (`managerSessions`). The owner's own interactive claude never counts.
  */
-export function budgetSpend(db: Database, ids: string[], now: Date): BudgetSpend {
+export function budgetSpend(db: Database, ids: string[], now: Date, known: readonly SpendSession[] = managerSessions()): BudgetSpend {
   const unique = [...new Set(ids)];
-  const [today, weekly] = [spendBySessions(db, unique, dayStart(now)), spendBySessions(db, unique, weekWindowStart(now))];
-  return {
-    totalToday: sum(today), totalWeek: sum(weekly),
-    perManager: Object.fromEntries(unique.map((id) => [id, { today: today[id] ?? 0, week: weekly[id] ?? 0 }])),
-  };
+  const listed = new Set(unique);
+  const until = Object.fromEntries(known.flatMap((s) => (s.until && !listed.has(s.id) ? [[s.id, s.until]] : [])));
+  const sessions = [...new Set([...unique, ...known.map((s) => s.id)])];
+  const [today, weekly] = [dayStart(now), weekWindowStart(now)].map((since) => spendBySessions(db, sessions, since, until)) as [Record<string, number>, Record<string, number>];
+  const perManager: BudgetSpend["perManager"] = Object.fromEntries(unique.map((id) => [id, { today: today[id] ?? 0, week: weekly[id] ?? 0 }]));
+  for (const s of known) {
+    const m = s.manager && !listed.has(s.id) ? perManager[s.manager] : undefined;
+    if (!m) continue;
+    m.today += today[s.id] ?? 0;
+    m.week += weekly[s.id] ?? 0;
+  }
+  return { totalToday: sum(today), totalWeek: sum(weekly), perManager };
 }
 
 /** Manager ids from host/state.json (works with the host down), plus any id with its own limit. */

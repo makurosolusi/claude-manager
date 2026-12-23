@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { roleTimes } from "../board/journey.host.ts";
+import { managerSessions } from "../budget/budget.sessions.ts";
 import { CliError } from "../cli.error.ts";
 import { openDb } from "../db/db.schema.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
@@ -52,6 +53,7 @@ export interface SinceDeps {
   /** Test seams. */
   now?: () => number;
   usage?: () => Database;
+  sessions?: FactsDeps["sessions"];
   isPrivate?: (cwd: string) => boolean;
 }
 
@@ -121,6 +123,14 @@ export function startSince(d: SinceDeps): Since {
 
   const facts = (): FactsDeps => ({
     db: db!, isPrivate,
+    sessions: () => {
+      try {
+        return (d.sessions ?? managerSessions)();
+      } catch (err) {
+        complain("reading whose spending counts", err);
+        return [];
+      }
+    },
     usage: () => {
       try {
         return (usage ??= (d.usage ?? openDb)());

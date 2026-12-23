@@ -131,7 +131,7 @@ export abstract class RegistryCore extends RegistryBase {
       return this.setStatus(Object.assign(rec, { pid: null }), "suspended", true);
     }
     const note = rec.note ? `${rec.note}\n\n${HOST_RESTART_NOTE}` : HOST_RESTART_NOTE;
-    if (f.unechoed.length) requeueTurns(rec, note, f.unechoed, this.log);
+    if (f.unechoed.length) requeueTurns(rec, note, f.unechoed, this.log, f.mapState.parts);
     else rec.note = note;
     Object.assign(rec, { pid: null,
       exit: { code: null, signal: null, at: this.now().toISOString(), reason: "host-restart", detail: "the new host could not take the child over" } });
@@ -335,9 +335,9 @@ export abstract class RegistryCore extends RegistryBase {
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
     const { status, record } = exitRecord(exit, live.stopReason, this.now(), live.interruptBy);
-    const unread = live.child.unechoedTurns();
+    const unread = live.child.unreadTurns();
     Object.assign(rec, { exit: record, pid: null });
-    if (unread.length && !message) requeueTurns(rec, rec.note, unread, this.log); // a message is never kept as a note: the peers queue has it
+    if (unread.length && !message) requeueTurns(rec, rec.note, unread, this.log, live.child.mapState.parts); // a message is never kept as a note: the peers queue has it
     this.setStatus(rec, status, true);
     this.runExitHooks(rec, exit, { ...(message ? { message } : {}), openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent, first: live.first });
   }

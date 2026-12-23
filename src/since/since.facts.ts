@@ -1,5 +1,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { basename } from "node:path";
+import type { SpendSession } from "../budget/budget.sessions.ts";
+import { SPEND_SQL } from "../db/budget.repository.ts";
 import type { NeedItem } from "../needs/needs.types.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
@@ -16,6 +18,8 @@ const TITLE_MAX = 200;
 const COST_MIN_USD = 0.01;
 /** The usage records may be this much older than the last run before the cost is only "about". */
 const BEHIND_MS = 5 * 60_000;
+/** Later than every recorded time: the session of a manager that still runs it. */
+const NO_END = "9999";
 /** SQL: a history row the owner wrote, or the index of plan files (a ticked box is no finished work). */
 const NOT_NEWS = "(h.by LIKE 'owner:%' OR h.by LIKE 'telegram:%' OR h.by = 'docs')";
 
@@ -23,6 +27,8 @@ export interface FactsDeps {
   db: Database;
   /** The usage database; null when it cannot be opened. */
   usage: () => Database | null;
+  /** Whose spending counts (`managerSessions`). */
+  sessions: () => readonly SpendSession[];
   isPrivate: (cwd: string) => boolean;
 }
 
@@ -54,12 +60,13 @@ function stuckIn(d: FactsDeps, s: Span): Row[] {
   return rows.filter((r) => !d.isPrivate(r.cwd));
 }
 
-/** What the recorded requests of the span cost, per project folder. */
+/** What the managers' recorded requests of the span cost, per project folder: the sessions the budget counts, archived and deleted chats too. */
 function costIn(d: FactsDeps, s: Span): SinceCost | null {
   const usage = d.usage();
   if (!usage) return null;
-  const rows = usage.query<{ cwd: string | null; usd: number | null; unpriced: number; newest: string }, [string, string]>(`SELECT s.project_cwd AS cwd, SUM(r.cost_usd) AS usd, SUM(r.cost_usd IS NULL) AS unpriced, MAX(r.ts) AS newest
-    FROM requests r LEFT JOIN sessions s ON s.id = r.session_id WHERE r.ts > ? AND r.ts <= ? GROUP BY s.project_cwd`).all(new Date(s.from).toISOString(), new Date(s.to).toISOString());
+  const until = Object.fromEntries(d.sessions().map((x) => [x.id, x.until ?? NO_END]));
+  const rows = usage.query<{ cwd: string | null; usd: number | null; unpriced: number; newest: string }, [string, string, string]>(`SELECT COALESCE(s.project_cwd, r.project_cwd) AS cwd, SUM(r.cost_usd) AS usd, SUM(r.cost_usd IS NULL) AS unpriced, MAX(r.ts) AS newest
+    FROM json_each(?) m JOIN ${SPEND_SQL} r ON r.session_id = m.key AND r.ts <= m.value LEFT JOIN sessions s ON s.id = r.session_id WHERE r.ts > ? AND r.ts <= ? GROUP BY 1`).all(JSON.stringify(until), new Date(s.from).toISOString(), new Date(s.to).toISOString());
   const shown = rows.filter((r) => r.cwd === null || !d.isPrivate(r.cwd));
   const usd = shown.reduce((n, r) => n + (r.usd ?? 0), 0);
   if (usd < COST_MIN_USD) return null;

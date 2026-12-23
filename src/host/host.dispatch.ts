@@ -164,8 +164,8 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     const restored = how === "vault" ? d.restore(id) : "noop";
     if (restored === "missing") throw new CliError(`no vault copy for manager ${id}`, 1, "conflict");
     const rec = await reg.resume(id, { restored: restored.startsWith("restored") });
-    const note = args.note ? d.crashNote(id) : null;
-    if (note) await reg.send(id, note, crypto.randomUUID(), "app", [], "owner", { same: true });
+    // Read under the chat's lock, so a second tap, or his next message, never brings the same note twice.
+    if (args.note && d.crashNote(id)) await reg.sendNote(id, crypto.randomUUID());
     return rec;
   };
 

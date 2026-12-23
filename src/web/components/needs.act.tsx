@@ -10,6 +10,7 @@ import { answerQuestions, closeFinished, putOff, refreshNeeds, undoAnswers, undo
 import type { NeedAct } from "@/lib/overview.suggest.ts";
 import { sendBack, setStatus } from "@/lib/tasks.client.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
+import { clockAt } from "@/lib/workspace.dock.read.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 
 /** What a done action says, and how it is taken back. */
@@ -85,9 +86,19 @@ export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonl
 }
 
 const WHAT: Record<NeedAct["kind"], string> = { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "send it back" };
-const BACK = new Intl.DateTimeFormat("en", { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false });
-/** "Wed 19:00": when something put off returns. */
-export const backAt = (until: number): string => BACK.format(until);
+const BACK_DAY = new Intl.DateTimeFormat("en", { weekday: "short" });
+/** "today at 19:00", "tomorrow at 09:00", "Wed at 09:00": when something put off returns. */
+export function backAt(until: number, now = Date.now()): string {
+  const [at, today] = [new Date(until), new Date(now)];
+  const isDay = (add: number) => at.toDateString() === new Date(today.getFullYear(), today.getMonth(), today.getDate() + add).toDateString();
+  return `${isDay(0) ? "today" : isDay(1) ? "tomorrow" : BACK_DAY.format(at)} at ${clockAt(until)}`;
+}
+
+/** Puts `item` off (Later, or a swipe that takes its row away): which one it was, and when it is back. */
+export async function laterDone(item: NeedItem, until: "tonight" | "tomorrow" | "dismiss"): Promise<Done> {
+  const r = await putOff(item.keys, until);
+  return { text: until === "dismiss" || r.until === null ? "Dismissed" : `${item.title}: back ${backAt(r.until)}`, undo: () => putOff(item.keys, null) };
+}
 
 export interface NeedsActions {
   /** Keys whose action runs now. */
@@ -143,10 +154,7 @@ export function useNeedsActions(onDone?: () => void): NeedsActions {
     busy, back,
     act: (item, act, requests = []) => void go(item.keys, WHAT[act.kind], () => runNeedAct(act, item, requests)),
     answerAll: (answers) => void go(answers.map((a) => `question:${a.id}`), "send the answers", () => answer(answers)),
-    later: (item, until) => void go(item.keys, until === "dismiss" ? "dismiss it" : "put it off", async () => {
-      const r = await putOff(item.keys, until);
-      return { text: until === "dismiss" || r.until === null ? "Dismissed" : `Back ${backAt(r.until)}`, undo: () => putOff(item.keys, null) };
-    }),
+    later: (item, until) => void go(item.keys, until === "dismiss" ? "dismiss it" : "put it off", () => laterDone(item, until)),
     undoClosed: (batch) => void go([batch], "undo it", async () => { await undoFinished(batch); return null; }),
     said: said.map((s) => <SaidLine key={s.id} said={s} onGone={gone} onFail={fail} onUndone={onDone} />),
   };

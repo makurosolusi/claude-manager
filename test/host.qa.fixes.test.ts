@@ -89,11 +89,14 @@ describe("a forgotten manager", () => {
   });
   test("is remembered, newest first to stay", () => {
     expect(readForgotten()).toEqual({});
+    markForgotten("old", new Date("2026-11-01T12:00:00.000Z"));
     for (let i = 0; i <= FORGOTTEN_MAX; i++) markForgotten(`s${i}`, new Date(at));
     const kept = readForgotten();
-    expect(Object.keys(kept)).toHaveLength(FORGOTTEN_MAX);
-    expect(kept.s0).toBeUndefined();
+    expect(kept.old).toBeUndefined();
+    expect(kept.s0).toBe(at); // past the 200, but the budget's week still counts what it spent
     expect(kept[`s${FORGOTTEN_MAX}`]).toBe(at);
+    markForgotten("later", new Date("2026-12-28T12:00:00.000Z"));
+    expect(Object.keys(readForgotten())).toHaveLength(FORGOTTEN_MAX);
   });
 });
 

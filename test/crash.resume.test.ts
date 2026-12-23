@@ -285,7 +285,8 @@ describe("pending notes", () => {
     process.kill(s.children[0]!.pid, "SIGKILL");
     await s.exits(1);
     const note = s.rec(m.id).note!;
-    expect(note).toStartWith(`${owner}\n\n[claude-manager] You were restarted after a crash at `);
+    // This child never echoed the prompt nor answered it, so the prompt stands between the two.
+    expect(note).toStartWith(`${owner}\n\n[claude-manager] These messages reached your previous session but it ended before reading them:\n\ndelegate\n\n[claude-manager] You were restarted after a crash at `);
     s.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
     s.fire();
     await s.until(() => s.sent.length === 2, "the note's turn");

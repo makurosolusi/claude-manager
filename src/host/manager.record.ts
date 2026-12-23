@@ -86,6 +86,11 @@ export interface ManagerRecord {
   otherWork?: true;
   /** Uuids of unread turns folded into `note` whose stored images go with it (the note's turn carries them again); cleared with `note`. */
   noteImages?: string[];
+  /**
+   * The turns in `note` that a child ended without reading; cleared with `note`. `his`: how many are the owner's own words, `said` the
+   * start of the first of those. `chars`: the length of `note` while it holds nothing else.
+   */
+  unread?: { uuids: string[]; his: number; said?: string; chars?: number };
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
   /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */
@@ -117,6 +122,8 @@ export interface ManagerRecord {
   modeBack?: ModeBack;
   /** The live Claude session when `/clear` replaced it (the record `id` stays); resume and transcript lookup use it. */
   sessionId?: string;
+  /** The sessions it left that way, each with the time it did: what they spent until then is still this chat's (budget.sessions.ts). */
+  pastSessions?: Record<string, string>;
   /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */
   unattended?: boolean;
   /** Derived by the `list` and `status` verbs, never persisted: when a `suspended` manager stopped (its exit time); null otherwise. */

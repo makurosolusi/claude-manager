@@ -1,0 +1,1 @@
+**Money that was spent stays counted.** Archiving or deleting a chat no longer lowers today's or this week's total, so your spending limits hold. "Since you left" and the morning summary now count the same chats as the limits: your managers, not the Claude you run yourself.

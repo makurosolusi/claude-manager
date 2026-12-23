@@ -17,7 +17,7 @@ import { DriveWake } from "./drive.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { hostSuspendWatch } from "./crash.cut.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
-import { health, orphansWarning, stateCorruptWarning, type PrimaryAction, type Warning } from "./health.ts";
+import { health, orphansWarning, stateCorruptWarning, unsentCount, type PrimaryAction, type Warning } from "./health.ts";
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
 import { hostAuthStatus } from "../claude/claude.auth.ts";
@@ -206,8 +206,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     needs?.changed([e.managerId]);
     void tasksTick?.(); // a turn or a worker ended: its tasks move now, not at the next tick
   };
+  /** The chats whose page says "Not sent" now. */
+  const unsent = new Set<string>();
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
+    // "Not sent" comes when a chat stopped with a message of his unread, whatever stopped it, and goes the moment that is sent.
+    if (e.type === "status" && registry && unsent.has(e.managerId) !== !!unsentCount(e.manager)) {
+      unsent[unsentCount(e.manager) ? "add" : "delete"](e.managerId);
+      pushHealth(e.manager);
+    }
     hearWork(e);
     // A message turn (manager.message.ts) shows in the chat and counts for the budget; nothing remembers it, resends it, reads it aloud or calls the owner for it.
     if (e.type === "ev" && registry?.inMessageTurn(e.managerId)) {
@@ -272,6 +279,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
+  for (const m of reg.list()) if (unsentCount(m)) unsent.add(m.id);
   /** One dismissable host notice per code (or one with its own action); `withdraw` drops it again. */
   const notice = (code: string, message: string, action?: PrimaryAction) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
   const conn = (conns = wireConnections(reg, { log, notice, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
