@@ -14,7 +14,9 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { ANY_VERSION, restoreNote, saveNote, trashNote } from "@/lib/notes.client.ts";
@@ -55,6 +57,23 @@ interface Props {
   surface?: ListSurface;
 }
 
+const SAY = words(
+  {
+    pin: "Pin", unpin: "Unpin", copyLink: "Copy link", toTrash: "Move to trash", actionsFor: (title: string) => `Actions for ${title}`, more: "More", said: "Said: ", pinned: "Pinned",
+    editedBy: (who: string) => `Edited by ${who}`, count: (n: number) => `${n} ${n === 1 ? "note" : "notes"}`, loading: "Loading notes", list: "Notes",
+    showing: (n: number, total: number) => `Showing ${n} of ${total}. Search to narrow the list.`, keyOpen: "open", keyPin: "pin", keySearch: "search",
+    moved: (title: string) => `Moved "${title}" to the trash.`, unpinWhat: "unpin the note", pinWhat: "pin the note", copied: "Link copied.", copyWhat: "copy the link",
+    trashWhat: "move the note to the trash", undo: "Undo", restoreWhat: "restore the note",
+  },
+  {
+    pin: "Sematkan", unpin: "Lepas sematan", copyLink: "Salin tautan", toTrash: "Pindahkan ke sampah", actionsFor: (title) => `Tindakan untuk ${title}`, more: "Lainnya", said: "Diucapkan: ", pinned: "Disematkan",
+    editedBy: (who) => `Diubah oleh ${who}`, count: (n) => `${fmtInt(n)} catatan`, loading: "Memuat catatan", list: "Catatan",
+    showing: (n, total) => `Menampilkan ${fmtInt(n)} dari ${fmtInt(total)}. Cari untuk mempersempit daftar.`, keyOpen: "buka", keyPin: "sematkan", keySearch: "cari",
+    moved: (title) => `"${title}" dipindahkan ke sampah.`, unpinWhat: "melepas sematan catatan", pinWhat: "menyematkan catatan", copied: "Tautan disalin.", copyWhat: "menyalin tautan",
+    trashWhat: "memindahkan catatan ke sampah", undo: "Batalkan", restoreWhat: "memulihkan catatan",
+  },
+);
+
 /** Rows of the page before Show more: enough that its groups are in sight, not only the first two. */
 const PAGE_ROWS = 60;
 const TAGS_SHOWN = 3;
@@ -62,22 +81,23 @@ const SKELETON_ROWS = 4;
 const SHOW_ACTIONS = "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100";
 
 function RowActions({ n, title, actions }: { n: NoteMeta; title: string; actions: NoteQuickActions }) {
+  const t = SAY();
   const list = [
-    { label: n.pinned ? "Unpin" : "Pin", icon: n.pinned ? PinOff : Pin, onClick: () => actions.onPin(n) },
-    { label: "Copy link", icon: Link2, onClick: () => actions.onCopy(n) },
-    { label: "Move to trash", icon: Trash2, onClick: () => actions.onTrash(n), danger: true },
+    { label: n.pinned ? t.unpin : t.pin, icon: n.pinned ? PinOff : Pin, onClick: () => actions.onPin(n) },
+    { label: t.copyLink, icon: Link2, onClick: () => actions.onCopy(n) },
+    { label: t.toTrash, icon: Trash2, onClick: () => actions.onTrash(n), danger: true },
   ];
   // Esc closes only the menu, not the floating panel under it.
   const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") e.stopPropagation(); };
   return (
     <>
-      <div role="group" aria-label={`Actions for ${title}`}
+      <div role="group" aria-label={t.actionsFor(title)}
         className={cn("absolute top-1 right-1 flex gap-0.5 rounded-md bg-popover p-0.5 shadow-sm ring-1 ring-border motion-safe:transition-opacity motion-safe:duration-(--motion-press) max-sm:hidden [@media(hover:none)]:hidden", SHOW_ACTIONS)}>
         {list.map(({ label, icon: Icon, onClick }) => <IconButton key={label} label={label} side="top" onClick={onClick} className="size-7"><Icon aria-hidden className="size-4" /></IconButton>)}
       </div>
       <div className="hidden flex-none max-sm:block [@media(hover:none)]:block">
-        <Popover label={`Actions for ${title}`} align="end" trigger={(p) => <IconButton label="More" className="size-touch" {...p}><Ellipsis aria-hidden className="size-4" /></IconButton>}>
-          <div onKeyDown={onKeyDown}><MenuRows label={`Actions for ${title}`} items={list} /></div>
+        <Popover label={t.actionsFor(title)} align="end" trigger={(p) => <IconButton label={t.more} className="size-touch" {...p}><Ellipsis aria-hidden className="size-4" /></IconButton>}>
+          <div onKeyDown={onKeyDown}><MenuRows label={t.actionsFor(title)} items={list} /></div>
         </Popover>
       </div>
     </>
@@ -90,7 +110,7 @@ function Said({ text, q }: { text: string; q: string }) {
     <span className="flex min-w-0 gap-1 text-meta text-muted-foreground">
       <AudioLines aria-hidden className="mt-0.5 size-3 shrink-0" />
       <span className="line-clamp-2 min-w-0 break-words">
-        <span className="sr-only">Said: </span>
+        <span className="sr-only">{SAY().said}</span>
         {heardParts(text, q).map((p, i) => (p.hit ? <mark key={i} className="rounded-[2px] bg-tone-warning-bg text-foreground">{p.text}</mark> : p.text))}
       </span>
     </span>
@@ -116,8 +136,8 @@ function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps 
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground" title={title}>{title}</span>
-            {n.pinned && <Pin role="img" aria-label="Pinned" className="size-3 shrink-0 self-center fill-current text-muted-foreground" />}
-            <time dateTime={n.updated} title={`${timesTitle(n)}${editedByOther(n) ? `\nEdited by ${personIn(n.updatedBy, nameOf)}` : ""}`} className="shrink-0 text-meta text-muted-foreground tabular-nums">{time}</time>
+            {n.pinned && <Pin role="img" aria-label={SAY().pinned}className="size-3 shrink-0 self-center fill-current text-muted-foreground" />}
+            <time dateTime={n.updated} title={`${timesTitle(n)}${editedByOther(n) ? `\n${SAY().editedBy(personIn(n.updatedBy, nameOf))}` : ""}`} className="shrink-0 text-meta text-muted-foreground tabular-nums">{time}</time>
           </span>
           {heard ? <Said text={heard.text} q={q} /> : preview && <span className="line-clamp-2 text-meta break-words text-muted-foreground">{preview}</span>}
           {details && (
@@ -158,18 +178,19 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
     keys: { p: (id) => { const n = items.find((x) => x.id === id); if (n && actions) actions.onPin(n); } },
   });
   const empty = !loading && !error && items.length === 0;
+  const t = SAY();
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <NoteFilterBar filter={filter} onFilter={onFilter} facets={facets} tags={tagCounts(items)} authors={authors} roots={roots} nameOf={nameOf} by={by} onGroupBy={grouping.setBy} surface={surface} />
       {error && <p role="alert" className="rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-meta text-tone-warning-fg">{error}</p>}
-      <p role="status" className="sr-only">{loading ? "" : `${total} ${total === 1 ? "note" : "notes"}`}</p>
+      <p role="status" className="sr-only">{loading ? "" : t.count(total)}</p>
       {loading && items.length === 0 && (
         <div className="flex flex-col gap-1">
-          {Array.from({ length: SKELETON_ROWS }, (_, i) => <div key={i} className="flex gap-2.5 px-2 py-2"><Skeleton label="Loading notes" className="size-7" /><div className="flex flex-1 flex-col gap-1.5"><Skeleton label="Loading notes" className="h-4 w-2/3" /><Skeleton label="Loading notes" className="h-3" /></div></div>)}
+          {Array.from({ length: SKELETON_ROWS }, (_, i) => <div key={i} className="flex gap-2.5 px-2 py-2"><Skeleton label={t.loading} className="size-7" /><div className="flex flex-1 flex-col gap-1.5"><Skeleton label={t.loading} className="h-4 w-2/3" /><Skeleton label={t.loading} className="h-3" /></div></div>)}
         </div>
       )}
       {empty && <EmptyState size="compact" icon={NotebookPen} {...emptyNotes(filter, roots, nameOf, { onClear: () => onFilter(NO_FILTER), onNew })} />}
-      <nav aria-label="Notes" {...listProps} className={cn("flex min-h-0 flex-col", surface === "page" ? "md:overflow-y-auto" : "overflow-y-auto")}>
+      <nav aria-label={t.list}{...listProps} className={cn("flex min-h-0 flex-col", surface === "page" ? "md:overflow-y-auto" : "overflow-y-auto")}>
         {groups.map((g) => (
           <NoteGroupSection key={g.key} title={g.title} count={g.items.length} more={more(g.key)} open={g.open} surface={surface} onToggle={() => grouping.toggle(g.key)}>
             <ul className="flex flex-col gap-0.5">
@@ -181,8 +202,8 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
           </NoteGroupSection>
         ))}
         <ShowMore left={left} onMore={() => setShown((s) => s + SHOW_MORE_PANEL)} />
-        {left === 0 && unread && <p className="px-2 text-meta text-muted-foreground">Showing {items.length} of {total}. Search to narrow the list.</p>}
-        {items.length > 0 && <p className={cn(KEYS_HINT_CLASS, "pb-1 max-sm:hidden")}>{keysHint(["Enter", "open"], ...(actions ? [["P", "pin"] as [string, string]] : []), ["/", "search"])}</p>}
+        {left === 0 && unread && <p className="px-2 text-meta text-muted-foreground">{t.showing(items.length, total)}</p>}
+        {items.length > 0 && <p className={cn(KEYS_HINT_CLASS, "pb-1 max-sm:hidden")}>{keysHint(["Enter", t.keyOpen], ...(actions ? [["P", t.keyPin] as [string, string]] : []), ["/", t.keySearch])}</p>}
       </nav>
     </div>
   );
@@ -194,19 +215,19 @@ type QuickNotice = { tone: "success" | "danger"; text: string; undo?: string };
 export function useNoteQuickActions(onChanged: () => void): { actions: NoteQuickActions; trashed: (n: Pick<NoteMeta, "id" | "title" | "excerpt">) => void; toast: ReactNode } {
   const [notice, setNotice] = useState<QuickNotice | null>(null);
   const close = useCallback(() => setNotice(null), []);
-  const fail = (what: string, e: unknown) => setNotice({ tone: "danger", text: couldnt(what, whyFailed(e)) });
-  const trashed = (n: Pick<NoteMeta, "id" | "title" | "excerpt">) => { onChanged(); setNotice({ tone: "success", text: `Moved "${titleOf(n)}" to the trash.`, undo: n.id }); };
+  const fail = (what: string, e: unknown) => setNotice({ tone: "danger", text: COULDNT()(what, whyFailed(e)) });
+  const trashed = (n: Pick<NoteMeta, "id" | "title" | "excerpt">) => { onChanged(); setNotice({ tone: "success", text: SAY().moved(titleOf(n)), undo: n.id }); };
   const actions: NoteQuickActions = {
-    onPin: (n) => void saveNote(n.id, { pinned: !n.pinned }, ANY_VERSION).then(onChanged,(e: unknown) => fail(n.pinned ? "unpin the note" : "pin the note", e)),
+    onPin: (n) => void saveNote(n.id, { pinned: !n.pinned }, ANY_VERSION).then(onChanged,(e: unknown) => fail(n.pinned ? SAY().unpinWhat : SAY().pinWhat, e)),
     onCopy: (n) => void Promise.resolve()
       .then(() => navigator.clipboard.writeText(`${location.origin}${location.pathname}${hashHref("/notes", { id: n.id })}`))
-      .then(() => setNotice({ tone: "success", text: "Link copied." }), (e: unknown) => fail("copy the link", e)),
-    onTrash: (n) => void trashNote(n.id).then(() => trashed(n), (e: unknown) => fail("move the note to the trash", e)),
+      .then(() => setNotice({ tone: "success", text: SAY().copied }), (e: unknown) => fail(SAY().copyWhat, e)),
+    onTrash: (n) => void trashNote(n.id).then(() => trashed(n), (e: unknown) => fail(SAY().trashWhat, e)),
   };
   const undo = notice?.undo;
   const toast = notice && (
     <Toast tone={notice.tone} onClose={close} wide
-      action={undo ? { label: "Undo", onClick: () => void restoreNote(undo).then(onChanged,(e: unknown) => fail("restore the note", e)) } : undefined}>
+      action={undo ? { label: SAY().undo, onClick: () => void restoreNote(undo).then(onChanged,(e: unknown) => fail(SAY().restoreWhat, e)) } : undefined}>
       {notice.text}
     </Toast>
   );

@@ -63,8 +63,8 @@ export const hearOf = (h: number | Hear): Hear => (typeof h === "number" ? { rms
 /** A stretch of time in ms (absolute times, or offsets into a clip). */
 export interface Span { from: number; to: number }
 
-const SAY = words(
-  {
+/** The sentences as the conversation keeps and compares them: English, whatever language the page is in. `convNote` draws one. */
+export const CONV_SAY = {
     stopped: "Conversation ended.",
     words: "Conversation ended. Nothing was sent.",
     quiet: "Conversation ended after 2 minutes of quiet.",
@@ -79,7 +79,9 @@ const SAY = words(
     slow: "Couldn't hear you: speech service slow (timeout).",
     notSent: "Conversation ended: your message could not be sent.",
     unsupported: "This browser can't hold a spoken conversation here.",
-  },
+} as const;
+const SAY = words(
+  CONV_SAY,
   {
     stopped: "Percakapan selesai.",
     words: "Percakapan selesai. Tidak ada yang dikirim.",
@@ -96,8 +98,6 @@ const SAY = words(
     unsupported: "Browser ini tidak bisa menjalankan percakapan suara di sini.",
   },
 );
-/** The sentences as the conversation keeps and compares them: English, whatever language the page is in. `convNote` draws one. */
-export const CONV_SAY = SAY("en");
 
 /** A conversation note in the page's language; any other text as it is. A notSent note may carry its reason after the sentence. */
 export function convNote(text: string): string {

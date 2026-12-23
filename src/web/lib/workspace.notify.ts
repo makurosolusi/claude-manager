@@ -46,7 +46,7 @@ const SAY = words(
   {
     session: "Sesi lain", helper: "Pembantu", wrote: (who) => `${who} mengirim pesan ke manager`, waiting: "menunggu pekerjaannya sendiri", reported: "melapor",
     tokens: (n) => `${n} token`, tools: (n) => `${fmtInt(n)} alat`,
-    status: { completed: "selesai", failed: "gagal", killed: "dimatikan", stopped: "dihentikan" },
+    status: { completed: "selesai", failed: "gagal", killed: "dihentikan paksa", stopped: "dihentikan" },
   },
 );
 

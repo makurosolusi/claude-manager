@@ -10,7 +10,8 @@ import { lengthText, RecordingHead, RecordingPlayer, usePlayer, type RecordingSt
 import { originalText, OriginalText, lineKey, partKey, saidOf, textRows, TextTools, useTextFind } from "@/components/recording.text.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { Z } from "@/lib/layers.ts";
 import { appendTranscript } from "@/lib/mic.record.ts";
 import type { SaveState } from "@/lib/notes.autosave.ts";
@@ -21,8 +22,23 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 
 // What an open note shows under its title, on the Notes page and in the floating window: the player, the tabs, the text and what was really said.
 
-/** The words for where the text stands. */
-export const SAVE_TEXT: Record<SaveState, string> = { saved: "Saved", dirty: "Unsaved changes…", saving: "Saving…", conflict: "Not saved", error: "Not saved" };
+const SAY = words(
+  {
+    /** The words for where the text stands. */
+    save: { saved: "Saved", dirty: "Unsaved changes…", saving: "Saving…", conflict: "Not saved", error: "Not saved" },
+    summary: "Summary", note: "Note", original: "Original text", originalFor: (length: string) => `Original text · ${length}`, tabs: "What to read",
+    hidden: "Privacy mode is on: this note is read-only.", words: (n: number) => plural(n, "word"), slash: " · Press / for headings, lists and tables",
+    notKept: (why: string) => `The original could not be kept. Your words are in the note. ${why}`, dismiss: "Dismiss", notSaved: (why: string) => `Your changes are not saved: ${why}`,
+    fromNote: "From this note", title: "Title", untitled: "Untitled note",
+  },
+  {
+    save: { saved: "Tersimpan", dirty: "Perubahan belum disimpan…", saving: "Menyimpan…", conflict: "Belum tersimpan", error: "Belum tersimpan" },
+    summary: "Ringkasan", note: "Catatan", original: "Teks asli", originalFor: (length) => `Teks asli · ${length}`, tabs: "Yang dibaca",
+    hidden: "Mode privasi aktif: catatan ini hanya bisa dibaca.", words: (n) => `${fmtInt(n)} kata`, slash: " · Tekan / untuk judul, daftar, dan tabel",
+    notKept: (why) => `Teks aslinya tidak bisa disimpan. Ucapan Anda ada di catatan. ${why}`, dismiss: "Tutup", notSaved: (why) => `Perubahan Anda belum tersimpan: ${why}`,
+    fromNote: "Dari catatan ini", title: "Judul", untitled: "Catatan tanpa judul",
+  },
+);
 
 export type NoteTab = "note" | "original";
 /** The tab a note opens on: its text, or the original text of a recording that has no summary yet. While it still records there is nothing to read, so he can write. */
@@ -34,8 +50,9 @@ export function openingTab(recording: RecBrief | undefined, detail: RecDetail | 
 
 /** The tabs of a note; none for a note that was only typed. */
 export function tabsOf(note: Pick<Note, "recording" | "kind" | "spoken">, seconds: number): { id: NoteTab; label: string }[] {
-  if (note.recording) return [{ id: "note", label: "Summary" }, { id: "original", label: seconds > 0 ? `Original text · ${lengthText(seconds)}` : "Original text" }];
-  return note.kind === "voice" || note.spoken?.length ? [{ id: "note", label: "Note" }, { id: "original", label: "Original text" }] : [];
+  const t = SAY();
+  if (note.recording) return [{ id: "note", label: t.summary }, { id: "original", label: seconds > 0 ? t.originalFor(lengthText(seconds)) : t.original }];
+  return note.kind === "voice" || note.spoken?.length ? [{ id: "note", label: t.note }, { id: "original", label: t.original }] : [];
 }
 
 /** Words in the text: what has a letter or a number in it. */
@@ -97,15 +114,16 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
   const box = useRef<HTMLDivElement>(null);
   const [notKept, setNotKept] = useState<string | null>(null);
   const heard = (text: string) => {
-    const words = text.trim();
-    if (!words) return;
-    if (handle) handle.insertText(words); else open.edit({ body: appendTranscript(open.body, words) }); // the editor is loading: it starts with this text
+    const spokenText = text.trim();
+    if (!spokenText) return;
+    if (handle) handle.insertText(spokenText); else open.edit({ body: appendTranscript(open.body, spokenText) }); // the editor is loading: it starts with this text
     setNotKept(null);
-    open.keepSpoken(words).catch((e: unknown) => setNotKept(whyFailed(e)));
+    open.keepSpoken(spokenText).catch((e: unknown) => setNotKept(whyFailed(e)));
   };
 
   const surface = inPanel ? "top-0 -mx-3 bg-popover px-3" : "top-12 -mx-1 bg-background px-1";
   const saved = open.save === "saved";
+  const t = SAY();
   return (
     <div ref={box} data-rec-note={recorded ? note.id : undefined /* where the floating recorder glides to at Stop */} className="@container/note flex min-w-0 flex-col gap-3" style={{ "--note-min-h": recorded ? SUMMARY_MIN_H : TEXT_MIN_H } as CSSProperties}
       onFocus={(e) => { if (e.target.closest(WRITING)) { setWriting(true); if (tab === "note") setPicked("note"); } }}
@@ -115,33 +133,33 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
       <div className={cn("sticky flex flex-col", Z.raised, surface)}>
         {recorded && player.tracks.length > 0 && <div className="pt-1 pb-1.5"><RecordingPlayer p={player} /></div>}
         {player.error && <p role="alert" className="pb-1 text-sm break-words text-tone-danger-fg">{player.error}</p>}
-        <Tabs items={tabs} value={tab} onChange={setPicked} label="What to read" idBase={id} />
+        <Tabs items={tabs} value={tab} onChange={setPicked} label={t.tabs}idBase={id} />
         <div className={cn("relative flex h-12 min-w-0 items-center gap-2 border-b sm:h-11", !tabs.length && "border-t")}>
           {tab === "original" && !hidden
             ? <TextTools find={find} text={() => originalText(readOnly ? null : rec.detail, spoken)} title={open.title} />
             : writing && !readOnly
               ? <div data-note-tools className="flex min-w-0 flex-1 items-center"><NotesToolbar handle={handle} disabled={readOnly} /></div>
               : <p className="min-w-0 flex-1 truncate pl-1 text-meta text-muted-foreground">
-                  {hidden ? "Privacy mode is on: this note is read-only." : <><span className="tabular-nums">{plural(wordCount(open.body), "word")}</span>{!readOnly && <span className="hidden @md/note:inline"> · Press / for headings, lists and tables</span>}</>}
+                  {hidden ? t.hidden : <><span className="tabular-nums">{t.words(wordCount(open.body))}</span>{!readOnly && <span className="hidden @md/note:inline">{t.slash}</span>}</>}
                 </p>}
           <p role="status" aria-live="polite" title={open.saveError ?? undefined}
-            className={cn("flex-none text-meta", saved ? "text-muted-foreground" : open.save === "conflict" || open.save === "error" ? "font-medium text-tone-danger-fg" : "text-fg-subtle", saved && (writing || tab === "original") && "sr-only @3xl/note:not-sr-only")}>{SAVE_TEXT[open.save]}</p>
+            className={cn("flex-none text-meta", saved ? "text-muted-foreground" : open.save === "conflict" || open.save === "error" ? "font-medium text-tone-danger-fg" : "text-fg-subtle", saved && (writing || tab === "original") && "sr-only @3xl/note:not-sr-only")}>{t.save[open.save]}</p>
           {!readOnly && <div className={cn(MIC, (writing || tab === "original") && "@max-3xl/note:[&_button[data-talk=idle]]:after:hidden")}><MicButton onText={heard} /></div>}
         </div>
         {notKept !== null && (
           <div role="alert" className="flex items-start gap-2 border-b py-1.5 pl-1 text-sm text-tone-danger-fg">
-            <span className="min-w-0 flex-1">The original could not be kept. Your words are in the note. {notKept}</span>
-            <button type="button" aria-label="Dismiss" onClick={() => setNotKept(null)} className="focus-ring inline-flex size-6 flex-none items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3.5" /></button>
+            <span className="min-w-0 flex-1">{t.notKept(notKept)}</span>
+            <button type="button" aria-label={t.dismiss} onClick={() => setNotKept(null)} className="focus-ring inline-flex size-6 flex-none items-center justify-center rounded-sm hover:bg-accent max-sm:size-11"><X aria-hidden className="size-3.5" /></button>
           </div>
         )}
       </div>
-      {open.save === "error" && open.saveError && <p role="alert" className="text-sm break-words text-tone-danger-fg">Your changes are not saved: {open.saveError}</p>}
+      {open.save === "error" && open.saveError && <p role="alert" className="text-sm break-words text-tone-danger-fg">{t.notSaved(open.saveError)}</p>}
       {/* The text stays mounted behind the other tab: its undo history and a running mic go on. */}
       <div {...(tabs.length ? { role: "tabpanel", id: `${id}-panel-note`, "aria-labelledby": `${id}-tab-note` } : {})} hidden={tab !== "note"}
         className={cn(tab === "note" && "grid min-w-0 gap-6", side && "@3xl/note:grid-cols-[minmax(0,1fr)_17rem]")}>
         <NotesEditor key={open.rev} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={onProblem} onHandle={setHandle} onTransaction={() => redraw((n) => n + 1)}
           said={said} onSaid={(n) => { setPicked("original"); setGoTo(partKey(n)); }} />
-        {side && <aside aria-label="From this note" className="flex min-w-0 flex-col gap-3 @3xl/note:[&_li:has(>svg)]:items-start @3xl/note:[&_li>svg]:mt-0.5 @3xl/note:[&_li:has(>svg)>:last-child]:ml-6 @3xl/note:[&_li>span]:basis-[calc(100%-1.5rem)]">{side}</aside>}
+        {side && <aside aria-label={t.fromNote}className="flex min-w-0 flex-col gap-3 @3xl/note:[&_li:has(>svg)]:items-start @3xl/note:[&_li>svg]:mt-0.5 @3xl/note:[&_li:has(>svg)>:last-child]:ml-6 @3xl/note:[&_li>span]:basis-[calc(100%-1.5rem)]">{side}</aside>}
       </div>
       {tabs.length > 0 && <div role="tabpanel" id={`${id}-panel-original`} aria-labelledby={`${id}-tab-original`} hidden={tab !== "original"}>
         {tab === "original" && <OriginalText detail={readOnly ? null : rec.detail} error={rec.error} recorded={recorded} spoken={spoken} rows={rows} player={player} find={find} hidden={hidden} readOnly={readOnly} busy={rec.busy}
@@ -155,7 +173,7 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
 export function NoteTitle({ open, readOnly, className }: { open: OpenNote; readOnly: boolean; className?: string }) {
   return (
     <textarea rows={1} value={open.title} readOnly={readOnly} onChange={(e) => open.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-      aria-label="Title" placeholder="Untitled note" maxLength={200}
+      aria-label={SAY().title} placeholder={SAY().untitled}maxLength={200}
       className={cn("field-sizing-content w-full min-w-0 resize-none border-0 bg-transparent font-semibold outline-hidden placeholder:text-muted-foreground", className)} />
   );
 }

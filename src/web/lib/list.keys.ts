@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { words } from "../../lang/lang.ts";
 
 /** Marks a keyboard-navigable row; its value is the id handed to the key handlers. */
 const ROW = "data-key-row";
@@ -8,7 +9,8 @@ export const KEYS_HINT_CLASS = "px-2 pt-1 text-eyebrow text-muted-foreground";
 
 /** "J/K move · Enter open · D done" from `["Enter", "open"]` pairs, always led by the move keys. */
 export const keysHint = (...pairs: [key: string, what: string][]): string =>
-  ["J/K move", ...pairs.map(([k, w]) => `${k} ${w}`)].join(" · ");
+  [`J/K ${SAY().move}`, ...pairs.map(([k, w]) => `${k} ${w}`)].join(" · ");
+const SAY = words({ move: "move" }, { move: "pindah" });
 
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable=false])";
 

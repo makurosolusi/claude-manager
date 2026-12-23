@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { fetchJobRuns, JOBS_PATH, moreLabel, RUN_WORD, runSummary, runTook, runWhen, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
@@ -14,7 +15,14 @@ import type { JobRunsResponse } from "../../server/jobs.types.ts";
 export const HISTORY_SHOWN = 5;
 /** While open, the history is read again this often, so a run started by Send now shows up. */
 const HISTORY_POLL_MS = 15_000;
-export const NO_HISTORY = "No runs yet.";
+const SAY = words(
+  {
+    none: "No runs yet.", more: "load more runs", loading: "Loading…", load: "load the runs", loadingRuns: "Loading runs…", runsOf: (id: string) => `Runs of job ${id}`, all: "All runs and details",
+  },
+  {
+    none: "Belum pernah berjalan.", more: "memuat riwayat berikutnya", loading: "Memuat…", load: "memuat riwayat", loadingRuns: "Memuat riwayat…", runsOf: (id) => `Riwayat jadwal ${id}`, all: "Semua riwayat dan rincian",
+  },
+);
 
 const ICON: Record<JobRun["status"], { icon: LucideIcon; tone: ToneKey }> = {
   running: { icon: Loader, tone: "info" }, ok: { icon: CircleCheck, tone: "success" }, failed: { icon: CircleX, tone: "danger" },
@@ -38,7 +46,7 @@ export function useRunPages(id: string, limit: number, tick: number) {
       const page = await fetchJobRuns(id, next, limit);
       setMore({ items: [...(more?.items ?? []), ...page.items], left: page.left, next: page.next });
     } catch (e) {
-      setProblem(couldnt("load more runs", e instanceof Error ? e.message : String(e)));
+      setProblem(COULDNT()(SAY().more, e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
@@ -52,7 +60,7 @@ export function ShowMore({ pages }: { pages: Pick<ReturnType<typeof useRunPages>
     <>
       {pages.problem && <p role="alert" className="text-sm text-tone-danger-fg">{pages.problem}</p>}
       {pages.rows && pages.next !== undefined && (
-        <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={pages.busy} onClick={() => void pages.loadMore()}>{pages.busy ? "Loading…" : moreLabel(pages.left)}</Button></div>
+        <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={pages.busy} onClick={() => void pages.loadMore()}>{pages.busy ? SAY().loading : moreLabel(pages.left)}</Button></div>
       )}
     </>
   );
@@ -77,14 +85,15 @@ export function HistoryRow({ j, r, now }: { j: Pick<JobView, "type">; r: JobRun;
 export function JobHistory({ j, pageSize = HISTORY_SHOWN, version = 0 }: { j: Pick<JobView, "id" | "type">; pageSize?: number; version?: number }) {
   const pages = useRunPages(j.id, pageSize, useNow(HISTORY_POLL_MS) + version);
   const now = useNow();
+  const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-1 border-l-2 pl-2">
-      {pages.error ? <p role="alert" className="text-xs text-tone-danger-fg">{couldnt("load the runs", pages.error.message)}</p>
-        : !pages.rows ? <p className="text-xs text-muted-foreground">Loading runs…</p>
-          : !pages.rows.length ? <p className="text-xs text-muted-foreground">{NO_HISTORY}</p>
-            : <ul aria-label={`Runs of job ${j.id}`} className="flex flex-col">{pages.rows.map((r) => <HistoryRow key={r.id} j={j} r={r} now={now} />)}</ul>}
+      {pages.error ? <p role="alert" className="text-xs text-tone-danger-fg">{COULDNT()(t.load, pages.error.message)}</p>
+        : !pages.rows ? <p className="text-xs text-muted-foreground">{t.loadingRuns}</p>
+          : !pages.rows.length ? <p className="text-xs text-muted-foreground">{t.none}</p>
+            : <ul aria-label={t.runsOf(j.id)} className="flex flex-col">{pages.rows.map((r) => <HistoryRow key={r.id} j={j} r={r} now={now} />)}</ul>}
       <ShowMore pages={pages} />
-      <a href={hashHref(`/jobs/${j.id}`)} className="inline-flex min-h-11 items-center text-xs underline underline-offset-2 sm:min-h-6">All runs and details</a>
+      <a href={hashHref(`/jobs/${j.id}`)} className="inline-flex min-h-11 items-center text-xs underline underline-offset-2 sm:min-h-6">{t.all}</a>
     </div>
   );
 }
