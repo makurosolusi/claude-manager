@@ -384,7 +384,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...tabs.verb(voice?.handlers), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...tabs.verb(voice?.handlers), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
@@ -397,7 +397,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       resumer.dispose(); conn.dispose();
       wake.dispose(); drive.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();
-      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); list.dispose();notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
+      nodes.dispose(); remotes.dispose(); feedback.dispose(); tasks.dispose(); list.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();

@@ -223,7 +223,7 @@ describe("host end to end", () => {
     await daemon!.closed;
     daemon = undefined;
     flushState();
-    expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", pid: null, exit: { reason: "owner" } }); // a quiet chat gets no "host restarted while working" warning
+    expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", pid: null, exit: { reason: "host-stop" } }); // a quiet chat gets no "host restarted while working" warning, and he did not stop it
     expect(existsSync(hostSockPath())).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow();
   }, 20_000);
