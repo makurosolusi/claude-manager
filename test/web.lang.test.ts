@@ -136,6 +136,8 @@ const DONE: readonly string[] = [
   "components/show.more.tsx",
   "components/show.toast.tsx",
   "components/sleep.panel.tsx",
+  "components/speech.buttons.tsx",
+  "components/speech.controls.tsx",
   "components/tasks.activity.tsx",
   "components/tasks.analytics.table.tsx",
   "components/tasks.analytics.tsx",
