@@ -28,6 +28,9 @@ import type { RequestView } from "../../server/policy.requests.api.ts";
 const ANSWER_MAX = 1000;
 /** From this hour "Tonight" is over. */
 const TONIGHT_HOUR = 19;
+/** From this many letters the title and the note of a folded row are cut: about three lines of the narrow column. */
+const FOLD_TITLE = 120;
+const FOLD_DETAIL = 140;
 /** A long option or command wraps inside its button; one word stays 44 px wide on a phone. */
 const WRAP = "h-auto min-h-6 max-w-full py-1 text-left whitespace-normal [overflow-wrap:anywhere] max-sm:min-w-11";
 
@@ -36,13 +39,13 @@ const SAY = words(
     answerFor: (title: string) => `Your answer: ${title}`, answer: "Your answer", send: "Send", dismiss: "Dismiss", later: "Later", tonight: "Tonight", tomorrow: "Tomorrow",
     about: (name: string, title: string) => `${name}: ${title}`, justNow: "just now", waits: (ms: number) => `waits ${ago(ms)}`, until: (at: string) => `until ${at}`,
     problem: "Problem", needs: "Needs you", recommended: "recommended", back: "Send back", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
-    more: (n: number) => `${n} more on Tasks`,
+    more: (n: number) => `${n} more on Tasks`, all: "Show all", less: "Show less",
   },
   {
     answerFor: (title) => `Jawaban Anda: ${title}`, answer: "Jawaban Anda", send: "Kirim", dismiss: "Abaikan", later: "Nanti", tonight: "Malam ini", tomorrow: "Besok",
     about: (name, title) => `${name}: ${title}`, justNow: "baru saja", waits: (ms) => `menunggu ${fmtDuration(ms)}`, until: (at) => `sampai ${at}`,
     problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", back: "Kirim balik", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
-    more: (n) => `${fmtInt(n)} lainnya di Tugas`,
+    more: (n) => `${fmtInt(n)} lainnya di Tugas`, all: "Tampilkan semua", less: "Ringkas lagi",
   },
 );
 
@@ -56,6 +59,8 @@ export interface NeedRowProps {
   requests: readonly RequestView[];
   /** Runs before a link leaves the list: a drawer steps aside. */
   onLeave?: () => void;
+  /** Cuts very long words to a few lines, with "Show all"; a command to allow is never cut. */
+  fold?: boolean;
 }
 
 /** His own words as the answer. */
@@ -100,7 +105,7 @@ function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number
 }
 
 /** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
-export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave }: NeedRowProps) {
+export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave, fold }: NeedRowProps) {
   const { item, link, field, tasks } = row;
   const t = SAY();
   const said = sayOf(item);
@@ -108,6 +113,7 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
   const tasksLink = useTasksLink();
   const [writing, setWriting] = useState(false);
   const [showing, setShowing] = useState(false);
+  const [whole, setWhole] = useState(false);
   /** The note of an open Send back box; Esc closes the box and keeps it in `kept`. */
   const [back, setBack] = useState<string | null>(null);
   const [kept, setKept] = useState("");
@@ -127,6 +133,8 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
   const go = link &&<a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={t.about(link.label, title)}>{link.label}</a>;
   const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={said.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
   const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
+  const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
+  const cut = long && !whole && "line-clamp-3";
   const close = row.buttons.find((b) => b.act.kind === "close");
   const swipe: SwipeActs = busy ? {} : {
     ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
@@ -136,11 +144,12 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
     <div className="flex min-w-0 items-start gap-2">
       <LiveDot tone={item.tone} label={item.tone === "danger" ? t.problem : t.needs} pulse={false} className="mt-1.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className="text-sm font-medium [overflow-wrap:anywhere]">{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
+        <p className={cn("text-sm font-medium [overflow-wrap:anywhere]", cut)}>{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
         <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">{meta}</p>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
-        {detail && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{detail}</p>}
+        {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", cut)}>{detail}</p>}
+        {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
         {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
         {!row.buttons.length && own}
         {!readOnly && (

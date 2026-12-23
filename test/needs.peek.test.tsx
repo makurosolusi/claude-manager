@@ -5,8 +5,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { NeedItem,NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import { backAt } from "../src/web/components/needs.act.tsx";
 import { NeedsBadge } from "../src/web/components/needs.badge.tsx";
-import { NeedsPeek } from "../src/web/components/needs.peek.tsx";
-import { SHOW_MORE_WIDGET } from "../src/web/components/show.more.tsx";
+import { NEEDS_PAGE, NeedsPeek } from "../src/web/components/needs.peek.tsx";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -47,9 +46,9 @@ describe("the bell's menu", () => {
     expect(renderToStaticMarkup(<NeedsBadge />)).toContain('aria-label="3 menunggu Anda"');
   });
 
-  test("more than fit: the first few", async () => {
-    await shows(Array.from({ length: SHOW_MORE_WIDGET + 3 }, (_, i) => item("job", `j${i}:r`, `Job ${i} failed`)));
-    expect(rows(renderToStaticMarkup(<NeedsPeek />))).toHaveLength(SHOW_MORE_WIDGET);
+  test("more than fit: the first page", async () => {
+    await shows(Array.from({ length: NEEDS_PAGE + 3 }, (_, i) => item("job", `j${i}:r`, `Job ${i} failed`)));
+    expect(rows(renderToStaticMarkup(<NeedsPeek />))).toHaveLength(NEEDS_PAGE);
   });
 
   test("nothing waits: nothing here", async () => {

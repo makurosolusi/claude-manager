@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 import { LiveDot } from "@/components/live.dot.tsx";
-import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -16,8 +16,11 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words({ problem: "Problem", needs: "Needs you" }, { problem: "Masalah", needs: "Menunggu Anda" });
 
+/** Rows a page of "Needs you" has: the Overview's card, the phone's sheet and the bell. */
+export const NEEDS_PAGE = 4;
+
 /**
- * What the bell's number counts, as the rows of its menu: the first of the "Needs you" list by name, each going where it is answered.
+ * What the bell's number counts, as the rows of its menu: the "Needs you" list by name, a page at a time, each going where it is answered.
  * The way to all of them stands under the menu. `onLeave`: a phone's drawer steps aside.
  */
 export function NeedsPeek({ onLeave }: { onLeave?: () => void }) {
@@ -26,7 +29,8 @@ export function NeedsPeek({ onLeave }: { onLeave?: () => void }) {
   const chats = useManagerRows() ?? [];
   const { approvals, requests } = useInbox();
   const taskHref = useTaskHref();
-  return (view?.items ?? []).slice(0, SHOW_MORE_WIDGET).map((item) => {
+  const { visible, pager } = usePager(view?.items ?? [], NEEDS_PAGE);
+  const rows = visible.map((item) => {
     const { link, title = sayOf(item).title } = needRow(item, { chats, approvals, requests, taskHref });
     const chat = chats.find((c) => c.id === item.managerId);
     const go = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -46,4 +50,5 @@ export function NeedsPeek({ onLeave }: { onLeave?: () => void }) {
       </a>
     );
   });
+  return <>{rows}<Pager {...pager} label={t.needs} menu className="px-3 py-1" /></>;
 }
