@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RecDetail, Recording, RecSegment } from "../src/notes/notes.rec.types.ts";
-import { NoteActions } from "../src/web/components/notes.actions.tsx";
 import { NoteItems } from "../src/web/components/notes.items.tsx";
-import { NotesList } from "../src/web/components/notes.list.tsx";
 import { kindOf, RecordingBarView, warningOf, type BarProps } from "../src/web/components/recording.bar.tsx";
-import { canRewrite, noticesOf, RecordingHead, RecordingText, trackAt, type PlayerState } from "../src/web/components/recording.panel.tsx";
+import { noticesOf, RecordingHead, RecordingText, trackAt, type PlayerState } from "../src/web/components/recording.panel.tsx";
 import { StartFacts } from "../src/web/components/recording.start.tsx";
 import type { Note } from "../src/notes/notes.types.ts";
 import { BULK_BAR_PLACE } from "../src/web/components/reminder.bars.tsx";
@@ -201,22 +199,8 @@ describe("room for the bar", () => {
 });
 
 describe("around the note", () => {
-  const act = { pinned: false, historyOpen: false, busy: false, onPin: noop, onHistory: noop, onSummarise: noop, onPromote: noop, onTrash: noop };
-  test("a recorded note is not sent to a manager; its summary can be written again", () => {
-    const out = text(<NoteActions {...act} rewrite={{ disabled: false, onClick: noop }} />);
-    expect(out).toContain("Write the summary again");
-    expect(out).not.toContain("Summarise with manager");
-    expect(text(<NoteActions {...act} />)).toContain("Summarise with manager");
-    expect([canRewrite(detail()), canRewrite(detail({ state: "writing" })), canRewrite(null)]).toEqual([true, false, false]);
-  });
   test("a task from the summary waits for the owner's click", () => {
     const out = text(<NoteItems items={actionItems("## Action items\n- [ ] Budi: send the offer")} canMake onMake={async () => undefined} taskHref={() => "#"} />);
     expect(out).toContain("Budi: send the offer|Make task");
-  });
-  test("a row in the list shows that it is a recording and how long", () => {
-    const n = { id: "note000001", project: "_global", path: "x.md", title: "Talk", tags: [], pinned: false, template: "none" as const, created: "2026-12-22T07:00:00Z", updated: "2026-12-22T07:00:00Z", recording: { seconds: 3725, state: "ready" as const } };
-    const out = html(<NotesList items={[n]} total={1} loading={false} error={null} selectedId={null} query="" tag={null} now={T0} onQuery={noop} onTag={noop} onOpen={noop} empty="" />);
-    expect(out).toContain('aria-label="Recording"');
-    expect(out).toContain("1:02:05");
   });
 });

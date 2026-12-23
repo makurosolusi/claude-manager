@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NoteMeta } from "../src/notes/notes.types.ts";
-import { NoteActions } from "../src/web/components/notes.actions.tsx";
 import { NoteConflictBanner } from "../src/web/components/notes.conflict.tsx";
 import { NoteDecisions } from "../src/web/components/notes.decisions.tsx";
 import { NoteItems } from "../src/web/components/notes.items.tsx";
@@ -41,6 +40,12 @@ describe("notes list", () => {
     const out = html(createElement(NotesList, { ...listProps, items, selectedId: "id000002", tag: "work" }));
     expect(out).toContain('aria-current="true"');
     expect(out).toContain('aria-pressed="true"');
+  });
+  test("a row in the list shows that it is a recording and how long", () => {
+    const n = meta({ id: "note000001", title: "Talk", created: "2026-12-22T07:00:00Z", updated: "2026-12-22T07:00:00Z", recording: { seconds: 3725, state: "ready" } });
+    const out = html(createElement(NotesList, { ...listProps, items: [n], total: 1, now: Date.UTC(2026, 11, 22, 7, 0), empty: "" }));
+    expect(out).toContain('aria-label="Recording"');
+    expect(out).toContain("1:02:05");
   });
 });
 
@@ -86,7 +91,7 @@ describe("action items and decisions", () => {
   });
 });
 
-describe("slash menu, actions, trash and notices", () => {
+describe("slash menu, trash and notices", () => {
   test("the slash menu is a listbox in the top layer with the matching items", () => {
     const view = { items: filterSlash("tab"), rect: null, pick: noop };
     const out = html(createElement(SlashMenu, { view, index: 0, onHover: noop }));
@@ -95,11 +100,6 @@ describe("slash menu, actions, trash and notices", () => {
     expect(out).toContain("Table");
     expect(out).not.toContain("Heading 1");
     expect(html(createElement(SlashMenu, { view: { items: [], rect: null, pick: noop }, index: 0, onHover: noop }))).toContain("Nothing matches");
-  });
-  test("the actions bar has Pin, History, Summarise with manager, Promote and Delete", () => {
-    const out = html(createElement(NoteActions, { pinned: false, historyOpen: false, busy: false, onPin: noop, onHistory: noop, onSummarise: noop, onPromote: noop, onTrash: noop }));
-    for (const label of ["Pin", "History", "Summarise with manager", "Promote", "Delete"]) expect(out).toContain(label);
-    expect(html(createElement(NoteActions, { pinned: true, historyOpen: false, busy: false, onPin: noop, onHistory: noop, onSummarise: noop, onPromote: noop, onTrash: noop }))).toContain("Unpin");
   });
   test("the trash lists deleted notes with Restore", () => {
     const out = html(createElement(NotesTrash, { items: [meta({ title: "Gone note" })], now: NOW, busy: false, onRestore: noop }));

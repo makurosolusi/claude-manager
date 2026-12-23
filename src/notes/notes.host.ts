@@ -31,7 +31,7 @@ export interface NotesDeps {
 
 const UNAVAILABLE = 503;
 const NOTE_VERBS = ["notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
-  "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote"] as const satisfies readonly (keyof NotesVerbs)[];
+  "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add"] as const satisfies readonly (keyof NotesVerbs)[];
 
 /** Starts the notes and recording verbs and the item-task ticker; `dispose` stops the ticker. When the index cannot open every verb is 503. */
 export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): void; tick(): number; isRecording(): boolean } {
@@ -182,6 +182,10 @@ export function startNotes(d: NotesDeps): { handlers: HostHandlers; dispose(): v
     "notes.promote": (a) => {
       if (a.kind !== "research" && a.kind !== "plan") throw new CliError('kind must be "research" or "plan"');
       return promoteNote(linkDeps(), read(a.id).note, { kind: a.kind, cwd: a.cwd }, d.log);
+    },
+    // TODO(T-1021, step A of docs/plans/notes-redesign.md): store the passage in <project>/.voice/<id>.json.
+    "notes.voice.add": (a) => {
+      throw new CliError(`notes.voice.add for note ${String(a?.id).slice(0, 20)}: keeping spoken text is not built yet`, UNAVAILABLE, "server");
     },
   };
   return { handlers: { ...verbs, ...rec.handlers } as HostHandlers, dispose: () => { clearInterval(timer); rec.dispose(); }, tick, isRecording: rec.isRecording };
