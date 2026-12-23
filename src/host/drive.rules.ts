@@ -39,7 +39,7 @@ export interface DriveInput {
   status: string;
   /** `exit.reason` of a suspended manager. */
   exitReason: string | null;
-  /** The owner stopped it (record or exit record): Drive holds until the next real turn ends. */
+  /** The owner stopped it (record or exit record), or only a message turn woke it since a host shutdown: Drive holds until the next real turn ends. */
   ownerCut: boolean;
   lastEventAt: number | null;
   /** `registry.waitingOn(id) !== null`: workers, a pending approval or question, or a resume timer. */

@@ -32,7 +32,12 @@ const CLOSED_WHY = "every step checked and merged";
 /** History `ref` of a close by this rule, and of one he asked for: both can be undone, only the first is listed. */
 const AUTO = "auto:";
 const ASKED = "closed:";
-const BY_RE = /^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
+/** Batch prefix of the one-time pass over old requests: nobody is told about work that ended long ago. */
+const SWEPT = "sweep-";
+/** History `ref` of a close by that pass. */
+export const sweptRef = (ref: string | null): boolean => ref?.startsWith(AUTO + SWEPT) === true;
+/** Who may close, answer or put off: the owner on this dashboard, a paired device or his Telegram. */
+export const BY_RE =/^(?:owner:[^\s]{1,80}|telegram:-?\d{1,20})$/;
 /** SQL: a history row he wrote. */
 const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
 
@@ -199,9 +204,9 @@ export function startFinish(s: SyncCtx): Finish {
   }
 
   /** Closes the proven ones as one batch, each only if nothing changed since its proof. */
-  function closeProven(list: readonly Proof[]): void {
+  function closeProven(list: readonly Proof[], prefix = ""): void {
     if (!list.length) return;
-    const ref = `${AUTO}${crypto.randomUUID()}`;
+    const ref = `${AUTO}${prefix}${crypto.randomUUID()}`;
     db.transaction(() => {
       for (const p of list) {
         const f = factsOf(p.id);
@@ -225,7 +230,7 @@ export function startFinish(s: SyncCtx): Finish {
     }
     const found = sweep.proven;
     db.transaction(() => {
-      if (db.run("INSERT OR IGNORE INTO task_sweeps (name, at) VALUES (?, ?)", [FINISHED_SWEEP, s.now()]).changes) closeProven(found);
+      if (db.run("INSERT OR IGNORE INTO task_sweeps (name, at) VALUES (?, ?)", [FINISHED_SWEEP, s.now()]).changes) closeProven(found, SWEPT);
     }).immediate();
     swept = true;
     sweep = null;

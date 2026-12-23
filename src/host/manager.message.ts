@@ -87,7 +87,9 @@ export abstract class RegistryMessage extends RegistrySwitch {
         const no = can(find());
         if (no) return no;
         const rec = find()!;
-        if (stoppedExit(rec)) rec.ownerStopHeld = true; // waking it clears the exit record Drive reads
+        // Waking it clears the exit record Drive reads.
+        if (stoppedExit(rec)) rec.ownerStopHeld = true;
+        else if (rec.exit?.reason === "host-stop") rec.hostStopHeld = true;
         const live = await this.ensureLive(rec);
         const turn = crypto.randomUUID();
         writeMessageLock(id, { turn, thread: m.thread, msgs: m.msgs, at: this.now().getTime(), ...(rec.central ? { readOnly: true as const } : {}) });

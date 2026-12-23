@@ -39,7 +39,7 @@ export const CUT_RESUME_DELAY_MS = RESUME_BACKOFF_MS[0];
 /** How long a chat a host interrupt ended has to carry on (the send-now's own turn) before it counts as stuck. */
 export const CUT_SETTLE_MS = 5_000;
 /** Our own stops with nothing to report (a connection stop resumes through connection.failover.ts, a restart starts again at once). */
-const QUIET_STOPS: readonly ExitReason[] = ["owner", "reaped", "host-restart", "connection", "restart"];
+const QUIET_STOPS: readonly ExitReason[] = ["owner", "host-stop", "reaped", "host-restart", "connection", "restart"];
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 
 /** Marks the managers that were `working` when the previous host run ended: suspended, with the host-restart note. */

@@ -83,7 +83,7 @@ export class DriveWake {
     const now = this.now();
     const s = this.states.get(m.id) ?? emptyDriveState();
     const input: DriveInput = {
-      mode: m.mode, unattended: !!m.unattended, status: m.status, exitReason: m.exit?.reason ?? null, ownerCut: !!m.ownerStopHeld || stoppedExit(m),
+      mode: m.mode, unattended: !!m.unattended, status: m.status, exitReason: m.exit?.reason ?? null, ownerCut: !!m.ownerStopHeld || !!m.hostStopHeld || stoppedExit(m),
       lastEventAt: m.lastEventAt ? Date.parse(m.lastEventAt) : null, waiting: this.d.registry.waitingOn(m.id) !== null, lastTurnOk: m.lastTurnOk,
       restarts: m.restarts.length, paused: this.d.paused?.(m.id) ?? false, enabled, tasks: drivableTasks(db, m.id),
     };
