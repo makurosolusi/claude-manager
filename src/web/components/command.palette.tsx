@@ -110,15 +110,15 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
                   role="option"
                   aria-selected={index === active}
                   onClick={() => go(index)}
-                  className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-sm hover:bg-surface-hover", index === active && "bg-surface-hover")}
+                  className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-sm hover:bg-surface-hover", index === active && "bg-surface-hover", item.said && "py-1.5")}
                 >
                   <span className="flex min-w-0 items-center gap-2.5"><Lead item={item} />
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate">{item.label}</span>
-                      {item.said && <span className="line-clamp-2 pb-1 text-xs text-muted-foreground"><HitLine {...item.said} /></span>}
+                      {item.said && <span className="line-clamp-2 text-xs text-muted-foreground"><HitLine {...item.said} /></span>}
                     </span>
                   </span>
-                  <span className={cn("flex min-w-0 shrink-0 items-center gap-2", item.said && "self-start pt-2.5")}>
+                  <span className={cn("flex min-w-0 shrink-0 items-center gap-2", item.said && "self-start pt-0.5")}>
                     {item.hint && <span className="max-w-32 min-w-0 truncate text-xs text-muted-foreground sm:max-w-48">{item.hint}</span>}
                     {item.at && <span className="text-xs text-muted-foreground"><RelativeTime iso={item.at} /></span>}
                     {item.shortcut && <kbd aria-hidden className="shrink-0 rounded-sm border bg-muted px-1 font-mono text-[11px] text-muted-foreground max-sm:hidden">{item.shortcut}</kbd>}

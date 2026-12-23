@@ -78,6 +78,14 @@ describe("what is searched", () => {
     expect(texts(await built(), "kelinci")).toHaveLength(3);
   });
 
+  test("what the app puts before the first message of a started manager is not, also when a message turn comes that way", async () => {
+    const head = "You are elang (elang@toko), machine laptop, project toko.\n\nclaude-manager's features (owner's words → command). gajahfitur\n\nFull brain: /x (gajahotak)\n\n";
+    chat(uuid(1), [user(`${head}rapikan gajah`), user(`${head}${MESSAGE_TURN_HEAD}T1 from Budi: gajahrahasia`), answer("Budi bilang gajahrahasia")]);
+    const ix = await built();
+    expect(texts(ix, "gajah")).toEqual(["rapikan gajah"]);
+    expect(texts(ix, "machine")).toEqual([]);
+  });
+
   test("a message turn that is read in two steps stays out", async () => {
     const path = chat(uuid(1), [user("pagi"), user(`${MESSAGE_TURN_HEAD}T1 from Budi: hai`)]);
     const ix = await built();

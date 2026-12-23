@@ -1,3 +1,4 @@
+import { withoutBriefing } from "../control/message.mark.ts";
 import { parsePeer } from "../managers/peer.message.ts";
 import { toMessage } from "../managers/transcript.read.ts";
 import { MESSAGE_TURN_HEAD, outsideMessageTurns } from "../peers/peers.turn.text.ts";
@@ -60,8 +61,9 @@ export function saidReader(state: SaidState): { take: (line: Buffer, offset: num
         outside = true;
         return null;
       }
-      const m = entry.isCompactSummary === true ? null : toMessage(entry, offset, true);
-      if (!m) return null;
+      const read = entry.isCompactSummary === true ? null : toMessage(entry, offset, true);
+      if (!read) return null;
+      const m = read.role === "user" ? { ...read, text: withoutBriefing(read.text) } : read;
       outside = !keep(m);
       if (outside || !m.ts) return null;
       const words = m.role === "user" ? ownWords(m.text) : m.text.trim();

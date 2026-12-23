@@ -21,6 +21,7 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { CENTRAL_AGENT_HINT, CENTRAL_NAME, isCentralRow, replyPlaceholder } from "@/lib/central.ts";
 import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
 import { SubtitleBar } from "@/components/subtitle.bar.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
@@ -38,6 +39,7 @@ import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, Rec
 import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useChatLocate, type LocateTarget } from "@/lib/chat.locate.ts";
+import { useChatPlace } from "@/lib/chat.place.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
@@ -90,7 +92,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;
-  const { scroll, standing } = useAnswerScroll(id, s.view.chat, act.earlier.items);
+  const { scroll, standing, answer } = useAnswerScroll(id, s.view.chat, act.earlier.items);
+  const draft = useDraftText();
   const phone = usePhone();
   // The request card is drawn (not hidden for this chat), so on a phone it can carry the team line.
   const [cardShown, setCardShown] = useState(false);
@@ -124,7 +127,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   // A chat that no longer exists keeps no draft.
   useEffect(() => { if (s.load.state === "not-found") clearDraft(chatDraftKey(id)); }, [s.load.state]);
   // Show in chat, and a link's `?locate=` once the first page of history is in.
-  const locator = useChatLocate(act.loadEarlier, s.load.state === "ready" && !!s.manager && !history && !act.earlier.loading);
+  const shown = s.load.state === "ready" && !!s.manager && !history;
+  // Without a link that names a message, a chat opens where he last read. Not while its first page loads; a later one is his own.
+  const [placed, setPlaced] = useState(false);
+  useEffect(() => { if (shown && !act.earlier.loading) setPlaced(true); }, [shown, act.earlier.loading]);
+  useChatPlace(id, scroll, { ready: placed, answer: answer.mark, unread: answer.unread, loadEarlier: act.loadEarlier });
+  const locator = useChatLocate(act.loadEarlier, shown && !act.earlier.loading);
 
   const waiting = s.approvals.filter((a) => a.status === "pending").length + requests.filter((r) => r.status === "pending").length;
   const before = useRef(waiting);
@@ -239,7 +247,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, compact: runningShown ? "alert" : "slim" }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
+          <SimilarRequest draft={draft} />
           <WorkspaceComposer
+            onDraft={draft.type}
             managerId={id}
             draftKey={chatDraftKey(id)}
             allowQuestion

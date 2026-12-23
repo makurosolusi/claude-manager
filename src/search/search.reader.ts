@@ -158,7 +158,8 @@ export class ChatReader {
         row = { n: 0, session: l.session, path: l.path, inode: l.inode, offset: at, cwd: null, near: null, outside: 0 };
         count += said.length;
         await breathe(said.length > 0);
-        if (said.length) { this.ix.merge(); await breathe(); }
+        // To the end each time: left behind, FTS5 would do it all at once inside a save.
+        while (said.length && !this.stopped && this.ix.merge()) await breathe(true);
       }
       return count;
     } finally {

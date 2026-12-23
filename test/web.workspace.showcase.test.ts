@@ -199,7 +199,7 @@ describe("rail", () => {
   test("an earlier chat's row: its title and age, who ran it on hover; two chats with one title differ by their full time on hover", () => {
     const row = (lastTs: string) => renderToStaticMarkup(createElement(PastRow, { id: "s1", title: "Fix login", by: managerMarkOf("manager")!.label, lastTs, busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onArchive: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
     const html = row("2026-12-05T15:05:00Z");
-    expect(html).toMatch(/title="Fix login\nRun by /);
+    expect(html).toContain('role="tooltip"'); // the peek: who ran it and the last sentence, drawn once he rests on the row (web.chat.find.test.tsx)
     const full = (h: string) => /<time [^>]*title="([^"]+)"/.exec(h)![1];
     expect(full(html)).not.toBe(full(row("2026-12-05T16:05:00Z")));
   });

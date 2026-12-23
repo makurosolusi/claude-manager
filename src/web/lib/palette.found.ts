@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlarmClock, File, FolderGit2, ListTodo, MessageSquare, NotebookPen } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { SessionRow } from "../../server/dashboard.types.ts";
-import type { Task } from "../../tasks/tasks.types.ts";
+import { taskRef, type Task } from "../../tasks/tasks.types.ts";
 import { hitHref, useChatSearch, type ChatHit } from "./chat.search.client.ts";
 import { REOPEN_PARAM } from "./chat.reopen.ts";
 import { hashHref, parseHash } from "./hash.route.ts";
@@ -47,7 +47,7 @@ export const hitRows = (hits: readonly ChatHit[], q: string, names: Readonly<Rec
   hits.map((h) => ({ id: `c:${h.message}`, group: "Chats", label: names[h.session] ?? h.title, hint: `${h.project}${h.archived ? " · Archived" : ""}`, at: h.at, said: { line: h.line, marks: h.marks }, href: hitHref(h, q), icon: MessageSquare }));
 
 const taskRows = (tasks: readonly Pick<Task, "id" | "title" | "status" | "cwd">[]): PaletteItem[] =>
-  tasks.slice(0, MAX.tasks).map((t) => ({ id: `t:${t.id}`, group: "Tasks", label: t.title, hint: `${folderOf(t.cwd)} · ${t.status.replace("_", " ")}`, href: hashHref("/workspace", { view: "tasks", scope: "all", task: String(t.id) }), icon: ListTodo }));
+  tasks.slice(0, MAX.tasks).map((t) => ({ id: `t:${t.id}`, group: "Tasks", label: t.title, hint: `${folderOf(t.cwd)} · ${t.status.replace("_", " ")}`, href: hashHref("/workspace", { view: "tasks", scope: "all", task: taskRef(t.id) }), icon: ListTodo }));
 
 export const reminderRows = (list: readonly Reminder[], q: string): PaletteItem[] =>
   list.filter((r) => wordHit(q, wordsOf(r.text)) === 2).slice(0, MAX.reminders).map((r) => ({ id: `r:${r.id}`, group: "Reminders", label: r.text, hint: fmtDueExact(r.due), href: hashHref("/reminders", { q: r.id }), icon: AlarmClock }));
