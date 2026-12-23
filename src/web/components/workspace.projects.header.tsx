@@ -1,4 +1,5 @@
 import { Bell, Brush, ChevronsLeft, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags } from "lucide-react";
+import { NextChatButton } from "@/components/chat.next.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { MoreEntry } from "@/components/workspace.header.more.tsx";
@@ -129,6 +130,7 @@ export function ProjectsHeader(p: HeaderProps) {
         </Tooltip>
       )}
       <h2 className="sr-only">Projects</h2><span aria-hidden className="flex-1" />
+      <NextChatButton onNavigate={p.onNavigate} />
       <Inbox items={p.attention} onOpen={p.onOpenItem} />
       <span className="relative inline-flex flex-none">
         <Popover align="end" label="More" trigger={(t) => (

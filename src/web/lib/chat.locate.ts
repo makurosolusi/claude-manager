@@ -1,25 +1,31 @@
 // Locate: scroll the chat to the message or tool call that showed an image, loading earlier pages of the transcript until it is there.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageAnchor } from "@/components/approval.parts.tsx";
+import { revealFound, type FoundTarget } from "./chat.found.ts";
 import { parseHash, withParams } from "./hash.route.ts";
 import { jumpToTool } from "./shells.view.ts";
 
-/** What showed the image: an owner's message (its uuid) or a tool call (its id). */
-export interface LocateTarget { kind: "user" | "tool"; uuid: string }
+/** What to show: what showed an image, an owner's message (its uuid) or a tool call (its id), or a message the search found. */
+export type LocateTarget = { kind: "user" | "tool"; uuid: string } | ({ kind: "said" } & FoundTarget);
 
-/** Most earlier pages Locate loads before it gives up. */
+/** Most earlier pages Locate loads before it gives up; a found message may stand far further back than an image he just saw. */
 export const LOCATE_MAX_PAGES = 20;
+export const FOUND_MAX_PAGES = 100;
 /** The text the chat shows when Locate gave up. */
 export const NOT_FOUND_TEXT = "Could not find this image in the chat.";
+export const FOUND_GONE_TEXT = "Could not bring up that message. It is further back in this chat.";
 const HIGHLIGHT_MS = 2000;
 const LOCATE_RE = /^(user|tool):(.{1,200})$/;
+const SAID_RE = /^said:([\w:-]{1,80})\/([\w:-]{0,80})\/(.{1,200})$/;
 
-/** `?locate=` value of a link that opens a chat at an image. */
-export const locateParam = (t: LocateTarget): string => `${t.kind}:${t.uuid}`;
+/** `?locate=` value of a link that opens a chat at an image or a found message. */
+export const locateParam = (t: LocateTarget): string => (t.kind === "said" ? `said:${t.message}/${t.near ?? ""}/${t.words}` : `${t.kind}:${t.uuid}`);
 /** The target in a `?locate=` value, or null when it is not one. */
 export function parseLocate(text: string | null | undefined): LocateTarget | null {
+  const s = text ? SAID_RE.exec(text) : null;
+  if (s) return { kind: "said", message: s[1]!, near: s[2] || null, words: s[3]! };
   const m = text ? LOCATE_RE.exec(text) : null;
-  return m ? { kind: m[1] as LocateTarget["kind"], uuid: m[2]! } : null;
+  return m ? { kind: m[1] as "user" | "tool", uuid: m[2]! } : null;
 }
 
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -34,19 +40,20 @@ function revealMessage(uuid: string): boolean {
 }
 
 /** Shows the target if the page has it. */
-export const revealTarget = async (t: LocateTarget): Promise<boolean> => (t.kind === "tool" ? jumpToTool(t.uuid) : revealMessage(t.uuid));
+export const revealTarget = async (t: LocateTarget): Promise<boolean> => (t.kind === "said" ? revealFound(t) : t.kind === "tool" ? jumpToTool(t.uuid) : revealMessage(t.uuid));
 const twoFrames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
 export interface LocateDeps { reveal: (t: LocateTarget) => Promise<boolean>; settle: () => Promise<void> }
 
 /**
  * Shows the target, loading one earlier page at a time (`loadEarlier` resolves true when a page came in) until it is on the page,
- * the start of the chat is reached, or LOCATE_MAX_PAGES pages were read. True when it was found.
+ * the start of the chat is reached, or LOCATE_MAX_PAGES (FOUND_MAX_PAGES) pages were read. True when it was found.
  */
 export async function locateImage(t: LocateTarget, loadEarlier: () => Promise<boolean>, d: LocateDeps = { reveal: revealTarget, settle: twoFrames }): Promise<boolean> {
+  const most = t.kind === "said" ? FOUND_MAX_PAGES : LOCATE_MAX_PAGES;
   for (let page = 0; ; page++) {
     if (await d.reveal(t)) return true;
-    if (page >= LOCATE_MAX_PAGES || !(await loadEarlier())) return false;
+    if (page >= most || !(await loadEarlier())) return false;
     // The page renders the new messages a frame or two after the state update.
     await d.settle();
   }
@@ -70,18 +77,31 @@ export function useChatLocate(loadEarlier: () => Promise<boolean>, ready: boolea
   load.current = loadEarlier;
   const locate = useCallback((t: LocateTarget) => {
     setNote(null);
+    const gone = t.kind === "said" ? FOUND_GONE_TEXT : NOT_FOUND_TEXT;
     locateImage(t, () => load.current()).then(
-      (found) => { if (!found) setNote(NOT_FOUND_TEXT); },
-      (e: unknown) => setNote(`${NOT_FOUND_TEXT} (${(e as Error).message})`),
+      (found) => { if (!found) setNote(gone); },
+      (e: unknown) => setNote(`${gone} (${(e as Error).message})`),
     );
   }, []);
   const asked = useRef<LocateTarget | null | undefined>(undefined);
-  useEffect(() => {
-    if (asked.current === undefined) asked.current = takeLocateParam();
-    if (!ready || !asked.current) return;
+  const isReady = useRef(ready);
+  isReady.current = ready;
+  const run = useCallback(() => {
+    if (!isReady.current || !asked.current) return;
     const t = asked.current;
     asked.current = null;
     locate(t);
-  }, [ready, locate]);
+  }, [locate]);
+  useEffect(() => {
+    if (asked.current === undefined) asked.current = takeLocateParam();
+    run();
+  }, [ready, run]);
+  // A link into the chat that is already open changes only the address.
+  useEffect(() => {
+    const chat = parseHash(location.hash).params.get("chat");
+    const on = () => { const t = parseHash(location.hash).params.get("chat") === chat ? takeLocateParam() : null; if (t) { asked.current = t; run(); } };
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, [run]);
   return { locate, note, clearNote: () => setNote(null) };
 }

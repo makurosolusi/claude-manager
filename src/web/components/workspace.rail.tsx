@@ -8,12 +8,14 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { ProjectsPane } from "@/components/workspace.projects.tsx";
-import { ROW } from "@/components/workspace.recents.tsx";
+import { ChatsFound } from "@/components/workspace.chats.found.tsx";
+import { CHAT_ROW_ATTR, ROW } from "@/components/workspace.recents.tsx";
 import { SelectionBar } from "@/components/workspace.recents.parts.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useChatSearch } from "@/lib/chat.search.client.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
@@ -73,7 +75,9 @@ interface Ask { op: "archive" | "delete"; title: string; body: string; label: st
 
 const DELETE_BODY = `They leave the list; a chat that is working is kept and named. ${KEPT_NOTE}`;
 const titleOf = (m: ManagerRow): string => rowTitle(m, chatTitle(m));
-const FOOT = "flex-1 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground";
+/** Lines shown of what was said, under the titles that match. */
+const SAID_ROWS = 8;
+const FOOT ="flex-1 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground";
 
 /** The left column: the projects pane (collapses to a strip), and below it the chats of the project in view. */
 export function WorkspaceRail(p: Props) {
@@ -105,7 +109,7 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
     setFailure(null);
     const r = await runContinue(o);
     setBusyId(null);
-    if (r.ok) { location.hash = workspaceHref(root?.id, r.id); onNavigate(); }
+    if (r.ok) { location.hash = workspaceHref(root?.id, r.id); setQ(""); onNavigate(); }
     else setFailure("Could not reopen that chat. It may be open somewhere else.");
   };
   const act = (what: string, run: () => Promise<unknown>, then?: () => void) => {
@@ -116,6 +120,14 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
   const past = recents.past.map((o): PastItem => ({ kind: "past", o, title: names[o.sessionId] ?? o.title ?? "Earlier chat", at: o.lastTs }));
   const items: Item[] = [...live, ...past];
   const needle = q.trim().toLowerCase();
+  const said = useChatSearch(archived || !root ? "" : q, { root: root?.id, limit: SAID_ROWS });
+  const list = useRef<HTMLDivElement>(null);
+  /** Opens the first row; `eager`: Enter came before there was one, so the first to arrive opens. */
+  const eager = useRef(false);
+  const openFirst = () => { const row = list.current?.querySelector<HTMLElement>(`[${CHAT_ROW_ATTR}] :is(a,button)`); row?.click(); return !!row; };
+  useEffect(() => { if (eager.current && !said.busy) { eager.current = false; openFirst(); } }, [said.busy]);
+  /** A chat was opened from the search: the list is whole again. */
+  const opened = () => { setQ(""); onNavigate(); };
   const found = (i: Item) => i.title.toLowerCase().includes(needle);
   const open = live.filter(found);
   const groups = groupRecents(past.filter(found), (i) => i.at, new Date());
@@ -151,20 +163,23 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
       {panel.open && <div className="px-2 pt-1">
         <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
           <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
-          <input type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); } }} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
+          <input type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => { eager.current = false; setQ(e.target.value); }} onKeyDown={(e) => {
+            if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); }
+            else if (e.key === "Enter" && needle && !e.nativeEvent.isComposing) { e.preventDefault(); if (!openFirst()) eager.current = said.busy; }
+          }} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
         </label>
       </div>}
-      {panel.open && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onKeyDown={(e) => { if (picked.size && takeEscape(e)) clearPicks(); }}>
+      {panel.open && <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2" onKeyDown={(e) => { if (picked.size && takeEscape(e)) clearPicks(); }}>
         {archived && <ArchivedList key={clean.version} root={root?.id} names={names} query={q} onRestored={() => onChanged?.()} onTrash={(id, title) => clean.del([{ id, live: false, sessionId: id, title }])} />}
         {!archived && !recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
         {!archived && recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Your chats will show up here.</p>}
-        {!archived && recents.loaded && items.length > 0 && order.length + open.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">No chat matches “{q.trim()}”.</p>}
         {!archived && (
-          <ChatsList view={view} open={open} past={groups} hrefOf={(id) => workspaceHref(root?.id, id)} chatId={chatId} onNavigate={onNavigate} busyId={busyId} byOf={(o) => managerMarkOf(o.agent, teams)?.label}
+          <ChatsList view={view} open={open} past={groups} hrefOf={(id) => workspaceHref(root?.id, id)} chatId={chatId} onNavigate={opened} busyId={busyId} byOf={(o) => managerMarkOf(o.agent, teams)?.label}
             selectOf={(k) => ({ mode: picked.size > 0, on: picked.has(k), pick: (range) => pick(k, range) })} onOpenPast={(o) => void resume(o)}
             onRename={(i, name) => (i.kind === "live" ? act("rename the chat", () => rename(i.c.id, name)) : setName(i.o.sessionId, name))} onArchive={(i) => clean.archive([pickOf(i)])} onDelete={(i) => clean.del([pickOf(i)])}
             onClear={(group, list) => setAsk({ op: "archive", title: clearTitle(list.length, group), label: `Clear ${plural(list.length, "chat")}`, picks: list.map(pickOf), body: "They leave the list. The conversations stay saved on this computer, and you can bring them back from Archived." })} />
         )}
+        {!archived && needle && <ChatsFound query={q.trim()} found={said} titles={open.length + groups.length > 0} names={names} onOpen={opened} />}
         {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
         {!archived && chosen.length > 0 && <SelectionBar count={chosen.length} onCancel={clearPicks} onArchive={() => bulkArchive(chosen)} onDelete={() => bulkDelete(chosen)}
           block={blocked.length ? `${plural(blocked.length, "selected chat")} can't be deleted while ${blocked.length === 1 ? "it is" : "they are"} working or waiting for you. Deselect ${blocked.length === 1 ? "it" : "them"}.` : null} />}

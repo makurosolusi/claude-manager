@@ -7,7 +7,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
 import { loadBootState } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
-import { titleFacts, withTitles } from "../src/server/chat.title.facts.ts";
+import { sayingTitles, titleFacts, withTitles } from "../src/server/chat.title.facts.ts";
 import { backfillTitles, forkTitle, mergeTitle, renameTitle, resolveChatTitle, titleArgs, TITLE_RANK, type SavedTitle } from "../src/server/chat.title.ts";
 import { chatTitle } from "../src/web/lib/workspace.use.ts";
 import { useTempHome } from "./test.home.ts";
@@ -50,6 +50,37 @@ describe("resolveChatTitle priority", () => {
     expect(t).toBe(`line one ${"word ".repeat(13)}word…`);
     expect(Array.from(t).length).toBeLessThanOrEqual(80);
     expect(resolveChatTitle(rec(), { firstPrompt: "x".repeat(200) }).title).toBe(`${"x".repeat(79)}…`);
+  });
+});
+
+describe("a title that says nothing", () => {
+  test("\"baru\" gives way to what he asked for next, whatever its source; a name he gave never does", () => {
+    const ask = { title: "Rapikan halaman masuk", rank: TITLE_RANK.prompt } as const;
+    for (const titleRank of [TITLE_RANK.sessionName, TITLE_RANK.prompt]) {
+      const r = rec({ title: "baru", titleRank });
+      expect(mergeTitle(r, ask)).toBe(true);
+      expect(r).toMatchObject({ title: ask.title, titleRank: ask.rank });
+      expect(mergeTitle(r, { title: "lanjut", rank: TITLE_RANK.sessionName })).toBe(false); // and never back
+    }
+    const named = rec({ name: "baru", title: "baru", titleRank: TITLE_RANK.rename });
+    expect(mergeTitle(named, ask)).toBe(false);
+    expect(resolveChatTitle(named, { firstPrompt: ask.title })).toEqual({ title: "baru", rank: TITLE_RANK.rename });
+    expect(resolveChatTitle(rec(), { sessionTitle: "Lanjut", firstPrompt: ask.title })).toEqual({ ...ask });
+    expect(resolveChatTitle(rec(), { firstPrompt: "baru" })).toEqual({ title: "baru", rank: TITLE_RANK.prompt }); // nothing better was said yet
+  });
+
+  test("the first message that says something is read from the DB, for an open chat and for one in the history", async () => {
+    const db = openDb();
+    db.run("INSERT INTO sessions (id, title) VALUES ('c-1', NULL), ('c-2', 'test')");
+    for (const [i, [id, text]] of [["c-1", "baru"], ["c-1", "lanjut"], ["c-1", "Rapikan halaman masuk"], ["c-1", "Ganti warna"], ["c-2", "ok"]].entries()) {
+      db.run("INSERT INTO prompts (uuid, session_id, ts, text) VALUES (?, ?, ?, ?)", [`u${i}`, id!, `2026-12-20T08:0${i}:00Z`, text!]);
+    }
+    const saved: SavedTitle[] = [];
+    const [row] = await withTitles(db, [rec({ title: "baru", titleRank: TITLE_RANK.prompt })], async (_id, t) => void saved.push(t), true);
+    expect(row!.title).toBe("Rapikan halaman masuk");
+    expect(saved).toEqual([{ title: "Rapikan halaman masuk", rank: TITLE_RANK.prompt }]);
+    expect([...sayingTitles(db, [{ id: "c-1", title: "baru" }, { id: "c-2", title: "test" }, { id: "c-3", title: "Halaman depan" }])]).toEqual([["c-1", "Rapikan halaman masuk"]]);
+    db.close();
   });
 });
 

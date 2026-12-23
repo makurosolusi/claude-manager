@@ -13,13 +13,16 @@ import { otherWordScore, PAGE_WORDS } from "./palette.words.ts";
 import { INBOX_PARTS, INBOX_PATH, inboxPartHref, NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
-export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Managers", "Agents", "Divisions", "Sessions"] as const;
+export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Projects", "Chats", "Tasks", "Notes", "Reminders", "Files", "Managers", "Agents", "Divisions"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 export interface PaletteItem {
   id: string;
   group: PaletteGroup;
   label: string;
   hint?: string;
+  /** What was said that matches, under the label, and when. */
+  said?: { line: string; marks: readonly [number, number][] };
+  at?: string;
   href: string;
   /** An action row: Enter runs this instead of going to `href`. */
   run?: () => void;
@@ -39,8 +42,8 @@ export interface PaletteItem {
 /** Agents and divisions for the palette, from one /api/divisions read. */
 export type PaletteTeam = Pick<DivisionsResponse, "items" | "pool">;
 
-/** Rows shown per group; sessions are capped by the request's pageSize. */
-const GROUP_MAX: Record<PaletteGroup, number> = { Actions: 4, Pages: 6, Settings: 6, Managers: 5, Agents: 6, Divisions: 4, Sessions: 8 };
+/** Rows shown per group matched here; palette.found.ts caps its own. */
+const GROUP_MAX = { Actions: 4, Pages: 6, Settings: 6, Managers: 5, Agents: 6, Divisions: 4 } as const;
 /** Typed-verb rows shown (palette.verbs.ts), ahead of the other Actions. */
 const VERB_MAX = 6;
 /** Wait after the last keystroke before asking the server for sessions. */
@@ -94,8 +97,6 @@ const divisionItems = (team: PaletteTeam | undefined): PaletteItem[] =>
     const nick = personaFor(d.manager, team!.pool).nickname;
     return { id: `d:${d.id}`, group: "Divisions", label: d.name, hint: `${nick} · ${d.roster.length} ${d.roster.length === 1 ? "agent" : "agents"}`, href: `#/divisions/${encodeURIComponent(d.id)}`, keywords: `${nick} ${d.id}`, color: d.color ?? "slate" };
   });
-const sessionItems = (ss: SessionRow[]): PaletteItem[] =>
-  ss.map((s) => ({ id: `s:${s.id}`, group: "Sessions" as const, label: s.title ?? s.id.slice(0, 8), hint: s.project_cwd ? base(s.project_cwd) : undefined, href: `#/sessions/${encodeURIComponent(s.id)}` }));
 
 /**
  * A keyword hit ranks just below the same hit on the label; -1 = no hit. Matched word by word, like Settings (bestIn): every typed
@@ -120,8 +121,8 @@ const rank = (q: string, items: PaletteItem[], typos = false) => q.replace(/\s+/
   .sort((a, b) => b.s - a.s)
   .map((x) => x.it);
 
-/** Merges the sources into one flat list in PALETTE_GROUPS order; typed verbs come first, unranked, in Actions. Settings show only for a query (palette.settings.ts). Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); sessions arrive already filtered by the server. */
-export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionRow[], team?: PaletteTeam, actions: PaletteItem[] = [], verbs: PaletteItem[] = []): PaletteItem[] {
+/** Merges the sources into one flat list in PALETTE_GROUPS order; typed verbs come first, unranked, in Actions. Settings show only for a query (palette.settings.ts). Pages, managers, agents and divisions are fuzzy-filtered here (name or keywords); `found` (palette.found.ts) arrives already matched. */
+export function mergeItems(q: string, managers: ManagerRow[], found: readonly PaletteItem[], team?: PaletteTeam, actions: PaletteItem[] = [], verbs: PaletteItem[] = []): PaletteItem[] {
   const ranked = (typos: boolean) => [
     ...rank(q, actions, typos).slice(0, GROUP_MAX.Actions),
     ...rank(q, pageItems(), typos).slice(0, GROUP_MAX.Pages),
@@ -132,7 +133,8 @@ export function mergeItems(q: string, managers: ManagerRow[], sessions: SessionR
   ];
   const exact = ranked(false);
   // Typo hits only when nothing matched for real, so a near-miss in an earlier group never sits above a real hit in a later one.
-  return [...verbs.slice(0, VERB_MAX), ...(exact.length ? exact : ranked(true)), ...sessionItems(sessions).slice(0, GROUP_MAX.Sessions)];
+  const all = [...verbs.slice(0, VERB_MAX), ...(exact.length || (q.trim() && found.length) ? exact : ranked(true)), ...found];
+  return PALETTE_GROUPS.flatMap((g) => all.filter((i) => i.group === g)); // the cursor walks this list, so it has the order on screen
 }
 
 /** Splits a flat list into groups, keeping each item's flat index (the keyboard cursor runs over the flat list). */

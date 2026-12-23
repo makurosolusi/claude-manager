@@ -37,7 +37,8 @@ export function useAnswerScroll(chatId: string, chat: ChatState, earlier: readon
     const t = setTimeout(() => { if (onScreen()) saveAnswerRead(chatId, mark); }, READ_AFTER_MS);
     return () => clearTimeout(t);
   }, [chatId, mark, scroll.atBottom]);
-  return { scroll, standing: scroll.reading && !scroll.atBottom && scroll.unseen === 0 };
+  const unread = () => !!answer && !watched.current.has(answer.id) && readAnswer(chatId) !== answer.mark;
+  return { scroll, standing: scroll.reading && !scroll.atBottom && scroll.unseen === 0, answer: { mark: mark ?? null, unread } };
 }
 
 /** "Jump to end", while the view stands at the first line of a new long answer. */

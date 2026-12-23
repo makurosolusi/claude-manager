@@ -1,5 +1,6 @@
 import { useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
+import { ChatPeek } from "@/components/chat.peek.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { RowMeta, UnreadDot } from "@/components/workspace.projects.mark.tsx";
@@ -49,11 +50,12 @@ export function LiveRow({ c, hint, href, current, onNavigate, open, drag, edge, 
   return (
     <li className="group/row relative" {...{ [CHAT_ROW_ATTR]: c.id }} onContextMenu={openMenu} {...drag}>
       {edge}
-      <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} title={hint} className={cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg")}
+      <a href={href} draggable={false} role={select.mode && picks ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode && picks ? select.on : undefined} className={cn(CHAT_ROW, (current || select.on) && "bg-tone-info-bg")}
         onClick={(e) => { if (picks && (select.mode || isSelectClick(e))) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
         {select.mode && picks && <SelectMark on={select.on} />}
         <Lines title={c.title} strong={current} unread={c.unread}><RowMeta mark={markOf(c.state)} words={words} facts={[c.pinned && "Pinned", c.terminal && "In terminal", c.call ?? c.animal]} at={c.at} /></Lines>
       </a>
+      <ChatPeek session={c.sessionId} words={words} hint={hint} />
       {picks && <RowMenu title={c.title} open={open} block={c.deleteBlock} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onArchive={onArchive} onDelete={() => setAsking(true)} />}
       {picks && <DeleteDialog open={asking} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }} />}
     </li>
@@ -69,12 +71,13 @@ export function PastRow({ id, title, by, lastTs, busy, disabled, onOpen, onRenam
   if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename(name); }} />;
   return (
     <li className="group/row relative" {...{ [CHAT_ROW_ATTR]: id }} onContextMenu={openMenu}>
-      <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} title={by ? `${title}\n${by}` : title} className={cn(CHAT_ROW, select.on && "bg-tone-info-bg")}
+      <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} className={cn(CHAT_ROW, select.on && "bg-tone-info-bg")}
         onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
         {select.mode && <SelectMark on={select.on} />}
         <Lines title={title}><RowMeta mark={null} words="" facts={[]} at={lastTs} /></Lines>
         {busy && <LoaderCircle aria-label="Opening" className="size-3.5 flex-none motion-safe:animate-spin" />}
       </button>
+      <ChatPeek session={id} words="" hint={by ? `${title}\n${by}` : title} />
       <RowMenu title={title} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onArchive={onArchive} onDelete={() => setAsking(true)} />
       <DeleteDialog open={asking} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }} />
     </li>

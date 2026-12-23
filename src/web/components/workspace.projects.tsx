@@ -21,7 +21,9 @@ import { useTeams } from "@/components/managers.persona.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { useLiveWorkers, workingFor } from "@/lib/agents.live.ts";
 import { boardLineOf } from "@/lib/board.line.ts";
+import { nextWaiting, waitingChats, waitingHref } from "@/lib/chat.next.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { getNeeds } from "@/lib/needs.store.ts";
 import { forgetRoute } from "@/lib/workspace.sidebar.forget.ts";
 import { plural } from "@/lib/format.ts";
 import { managerMarkOf } from "@/lib/workspace.manager.mark.ts";
@@ -150,7 +152,11 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
       else if (k.kind === "collapse") collapse(!collapsed);
       else if (k.kind === "rail") { if (collapsed) r.toggle(); } // the compact rail exists only beside the collapsed strip
       else if (k.kind === "jump") { const p = inOrder[k.n - 1]; if (p) open(p.root.id); }
-      else { const a = nextNeedsYou(m.attention, cur); if (a) open(a.root, a.chat); }
+      else {
+        const to = nextWaiting(waitingChats(getNeeds().view?.items ?? []), cur); // the button's list; the rows' own marks when it has none
+        const a = to ? undefined : nextNeedsYou(m.attention, cur);
+        if (to) { location.hash = waitingHref(to); onNavigate(); } else if (a) open(a.root, a.chat);
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

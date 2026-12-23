@@ -3,6 +3,7 @@ import { withoutMarks } from "../../attachments/picture.marks.ts";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { HowItWorks, TeamHero } from "@/components/workspace.hero.tsx";
 import { TeamStarters } from "@/components/workspace.starters.tsx";
+import { SimilarRequest, useDraftText } from "@/components/request.similar.tsx";
 import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CapCard, HostDownCard, ProblemCard } from "@/components/workspace.states.tsx";
@@ -62,6 +63,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   useEffect(() => { carry?.settled(); return () => carry?.left(); }, []);
   const cap = failed ? parseCap(failed.detail) : null;
   const data = useHeroData();
+  const typing = useDraftText();
   // Not resolved yet: the loading hero (a team face, Send off), never plain Claude as a stand-in.
   const hero = agent ? heroOf(agent, data.snap) : heroOf("manager", undefined);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
@@ -95,6 +97,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
           : failed && <ProblemCard readOnly={readOnly} problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
         {failed?.plain && !failed.down && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
+        <SimilarRequest draft={typing} />
         <WorkspaceComposer
           draftKey={newChatDraftKey(root.id)}
           onSend={(t, i) => start(t, i)}
@@ -108,7 +111,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           insert={insert}
           placeholder={placeholderFor(hero, root.name)}
           onBrowse={onBrowse}
-          onDraft={carry && ((t) => carry.typed(withoutMarks(t)))} // the pictures stay in this folder's own draft
+          onDraft={(t) => { typing.type(t); carry?.typed(withoutMarks(t)); }} // the pictures stay in this folder's own draft
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
           options={<ChatOptions role={agent && { value: agent, cwd: root.id, confirm: false, onPick: onAgent }} agent={agent === "claude" ? agent : hero.agent ?? null} cwd={root.id}
             model={{ picked: model, busy: false, onPick: (m) => { setModel(m ?? undefined); rememberModel(root.id, m); } }}
