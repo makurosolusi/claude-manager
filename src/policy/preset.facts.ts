@@ -100,9 +100,16 @@ export function managerMode(cwd: string, policy: Config["policy"], managed?: () 
   if (!active) return undefined;
   const files = modeFiles(cwd, managed);
   if (active.mode && modeOf(getKey(files.find((f) => f.scope === "user")?.settings ?? {}, MODE_KEY)) !== active.mode) return undefined;
+  return modeSetIn(files) ?? "auto";
+}
+
+/** The mode Claude Code's own settings name for `cwd`; undefined when they name none. */
+export const settingsMode = (cwd: string, managed?: () => string[]): PermissionMode | undefined => modeSetIn(modeFiles(cwd, managed));
+
+function modeSetIn(files: ReturnType<typeof modeFiles>): PermissionMode | undefined {
   const mode = files.flatMap((f) => {
     const m = modeOf(getKey(f.settings, MODE_KEY));
     return m && !((f.scope === "project" || f.scope === "local") && USER_ONLY_MODES.includes(m)) ? [m] : [];
-  }).at(-1) ?? "auto";
+  }).at(-1);
   return mode === "bypassPermissions" && files.some((f) => disables(f.settings, "disableBypassPermissionsMode")) ? "default" : mode;
 }

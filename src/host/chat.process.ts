@@ -81,6 +81,11 @@ export class ChatProcess {
     return this.port.pid;
   }
 
+  /** The permission mode it last said it runs in; "" before it said one. */
+  get mode(): string {
+    return this.permissionMode;
+  }
+
   /** Stdout bytes handled so far (file ports; 0 on pipes), for the out-file cap. */
   outBytes = (): number => this.port.files?.offsets().out ?? 0;
 

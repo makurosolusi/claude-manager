@@ -64,6 +64,7 @@ import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { agentKeyOf, classifyProblem, pausedNote, pausedResumable, rememberAgent, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
+import { modeBackLine } from "@/lib/workspace.task.mode.ts";
 import { mentionCandidates } from "@/lib/workspace.mention.ts";
 import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
 import { speakerName, speakerOf } from "@/lib/workspace.persona.ts";
@@ -225,9 +226,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },
   };
   const panelWorker = findWorker(openWorker, s.view.workerViews);
-  const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
+  const changeMode = (next: Parameters<typeof setPermissionMode>[1], task = false) => {
     setModeError(null);
-    setPermissionMode(id, next).then((r) => { setMode(next); setModeNote(r.applied === "next-start" ? "Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
+    setPermissionMode(id, next, task).then((r) => { if (!task) setMode(next);setModeNote(r.applied === "next-start" ? "Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
   };
   const after = (
     <>
@@ -266,7 +267,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
           {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
           <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
-          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
@@ -293,7 +294,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             options={<ChatOptions agent={m.agent} cwd={m.cwd}
               role={central ? { fixed: CENTRAL_NAME, reason: CENTRAL_AGENT_HINT } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
               model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}
-              mode={{ changed: mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: changeMode }} />}
+              mode={{ changed: mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: changeMode, task: { on: !!m.modeTask, back: m.modeTask?.back, onPick: () => changeMode("bypassPermissions", true) } }} />}
           />
         </div>
       </div>

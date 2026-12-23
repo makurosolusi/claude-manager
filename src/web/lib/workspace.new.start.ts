@@ -12,7 +12,7 @@ import type { AgentKey } from "./workspace.model.ts";
 export const TITLE_MAX = 60;
 
 /** `confirmNew`: the owner chose "Start another manager anyway" next to the project's live manager. */
-export interface FirstMessage { text: string; images: { id: string }[]; model?: string; mode: PermissionMode | null; confirmNew?: boolean }
+export interface FirstMessage { text: string; images: { id: string }[]; model?: string; mode: PermissionMode | null; /** "Don't ask" for this first task only. */ taskOnly?: boolean; confirmNew?: boolean }
 export interface StartDeps { startChat: typeof startChat; setManagerModel: typeof setManagerModel; setPermissionMode: typeof setPermissionMode; send: typeof sendWorkspaceMessage; rename: typeof rename }
 const LIVE: StartDeps = { startChat, setManagerModel, setPermissionMode, send: sendWorkspaceMessage, rename };
 
@@ -27,6 +27,7 @@ export async function startFirstChat(rootId: string, key: AgentKey, msg: FirstMe
     started = true;
     if (msg.model) await d.setManagerModel(m.id, msg.model);
     if (msg.mode) await d.setPermissionMode(m.id, msg.mode);
+    if (msg.taskOnly) await d.setPermissionMode(m.id, "bypassPermissions", true);
     await d.send(m.id, msg.text, msg.images);
     // Only a message that fits whole becomes the name; a longer one is left to the host's own title (prompt text with "…", or folder · day).
     const title = msg.text.trim().replace(/\s+/g, " ");

@@ -29,6 +29,7 @@ import { kickPeople } from "../people/people.host.ts";
 import type { BoardSummary } from "../board/board.types.ts";
 import { titleArgs } from "../server/chat.title.ts";
 import { recordSpoken } from "../voice/voice.spoken.ts";
+import type { ModeAnchor } from "./task.mode.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -88,6 +89,8 @@ export interface DispatchDeps extends ContinueDeps {
   changes?: { handlers: () => HostHandlers };
   /** The Work board's one-line summary of a manager; `list` rows carry it as `board`. */
   board?: { summary(id: string): BoardSummary | undefined };
+  /** The request "Don't ask" for one task is given for; unset without a task database (it is refused then). */
+  taskAnchor?: (id: string) => ModeAnchor;
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
   stopping?: () => boolean;
   /** Config for `start { division }` (resolves to the division's manager agent); without it a division is refused. */
@@ -162,7 +165,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     ...d.budget?.handlers(),
     ...modelHandlers(reg),
-    ...permissionModeHandlers(reg),
+    ...permissionModeHandlers(reg, d.taskAnchor),
     ...d.grants?.handlers(),
     ...d.changes?.handlers(),
     list: () => ({ managers: reg.list().map((m) => ({ ...m, suspendedSince: suspendedSince(m), waitingOn: reg.waitingOn(m.id) ?? d.drive?.waitingOn(m.id) ?? null, board: d.board?.summary(m.id) })) }),

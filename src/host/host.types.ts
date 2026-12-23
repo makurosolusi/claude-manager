@@ -198,7 +198,7 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
    * Switches the permission mode (default, acceptEdits, plan, auto, dontAsk; 400 otherwise, 404 unknown). A live chat child switches now
    * (`applied: "live"`, 5 s ack); with no child or no ack the mode is kept for the next start (`"next-start"`, `reason` says why).
    */
-  permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
+  permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean; /** bypassPermissions for the current request only: the host puts the mode before it back (task.mode.ts). */ task?: true }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string; /** false = an agent named it: a replaceable title, not the owner's rename. */ owner?: boolean }; result: ManagerRecord };
   /** Sets the manager's call name (2-24 of a-z, 0-9, "-"; unique on this device, else 409); null picks a new animal. 400 bad name, 404. */

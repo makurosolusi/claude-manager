@@ -59,6 +59,8 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   const [model, setModel] = useState<string | undefined>(() => readLastModel(root.id));
   // null = the user did not pick one: the chat starts in the mode Claude Code is configured for (never overridden).
   const [mode, setMode] = useState<PermissionMode | null>(null);
+  /** "Don't ask" for the first task only; `mode` stays the one it goes back to. */
+  const [taskOnly, setTaskOnly] = useState(false);
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<(StartFailure & ReturnType<typeof failureActions> & { exists?: ReturnType<typeof existingActions>; cancel?: () => void }) | null>(null);
 
@@ -76,7 +78,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
     if (!key) return false;
     setStarting(true);
     setFailed(null);
-    const r = await startFirstChat(root.id, key, { text, images, model, mode, confirmNew });
+    const r = await startFirstChat(root.id, key, { text, images, model, mode, taskOnly, confirmNew });
     setStarting(false);
     if (!r.ok && r.failure.down) {
       // Nothing runs that could take it: the message goes back into the box, and the bar over the box says why.
@@ -125,7 +127,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
           options={<ChatOptions role={agent && { value: agent, cwd: root.id, confirm: false, onPick: onAgent }} agent={agent === "claude" ? agent : hero.agent ?? null} cwd={root.id}
             model={{ picked: model, busy: false, onPick: (m) => { setModel(m ?? undefined); rememberModel(root.id, m); } }}
-            mode={{ changed: mode, running: null, picked: undefined, live: false, onPick: setMode }} />}
+            mode={{ changed: mode, running: null, picked: undefined, live: false, onPick: (m) => { setTaskOnly(false); setMode(m); }, task: { on: taskOnly, back: mode ?? undefined, onPick: () => setTaskOnly(true) } }} />}
         />
         </div>
         <TeamStarters starters={startersFor(hero, root.name)} onPick={put} />

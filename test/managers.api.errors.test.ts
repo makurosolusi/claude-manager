@@ -4,6 +4,7 @@ import { stageImage } from "../src/server/workspace.upload.ts";
 import { ID, LAN, LAN_SESSION, LOOP, OTHER, PORT, UUID, call, calls, h, lastCall, req, useManagersApi } from "./managers.api.fixture.ts";
 import { HostDownError } from "../src/host/host.client.ts";
 import { withHost } from "../src/server/managers.api.ts";
+import { routeIdAction } from "../src/server/managers.id.api.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -68,6 +69,18 @@ describe("managers REST, errors", () => {
     expect((await call(req("POST", path, { mode: "bypassPermissions", confirm: "yes" }))).status).toBe(400);
     await call(req("POST", path, { mode: "bypassPermissions", confirm: true }));
     expect(lastCall()).toEqual({ verb: "permissionMode", args: { managerId: ID, mode: "bypassPermissions", by: "loopback", confirm: true } });
+  });
+
+  test("\"Don't ask\" for one task: the same yes, and only from the owner", async () => {
+    const path = `/api/managers/${ID}/permission-mode`;
+    calls.length = 0;
+    expect((await call(req("POST", path, { mode: "bypassPermissions", task: true }))).status).toBe(409);
+    expect((await call(req("POST", path, { mode: "plan", task: true }))).status).toBe(400);
+    expect((await call(req("POST", path, { mode: "bypassPermissions", confirm: true, task: "yes" }))).status).toBe(400);
+    expect((await routeIdAction(path, { mode: "bypassPermissions", confirm: true, task: true }, `manager:${OTHER}`)).status).toBe(403); // an agent
+    expect(calls).toEqual([]);
+    await call(req("POST", path, { mode: "bypassPermissions", confirm: true, task: true }));
+    expect(lastCall()).toEqual({ verb: "permissionMode", args: { managerId: ID, mode: "bypassPermissions", by: "loopback", confirm: true, task: true } });
   });
 
   test("bad input → 400 and the host is not called", async () => {

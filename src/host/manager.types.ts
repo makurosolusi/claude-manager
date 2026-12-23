@@ -61,6 +61,8 @@ export interface RegistryDeps {
   mod?: () => Promise<ModLaunch | null>;
   /** The permission mode the next child starts in (the active preset, `managerMode`); undefined = the host's own default. Must not throw. */
   permissionMode?: (rec: ManagerRecord) => PermissionMode | undefined;
+  /** The mode Claude Code's own settings start a chat of `rec` in (`settingsMode`), for a chat nothing else names a mode of. */
+  settingsMode?: (rec: ManagerRecord) => PermissionMode | undefined;
 }
 
 /** Extra child inputs of the mod (from `modSpawnExtras`): the plugin dir (unset = mod off) and env. */

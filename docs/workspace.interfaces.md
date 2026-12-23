@@ -42,6 +42,8 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
 - Agent "claude" = plain Claude (no `--agent`, no manager prompt); "manager" and divisions keep theirs.
 - `.git` is never writable, including through a symlink in the project that points into it.
 - `permissionMode`: `applied: "live"` = the running child acked within 5 s; `"next-start"` = kept, passed as `--permission-mode` at the next spawn (`reason` says why).
+- `permissionMode { task: true }` (bypass only, with `confirm`; 403 for an agent on the REST route) lends bypass for one request. `ManagerRecord.permissionMode` keeps the chat's own mode; the loan is `modeTask`
+  (written to disk before Claude Code is told, valid only once it took the mode). The host ends it when the request is done, cancelled or in review, on another request, on Stop, after 30 quiet minutes, after 8 h, or when anything about it is unclear, also after a restart; a child that does not confirm the way back is stopped. `modeBack` says when and why.
 
 ## Data
 - `Approval.suggestions?: Record<string, unknown>[]` (the CLI's `permission_suggestions`, e.g. `{type:"setMode",mode:"acceptEdits",destination:"session"}`,

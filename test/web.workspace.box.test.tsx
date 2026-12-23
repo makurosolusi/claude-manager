@@ -123,6 +123,30 @@ describe("E4 and S5: Ask or Do it", () => {
   });
 });
 
+describe("S2: \"Don't ask\" for this task only", () => {
+  const mode = { shown: "default", isDefault: true, running: null, usual: "default", onPick: noop };
+  const checked = (html: string) => [...html.matchAll(/role="menuitemradio" aria-checked="true"[^>]*>[\s\S]*?flex-1">([^<]*)</g)].map((x) => x[1]);
+  test("one more choice under the modes, with the mode it goes back to", () => {
+    const html = options({ mode: { ...mode, task: { on: false, back: "default", onPick: noop } } });
+    expect(html).toContain("For this task only, then back to Ask first");
+    expect(checked(html)).toContain("Ask first");
+    expect(html).toContain(">Opus · Ask first<");
+  });
+  test("while it is on the button says so, and \"Don't ask\" for good is not the chosen one", () => {
+    const html = options({ mode: { ...mode, shown: "bypassPermissions", isDefault: false, task: { on: true, back: "default", onPick: noop } } });
+    expect(html).toContain(">Opus · Don&#x27;t ask, this task<");
+    expect(checked(html)).toContain("Don&#x27;t ask, this task");
+    expect(checked(html)).not.toContain("Don&#x27;t ask");
+  });
+  test("one line says when it went back and why, until he writes again", async () => {
+    const { modeBackLine } = await import("../src/web/lib/workspace.task.mode.ts");
+    const back = { at: 1000, why: "done" as const, to: "default" as const };
+    expect(modeBackLine(back, [{ role: "user", at: 900 }])).toMatch(/^Back to Ask first at .+: the task is done\.$/);
+    expect(modeBackLine(back, [{ role: "user", at: 1100 }])).toBeNull();
+    expect(modeBackLine(undefined, [])).toBeNull();
+  });
+});
+
 describe("S1: plain names for the modes", () => {
   test("stored values stay, the words are plain and all different", () => {
     expect(model.MODES.map((m) => [m.value, m.label])).toEqual([
