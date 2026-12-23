@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { words } from "../../lang/lang.ts";
 import type { BrowserFrame, BrowserState } from "./browser.view.ts";
 import type { BrowserFeed } from "./use.browser.feed.ts";
 
@@ -161,11 +162,14 @@ export function useStageResize(feed: BrowserFeed | null, id: string, area: RefOb
 
 /** What the status chip says. */
 export type ViewStatus = "connecting" | "live" | "idle" | "ended" | "reconnecting";
-export const VIEW_STATUS_LABEL: Record<ViewStatus, string> = { connecting: "Connecting", live: "Live", idle: "Idle", ended: "Ended", reconnecting: "Reconnecting" };
+const STATUS_SAY = words(
+  { connecting: "Connecting", live: "Live", idle: "Idle", ended: "Ended", reconnecting: "Reconnecting", outside: "Runs outside this chat" },
+  { connecting: "Menyambung", live: "Langsung", idle: "Diam", ended: "Selesai", reconnecting: "Menyambung lagi", outside: "Berjalan di luar obrolan ini" },
+);
 
 /** A detected browser (`b-seen-N`) whose picture cannot be had still runs: it is never called "Ended". */
 export const runsOutside = (status: ViewStatus, id: string): boolean => status === "ended" && /^b-seen-\d+$/.test(id);
-export const viewStatusLabel = (status: ViewStatus, id: string): string => (runsOutside(status, id) ? "Runs outside this chat" : VIEW_STATUS_LABEL[status]);
+export const viewStatusLabel = (status: ViewStatus, id: string): string => STATUS_SAY()[runsOutside(status, id) ? "outside" : status];
 
 /** The chip's state from the socket, the stream state and when the last picture came. */
 export function viewStatus(o: { connected: boolean; stream: BrowserState["stream"] | null; lastAt: number | null; now: number }): ViewStatus {

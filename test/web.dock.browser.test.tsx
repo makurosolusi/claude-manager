@@ -6,7 +6,9 @@ import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import type { SeenView } from "../src/server/browser.seen.hub.ts";
 import type { BrowserSession } from "../src/web/lib/browser.view.ts";
-import { cardPlace, NO_LIVE_VIEW } from "../src/web/components/browser.seen.tile.tsx";
+import { cardPlace, NO_LIVE_VIEW, SeenTile, watchSeen } from "../src/web/components/browser.seen.tile.tsx";
+import { viewStatusLabel } from "../src/web/lib/use.browser.canvas.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 
 // test-only fixtures
 const seen = (over: Partial<SeenView> = {}): SeenView => ({ id: "b-seen-1", kind: "chrome-debug-port", starter: null, firstSeen: 1000, ...over });
@@ -178,6 +180,45 @@ describe("Browser widget", () => {
       expect(out).toContain("Live view isn&#x27;t possible for this browser (it was started without a debugging port)");
       expect(out).not.toContain("Live view of");
       expect(out).not.toContain(">Detected<");
+    }
+  });
+  test("a view that ended leaves a sentence, not an empty box", () => {
+    const feed = { state: () => ({ tabs: [], url: "", stream: "ended" }), on: () => () => {} } as unknown as BrowserFeed;
+    const row = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), feed, now: 61_000, onStopped: () => {} }));
+    const tile = renderToStaticMarkup(createElement(SeenTile, { seen: seen(), feed, connected: true, now: 61_000 }));
+    for (const out of [row, tile]) {
+      expect(out.split("No live picture of this browser right now.").length).toBe(out === row ? 3 : 2); // the row's second copy is inside the hidden box
+      expect(out).toContain('class="hidden"');
+      expect(out).not.toContain("max-h-40"); // neither the row's thumbnail box
+      expect(out).not.toContain("aspect-video"); // nor the tile's
+      expect(out).not.toContain("Waiting for the page");
+    }
+  });
+  test("a view that ended is asked for again by itself, and not while it is live", async () => {
+    let stream = "ended";
+    let push = (_: { id: string }) => {};
+    const sent: string[] = [];
+    const feed = { state: () => ({ tabs: [], url: "", stream }), on: (_: string, cb: typeof push) => ((push = cb), () => {}), subscribe: () => sent.push("sub"), unsubscribe: () => sent.push("unsub") } as unknown as BrowserFeed;
+    const stop = watchSeen(feed, "b-seen-1", () => {}, 1);
+    await Bun.sleep(20);
+    expect(sent).toEqual(["sub", "unsub", "sub"]);
+    stream = "live";
+    push({ id: "b-seen-1" });
+    await Bun.sleep(20);
+    expect(sent.length).toBe(3);
+    stop();
+  });
+  test("the labels of a detected browser have Indonesian words", () => {
+    setCurrentLang("id");
+    try {
+      expect(seenMeta(seen(), 61_000)).toBe("Dimulai di luar claude-manager · terlihat 1:00");
+      expect(seenStarterText(seen({ starter: { agentType: null, cwd: null } }))).toBe("Agen");
+      expect(viewStatusLabel("ended", "b-seen-1")).toBe("Berjalan di luar obrolan ini");
+      expect(viewStatusLabel("connecting", "b-1")).toBe("Menyambung");
+      const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ kind: "chrome-debug-pipe" }), now: 61_000, onStopped: () => {} }));
+      expect(out).toContain("Browser ini tidak bisa ditonton");
+    } finally {
+      setCurrentLang("en");
     }
   });
   test("a page on this computer reads 'This computer (port N)', not 'local app'", () => {
