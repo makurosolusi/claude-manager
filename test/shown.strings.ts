@@ -1,8 +1,19 @@
 // What a component can put on screen, read from its source: for the tests on words (web.words.test.ts) and languages (web.lang.test.ts).
 
-const transpiler = new Bun.Transpiler({ loader: "tsx" });
-/** What stands before a string nobody sees: a class, an id, a comparison, a log line. */
-const NOT_SHOWN = /(?:\b(?:className|id|key|href|htmlFor|name|type|role|kind|value)|"(?:data-[\w-]+|aria-(?:controls|labelledby|describedby))"): $|(?:\bcn|console\.\w+|\bError|querySelector|querySelectorAll|closest|from|import)\s?\($|[=!]==? $|\[$/;
+const tsxCode = new Bun.Transpiler({ loader: "tsx" });
+const tsCode = new Bun.Transpiler({ loader: "ts" });
+/** A `.ts` file with `<T>` generics is no TSX: it is read as TypeScript, which throws for a source that is neither. */
+const toJs = (source: string): string => {
+  try { return tsxCode.transformSync(source); } catch { return tsCode.transformSync(source); }
+};
+/** What stands before a string nobody sees: a class, an id, a comparison, a log line, a value of the code. */
+const NOT_SHOWN = /(?:\b(?:className|id|key|href|htmlFor|name|type|role|kind|value|rel|method)|"(?:data-[\w-]+|aria-(?:controls|labelledby|describedby|keyshortcuts))"): $|(?:\bcn|console\.\w+|\bError|querySelector|querySelectorAll|closest|includes|from|import)\s?\($|[=!]==? $|\[$|\bcase $|\.displayName = $|\bthis\.name = $|[A-Z]_PREFIX = $/;
+/** Values that look like words: an HTTP method as the first argument of a call, a header's name as a key, a media query, a list of DOM tag names. */
+const isCode = (text: string, before: string, after: string): boolean =>
+  (/^(?:GET|PUT|POST|PATCH|DELETE)$/.test(text) && before.endsWith("(") && after === ",") ||
+  (/^[A-Z][A-Za-z]*(?:-[A-Z][A-Za-z]*)+$/.test(text) && after === ":") ||
+  /^\([a-z-]+: [\w.%-]+\)(?: and \([a-z-]+: [\w.%-]+\))*$/.test(text) ||
+  (/^[A-Z]+$/.test(text) && /\[(?:"[A-Z]+", )+$/.test(before));
 /** Words, not a value of the code: two of them, a capital first, or a sentence mark. */
 const isWords = (text: string) => /^[A-Z]/.test(text) || /^\S+( \S+)+$/.test(text) || /[.,:?!…]$/.test(text);
 /** `words(` as a call of its own (src/lang/lang.ts). */
@@ -13,7 +24,7 @@ const TABLE = /(?:^|[^\w.$])words\($/;
  * `outsideTables`: only those that stand in no `words(…)` table. A single lower-case word is taken for a value of the code.
  */
 export function shownStrings(tsx: string, outsideTables = false): string[] {
-  const js = transpiler.transformSync(tsx);
+  const js = toJs(tsx);
   const out: string[] = [];
   let i = 0;
   /** Open round brackets, and at which of them a word table began. */
@@ -23,7 +34,7 @@ export function shownStrings(tsx: string, outsideTables = false): string[] {
     if (table !== null) return;
     const text = raw.replace(/\\n|\s+/g, " ").trim();
     const before = js.slice(Math.max(0, from - 60), from);
-    if (text && (isWords(text) || /\bplural\([^()]*, $/.test(before)) && !NOT_SHOWN.test(before)) out.push(text);
+    if (text && (isWords(text) || /\bplural\([^()]*, $/.test(before)) && !NOT_SHOWN.test(before) && !isCode(text, before, js[i + 1] ?? "")) out.push(text);
   };
   /** Reads code up to the brace that ends a `${`, or to the end. */
   const code = (inTemplate: boolean): void => {

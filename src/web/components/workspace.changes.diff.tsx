@@ -29,7 +29,7 @@ const SAY = words(
     diffLabel: (path) => `Perubahan di ${path}`,
     all: "Semua perubahan",
     side: "Tampilan berdampingan",
-    undoFile: "Batalkan file",
+    undoFile: "Batalkan perubahan file",
     loading: "Memuat perubahan…",
     retry: "Coba lagi",
     binary: "Ini bukan file teks, jadi tidak bisa dibandingkan per baris.",
@@ -79,7 +79,7 @@ export function DiffView({ root, entry, path, undoable, sideBySide, onSideBySide
           {diff && <span className="shrink-0 rounded bg-muted px-1.5 text-[11px] text-muted-foreground">{t.status[diff.status]}</span>}
         </h3>
         {text && <IconButton label={t.side}aria-pressed={sideBySide} onClick={() => onSideBySide(!sideBySide)}>{sideBySide ? <Rows2 aria-hidden /> : <Columns2 aria-hidden />}</IconButton>}
-        {undoable && <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11" onClick={onUndo}><Undo2 aria-hidden />{t.undoFile}</Button>}
+        {undoable && <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11 max-sm:max-w-32 max-sm:text-left max-sm:leading-tight max-sm:whitespace-normal" onClick={onUndo}><Undo2 aria-hidden />{t.undoFile}</Button>}
       </div>
       {!diff && !error && <Skeleton label={t.loading} rows={10} />}
       {error && (

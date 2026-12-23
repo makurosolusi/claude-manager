@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
-import { DELETED_NOTE, describeSaveFailure, saveReducer, type SaveAction, type SaveState } from "../src/web/lib/workspace.autosave.ts";
+import { deletedNote, describeSaveFailure, saveReducer, type SaveAction, type SaveState } from "../src/web/lib/workspace.autosave.ts";
 import { badgeOf, clearClaude, enterRoot, publishSave, setClaudeFrom } from "../src/web/lib/workspace.badges.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import { watchFs, type FsFrame } from "../src/web/lib/workspace.fs.ts";
@@ -90,7 +90,7 @@ describe("badges", () => {
 describe("deleted file and stale roots", () => {
   test("a 404 on save says the file was deleted, and a retry from error is allowed", () => {
     const why = describeSaveFailure(new FilesError("PUT", "/x", 404, "not found"));
-    expect(why).toEqual({ deleted: true, message: DELETED_NOTE });
+    expect(why).toEqual({ deleted: true, message: deletedNote() });
     expect(describeSaveFailure(new FilesError("PUT", "/x", 500, "boom")).deleted).toBe(false);
     expect(run("unsaved", { type: "saveStart" }, { type: "failed" }, { type: "saveStart" })).toBe("saving");
   });

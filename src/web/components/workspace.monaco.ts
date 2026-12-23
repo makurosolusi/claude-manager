@@ -38,7 +38,7 @@ import "monaco-editor/languages/definitions/java/register.js";
 import "monaco-editor/languages/definitions/ini/register.js";
 import "monaco-editor/languages/definitions/dockerfile/register.js";
 
-import { MENU_COLORS, menuCssVars, menuThemeColors } from "../lib/workspace.monaco.menu.ts";
+import { followTheme, MENU_COLORS, menuThemeColors } from "../lib/workspace.monaco.menu.ts";
 
 /** Built next to this module by src/server/monaco.assets.ts (MONACO_PREFIX + the worker's entry name). */
 const EDITOR_WORKER_URL = "/assets/monaco/editor.worker.js";
@@ -59,28 +59,10 @@ monaco.languages.setMonarchTokensProvider("json", {
   },
 });
 
-const siteDark = () => (document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
-const themeName = () => (siteDark() ? "cm-dark" : "cm-light");
 monaco.editor.defineTheme("cm-dark", { base: "vs-dark", inherit: true, rules: [], colors: menuThemeColors(MENU_COLORS.dark) });
 monaco.editor.defineTheme("cm-light", { base: "vs", inherit: true, rules: [], colors: menuThemeColors(MENU_COLORS.light) });
 
-/** Puts the menu colours on `<html>`: the context menu lives outside `.monaco-editor`, where Monaco's own variables do not reach. */
-function applyMenuVars(): void {
-  for (const [name, value] of Object.entries(menuCssVars(MENU_COLORS[siteDark() ? "dark" : "light"]))) document.documentElement.style.setProperty(name, value);
-}
-
-/** Keeps every editor's theme in step with the site (OS setting or `<html data-theme>`); returns the stop function. */
-function followTheme(): () => void {
-  const apply = () => { monaco.editor.setTheme(themeName()); applyMenuVars(); };
-  applyMenuVars();
-  const obs = new MutationObserver(apply);
-  obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  const os = matchMedia("(prefers-color-scheme: dark)");
-  os.addEventListener("change", apply);
-  return () => { obs.disconnect(); os.removeEventListener("change", apply); };
-}
-
-const BASE_OPTIONS = { theme: themeName(), automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13, lineHeight: 20, tabSize: 2, fixedOverflowWidgets: true, padding: { top: 8 }, renderLineHighlight: "line", scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 } } as const;
+const BASE_OPTIONS = { automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13, lineHeight: 20, tabSize: 2, fixedOverflowWidgets: true, padding: { top: 8 }, renderLineHighlight: "line", scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 } } as const;
 let seq = 0;
 /** A model whose URI ends in the file name, so Monaco picks the language from the extension. */
 const modelFor = (value: string, path: string) => monaco.editor.createModel(value, undefined, monaco.Uri.from({ scheme: "inmemory", path: `/${++seq}/${path}` }));
@@ -111,7 +93,7 @@ export function leaveEditor(el: Element): boolean {
 export function mountEditor(el: HTMLElement, opts: { value: string; path: string; readOnly?: boolean; ariaLabel?: string; wordWrap?: boolean }): EditorHandle {
   const model = modelFor(opts.value, opts.path);
   const editor = monaco.editor.create(el, { ...BASE_OPTIONS, model, readOnly: opts.readOnly ?? false, ariaLabel: opts.ariaLabel ?? opts.path, lineNumbers: "on", wordWrap: opts.wordWrap ? "on" : "off" });
-  const stop = followTheme();
+  const stop = followTheme(monaco.editor.setTheme);
   let change: (v: string) => void = () => {};
   let save: () => void = () => {};
   editor.onDidChangeModelContent(() => change(editor.getValue()));
@@ -155,7 +137,7 @@ export function mountDiff(el: HTMLElement, opts: { before: string; after: string
   const modified = modelFor(opts.after, opts.path);
   const editor = monaco.editor.createDiffEditor(el, { ...BASE_OPTIONS, readOnly: true, originalEditable: false, renderSideBySide: opts.sideBySide, useInlineViewWhenSpaceIsLimited: false, ariaLabel: opts.ariaLabel });
   editor.setModel({ original, modified });
-  const stop = followTheme();
+  const stop = followTheme(monaco.editor.setTheme);
   return {
     setSideBySide: (on) => editor.updateOptions({ renderSideBySide: on }),
     dispose() { stop(); editor.dispose(); original.dispose(); modified.dispose(); },
