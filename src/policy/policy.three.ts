@@ -144,9 +144,22 @@ const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "renam
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
 /** The words after the CLI's name (`bun src/cli.ts`, `bun run dist/cli.js`, `node …/cli.js` and `bun run claude-manager` too: the script is the CLI), or null when the call is not the CLI. */
 export function cliWords(argv: string[]): string[] | null {
-  const runtime = ["bun", "node"].includes(baseName(argv[0] ?? ""));
-  const script = runtime ? argv.findIndex((w, i) => i > 0 && (/(?:^|[\\/])cli\.(?:ts|js|mjs)$/i.test(w) || (argv[1] === "run" && i === 2 && isCliName(w)))) : -1;
+  const script = isCliRuntime(argv[0] ?? "") ? argv.findIndex((w, i) => i > 0 && (CLI_FILE_RE.test(w) || (argv[1] === "run" && i === 2 && isCliName(w)))) : -1;
   return script < 0 && !isCliName(argv[0] ?? "") ? null : argv.slice(script < 0 ? 1 : script + 1);
+}
+const CLI_FILE_RE = /(?:^|[\\/])cli\.(?:ts|js|mjs)$/i;
+const isCliRuntime = (word: string) => ["bun", "node"].includes(baseName(word));
+
+/** `cliWords` of every tail of `argv` that is a CLI call (`ssh box claude-manager …`), in one pass: trying each tail costs its length again. */
+export function cliTails(argv: string[]): string[][] {
+  const out: string[][] = [];
+  let runtime = false; // a `bun` or `node` before this word still waits for its script
+  argv.forEach((w, i) => {
+    if (isCliName(w) || (runtime && CLI_FILE_RE.test(w))) out.push(argv.slice(i + 1));
+    if (CLI_FILE_RE.test(w)) runtime = false;
+    else if (isCliRuntime(w) && !(argv[i + 1] === "run" && isCliName(argv[i + 2] ?? ""))) runtime = true;
+  });
+  return out;
 }
 
 function changesByCli(argv: string[], worker: boolean): boolean {
@@ -191,9 +204,8 @@ const bindsCli = ({ argv }: Call): boolean =>
 const ANSWER_OPS = ["managers.approve", "managers.deny"];
 /** Package managers that start a program by name (`npx x`, `bun x x`, `bun x`, `pnpm dlx|exec x`, `npm exec x`, `yarn dlx|exec x`). */
 export const RUNNERS = new Set(["npx", "bunx", "pnpx", "bun", "pnpm", "npm", "yarn"]);
-/** `managers approve|deny` (or `app change managers.approve|deny`) as the CLI's own arguments, else false. */
-function answersCli(argv: string[]): boolean {
-  const words = cliWords(argv);
+/** `managers approve|deny` (or `app change managers.approve|deny`) as the CLI's own arguments (`cliWords`), else false. */
+function answersCli(words: string[] | null): boolean {
   return !!words && ((words[0] === "managers" && ["approve", "deny"].includes(words[1] ?? "")) || (words[0] === "app" && words[1] === "change" && ANSWER_OPS.includes(words[2] ?? "")));
 }
 /**
@@ -206,16 +218,14 @@ function answersCli(argv: string[]): boolean {
 export function answersApproval(call: Call, guard = true): boolean {
   if (!guard && bindsCli(call)) return true;
   const { argv } = call;
-  if (answersCli(argv)) return true;
+  if (answersCli(cliWords(argv))) return true;
   // `shellCalls` drops some launchers (npx, bunx) from `argv`, so the runner is looked for in the raw words. Option words and
   // their values are skipped by trying every later position, not by knowing each runner's flags; a word with spaces
   // (`npx -c "claude-manager managers approve x"`) is read as a command line of its own.
   const at = call.raw.findIndex((w) => RUNNERS.has(baseName(w)));
   const tail = at < 0 ? [] : call.raw.slice(at + 1);
-  for (let i = 0; i < tail.length; i++) {
-    if (answersCli(tail.slice(i))) return true;
-    if (/\s/.test(tail[i]!) && shellCalls(tail[i]!).some((c) => answersApproval(c, guard))) return true;
-  }
+  if (cliTails(tail).some(answersCli)) return true;
+  if (tail.some((w) => /\s/.test(w) && shellCalls(w).some((c) => answersApproval(c, guard)))) return true;
   const name = baseName(argv[0] ?? "");
   return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }

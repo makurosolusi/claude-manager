@@ -5,7 +5,7 @@ import { HOST_ONLY_SECRETS } from "../secrets/secrets.names.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { callRunsSecret, lineRunsSecret, RUNTIMES } from "./policy.runs.secret.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
-import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
+import { cliTails, cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 
 // The owner channel (Telegram) is the owner's alone (H2, H3): no agent session, main or worker, may run the telegram
@@ -121,13 +121,12 @@ export function inTelegramState(word: string, cwd: string | undefined, home = pr
 const OWNER_NODE_VERBS = new Set(["feedback-token", "feedback-url", "claude-update", "telegram-link", "telegram-unlink"]);
 
 /**
- * The CLI's own words name the channel: `telegram …` (but `telegram photo` when `photo`, the main session's screenshot),
+ * The CLI's own words (`cliWords`) name the channel: `telegram …` (but `telegram photo` when `photo`, the main session's screenshot),
  * an owner-only `nodes` verb, or `secret exec|get` of a host-only secret.
  */
-function cliNamesChannel(argv: string[], photo: boolean): boolean {
-  const words = cliWords(argv);
+function cliNamesChannel(words: string[] | null, photo: boolean): boolean {
   if (!words) return false;
-  if (words[0] === "telegram") return !(photo && isOwnerSendCli(argv));
+  if (words[0] === "telegram") return !(photo && isOwnerSendCli(words));
   if (words[0] === "nodes" && OWNER_NODE_VERBS.has(words[1] ?? "")) return true;
   return words[0] === "secret" && (words[1] === "exec" || words[1] === "get") && words.slice(2).some((w) => HOST_ONLY_SECRETS.includes(w));
 }
@@ -135,15 +134,15 @@ function cliNamesChannel(argv: string[], photo: boolean): boolean {
 /** One shell call that reaches the owner channel, its state folder or its token; `net` = the command can make a request. */
 function channelCall(call: Call, cwd: string | undefined, net: boolean, photo: boolean): boolean {
   const { argv, raw } = call;
-  const channelCli = (words: string[]) => cliNamesChannel(words, photo);
-  if (channelCli(argv)) return true;
+  const channelCli = (words: string[] | null) => cliNamesChannel(words, photo);
+  // The CLI itself, or later in the words (`ssh box claude-manager nodes feedback-token`).
+  if (cliTails(argv).some(channelCli)) return true;
   if (net && argv.some(namesApi)) return true; // the words the shell passes: quotes and `\` removed, curl globs expanded
   if ([...raw, ...call.ins, ...call.outs].some((w) => inTelegramState(w, cwd))) return true;
   const at = raw.findIndex((w) => RUNNERS.has(baseName(w))); // `npx claude-manager telegram pair`, as answersApproval reads it
-  if (at >= 0 && raw.slice(at + 1).some((_, i, tail) => channelCli(tail.slice(i)))) return true;
-  // The CLI later in the words (`ssh box claude-manager nodes feedback-token`), or a word that is a command line of its own
-  // (`ssh box 'claude-manager nodes feedback-token'`, `sh -c '…'`).
-  if (argv.some((w, i) => (i > 0 && channelCli(argv.slice(i))) || (/\s/.test(w) && shellCalls(w, "sh").some((c) => channelCli(c.argv))))) return true;
+  if (at >= 0 && cliTails(raw.slice(at + 1)).some(channelCli)) return true;
+  // A word that is a command line of its own (`ssh box 'claude-manager nodes feedback-token'`, `sh -c '…'`).
+  if (argv.some((w) => /\s/.test(w) && shellCalls(w, "sh").some((c) => channelCli(cliWords(c.argv))))) return true;
   return touchesSecret(call) && raw.some((w) => HOST_ONLY_SECRETS.some((s) => w.includes(s)));
 }
 

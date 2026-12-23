@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { fileOperands } from "./policy.three.ts";
 import { CONNECTION_GUARD_MESSAGE } from "./policy.denial.ts";
@@ -38,12 +38,18 @@ const RECURSIVE_FLAG_RE = /^(?:-[a-zA-Z]*[rRa][a-zA-Z]*|--recursive|--archive)$/
 const seg = (s: string) => s.replace(/:.*$/, "").replace(/(?<=[^.])[. ]+$/, "");
 const namesConnection = (p: string) => p.split(/[\\/]/).some((s) => NAME_RE.test(seg(s)));
 
-/** The real path of `p`, through its nearest existing parent when it doesn't exist yet; null when nothing resolves. */
+/** The longest path the system opens (PATH_MAX: Linux 4096, macOS 1024; Windows 32767): a longer one is no file, so it isn't asked for. */
+const PATH_MAX = process.platform === "win32" ? 32_767 : 4096;
+
+/** The real path of `p` (absolute, normalised), through its nearest existing parent when it doesn't exist yet; null when nothing resolves. */
 function realOf(fs: PolicyFs, p: string): string | null {
-  for (let at = p, rest = ""; ; rest = join(basename(at), rest), at = dirname(at)) {
+  // A longer path starts at its longest parent that could exist: asking the system for each of thousands of them took seconds.
+  let at = p.length > PATH_MAX ? dirname(p.slice(0, PATH_MAX + 1)) : p;
+  for (;;) {
     const real = fs.realpath(at);
-    if (real !== null) return rest ? join(real, rest) : real;
+    if (real !== null) return at === p ? real : join(real, p.slice(at.length));
     if (dirname(at) === at) return null;
+    at = dirname(at);
   }
 }
 
