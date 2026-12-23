@@ -7,7 +7,7 @@ import type { NotesEditorHandle } from "@/components/notes.editor.entry.ts";
 import { NotesEditor } from "@/components/notes.editor.tsx";
 import { NotesToolbar } from "@/components/notes.toolbar.tsx";
 import { lengthText, RecordingHead, RecordingPlayer, usePlayer, type RecordingState } from "@/components/recording.panel.tsx";
-import { originalText, OriginalText, partKey, saidOf, spokenKey, textRows, TextTools, useTextFind } from "@/components/recording.text.tsx";
+import { originalText, OriginalText, lineKey, partKey, saidOf, textRows, TextTools, useTextFind } from "@/components/recording.text.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
@@ -15,6 +15,7 @@ import { Z } from "@/lib/layers.ts";
 import { appendTranscript } from "@/lib/mic.record.ts";
 import type { SaveState } from "@/lib/notes.autosave.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
+import type { NoteAt } from "@/lib/notes.view.ts";
 import { retryRecording } from "@/lib/rec.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -59,8 +60,8 @@ interface Props {
   inPanel?: boolean;
   /** Beside the text when there is room, else below it: action items and decisions. */
   side?: ReactNode;
-  /** Opens Original text at this line, also when it changes later: a segment number of the recording, else the number of a spoken passage (1 = the first). */
-  at?: number;
+  /** Opens Original text at this line, and again whenever a new object comes: keep it stable between renders. */
+  at?: NoteAt;
 }
 
 /** The body of the open note. Give it the note's id as `key`: tab, search and player belong to one note. */
@@ -76,12 +77,11 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
   const tabs = tabsOf(note, rec.detail?.seconds ?? note.recording?.seconds ?? 0);
   const [picked, setPicked] = useState<NoteTab | null>(at === undefined ? null : "original");
   // The line Original text goes to as soon as it is there; null once it went.
-  const lineAt = (n: number) => (recorded ? partKey(n) : spokenKey(n));
-  const [goTo, setGoTo] = useState(at === undefined ? null : lineAt(at));
+  const [goTo, setGoTo] = useState(at === undefined ? null : lineKey(at.line));
   const [opened, setOpened] = useState(at);
   if (opened !== at) {
     setOpened(at);
-    if (at !== undefined) { setPicked("original"); setGoTo(lineAt(at)); }
+    if (at !== undefined) { setPicked("original"); setGoTo(lineKey(at.line)); }
   }
   const sources = rec.detail?.recording.summary.sources;
   const said = useMemo(() => saidOf(rows, sources), [rows, sources]);

@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { useNoteActions } from "@/lib/notes.actions.use.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
-import { actionItems, parseTags, timesTitle } from "@/lib/notes.view.ts";
+import { actionItems, parseTags, timesTitle, type NoteAt } from "@/lib/notes.view.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
@@ -27,7 +27,7 @@ interface Props {
   taskHref: (no: number) => string;
   onBack: () => void;
   /** Opens Original text at this line: NoteBody's `at`. */
-  at?: number;
+  at?: NoteAt;
 }
 
 /** "Today 14:02", "Yesterday 09:15", "22 Dec 09:15", or with the year when it is another one; the clock as in the list. */

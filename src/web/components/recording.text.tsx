@@ -30,6 +30,8 @@ export type TextRow =
 /** The line of segment `n`, and of passage `n` spoken into the note; both count from 1. */
 export const partKey = (n: number): string => `part-${n}`;
 export const spokenKey = (n: number): string => `spoken-${n}`;
+/** The line an address names (`atOf`): "12" is segment 12, "v2" is passage 2. */
+export const lineKey = (line: string): string => (line.startsWith("v") ? spokenKey(Number(line.slice(1))) : partKey(Number(line)));
 
 const FAILED = "This part could not be written.";
 
@@ -221,7 +223,7 @@ function Heard({ row, onPlay, q, on, onFix, onEdit, drafts }: HeardProps) {
       </div>
       {onFix && !editing && (
         <button ref={pencil} type="button" aria-label={`Fix this line, ${at}`} title="Fix this line" onClick={() => { onEdit(); edit(row.text); }}
-          className="focus-ring-inset inline-flex size-7 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:-my-2 max-sm:-mr-2 max-sm:size-touch [@media(hover:hover)_and_(min-width:40rem)]:opacity-0 [@media(hover:hover)]:group-hover/line:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"><Pencil aria-hidden className="size-3.5" /></button>
+          className="focus-ring-inset inline-flex size-7 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:-my-1 max-sm:-mr-2 max-sm:size-touch [@media(hover:hover)_and_(min-width:40rem)]:opacity-0 [@media(hover:hover)]:group-hover/line:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"><Pencil aria-hidden className="size-3.5" /></button>
       )}
     </>
   );

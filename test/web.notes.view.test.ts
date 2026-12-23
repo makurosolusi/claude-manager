@@ -3,11 +3,11 @@ import { NOTE_TEMPLATES, type NoteMeta } from "../src/notes/notes.types.ts";
 import { templateBody } from "../src/notes/notes.templates.ts";
 import { listError, readGroups, toggleGroup, writeGroups } from "../src/web/lib/notes.list.use.ts";
 import {
-  actionItems, ago, atOf, cutGroups, EMPTY_NOTE, filterOf, groupNotes, heardParts, isFiltered, NO_FILTER, parseTags, previewOf, projectNamer, projectOf, projectOptions, projectSlug, recordingWords, rowTime, scopeOf, sortNotes, tagCounts,
+  actionItems, ago, atOf, cutGroups, EMPTY_NOTE, filterOf, groupNotes, heardParts, isFiltered, lineOf, NO_FILTER, parseTags, previewOf, projectNamer, projectOf, projectOptions, projectSlug, recordingWords, rowTime, scopeOf, sortNotes, tagCounts,
   TEMPLATE_CHOICES, timesTitle, titleOf, type NoteFilter,
 } from "../src/web/lib/notes.view.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
-import { cwdFor, filterHref, notesHref, openPatch } from "../src/web/pages/notes.page.tsx";
+import { cwdFor, filterHref, isHere, notesHref, openPatch } from "../src/web/pages/notes.page.tsx";
 import { activeChat } from "../src/web/lib/notes.actions.use.ts";
 
 const NOW = Date.parse("2026-12-18T12:00:00Z");
@@ -150,7 +150,7 @@ describe("filters in the link", () => {
 describe("opening a note at what was said", () => {
   const params = new URLSearchParams("id=note0001&q=budget&at=3");
   test("a row with a spoken hit puts `at` in the link; every other way of opening drops it", () => {
-    expect(notesHref(new URLSearchParams("q=budget"), openPatch("note0002", 4))).toBe("#/notes?q=budget&at=4&id=note0002");
+    expect(notesHref(new URLSearchParams("q=budget"), openPatch("note0002", "4"))).toBe("#/notes?q=budget&at=4&id=note0002");
     expect(notesHref(params, openPatch("note0002"))).toBe("#/notes?q=budget&id=note0002");
     expect(notesHref(params, { id: undefined })).toBe("#/notes?q=budget");
   });
@@ -159,9 +159,14 @@ describe("opening a note at what was said", () => {
     expect(filterHref(params, NO_FILTER)).toBe("#/notes?id=note0001");
     expect(filterHref(params, { kind: "voice" })).toBe("#/notes?id=note0001&at=3&kind=voice&q=budget");
   });
-  test("`at` is a line number from 1, else nothing", () => {
-    expect(atOf(params)).toBe(3);
-    for (const bad of ["", "at=", "at=0", "at=-1", "at=1.5", "at=x"]) expect(atOf(new URLSearchParams(bad))).toBeUndefined();
+  test("the same hit again is no new link, so the page jumps itself", () => {
+    expect(isHere(params, "note0001", "3")).toBe(true);
+    expect([isHere(params, "note0001", "v3"), isHere(params, "note0001"), isHere(params, "note0002", "3")]).toEqual([false, false, false]);
+  });
+  test("`at` names a segment (12) or a spoken passage (v2), counted from 1, else nothing", () => {
+    expect([lineOf({ in: "recording", n: 12, text: "" }), lineOf({ in: "voice", n: 2, text: "" })]).toEqual(["12", "v2"]);
+    expect([atOf(params), atOf(new URLSearchParams("at=v2"))]).toEqual(["3", "v2"]);
+    for (const bad of ["", "at=", "at=0", "at=-1", "at=1.5", "at=x", "at=v", "at=v0", "at=2v"]) expect(atOf(new URLSearchParams(bad))).toBeUndefined();
   });
 });
 

@@ -12,7 +12,7 @@ import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { inOwnKeys, isNotesShortcut, noteHeading, NOTES_PANEL_EVENT, notesShortcutLabel, type PanelRequest } from "@/lib/notes.float.ts";
 import { createNote } from "@/lib/notes.client.ts";
 import { useNoteRoots, useNotesList } from "@/lib/notes.list.use.ts";
-import { NO_FILTER, projectOf, type NoteFilter } from "@/lib/notes.view.ts";
+import { NO_FILTER, projectOf, type NoteAt, type NoteFilter } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { notesMark, notesWords } from "@/lib/workspace.floats.ts";
@@ -70,7 +70,8 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
   const project = projectOf(filter.scope) ?? panelProject();
   const quick = useNoteQuickActions(() => setVersion((v) => v + 1));
   const [title, setTitle] = useState<string | null>(null);
-  const back = () => { setNoteId(null); setTitle(null); setVersion((v) => v + 1); };
+  const [hit, setHit] = useState<(NoteAt & { id: string }) | undefined>(); // the search hit he opened, for that note only
+  const back = () => { setNoteId(null); setTitle(null); setHit(undefined); setVersion((v) => v + 1); };
   const create = useCallback(async () => {
     setCreating(true); setProblem(null);
     try {
@@ -90,7 +91,7 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
     <FloatPanel id={PANEL_ID} label="Notes" title={noteId ? noteHeading(title) : undefined} fullHref={hashHref("/notes", noteId ? { id: noteId } : {})} close={close}
       back={noteId ? { label: "All notes", onClick: back } : undefined} bare={!!noteId}>
       {noteId
-        ? <FloatNote key={noteId} id={noteId} onTitle={setTitle} />
+        ? <FloatNote key={noteId} id={noteId} at={hit?.id === noteId ? hit : undefined} onTitle={setTitle} />
         : (
           <>
             {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
@@ -98,7 +99,7 @@ function Panel({ noteId, setNoteId, close }: { noteId: string | null; setNoteId:
               <Button size="sm" onClick={() => void create()} disabled={creating} aria-keyshortcuts="N" title="New note (N)"><Plus aria-hidden />{creating ? "Starting…" : "New note"}</Button>
               <RecordButton target={{ project }} onStarted={setNoteId} />
             </div>
-            <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={setNoteId} onNew={() => void create()} actions={quick.actions} surface="panel" />
+            <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={(id, line) => { setHit(line ? { id, line } : undefined); setNoteId(id); }} onNew={() => void create()} actions={quick.actions} surface="panel" />
             {quick.toast}
           </>
         )}

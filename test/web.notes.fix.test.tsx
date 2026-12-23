@@ -9,7 +9,7 @@ import { NoteBody } from "../src/web/components/notes.body.tsx";
 import { NOTE_FORMAT, saidIn, saidPlugin, saidStep, type SaidMark } from "../src/web/components/notes.editor.entry.ts";
 import { NoteItems } from "../src/web/components/notes.items.tsx";
 import { withFixed, type PlayerState } from "../src/web/components/recording.panel.tsx";
-import { fixStep, fixText, NO_FIX, OriginalText, saidOf, textRows, type FixEvent } from "../src/web/components/recording.text.tsx";
+import { fixStep, fixText, lineKey, NO_FIX, OriginalText, saidOf, textRows, type FixEvent } from "../src/web/components/recording.text.tsx";
 import { allNotice, makeEach, useNoteActions } from "../src/web/lib/notes.actions.use.ts";
 import type { OpenNote } from "../src/web/lib/notes.open.use.ts";
 import { actionItems } from "../src/web/lib/notes.view.ts";
@@ -139,22 +139,28 @@ describe("the time behind a bullet of the summary", () => {
 });
 
 describe("opening at a line", () => {
-  const body = (over: Partial<Note>, d: RecDetail | null, at?: number, privacy = false) => {
+  const body = (over: Partial<Note>, d: RecDetail | null, line?: string, privacy = false) => {
     const note: Note = { id: "note000001", project: "_global", path: "a.md", title: "Talk", tags: [], pinned: false, template: "none", created: "", updated: "", body: "one", etag: "e", ...over };
     const open: OpenNote = { note, body: note.body, title: note.title, loading: false, loadError: null, save: "saved", saveError: null, rev: 1, edit: noop, flush: async () => true, adopt: noop, reload: async () => undefined, keepMine: async () => undefined, keepSpoken: async () => undefined };
-    return html(<NoteBody open={open} note={note} rec={{ detail: d, error: null, busy: false, refresh: noop, act: noop, fix: async () => undefined }} privacy={privacy} onProblem={noop} at={at} />);
+    return html(<NoteBody open={open} note={note} rec={{ detail: d, error: null, busy: false, refresh: noop, act: noop, fix: async () => undefined }} privacy={privacy} onProblem={noop} at={line ? { line } : undefined} />);
   };
   const recorded: Partial<Note> = { kind: "recording", recording: { seconds: 90, state: "ready" } };
   const spoken: SpokenPassage[] = [{ at: T0, text: "first words" }];
   test("a recording or voice note opens on its original text; without `at` nothing changes; a typed note has none", () => {
-    expect(body(recorded, detail(), 2)).toMatch(/aria-selected="true"[^>]*>Original text/);
+    expect(body(recorded, detail(), "2")).toMatch(/aria-selected="true"[^>]*>Original text/);
     expect(body(recorded, detail())).toMatch(/aria-selected="true"[^>]*>Summary/);
-    expect(body({ kind: "voice", spoken }, null, 1)).toMatch(/aria-selected="true"[^>]*>Original text/);
-    expect(body({ kind: "text" }, null, 1)).not.toContain('role="tablist"');
+    expect(body({ kind: "voice", spoken }, null, "v1")).toMatch(/aria-selected="true"[^>]*>Original text/);
+    expect(body({ kind: "text" }, null, "v1")).not.toContain('role="tablist"');
+  });
+  test("a recorded note that was also spoken into: `v1` is its first passage, `1` its first segment, and both are lines on screen", () => {
+    const rows = textRows(detail(), spoken);
+    expect(rows.find((r) => r.key === lineKey("v1"))).toMatchObject({ kind: "spoken", text: "first words" });
+    expect(rows.find((r) => r.key === lineKey("1"))).toMatchObject({ kind: "text", n: 1 });
+    expect(body({ ...recorded, spoken }, detail(), "v1")).toContain(`data-row="${lineKey("v1")}"`);
   });
   test("the note offers Fix this line on a recording, and nothing of it in privacy mode", () => {
-    expect(body(recorded, detail(), 2)).toContain("Fix this line");
-    const hidden = body(recorded, detail(), 2, true);
+    expect(body(recorded, detail(), "2")).toContain("Fix this line");
+    const hidden = body(recorded, detail(), "2", true);
     expect(hidden).not.toContain("Fix this line");
     expect(hidden).not.toContain("words of part");
   });

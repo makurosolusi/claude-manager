@@ -27,7 +27,9 @@ type Patch = Record<string, string | undefined>;
 /** The link of the page with `patch` applied. `at` belongs to one opening of a note: a patch that names a note drops it unless it brings its own. */
 export const notesHref = (params: URLSearchParams, patch: Patch): string => withParams({ path: NOTES_ROUTE, params }, "id" in patch ? { at: undefined, ...patch } : patch);
 /** Opens note `id`, at the spoken line `at` when the search found one. */
-export const openPatch = (id: string, at?: number): Patch => ({ id, at: at === undefined ? undefined : String(at) });
+export const openPatch = (id: string, at?: string): Patch => ({ id, at });
+/** True when note `id` is open at `at` already: following its link again would change nothing. */
+export const isHere = (params: URLSearchParams, id: string, at?: string): boolean => params.get("id") === id && atOf(params) === at;
 const go = (params: URLSearchParams, patch: Patch) => { location.hash = notesHref(params, patch); };
 
 /** The link after a filter change. Another project closes the open note: its tasks and plans go to the project on screen. */
@@ -90,8 +92,12 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
     if (Object.keys(patch).join() === "q") location.replace(href); else location.hash = href;
   };
   const showPane = !!id && !trash;
-  // #331 F adds the `at` prop to NotesPane; spread so that this type-checks until the two branches meet.
-  const paneAt: { at?: number } = { at: atOf(params) };
+  const line = atOf(params);
+  const [again, setAgain] = useState(0);
+  const at = useMemo(() => (line ? { line } : undefined), [id, line, again]); // a new object goes to the line again
+  const openNote = (note: string, hit?: string) => {
+    if (isHere(params, note, hit)) setAgain((n) => n + 1); else go(params, openPatch(note, hit));
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -112,10 +118,10 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
           </div>}
           {trash
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
-            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={(n, at) => go(params, openPatch(n, at))} onNew={canWrite ? () => void create("none") : undefined} actions={canWrite ? rowActions : undefined} />}
+            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={openNote} onNew={canWrite ? () => void create("none") : undefined} actions={canWrite ? rowActions : undefined} />}
         </aside>
         <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label="Open note">
-          {showPane ? <NotesPane {...paneAt} open={open}actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
+          {showPane ? <NotesPane at={at} open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
             : <EmptyState icon={NotebookPen} title={trash ? "Deleted notes" : "No note open"} line={trash ? "Restore a note to open it again." : "Pick a note on the left, or start a new one."} />}
         </section>
       </div>
