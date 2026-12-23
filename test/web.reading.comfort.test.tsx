@@ -60,6 +60,12 @@ describe("the request card", () => {
     expect(card()).toContain("tabular-nums");
     expect(card()).not.toContain("data-folded");
   });
+  test("folded on a phone it takes a 44 px touch (24 px line, 10 px more above and below) without growing", () => {
+    const folded = card({ folded: true });
+    for (const c of ["min-h-6", "max-sm:after:absolute", "max-sm:after:-inset-y-2.5"]) expect(folded).toContain(c);
+    expect(folded).toMatch(/<section[^>]*max-sm:overflow-visible/);
+    expect(card()).not.toContain("max-sm:after:");
+  });
   test("an open card folds too, and its steps are hidden, not lost", () => {
     const html = card({ folded: true, defaultOpen: true });
     expect(html).toContain('aria-expanded="false"');

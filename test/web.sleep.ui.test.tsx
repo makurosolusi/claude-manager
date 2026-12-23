@@ -4,7 +4,7 @@ import { SLEEP_NO_END } from "../src/policy/policy.sleep.constants.ts";
 import type { SleepState, SleepView } from "../src/server/policy.types.ts";
 import { SleepPanel } from "../src/web/components/sleep.panel.tsx";
 import { SleepStrip } from "../src/web/components/sleep.strip.tsx";
-import { SleepToggle, sleepOffReason } from "../src/web/components/sleep.toggle.tsx";
+import { sleepOffReason } from "../src/web/components/sleep.toggle.tsx";
 import { extendedUntil, isAsleep, sleepChoices, sleepStarter, sleepStripText } from "../src/web/lib/policy.status.ts";
 import { getSleepSnap, refreshSleep, resetSleepStore, startSleepFeed } from "../src/web/lib/sleep.live.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -103,7 +103,12 @@ describe("sleep store", () => {
   });
 });
 
-describe("sleep toggle states", () => {
+describe("sleep panel states", () => {
+  /** The panel under More, from the shared store like the header draws it. */
+  const panel = () => {
+    const s = getSleepSnap().state!;
+    return renderToStaticMarkup(<SleepPanel state={s} asleep={isAsleep(s.sleep)} blockedBy={null} />);
+  };
   test("sleepOffReason: read-only wins, then the managed-settings blocker, else null", () => {
     expect(sleepOffReason(false, "Managed")).toContain("read-only");
     expect(sleepOffReason(true, "Managed")).toBe("Managed");
@@ -111,15 +116,12 @@ describe("sleep toggle states", () => {
   });
 
   test("nothing is drawn before the first read", () => {
-    expect(renderToStaticMarkup(<SleepToggle />)).toBe("");
     expect(renderToStaticMarkup(<SleepStrip />)).toBe("");
   });
 
-  test("awake: not pressed, popover offers the four choices and a custom time", async () => {
+  test("awake: the panel offers the four choices and a custom time", async () => {
     await refreshSleep(async () => state(null));
-    const html = renderToStaticMarkup(<SleepToggle />);
-    expect(html).toContain('aria-pressed="false"');
-    expect(html).toContain('aria-label="Sleep mode"');
+    const html = panel();
     expect(html).toContain("For 8 h");
     expect(html).toContain("Until I wake it");
     expect(html).toContain('type="time"');
@@ -127,10 +129,9 @@ describe("sleep toggle states", () => {
     expect(renderToStaticMarkup(<SleepStrip />)).toBe("");
   });
 
-  test("asleep: pressed, popover shows the end, starter, reason, Wake now and +2 h; the strip appears", async () => {
+  test("asleep: the panel shows the end, starter, reason, Wake now and +2 h; the strip appears", async () => {
     await refreshSleep(async () => state(view({ by: "manager:m1", reason: "owner went to bed" })));
-    const toggle = renderToStaticMarkup(<SleepToggle />);
-    expect(toggle).toContain('aria-pressed="true"');
+    const toggle = panel();
     expect(toggle).toContain("Started by manager m1");
     expect(toggle).toContain("Why: owner went to bed");
     expect(toggle).toContain("Wake now");
@@ -140,7 +141,7 @@ describe("sleep toggle states", () => {
 
   test("time over but not woken: the popover says so and offers Wake now, not a new sleep", async () => {
     await refreshSleep(async () => state(view({ state: "expired", until: new Date(Date.now() - 60_000).toISOString() })));
-    const html = renderToStaticMarkup(<SleepToggle />);
+    const html = panel();
     expect(html).toContain("Sleep time is over");
     expect(html).toContain("Wake now");
     expect(html).not.toContain("For 8 h");
@@ -150,7 +151,7 @@ describe("sleep toggle states", () => {
 
   test("an ended sleep is awake again: choices to sleep, no Wake", async () => {
     await refreshSleep(async () => state(view({ state: "ended", endedAt: iso(-0.1), until: iso(-0.5) })));
-    const html = renderToStaticMarkup(<SleepToggle />);
+    const html = panel();
     expect(html).toContain(">Awake<");
     expect(html).toContain("For 8 h");
     expect(html).not.toContain("Wake now");

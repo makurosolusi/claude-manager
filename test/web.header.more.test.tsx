@@ -74,8 +74,14 @@ describe("More", () => {
     const b = { chat: 1, notes: 2, due: 1, open: 1, jobs: { running: 0, failed: true } };
     expect(moreMarks(facts({ live: true, badges: b })).map((m) => m.id)).toEqual(["overview", "messages", "jobs"]);
     expect(moreMarks(facts({ badges: b, phone: true })).map((m) => m.id)).toEqual(["notes", "reminders", "messages", "jobs"]);
-    expect(moreMarks(facts({ companionAway: true, presence: "1 working", busy: true })).map((m) => m.id)).toEqual(["working", "companion"]);
+    expect(moreMarks(facts({ presence: "1 working", busy: true })).map((m) => m.id)).toEqual(["working"]);
     expect(moreLabel([])).toBe("More");
+  });
+  test("a hidden companion is his choice, not news: its entry is there, without a dot or a word on More", () => {
+    const html = menu({ facts: facts({ companionAway: true }) });
+    expect(entries(html)).toContain("companion");
+    expect(html).not.toContain("data-more-dot");
+    expect(html).toContain('aria-label="More"');
   });
 });
 

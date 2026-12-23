@@ -23,6 +23,8 @@ const STEP: Record<JourneyStepState, { icon: LucideIcon; tone: string }> = {
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 /** The card never grows past this share of the screen (less on phones); a long journey scrolls inside it. */
 const MAX_H = "max-h-[30vh] sm:max-h-[45vh]";
+/** The folded line: 24 px; on a phone an invisible area over the gaps around it makes the touch 44 px, so no text moves. */
+const THIN = "min-h-6 max-sm:relative max-sm:z-1 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-2.5 max-sm:after:content-['']";
 /** Scroll left below this many px still counts as the end (sub-pixel rounding). */
 const END_SLACK_PX = 2;
 
@@ -74,12 +76,12 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
     setDismissedAt(newest);
   };
   return (
-    <section ref={box} aria-label="Your request" data-folded={thin || undefined} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", open && !thin && MAX_H)}
+    <section ref={box} aria-label="Your request" data-folded={thin || undefined} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", thin && "max-sm:overflow-visible", open && !thin && MAX_H)}
       onPointerEnter={(e) => { if (e.pointerType === "mouse") setPeek(true); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setPeek(false); }}
       onFocus={(e) => { if (e.target.matches(":focus-visible")) setPeek(true); }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPeek(false); }}>
       <div className="flex min-w-0 items-center">
         <button type="button" aria-expanded={open && !thin} aria-controls={bodyId} onClick={() => (thin ? setPeek(true) : setOpen((o) => !o))}
-          className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", thin ? "min-h-6" : "min-h-9 py-1 max-sm:min-h-11", FOCUS, "focus-visible:-outline-offset-2")}>
+          className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", thin ? THIN : "min-h-9 py-1 max-sm:min-h-11", FOCUS, "focus-visible:-outline-offset-2")}>
           <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && !thin && "rotate-90")} />
           <LiveDot tone={tone} pulse={j.state === "working"} label={JOURNEY_WORD[j.state]} />
           <span className={cn("min-w-0 flex-1 truncate", thin ? "text-xs text-muted-foreground" : "text-sm")}>{mask(j.title)}</span>
