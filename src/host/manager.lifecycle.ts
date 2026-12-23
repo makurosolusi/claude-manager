@@ -2,7 +2,7 @@ import { hookPromptOf, wireContent } from "../attachments/picture.marks.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import { followSession, keepEventImages, noteSentImages } from "./chat.images.ts";
 import { CliError } from "../cli.error.ts";
-import { MANAGERS_BUSY } from "../managers/manager.live.ts";
+import { busyError, StartLine } from "./start.line.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { dropMessageLock, readMessageLock } from "../policy/message.lock.ts";
@@ -52,6 +52,18 @@ export abstract class RegistryCore extends RegistryBase {
   private reserved = 0;
   /** Managers suspended to make room at the cap, until `takeRoomNote` reports them. */
   private readonly madeRoom: string[] = [];
+  /** His messages that wait for a free place (start.line.ts). */
+  protected readonly line = new StartLine({
+    managers: () => this.state.managers,
+    start: (id) => this.startWaiting(id),
+    failed: (rec, turn, err) => {
+      this.log(`manager ${rec.id}: its waiting message ${turn.uuid} could not start: ${err instanceof Error ? err.message : String(err)}`);
+      requeueTurns(rec, rec.note, [turn], this.log);
+      this.setStatus(rec, rec.status, true);
+    },
+    changed: (rec) => this.setStatus(rec, rec.status, true),
+    closing: () => this.closing,
+  });
 
   constructor(d: RegistryDeps) {
     super(d);
@@ -89,8 +101,12 @@ export abstract class RegistryCore extends RegistryBase {
   /** Adopts the children the previous host handed off; call once at boot, after the exit hooks are wired. Idempotent. */
   reattachAll(): Promise<BootReport> {
     return (this.booted ??= reattachChildren({ handoffs: this.bootHandoffs, locks: this.locks, find: (id) => this.state.managers.find((m) => m.id === id) ?? null,
-      adopt: (rec, child, f) => this.adoptHandedOff(rec, child, f), fail: (id, f, rec) => this.adoptFailed(id, f, rec), log: this.log, timeouts: this.d.timeouts }));
+      adopt: (rec, child, f) => this.adoptHandedOff(rec, child, f), fail: (id, f, rec) => this.adoptFailed(id, f, rec), log: this.log, timeouts: this.d.timeouts })
+      .then((report) => (this.line.pump(), report)));
   }
+
+  /** Delivers the first waiting message of `id` (manager.delivery.ts). */
+  protected abstract startWaiting(id: string): Promise<void>;
 
   /**
    * Host restart: refuses new spawns and hands every chat child to the next host (`handoff.json`, never a signal; see
@@ -178,7 +194,7 @@ export abstract class RegistryCore extends RegistryBase {
     const max = this.d.settings.hostMaxManagers;
     for (let tries = 0; this.live.size + this.terms.size + this.reserved >= max; tries++) {
       const quiet = [...this.live, ...this.terms].filter(([id]) => this.quietChild(id)).sort((a, b) => a[1].activeAt - b[1].activeAt)[0]?.[0];
-      if (!quiet || tries > max) throw new CliError(`manager cap reached (${max}) and every manager is busy. Wait for one to finish, or stop one`, 1, "conflict", MANAGERS_BUSY);
+      if (!quiet || tries > max) throw busyError(max);
       if (await this.stopWhenQuiet(quiet, "reaped")) {
         this.log(`manager ${quiet}: suspended to make room at the cap of ${max}`);
         this.madeRoom.push(quiet);
@@ -189,6 +205,7 @@ export abstract class RegistryCore extends RegistryBase {
     return () => {
       if (held) this.reserved--;
       held = false;
+      this.line.pump();
     };
   }
 
@@ -320,12 +337,14 @@ export abstract class RegistryCore extends RegistryBase {
     this.refresh(rec, live);
     this.onMessageEvent(rec, live, e); // after the event went out, so listeners still see it as the message turn's
     if (e.type === "turn_end" || (e.type === "lifecycle" && e.state === "started")) this.checkpoint(rec.id, live);
+    if (!live.turnOpen) this.line.pump(); // a quiet chat gives its place up, as for any start
     // A child's out file holds its whole conversation: past the cap it is suspended when quiet, the next turn resumes it.
     if (!live.turnOpen && live.child.outBytes() > OUT_FILE_CAP_BYTES) void this.stopWhenQuiet(rec.id, "reaped");
   }
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
     if (this.live.get(rec.id) === live) this.live.delete(rec.id);
+    this.line.pump();
     const message = this.onMessageExit(rec, live);
     // The CLI that ran them is gone; a host shutdown ends them as a host restart. Two guards: a failed mark must never
     // leave the unsafe file behind (it would block the next child's TaskStop calls).

@@ -33,6 +33,7 @@ const SAY = words(
     folder: "Folder missing", folderGone: "Its folder no longer exists. Forget it.", terminal: "Running in a terminal", terminalReply: "Reply in that terminal",
     noConnection: "Waiting — no usable connection", addConnection: "Add or fix a connection under Settings › Claude › Connections",
     switching: "Switching connection…", switchingWhy: "The connection failed; the host is moving to the next one and will run the turn again.",
+    inLine: (n: number) => `Waits for a free place (${n} before it)`,
     turnFailed: "Turn failed", starting: "Starting", working: "Working", needsYou: "Needs you", answer: "Waiting for an answer",
     forHelpers: (n: number) => `Waiting for ${plural(n, "helper")}`, canMessage: "You can message it now", waiting: "Waiting",
     idle: "Idle", ready: "Ready for your next message", stuck: "Stuck", noProgress: (min: number | null) => (min === null ? "No progress" : `No progress for ${min} min`),
@@ -55,6 +56,7 @@ const SAY = words(
     folder: "Folder hilang", folderGone: "Foldernya sudah tidak ada. Lupakan saja.", terminal: "Berjalan di terminal", terminalReply: "Balas di terminal itu",
     noConnection: "Menunggu — tidak ada koneksi yang bisa dipakai", addConnection: "Tambah atau perbaiki koneksi di Pengaturan › Claude › Connections",
     switching: "Mengganti koneksi…", switchingWhy: "Koneksinya gagal; host pindah ke koneksi berikutnya dan menjalankan giliran itu lagi.",
+    inLine: (n) => `Menunggu giliran (${fmtInt(n)} di depannya)`,
     turnFailed: "Giliran gagal", starting: "Memulai", working: "Bekerja", needsYou: "Menunggu Anda", answer: "Menunggu jawaban",
     forHelpers: (n) => `Menunggu ${fmtInt(n)} pembantu`, canMessage: "Anda bisa mengirim pesan sekarang", waiting: "Menunggu",
     idle: "Menganggur", ready: "Siap untuk pesan berikutnya", stuck: "Macet", noProgress: (min) => (min === null ? "Tidak ada kemajuan" : `Tidak ada kemajuan selama ${fmtInt(min)} mnt`),
@@ -83,7 +85,7 @@ export function waitingWords(w: WaitingOn | null | undefined, now: number): stri
   return t.onHelpers(w.workers.length, `${list}${more > 0 ? ` +${more}` : ""}`);
 }
 
-type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & Partial<Pick<ManagerRecord, "lastTurnOk" | "lastError" | "conn">> & { resumeAt?: string; waitingOn?: WaitingOn | null; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
+type Source = Pick<ManagerRecord, "status" | "exit" | "lastEventAt" | "createdAt"> & Partial<Pick<ManagerRecord, "lastTurnOk" | "lastError" | "conn" | "waitsBefore">> & { resumeAt?: string; waitingOn?: WaitingOn | null; cwdMissing?: true; /** Another process (a terminal) holds its session. */ outside?: unknown };
 
 const MS_PER_MIN = 60_000;
 const minutesSince = (iso: string | null | undefined, now: number): number | null => {
@@ -168,6 +170,7 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
   const t = SAY();
   if (m.cwdMissing) return row("folder-missing", t.folder, "danger", t.folderGone);
   if (m.outside) return row("working", t.terminal, "info", t.terminalReply);
+  if (m.waitsBefore !== undefined) return row("paused", t.inLine(m.waitsBefore), "info");
   if (m.exit?.reason === "connection" && (m.status === "exited" || m.status === "suspended")) {
     return row("paused", t.noConnection, "warning", countdown(m.resumeAt, now) ?? t.addConnection);
   }

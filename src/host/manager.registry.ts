@@ -10,6 +10,7 @@ import { setCallName } from "./manager.animals.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import { waitingText, withdrawWords } from "./manager.takeback.ts";
+import { busyError, isBusy } from "./start.line.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistryLend } from "./manager.lend.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
@@ -101,9 +102,21 @@ export class ManagerRegistry extends RegistryLend {
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
     if (o.ownerTry) delete rec.wentOnAt; // he is here again: the line did its work
+    const his = from === "owner" && o.ownerTry === true;
+    const join = () => {
+      this.cancelResume(id);
+      this.keepOwnerWords(id, text, from, true);
+      this.line.join(rec, { uuid, text, ...(sent ? { images: true as const } : {}) });
+    };
     try {
+      // A chat without a place never passes those already in line; his message joins them.
+      if (!this.live.has(id) && !this.terms.has(id) && this.line.waiting().length) {
+        if (!his) throw busyError(this.d.settings.hostMaxManagers);
+        return join();
+      }
       await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true, o.same === true);
     } catch (err) {
+      if (his && isBusy(err)) return join();
       if (sent) dropRows(uuid);
       throw err;
     }
@@ -122,6 +135,14 @@ export class ManagerRegistry extends RegistryLend {
     return this.locks.withWriter(id, async () => {
       if (this.takenBack.has(key)) return true;
       const rec = this.get(id), live = this.live.get(id);
+      const queued = rec.line?.find((t) => t.uuid === uuid);
+      if (queued && this.line.leave(rec, uuid)) {
+        this.takenBack.add(key);
+        this.guard(id, "dropping the pictures of a message taken back", () => dropRows(uuid));
+        this.guard(id, "withdrawing the words of a message taken back", () => withdrawWords(id, rec.sessionId ?? id, queued.text));
+        this.log(`manager ${id}: message ${uuid} taken out of the line`);
+        return true;
+      }
       const text = live && !live.message ? waitingText(live, uuid) : null;
       if (!live || text === null) return false;
       const late = () => {
@@ -316,7 +337,10 @@ export class ManagerRegistry extends RegistryLend {
   async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
     this.cancelResume(id);
-    if (reason === "owner") this.endLoan(id, "stopped");
+    if (reason === "owner") {
+      this.endLoan(id, "stopped");
+      this.line.leave(rec);
+    }
     await this.locks.withWriter(id, async () => {
       // The owner's Stop on a manager already suspended (a host cut, a budget stop): it is the owner's now, so no watchdog alert follows.
       const idle = !this.live.has(id) && !this.terms.has(id);
@@ -342,6 +366,7 @@ export class ManagerRegistry extends RegistryLend {
     this.get(id);
     this.cancelResume(id);
     await this.drop(id);
+    this.line.renumber();
   }
 
   /** Sets or clears the pin; a manager that lost its pin (this one or the project's previous one) gets no automatic resume. */
@@ -427,6 +452,7 @@ export class ManagerRegistry extends RegistryLend {
         await this.stopLocked(id, "reaped");
         return id;
       })));
+    this.line.pump(); // also covers a place freed by something that sends no event, and an archive that was undone
     return reaped.filter((id): id is string => id !== null);
   }
 }
