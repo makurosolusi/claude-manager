@@ -1,14 +1,14 @@
 import type { ComponentProps } from "react";
 import type { Card } from "../../board/board.types.ts";
 import { AnsweredLine } from "@/components/approval.parts.tsx";
-import { EvidenceLine, LookLine, ResultLine, RiskFold } from "@/components/answer.parts.tsx";
+import { EvidenceLine, LookLine, ResultLine, RiskFold, VoicedText } from "@/components/answer.parts.tsx";
 import { PictureContext } from "@/components/chat.picture.mark.tsx";
 import { ToolGroup } from "@/components/chat.tool.group.tsx";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
 import type { Crew } from "@/components/workspace.chat.tsx";
 import { DelegatedCards } from "@/components/workspace.delegation.tsx";
-import { Prose, ThoughtRow } from "@/components/workspace.message.tsx";
+import { ThoughtRow } from "@/components/workspace.message.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { words } from "../../lang/lang.ts";
 import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
@@ -16,6 +16,7 @@ import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import type { EvidencePart } from "@/lib/answer.evidence.ts";
 import type { RiskLine } from "@/lib/answer.risk.ts";
 import type { AnswerPart } from "@/lib/answer.shape.ts";
+import type { Voice } from "@/lib/answer.voice.ts";
 import type { Pictures } from "@/lib/picture.trail.ts";
 import type { PlanItem } from "@/lib/workspace.plan.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -27,6 +28,8 @@ import type { Mood, RecapItem } from "@/lib/workspace.turn.ts";
  */
 export interface Answer {
   parts: readonly AnswerPart[];
+  /** How each text of `parts` reads, in their order (answer.voice.ts). */
+  voices?: readonly Voice[];
   /** What a picture mark in the text opens. */
   pictures: Pictures;
   thought?: { ms: number; text: string };
@@ -49,13 +52,14 @@ const SAY = words({ used: (n: number) => `Used ${n} ${n === 1 ? "tool" : "tools"
 /** Draws an answer message. It reads nothing but what it is given: all of it that can change must be in the row's `from` list (draw.kept.ts). */
 export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: Crew; groups: WorkerGroup[] }) {
   const { opens, ends } = a;
+  const texts = a.parts.filter((p) => p.kind === "text");
   return (
     <>
       {opens && <SpeakerLine speaker={crew.speaker} bots={opens.bots} pool={crew.pool} mood={opens.mood} />}
       {opens?.result && <ResultLine text={opens.result} />}
       {opens?.plan && <PlanCard items={opens.plan} speaker={crew.speaker} working={opens.working} pool={crew.pool} />}
       {a.thought && <ThoughtRow {...a.thought} />}
-      {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}><Prose text={p.text} /></PictureContext.Provider>
+      {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}><VoicedText voice={a.voices?.[texts.indexOf(p)]} text={p.text} /></PictureContext.Provider>
         : p.kind === "count" ? <p key={i} className="text-sm text-muted-foreground">{SAY().used(p.tools)}</p>
         : <Calls key={i} part={p} failedId={a.failedId} crew={crew} groups={groups} />))}
       {a.error && <p role="alert" className="text-sm text-tone-danger-fg">{a.error}</p>}
