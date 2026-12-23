@@ -26,6 +26,8 @@ export const HOLES_MAX = 12;
 export const HOLE_MAX_SHARE = 0.4;
 /** Holes are looked for at most this often. */
 const HOLES_GAP_MS = 500;
+/** Looking for them holds the page's thread at most about this long at a time. */
+const HOLES_SLICE_MS = 6;
 /** The distance between the points asked for what lies over the video: smaller than a line of text or an icon. */
 const GRID = { x: 24, y: 18 };
 /** Room around a control, and how close two of them may be before they become one hole. In page pixels. */
@@ -93,16 +95,33 @@ export const senderScript = (key: string): string => `(async () => {
   };
   const joinBoxes = ${joinBoxes};
   // What he could see over the picture: texts, icons and pictures above the video, each widened to its button or link.
-  const holesOver = (v, at) => {
-    const max = at.w * at.h * ${HOLE_MAX_SHARE}, things = new Set(), boxes = [];
-    for (let y = Math.max(at.y, 0) + ${GRID.y / 2}; y < Math.min(at.y + at.h, innerHeight); y += ${GRID.y}) {
+  // Asking what lies at each point is the costly part, so a run asks every other row and keeps the last run's answers.
+  const found = [new Set(), new Set()];
+  let half = 0, since = 0;
+  // On a heavy page a run takes tens of milliseconds, so it lets the video have the thread every few.
+  const breathe = async () => {
+    if (performance.now() - since < ${HOLES_SLICE_MS}) return;
+    await new Promise((done) => setTimeout(done));
+    since = performance.now();
+  };
+  const look = async (v, at, k) => {
+    found[k] = new Set();
+    for (let y = Math.max(at.y, 0) + ${GRID.y / 2} + k * ${GRID.y}; y < Math.min(at.y + at.h, innerHeight); y += ${2 * GRID.y}) {
       for (let x = Math.max(at.x, 0) + ${GRID.x / 2}; x < Math.min(at.x + at.w, innerWidth); x += ${GRID.x}) {
         for (const el of document.elementsFromPoint(x, y)) {
           if (el === v || el.contains(v)) break;
-          things.add(el.closest("svg") || el);
+          found[k].add(el.closest("svg") || el);
         }
+        await breathe();
       }
     }
+  };
+  const holesOver = async (v, at, fresh) => {
+    const max = at.w * at.h * ${HOLE_MAX_SHARE}, boxes = [];
+    since = performance.now();
+    await look(v, at, (half ^= 1));
+    if (fresh) await look(v, at, half ^ 1); // another video: both halves at once, nothing kept from the one before
+    const things = new Set([...found[0], ...found[1]]);
     const add = (r) => {
       const x = Math.max(r.left - ${HOLE_PAD}, at.x), y = Math.max(r.top - ${HOLE_PAD}, at.y);
       const w = Math.min(r.right + ${HOLE_PAD}, at.x + at.w) - x, h = Math.min(r.bottom + ${HOLE_PAD}, at.y + at.h) - y;
@@ -111,6 +130,7 @@ export const senderScript = (key: string): string => `(async () => {
       return true;
     };
     for (const thing of things) {
+      await breathe();
       const words = [...thing.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim());
       const around = thing.closest("a, button, [role=button], [role=link]");
       const control = around && !around.contains(v) ? around : null;
@@ -152,7 +172,7 @@ export const senderScript = (key: string): string => `(async () => {
     const laid = video && !refused.has(video) && uncovered(video);
     const rect = laid ? picture(video) : null;
     // Another video's holes are not this one's: it is looked at again at once.
-    if (rect && (video !== holed || Date.now() - holedAt >= ${HOLES_GAP_MS})) { holes = holesOver(video, rect); holed = video; holedAt = Date.now(); }
+    if (rect && (video !== holed || Date.now() - holedAt >= ${HOLES_GAP_MS})) { holes = await holesOver(video, rect, video !== holed); holed = video; holedAt = Date.now(); }
     const message = JSON.stringify({ rect, holes: rect ? holes : [], page: { w: innerWidth, h: innerHeight }, playing: !!video && playing(video), title: null });
     if (message !== last && channel.readyState === "open") channel.send((last = message));
     busy = false;
