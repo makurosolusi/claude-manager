@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { sendJson } from "./api.write.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
+import { useManagersSocket } from "./use.managers.ts";
 import { apiJson } from "./workspace.files.ts";
 
 /** How often the open drawer re-reads the output tail. */
@@ -11,6 +12,8 @@ export const SHELL_TAIL_MS = 2000;
 export const SHELL_LIST_MS = 5000;
 /** How often they re-read it while the chat is at rest and no shell runs. */
 export const SHELL_IDLE_MS = 30_000;
+/** A chat counts as working this long after its last event. */
+const SHELL_BUSY_MS = 60_000;
 
 export interface ShellTail { text: string; size: number }
 
@@ -40,14 +43,25 @@ const warn = (what: string) => (e: unknown) => console.warn(`${what} failed: ${e
 /** How long until the list is read again: soon while a shell can start, run or end, else seldom (a chat at rest starts none). */
 export const shellListDelay = (busy: boolean, list: readonly Pick<ShellInfo, "endedAt">[]): number => (busy || list.some((s) => s.endedAt === undefined) ? SHELL_LIST_MS : SHELL_IDLE_MS);
 
-/** The manager's shells, refreshed while `active` (a shell runs or the board is open); nothing is fetched or polled otherwise. `busy`: the chat works, so a shell may start any moment. */
-export function useShells(managerId: string, active: boolean, busy: boolean): ShellInfo[] {
+/** The manager's shells, refreshed while `active` (a shell runs or the board is open); nothing is fetched or polled otherwise. The first event of a chat that was at rest reads them at once. */
+export function useShells(managerId: string, active: boolean): ShellInfo[] {
+  const socket = useManagersSocket();
   const [list, setList] = useState<ShellInfo[]>([]);
   useEffect(() => {
     if (!active) return;
     let now: readonly ShellInfo[] = [];
-    return startPolling(() => fetchShells(managerId), (v) => { now = v; setList(v); }, warn("shells read"), () => shellListDelay(busy, now));
-  }, [managerId, active, busy]);
+    let movedAt = 0;
+    const busy = () => Date.now() - movedAt < SHELL_BUSY_MS;
+    const poll = () => startPolling(() => fetchShells(managerId), (v) => { now = v; setList(v); }, warn("shells read"), () => shellListDelay(busy(), now));
+    let stop = poll();
+    const off = socket.on("ev", (f: { managerId?: string }) => {
+      if (f.managerId !== managerId) return;
+      const rested = !busy();
+      movedAt = Date.now();
+      if (rested) { stop(); stop = poll(); }
+    });
+    return () => { off(); stop(); };
+  }, [socket, managerId, active]);
   return active ? list : [];
 }
 

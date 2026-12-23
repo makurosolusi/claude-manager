@@ -26,10 +26,15 @@ class TinyNode {
   removeEventListener(): void {}
 }
 
+/** How wide every element is; a test may put its own functions here, and must put these back. */
+export const layout = { scrollWidth: () => 0, clientWidth: () => 0 };
+
 class TinyElement extends TinyNode {
   readonly attributes = new Map<string, string>();
   readonly style: Props = { setProperty(k: string, v: string) { this[k] = v; } };
-  scrollWidth = 0; clientWidth = 0; scrollHeight = 0; clientHeight = 0; scrollTop = 0; scrollLeft = 0;
+  get scrollWidth(): number { return layout.scrollWidth(); }
+  get clientWidth(): number { return layout.clientWidth(); }
+  scrollHeight = 0; clientHeight = 0; scrollTop = 0; scrollLeft = 0;
   constructor(name: string, readonly namespaceURI: string) { super(1, name.toUpperCase()); }
   get tagName(): string { return this.nodeName; }
   setAttribute(k: string, v: unknown): void { this.attributes.set(k, String(v)); }

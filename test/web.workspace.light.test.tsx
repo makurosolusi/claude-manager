@@ -7,13 +7,14 @@ import type { WorkerView } from "../src/host/workers.types.ts";
 import type { UiMessage } from "../src/managers/transcript.read.ts";
 import { emptyView, reduceView, type ChatView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread, type Crew } from "../src/web/components/workspace.chat.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
 import * as toolLine from "../src/web/lib/chat.tool.line.ts";
 import { createBatch, type FrameClock } from "../src/web/lib/draw.batch.ts";
 import { alike } from "../src/web/lib/draw.kept.ts";
 import { useManagerRows } from "../src/web/lib/managers.list.store.ts";
 import * as inline from "../src/web/lib/markdown.inline.ts";
 import { shellListDelay, useShells } from "../src/web/lib/shells.client.ts";
-import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { closeManagersSocket, useManagersSocket } from "../src/web/lib/use.managers.ts";
 import { useRecents } from "../src/web/lib/workspace.use.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -178,19 +179,22 @@ describe("an idle page", () => {
   test("asks for the list of chats once for everybody, and seldom for the shells of a chat at rest", async () => {
     const asked: string[] = [];
     const realFetch = globalThis.fetch;
-    const answer = (path: string): object | null => (path === "/api/managers" ? { managers: [], others: [] } : path.endsWith("/shells") ? [] : null);
+    const answer = (path: string): object | null => (path === "/api/managers" ? { managers: [], others: [] } : path.endsWith("/shells") ? [] : path === "/api/session" ? { token: "test-only" } : null);
+    const realSocket = globalThis.WebSocket;
+    globalThis.WebSocket = class { readyState = 0; send() {} close() {} } as unknown as typeof WebSocket; // never opens
     globalThis.fetch = (async (url: string | URL | Request) => {
       const path = new URL(String(url), "http://localhost").pathname;
       asked.push(path);
       const body = answer(path);
-      return body ? Response.json(body) : new Promise<Response>(() => {}); // the session token never comes: no socket
+      return body ? Response.json(body) : new Promise<Response>(() => {}); // nothing else matters here
     }) as typeof fetch;
     jest.useFakeTimers();
     const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
     try {
+      let socket!: ReturnType<typeof useManagersSocket>;
       const Shell = () => { useManagerRows(); return null; };
       const Sidebar = () => { useRecents("root"); return null; };
-      const Chat = () => { useShells("m1", true, false); return null; };
+      const Chat = () => { useShells("m1", true); socket = useManagersSocket(); return null; };
       const show = place();
       show(<><Shell /><Chat /></>);
       await settle();
@@ -202,10 +206,24 @@ describe("an idle page", () => {
       const count = (path: string) => asked.filter((p) => p === path).length;
       expect(count("/api/managers")).toBeGreaterThanOrEqual(5);
       expect(count("/api/managers")).toBeLessThanOrEqual(7); // one poll of 10 s, not two
-      expect(count("/api/managers/m1/shells")).toBeLessThanOrEqual(2);
+      expect(count("/api/managers/m1/shells")).toBeGreaterThanOrEqual(1);
+      expect(count("/api/managers/m1/shells")).toBeLessThanOrEqual(2); // every 5 s before
+      // The chat works again: read at once, then every 5 s. An event of another chat says nothing about this one.
+      const arrives = (managerId: string) => { for (const fn of (socket as unknown as { listeners: Map<string, Set<(f: object) => void>> }).listeners.get("ev") ?? []) fn({ managerId, ev: {} }); };
+      asked.length = 0;
+      arrives("m2");
+      await settle();
+      expect(count("/api/managers/m1/shells")).toBe(0);
+      arrives("m1");
+      await settle();
+      expect(count("/api/managers/m1/shells")).toBe(1);
+      for (let s = 0; s < 11; s++) { jest.advanceTimersByTime(1_000); await settle(); }
+      expect(count("/api/managers/m1/shells")).toBe(3);
     } finally {
       jest.useRealTimers();
       globalThis.fetch = realFetch;
+      globalThis.WebSocket = realSocket;
+      resetSession();
     }
   });
 
