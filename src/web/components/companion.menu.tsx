@@ -134,7 +134,7 @@ export function StatusPill({ note }: { note: AppConversation["note"] }) {
   if (!note) return null;
   const link = MISSING_KEY.has(note.text) ? "Set up voice" : "Open Settings › Voice";
   return (
-    <p role="status" className="flex max-w-64 items-center gap-1 rounded-full border bg-popover py-0.5 pr-0.5 pl-3 text-xs text-muted-foreground shadow-sm">
+    <p role="status" className="flex max-w-64 items-center gap-1 rounded-2xl border bg-popover py-1.5 pr-1.5 pl-3 text-xs text-muted-foreground shadow-sm">
       <span className="min-w-0 flex-1">{note.text}{note.href && <> <a href={note.href} className="underline">{link}</a></>}</span>
       <button type="button" aria-label="Dismiss" title="Dismiss" onClick={dismissConversationNote}
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11">
