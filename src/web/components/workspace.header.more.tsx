@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Activity, Bell, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { InstallEntry } from "@/components/install.app.tsx";
@@ -15,6 +15,7 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ChatMenuItems, DeleteChatDialog, type ChatActions } from "@/components/workspace.chat.menu.tsx";
+import { HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM, type ChatHead } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -24,9 +25,10 @@ import { words } from "../../lang/lang.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { isAsleep } from "@/lib/policy.status.ts";
-import { WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
+import { isRunning, WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
 import { useSleep } from "@/lib/sleep.live.ts";
-import { chatWords, FLOAT_LABEL, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
+import { watchWidth } from "@/lib/workspace.layout.ts";
+import { badgeText, chatWords, FLOAT_LABEL, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
 import { toggleFloat, useFloatBadges, type FloatBadges } from "@/lib/workspace.floats.use.ts";
 
 const SAY = words(
@@ -53,6 +55,10 @@ const WORKING_KEY = workingShortcutLabel(typeof navigator !== "undefined" && /Ma
 const MORE_ID = "workspace-more";
 const WORKING_ID = "workspace-working-toggle";
 const SLEEP_ID = "workspace-sleep-toggle";
+const WORKING_ICON_ID = "workspace-working-icon";
+const SLEEP_ICON_ID = "workspace-sleep-icon";
+/** Header width from which the five icons stand beside Notes, Reminders, Files and More with about 280 px left for the title. */
+const ICONS_MIN_PX = 660;
 const focusMore = () => document.getElementById(MORE_ID)?.focus();
 const press = (id: string) => document.getElementById(id)?.click();
 
@@ -70,12 +76,17 @@ export interface MoreFacts {
   companionAway: boolean;
   /** Notes, Reminders and the side panel are entries too. */
   phone: boolean;
+  /** The header has room: the Overview, who works, Messages, Schedule and Sleep are icons there and no entries here. */
+  icons?: boolean;
+  /** Managers at work, for the number on their icon. */
+  atWork: number;
 }
 type MarkId = "notes" | "reminders" | "overview" | "working" | "messages" | "jobs" | "sleep";
 export interface MoreMark { id: MarkId; words: string; tone: LiveTone }
 
 /** The entries with news, in menu order: each gets a dot, and together they put one on the More button. */
-export function moreMarks({ live, presence, busy, badges: b, asleep, phone }: MoreFacts): MoreMark[] {
+export function moreMarks({ live, presence, busy, badges: b, asleep, phone, icons }: MoreFacts): MoreMark[] {
+  if (icons) return []; // each is told on its own icon
   const t = SAY();
   const all: (MoreMark | false)[] = [
     phone && b.notes > 0 && { id: "notes", words: t.note(b.notes), tone: "neutral" },
@@ -125,7 +136,7 @@ export interface MoreProps extends Pick<ChatHead, "overview" | "openBoard"> {
 export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps) {
   const [asking, setAsking] = useState(false);
   const onDelete = chat?.onDelete;
-  const { badges: b, phone, asleep } = facts;
+  const { badges: b, phone, asleep, icons } = facts;
   const marks = moreMarks(facts);
   const mark = (id: MarkId) => marks.find((m) => m.id === id)?.tone;
   const label = moreLabel(marks);
@@ -146,13 +157,15 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
             {phone && <MoreEntry id="notes" icon={NotebookPen} name={t.notes} state={stateOf(notesWords(b.notes))} quiet={!mark("notes")} mark={mark("notes")} onSelect={open("notes")} />}
             {phone && <MoreEntry id="reminders" icon={Bell} name={t.reminders} state={stateOf(remindersWords(b))} quiet={!mark("reminders")} mark={mark("reminders")} onSelect={open("reminders")} />}
             {phone && panel && <MoreEntry id="files" icon={PanelRight} name={t.files} state={panel.open ? t.panel : undefined} onSelect={panel.toggle} />}
+            {!icons && <>
             {overview && <MoreEntry id="overview" icon={Activity} name={t.overview} state={overview.open ? t.shown : t.hidden} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}
             <MoreEntry id="working" icon={Users} name={t.working} state={facts.presence} mark={mark("working")} kbd={WORKING_KEY} popup="dialog" onSelect={() => press(WORKING_ID)} />
             <MoreEntry id="messages" icon={MessagesSquare} name={FLOAT_LABEL.chat} state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
             <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
+            </>}
           </Group>
           <Group label={t.page}>
-            {asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name={t.sleep} state={asleep ? t.on : t.off} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}
+            {!icons && asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name={t.sleep} state={asleep ? t.on : t.off} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}
             {facts.companionAway && <MoreEntry id="companion" icon={Bot} name={t.companion} onSelect={() => setCompanionMinimized(false)} />}
             <InstallEntry />
           </Group>
@@ -164,11 +177,42 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
   );
 }
 
-/** A panel that opens under More, from its entry or its shortcut. Its own trigger is an invisible spot there and hands the focus to More. */
-function UnderMore({ id, label, attrs, children }: { id: string; label: string; attrs?: Record<string, string>; children: ReactNode }) {
+/** The icons a roomy header shows beside the title: the Overview, who works, Messages, Schedule and Sleep, each with its number and its state by name. `working` and `sleep` are the panels that open under theirs. */
+export function HeaderIcons({ facts, overview, messages, jobs, working, sleep }: Pick<MoreProps, "overview" | "facts"> & { messages: ReactNode; jobs: ReactNode; working: ReactNode; sleep: ReactNode }) {
+  const t = SAY();
+  const { asleep } = facts;
+  return (
+    <div data-header-icons="" className="contents">
+      {overview && <IconButton label={`${t.overview}: ${overview.open ? t.shown : t.hidden}`} pressed={overview.open} onClick={overview.toggle} className="relative"><Activity aria-hidden className="size-4" />{facts.live && <LiveDot label={t.chatWorks} className="absolute top-1 right-1" />}</IconButton>}
+      <span className="relative inline-flex">
+        <IconButton id={WORKING_ICON_ID} label={`${t.working}: ${facts.presence}`} kbd={WORKING_KEY} aria-haspopup="dialog" onClick={() => press(WORKING_ID)} className="relative"><Users aria-hidden className="size-4" /><HeaderBadge mark={facts.atWork > 0 ? { text: badgeText(facts.atWork), tone: "neutral" } : null} /></IconButton>
+        {working}
+      </span>
+      {messages}
+      {jobs}
+      {asleep !== null && (
+        <span className="relative inline-flex">
+          <IconButton id={SLEEP_ICON_ID} label={`${t.sleep}: ${asleep ? t.on : t.off}`} aria-haspopup="dialog" onClick={() => press(SLEEP_ID)} className={cn("relative", asleep && "bg-tone-info-bg text-tone-info-fg")}><MoonStar aria-hidden className="size-4" /></IconButton>
+          {sleep}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Whether the header has room for its icons beside a readable title, measured on the header itself: the panels beside the chat take from it. */
+function useRoomy(): [boolean, (el: HTMLElement | null) => void] {
+  const [tools, ref] = useState<HTMLElement | null>(null);
+  const [roomy, setRoomy] = useState(false);
+  useLayoutEffect(() => { const bar = tools?.closest("header"); return bar ? watchWidth(bar, (px) => setRoomy(px >= ICONS_MIN_PX)) : undefined; }, [tools]);
+  return [roomy, ref];
+}
+
+/** A panel that opens from an icon, from its entry in More or its shortcut. Its own trigger is an invisible spot there and hands the focus to the icon `back`, else to More. */
+function Parked({ id, back, label, attrs, children }: { id: string; back: string; label: string; attrs?: Record<string, string>; children: ReactNode }) {
   return (
     <Popover align="end" label={label} trigger={(p) => (
-      <button type="button" id={id} tabIndex={-1} aria-hidden="true" onFocus={focusMore} {...attrs} {...p} className="pointer-events-none absolute right-0 bottom-0 size-0 overflow-hidden" />
+      <button type="button" id={id} tabIndex={-1} aria-hidden="true" onFocus={() => (document.getElementById(back) ?? document.getElementById(MORE_ID))?.focus()} {...attrs} {...p} className="pointer-events-none absolute right-0 bottom-0 size-0 overflow-hidden" />
     )}>{children}</Popover>
   );
 }
@@ -193,7 +237,7 @@ function useFocusBack() {
 /** The header's words beside Notes and Reminders, where the header is wide enough for them. */
 const WORDED = "contents max-sm:[&>span]:hidden @4xl:[&_button]:w-auto @4xl:[&_button]:gap-1.5 @4xl:[&_button]:px-2.5 @4xl:[&_button]:text-sm";
 
-/** The header beside the title: Notes, Reminders, Files and tools, More. On a phone only More, which then holds the other three. */
+/** The header beside the title: with room the icons (`HeaderIcons`), then Notes, Reminders, Files and tools, More, which holds what is not there. On a phone only More. */
 export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live: boolean }) {
   const [version, setVersion] = useState(0);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
@@ -206,9 +250,17 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
   const companionAway = useCompanionMode() === "min";
   const phone = usePhone();
   useFocusBack();
+  const [wide, ref] = useRoomy();
+  const icons = wide && !phone;
   const { panel } = menu;
+  const facts: MoreFacts = { live, presence: who.text, busy: who.live, atWork: managers.filter((m) => isRunning(m, Date.now())).length, badges, asleep, companionAway, phone, icons };
+  // The app hides its top bar here, so the working menu (and its shortcut) lives in this header.
+  const working = <Parked id={WORKING_ID} back={WORKING_ICON_ID} label={SAY().working} attrs={{ [WORKING_TRIGGER_ATTR]: "" }}><WorkingMenu managers={managers} /></Parked>;
+  const sleeping = sleep && asleep !== null && <Parked id={SLEEP_ID} back={SLEEP_ICON_ID} label={SAY().sleep}><SleepPanel state={sleep} asleep={asleep} blockedBy={sleepOffReason(writable, sleep.blocker)} /></Parked>;
+  const messages = <ChatFloat />, schedule = <JobsFloat badge={badges.jobs} data={jobs} refresh={refresh} />;
   return (
-    <div className="relative flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]">
+    <div className="relative flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]" ref={ref}>
+      {icons && <HeaderIcons facts={facts} overview={menu.overview} messages={messages} jobs={schedule} working={working} sleep={sleeping} />}
       <div className={`${WORDED} ${SAY().notesWord}`}><NotesFloat badge={badges.notes} /></div>
       <div className={`${WORDED} ${SAY().remindersWord}`}><RemindersFloat badge={badges} tick={tick} refresh={refresh} /></div>
       {panel && !phone && (
@@ -216,15 +268,10 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
           <PanelRight aria-hidden className="size-4" /><span aria-hidden className="hidden @4xl:inline">{filesName()}</span>
         </IconButton>
       )}
-      {/* Messages and Jobs keep their panel and shortcut; their buttons are entries in More now. */}
-      <div data-parked="" className="contents [&>span]:hidden">
-        <ChatFloat />
-        <JobsFloat badge={badges.jobs} data={jobs} refresh={refresh} />
-      </div>
-      <MoreMenu {...menu} facts={{ live, presence: who.text, busy: who.live, badges, asleep, companionAway, phone }} />
-      {/* The app hides its top bar here, so the working menu (and its shortcut) lives in this header. */}
-      <UnderMore id={WORKING_ID} label={SAY().working} attrs={{ [WORKING_TRIGGER_ATTR]: "" }}><WorkingMenu managers={managers} /></UnderMore>
-      {sleep && asleep !== null && <UnderMore id={SLEEP_ID} label={SAY().sleep}><SleepPanel state={sleep} asleep={asleep} blockedBy={sleepOffReason(writable, sleep.blocker)} /></UnderMore>}
+      {/* Without room Messages and Schedule keep their panel and shortcut here; their buttons are entries in More. */}
+      {!icons && <div data-parked="" className="contents [&>span]:hidden">{messages}{schedule}</div>}
+      <MoreMenu {...menu} facts={facts} />
+      {!icons && <>{working}{sleeping}</>}
     </div>
   );
 }

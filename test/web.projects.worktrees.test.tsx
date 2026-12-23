@@ -58,7 +58,7 @@ test("the tree renders branches under the repo with a count row, their state in 
   expect(out).toContain('aria-label="2 worktrees in api, shown"');
   expect(out).toMatch(/aria-label="feat\/a"/);
   expect(out).toContain(">Merged<"); // wt1 is merged
-  expect(out).toContain(">Uncommitted changes<"); // wt2 is dirty
+  expect(out).toContain(">Uncommitted<"); // wt2 is dirty
   expect(out).toMatch(/aria-expanded="false" aria-label="Temporary &amp; removed, 2 projects"/);
   expect(out).not.toContain("cwd1"); // folded: its rows are not rendered
   expect(out).not.toContain("Clean up now"); // an offer once a month, and an entry in More
