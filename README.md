@@ -273,6 +273,7 @@ Managers send bug reports and ideas to a feedback server. Set it up in Settings 
 - [Jobs](docs/jobs.md)
 - [Market](docs/market.md)
 - [Dashboard](docs/dashboard.md)
+- [The dashboard as an app](docs/app-window.md)
 - [macOS app](docs/native.md)
 - [Service mode](docs/service.md)
 - [Configuration](docs/configuration.md)
