@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { captureThumb } from "../src/browser/browser.history.ts";
 import { claimAttach } from "../src/browser/browser.owner.ts";
 import { historyDir } from "../src/browser/browser.paths.ts";
@@ -11,7 +12,8 @@ import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
 import { browserApiDeps, browserModule } from "../src/server/browser.api.ts";
-import { SDP_MAX_CHARS } from "../src/server/browser.video.api.ts";
+import { SDP_MAX_CHARS, STATS_BODY_MAX } from "../src/server/browser.video.api.ts";
+import { appendVideoStats, STATS_FILE_MAX_BYTES, videoStatsPath } from "../src/server/video.stats.ts";
 import { savePage } from "../src/server/browser.upstream.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
@@ -148,6 +150,45 @@ test("stream: the page's offer and key, the answer over stdin, 409 on another ke
   expect((await write(offerPath, {})).status).toBe(502);
   expect((await write(offerPath, {}, true)).status).toBe(403);
   expect((await write(answerPath, { key: pageKey, answer }, true)).status).toBe(403);
+});
+
+test("lag numbers: owner only, bounded known fields, one private line per post", async () => {
+  const path = "/api/browser/video/stats";
+  const body = { windows: [{ t: 5, state: "bad", video: { freezes: 1, title: "x" }, audio: {}, net: { path: "host", ip: "10.0.0.1" }, tab: { hidden: false }, userAgent: "x" }] };
+  expect(isWriteRoute("POST", path)).toBe(true);
+  expect((await write(path, body)).status).toBe(404);
+  await start();
+  expect((await write(path, body, true)).status).toBe(403);
+  for (const bad of [{}, { windows: [{ t: "5", state: "bad" }] }]) expect((await write(path, bad)).status).toBe(400);
+  expect((await write(path, { windows: ["x".repeat(STATS_BODY_MAX)] })).status).toBe(413);
+  expect(existsSync(videoStatsPath())).toBe(false);
+  expect((await write(path, body)).body).toEqual({ ok: true });
+  const line = JSON.parse(readFileSync(videoStatsPath(), "utf8").trim());
+  expect(line.windows).toEqual([{ t: 5, state: "bad", video: { freezes: 1 }, audio: {}, net: { path: "host" }, tab: { hidden: false } }]);
+  expect(Object.keys(line)).toEqual(["at", "windows"]);
+  expect(statSync(videoStatsPath()).mode & 0o777).toBe(0o600);
+});
+
+test("the lag file drops its oldest half when full; a write that fails still answers", async () => {
+  const file = videoStatsPath();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, Array.from({ length: 300 }, (_, i) => `{"n":${i},"pad":"${"x".repeat(1000)}"}\n`).join(""), { mode: 0o644 });
+  appendVideoStats({}, 0, file);
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  expect(statSync(file).size).toBeLessThan(STATS_FILE_MAX_BYTES / 2 + 200);
+  expect(lines.at(-2)).toStartWith(`{"n":299,`);
+  expect(lines.length).toBeGreaterThan(100);
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  await start();
+  rmSync(file);
+  mkdirSync(file);
+  const warn = console.warn;
+  const warned: string[] = [];
+  console.warn = (m: string) => void warned.push(m);
+  const res = await write("/api/browser/video/stats", { windows: [{ t: 1, state: "ok" }] });
+  console.warn = warn;
+  rmSync(file, { recursive: true });
+  expect([res.status, warned.length]).toEqual([200, 1]);
 });
 
 test("the video browser is launched muted and may start sound", async () => {

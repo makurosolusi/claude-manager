@@ -7,7 +7,9 @@
  * {rect: {x,y,w,h} | null, holes: [[x,y,w,h]], page: {w,h}, playing, title: null}: rect is where the picture lies in
  * the page (lay it there with object-fit: cover), null when there is nothing to lay over it (no video, something on top,
  * or it cannot be captured). holes are the site's own controls and texts over it, where the live picture must show.
- * Never titles, addresses or texts. It accepts {sound: true|false} for the shown video and the next ones.
+ * `video` in it counts the videos shown so far. Never titles, addresses or texts. It accepts {sound: true|false} for the
+ * shown video and the next ones. At most once every STATS_MS it also sends {stats: {reason, kbps, encoded, sent,
+ * encodeMs, w, h, lateMs}}: how the sending side is doing (web/lib/video.stats.ts).
  * A navigation ends the script; the receiver then asks for a new stream. Everything sent comes from the site's page, so
  * the receiver treats it as untrusted.
  */
@@ -15,6 +17,7 @@
 export const MAX_VIDEO_BITRATE = 8_000_000;
 /** How often the page looks for the next video and reports a change: at most 10 messages a second. */
 const TICK_MS = 100;
+const STATS_MS = 5_000;
 /** Loopback candidates come at once; this only keeps a browser that never says "complete" from hanging the request. */
 const GATHER_MS = 3_000;
 /** A box around this one video, at most this many times its width, is its player (any height: a wide clip in a tall column). */
@@ -161,10 +164,18 @@ export const senderScript = (key: string): string => `(async () => {
       refused.add(video); // a protected or cross-origin video: its rect stays null, so the plain picture is shown
     }
   };
+  // The video shown last and how many there have been; a reused element that loads another source counts too.
+  let current = null, videos = 0;
+  const watched = new WeakSet();
+  const count = (v) => {
+    if (!watched.has(v)) { watched.add(v); v.addEventListener("loadstart", () => v === current && videos++); }
+    if (v !== current) { current = v; videos++; }
+  };
   const tick = async () => {
     if (busy) return;
     busy = true;
     const video = shownVideo();
+    if (video) count(video);
     if (video && sound !== null) { video.muted = !sound; if (sound && video.volume === 0) video.volume = 1; }
     if (video && video.readyState >= 2 && !refused.has(video)) await send(video);
     // The element's own mute does not reach its captured sound, so the track is switched off too.
@@ -173,7 +184,7 @@ export const senderScript = (key: string): string => `(async () => {
     const rect = laid ? picture(video) : null;
     // Another video's holes are not this one's: it is looked at again at once.
     if (rect && (video !== holed || Date.now() - holedAt >= ${HOLES_GAP_MS})) { holes = await holesOver(video, rect, video !== holed); holed = video; holedAt = Date.now(); }
-    const message = JSON.stringify({ rect, holes: rect ? holes : [], page: { w: innerWidth, h: innerHeight }, playing: !!video && playing(video), title: null });
+    const message = JSON.stringify({ rect, holes: rect ? holes : [], page: { w: innerWidth, h: innerHeight }, playing: !!video && playing(video), video: videos, title: null });
     if (message !== last && channel.readyState === "open") channel.send((last = message));
     busy = false;
   };
@@ -182,7 +193,37 @@ export const senderScript = (key: string): string => `(async () => {
     try { wanted = JSON.parse(e.data)?.sound; } catch { return; } // not ours: ignored
     if (typeof wanted === "boolean") sound = wanted;
   };
-  const timer = setInterval(tick, ${TICK_MS});
+  // How late this page's timer runs shows a busy thread; the rest is what the encoder did since the last report.
+  let ticked = performance.now(), reported = ticked, late = 0, before = {};
+  const report = async () => {
+    const lateMs = Math.round(late);
+    late = 0;
+    try {
+      let out = {}, pair = {};
+      (await pc.getStats()).forEach((s) => {
+        if (s.type === "outbound-rtp" && s.kind === "video") out = s;
+        if (s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pair = s;
+      });
+      const grown = (name) => (out[name] || 0) - (before[name] || 0);
+      const encoded = grown("framesEncoded");
+      const stats = {
+        reason: out.qualityLimitationReason, kbps: (out.targetBitrate || pair.availableOutgoingBitrate || 0) / 1000,
+        encoded, sent: grown("framesSent"), encodeMs: encoded > 0 ? (grown("totalEncodeTime") * 1000) / encoded : 0,
+        w: out.frameWidth, h: out.frameHeight, lateMs,
+      };
+      before = out;
+      if (channel.readyState === "open") channel.send(JSON.stringify({ stats }));
+    } catch {
+      return; // the connection closed meanwhile: nothing to report
+    }
+  };
+  const timer = setInterval(() => {
+    const now = performance.now();
+    late = Math.max(late, now - ticked - ${TICK_MS});
+    ticked = now;
+    if (now - reported >= ${STATS_MS}) { reported = now; report(); }
+    tick();
+  }, ${TICK_MS});
 
   window.cmStream = {
     key: ${JSON.stringify(key)},

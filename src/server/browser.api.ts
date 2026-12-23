@@ -14,7 +14,8 @@ import type { Caller } from "../control/control.caller.ts";
 import { callerOfRequest, hostOf } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { openRoute } from "./browser.open.api.ts";
-import { isVideoWrite, VIDEO_PATH, videoRead, videoWrite } from "./browser.video.api.ts";
+import { isVideoWrite, STATS_BODY_MAX, VIDEO_PATH, videoRead, videoWrite } from "./browser.video.api.ts";
+import { STATS_PATH } from "../web/lib/video.stats.ts";
 import { NAVIGATE_RE, navigateRoute } from "./browser.navigate.api.ts";
 import { RECORD_RE, recordRoute } from "./browser.record.api.ts";
 import { GATE_RE, gateRoute, handsView } from "./browser.gate.ts";
@@ -39,7 +40,7 @@ import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute
 //   POST   /api/browser/sessions/:id/point -> { pointed } (owner only; { x, y }: the element under that page point, told to the agent next, browser.point.ts)
 //   POST   /api/browser/sessions/:id/gate -> { gate } (owner only; { allow }: Yes or No to an action the agent's command held, browser.gate.ts)
 //   POST   /api/browser/sessions/:id/permission, GET and POST /api/browser/profiles/:name/permissions (owner only: what sites may use; browser.permissions.api.ts)
-//   POST and GET /api/browser/video, POST /api/browser/video/act (owner only: the short-video session, browser.video.api.ts)
+//   POST and GET /api/browser/video, POST /api/browser/video/act, /stream, /stream/answer, /stats (owner only: the short-video session, browser.video.api.ts)
 //   DELETE /api/browser/sessions/:id   ->{ closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt;
 //                                       a b-seen-N id stops a detected browser only under stopSeen's pid checks, else 409)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
@@ -164,7 +165,7 @@ export const browserModule: ApiModule = {
     const upload = UPLOAD_RE.test(path);
     const caller = callerOfRequest(req);
     if (caller?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED); // before the body is read: an upload may be 50 MB
-    const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, path), ...(upload ? { raw: true, maxBytes: UPLOAD_BODY_MAX } : {}) });
+    const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, path), ...(upload ? { raw: true, maxBytes: UPLOAD_BODY_MAX } : {}), ...(path === STATS_PATH ? { maxBytes: STATS_BODY_MAX } : {}) });
     if (!checked.ok) return checked.res;
     try {
       if (upload) return await uploadRoute(path, req.headers.get("content-type") ?? "", checked.body as Uint8Array);

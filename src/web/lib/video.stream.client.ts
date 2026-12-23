@@ -4,6 +4,10 @@
 import { useSyncExternalStore } from "react";
 import { call, ManagersApiError, whyOf } from "@/lib/managers.client.ts";
 import { HOLE_MAX_SHARE, HOLES_MAX, joinBoxes, type Box } from "../../browser/video.stream.ts";
+import { createRecorder, createReporter, STATS_PATH, WINDOW_MS } from "./video.stats.ts";
+
+// One for the tab, so a new stream does not start the post limits over.
+const reporter = createReporter((body) => call("POST", STATS_PATH, body));
 
 const STREAM = "/api/browser/video/stream";
 const SOUND_KEY = "cm-video-sound";
@@ -16,7 +20,8 @@ const PAGE_MAX = 10_000;
 const GATHER_MS = 1_000;
 
 export type Rect = Box;
-export interface Place { rect: Rect | null; holes: Rect[]; page: { w: number; h: number }; playing: boolean }
+/** `video` counts the videos shown so far: it changes on a swipe. */
+export interface Place { rect: Rect | null; holes: Rect[]; page: { w: number; h: number }; playing: boolean; video?: number }
 /** Where to lay the video now, and where to leave the live picture seen through it: page pixels. */
 export interface Shown { rect: Rect; holes: Rect[]; page: { w: number; h: number } }
 
@@ -30,6 +35,8 @@ export interface StreamTiming {
   connectMs: number;
   /** Pauses before each new try; after the last one it gives up. */
   retryMs: readonly number[];
+  /** How long one window of the lag numbers is (video.stats.ts). */
+  statsMs?: number;
 }
 const TIMING: StreamTiming = { tickMs: 500, stallMs: 2_000, lostMs: 6_000, connectMs: 10_000, retryMs: [500, 1_000, 2_000, 4_000, 8_000] };
 
@@ -54,7 +61,7 @@ function holesOf(list: unknown, video: Rect): Rect[] {
 /** A channel message as far as it can be trusted: bounded numbers, or null for anything else. */
 export function parsePlace(data: unknown): Place | null {
   if (typeof data !== "string" || data.length > MESSAGE_MAX_CHARS) return null;
-  let m: { rect?: Partial<Record<keyof Rect, unknown>> | null; holes?: unknown; page?: { w?: unknown; h?: unknown } | null; playing?: unknown } | null;
+  let m: { rect?: Partial<Record<keyof Rect, unknown>> | null; holes?: unknown; page?: { w?: unknown; h?: unknown } | null; playing?: unknown; video?: unknown } | null;
   try {
     m = JSON.parse(data);
   } catch {
@@ -66,7 +73,8 @@ export function parsePlace(data: unknown): Place | null {
   const rect = finite(x) && finite(y) && finite(w) && finite(h) && w > 0 && h > 0
     ? { x: clamp(x, -pw, pw), y: clamp(y, -ph, ph), w: Math.min(w, 2 * pw), h: Math.min(h, 2 * ph) }
     : null;
-  return { rect, holes: rect ? holesOf(m?.holes, rect) : [], page: { w: pw, h: ph }, playing: m?.playing === true };
+  const video = m?.video;
+  return { rect, holes: rect ? holesOf(m?.holes, rect) : [], page: { w: pw, h: ph }, playing: m?.playing === true, ...(finite(video) && { video }) };
 }
 
 // Sound: the owner's choice (remembered), and whether this browser refused to play it without a click.
@@ -136,6 +144,7 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
   let retry: ReturnType<typeof setTimeout> | null = null;
   let pending: string | null = null;
   let gate: ReturnType<typeof setTimeout> | null = null;
+  let recorder: ReturnType<typeof createRecorder> | null = null;
 
   const show = () => {
     const fresh = frameAt !== null && Date.now() - frameAt < timing.stallMs;
@@ -161,6 +170,7 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
     if (closed) return;
     frameAt = Date.now();
     tries = 0;
+    recorder?.frame();
     show();
     video.requestVideoFrameCallback(onFrame);
   };
@@ -170,6 +180,8 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
     if (gate) clearTimeout(gate);
     gate = pending = null;
     pc?.close();
+    recorder?.close();
+    recorder = null;
     pc = channel = place = frameAt = waitingSince = null;
     wasUp = false;
     video.srcObject = null;
@@ -193,10 +205,16 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
     pending = null;
     if (!next) return;
     place = next;
+    recorder?.place(next);
     show();
   };
   const receive = (data: unknown) => {
     if (typeof data !== "string" || data.length > MESSAGE_MAX_CHARS) return;
+    // The page's numbers go aside: only the newest place message is kept, and they must not take its place.
+    if (data.startsWith(`{"stats":`)) {
+      recorder?.sender(data);
+      return;
+    }
     pending = data;
     if (gate) return;
     read();
@@ -212,6 +230,7 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
       if (!current()) return;
       const peer = new RTCPeerConnection();
       pc = peer;
+      recorder = createRecorder(reporter, timing.statsMs ?? WINDOW_MS, timing.tickMs);
       waitingSince = Date.now();
       const media = new MediaStream();
       peer.ontrack = (e) => {
@@ -252,6 +271,8 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
   const tick = setInterval(() => {
     if (!pc) return;
     show();
+    // Only once the connection has been up; it goes on while it is down, which is a lag too.
+    if (wasUp) void recorder?.tick(pc);
     // A tab in the background presents no pictures: that is no stall.
     if (typeof document !== "undefined" && document.visibilityState === "hidden") {
       waitingSince = null;
