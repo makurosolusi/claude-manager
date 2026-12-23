@@ -161,6 +161,13 @@ describe("HostBudget.apply", () => {
     expect(s.calls).toEqual(["interrupt a by budget", "stop a budget"]);
   });
 
+  test("runaway on a chat at rest: stopped, with no interrupt that would tell its finished work as cut", async () => {
+    const s = setup([{ id: "a" }]);
+    s.budget.apply(state("runaway", { a: entry("runaway") }));
+    await settle();
+    expect(s.calls).toEqual(["stop a budget"]);
+  });
+
   test("a manager missing from perManager falls back to the global daily level", async () => {
     const s = setup([{ id: "new" }]);
     s.budget.apply(state("paused", {}, 21, 20));

@@ -1,5 +1,6 @@
 // #372: the fate of each message, honest stops with one button, what things cost, and where "New" stands.
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey, MessageFate } from "../src/board/journey.types.ts";
@@ -12,6 +13,7 @@ import { SessionBody, SessionLine } from "../src/web/components/workspace.dock.s
 import { HostDownBar } from "../src/web/components/workspace.host.bar.tsx";
 import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
 import { SilentLine } from "../src/web/components/workspace.silent.tsx";
+import { HostDownCard } from "../src/web/components/workspace.states.tsx";
 import { todayCost, todayLine, TODAY_OLD_MS, type BudgetCtl } from "../src/web/lib/budget.model.ts";
 import { firstUnread, answerFor } from "../src/web/lib/chat.read.ts";
 import { fateWord, NOT_PICKED_UP_MS, requestCostText } from "../src/web/lib/message.fate.ts";
@@ -175,6 +177,24 @@ describe("B24, B25: the service is off", () => {
     expect(text(draw(<HostDownBar host="stopped" canStart />))).toContain("because you stopped it");
     expect(draw(<HostDownBar host="down" canStart={false} />)).not.toContain("<button");
     for (const host of ["up", "checking", "error"] as const) expect(draw(<HostDownBar host={host} canStart />)).toBe("");
+  });
+});
+
+describe("sending while the service is off", () => {
+  const send = async (answer: string) => {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "send.off.probe.ts"), answer], { stdout: "pipe", stderr: "inherit" });
+    return JSON.parse((await new Response(p.stdout).text()).trim().split("\n").at(-1)!) as { ok: boolean; back: unknown; errors: string[] };
+  };
+  test("the message is handed back with its picture, and no socket path is shown", async () => {
+    expect(await send("off")).toEqual({ ok: false, back: { text: "rapikan halaman", images: [{ id: "p1", name: "a.png" }] }, errors: [] });
+  });
+  test("any other refusal stays in the chat with its reason, as before", async () => {
+    expect(await send("refused")).toEqual({ ok: false, back: null, errors: ["budget paused for today"] });
+  });
+  test("the full card keeps the server's own words under Details", () => {
+    const h = draw(<HostDownCard cause="connect ENOENT /x/host.sock" canStart onStarted={noop} />);
+    expect(text(h.slice(0, h.indexOf("<details")))).not.toContain("ENOENT");
+    expect(h.slice(h.indexOf("<details"))).toContain("ENOENT");
   });
 });
 
