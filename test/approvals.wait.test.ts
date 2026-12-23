@@ -11,6 +11,7 @@ import type { PermissionRequest } from "../src/host/chat.permission.ts";
 import { childPaths } from "../src/host/chat.stdio.ts";
 import type { HandoffFile } from "../src/host/host.handoff.types.ts";
 import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
+import { checkpointPath } from "../src/host/manager.checkpoint.ts";
 import { bridgePermission, sleepCards, tendCards } from "../src/host/manager.permission.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
@@ -215,7 +216,7 @@ describe("in a running host (fake claude child)", () => {
 
   test("the new card is in the checkpoint, and a handoff 7 h later keeps its id, age and file", async () => {
     const h = await asking({});
-    const path = childPaths(h.rec.id).handoff;
+    const path = checkpointPath(h.rec.id);
     const read = () => (existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as HandoffFile) : undefined);
     const saved = await h.r.until(() => (read()?.approvalClocks?.["r-1"] ? read() : undefined), "the checkpoint with the card");
     expect(saved.approvalIds).toEqual({ "r-1": h.a.id });
@@ -228,6 +229,7 @@ describe("in a running host (fake claude child)", () => {
     await next.reg.reattachAll();
     const restored = next.approvals.get(h.a.id)!;
     expect(restored).toMatchObject({ status: "pending", createdAt: h.a.createdAt, expiresAt: h.a.expiresAt, wait: h.a.wait });
+    expect(Date.parse(restored.expiresAt!) - next.clock.t).toBe(HOUR);
     expect(next.approvals.answer(h.a.id, "owner", "allow", {}, new Date(next.clock.t)).status).toBe("allowed");
   }, 20_000);
 

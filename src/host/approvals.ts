@@ -74,6 +74,8 @@ export interface ApprovalDeps {
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
   audit?: (line: ApprovalAuditLine) => string | null;
+  /** The clock an answer or a timeout is judged on; default real time. */
+  now?: () => Date;
 }
 
 const MINUTE_MS = 60_000;
@@ -119,6 +121,7 @@ export class Approvals {
   private setTimer: NonNullable<ApprovalDeps["setTimer"]>;
   private clearTimer: NonNullable<ApprovalDeps["clearTimer"]>;
   private audit: NonNullable<ApprovalDeps["audit"]>;
+  private now: NonNullable<ApprovalDeps["now"]>;
   /** Called after each audit failure; the host logs it. */
   onAuditError: (msg: string) => void = () => undefined;
 
@@ -127,6 +130,7 @@ export class Approvals {
     this.setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
     this.audit = deps.audit ?? ((line) => appendApprovalAudit(line));
+    this.now = deps.now ?? (() => new Date());
   }
 
   /**
@@ -157,7 +161,7 @@ export class Approvals {
 
   private arm(id: string, min: number, ms: number): void {
     this.timers.set(id, this.setTimer(() => {
-      this.settle(id, { decision: "deny", by: "timeout", message: timeoutMessage(min) }, new Date());
+      this.settle(id, { decision: "deny", by: "timeout", message: timeoutMessage(min) }, this.now());
     }, Math.max(0, ms)));
   }
 
@@ -197,7 +201,7 @@ export class Approvals {
   }
 
   /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. A `terminal` one: 409. */
-  answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string>; always?: boolean } = {}, now = new Date()): Approval {
+  answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string>; always?: boolean } = {}, now = this.now()): Approval {
     const a = this.items.get(id);
     if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found"); // before any 400 about the payload, so an unknown id is always a 404
     if (a.kind === "terminal") throw new CliError("this prompt is waiting in the terminal; answer it there", 1, "conflict");
@@ -210,7 +214,7 @@ export class Approvals {
   }
 
   /** Applies an `awayDecision` (or any host-made decision, a `terminal` approval's too) through the same CAS. */
-  resolve(id: string, d: ApprovalDecision, now = new Date()): Approval {
+  resolve(id: string, d: ApprovalDecision, now = this.now()): Approval {
     const a = this.items.get(id);
     if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found");
     if (a.status !== "pending") throw new CliError(`already answered by ${a.by}`, 1, "conflict");

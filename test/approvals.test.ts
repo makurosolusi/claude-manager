@@ -27,7 +27,7 @@ function fakeTimers() {
 function setup(timeoutMin = 60) {
   const t = fakeTimers();
   const lines: ApprovalAuditLine[] = [];
-  const book = new Approvals({ timeoutMin, setTimer: t.setTimer, clearTimer: t.clearTimer, audit: (l) => { lines.push(l); return null; } });
+  const book = new Approvals({ timeoutMin, setTimer: t.setTimer, clearTimer: t.clearTimer, now: () => NOW, audit: (l) => { lines.push(l); return null; } });
   const make = (kind: "tool" | "question" | "plan" = "tool", input: Record<string, unknown> = { command: SECRET }) =>
     book.createApproval({ managerId: "m1", requestId: "r1", tool: "Bash", input, kind }, NOW);
   return { t, lines, book, make };

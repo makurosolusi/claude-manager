@@ -50,7 +50,7 @@ describe("hang (the former stall tick)", () => {
     asking.clear();
     clock.now += MIN;
     await tick();
-    expect([r.alerts.length, r.drains.length]).toEqual([0, 0]);
+    expect([r.alerts.length, r.drains.length, r.stops.length]).toEqual([0, 0, 0]);
   });
 
   test("a worker that is not running in the registry is never watched", async () => {

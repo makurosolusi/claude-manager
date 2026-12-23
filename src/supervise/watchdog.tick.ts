@@ -75,6 +75,8 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
   const shellWatch = new ShellWatch(d);
   const states = new Map<string, WatchState>();
   const monitor = new BudgetMonitor();
+  // Per worker that waited for an answer: it writes no beat while blocked, so silence starts at `last`, and `total` is no run time.
+  const asked = new Map<string, { last: number; total: number; open: boolean }>();
   let sweptAt = -Infinity;
   const read = (k: string, path: string | null, now: number): WatchState => {
     const st = states.get(k) ?? newWatchState(now);
@@ -105,16 +107,21 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       }
     }
     states.delete(k);
+    asked.delete(k);
     board.delete(k);
   };
 
   async function manager(m: WatchManager, now: number, seen: Set<string>): Promise<void> {
     const views = d.workers(m.id);
     await shellWatch.step(m.id, d.shells?.(m.id) ?? [], now); // late and very-late background shells
-    const beats = (d.beats ?? readBeats)(m.id);
+    const asking = d.asking?.(m.id);
+    for (const id of asking ?? []) {
+      const a = asked.get(`${m.id}/${id}`);
+      asked.set(`${m.id}/${id}`, { last: now, total: a ? a.total + (a.open ? now - a.last : 0) : 0, open: true });
+    }
+    const beats = new Map([...(d.beats ?? readBeats)(m.id)].map(([id, b]) => [id, { ...b, ts: Math.max(b.ts, asked.get(`${m.id}/${id}`)?.last ?? b.ts) }]));
     const g = waitGraph(m.id, views, beats, now);
     const dead = new Map(g.dead.map((x) => [x.target.agentId, x]));
-    const asking = d.asking?.(m.id);
     for (const w of views) {
       if (!w.agentId || !RUNNING.has(w.status)) continue;
       const k = `${m.id}/${w.agentId}`;
@@ -130,14 +137,14 @@ export function watchdogTicker(d: TickDeps): () => Promise<void> {
       const bud = monitor.step(k, w.transcriptPath, w.type, plan?.tokens);
       const found: Finding[] = gone
         ? [{ kind: "wait-dead", clear: true, detail: `wait-dead: ended ${Math.floor((now - gone.endedAt) / MIN)}m ago, still listed running`, suggest: "TaskStop it and read its transcript" }]
-        : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt, expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
+        : health === "done" || health === "ended" ? [] : detect(st, { now, startedAt: startedAt + (asked.get(k)?.total ?? 0), expectedMs: expected, beat: health, waiting: g.waitsOn.has(w.agentId) });
       const live = !gone && health !== "done" && health !== "ended";
       // Waiting for an answer is no stall: no alert, drain or stop, and the wait does not count against it afterwards.
       const asks = asking?.has(w.agentId) ?? false;
       if (asks) {
         st.lastGrowthAt = st.lastProgressAt = now;
         for (const c of st.open.values()) c.at = now;
-      }
+      } else if (asked.has(k)) asked.get(k)!.open = false;
       const findings = asks ? [] : [...found, ...(bud.finding && live ? [bud.finding] : []), ...(live ? loopFindings(st) : [])];
       const rid = ridOf(w.agentId);
       const target: WatchTarget = {

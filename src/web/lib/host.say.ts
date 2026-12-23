@@ -150,7 +150,7 @@ export const WARNING_SAY = words(
     "claude-outdated": (f) => lines(f.broken
       ? `Claude Code ${f.version} terlalu lama: ${tooOldId(f.below)}. Perbarui agar tetap bisa bekerja.`
       : `Claude Code ${f.version} lebih lama dari ${f.tested}, versi terlama yang sudah diuji: ${tooOldId(f.below)}. Pekerjaan tetap berjalan.`, "Perbarui Claude Code"),
-    "claude-newest": (f) => lines(`Chat memakai Claude Code ${f.version}, yang terbaru di komputer ini; yang ada di PATH ${f.from ? `versi ${f.from}` : "tidak bisa dijalankan"}.`, "Urungkan"),
+    "claude-newest": (f) => lines(`Chat memakai Claude Code ${f.version}, yang terbaru di komputer ini; yang ada di PATH ${f.from ? `versi ${f.from}` : "tidak bisa dijalankan"}.`, "Batalkan"),
     "claude-shadowed": (f) => lines(
       `Chat memakai ${f.used} (${f.usedVersion}), padahal ${f.newer} lebih baru (${f.newerVersion}). Taruh ${f.newerDir} sebelum ${f.usedDir} di PATH, atau ${f.uninstall ? `jalankan ${f.uninstall}` : `hapus ${f.used}`}, atau pilih ${f.newer} di Pengaturan › Claude › Lokasi Claude Code.`,
       "Buka pengaturan Claude"),
