@@ -24,8 +24,7 @@ beforeEach(async () => {
   site = await startPage();
 });
 afterEach(async () => {
-  for (const fn of stops.splice(0).reverse()) fn();
-  await Bun.sleep(50);
+  for (const fn of stops.splice(0).reverse()) await fn(); // waits for the broker's `stream disable` calls
   await site.stop();
   rig.stop();
 });
@@ -78,7 +77,7 @@ function setup(readOnly = false, over: BrokerOptions = {}, cdpFails = 0) {
     },
     ...over,
   });
-  stops.push(() => broker.stop());
+  stops.push(() => (broker.stop(), broker.settled()));
   const add = (by: string) => {
     const s = sock(by);
     sockets.push(s.ws);

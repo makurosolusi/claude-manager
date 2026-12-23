@@ -39,9 +39,9 @@ export function runBrowserFrame(a: BrowserActions, ws: TermWs, frame: BrowserFra
   return a.control(ws, id, frame.take);
 }
 
-/** One frame from a socket past hello: true when it was a browser frame (handled here), false to let the hub go on. */
-export function handleBrowserFrame(a: BrowserActions, ws: TermWs, frame: ClientFrame): boolean {
+/** One frame from a socket past hello: true when it was a browser frame (handled here, dropped once stopped), false to let the hub go on. */
+export function handleBrowserFrame(a: BrowserActions, ws: TermWs, frame: ClientFrame, stopped = false): boolean {
   if (!(BROWSER_FRAMES as readonly string[]).includes(frame.type)) return false;
-  void runBrowserFrame(a, ws, frame as BrowserFrame);
+  if (!stopped) void runBrowserFrame(a, ws, frame as BrowserFrame);
   return true;
 }

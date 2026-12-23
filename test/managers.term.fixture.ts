@@ -69,7 +69,8 @@ export function start(opts: { lan?: boolean; readOnly?: boolean; hub?: Parameter
   const access = allowlists({ allowedHosts: [], allowedOrigins: [] }, opts.lan ? "0.0.0.0" : "127.0.0.1", port);
   const session: WriteSession = opts.readOnly ? { readOnly: true, token: null, access } : { readOnly: false, token: TOKEN, access };
   hub = createManagersHub(session, port, opts.hub);
-  cleanups.push(() => server.stop(true), () => hub.stop());
+  // The hub's cleanup resolves once the browser upstreams it closes have run their `stream disable`: await it where that matters.
+  cleanups.push(() => server.stop(true), () => (hub.stop(), hub.broker.settled()));
   return port;
 }
 
