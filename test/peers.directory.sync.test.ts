@@ -94,7 +94,7 @@ describe("a linked device's managers come by themselves", () => {
     await rounds(3, A, B);
     expect(await atMenu(A)).toEqual([]); // pending: not offered, not asked
     expect(A.sent()).toBe(0);
-    expect(await atMenu(B)).toEqual(["alpha Getting its managers…"]);
+    expect(await atMenu(B)).toEqual(["alpha has not answered yet"]);
     acceptDevice(A.dev.db, B.id);
     await rounds(3, A, B);
     expect(await atMenu(A)).toEqual(["Rusa web"]);

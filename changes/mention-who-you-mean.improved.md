@@ -1,0 +1,1 @@
+**"@" shows who you most likely mean first.** In the chat, managers of this project come first, then those on computers that are online; a computer still getting its managers says so, and text that matches nobody gets "Nobody by that name".
