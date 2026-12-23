@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { confine } from "../server/workspace.path.ts";
 import { entryOf, type LedgerRow } from "./shadow.ledger.ts";
+import { nestedRepoOf } from "./shadow.nested.ts";
 import type { Project } from "./shadow.project.ts";
 import type { UndoResult } from "./shadow.types.ts";
 
@@ -22,13 +23,16 @@ export function closedRow(p: Project, id: string, verb: "diff" | "undo"): Ledger
 /**
  * Puts the entry's files (or one `path`) back as they were before it. A file changed since the entry ended (and not already back as it was) is a conflict:
  * without `force` nothing is written (`entry: null`). Added files are deleted, the rest restored from the before-snapshot.
- * Every path goes through `confine()` first, so nothing is written through a symlink; one that fails refuses the whole undo.
+ * Every path goes through `confine()` first, so nothing is written through a symlink, and none may lie in another git
+ * checkout (`nestedRepoOf`): that is work this entry does not own. One path that fails refuses the whole undo.
  */
 export async function undoEntry(p: Project, a: UndoArgs): Promise<UndoResult> {
   const row = closedRow(p, a.entryId, "undo");
   const files = a.path === undefined ? row.files : row.files.filter((f) => f.path === a.path);
-  if (!files.length) throw new CliError(`changes: entry ${a.entryId} has no file ${a.path}`, 1, "not_found");
+  if (!files.length) throw new CliError(a.path === undefined ? `changes: entry ${a.entryId} has no files to undo` : `changes: entry ${a.entryId} has no file ${a.path}`, 1, "not_found");
   const targets = files.map((f) => ({ f, abs: confine(p.shadow.root, f.path, true) }));
+  const nested = await nestedRepoOf(p.shadow.root, files.map((f) => f.path));
+  if (nested) throw new CliError(`changes: ${nested} is its own git project now, so nothing in it is undone`, 1, "conflict", "nested-repo");
   const now = await p.shadow.snap();
   const since = new Set(await p.shadow.names(row.after!, now));
   const notRestored = new Set(await p.shadow.names(row.before!, now)); // a file already back to its old content (undone alone earlier) is no conflict

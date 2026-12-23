@@ -17,7 +17,13 @@ export interface ChangeEntry {
   files: ChangedFile[];
   added: number;
   removed: number;
+  /** The whole reply up to this entry, each file once with its net change; absent when this entry alone is the reply (or on an older row). */
+  reply?: ReplyTotal;
+  /** What a turn did that Undo does not take back; absent when not known. */
+  kept?: KeptParts;
 }
+export interface ReplyTotal { files: ChangedFile[]; added: number; removed: number }
+export interface KeptParts { merges: number; commits: number; messages: number }
 export type ChangesList = { available: true; entries: ChangeEntry[]; next: string | null } | { available: false; reason: "git-missing"; guidance: string };
 export interface ChangeDiff { path: string; status: ChangedFile["status"]; before: string | null; after: string | null; binary: boolean; tooLarge: boolean }
 export interface UndoResult { undone: string[]; conflicts: string[]; entry: ChangeEntry | null }

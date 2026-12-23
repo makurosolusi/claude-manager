@@ -1,6 +1,8 @@
 import { within } from "./chat.lines.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
-import type { Begun, Project, Projects } from "./shadow.project.ts";
+import { APP_MARK } from "../policy/policy.orders.delivered.ts";
+import type { ToolUse, UiEvent } from "./chat.events.ts";
+import type { Begun, EntryMeta, Project, Projects } from "./shadow.project.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
 
 /** How long a turn waits for its first snapshot before it is recorded as untracked. */
@@ -17,16 +19,26 @@ export interface TrackerDeps {
   waitMs?: number;
 }
 
-interface OpenTurn { project: Project; id: string; begun: Begun | null }
-type TaskEv = { type: "task"; phase: string; taskId: string; status?: string };
+interface Opened { project: Project; begun: Begun | null }
+/** A running turn: `sending` = its tool calls that send a message and have no result yet, `messages` = those that went out. */
+interface OpenTurn { meta: EntryMeta; opened: Promise<Opened | null>; sending: Set<string>; messages: number }
+type TaskEv = Extract<UiEvent, { type: "task" }>;
+
+/** The label of a turn Claude started by itself. */
+const OWN_TURN_LABEL = "Claude's follow-up";
+/** A command that runs one of claude-manager's own senders (not one that only mentions it). */
+const SENDER = /(?:^|&&|;|\n)\s*claude-manager\s+(?:telegram\s+(?:send|photo|video)|nodes\s+(?:send|ask|reply))\b(?!.*--help)/;
+const sendsMessage = (t: ToolUse): boolean => t.name === "Bash" && SENDER.test(String((t.input as { command?: unknown } | null)?.command ?? ""));
 
 /**
  * One open Undo entry per chat turn and per background worker. A turn opens just before its message is written
- * (`beforeTurn`) and closes on `turn_end`; a worker opens on `task started` and closes on its notification.
+ * (`beforeTurn`), or when claude starts one by itself, and closes on `turn_end`; a worker opens on `task started` and closes on its notification.
  * Everything here is best effort: a failure is logged and the turn goes on untracked.
  */
 export class ChangeTracker {
   private readonly turns = new Map<string, OpenTurn>();
+  /** Per manager: the owner message its current reply answers. */
+  private readonly replies = new Map<string, string>();
   private readonly workers = new Map<string, Promise<{ project: Project; begun: Begun } | null>>();
   private readonly cwds = new Map<string, string>();
   /** Snapshots and closings still running git; shutdown waits for them (`settled`) so no git outlives the host. */
@@ -54,41 +66,76 @@ export class ChangeTracker {
    * (a big tree) carries on in the shadow repo, but the turn is then recorded as untracked. Never throws.
    */
   async beforeTurn(rec: ManagerRecord, uuid: string): Promise<void> {
-    try {
-      this.cwds.set(rec.id, rec.cwd);
-      await this.closeTurn(rec.id); // a turn that never ended (child killed) must not hide the next one
-      const project = await this.d.projects.get(rec.cwd);
-      if (!project) return;
-      const meta = { id: uuid, kind: "turn" as const, managerId: rec.id, turnId: uuid };
-      const snap = this.track(project.begin(meta));
-      snap.catch((err: unknown) => this.d.log(`changes: snapshot before turn ${uuid} failed: ${msg(err)}`)); // a late failure must not go unhandled
-      let timer: Timer | undefined;
-      const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), this.d.waitMs ?? FIRST_SNAPSHOT_WAIT_MS)));
-      const begun = await Promise.race([snap, late]).catch(() => null);
-      clearTimeout(timer);
-      if (begun) project.open(begun);
-      else project.untracked(meta);
-      this.turns.set(rec.id, { project, id: uuid, begun });
-    } catch (err) {
-      this.d.log(`changes: tracking turn ${uuid} of ${rec.id} failed: ${msg(err)}`);
-    }
+    this.cwds.set(rec.id, rec.cwd);
+    await this.openTurn(rec.id, rec.cwd, { id: uuid, kind: "turn", managerId: rec.id, turnId: uuid });
   }
 
-  /** Feed every host event; `turn_end`, `task` and a manager leaving (exited, suspended) matter. */
+  /** Takes the manager's slot at once (so an event meanwhile starts no second turn), then snapshots once the turn before it is closed. */
+  private async openTurn(managerId: string, cwd: string, meta: EntryMeta): Promise<void> {
+    const closing = this.closeTurn(managerId); // a turn that never ended (child killed) must not hide the next one
+    const opened = closing.then(() => this.snapshot(cwd, meta)).catch((err: unknown) => {
+      this.d.log(`changes: tracking turn ${meta.id} of ${managerId} failed: ${msg(err)}`);
+      return null;
+    });
+    this.turns.set(managerId, { meta, opened, sending: new Set(), messages: 0 });
+    await opened;
+  }
+
+  private async snapshot(cwd: string, meta: EntryMeta): Promise<Opened | null> {
+    const project = await this.d.projects.get(cwd);
+    if (!project) return null;
+    meta.turnId ??= project.rows().find((r) => r.kind === "turn" && r.managerId === meta.managerId)?.turnId ?? meta.id; // after a host restart: the chat's last reply
+    const snap = this.track(project.begin(meta));
+    snap.catch((err: unknown) => this.d.log(`changes: snapshot before turn ${meta.id} failed: ${msg(err)}`)); // a late failure must not go unhandled
+    let timer: Timer | undefined;
+    const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), this.d.waitMs ?? FIRST_SNAPSHOT_WAIT_MS)));
+    const begun = await Promise.race([snap, late]).catch(() => null);
+    clearTimeout(timer);
+    if (begun) project.open(begun);
+    else project.untracked(meta);
+    return { project, begun };
+  }
+
+  /** Feed every host event; a turn's start and end, `user`, `task` and a manager leaving (exited, suspended) matter. */
   onEvent(e: HostEvent): void {
     // The child is gone, so no `turn_end` will come: close the open turn, or Changes shows "still working" until the next message.
     if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) void this.track(this.closeTurn(e.managerId));
     if (e.type !== "ev") return;
-    const ev = e.ev as { type?: string };
+    const ev = e.ev as UiEvent;
     if (ev.type === "turn_end") void this.track(this.closeTurn(e.managerId));
-    else if (ev.type === "task") this.task(e.managerId, ev as TaskEv);
+    else if (ev.type === "task") this.task(e.managerId, ev);
+    else if (ev.type === "user") this.said(e.managerId, ev.uuid, ev.text);
+    else if (ev.type === "meta") this.ownTurn(e.managerId, ev.cwd);
+    else if (ev.type === "message") {
+      this.ownTurn(e.managerId);
+      for (const t of ev.toolUses) if (sendsMessage(t)) this.turns.get(e.managerId)?.sending.add(t.id);
+    } else if (ev.type === "tool_result") {
+      const turn = this.turns.get(e.managerId);
+      if (turn?.sending.delete(ev.toolUseId) && !ev.isError) turn.messages++;
+    }
+  }
+
+  /** Claude works with no turn open: it started one by itself (a helper reported), so nothing called `beforeTurn`. It belongs to the chat's current reply. */
+  private ownTurn(managerId: string, childCwd?: string): void {
+    const cwd = this.cwds.get(managerId) ?? childCwd;
+    if (this.turns.has(managerId) || !cwd) return;
+    this.cwds.set(managerId, cwd);
+    void this.track(this.openTurn(managerId, cwd, { id: crypto.randomUUID(), kind: "turn", managerId, turnId: this.replies.get(managerId) ?? null, label: OWN_TURN_LABEL }));
+  }
+
+  /** Claude read message `uuid`: the owner's starts a reply, a host note goes on with the one before (as the chat shows it: `repliesOf`). */
+  private said(managerId: string, uuid: string, text: string): void {
+    const turn = this.turns.get(managerId);
+    if (!text.startsWith(APP_MARK)) this.replies.set(managerId, uuid);
+    if (turn) turn.meta.turnId = this.replies.get(managerId) ?? turn.meta.turnId;
   }
 
   private async closeTurn(managerId: string): Promise<void> {
     const t = this.turns.get(managerId);
     if (!t) return;
     this.turns.delete(managerId);
-    const entry = t.begun ? await t.project.finish(t.begun) : t.project.rows().find((r) => r.id === t.id);
+    const o = await t.opened;
+    const entry = o?.begun ? await o.project.finish(o.begun, t.messages) : o?.project.rows().find((r) => r.id === t.meta.id);
     if (entry) this.d.emit(managerId, entry);
   }
 
@@ -96,7 +143,7 @@ export class ChangeTracker {
     const key = `${managerId}:${ev.taskId}`;
     const cwd = this.cwds.get(managerId);
     if (ev.phase === "started" && cwd && !this.workers.has(key)) {
-      const turnId = this.turns.get(managerId)?.id ?? null;
+      const turnId = this.turns.get(managerId)?.meta.turnId ?? this.replies.get(managerId) ?? null;
       this.workers.set(key, this.track(this.d.projects.get(cwd).then(async (project) => {
         if (!project) return null;
         const begun = await project.begin({ id: `task:${ev.taskId}`, kind: "worker", managerId, turnId });

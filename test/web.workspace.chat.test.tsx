@@ -201,9 +201,9 @@ describe("recap and footer", () => {
     expect(toolTally([agent("a", "coder", ""), { id: "b", name: "Task", input: {}, status: "done" }, { id: "c", name: "Read", input: {}, status: "done" }])).toEqual([{ name: "Agent", count: 2 }, { name: "Read", count: 1 }]);
   });
 
-  test("the footer shows model, time, tokens, cost and tools, with Copy, Retry and Ask a bot", () => {
-    const html = renderToStaticMarkup(<ReplyFooter model="claude-sonnet-4-6" ms={12_000} costUsd={0.04} tokens={3400} tools={[{ name: "Read", count: 3 }]} copyText="x" onRetry={noop} bots={["coder"]} pool={pool} onAsk={noop} />);
-    for (const s of ["Sonnet 4.6 · 12s · 3.4K tokens · $0.04", 'aria-label="Tools used: Read 3"', 'aria-label="Copy reply"', 'aria-label="Retry"', 'aria-label="Ask a bot to follow up"']) expect(html).toContain(s);
+  test("the footer shows model, time, cost and tools, with Copy, Retry and Ask a bot", () => {
+    const html = renderToStaticMarkup(<ReplyFooter model="claude-sonnet-4-6" ms={12_000} costUsd={0.04} tools={[{ name: "Read", count: 3 }]} copyText="x" onRetry={noop} bots={["coder"]} pool={pool} onAsk={noop} />);
+    for (const s of ["Sonnet 4.6 · 12s · $0.04", 'aria-label="Tools used: Read 3"', 'aria-label="Copy reply"', 'aria-label="Retry"', 'aria-label="Ask a bot to follow up"']) expect(html).toContain(s);
     expect(renderToStaticMarkup(<ReplyFooter tools={[]} bots={[]} onAsk={noop} />)).not.toContain("Ask a bot");
   });
 });

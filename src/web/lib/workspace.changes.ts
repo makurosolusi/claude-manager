@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ChangeDiff, ChangeEntry, ChangesList, UndoResult } from "../../host/shadow.types.ts";
+import type { ChangeDiff, ChangedFile, ChangeEntry, ChangesList, ReplyTotal, UndoResult } from "../../host/shadow.types.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
+import type { ManagersSocket } from "./managers.socket.ts";
 import { useManagersSocket } from "./use.managers.ts";
 
 const BASE = "/api/workspace/changes";
@@ -9,6 +10,8 @@ const BASE = "/api/workspace/changes";
 export const UNTRACKED_SAVE_NOTE = "Undo isn't available for this save because Claude's background service is off.";
 /** Shown in place of the pill when a reply's changes were not recorded. */
 export const UNTRACKED_REPLY_NOTE = "Changes weren't tracked for this reply";
+/** Beside the pill when only a part of a reply was recorded. */
+export const PARTLY_TRACKED_NOTE = "Some changes weren't tracked";
 
 const MINUS = "−";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -24,6 +27,38 @@ export function groupByReply(entries: readonly ChangeEntry[]): { key: string; en
   const groups = new Map<string, ChangeEntry[]>();
   for (const e of entries) groups.set(e.turnId ?? e.id, [...(groups.get(e.turnId ?? e.id) ?? []), e]);
   return [...groups].map(([key, list]) => ({ key, entries: list }));
+}
+
+/** What one reply changed, shaped as the entry that opens it; `partial` when one of its turns was not tracked. */
+export type ReplyEntry = ChangeEntry & { partial?: boolean };
+
+/** Each file once with its counts added up, for rows from before the host sent a reply's net total. */
+function addedUp(entries: readonly ChangeEntry[]): ReplyTotal {
+  const files = new Map<string, ChangedFile>();
+  for (const f of entries.flatMap((e) => e.files)) {
+    const have = files.get(f.path);
+    files.set(f.path, have ? { ...have, added: have.added + f.added, removed: have.removed + f.removed } : f);
+  }
+  return { files: [...files.values()], added: entries.reduce((n, e) => n + e.added, 0), removed: entries.reduce((n, e) => n + e.removed, 0) };
+}
+
+/** All entries of the reply to `userUuid` (its turn, the turns Claude started after a helper reported, its helpers, undos) as one; `entries` newest first. */
+export function replyEntry(entries: readonly ChangeEntry[], userUuid: string): ReplyEntry | undefined {
+  const mine = entries.filter((e) => (e.turnId ?? e.id) === userUuid);
+  const turns = mine.filter((e) => e.kind === "turn");
+  const done = mine.filter((e) => e.state === "done" && e.files.length > 0);
+  const newest = done[0];
+  const running = turns.find((e) => e.state === "open");
+  if (running || !newest) return running ?? turns.find((e) => e.state === "untracked") ?? turns[0];
+  const total = newest.reply ?? (done.length > 1 ? addedUp(done) : newest);
+  return { ...newest, files: total.files, added: total.added, removed: total.removed, ...(turns.some((e) => e.state === "untracked") ? { partial: true } : {}) };
+}
+
+/** An entry's Undo in one plain line: what it puts back and, as far as known, what it leaves. */
+export function undoReach(e: Pick<ChangeEntry, "files" | "kept">): string {
+  const { merges = 0, commits = 0, messages = 0 } = e.kept ?? {};
+  const left = [merges && plural(merges, "merge", "merges"), commits && plural(commits, "commit", "commits"), messages && plural(messages, "message", "messages")].filter(Boolean);
+  return `Puts back ${plural(e.files.length, "file", "files")}.${left.length ? ` Does not undo: ${left.join(", ")}.` : ""}`;
 }
 
 /** Inserts or replaces `entry` by id and keeps the list newest first (a later `changes` event for the same id wins). */
@@ -47,23 +82,51 @@ export interface ChangesState {
   /** Why the list could not be read (host off, offline), or null. */
   error: string | null;
   entries: ChangeEntry[];
-  /** The entry of one reply (turn entries use the user message uuid as id). */
-  byTurn: (userUuid: string) => ChangeEntry | undefined;
+  /** What the reply to one owner message changed, all its entries together. */
+  byTurn: (userUuid: string) => ReplyEntry | undefined;
   loadMore: () => void;
   reload: () => void;
   upsert: (entry: ChangeEntry) => void;
 }
 
-/** A project's change history: the first page over REST, then `changes` socket events (an entry closing) upsert in place. */
+/** The entries on screen and where the next older page starts (null: none). */
+interface Pages { entries: ChangeEntry[]; next: string | null }
+
+/** A fresh first page over what is held: it replaces everything as new as itself, older pages the owner loaded stay. */
+export function withPage(held: Pages, page: Pages): Pages {
+  const older = page.next === null ? [] : held.entries.filter((e) => e.at < page.next!);
+  return { entries: [...page.entries, ...older], next: older.length ? held.next : page.next };
+}
+
+/** A chat this page does not follow only reports its status; its turn's entry closes a moment later. */
+const STATUS_SETTLE_MS = 1500;
+const BURST_MS = 100;
+
+/**
+ * Calls `read` when the history may have changed: an entry closed (`changes`; of any project, so it is read, not taken over),
+ * another chat went quiet, or the socket came back. Bursts are one read. Returns the way to stop.
+ */
+export function watchChanges(socket: Pick<ManagersSocket, "on">, read: () => void, settleMs = STATUS_SETTLE_MS): () => void {
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  const soon = (ms: number) => { clearTimeout(timers.get(ms)); timers.set(ms, setTimeout(read, ms)); };
+  const burst = Math.min(BURST_MS, settleMs);
+  const offs = [
+    socket.on("ev", (f: { ev?: { type?: string } }) => { if (f.ev?.type === "changes") soon(burst); }),
+    socket.on("status", (f: { status?: string }) => { if (f.status !== "working") soon(settleMs); }),
+    socket.on("connection", (f: { up: boolean }) => { if (f.up) soon(burst); }),
+  ];
+  return () => { offs.forEach((off) => off()); timers.forEach((t) => clearTimeout(t)); };
+}
+
+/** A project's change history: the first page over REST, read again whenever a turn ends (`watchChanges`). */
 export function useChanges(rootId: string | undefined, enabled = true): ChangesState {
   const socket = useManagersSocket();
   const [list, setList] = useState<ChangesList>();
-  const [entries, setEntries] = useState<ChangeEntry[]>([]);
-  const [next, setNext] = useState<string | null>(null);
+  const [{ entries, next }, setPages] = useState<Pages>({ entries: [], next: null });
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
-  useEffect(() => { setList(undefined); setEntries([]); setNext(null); setError(null); }, [rootId, enabled]);
+  useEffect(() => { setList(undefined); setPages({ entries: [], next: null }); setError(null); }, [rootId, enabled]);
   // `tick` (reload) refetches in place: the list stays on screen instead of flashing back to "loading".
   useEffect(() => {
     if (!rootId || !enabled) return;
@@ -71,20 +134,22 @@ export function useChanges(rootId: string | undefined, enabled = true): ChangesS
     listChanges(rootId).then((r) => {
       if (!alive) return;
       setList(r);
-      if (r.available) { setEntries(r.entries); setNext(r.next); }
+      setError(null);
+      if (r.available) setPages((held) => withPage(held, r));
     }, (e: unknown) => alive && setError(whyFailed(e)));
     return () => { alive = false; };
   }, [rootId, enabled, tick]);
 
-  const upsert = useCallback((entry: ChangeEntry) => setEntries((l) => upsertEntry(l, entry)), []);
-  useEffect(() => socket.on("ev", (f: { ev?: { type?: string; entry?: ChangeEntry } }) => { if (f.ev?.type === "changes" && f.ev.entry) upsert(f.ev.entry); }), [socket, upsert]);
+  const upsert = useCallback((entry: ChangeEntry) => setPages((p) => ({ ...p, entries: upsertEntry(p.entries, entry) })), []);
+  const reload = useCallback(() => setTick((n) => n + 1), []);
+  useEffect(() => (rootId && enabled ? watchChanges(socket, reload) : undefined), [socket, rootId, enabled, reload]);
 
   const loadMore = useCallback(() => {
     if (!rootId || !next) return;
-    listChanges(rootId, next).then((r) => { if (r.available) { setEntries((l) => r.entries.reduce(upsertEntry, l)); setNext(r.next); } }, (e: unknown) => setError(whyFailed(e)));
+    listChanges(rootId, next).then((r) => { if (r.available) setPages((p) => ({ entries: r.entries.reduce(upsertEntry, p.entries), next: r.next })); }, (e: unknown) => setError(whyFailed(e)));
   }, [rootId, next]);
 
-  return { list: list && (list.available ? { ...list, entries, next } : list), error, entries, byTurn: (id) => entries.find((e) => e.id === id), loadMore, reload: () => setTick((n) => n + 1), upsert };
+  return { list: list && (list.available ? { ...list, entries, next } : list), error, entries, byTurn: (id) => replyEntry(entries, id), loadMore, reload, upsert };
 }
 
 /** Shown when a create, rename, delete or upload cannot be undone for the same reason. */

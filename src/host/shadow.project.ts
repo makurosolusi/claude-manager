@@ -7,11 +7,13 @@ import { appDir } from "../app.paths.ts";
 import { checkCwd } from "./manager.spawn.ts";
 import { findGit, Shadow, type Runner, bunRunner, type GitProbe } from "./shadow.git.ts";
 import { Ledger, entryOf, type LedgerRow } from "./shadow.ledger.ts";
+import type { Head } from "./shadow.nested.ts";
+import { replyTotal, sumOf } from "./shadow.reply.ts";
 import type { ChangeEntry, ChangeKind } from "./shadow.types.ts";
 
 export interface EntryMeta { id: string; kind: ChangeKind; managerId: string | null; turnId: string | null; undoOf?: string; by?: string; label?: string }
 /** A before-snapshot waiting for its after-snapshot. */
-export interface Begun { meta: EntryMeta; before: string; at: string }
+export interface Begun { meta: EntryMeta; before: string; at: string; head: Head | null }
 
 /** The real path of a project folder, looked at through fs.safe; 400 for a bad or unanswering cwd, home or `/`. */
 export async function rootOf(cwd: string): Promise<string> {
@@ -35,7 +37,8 @@ export class Project {
 
   /** The before-snapshot only; no row yet, so a late one can be dropped (`untracked`). */
   async begin(meta: EntryMeta): Promise<Begun> {
-    return { meta, before: await this.shadow.snap(), at: this.now().toISOString() };
+    const [before, head] = await Promise.all([this.shadow.snap(), meta.kind === "turn" ? this.shadow.project.head() : null]);
+    return { meta, before, head, at: this.now().toISOString() };
   }
 
   /** Records `b` as open. */
@@ -53,14 +56,18 @@ export class Project {
     return entryOf(r);
   }
 
-  /** After-snapshot, file stats, row. Never throws: a failed snapshot closes the entry as `untracked`. */
-  async finish(b: Begun): Promise<ChangeEntry> {
+  /** After-snapshot, file stats, row; `messages` went out during a turn. Never throws: a failed snapshot closes the entry as `untracked`. */
+  async finish(b: Begun, messages = 0): Promise<ChangeEntry> {
     try {
-      const after = await this.shadow.snap();
-      const files = await this.shadow.changes(b.before, after);
-      const r = this.row(b.meta, "done", { before: b.before, after, files, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) });
-      this.ledger.append(r);
-      return entryOf(r);
+      const [after, gained] = await Promise.all([this.shadow.snap(), this.shadow.project.gained(b.head)]);
+      // One at a time, so of two entries closing together the later one's total holds both.
+      return await this.shadow.serial(async () => {
+        const r = this.row(b.meta, "done", { before: b.before, after, began: b.at, ...sumOf(await this.shadow.changes(b.before, after)) });
+        if (gained || messages) r.kept = { merges: 0, commits: 0, ...gained, messages };
+        r.reply = await replyTotal(this.shadow, r, this.rows());
+        this.ledger.append(r);
+        return entryOf(r);
+      });
     } catch (err) {
       this.log(`changes ${b.meta.id}: closing the entry failed: ${(err as Error).message}`);
       return this.untracked(b.meta);
@@ -69,9 +76,13 @@ export class Project {
     }
   }
 
-  /** All rows, newest first; a stale `open` row reads as `untracked`. */
+  /** All rows, newest first; a stale `open` row reads as `untracked`, and paths in a worktree (older rows have them) are gone from every row. */
   rows(): LedgerRow[] {
-    return this.ledger.all().map((r) => (r.state === "open" && !this.live.has(r.id) ? { ...r, state: "untracked" as const } : r));
+    return this.ledger.all().map((r) => {
+      const own = r.files.filter((f) => !this.shadow.foreign(f.path));
+      const row = own.length === r.files.length ? r : { ...r, ...sumOf(own) };
+      return row.state === "open" && !this.live.has(row.id) ? { ...row, state: "untracked" as const } : row;
+    });
   }
 }
 
