@@ -106,7 +106,8 @@ describe("browser_page", () => {
   });
 
   test("password and secret fields are refused before anything is typed", async () => {
-    const fields: Record<string, string>[] = [{ type: "password" }, { autocomplete: "one-time-code" }, { "aria-label": "API key" }];
+    const fields: Record<string, string>[] = [{ type: "password" }, { autocomplete: "one-time-code" }, { "aria-label": "API key" },
+      { "aria-label": "Kata sandi" }, { name: "kata_sandi" }, { placeholder: "Kunci API" }, { "aria-label": "Kode verifikasi" }, { placeholder: "Nomor kartu" }];
     for (const field of fields) {
       const { id, tool, page } = setup({}, fakePage({ field }));
       const r = await tool.handler({ op: "type", session: id, text: "hunter2" });

@@ -30,7 +30,7 @@ export const SCROLL_MAX_PX = 20_000;
 /** A page's height when the viewport cannot be read. */
 const FALLBACK_PAGE_PX = 600;
 /** Field words that mark a password or secret: those are the owner's to type. */
-export const SECRET_FIELD_RE = /\b(password|passwd|passcode|passphrase|secret|token|api[ _-]?key|one-time-code|otp|2fa|cvv|cvc|cc-number|cc-csc|card ?number)\b/i;
+export const SECRET_FIELD_RE = /\b(password|passwd|passcode|passphrase|secret|token|api[ _-]?key|one-time-code|otp|2fa|cvv|cvc|cc-number|cc-csc|card ?number|(?:kata|frasa)?[ _-]?sandi|(?:kata[ _-]?)?rahasia|kunci[ _-]?(?:api|akses|privat|pemulihan)|kode[ _-]?(?:otp|pin|verifikasi|keamanan|akses)|nomor[ _-]?kartu)\b/i;
 const REF_RE = /^@?(e\d+)$/;
 
 export interface BrowserToolDeps {

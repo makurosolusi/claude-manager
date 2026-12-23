@@ -57,6 +57,7 @@ test("masking: no password, key/token field or owner-only part; a textbox is nam
   name.value = "private value";
   expect(describeFocus(E(pw))).toBeNull();
   expect(describeFocus(E(token))).toBeNull();
+  for (const label of ["Kunci API", "Kata sandi", "Rahasia"]) expect(describeFocus(E(el("INPUT", { type: "text", "aria-label": label })))).toBeNull();
   expect(describeFocus(E(owner.children[0]!))).toBeNull();
   expect(describeFocus(E(name))).toEqual({ ref: "textbox:Name", role: "textbox", label: "Name" });
   expect(describeFocus(E(el("DIV")))).toBeNull(); // nothing to name
