@@ -72,7 +72,7 @@ describe("health", () => {
   test("a pending automatic resume shows the countdown and Resume now", () => {
     const pending = rec({ exit: exit("crash"), restarts: ["2026-11-28T11:59:00Z"], resumeAt: new Date(NOW + 59_500).toISOString() });
     expect(health(pending, ctx())).toEqual([{
-      code: "crash-resuming", severity: "warn", message: "Resuming after crash in 60 s · 1/3",
+      code: "crash-resuming", severity: "warn", message: "Resuming after crash in 60 s · 1/3", facts: { secs: 60, tries: 1, max: 3 },
       primaryAction: { label: "Resume now", verb: "recover", args: { how: "resume" } },
     }]);
     expect(health({ ...pending, exit: exit("crash-loop") }, ctx())[0]?.code).toBe("crash-loop");
@@ -90,7 +90,7 @@ describe("health", () => {
   });
   test("host-level warnings offer Dismiss with their own code", () => {
     expect(stateCorruptWarning("state.json.corrupt-x")).toEqual({
-      code: "state-corrupt", severity: "warn", message: "State file was corrupt; saved as state.json.corrupt-x",
+      code: "state-corrupt", severity: "warn", message: "State file was corrupt; saved as state.json.corrupt-x", facts: { file: "state.json.corrupt-x" },
       primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code: "state-corrupt" } },
     });
     expect(orphansWarning(2).primaryAction.args).toEqual({ code: "orphans-stopped" });

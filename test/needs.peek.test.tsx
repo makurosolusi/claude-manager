@@ -1,7 +1,8 @@
 // T-1053 (#395): the bell said 4 while its menu said "No chat waits for you.". What the menu names is what the number counts.
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { NeedItem,NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import { backAt } from "../src/web/components/needs.act.tsx";
 import { NeedsBadge } from "../src/web/components/needs.badge.tsx";
 import { NeedsPeek } from "../src/web/components/needs.peek.tsx";
@@ -11,7 +12,7 @@ import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 let stop = () => {};
-afterEach(() => { stop(); closeManagersSocket(); });
+afterEach(() => { stop(); closeManagersSocket(); setCurrentLang("en"); });
 /** The page's store holding `items`. */
 async function shows(items: NeedItem[]) {
   const socket = { you: "loopback#1", on: () => () => {} } as unknown as ManagersSocket;
@@ -35,6 +36,15 @@ describe("the bell's menu", () => {
     four.forEach((f, i) => expect(got[i]!.html).toContain(f.title));
     expect(got.map((r) => r.href.split("?")[0])).toEqual(["#/jobs/a", "#/inbox", expect.stringContaining("#/"), "#/workspace"]);
     expect(renderToStaticMarkup(<NeedsBadge />)).toContain('aria-label="4 waiting for you"');
+  });
+
+  test("on an Indonesian page the host's own words are Indonesian, somebody else's stay", async () => {
+    await shows([item("job", "a:r1", "Job failed: news", { say: { code: "job-failed", facts: { job: "news" } } }), item("question", "task", "Check the export", { taskId: 7 }), item("friend", "f1", "Rusa asks for work")]);
+    setCurrentLang("id");
+    const html = renderToStaticMarkup(<NeedsPeek />);
+    expect(html).not.toContain("Job failed");
+    for (const text of ["Pekerjaan terjadwal gagal: news", "Check the export", "Rusa asks for work" /* an older host sends no code */]) expect(html).toContain(text);
+    expect(renderToStaticMarkup(<NeedsBadge />)).toContain('aria-label="3 menunggu Anda"');
   });
 
   test("more than fit: the first few", async () => {

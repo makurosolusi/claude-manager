@@ -87,7 +87,7 @@ function friendsAsking(now: number): NeedsSources["friends"] {
   try {
     const waiting = listReview(db).filter((r) => !!r.ask && r.expiresAt > now);
     const names = new Map(waiting.length ? listContacts(db).map((c) => [c.deviceId, c.name]) : []);
-    return waiting.map((r) => ({ id: reviewId(r), name: names.get(r.fromDevice) ?? "A linked device", at: r.at }));
+    return waiting.map((r) => ({ id: reviewId(r), name: names.get(r.fromDevice) ?? null, at: r.at }));
   } finally {
     db.close();
   }
@@ -139,7 +139,7 @@ export function startNeeds(d: NeedsDeps): Needs {
     const [browsers, friends, jobs, finished] = await Promise.all([
       read("browser", partial, old.browsers, () => readSessions().flatMap((s) => {
         const why = needsYouReason(s);
-        return why ? [{ id: s.id, managerId: chatOf(s.attached?.callerId ?? s.owner.callerId), name: browserName(s), why, at: s.needsYouAt ?? s.createdAt }] : [];
+        return why ? [{ id: s.id, managerId: chatOf(s.attached?.callerId ?? s.owner.callerId), name: browserName(s), agent: s.startedBy === "owner" ? null : s.owner.agent, why, at: s.needsYouAt ?? s.createdAt }] : [];
       })),
       read("friend", partial, old.friends, () => friendsAsking(now())),
       read("job", partial, old.jobs, failedJobs),

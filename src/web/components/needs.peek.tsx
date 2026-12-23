@@ -5,6 +5,7 @@ import { useTaskHref } from "@/components/work.board.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { sayOf } from "@/lib/host.say.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
@@ -26,7 +27,7 @@ export function NeedsPeek({ onLeave }: { onLeave?: () => void }) {
   const { approvals, requests } = useInbox();
   const taskHref = useTaskHref();
   return (view?.items ?? []).slice(0, SHOW_MORE_WIDGET).map((item) => {
-    const { link, title = item.title } = needRow(item, { chats, approvals, requests, taskHref });
+    const { link, title = sayOf(item).title } = needRow(item, { chats, approvals, requests, taskHref });
     const chat = chats.find((c) => c.id === item.managerId);
     const go = (e: MouseEvent<HTMLAnchorElement>) => {
       if (link?.jump) {

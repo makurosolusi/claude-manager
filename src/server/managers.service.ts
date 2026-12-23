@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { basename } from "node:path";
 import type { Database } from "bun:sqlite";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
@@ -79,15 +80,25 @@ export const withHealthLinks = (warnings: Warning[], local = true): HealthItem[]
 
 /** An absolute path (a run of `/name` parts), its file name captured. */
 const ABS_PATH_RE = /(?<![\w.~])\/(?:[^\s/()]+\/)*([^\s/()]+)/g;
+/** The same with a folder in it and not inside a link: the other warnings quote what the owner or a program wrote ("/compact", "https://…"). */
+const QUOTED_PATH_RE = /(?<![\w.~]|:\/)\/(?:[^\s/()]+\/)+([^\s/()]+)/g;
+
+/** `text` with file names in place of paths; the home folder itself is "~", never its name. */
+const fileNames = (text: string, path: RegExp): string => {
+  const home = process.env.HOME || homedir();
+  const [first = "", ...rest] = home === "/" ? [text] : text.replaceAll(`${home}/`, "/~/").split(home);
+  return rest.reduce((t, part) => `${t}${/^[\w-]/.test(part) ? home /* a longer name that starts the same */ : "~"}${part}`, first).replace(path, "$1");
+};
 
 /**
- * Claude Code warnings name binaries the way Settings › Claude does (claude.version.api.ts `statusView`): another device
- * sees file names only, this computer sees `~` forms in privacy mode.
+ * Warnings name files the way Settings › Claude does (claude.version.api.ts `statusView`): another device sees file names only, this
+ * computer sees `~` forms in privacy mode. The facts go through the same mask as the message they stand for.
  */
 const privateWarning = (w: Warning, local: boolean): Warning => {
-  if (!w.claude) return w;
-  if (!local) return { ...w, message: w.message.replace(ABS_PATH_RE, "$1"), claude: { ...w.claude, path: w.claude.path && basename(w.claude.path) } };
-  return isPrivacy() ? { ...w, message: maskPaths(w.message), claude: { ...w.claude, path: w.claude.path && privatePath(w.claude.path) } } : w;
+  if (local && !isPrivacy()) return w;
+  const mask = local ? maskPaths : (text: string) => fileNames(text, w.claude ? ABS_PATH_RE : QUOTED_PATH_RE);
+  const facts = w.facts && Object.fromEntries(Object.entries(w.facts).map(([k, v]) => [k, typeof v === "string" ? mask(v) : v]));
+  return { ...w, message: mask(w.message), ...(facts ? { facts } : {}), ...(w.claude ? { claude: { ...w.claude, path: w.claude.path && (local ? privatePath : basename)(w.claude.path) } } : {}) };
 };
 
 /** The host's own warnings from `ping` (corrupt state file, leftover processes; empty when none) and when it started. */

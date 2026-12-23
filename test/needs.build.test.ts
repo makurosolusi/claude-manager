@@ -26,7 +26,7 @@ describe("order", () => {
       friends: [{ id: "d:1", name: "Budi", at: 3 }],
       chats: [chat("m2", "paused", "budget", { since: 4 }), chat("m3", "failed", "crash", { since: 5 })],
       questions: [question(8, { askedAt: 7 }), question(9, { askedAt: 6 })],
-      browsers: [{ id: "b1", managerId: "m1", name: "coder's browser", why: "log in", at: 8 }],
+      browsers: [{ id: "b1", managerId: "m1", name: "coder's browser", agent: "coder", why: "log in", at: 8 }],
       requests: [{ id: "p1", reasons: ["old", "needs npm"], createdAt: iso(10) }],
       approvals: [approval("a1", { createdAt: iso(9) })],
     }), NONE, NOW);
@@ -85,7 +85,7 @@ describe("put off", () => {
     const v = buildNeeds(s, until, NOW);
     expect(v.laterItems).toEqual([
       { keys: ["question:2"], title: "question 2?", until: NOW + 10 }, { keys: ["question:1"], title: expect.not.stringContaining("supersecret"), until: NOW + 20 },
-      { keys: [finished(4).key, finished(5).key], title: "2 requests look finished", until: NOW + 25 },
+      { keys: [finished(4).key, finished(5).key], title: "2 requests look finished", say: { code: "finished-many", facts: { count: 2 } }, until: NOW + 25 },
     ]);
     expect(v.later).toBe(3);
   });
