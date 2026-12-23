@@ -1,7 +1,6 @@
-import { closeSync, openSync, readSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
-import { listLogFiles } from "../ingest/ingest.scanner.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { type ChatIndex, type ChatRow, isBusy } from "./search.index.ts";
 import { saidReader, SAID_START, type Said } from "./search.said.ts";
@@ -24,6 +23,16 @@ const NEWLINE = 0x0a;
 
 interface Log { session: string; path: string; size: number; inode: number; mtime: number }
 export interface PassStats { read: number; dropped: number; steps: number; /** The longest the thread was held at once, in ms. */ longestMs: number }
+
+/** The names in a folder; none when it is a file, or gone. */
+function namesIn(dir: string): string[] {
+  try {
+    return readdirSync(dir);
+  } catch (err) {
+    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return [];
+    throw new Error(`list ${dir}: ${(err as Error).message}`, { cause: err });
+  }
+}
 
 const rest = () => new Promise<void>((done) => setTimeout(done, REST_MS));
 
@@ -85,15 +94,18 @@ export class ChatReader {
       await rest();
       from = performance.now();
     };
-    const files = await listLogFiles(join(claudeDir(), "projects"));
-    from = performance.now();
     const logs = new Map<string, Log>();
-    for (const f of files) {
-      if (f.agentId !== null || !isSafeSessionId(f.sessionId)) continue;
-      const st = statSync(f.path, { throwIfNoEntry: false });
-      const seen = logs.get(f.sessionId);
-      if (st && (!seen || st.mtimeMs > seen.mtime)) logs.set(f.sessionId, { session: f.sessionId, path: f.path, size: st.size, inode: st.ino, mtime: st.mtimeMs });
-      await breathe();
+    const root = join(claudeDir(), "projects");
+    for (const dir of namesIn(root)) {
+      for (const name of namesIn(join(root, dir))) {
+        const session = basename(name, ".jsonl");
+        if (!name.endsWith(".jsonl") || !isSafeSessionId(session)) continue; // a worker's transcript lies deeper: not his chat
+        const path = join(root, dir, name);
+        const st = statSync(path, { throwIfNoEntry: false });
+        const seen = logs.get(session);
+        if (st && (!seen || st.mtimeMs > seen.mtime)) logs.set(session, { session, path, size: st.size, inode: st.ino, mtime: st.mtimeMs });
+        await breathe();
+      }
     }
     const known = new Map(this.ix.chats().map((c) => [c.session, c]));
     await breathe();

@@ -48,7 +48,7 @@ function Lead({ item }: { item: PaletteItem }) {
 const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm border bg-muted px-1 font-mono text-[11px]">{children}</kbd>;
 
 /** The way to the shortcuts for who does not know `?` yet. */
-const SHORTCUTS_ROW: PaletteItem = { id: "act:shortcuts", group: "Actions", label: "Show shortcuts", href: "", keywords: "keyboard keys help", words: "pintasan tombol bantuan papan ketik", shortcut: "?", icon: Keyboard, run: openShortcuts };
+const SHORTCUTS_ROW: PaletteItem = { id: "act:shortcuts", group: "Actions", label: "Show shortcuts", href: "", keywords: "keyboard keys help", words: "pintasan bantuan papan ketik", shortcut: "?", icon: Keyboard, run: openShortcuts };
 
 function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Dispatch<PaletteAction>; notify: (t: VerbToast) => void }) {
   const id = useId();

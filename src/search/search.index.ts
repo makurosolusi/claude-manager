@@ -25,10 +25,14 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS folders (n INTEGER PRIMARY KEY, cwd TEXT NOT NULL UNIQUE);
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS said (
-    id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, message TEXT NOT NULL, near TEXT, role TEXT NOT NULL, text TEXT NOT NULL, scope TEXT NOT NULL);
+    id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, message TEXT NOT NULL, near TEXT, role TEXT NOT NULL, text TEXT NOT NULL, scope TEXT NOT NULL, part INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS said_chat ON said(chat, id);
   CREATE TABLE IF NOT EXISTS words (w TEXT PRIMARY KEY) WITHOUT ROWID;
-  CREATE VIRTUAL TABLE IF NOT EXISTS said_fts USING fts5(text, scope, content='said', content_rowid='id', columnsize=0, prefix='2 3', tokenize='unicode61 remove_diacritics 2');`;
+  CREATE TABLE IF NOT EXISTS parts (n INTEGER PRIMARY KEY, messages INTEGER NOT NULL DEFAULT 0);`;
+
+/** Messages per full-text table: tidying one up takes as long as it is big, and the pages wait for it. */
+const PART_MESSAGES = 100_000;
+const partTable = (n: number): string => `said_fts_${n}`;
 
 export interface ChatRow { n: number; session: string; path: string; inode: number; offset: number; cwd: string | null; near: string | null; outside: number }
 export interface Found { id: number; message: string; near: string | null; role: "user" | "assistant"; text: string; session: string; path: string; cwd: string | null; /** How well it matches; lower is better. */ tier: number }
@@ -42,14 +46,12 @@ function open(path: string): Database {
   try {
     chmodSync(path, FILE_MODE);
     db.run("PRAGMA journal_mode = WAL");
-    db.run("PRAGMA synchronous = NORMAL");
+    db.run("PRAGMA synchronous = OFF"); // waiting for the disk held the pages up to 0.2 s; after a power cut a broken index is only built again
     db.run(`PRAGMA busy_timeout = ${BUSY_MS}`);
     db.run(`PRAGMA cache_size = -${CACHE_KB}`);
-    db.run("PRAGMA secure_delete = ON"); // a deleted chat leaves the file too, not only the results
     const at = db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
     if (at !== VERSION && at !== 0) throw new Error(`chats.db is version ${at}, this app writes ${VERSION}`);
     db.run(SCHEMA);
-    db.run("INSERT INTO said_fts (said_fts, rank) VALUES ('automerge', 0)"); // `merge` does it, a little at a time
     db.run(`PRAGMA user_version = ${VERSION}`);
     return db;
   } catch (err) {
@@ -69,10 +71,7 @@ const EXPAND = 100;
 /** Newest messages looked through for the words standing together before older ones are asked for. */
 const LOOK_BACK = 100;
 /** Pages of the index tidied up per call of `merge`; FTS5's own way does it inside a save, which then takes too long. */
-const MERGE_PAGES = 60;
-
-/** The two neighbours that say the most: a longer phrase of common words would be looked for in every message. */
-const pairOf = (words: readonly string[]): string => words.slice(1).map((w, i) => `${words[i]} ${w}`).sort((a, b) => b.length - a.length)[0]!;
+const MERGE_PAGES = 30;
 
 const LONG_WORD = new RegExp(`[\\p{L}\\p{N}]{${PREFIX_MAX + 1},40}`, "gu");
 /** Words remembered as already in the table. */
@@ -117,6 +116,21 @@ export class ChatIndex {
     return `p${this.db.query<{ n: number }, [string]>("SELECT n FROM folders WHERE cwd = ?").get(cwd)!.n}`;
   }
 
+  private parts(): number[] { return this.db.query<{ n: number }, []>("SELECT n FROM parts ORDER BY n DESC").all().map((p) => p.n); }
+
+  /** The full-text table new messages go into; a full one is followed by the next. */
+  private partFor(messages: number): number {
+    const now = this.db.query<{ n: number; messages: number }, []>("SELECT n, messages FROM parts ORDER BY n DESC LIMIT 1").get();
+    const n = !now || now.messages >= PART_MESSAGES ? (now?.n ?? 0) + 1 : now.n;
+    if (n !== now?.n) {
+      const t = partTable(n);
+      this.db.run(`CREATE VIRTUAL TABLE ${t} USING fts5(text, scope, content='said', content_rowid='id', columnsize=0, prefix='2 3', tokenize='unicode61 remove_diacritics 2')`);
+      this.db.run(`INSERT INTO ${t} (${t}, rank) VALUES ('automerge', 0)`); // `merge` does it, a little at a time
+    }
+    this.db.query("INSERT INTO parts (n, messages) VALUES (?1, ?2) ON CONFLICT (n) DO UPDATE SET messages = messages + ?2").run(n, messages);
+    return n;
+  }
+
   /**
    * Saves one step of a chat: what was said, and where the reading stands. False (nothing saved) when another dashboard moved the chat
    * on meanwhile, so nothing is ever in twice.
@@ -129,12 +143,13 @@ export class ChatIndex {
       this.db.query("UPDATE chats SET offset = ?, cwd = COALESCE(cwd, ?), near = ?, outside = ? WHERE n = ?").run(to, chat.cwd, state.near, state.outside ? 1 : 0, n);
       if (!said.length) return true;
       const scope = this.scopeOf(row?.cwd ?? chat.cwd ?? ""); // the folder it began in, wherever Claude went since
-      const put = this.db.query("INSERT OR IGNORE INTO said (id, chat, message, near, role, text, scope) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      const part = this.partFor(said.length);
+      const put = this.db.query("INSERT OR IGNORE INTO said (id, chat, message, near, role, text, scope, part) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
       const fresh = this.db.query("INSERT OR IGNORE INTO words (w) VALUES (?)");
-      const words = this.db.query("INSERT INTO said_fts (rowid, text, scope) VALUES (?, ?, ?)");
+      const words = this.db.query(`INSERT INTO ${partTable(part)} (rowid, text, scope) VALUES (?, ?, ?)`);
       for (const s of said) {
         let id = s.ts * SLOTS;
-        while (put.run(id, n, s.id, s.near, s.role, s.text, scope).changes === 0) id++; // two messages of the same millisecond
+        while (put.run(id, n, s.id, s.near, s.role, s.text, scope, part).changes === 0) id++; // two messages of the same millisecond
         words.run(id, s.text, scope);
         for (const w of fold(s.text).match(LONG_WORD) ?? []) if (!this.known.has(w)) { fresh.run(w); this.known.add(w); }
       }
@@ -146,9 +161,12 @@ export class ChatIndex {
 
   /** Tidies the index a little, so that searching stays fast; true while there is more to do. */
   merge(): boolean {
+    const part = this.parts()[0];
+    if (part === undefined) return false;
+    const t = partTable(part);
     const changes = () => this.db.query<{ n: number }, []>("SELECT total_changes() AS n").get()!.n;
     const before = changes();
-    this.db.run("INSERT INTO said_fts (said_fts, rank) VALUES ('merge', ?)", [MERGE_PAGES]);
+    this.db.run(`INSERT INTO ${t} (${t}, rank) VALUES ('merge', ?)`, [MERGE_PAGES]);
     return changes() - before > 1; // FTS5's own sign that it found something to merge
   }
 
@@ -157,14 +175,19 @@ export class ChatIndex {
 
   /** Clears up to `max` messages of dropped chats; true while there are more. */
   sweep(max: number): boolean {
-    if (!this.db.query("SELECT 1 FROM chats WHERE gone = 1 LIMIT 1").get()) return false;
+    const secure = (on: boolean) => this.db.run(`PRAGMA secure_delete = ${on ? "ON" : "OFF"}`); // its text leaves the file too, not only the results
+    if (!this.db.query("SELECT 1 FROM chats WHERE gone = 1 LIMIT 1").get()) { secure(false); return false; }
+    secure(true);
     const clear = this.db.transaction(() => {
       const chat = this.db.query<{ n: number }, []>("SELECT n FROM chats WHERE gone = 1 LIMIT 1").get();
       if (!chat) return false;
-      const rows = this.db.query<{ id: number; text: string; scope: string }, [number, number]>("SELECT id, text, scope FROM said WHERE chat = ? LIMIT ?").all(chat.n, max);
-      const forget = this.db.query("INSERT INTO said_fts (said_fts, rowid, text, scope) VALUES ('delete', ?, ?, ?)");
+      const rows = this.db.query<{ id: number; text: string; scope: string; part: number }, [number, number]>("SELECT id, text, scope, part FROM said WHERE chat = ? LIMIT ?").all(chat.n, max);
       const del = this.db.query("DELETE FROM said WHERE id = ?");
-      for (const r of rows) { forget.run(r.id, r.text, r.scope); del.run(r.id); }
+      for (const r of rows) {
+        const t = partTable(r.part);
+        this.db.query(`INSERT INTO ${t} (${t}, rowid, text, scope) VALUES ('delete', ?, ?, ?)`).run(r.id, r.text, r.scope);
+        del.run(r.id);
+      }
       if (rows.length < max) this.db.run("DELETE FROM chats WHERE n = ?", [chat.n]);
       return true;
     });
@@ -182,19 +205,21 @@ export class ChatIndex {
       if (!inside.length) return [];
       scope = ` AND scope : (${inside.map((f) => `p${f.n}`).join(" OR ")})`;
     }
-    const page = this.db.query<Omit<Found, "tier">, [string, number]>(
-      `SELECT s.id, s.message, s.near, s.role, s.text, c.session, c.path, c.cwd FROM (SELECT rowid AS id FROM said_fts WHERE said_fts MATCH ? ORDER BY rowid DESC LIMIT ?) f
-       JOIN said s ON s.id = f.id JOIN chats c ON c.n = s.chat WHERE c.gone = 0`);
+    const parts = this.parts().map((n) => this.db.query<{ id: number }, [string, number]>(`SELECT rowid AS id FROM ${partTable(n)} WHERE ${partTable(n)} MATCH ? ORDER BY rowid DESC LIMIT ?`));
+    const read = this.db.query<Omit<Found, "tier">, [string]>(
+      `SELECT s.id, s.message, s.near, s.role, s.text, c.session, c.path, c.cwd FROM json_each(?) f JOIN said s ON s.id = f.value JOIN chats c ON c.n = s.chat WHERE c.gone = 0`);
     const out = new Map<number, Found>();
     const together = fold(words.join(" "));
     const take = (plan: string, max: number, tier: number): number => {
-      const rows = page.all(`text : (${plan})${scope}`, max);
+      const ids = parts.flatMap((p) => p.all(`text : (${plan})${scope}`, max).map((r) => r.id)).sort((a, b) => b - a).slice(0, max);
+      const rows = read.all(JSON.stringify(ids));
       for (const r of rows) if (!out.has(r.id)) out.set(r.id, { ...r, tier: words.length > 1 && fold(r.text).includes(together) ? 0 : tier });
       return rows.length;
     };
     const exact = words.map((w) => `"${w}"`).join(" AND ");
-    if (words.length === 1) take(exact, limit, 1);
-    else if (take(exact, LOOK_BACK, 1) >= LOOK_BACK) take(`"${pairOf(words)}" AND ${exact}`, limit, 1); // more than was looked through: the words may stand together further back
+    const seen = take(exact, words.length > 1 ? Math.max(LOOK_BACK, limit) : limit, 1);
+    // More than was looked through: two words may stand together further back. Of three or more, so many messages hold all only by chance.
+    if (words.length === 2 && seen >= LOOK_BACK) take(`"${words.join(" ")}"`, limit, 1);
     if (out.size < limit) take(words.map((w) => this.starting(w)).join(" AND "), limit, 2);
     return [...out.values()].sort((a, b) => a.tier - b.tier || b.id - a.id).slice(0, limit);
   }
