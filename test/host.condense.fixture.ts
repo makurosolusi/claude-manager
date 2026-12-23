@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { goOnInNew } from "../src/host/chat.next.ts";
 import { ConnectionFailover } from "../src/host/connection.failover.ts";
-import { Condenser } from "../src/host/host.condense.ts";
+import { Condenser } from "../src/host/host.condenser.ts";
 import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { createRelay } from "../src/telegram/telegram.relay.ts";

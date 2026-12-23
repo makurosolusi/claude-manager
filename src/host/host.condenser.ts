@@ -1,0 +1,232 @@
+import type { Database } from "bun:sqlite";
+import { readFileSync, statSync } from "node:fs";
+import { ownCondensing } from "../gateway/gateway.env.ts";
+import { carryPath } from "../policy/carry.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
+import { answerUnderway, openWorkOf } from "../tasks/tasks.handover.ts";
+import { taskRef } from "../tasks/tasks.types.ts";
+import { COMES_BACK, QUIET_MS } from "./host.condense.ts";
+import type { ManagerRecord } from "./host.types.ts";
+import type { ManagerRegistry } from "./manager.registry.ts";
+
+// Decides when a chat's memory is condensed, and looks after a message it was refused for (host.condense.ts writes and keeps the turns).
+
+const MINUTE_MS = 60_000;
+/** Past this the one-hour prompt cache is as good as gone, and reading the whole chat again costs several times more. */
+export const CACHE_WARM_MS = 55 * MINUTE_MS;
+/** Under this many tokens a chat is left alone. */
+export const CONDENSE_MIN_TOKENS = 120_000;
+/** Condensings of one chat in one day, whatever they are for: the last guard against paying for the same thing over and over. */
+export const CONDENSE_DAY_MAX = 8;
+/** Tries in one quiet spell: the first, and one more after a failed one. */
+const TRIES_MAX = 2;
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Opens the note about what a carry-over left out. One line: the chat page leaves it out by it (`isForManager`, web/lib/chat.system.ts). */
+export const LEFT_OUT_HEAD = "[claude-manager] Still open after this chat's memory was tidied (app reminder, not an owner order):";
+const LEFT_OUT_MAX = 20;
+const LEFT_OUT_CHARS = 200;
+/** The carry-over is written by a hook just before Claude Code says it condensed. */
+const CARRY_AGE_MS = 2 * MINUTE_MS;
+
+/** The requests (T-n) and questions (Q-n) the carry-over at `path` lists; none when it is missing or from before the condensing at `at`. */
+export function carriedRefs(path: string, at: number): Set<string> {
+  let text: string;
+  try {
+    if (statSync(path).mtimeMs < at - CARRY_AGE_MS) return new Set();
+    text = readFileSync(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return new Set();
+    throw new Error(`read carry-over ${path}: ${(err as Error).message}`, { cause: err });
+  }
+  return new Set([...text.matchAll(/^- (T-\d+(?= \[)|Q-\d+)/gm)].map((m) => m[1]!));
+}
+
+/** Rounds of condensing and moving on for one refused message; after that it waits for his next one. */
+const REPAIRS_MAX = 3;
+const TOO_LONG = "The conversation is too long for the model's context window.";
+
+/** What only the host's task store and the hand-over know (chat.next.ts gives them at start). `next`: the chat goes on in a new one, everything along. */
+export interface CondenseDesk { db: Database; next: (id: string) => Promise<ManagerRecord> }
+/** What the registry tells the condenser. */
+export interface CondenseHooks {
+  /** A turn of the chat ended, other than a condensing. */
+  turnEnded(id: string, ok: boolean): void;
+  /** Messages the conversation was too long for wait in the queue, and can be looked after now. */
+  tooLong(id: string): void;
+  /** How many open requests and questions the chat has: all of them come along, in the carry-over or with its next turn. */
+  openThings(id: string): number;
+  /** What the carry-over after the condensing at `at` (ms) left out, as a note for the chat's next turn; null when it holds everything. */
+  leftOut(id: string, at: number): string | null;
+}
+/** A condensing under way: true once Claude Code condensed the chat, false when it did not. */
+export interface Condensing { ended: Promise<boolean> }
+
+export interface CondenserDeps {
+  reg: ManagerRegistry;
+  now?: () => number;
+  /** The spending limit holds this chat. */
+  paused: (id: string) => boolean;
+  log: (line: string) => void;
+  env?: Record<string, string | undefined>;
+}
+
+/** Decides when a chat is condensed; `tick` runs with the idle reaper, right before it. */
+export class Condenser implements CondenseHooks {
+  /** Tries in the running quiet spell of each chat. */
+  private readonly tries = new Map<string, number>();
+  /** Chats whose refused message is being looked after right now. */
+  private readonly repairing = new Set<string>();
+  private readonly now: () => number;
+
+  constructor(private readonly d: CondenserDeps) {
+    this.now = d.now ?? Date.now;
+    d.reg.useCondenser(this);
+  }
+
+  turnEnded(id: string, _ok: boolean): void {
+    this.tries.delete(id);
+    this.look(id); // a message may have waited for just this turn to end
+  }
+
+  tooLong(id: string): void {
+    void this.repair(id);
+  }
+
+  /** Looks after the refused message of `id`, if one waits and its time has come. */
+  private look(id: string): void {
+    const k = this.d.reg.repairOf(id);
+    if (k && !k.gaveUp && this.now() >= k.at) void this.repair(id);
+  }
+
+  /** One round for the refused message of `id`; what does not work out is tried again later, and after REPAIRS_MAX rounds he is told it was not sent. */
+  private async repair(id: string): Promise<void> {
+    if (this.repairing.has(id)) return;
+    this.repairing.add(id);
+    const { reg, log } = this.d;
+    try {
+      if ((reg.repairOf(id)?.failed ?? 0) >= REPAIRS_MAX) return this.giveUp(id);
+      const done = await this.round(id).catch((err: unknown) => (log(`manager ${id}: looking after its refused message failed: ${msg(err)}`), "failed" as const));
+      if (done === "stopped") return this.giveUp(id);
+      if (done !== "failed") return;
+      const failed = (reg.repairOf(id)?.failed ?? 0) + 1;
+      reg.noteRepair(id, { failed, at: this.now() + QUIET_MS, condensed: undefined });
+      if (failed >= REPAIRS_MAX) return this.giveUp(id);
+      this.tell(id, `${TOO_LONG} Your message is kept; the app tries again by itself in a quiet moment`, "ignore");
+    } finally {
+      this.repairing.delete(id);
+    }
+  }
+
+  /** Gone, or he pressed Stop, or it ended in a way that leaves the next step to him: nothing goes on by itself then. */
+  private stopped(id: string): boolean {
+    const m = this.d.reg.list().find((x) => x.id === id);
+    return !m || !!m.ownerStopHeld || (m.pid === null && !!m.exit && !COMES_BACK.has(m.exit.reason));
+  }
+
+  /** Condense and send it again; when that was done already or does not work, go on in a new chat. "busy": nothing could be begun now. */
+  private async round(id: string): Promise<"done" | "busy" | "failed" | "stopped"> {
+    const { reg, log, paused } = this.d;
+    if (!reg.keepsRefused(id)) return "done"; // another turn took it along
+    const rec = reg.list().find((m) => m.id === id);
+    if (rec?.resumeAt) return "busy"; // the crash resume brings it back
+    if (this.stopped(id)) return "stopped";
+    if (paused(id)) return "busy";
+    if (rec!.pid === null) await reg.resume(id); // put to sleep meanwhile
+    if (!reg.repairOf(id)?.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX) {
+      const run = await reg.condense(id, () => !paused(id), true);
+      if (!run) return "busy";
+      log(`manager ${id}: the conversation was refused as too long; condensing its memory`);
+      const ok = await run.ended;
+      if (!ok && this.stopped(id)) return "stopped";
+      if (!ok) log(`manager ${id}: condensing failed; going on in a new chat`);
+      else if (!reg.keepsRefused(id)) return log(`manager ${id}: memory condensed; the refused message went along with another turn`), "done";
+    }
+    if (reg.repairOf(id)?.condensed === "fresh") {
+      const n = await reg.resendRefused(id);
+      log(`manager ${id}: memory condensed; ${n} refused message(s) sent again`);
+      return "done";
+    }
+    const desk = reg.condenseDesk();
+    if (reg.repairOf(id)?.moved) return log(`manager ${id}: still too long in the new chat; not moved again`), "failed";
+    if (!desk || paused(id) || reg.list().find((m) => m.id === id)?.continuedIn) return "failed";
+    const fresh = await desk.next(id); // takes the messages along, or puts everything back and throws
+    log(`manager ${id}: too long to go on; it goes on in ${fresh.id}`);
+    return "done";
+  }
+
+  private giveUp(id: string): void {
+    const { reg, log } = this.d;
+    if (!reg.keepsRefused(id) || !reg.list().some((m) => m.id === id)) return;
+    log(`manager ${id}: its refused message is kept and goes with the next one`);
+    reg.noteRepair(id, { gaveUp: true });
+    reg.showRefused(id);
+    this.tell(id, `${TOO_LONG} Your message is kept and goes with your next one`, "owner");
+  }
+
+  private tell(id: string, message: string, next: "ignore" | "owner"): void {
+    this.d.reg.noteTurn(id, { ok: false, error: { class: "context", message, at: new Date(this.now()).toISOString(), next, retry: null } });
+  }
+
+  private openWork(id: string): { ref: string; text: string }[] {
+    const desk = this.d.reg.condenseDesk();
+    if (!desk) return [];
+    const { requests, questions } = openWorkOf(desk.db, id);
+    return [...requests.map((r) => ({ ref: taskRef(r.id), text: r.title })), ...questions.map((q) => ({ ref: `Q-${q.id}`, text: q.text }))];
+  }
+
+  openThings(id: string): number {
+    return this.openWork(id).length;
+  }
+
+  leftOut(id: string, at: number): string | null {
+    const { reg, log } = this.d;
+    const m = reg.list().find((x) => x.id === id);
+    const open = this.openWork(id);
+    if (!m || !open.length) return null;
+    const carried = carriedRefs(carryPath(m.projectKey, m.sessionId ?? id), at);
+    const missing = open.filter((o) => !carried.has(o.ref));
+    if (!missing.length) return null;
+    log(`manager ${id}: the carry-over left out ${missing.length} of ${open.length} open things; they go with this turn`);
+    const line = (o: { ref: string; text: string }) => `${o.ref} ${redactSecrets(o.text).replace(/\s+/g, " ").trim().slice(0, LEFT_OUT_CHARS)}`;
+    const more = missing.slice(LEFT_OUT_MAX).map((o) => o.ref);
+    return `${LEFT_OUT_HEAD} ${missing.slice(0, LEFT_OUT_MAX).map(line).join("; ")}${more.length ? `; also ${more.join(", ")}` : ""}`;
+  }
+
+  /** One pass over the chats; resolves once every condensing that is due has begun. */
+  async tick(): Promise<void> {
+    const { reg, log } = this.d;
+    const chats = reg.list();
+    reg.forgetGone();
+    for (const id of this.tries.keys()) if (!chats.some((m) => m.id === id)) this.tries.delete(id);
+    reg.checkCondensing();
+    for (const m of chats) this.look(m.id);
+    await Promise.all(chats.map((m) => this.quiet(m).catch((err: unknown) => log(`manager ${m.id}: condensing not started: ${msg(err)}`))));
+  }
+
+  private async quiet(m: ManagerRecord): Promise<void> {
+    const { reg, log } = this.d;
+    const tries = this.tries.get(m.id) ?? 0;
+    // After a failed turn the next one would likely fail too.
+    if (tries >= TRIES_MAX || m.lastTurnOk === false || reg.condensedToday(m.id) >= CONDENSE_DAY_MAX || !this.due(m.id) || !this.mayCondense(m)) return;
+    const run = await reg.condense(m.id, () => this.due(m.id) && this.mayCondense(m));
+    if (!run) return;
+    this.tries.set(m.id, tries + 1);
+    log(`manager ${m.id}: quiet and big (${reg.condenseTokens(m.id)} tokens); condensing its memory`);
+    void run.ended.then((ok) => {
+      if (ok) this.tries.set(m.id, TRIES_MAX); // never twice in one quiet spell
+      log(`manager ${m.id}: ${ok ? `memory condensed (${reg.condenseTokens(m.id) ?? "?"} tokens left)` : `condensing failed${tries + 1 < TRIES_MAX ? "; one more try later" : "; not tried again before its next turn"}`}`);
+    });
+  }
+
+  private due(id: string): boolean {
+    const v = this.d.reg.condenseView(id);
+    return !!v && v.quietMs >= v.dueMs && v.quietMs < CACHE_WARM_MS && v.tokens > CONDENSE_MIN_TOKENS;
+  }
+
+  /** The spending limit allows it, no answer of his is on its way, and he did not turn condensing off. Unknown counts as no. */
+  private mayCondense(m: ManagerRecord): boolean {
+    const desk = this.d.reg.condenseDesk();
+    return !!desk && !this.d.paused(m.id) && !answerUnderway(desk.db, m.id) && !ownCondensing(this.d.env ?? process.env, m.cwd).off;
+  }
+}
