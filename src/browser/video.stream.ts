@@ -4,9 +4,10 @@
  * repaint rate nor its speaker is in the path. server/browser.video.api.ts runs it and passes offer and answer.
  *
  * On the data channel `cm` the page sends, on change and at most 10 a second,
- * {rect: {x,y,w,h} | null, page: {w,h}, playing, title: null}: rect is where the picture lies in the page (lay it there
- * with object-fit: cover), null when there is nothing to lay over it (no video, something on top, or it cannot be
- * captured). Never titles, addresses or texts. It accepts {sound: true|false} for the shown video and the next ones.
+ * {rect: {x,y,w,h} | null, holes: [[x,y,w,h]], page: {w,h}, playing, title: null}: rect is where the picture lies in
+ * the page (lay it there with object-fit: cover), null when there is nothing to lay over it (no video, something on top,
+ * or it cannot be captured). holes are the site's own controls and texts over it, where the live picture must show.
+ * Never titles, addresses or texts. It accepts {sound: true|false} for the shown video and the next ones.
  * A navigation ends the script; the receiver then asks for a new stream. Everything sent comes from the site's page, so
  * the receiver treats it as untrusted.
  */
@@ -19,6 +20,45 @@ const GATHER_MS = 3_000;
 /** A box around this one video, at most this many times its width, is its player (any height: a wide clip in a tall column). */
 const PLAYER_WIDTH = 1.1;
 
+/** The page reports at most this many holes (site controls and texts over the video), and the receiver takes no more. */
+export const HOLES_MAX = 12;
+/** A hole bigger than this share of the video is a full-size layer, not a control: never cut out. */
+export const HOLE_MAX_SHARE = 0.4;
+/** Holes are looked for at most this often. */
+const HOLES_GAP_MS = 500;
+/** Looking for them holds the page's thread at most about this long at a time. */
+const HOLES_SLICE_MS = 6;
+/** The distance between the points asked for what lies over the video: smaller than a line of text or an icon. */
+const GRID = { x: 24, y: 18 };
+/** Room around a control, and how close two of them may be before they become one hole. In page pixels. */
+const HOLE_PAD = 2;
+const HOLE_JOIN = 6;
+
+export interface Box { x: number; y: number; w: number; h: number }
+
+/**
+ * Joins boxes at most `gap` apart, as long as the joined box stays at most `maxArea`. Sent into the page as source
+ * text, so it must not refer to anything outside itself.
+ */
+export function joinBoxes(boxes: Box[], gap: number, maxArea: number): Box[] {
+  const out: Box[] = [];
+  for (let box of boxes) {
+    for (let i = 0; i < out.length; ) {
+      const o = out[i]!;
+      const x = Math.min(o.x, box.x), y = Math.min(o.y, box.y);
+      const w = Math.max(o.x + o.w, box.x + box.w) - x, h = Math.max(o.y + o.h, box.y + box.h) - y;
+      const near = o.x <= box.x + box.w + gap && box.x <= o.x + o.w + gap && o.y <= box.y + box.h + gap && box.y <= o.y + o.h + gap;
+      if (near && w * h <= maxArea) {
+        box = { x, y, w, h };
+        out.splice(i, 1);
+        i = 0; // the bigger box may now reach ones passed already
+      } else i++;
+    }
+    out.push(box);
+  }
+  return out;
+}
+
 /** Evaluates to the offer of a new connection named `key`; a connection from an earlier run is closed first. */
 export const senderScript = (key: string): string => `(async () => {
   window.cmStream?.close();
@@ -27,7 +67,7 @@ export const senderScript = (key: string): string => `(async () => {
   const sender = (kind) => pc.addTransceiver(kind, { direction: "sendonly" }).sender;
   const senders = { video: sender("video"), audio: sender("audio") };
   const streams = new WeakMap(), sent = {}, refused = new WeakSet();
-  let sound = null, last = "", busy = false;
+  let sound = null, last = "", busy = false, holes = [], holed = null, holedAt = 0;
 
   const visible = (v) => { const r = v.getBoundingClientRect(); return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); };
   const playing = (v) => !v.paused && !v.ended;
@@ -53,6 +93,61 @@ export const senderScript = (key: string): string => `(async () => {
     }
     return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
   };
+  const joinBoxes = ${joinBoxes};
+  // What he could see over the picture: texts, icons and pictures above the video, each widened to its button or link.
+  // Asking what lies at each point is the costly part, so a run asks every other row and keeps the last run's answers.
+  const found = [new Set(), new Set()];
+  let half = 0, since = 0;
+  // On a heavy page a run takes tens of milliseconds, so it lets the video have the thread every few.
+  const breathe = async () => {
+    if (performance.now() - since < ${HOLES_SLICE_MS}) return;
+    await new Promise((done) => setTimeout(done));
+    since = performance.now();
+  };
+  const look = async (v, at, k) => {
+    found[k] = new Set();
+    for (let y = Math.max(at.y, 0) + ${GRID.y / 2} + k * ${GRID.y}; y < Math.min(at.y + at.h, innerHeight); y += ${2 * GRID.y}) {
+      for (let x = Math.max(at.x, 0) + ${GRID.x / 2}; x < Math.min(at.x + at.w, innerWidth); x += ${GRID.x}) {
+        for (const el of document.elementsFromPoint(x, y)) {
+          if (el === v || el.contains(v)) break;
+          found[k].add(el.closest("svg") || el);
+        }
+        await breathe();
+      }
+    }
+  };
+  const holesOver = async (v, at, fresh) => {
+    const max = at.w * at.h * ${HOLE_MAX_SHARE}, boxes = [];
+    since = performance.now();
+    await look(v, at, (half ^= 1));
+    if (fresh) await look(v, at, half ^ 1); // another video: both halves at once, nothing kept from the one before
+    const things = new Set([...found[0], ...found[1]]);
+    const add = (r) => {
+      const x = Math.max(r.left - ${HOLE_PAD}, at.x), y = Math.max(r.top - ${HOLE_PAD}, at.y);
+      const w = Math.min(r.right + ${HOLE_PAD}, at.x + at.w) - x, h = Math.min(r.bottom + ${HOLE_PAD}, at.y + at.h) - y;
+      if (w < 8 || h < 8 || w * h > max) return false;
+      boxes.push({ x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
+      return true;
+    };
+    for (const thing of things) {
+      await breathe();
+      const words = [...thing.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim());
+      const around = thing.closest("a, button, [role=button], [role=link]");
+      const control = around && !around.contains(v) ? around : null;
+      // An icon often lets clicks through (pointer-events: none), so only its button answers for the point.
+      const art = ["img", "svg", "canvas", "input"].includes(thing.localName) || getComputedStyle(thing).backgroundImage.startsWith("url(") || !!control?.querySelector("svg, img");
+      if ((!words.length && !art) || !thing.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (control && add(control.getBoundingClientRect())) continue;
+      if (art) { add(thing.getBoundingClientRect()); continue; }
+      // Line by line: a text's element is often far wider than what is written in it.
+      for (const node of words) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const line of range.getClientRects()) add(line);
+      }
+    }
+    return joinBoxes(boxes, ${HOLE_JOIN}, max).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, ${HOLES_MAX}).map((b) => [b.x, b.y, b.w, b.h]);
+  };
   const send = async (video) => {
     try {
       if (!streams.has(video)) streams.set(video, video.captureStream());
@@ -75,7 +170,10 @@ export const senderScript = (key: string): string => `(async () => {
     // The element's own mute does not reach its captured sound, so the track is switched off too.
     if (sent.audio) sent.audio.enabled = sound !== false;
     const laid = video && !refused.has(video) && uncovered(video);
-    const message = JSON.stringify({ rect: laid ? picture(video) : null, page: { w: innerWidth, h: innerHeight }, playing: !!video && playing(video), title: null });
+    const rect = laid ? picture(video) : null;
+    // Another video's holes are not this one's: it is looked at again at once.
+    if (rect && (video !== holed || Date.now() - holedAt >= ${HOLES_GAP_MS})) { holes = await holesOver(video, rect, video !== holed); holed = video; holedAt = Date.now(); }
+    const message = JSON.stringify({ rect, holes: rect ? holes : [], page: { w: innerWidth, h: innerHeight }, playing: !!video && playing(video), title: null });
     if (message !== last && channel.readyState === "open") channel.send((last = message));
     busy = false;
   };
