@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { SendHorizontal, X } from "lucide-react";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
-import { fileLine } from "@/components/peers.chat.file.tsx";
+import { RequestAnswer } from "@/components/inbox.request.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
-import { decide, HIDDEN_NOTE, oneAtATime, outcomeText, PHONE_DECIDE_HINT, revealHidden, sentLine, type Act } from "@/lib/inbox.thread.view.ts";
+import { asksWork, decide, HIDDEN_NOTE, mustRead, oneAtATime, outcomeText, revealHidden, type Act } from "@/lib/inbox.thread.view.ts";
 import { actOn, type ReviewAction } from "@/lib/messages.client.ts";
 import { frameDetails, loadDetails, waitsForDecision, type CardDetails } from "@/lib/peer.details.ts";
 import { CENTRAL_NAME } from "@/lib/central.ts";
@@ -21,24 +21,20 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 export const CARD_SECONDS = 10;
 /** How long a card says what happened before it closes. */
 const DONE_MS = 3_000;
-/** A text this short, in this few lines, is shown unclamped. */
-const WHOLE_MAX = 100;
-const WHOLE_LINES = 3;
 const TAP = "min-h-11 sm:min-h-8";
-const WIDE = `${TAP} h-auto max-w-full whitespace-normal`;
 
 /** Whether the card counts down: only one that was answered, or needed no answer, with nothing left to decide. */
 export const closesItself = (m: PeerMessage, review: CardDetails["review"]): boolean => !needsOwner(m) && !waitsForDecision(m, review);
 
-export const cardTitle = (d: CardDetails): string => (d.review?.ask ? `${d.name} asks for work` : `${d.name} wrote to ${d.manager?.name ?? "you"}`);
+/** `text`: false leaves out what is asked, for a screen where message text is hidden. */
+export const cardTitle = (d: CardDetails, text = false): string =>
+  asksWork(d.review) ? (text ? `${d.name} asks: ${revealHidden(d.review!.ask!).text}` : `${d.name} asks for work`) : `${d.name} wrote to ${d.manager?.name ?? "you"}`;
 
 export interface MessagePopupViewProps {
   card: PopupCard;
   details: CardDetails;
   /** False: the message text is left out (the owner's setting or privacy mode). */
   showText: boolean;
-  /** A paired phone: decisions are off. */
-  phone: boolean;
   busy: boolean;
   /** What happened, after an action that went through; the card then closes. */
   done: string | null;
@@ -63,26 +59,28 @@ export interface MessagePopupViewProps {
 
 export function MessagePopupView(p: MessagePopupViewProps) {
   const { card, details: d } = p;
-  const waits = waitsForDecision(card.latest, d.review) && !outcomeText(d.review!, "");
-  const onlyRead = card.latest.kind === "read" && !waits;
-  const needs = (needsOwner(card.latest) && !onlyRead) || waits;
-  const title = cardTitle(d);
-  const words = revealHidden(d.text);
-  const short = words.text.length <= WHOLE_MAX && words.text.split("\n").length <= WHOLE_LINES;
+  const { kind } = card.latest;
+  const asks = asksWork(d.review);
+  const onlyRead = kind === "read" && !asks;
+  // Until the message is read here, only the frame knows that something is asked.
+  const needs = asks || kind === "unanswered" || (kind === "request" && !d.review);
   const expanded = p.opened && d.stored;
-  // Yes covers the whole message and its file, so it is offered only once all of it is on screen.
-  const seen = d.stored && (expanded || (p.showText && short && !d.file));
+  const title = cardTitle(d, p.showText || expanded);
+  const words = revealHidden(d.text);
+  // The words are drawn raw here, so only their length and a file ask for "Read it all".
+  const long = mustRead(d.text, null, "card");
   const newer = d.requestId && d.requestId !== card.latest.id ? card.ids.length - 1 - card.ids.indexOf(d.requestId) : 0;
-  const manager = d.manager?.name ?? null;
-  const off = p.busy || p.phone;
+  const more = (
+    <>
+      {d.hasThread && <Button type="button" size="sm" variant={asks ? "ghost" : "default"} className={TAP} aria-expanded={p.replying} onClick={p.onReply}>Reply</Button>}
+      <Button type="button" size="sm" variant="ghost" className={TAP} onClick={p.onOpen}>Open</Button>
+    </>
+  );
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     e.preventDefault();
     p.onSend();
   };
-  const yes = (action: ReviewAction, label: string, variant?: "outline") => (
-    <Button type="button" size="sm" variant={variant} className={WIDE} disabled={off || !d.review || (action !== "reject" && !d.stored)} onClick={() => p.onDecide(action)}>{label}</Button>
-  );
   return (
     <section role={needs ? "alertdialog" : "status"} aria-label={title} data-companion-row="never"
       className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg", "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0", needs && "border-2 border-tone-warning")}>
@@ -97,28 +95,18 @@ export function MessagePopupView(p: MessagePopupViewProps) {
         </div>
         <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label="Close" onClick={p.onClose}><X aria-hidden /></Button>
       </header>
-      {expanded ? (
-        <div tabIndex={0} aria-label={`${d.name}'s whole message`} className="focus-ring max-h-[30dvh] overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {words.text || "No text, only a file."}
-        </div>
-      ) : !p.showText ? <p className="text-muted-foreground">Message text is hidden.</p>
+      {expanded ? null : !p.showText ? <p className="text-muted-foreground">Message text is hidden.</p>
         // A short text is never clamped, so it cannot be cut at any width.
-        : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", !short && "line-clamp-3")}>{words.text}</p>}
-      {(expanded || p.showText) && words.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
-      {expanded && d.file && <p className="text-xs break-all text-muted-foreground">Attached: {fileLine(d.file)} (the manager only learns the file exists)</p>}
+        : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", long && "line-clamp-3")}>{words.text}</p>}
+      {!expanded && p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
       {newer > 0 && <p className="text-xs font-medium">+{newer} newer {newer === 1 ? "message" : "messages"}</p>}
       {onlyRead && !p.done && <p className="text-xs font-medium">{d.manager?.name ?? CENTRAL_NAME} read it. It does not answer.</p>}
       {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (
         <>
-          <div className="flex flex-wrap gap-2">
-            {waits && d.stored && !seen && <Button type="button" size="sm" className={TAP} onClick={p.onReadAll}>Read it all</Button>}
-            {waits && manager && !d.handled && yes("message", `Send to ${manager}`)}
-            {waits && manager && seen && yes("forward", `Yes, let ${manager} do it`, "outline")}
-            {waits && yes("reject", "No", "outline")}
-            {d.hasThread && <Button type="button" size="sm" variant={waits ? "ghost" : "default"} className={TAP} aria-expanded={p.replying} onClick={p.onReply}>Reply</Button>}
-            <Button type="button" size="sm" variant="ghost" className={TAP} onClick={p.onOpen}>Open</Button>
-          </div>
-          {waits && p.phone && <p className="text-xs text-muted-foreground">{PHONE_DECIDE_HINT}</p>}
+          {asks ? (
+            <RequestAnswer from={d.name} text={d.stored ? d.text : null} file={p.showText || expanded ? d.file : null} able={d.manager !== null} opened={expanded}
+              unread={!expanded && (!p.showText || long || !!d.file)} busy={p.busy} onRead={p.onReadAll} onDecide={p.onDecide}>{more}</RequestAnswer>
+          ) : <div className="flex flex-wrap gap-2">{more}</div>}
           {p.replying && d.hasThread && (
             <div className="flex items-center gap-1">
               <input autoFocus value={p.draft} aria-label={`Reply to ${d.name}`} placeholder="Write a reply" onChange={(e) => p.onDraft(e.target.value)} onKeyDown={onKey}
@@ -236,9 +224,9 @@ export function MessagePopup({ card, showText, phone, hidden, replying, offer, o
       went = true;
       return res;
     };
-    const note = await decide(act, { action, id: details.review.id, manager });
+    const note = await decide(act, { action, id: details.review.id, manager, phone });
     if (!went) return setError(note);
-    finish(note ?? (action === "message" ? sentLine(manager) : action === "reject" ? "You said No." : `You said Yes. ${manager} has it.`));
+    finish(note ?? outcomeText({ state: action === "reject" ? "rejected" : "forwarded" }, manager)!);
   });
 
   return (
@@ -252,7 +240,7 @@ export function MessagePopup({ card, showText, phone, hidden, replying, offer, o
         e.stopPropagation();
         close();
       }}>
-      <MessagePopupView card={card} details={details} showText={showText} phone={phone} busy={busy} done={done} error={error} replying={replying} draft={draft}
+      <MessagePopupView card={card} details={details} showText={showText} busy={busy} done={done} error={error} replying={replying} draft={draft}
         opened={opened !== null && opened === details.requestId} onReadAll={() => setOpened(details.requestId)} left={counting ? left : null} offer={offer} onDraft={write} onReply={onReply} onSend={send} onDecide={onDecide}
         onOpen={() => { location.hash = conversationHref(`${details.hasThread ? "t" : "w"}:${card.thread}`); onClose(card); }} onClose={close} />
     </div>

@@ -5,7 +5,7 @@ import { isUnpaired } from "./api.write.ts";
 import { fetchReview, senderLabel, type DeskState, type ReviewItem } from "./messages.client.ts";
 import { hashHref } from "./hash.route.ts";
 import { fetchThreads, type PeerLast, type PeerPerson, type PeerThread, type ThreadKind } from "./peers.client.ts";
-import { goesByItself } from "./inbox.thread.view.ts";
+import { asksWork, type Pace } from "./inbox.thread.view.ts";
 import { needsCount } from "./inbox.view.ts";
 import { isLocalOnly } from "./remote.only.ts";
 import { chatRows, fetchPage, mediaLabel } from "./telegram.history.client.ts";
@@ -21,6 +21,7 @@ export interface Conversation {
   /** The newest message or waiting item (ms); null when there is none. */
   lastAt: number | null;
   unread: number;
+  /** Requests for work that wait for Do it or No. */
   waiting: number;
   paused: boolean;
   muted: boolean;
@@ -32,6 +33,8 @@ export interface Conversation {
   /** The newest waiting request, in one line. */
   ask: string | null;
   desk: DeskState | null;
+  /** Why the newest message has not been read yet (Pace). */
+  why?: string;
 }
 
 /** `#/inbox?c=<id>`; no id is the list alone. */
@@ -56,32 +59,32 @@ export const peopleRows = (chats: readonly ChatSummary[]): Conversation[] => cha
 });
 
 const newest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
-/** A thread with how many of its undecided messages are queued for an answer, or getting one now. */
-type CountedThread = PeerThread & { onItsWay?: number };
+/** A thread, with why its newest message has not been read yet (an older server says nothing). */
+type ThreadRow = PeerThread & Pace;
 const members = (n: number): string => `${n} ${n === 1 ? "member" : "members"}`;
 
-/** The list, newest first (no date last, then by title). Waiting items join their thread; Telegram shows only when linked and the host runs. */
-export function buildConversations(i: { threads: readonly CountedThread[]; waiting: readonly ReviewItem[]; telegram: TgHistoryPage | null }): Conversation[] {
+/**
+ * The list, newest first (no date last, then by title). Waiting items join their thread, and only a request for work counts as
+ * waiting: every other message goes in by itself. Telegram shows only when linked and the host runs.
+ */
+export function buildConversations(i: { threads: readonly ThreadRow[]; waiting: readonly ReviewItem[]; telegram: TgHistoryPage | null }): Conversation[] {
   const byThread = Map.groupBy(i.waiting, (w) => w.threadId);
   const known = new Set(i.threads.map((t) => t.id));
   const waitingOf = (id: string) => byThread.get(id) ?? [];
   const latest = (items: readonly ReviewItem[]) => items.reduce<number | null>((m, w) => newest(m, w.at), null);
-  const askOf = (items: readonly ReviewItem[]) => items.filter((w) => w.ask).sort((a, b) => b.at - a.at)[0]?.ask ?? null;
-  // The server also counts what goes to the manager by itself: messages over the hourly limit, and an answer until the manager has it.
-  const needing = (t: CountedThread): number => {
-    const items = waitingOf(t.id), all = t.waiting ?? items.length;
-    const answers = Math.max(0, all - items.length);
-    return Math.max(0, all - items.filter(goesByItself).length - Math.min(answers, t.onItsWay ?? 0));
+  const requests = (items: readonly ReviewItem[]) => {
+    const asks = items.filter(asksWork).sort((a, b) => b.at - a.at);
+    return { waiting: asks.length, ask: asks[0]?.ask ?? null };
   };
   const out: Conversation[] = i.threads.map((t) => ({
     id: `t:${t.id}`, kind: "thread", title: t.title, detail: members(t.members), lastAt: newest(t.lastAt ?? null, latest(waitingOf(t.id))),
-    unread: t.unread, waiting: needing(t), paused: t.paused, muted: t.mutedUntil != null, threadId: t.id,
-    group: t.kind ?? "local", people: t.people ?? [], last: t.last ?? null, ask: askOf(waitingOf(t.id)), desk: t.desk ?? null,
+    unread: t.unread, paused: t.paused || (t.why === "loop" && t.goesAt === undefined), muted: t.mutedUntil != null, threadId: t.id,
+    group: t.kind ?? "local", people: t.people ?? [], last: t.last ?? null, desk: t.desk ?? null, why: t.why, ...requests(waitingOf(t.id)),
   }));
   for (const [thread, items] of byThread) {
     if (known.has(thread)) continue;
-    out.push({ id: `w:${thread}`, kind: "waiting", title: senderLabel(items[0]!), detail: "A friend's message", lastAt: latest(items), unread: 0, waiting: items.length, paused: false, muted: false, threadId: thread,
-      group: "friend", people: [], last: null, ask: askOf(items), desk: null });
+    out.push({ id: `w:${thread}`, kind: "waiting", title: senderLabel(items[0]!), detail: "A friend's message", lastAt: latest(items), unread: 0, paused: false, muted: false, threadId: thread,
+      group: "friend", people: [], last: null, desk: null, ...requests(items) });
   }
   const tg = i.telegram;
   if (tg?.linked && !tg.hostDown) {
@@ -94,20 +97,15 @@ export function buildConversations(i: { threads: readonly CountedThread[]; waiti
 }
 
 /**
- * The threads as the Inbox reads them. A thread's `desk` is how the newest message's automatic reply went, also after the owner
- * decided on that message; "failed" and "off" stay only while a message there is still undecided. While an answer is on its way, the
- * messages it is for are counted (no result yet), so an older one that got none is not taken for one of them.
+ * The threads as the Inbox reads them. A thread's `desk` is how the newest message's reply went, also after the owner decided on that
+ * message; "failed" stays only while a message there is still undecided.
  */
-async function readThreads(): Promise<CountedThread[]> {
+async function readThreads(): Promise<ThreadRow[]> {
   const { threads } = await fetchThreads();
-  const unanswered = (t: PeerThread) => (t.desk === "failed" || t.desk === "off") && !t.last?.mine;
-  const running = (t: PeerThread) => (t.desk === "running" || t.desk === "manager-running") && (t.waiting ?? 0) > 0;
-  if (!threads.some((t) => unanswered(t) || running(t))) return threads;
-  const open = Map.groupBy((await fetchReview("direct")).items, (i) => i.threadId);
-  return threads.map((t) => {
-    if (running(t)) return { ...t, onItsWay: (open.get(t.id) ?? []).filter((i) => !i.desk || i.desk === "running").length };
-    return unanswered(t) && !open.has(t.id) ? { ...t, desk: null } : t;
-  });
+  const failed = (t: PeerThread) => t.desk === "failed" && !t.last?.mine;
+  if (!threads.some(failed)) return threads;
+  const open = new Set((await fetchReview("direct")).items.map((i) => i.threadId));
+  return threads.map((t) => (failed(t) && !open.has(t.id) ? { ...t, desk: null } : t));
 }
 
 /** How many conversations need the owner, for the badges: the same rule as the list, without Telegram, which never does. */
