@@ -1,5 +1,6 @@
-// Short videos in a window beside the chat (docs/break.md). The video is a popup in the owner's own browser. Only an app window
-// can resize itself to make room; in a tab the video just opens at the right edge of the screen.
+// Short videos (docs/break.md): in the right-hand panel (video.widget.ts), or here in a small window, a popup in the
+// owner's own browser. Only an app window can resize itself to make room; in a tab the video just opens at the right edge
+// of the screen.
 //
 // No site keeps a way back to the dashboard: the popup's `opener` is cut before it goes there. That also ends our say over the
 // window (`close()` does nothing then, and a site with a Cross-Origin-Opener-Policy header cuts the link anyway), so we never
@@ -12,12 +13,15 @@ export const SITES = {
   facebook: { name: "Facebook", url: "https://www.facebook.com/reel/" },
 } as const;
 export type BreakSite = keyof typeof SITES;
-export type BreakMode = "beside" | "small";
+/** Where the video opens. */
+export type BreakMode = "panel" | "small";
 export interface Rect { left: number; top: number; width: number; height: number }
-export interface BreakState { site: BreakSite; mode: BreakMode; hidden: boolean }
+/** The small window that is open. */
+export interface BreakState { site: BreakSite; hidden: boolean }
 
 const LAST_KEY = "cm-break-last";
-const BESIDE_WIDTH = 480;
+/** A tab's window: as wide as this, the full height of the screen. */
+const TALL_WIDTH = 480;
 const SMALL = { width: 360, height: 640 };
 
 interface Video { opener: unknown; location: { replace(url: string): void } }
@@ -32,16 +36,16 @@ export interface BreakWindow {
 }
 const here = (): BreakWindow => window as unknown as BreakWindow;
 
-export function breakLayout(screen: Rect, mode: BreakMode): { chat: Rect; video: Rect } {
-  const width = Math.min(mode === "beside" ? BESIDE_WIDTH : SMALL.width, screen.width);
-  const height = mode === "beside" ? screen.height : Math.min(SMALL.height, screen.height);
+export function breakLayout(screen: Rect, tall: boolean): { chat: Rect; video: Rect } {
+  const width = Math.min(tall ? TALL_WIDTH : SMALL.width, screen.width);
+  const height = tall ? screen.height : Math.min(SMALL.height, screen.height);
   return {
     chat: { left: screen.left, top: screen.top, width: screen.width - width, height: screen.height },
     video: { left: screen.left + screen.width - width, top: screen.top + screen.height - height, width, height },
   };
 }
 
-const layoutOn = (win: BreakWindow, mode: BreakMode) => breakLayout({ left: win.screen.availLeft, top: win.screen.availTop, width: win.screen.availWidth, height: win.screen.availHeight }, mode);
+const layoutOn = (win: BreakWindow, tall: boolean) => breakLayout({ left: win.screen.availLeft, top: win.screen.availTop, width: win.screen.availWidth, height: win.screen.availHeight }, tall);
 
 /** Size first: a window placed before it shrinks lands wrong. */
 function place(win: BreakWindow, r: Rect): void {
@@ -77,32 +81,34 @@ function read(win: BreakWindow, key: string): { site?: unknown; mode?: unknown }
   }
 }
 
-function write(win: BreakWindow, key: string, value: object): void {
+/** Remembers the site and place for the next click. */
+export function rememberBreak(site: BreakSite, mode: BreakMode, win: BreakWindow = here()): void {
   try {
-    win.localStorage.setItem(key, JSON.stringify(value));
+    win.localStorage.setItem(LAST_KEY, JSON.stringify({ site, mode }));
   } catch (err) {
-    console.warn(`video: cannot save ${key}: ${(err as Error).message}`);
+    console.warn(`video: cannot save ${LAST_KEY}: ${(err as Error).message}`);
   }
 }
 
 const isSite = (v: unknown): v is BreakSite => typeof v === "string" && Object.hasOwn(SITES, v);
-const isMode = (v: unknown): v is BreakMode => v === "beside" || v === "small";
 
-/** The site and place picked last time, or null before the first pick. */
+/** The site and place picked last time, or null before the first pick. "beside" is what the panel was before. */
 export function lastBreak(win: BreakWindow = here()): { site: BreakSite; mode: BreakMode } | null {
   const v = read(win, LAST_KEY);
-  return v && isSite(v.site) && isMode(v.mode) ? { site: v.site, mode: v.mode } : null;
+  if (!v || !isSite(v.site)) return null;
+  if (v.mode === "small") return { site: v.site, mode: "small" };
+  return v.mode === "panel" || v.mode === "beside" ? { site: v.site, mode: "panel" } : null;
 }
 
-const makeRoom = (win: BreakWindow, mode: BreakMode) => {
+const makeRoom = (win: BreakWindow) => {
   old ??= { left: win.screenX, top: win.screenY, width: win.outerWidth, height: win.outerHeight };
-  place(win, layoutOn(win, mode).chat);
+  place(win, layoutOn(win, false).chat);
 };
 
-/** Opens the site. Call it straight from a click: the popup is asked first, or the browser blocks it. False when it did.
- *  `app`: this dashboard is an app window, so it can resize itself; a tab's video always takes the full-height place. */
-export function openBreak(site: BreakSite, mode: BreakMode, app: boolean, win: BreakWindow = here()): boolean {
-  const v = layoutOn(win, app ? mode : "beside").video;
+/** Opens the site in its own window. Call it straight from a click: the popup is asked first, or the browser blocks it.
+ *  False when it did. `app`: this dashboard is an app window, so it can resize itself; a tab's video takes the full height. */
+export function openBreak(site: BreakSite, app: boolean, win: BreakWindow = here()): boolean {
+  const v = layoutOn(win, !app).video;
   // Opened empty, so `opener` is cut before the site can see it.
   const video = win.open("about:blank", "_blank", `popup,left=${v.left},top=${v.top},width=${v.width},height=${v.height}`);
   if (!video) {
@@ -111,23 +117,23 @@ export function openBreak(site: BreakSite, mode: BreakMode, app: boolean, win: B
   }
   video.opener = null;
   video.location.replace(SITES[site].url);
-  write(win, LAST_KEY, { site, mode });
-  set({ site, mode, hidden: false });
-  if (app) makeRoom(win, mode);
+  rememberBreak(site, "small", win);
+  set({ site, hidden: false });
+  if (app) makeRoom(win);
   return true;
 }
 
 /** The dashboard widens over the video. */
 export function hideBreak(win: BreakWindow = here()): void {
   if (!state || !old) return;
-  place(win, union(old, layoutOn(win, state.mode).video));
+  place(win, union(old, layoutOn(win, false).video));
   set({ ...state, hidden: true });
 }
 
 /** The dashboard narrows again. */
 export function showBreak(win: BreakWindow = here()): void {
   if (!state || !old) return;
-  place(win, layoutOn(win, state.mode).chat);
+  place(win, layoutOn(win, false).chat);
   set({ ...state, hidden: false });
 }
 

@@ -4,6 +4,9 @@ import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.d
 import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
 import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
 import { SessionLine } from "@/components/workspace.dock.session.tsx";
+import { VideoBody } from "@/components/video.widget.tsx";
+import { SITES } from "@/lib/break.window.ts";
+import { findVideo, useVideo, videoSeen } from "@/lib/video.widget.ts";
 import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
 import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";
 import { useComingCard } from "@/components/workspace.dock.coming.tsx";
@@ -77,7 +80,9 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, docked: bool
   const work = board && workSummary(board);
   const needs = useNeedsCard({ chat: run.managerId, onLeave: data.onLeave });
   const coming = useComingCard(!off("coming"));
+  const video = useVideo();
   const cards: Record<DockCardId, CardView> = {
+    video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
     work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
     needs,
@@ -118,7 +123,20 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     return () => cancelAnimationFrame(f);
   }, [focus, onFocused]);
   const { order, hidden, kept, said: moved, reorderFor, step, show, reset, changed } = useDockOrder();
-  const available = order.filter((id) => id !== "files" || !!data.files);
+  const video = useVideo();
+  useEffect(() => void findVideo(), []);
+  // Asked for again: a widget he had hidden or closed shows the video he wants to see.
+  useEffect(() => {
+    if (!video.asked) return;
+    if (hidden.includes("video")) show("video", true, false);
+    if (collapsed.includes("video")) {
+      const list = collapsed.filter((x) => x !== "video");
+      writeCollapsed(list);
+      setCollapsed(list);
+    }
+    videoSeen();
+  }, [video.asked, hidden, collapsed, show]);
+  const available = order.filter((id) => (id !== "files" || !!data.files) && (id !== "video" || !!video.site));
   const visible = available.filter((id) => !hidden.includes(id));
   const { cards, prefs, calm, remind } = useCards(data, (id) => !visible.includes(id), docked);
   const place = (id: DockCardId) => placeOf(cards[id].facts, id !== "needs" || kept.includes(id));
@@ -128,9 +146,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   // Quiet: no card has news, also none he hid that knows without asking (something waits on him, somebody works, a task waits).
   const quiet = !loading && !gone && visible.length > 0 && !available.some((id) => place(id) === "card" && !cards[id].facts.still && (visible.includes(id) || id === "needs" || id === "now" || id === "work"));
   const wanted = visible.filter((id) => place(id) !== "none");
-  const { shown: settled, waiting, join } = useSettled(box, wanted, kept, !loading);
+  const { shown: settled, waiting, join } = useSettled(box, wanted, [...kept, "video"], !loading);
   const shown = visible.filter((id) => settled.includes(id));
-  const unused = useUnusedWidget(box, shown, kept);
+  const unused = useUnusedWidget(box, shown, [...kept, "video"]);
   // The needs card gone at zero: its one line says whether that is known. The server being gone is said once for the column.
   const said = visible.includes("needs") && !shown.includes("needs") && !gone && calm;
   const t = SAY();
@@ -162,7 +180,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {shown.map((id) => (
         <Fragment key={id}>
           <DockCard id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
-            onExpand={docked && id !== "needs" && id !== "since" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
+            onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
           {id === "coming" && place(id) === "line" && closed(id) && !gone && !loading && remind}
         </Fragment>
       ))}

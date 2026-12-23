@@ -19,7 +19,7 @@ import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
 import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
-import { browserName, needsYouReason, sessionsOf, startedByText, type BrowserSession } from "@/lib/browser.view.ts";
+import { browserName, needsYouReason, sessionsOf, startedByText, withoutVideo, type BrowserSession } from "@/lib/browser.view.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
@@ -301,7 +301,7 @@ export function useBrowserList(on = true) {
   useEffect(() => {
     if (!feed) return;
     const stops = [
-      feed.on("sessions", (sessions) => { setList((l) => ({ seen: [], ...l, sessions })); good(); }),
+      feed.on("sessions", (sessions) => { setList((l) => ({ seen: [], ...l, sessions: withoutVideo(sessions) })); good(); }),
       feed.on("seen", (p) => { setList((l) => ({ sessions: [], ...l, seen: p.seen })); setSeenError(p.error); }),
     ];
     return () => stops.forEach((s) => s());

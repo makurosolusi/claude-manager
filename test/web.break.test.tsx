@@ -1,8 +1,8 @@
-// T-1101: short videos in a window beside the chat. Every window here is a fake one: nothing opens.
+// T-1101, T-1169: short videos in a small window. Every window here is a fake one: nothing opens. The panel: web.video.widget.
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BreakMenu } from "../src/web/components/break.button.tsx";
+import { BreakMenu, type BreakMenuProps } from "../src/web/components/break.button.tsx";
 import { breakLayout, breakState, endBreak, hideBreak, lastBreak, openBreak, SITES, showBreak, type BreakWindow } from "../src/web/lib/break.window.ts";
 
 const SCREEN = { left: 0, top: 25, width: 1440, height: 875 };
@@ -36,14 +36,14 @@ const rig = (over?: Parameters<typeof fake>[0]) => (last = fake(over));
 afterEach(() => { if (last) endBreak(last.win); });
 
 describe("layout", () => {
-  test("beside: 480 wide, full height, at the right edge; the chat takes the rest", () => {
-    expect(breakLayout(SCREEN, "beside")).toEqual({ chat: { left: 0, top: 25, width: 960, height: 875 }, video: { left: 960, top: 25, width: 480, height: 875 } });
+  test("tall: 480 wide, full height, at the right edge; the chat takes the rest", () => {
+    expect(breakLayout(SCREEN, true)).toEqual({ chat: { left: 0, top: 25, width: 960, height: 875 }, video: { left: 960, top: 25, width: 480, height: 875 } });
   });
   test("small: 360x640 bottom right, the chat ending beside it", () => {
-    expect(breakLayout(SCREEN, "small")).toEqual({ chat: { left: 0, top: 25, width: 1080, height: 875 }, video: { left: 1080, top: 260, width: 360, height: 640 } });
+    expect(breakLayout(SCREEN, false)).toEqual({ chat: { left: 0, top: 25, width: 1080, height: 875 }, video: { left: 1080, top: 260, width: 360, height: 640 } });
   });
   test("a second screen keeps its offset, a low screen its height", () => {
-    expect(breakLayout({ left: -1280, top: 0, width: 1280, height: 600 }, "small").video).toEqual({ left: -360, top: 0, width: 360, height: 600 });
+    expect(breakLayout({ left: -1280, top: 0, width: 1280, height: 600 }, false).video).toEqual({ left: -360, top: 0, width: 360, height: 600 });
   });
   test("the sites are fixed addresses over https", () => {
     expect(Object.keys(SITES)).toEqual(["youtube", "tiktok", "instagram", "facebook"]);
@@ -53,11 +53,11 @@ describe("layout", () => {
 
 describe("in an app window", () => {
   test("the popup is asked first, inside the click; then the dashboard makes room, size before place", () => {
-    const { win, log, store } = rig();
-    expect(openBreak("tiktok", "beside", true, win)).toBe(true);
-    expect(log).toEqual(["open about:blank _blank popup,left=960,top=25,width=480,height=875", `goto ${SITES.tiktok.url} opener=null`, "resize 960x875", "move 0,25"]);
-    expect(lastBreak(win)).toEqual({ site: "tiktok", mode: "beside" });
-    expect(breakState()).toEqual({ site: "tiktok", mode: "beside", hidden: false });
+    const { win, log } = rig();
+    expect(openBreak("tiktok", true, win)).toBe(true);
+    expect(log).toEqual(["open about:blank _blank popup,left=1080,top=260,width=360,height=640", `goto ${SITES.tiktok.url} opener=null`, "resize 1080x875", "move 0,25"]);
+    expect(lastBreak(win)).toEqual({ site: "tiktok", mode: "small" });
+    expect(breakState()).toEqual({ site: "tiktok", hidden: false });
   });
 
   test("a blocked popup changes nothing", () => {
@@ -65,7 +65,7 @@ describe("in an app window", () => {
     const warned: unknown[] = [];
     const warn = console.warn;
     console.warn = (m: unknown) => void warned.push(m);
-    try { expect(openBreak("youtube", "beside", false, win)).toBe(false); } finally { console.warn = warn; }
+    try { expect(openBreak("youtube", false, win)).toBe(false); } finally { console.warn = warn; }
     expect(String(warned[0])).toContain("blocked");
     expect(log).toHaveLength(1);
     expect(store.size).toBe(0);
@@ -74,14 +74,14 @@ describe("in an app window", () => {
 
   test("hide widens over the video, show narrows again, end gives the old bounds back, size before place", () => {
     const { win, log, videos } = rig();
-    openBreak("tiktok", "beside", true, win);
+    openBreak("tiktok", true, win);
     log.length = 0;
     hideBreak(win);
-    expect(log).toEqual(["resize 1340x875", "move 100,25"]);
+    expect(log).toEqual(["resize 1340x840", "move 100,60"]);
     expect(breakState()?.hidden).toBe(true);
     log.length = 0;
     showBreak(win);
-    expect(log).toEqual(["resize 960x875", "move 0,25"]);
+    expect(log).toEqual(["resize 1080x875", "move 0,25"]);
     log.length = 0;
     endBreak(win);
     expect(log).toEqual(OLD);
@@ -92,7 +92,7 @@ describe("in an app window", () => {
   test("no site keeps a way back to the dashboard: the opener is cut before the window goes there", () => {
     for (const site of Object.keys(SITES) as (keyof typeof SITES)[]) {
       const { win, log, videos } = rig();
-      openBreak(site, "beside", true, win);
+      openBreak(site, true, win);
       expect(log[1]).toBe(`goto ${SITES[site].url} opener=null`);
       expect(videos[0]!.opener).toBeNull();
       endBreak(win);
@@ -101,9 +101,9 @@ describe("in an app window", () => {
 
   test("another pick opens a new window, never a reused name, and keeps the very first bounds", () => {
     const { win, log, videos } = rig();
-    openBreak("tiktok", "beside", true, win);
-    win.outerWidth = 960;
-    openBreak("youtube", "small", true, win);
+    openBreak("tiktok", true, win);
+    win.outerWidth = 1080;
+    openBreak("youtube", true, win);
     expect(videos).toHaveLength(2);
     expect(log.filter((l) => l.startsWith("open about:blank _blank "))).toHaveLength(2);
     log.length = 0;
@@ -118,7 +118,7 @@ describe("in a tab", () => {
     const real = globalThis.fetch;
     const fetched: unknown[] = [];
     globalThis.fetch = ((url: unknown) => (fetched.push(url), Promise.resolve(new Response()))) as typeof fetch;
-    try { expect(openBreak("facebook", "small", false, win)).toBe(true); } finally { globalThis.fetch = real; }
+    try { expect(openBreak("facebook", false, win)).toBe(true); } finally { globalThis.fetch = real; }
     expect(log).toEqual(["open about:blank _blank popup,left=960,top=25,width=480,height=875", `goto ${SITES.facebook.url} opener=null`]);
     expect(videos).toHaveLength(1);
     expect(fetched).toEqual([]);
@@ -128,19 +128,14 @@ describe("in a tab", () => {
 });
 
 describe("the menu", () => {
-  const menu = (state: Parameters<typeof BreakMenu>[0]["state"], app = true) => renderToStaticMarkup(createElement(BreakMenu, { app, state, mode: "beside", onSite: () => {}, onMode: () => {}, onEnd: () => {} }));
-  const open = { site: "tiktok", mode: "beside", hidden: false } as const;
+  const menu = (over: Partial<BreakMenuProps>) => renderToStaticMarkup(createElement(BreakMenu, { site: null, mode: "panel", ending: false, onSite: () => {}, onMode: () => {}, onEnd: () => {}, ...over }));
   test("four sites, the two places; End and the line about the earlier window only when they apply", () => {
-    const idle = menu(null);
-    for (const word of ["YouTube Shorts", "TikTok", "Instagram", "Facebook", "Beside the chat", "Small window"]) expect(idle).toContain(word);
+    const idle = menu({});
+    for (const word of ["YouTube Shorts", "TikTok", "Instagram", "Facebook", "In this panel", "Small window"]) expect(idle).toContain(word);
     expect(idle).not.toContain("Done");
     expect(idle).not.toContain("stays open");
-    expect(menu(open)).toContain("Done");
-    expect(menu(open)).toContain("The earlier window stays open until you close it.");
-  });
-  test("in a tab only the sites: no place to choose, nothing to end", () => {
-    const tab = menu(open, false);
-    for (const word of ["YouTube Shorts", "TikTok", "Instagram", "Facebook"]) expect(tab).toContain(word);
-    for (const word of ["Beside the chat", "Small window", "Done", "stays open"]) expect(tab).not.toContain(word);
+    const ending = menu({ site: "tiktok", mode: "small", ending: true });
+    expect(ending).toContain("Done");
+    expect(ending).toContain("The earlier window stays open until you close it.");
   });
 });
