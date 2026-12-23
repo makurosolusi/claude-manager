@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
@@ -10,6 +10,7 @@ import {
   ASK_QUIET_MS, ASK_STALE_MS, BOOT_QUIET_MS, CHECKS_PER_TICK, FINISH_CHECK_MS, FINISH_QUIET_MS, FINISH_UNDO_MS, FINISHED_SWEEP, startFinish,
 } from "../src/tasks/tasks.finish.ts";
 import { gitCheck, type GitCheck } from "../src/tasks/tasks.git.ts";
+import { lastSaid, ownerSaid } from "../src/tasks/tasks.proof.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { fileRows } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, applyStep, endRun, getTask, listHistory, listTasks, runsOf, setOrigin, updateFields, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
@@ -33,9 +34,9 @@ let runNo = 0;
 const evidence = (o: Partial<RunEvidence> = {}): RunEvidence => ({ label: "DONE", status: "DONE", need: "verify", resolved: { how: "review", at: "", ref: "" }, commits: ["merged"], files: ["a.ts"], ...o });
 const add = (db: Database, t: Partial<NewTask>, at: number): Task => upsertTask(db, { project: PROJECT, cwd: "/tmp/proj", managerId: MID, title: "a task", source: "manager", ...t }, "host", at).task;
 /** A run on the task that ended at `at`; `outcome` null = still going. */
-function ran(db: Database, taskId: number, at: number, e: RunEvidence | null = evidence(), outcome: RunOutcome | null = "verified"): string {
+function ran(db: Database, taskId: number, at: number, e: RunEvidence | null = evidence(), outcome: RunOutcome | null = "verified", started = at): string {
   const runKey = `run-${++runNo}`;
-  upsertRun(db, { managerId: MID, runKey, taskId, agentId: runKey, name: null, role: "coder", model: null, wstatus: "completed", link: "explicit", rid: null, startedAt: at, evidence: e, commits: e?.commits ?? [] });
+  upsertRun(db, { managerId: MID, runKey, taskId, agentId: runKey, name: null, role: "coder", model: null, wstatus: "completed", link: "explicit", rid: null, startedAt: started, evidence: e, commits: e?.commits ?? [] });
   if (outcome) endRun(db, MID, runKey, { outcome, endedAt: at, tokens: null });
   return runKey;
 }
@@ -47,7 +48,7 @@ const move = (db: Database, id: number, to: TaskStatus, by: string, at: number) 
 function finished(db: Database, at: number, title = "tidy the page", status: TaskStatus = "in_progress") {
   const request = add(db, { title, source: "owner", kind: "request", status }, at);
   const steps = ["one", "two"].map((n) => add(db, { title: n, parentId: request.id, status: "done" }, at));
-  for (const s of steps) ran(db, s.id, at, evidence({ commits: [`merged-${s.id}`] }));
+  for (const s of steps) ran(db, s.id, at, evidence()); // one commit for both: two requests stay within one tick's git questions
   return { request, steps };
 }
 
@@ -61,7 +62,7 @@ async function setup(o: { path?: string; since?: number; swept?: boolean } = {})
   const git: GitCheck = {
     merged: async (_root, sha) => { asked.push(sha); during?.(); return sha.startsWith("merged"); },
     branchMerged: async () => { asked.push("branch"); return true; },
-    cleanInBase: async () => { asked.push("clean"); return false; },
+    cleanInBase: async (_root, files) => { asked.push("clean"); return files.every((f) => f.endsWith("/a.ts")); }, // the main branch holds a.ts
     branch: async () => null,
   };
   const reg = Object.assign(fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: PROJECT, brainKey: PROJECT, transcriptPath: null }]), { workNow: (id: string) => ({ working: open.has(id) }) });
@@ -132,7 +133,7 @@ describe("each rule failing alone keeps it open", () => {
     ["3: not checked", withRun(evidence({ resolved: undefined }))],
     ["3: labelled unverified", withRun(evidence({ resolved: { how: "labelled-unverified", at: "", ref: "" } }))],
     ["3: not merged", withRun(evidence({ commits: ["merged", "elsewhere"] }))],
-    ["3: not committed", withRun(evidence({ commits: [] }))],
+    ["3: not committed", withRun(evidence({ commits: [], files: ["b.ts"] }))],
     ["3: the last report says failed", withRun(evidence({ status: "FAILED", need: "none", resolved: undefined, commits: [], files: [] }), "failed")],
     ["3: the last report says partial", withRun(evidence({ status: "PARTIAL" }), "partial")],
     ["4: a step was closed on the manager's word", (r) => { const f = finished(r.db, T0); add(r.db, { parentId: f.request.id, status: "done" }, T0); return f.request.id; }],
@@ -293,7 +294,7 @@ describe("git", () => {
     repo.git("checkout", "-q", "-b", "side", "main");
     repo.git("merge", "-q", "--no-ff", "-m", "Merge branch 'work'", "work");
     const request = add(r.db, { title: "side work", source: "owner", kind: "request", status: "review", cwd: repo.dir, branch: "main" }, T0);
-    ran(r.db, request.id, T0, evidence({ commits: [sha], files: ["work.txt"] }));
+    ran(r.db, request.id, T0, evidence({ commits: [sha], files: ["work.txt"] }), "verified", Date.now() - 60_000);
     r.wait(FINISH_QUIET_MS);
     await r.finish.tick();
     expect(r.status(request.id)).toBe("review");
@@ -321,7 +322,8 @@ describe("git", () => {
     }
     expect(Math.max(...per)).toBe(CHECKS_PER_TICK);
     expect([r.status(big.id), r.status(request.id)]).toEqual(["done", "done"]);
-    expect(new Set(r.asked.filter((x) => x !== "merged")).size).toBe(r.asked.filter((x) => x !== "merged").length); // no check twice
+    const own = r.asked.filter((x) => x !== "merged" && x !== "clean");
+    expect(new Set(own).size).toBe(own.length); // no check twice
   });
 
   test("a slow git holds the tick, not the host", async () => {
@@ -459,7 +461,7 @@ describe("what cannot be proven is asked once", () => {
     const r = await setup();
     const word = add(r.db, { title: "by word", source: "owner", kind: "request", status: "in_progress" }, T0);
     add(r.db, { parentId: word.id, status: "done" }, T0);
-    const dirty = unproven(r, evidence({ commits: [] }));
+    const dirty = unproven(r, evidence({ commits: [], files: ["b.ts"] }));
     const live = finished(r.db, T0).request;
     ran(r.db, live.id, T0, null, null);
     const asked = unproven(r);
@@ -625,7 +627,137 @@ describe("the old pile", () => {
   const sweepsOr0 = (db: Database) => (db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_sweeps'").get() ? sweeps(db) : 0);
 });
 
+describe("what the host saw of the result: edits in the main branch", () => {
+  const since = () => Date.now() - 60_000;
+  /** A request with one run on a real repo, judged after the quiet time. */
+  async function judged(make: (repo: ReturnType<typeof tempRepo>) => Partial<RunEvidence>) {
+    const r = await setup();
+    r.s.git = gitCheck(() => undefined);
+    const repo = tempRepo(dirs);
+    const request = add(r.db, { title: "change the page", source: "owner", kind: "request", status: "review", cwd: repo.dir }, T0);
+    ran(r.db, request.id, T0, evidence({ commits: [], files: [], ...make(repo) }), "verified", since());
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    return r.status(request.id);
+  }
+  /** Writes `file` in a worktree of the project, committed there when `commit`. */
+  function worktree(repo: ReturnType<typeof tempRepo>, commit: boolean) {
+    const dir = join(repo.dir, ".claude/worktrees/w1");
+    repo.git("worktree", "add", "-q", "-b", "w1", dir);
+    writeFileSync(join(dir, "page.txt"), "helper\n");
+    if (!commit) return { file: join(dir, "page.txt"), sha: "" };
+    repo.git("-C", dir, "add", "page.txt");
+    repo.git("-C", dir, "commit", "-q", "-m", "page");
+    return { file: join(dir, "page.txt"), sha: repo.git("-C", dir, "rev-parse", "HEAD") };
+  }
+
+  test("an old or another's hash proves nothing while the edit is not committed", async () => {
+    expect(await judged((repo) => {
+      const old = repo.git("rev-parse", "HEAD");
+      writeFileSync(join(repo.dir, "init.txt"), "changed\n");
+      return { commits: [old], files: [join(repo.dir, "init.txt")] };
+    })).toBe("review");
+  });
+
+  test("an old hash with a file that never reached the main branch stays", async () => {
+    expect(await judged((repo) => ({ commits: [repo.git("rev-parse", "HEAD")], files: [join(repo.dir, "never.txt")] }))).toBe("review");
+  });
+
+  test("a squash merge closes", async () => {
+    expect(await judged((repo) => {
+      const w = worktree(repo, true);
+      repo.git("merge", "-q", "--squash", "w1");
+      repo.git("commit", "-q", "-m", "squashed");
+      return { commits: [w.sha], files: [w.file] };
+    })).toBe("done");
+  });
+
+  test("somebody else's change to the same file does not stand for work left in a worktree", async () => {
+    for (const commit of [false, true]) {
+      expect(await judged((repo) => {
+        const w = worktree(repo, commit);
+        repo.commit("page.txt"); // pulled from somebody else
+        return { commits: commit ? [w.sha] : [], files: [w.file] };
+      })).toBe("review");
+    }
+  });
+
+  test("a helper that wrote scratch files only is not held for a commit, but needs the answer", async () => {
+    const r = await setup();
+    const t = add(r.db, { title: "explain the page", source: "owner", kind: "request", status: "review", cwd: "/work/proj" }, T0);
+    ran(r.db, t.id, T0, evidence({ commits: [], files: ["/tmp/scratch/notes.md"] }));
+    r.wait(ASK_QUIET_MS);
+    await r.finish.tick();
+    expect(r.finish.asks().items.map((x) => x.why)).toEqual(["no answer in the chat yet"]);
+  });
+});
+
+describe("what the host saw of the result: an answer, for a request without edits", () => {
+  const line = (at: number, content: unknown[], o: Record<string, unknown> = {}) => JSON.stringify({ type: "assistant", timestamp: new Date(at).toISOString(), message: { content }, ...o });
+  const said = (at: number, o: Record<string, unknown> = {}) => line(at, [{ type: "text", text: "Here is why." }], o);
+  /** A question of his whose helper ended at T0 + 1000, with `lines` as the manager's transcript. */
+  async function asked(lines: string[], o: { live?: boolean } = {}) {
+    const r = await setup();
+    const path = dbPath().replace("tasks.db", "chat.jsonl");
+    writeFileSync(path, lines.map((l) => `${l}\n`).join(""));
+    r.reg.managers[0]!.transcriptPath = path;
+    const t = add(r.db, { title: "why is it slow", source: "owner", kind: "request", status: "in_progress" }, T0);
+    ran(r.db, t.id, T0 + 1000, evidence({ need: "none", resolved: undefined, commits: [], files: [] }), o.live ? null : "verified");
+    return { r, id: t.id, path };
+  }
+  const judge = async (x: Awaited<ReturnType<typeof asked>>) => {
+    x.r.wait(FINISH_QUIET_MS + 2000);
+    await x.r.finish.tick();
+    return x.r.status(x.id);
+  };
+
+  test("an answered question closes, and can be undone", async () => {
+    const x = await asked([said(T0 + 2000)]);
+    expect(await judge(x)).toBe("done");
+    x.r.finish.handle({ batch: x.r.finish.closed()[0]!.batch, undo: true, by: BY });
+    x.r.wait(FINISH_CHECK_MS);
+    await x.r.finish.tick();
+    expect(x.r.status(x.id)).toBe("in_progress"); // his Undo stays
+  });
+
+  test.each([
+    ["a DONE without edits and nothing said", []],
+    ["said before the helper ended", [said(T0 + 500)]],
+    ["a helper's own text", [said(T0 + 2000, { isSidechain: true })]],
+    ["an API error", [said(T0 + 2000, { isApiErrorMessage: true })]],
+    ["a message into the chat", [JSON.stringify({ type: "user", timestamp: new Date(T0 + 2000).toISOString(), message: { content: "done, says another device" } })]],
+    ["words before more tool calls", [said(T0 + 2000), line(T0 + 3000, [{ type: "tool_use", id: "t", name: "Bash", input: {} }])]],
+  ])("stays: %s", async (_name, lines) => {
+    expect(await judge(await asked(lines))).toBe("in_progress");
+  });
+
+  test("he wrote again after the answer: it stays until the next answer", async () => {
+    const x = await asked([said(T0 + 2000)]);
+    ownerSaid(x.r.db, MID, T0 + 3000);
+    expect(await judge(x)).toBe("in_progress");
+    appendFileSync(x.path, `${said(T0 + 4000)}\n`);
+    x.r.wait(FINISH_CHECK_MS);
+    await x.r.finish.tick();
+    expect(x.r.status(x.id)).toBe("done");
+  });
+
+  test("a helper still running holds it", async () => {
+    expect(await judge(await asked([said(T0 + 2000)], { live: true }))).toBe("in_progress");
+  });
+});
+
 describe("inside the task ticker", () => {
+  test("every message of his is noted, also one the inbox skips; a backfilled one is not", () => {
+    const reg = fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: PROJECT, brainKey: PROJECT, transcriptPath: null }]);
+    const t = startTasks({ reg, log: () => undefined, budgetPaused: () => false, dbPath: dbPath(), now: () => T0, everyMs: 3_600_000 });
+    t.dispose();
+    const send = (uuid: string, channel: string) => (t.handlers["tasks.capture"] as (a: unknown) => unknown)({ managerId: MID, uuid, text: "ok", channel });
+    send("u1", "backfill");
+    expect(lastSaid(t.db!, MID)).toBe(0);
+    send("u2", "web");
+    expect(lastSaid(t.db!, MID)).toBe(T0);
+  });
+
   test("a request in Review waits for the one rule, and one he reopened stays open through the review check", async () => {
     let clock = T0;
     const repo = tempRepo(dirs);
@@ -636,7 +768,7 @@ describe("inside the task ticker", () => {
     clock += BOOT_QUIET_MS;
     await t.tick(); // the sweep, on an empty board
     const request = add(db, { title: "tidy the page", source: "owner", kind: "request", status: "review", cwd: repo.dir }, clock);
-    ran(db, request.id, clock, evidence({ commits: [repo.commit("a.ts")] }));
+    ran(db, request.id, clock, evidence({ commits: [repo.commit("a.ts")] }), "verified", Date.now() - 60_000);
     clock += FINISH_QUIET_MS - 1;
     await t.tick();
     expect(getTask(db, request.id)!.status).toBe("review");

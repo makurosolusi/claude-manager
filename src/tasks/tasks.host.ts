@@ -9,6 +9,7 @@ import { brainItemDone, syncBrain } from "./tasks.brain.ts";
 import { closeTasks } from "./tasks.close.ts";
 import { openTasksDb } from "./tasks.db.ts";
 import { startFinish, type Finish } from "./tasks.finish.ts";
+import { ownerSaid } from "./tasks.proof.ts";
 import { gitCheck } from "./tasks.git.ts";
 import { autoTaskFor } from "./tasks.link.ts";
 import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "./tasks.mirror.ts";
@@ -247,7 +248,8 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       if (typeof a.uuid !== "string" || !a.uuid || typeof a.text !== "string") throw new CliError("uuid and text must be strings");
       if (a.channel !== "web" && a.channel !== "telegram" && a.channel !== "backfill") throw new CliError("channel must be web, telegram or backfill");
       const { uuid, text, channel } = a;
-      const res = capture(db, { managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid, text, channel, question: a.question === true }, now());
+      if (channel !== "backfill") ownerSaid(db, m.id, now()); // also what the inbox skips: an answer before it is no longer the last word
+      const res = capture(db,{ managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid, text, channel, question: a.question === true }, now());
       if (res.captured && channel !== "backfill") guarded(`telling that the owner message ${uuid} is noted`, () => d.onChanged?.([m.id])); // no history row yet, so tellChanged would not
       if (channel !== "backfill") guarded(`reading the owner message ${uuid} of manager ${m.id}`, () => d.onOwnerText?.({ managerId: m.id, uuid, text, channel }));
       return res;
