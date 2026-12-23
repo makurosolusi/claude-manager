@@ -2,9 +2,15 @@ import { Check, Sparkles } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { closeMenu } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import type { AgentKey } from "@/lib/workspace.model.ts";
 import type { Hero } from "@/lib/workspace.hero.ts";
+
+const SAY = words(
+  { who: "Who works on this chat", bots: (nickname: string, n: number) => `${nickname} + ${plural(n, "bot")}`, none: "No manager, no bots" },
+  { who: "Siapa yang mengerjakan chat ini", bots: (nickname, n) => `${nickname} + ${fmtInt(n)} bot`, none: "Tanpa manager, tanpa bot" },
+);
 
 /** The face of a team card: its manager's bot (faded while the team is not known yet), or a spark for plain Claude. */
 export function TeamFace({ hero, size }: { hero: Pick<Hero, "manager" | "pending">; size: number }) {
@@ -20,7 +26,7 @@ export function TeamFace({ hero, size }: { hero: Pick<Hero, "manager" | "pending
 export function TeamSwitcher({ cards, value, onPick }: { cards: Hero[]; value: AgentKey; onPick: (key: AgentKey) => void }) {
   return (
     <fieldset className="flex w-[min(560px,calc(100vw-1rem))] flex-col gap-2 p-3">
-      <legend className="px-0.5 pb-2 text-sm font-semibold">Who works on this chat</legend>
+      <legend className="px-0.5 pb-2 text-sm font-semibold">{SAY().who}</legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {cards.map((c) => {
           const on = c.key === value;
@@ -33,7 +39,7 @@ export function TeamSwitcher({ cards, value, onPick }: { cards: Hero[]; value: A
               <TeamFace hero={c} size={40} />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex items-center gap-1.5 text-sm font-medium"><span className="truncate">{c.name}</span>{on && <Check aria-hidden className="size-4 flex-none text-primary" />}</span>
-                <span className="text-xs text-muted-foreground">{c.manager ? `${c.manager.nickname} + ${plural(c.bots.length, "bot")}` : "No manager, no bots"}</span>
+                <span className="text-xs text-muted-foreground">{c.manager ? SAY().bots(c.manager.nickname, c.bots.length) : SAY().none}</span>
                 <span className="line-clamp-2 text-xs text-muted-foreground">{c.purpose}</span>
                 {c.bots.length > 0 && (
                   <span aria-hidden className="mt-1 flex -space-x-1.5">

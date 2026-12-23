@@ -3,6 +3,7 @@ import { ListTodo, MessageSquareWarning, NotebookPen } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { shown } from "@/lib/inbox.thread.view.ts";
 import { refEmpty, refFailed, refKey, type Ref, type RefQuery, type RefsState } from "@/lib/workspace.refs.ts";
+import { words } from "../../lang/lang.ts";
 
 /** DOM id of one option, for `aria-activedescendant` on the textarea. */
 export const fbOptionId = (listId: string, i: number): string => `${listId}-opt-${i}`;
@@ -64,15 +65,20 @@ interface Props extends RefsState {
   onHover: (i: number) => void;
 }
 
+const SAY = words(
+  { report: "Report", task: "Task", note: "Note", reports: "Open feedback reports", all: "Tasks, notes and reports" },
+  { report: "Laporan", task: "Tugas", note: "Catatan", reports: "Laporan masukan yang terbuka", all: "Tugas, catatan, dan laporan" },
+);
+
 /** One row as the menu shows it: its icon, its number (a note has none), its title and what it is. Titles are written by others: plain text. */
-const rowOf = (r: Ref) => (r.kind === "report" ? { Icon: MessageSquareWarning, no: `#${r.row.id}`, title: r.row.title, what: "Report" }
-  : r.kind === "task" ? { Icon: ListTodo, no: `T-${r.id}`, title: r.title, what: "Task" } : { Icon: NotebookPen, no: null, title: r.title, what: "Note" });
+const rowOf = (r: Ref) => (r.kind === "report" ? { Icon: MessageSquareWarning, no: `#${r.row.id}`, title: r.row.title, what: SAY().report }
+  : r.kind === "task" ? { Icon: ListTodo, no: `T-${r.id}`, title: r.title, what: SAY().task } : { Icon: NotebookPen, no: null, title: r.title, what: SAY().note });
 
 /** The `#` menu: tasks, notes and feedback reports (`#fb`: reports only). It always says something. */
 export function RefMenu({ listId, query, items, active, loading, failed, onPick, onHover }: Props) {
   const line = refFailed(failed);
   return (
-    <ListMenu listId={listId} label={query.reports ? "Open feedback reports" : "Tasks, notes and reports"} items={items} active={active} empty={refEmpty(query, loading, failed)}
+    <ListMenu listId={listId} label={query.reports ? SAY().reports : SAY().all} items={items} active={active} empty={refEmpty(query, loading, failed)}
       status={line && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground"><p role="status">{line}</p></li>} itemKey={refKey} onPick={onPick} onHover={onHover}>
       {(r) => {
         const { Icon, no, title, what } = rowOf(r);

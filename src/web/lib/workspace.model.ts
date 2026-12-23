@@ -2,50 +2,84 @@ import { DIVISION_MANAGER_SUFFIX } from "../../config/config.divisions.ts";
 import type { RateLimitEvent } from "../../host/chat.events.ts";
 import type { ChatMessage, ToolCall } from "./managers.model.ts";
 import type { PermissionMode } from "./workspace.client.ts";
+import { fmtInt } from "./format.ts";
+import { words } from "../../lang/lang.ts";
 
 // Pure copy and rules of the Workspace chat, kept apart from the components so they are testable without a DOM.
 
+const SAY = words(
+  {
+    late: "Working late", morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening",
+    explain: "Explain this project", explainPrompt: "Explain what this project does and how it is organised, in plain language.",
+    bug: "Find and fix a bug", bugPrompt: "Look for bugs in this project, tell me what you find, and fix the most important one.",
+    tests: "Write tests", testsPrompt: "Find the most important code without tests and write tests for it with the project's test runner.",
+    askFirst: "Ask first", askFirstHint: "Asks before changing files or running commands", edits: "Edit without asking", editsHint: "Changes files by itself; still asks before commands",
+    plan: "Plan only", planHint: "Makes a plan and changes nothing until you approve", risky: "Ask when risky", riskyHint: "Claude Code checks each step and asks only for risky ones",
+    allowed: "Only what's allowed", allowedHint: "Never asks; anything not already allowed is skipped", bypass: "Don't ask", bypassHint: "Never asks; runs commands and changes files by itself",
+    standard: "Default", options: "Options",
+    guardDelete: "Deleting critical folders, and anything you made an ask rule for, still asks you.", guardPeople: "Your private chats with people stay closed to every agent.",
+    guardRemote: "While it answers another device, it can only write messages.", guardPush: "Pushes, folder deletes and secret files ask you only when Protection is on. Off, they are only recorded.",
+    read: (n: number) => `Read ${n} ${plural(n, "file", "files")}`, searched: "Searched the project", edited: (n: number) => `Edited ${n} ${plural(n, "file", "files")}`,
+    ran: (n: number) => (n === 1 ? "Ran a command" : `Ran ${n} commands`), online: "Looked something up online", delegated: (n: number) => (n === 1 ? "Delegated a task" : `Delegated ${n} tasks`),
+    todo: "Updated the to-do list", used: (name: string) => `Used ${name}`, moment: "Thought for a moment", thought: (s: number) => `Thought for ${s}s`,
+    fiveHour: "5-hour", weekly: "weekly", resets: (at: string) => ` It resets at ${at}.`,
+    reached: (span: string, at: string) => `You have reached your ${span} usage limit.${at}`, share: (pct: number, span: string, at: string) => `You have used ${pct}% of your ${span} usage limit.${at}`,
+    terminal: "Running in a terminal. Watch it here; reply there.", picking: "Picking up where you left off…", freed: "Paused to free up room. Send a message and Claude picks up where you left off.",
+  },
+  {
+    late: "Masih bekerja larut", morning: "Selamat pagi", afternoon: "Selamat siang", evening: "Selamat malam",
+    explain: "Jelaskan proyek ini", explainPrompt: "Jelaskan apa yang dilakukan proyek ini dan bagaimana susunannya, dengan bahasa sederhana.",
+    bug: "Cari dan perbaiki bug", bugPrompt: "Cari bug di proyek ini, beri tahu saya temuannya, dan perbaiki yang paling penting.",
+    tests: "Tulis test", testsPrompt: "Cari kode terpenting yang belum punya test lalu tulis test-nya dengan test runner proyek ini.",
+    askFirst: "Tanya dulu", askFirstHint: "Bertanya sebelum mengubah file atau menjalankan perintah", edits: "Ubah tanpa bertanya", editsHint: "Mengubah file sendiri; tetap bertanya sebelum menjalankan perintah",
+    plan: "Rencana saja", planHint: "Membuat rencana dan tidak mengubah apa pun sampai Anda setuju", risky: "Tanya bila berisiko", riskyHint: "Claude Code memeriksa tiap langkah dan hanya bertanya untuk yang berisiko",
+    allowed: "Hanya yang diizinkan", allowedHint: "Tidak pernah bertanya; yang belum diizinkan dilewati", bypass: "Tanpa bertanya", bypassHint: "Tidak pernah bertanya; menjalankan perintah dan mengubah file sendiri",
+    standard: "Bawaan", options: "Opsi",
+    guardDelete: "Menghapus folder penting, dan apa pun yang Anda beri aturan tanya, tetap ditanyakan.", guardPeople: "Chat pribadi Anda dengan orang tetap tertutup bagi semua agen.",
+    guardRemote: "Saat menjawab perangkat lain, ia hanya bisa menulis pesan.", guardPush: "Push, penghapusan folder, dan file rahasia hanya ditanyakan bila Proteksi aktif. Bila mati, hanya dicatat.",
+    read: (n) => `Membaca ${fmtInt(n)} file`, searched: "Mencari di proyek", edited: (n) => `Mengubah ${fmtInt(n)} file`,
+    ran: (n) => `Menjalankan ${fmtInt(n)} perintah`, online: "Mencari sesuatu di internet", delegated: (n) => `Menyerahkan ${fmtInt(n)} tugas`,
+    todo: "Memperbarui daftar kerja", used: (name) => `Memakai ${name}`, moment: "Berpikir sebentar", thought: (s) => `Berpikir selama ${fmtInt(s)} dtk`,
+    fiveHour: "5 jam", weekly: "mingguan", resets: (at) => ` Reset pukul ${at}.`,
+    reached: (span, at) => `Batas pemakaian ${span} Anda sudah tercapai.${at}`, share: (pct, span, at) => `Anda sudah memakai ${pct}% batas pemakaian ${span}.${at}`,
+    terminal: "Berjalan di terminal. Pantau di sini; balas di sana.", picking: "Melanjutkan dari yang terakhir…", freed: "Dijeda untuk memberi ruang. Kirim pesan dan Claude lanjut dari yang terakhir.",
+  },
+);
+type Said = ReturnType<typeof SAY>;
+type TextKey = { [K in keyof Said]: Said[K] extends string ? K : never }[keyof Said];
+
 /** Greeting for the empty state by hour of day (0-23). */
-export const greeting = (hour: number): string => (hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening");
+export const greeting = (hour: number): string => SAY()[hour < 5 ? "late" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"];
 
+/** A starter whose words are in the language of the page when they are read. */
+const starter = (label: TextKey, prompt: TextKey) => ({ get label() { return SAY()[label]; }, get prompt() { return SAY()[prompt]; } });
 /** The three starter chips of an empty chat: a click fills the composer, it never sends. */
-export const STARTERS = [
-  { label: "Explain this project", prompt: "Explain what this project does and how it is organised, in plain language." },
-  { label: "Find and fix a bug", prompt: "Look for bugs in this project, tell me what you find, and fix the most important one." },
-  { label: "Write tests", prompt: "Find the most important code without tests and write tests for it with the project's test runner." },
-] as const;
+export const STARTERS = [starter("explain", "explainPrompt"), starter("bug", "bugPrompt"), starter("tests", "testsPrompt")] as const;
 
+const mode = (value: PermissionMode, label: TextKey, hint: TextKey) => ({ value, get label() { return SAY()[label]; }, get hint() { return SAY()[hint]; } });
 /** Mode choices: every Claude Code permission mode under a plain name. `value` is what the permission-mode route takes. */
 export const MODES: readonly { value: PermissionMode; label: string; hint: string }[] = [
-  { value: "default", label: "Ask first", hint: "Asks before changing files or running commands" },
-  { value: "acceptEdits", label: "Edit without asking", hint: "Changes files by itself; still asks before commands" },
-  { value: "plan", label: "Plan only", hint: "Makes a plan and changes nothing until you approve" },
-  { value: "auto", label: "Ask when risky", hint: "Claude Code checks each step and asks only for risky ones" },
-  { value: "dontAsk", label: "Only what's allowed", hint: "Never asks; anything not already allowed is skipped" },
-  { value: "bypassPermissions", label: "Don't ask", hint: "Never asks; runs commands and changes files by itself" },
+  mode("default", "askFirst", "askFirstHint"), mode("acceptEdits", "edits", "editsHint"), mode("plan", "plan", "planHint"),
+  mode("auto", "risky", "riskyHint"), mode("dontAsk", "allowed", "allowedHint"), mode("bypassPermissions", "bypass", "bypassHint"),
 ];
 /** The name of a mode; an unknown one keeps its raw name, and one that can't be told yet is "Default". */
-export const modeLabel = (mode: string | null | undefined): string => (!mode ? "Default" : MODES.find((m) => m.value === mode)?.label ?? mode);
+export const modeLabel = (mode: string | null | undefined): string => (!mode ? SAY().standard : MODES.find((m) => m.value === mode)?.label ?? mode);
 
 /** What still holds in "Don't ask" (docs/policy.md; MODE_TEXT.bypassPermissions in policy/preset.builtin.ts). */
-export const STILL_GUARDED: readonly string[] = [
-  "Deleting critical folders, and anything you made an ask rule for, still asks you.",
-  "Your private chats with people stay closed to every agent.",
-  "While it answers another device, it can only write messages.",
-  "Pushes, folder deletes and secret files ask you only when Protection is on. Off, they are only recorded.",
-];
+const GUARDED: readonly TextKey[] = ["guardDelete", "guardPeople", "guardRemote", "guardPush"];
+export const STILL_GUARDED: readonly string[] = Object.defineProperties(new Array<string>(GUARDED.length), Object.fromEntries(GUARDED.map((key, i) => [i, { enumerable: true, get: () => SAY()[key] }])));
 /** The other side of "Don't ask", for its details and its confirm. */
 export const NOT_A_SANDBOX = "This is not a sandbox: Claude can change or delete anything your account can. For work you don't trust, use a container or VM you can throw away.";
 
 /** The Options button's words: the role when it is not the usual one, then the model family and the mode, as far as they are known. */
 export function optionsWords(o: { role: string; usualRole: boolean; model: string | undefined; mode: string | null }): { role: string; state: string } {
   const state = [o.model && modelShort(o.model).replace(/ [\d.]+$/, ""), o.mode && modeLabel(o.mode)].filter(Boolean).join(" · ");
-  return { role: o.usualRole ? "" : o.role, state: state || "Options" };
+  return { role: o.usualRole ? "" : o.role, state: state || SAY().options };
 }
 
 /** Short model name: "claude-sonnet-4-6" → "Sonnet 4.6", an alias → its family; not known → "Default". */
 export function modelShort(model: string | undefined): string {
-  if (!model) return "Default";
+  if (!model) return SAY().standard;
   const m = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d{1,2}))?(?:-(\d{1,2}))?(?:-|$|\[)/i.exec(model);
   if (!m) return model.replace(/^claude-/, "");
   const name = m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1).toLowerCase();
@@ -99,15 +133,15 @@ type Rule = { match: (name: string) => boolean; say: (n: number, calls: ToolCall
 const named = (...names: string[]) => (name: string) => names.includes(name);
 const fileOf = (t: ToolCall) => { const i = t.input as { file_path?: unknown; path?: unknown } | null; return String(i?.file_path ?? i?.path ?? t.id); };
 const RULES: Rule[] = [
-  { match: named("Read", "NotebookRead"), say: (n) => `Read ${n} ${plural(n, "file", "files")}` },
-  { match: named("Grep", "Glob", "LS"), say: () => "Searched the project" },
-  { match: named("Edit", "MultiEdit", "Write", "NotebookEdit"), say: (_n, c) => { const k = new Set(c.map(fileOf)).size; return `Edited ${k} ${plural(k, "file", "files")}`; } },
-  { match: named("Bash", "BashOutput", "KillShell"), say: (n) => (n === 1 ? "Ran a command" : `Ran ${n} commands`) },
-  { match: named("WebSearch", "WebFetch"), say: () => "Looked something up online" },
-  { match: named("Agent", "Task"), say: (n) => (n === 1 ? "Delegated a task" : `Delegated ${n} tasks`) },
-  { match: named("TodoWrite"), say: () => "Updated the to-do list" },
+  { match: named("Read", "NotebookRead"), say: (n) => SAY().read(n) },
+  { match: named("Grep", "Glob", "LS"), say: () => SAY().searched },
+  { match: named("Edit", "MultiEdit", "Write", "NotebookEdit"), say: (_n, c) => SAY().edited(new Set(c.map(fileOf)).size) },
+  { match: named("Bash", "BashOutput", "KillShell"), say: (n) => SAY().ran(n) },
+  { match: named("WebSearch", "WebFetch"), say: () => SAY().online },
+  { match: named("Agent", "Task"), say: (n) => SAY().delegated(n) },
+  { match: named("TodoWrite"), say: () => SAY().todo },
 ];
-const generic = (name: string) => `Used ${name.startsWith("mcp__") ? name.split("__").at(-1) : name}`;
+const generic = (name: string) => SAY().used((name.startsWith("mcp__") ? name.split("__").at(-1) : name) ?? name);
 
 /** Tool calls as one plain sentence: "Read 3 files, ran a command". Empty for none. */
 export function toolSentence(tools: readonly ToolCall[]): string {
@@ -144,7 +178,7 @@ export function replySegments(m: Pick<ChatMessage, "text" | "toolIds" | "toolAt"
 }
 
 /** "Thought for 4 s" label; under a second reads as "a moment". */
-export const thoughtLabel = (ms: number): string => (ms < 1000 ? "Thought for a moment" : `Thought for ${Math.round(ms / 1000)}s`);
+export const thoughtLabel = (ms: number): string => (ms < 1000 ? SAY().moment : SAY().thought(Math.round(ms / 1000)));
 
 /** A start or send failure told apart by the host's structured code (`error.code`, `exit.problem`): the owner needs different help for each. */
 export type Problem = "signed-out" | "missing" | "other";
@@ -158,9 +192,10 @@ export const NEAR_LIMIT_PCT = 80;
 /** The note for an account usage window close to its limit, or null. */
 export function usageNote(r: RateLimitEvent | null): string | null {
   if (!r || r.usedPct === undefined || r.usedPct < NEAR_LIMIT_PCT) return null;
-  const span = r.window === "five_hour" ? "5-hour" : r.window === "seven_day" ? "weekly" : r.window.replace(/_/g, " ");
-  const at = r.resetsAt ? ` It resets at ${new Date(r.resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";
-  return r.usedPct >= 100 ? `You have reached your ${span} usage limit.${at}` : `You have used ${Math.round(r.usedPct)}% of your ${span} usage limit.${at}`;
+  const t = SAY();
+  const span = r.window === "five_hour" ? t.fiveHour : r.window === "seven_day" ? t.weekly : r.window.replace(/_/g, " ");
+  const at = r.resetsAt ? t.resets(new Date(r.resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) : "";
+  return r.usedPct >= 100 ? t.reached(span, at) : t.share(Math.round(r.usedPct), span, at);
 }
 
 /** Who answers: plain Claude, the manager preset, or a division (`division:<id>`). */
@@ -194,8 +229,8 @@ export const pausedResumable = (m: Parameters<typeof pausedNote>[0], sending: bo
 /** The strip of a chat paused by the idle reaper or an engine restart, or held by a terminal; null for any other chat (the budget's has its own, budget.stop.ts). A send wakes it. */
 export function pausedNote(m: { status: string; exit: { reason: string } | null; outside?: unknown }, sending: boolean): string | null {
   // Another process holds the session (the owner resumed it in a terminal): it is running, not paused.
-  if (m.outside) return "Running in a terminal. Watch it here; reply there.";
+  if (m.outside) return SAY().terminal;
   if (m.status !== "suspended" || (m.exit?.reason !== "reaped" && m.exit?.reason !== "host-restart")) return null;
-  if (sending) return "Picking up where you left off…";
-  return m.exit?.reason === "host-restart" ? ENGINE_RESTART_NOTE : "Paused to free up room. Send a message and Claude picks up where you left off.";
+  if (sending) return SAY().picking;
+  return m.exit?.reason === "host-restart" ? ENGINE_RESTART_NOTE : SAY().freed;
 }

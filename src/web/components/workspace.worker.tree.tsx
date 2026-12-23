@@ -9,6 +9,7 @@ import { personaFor } from "@/lib/workspace.persona.ts";
 import { botStateOf, taskText } from "@/lib/workspace.team.ts";
 import { stepWords } from "@/lib/workspace.turn.ts";
 import { childrenOf, workerLabel } from "@/lib/workspace.workers.ts";
+import { words } from "../../lang/lang.ts";
 
 /** What a tree row reads besides the worker: faces, live steps, privacy and where a click goes. */
 export interface TreeContext {
@@ -18,6 +19,11 @@ export interface TreeContext {
   hidePaths?: boolean;
   onOpenWorker?: (taskId: string) => void;
 }
+
+const SAY = words(
+  { live: (who: string) => `${who}. Open its live view`, tokens: (n: string) => `${n} tokens`, helpers: "Helpers it started" },
+  { live: (who) => `${who}. Buka tampilan langsungnya`, tokens: (n) => `${n} token`, helpers: "Pembantu yang dijalankannya" },
+);
 
 /** Most tree levels drawn; deeper workers are still in the panel of their parent's row. */
 const MAX_DEPTH = 4;
@@ -38,7 +44,7 @@ function WorkerRow({ w, ctx, depth }: { w: WorkerView; ctx: TreeContext; depth: 
         {step && <span className="truncate text-tone-info-fg">{step}…</span>}
       </span>
       <span className="flex shrink-0 items-center gap-2 text-muted-foreground tabular-nums">
-        {w.tokens !== undefined && <span className="max-sm:hidden">{fmtTokens(w.tokens)} tokens</span>}
+        {w.tokens !== undefined && <span className="max-sm:hidden">{SAY().tokens(fmtTokens(w.tokens))}</span>}
         <ToneBadge tone={tone.tone}>{live ? <>{tone.label} · <Elapsed since={w.startedAt} /></> : tone.label}</ToneBadge>
       </span>
     </>
@@ -47,7 +53,7 @@ function WorkerRow({ w, ctx, depth }: { w: WorkerView; ctx: TreeContext; depth: 
   return (
     <li className="flex min-w-0 flex-col">
       {ctx.onOpenWorker ? (
-        <button type="button" onClick={() => ctx.onOpenWorker!(w.taskId)} aria-label={`${nick}, ${w.type}, ${label}, ${tone.label}. Open its live view`}
+        <button type="button" onClick={() => ctx.onOpenWorker!(w.taskId)} aria-label={SAY().live(`${nick}, ${w.type}, ${label}, ${tone.label}`)}
           className={`flex min-h-9 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>{body}</button>
       ) : <div className="flex min-h-9 min-w-0 items-center gap-2 px-1.5 py-1">{body}</div>}
       {kids.length > 0 && <WorkerTree list={kids} ctx={ctx} depth={depth + 1} />}
@@ -59,7 +65,7 @@ function WorkerRow({ w, ctx, depth }: { w: WorkerView; ctx: TreeContext; depth: 
 export function WorkerTree({ list, ctx, depth = 0 }: { list: readonly WorkerView[]; ctx: TreeContext; depth?: number }) {
   if (list.length === 0) return null;
   return (
-    <ul aria-label="Helpers it started" className="ml-3 flex flex-col gap-0.5 border-l pl-2 text-xs">
+    <ul aria-label={SAY().helpers}className="ml-3 flex flex-col gap-0.5 border-l pl-2 text-xs">
       {list.map((w) => <WorkerRow key={w.taskId} w={w} ctx={ctx} depth={depth} />)}
     </ul>
   );

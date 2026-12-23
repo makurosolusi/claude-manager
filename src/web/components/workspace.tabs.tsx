@@ -4,7 +4,12 @@ import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { BADGE_LABEL, useBadges, type Badge } from "@/lib/workspace.badges.ts";
 import { baseName } from "@/lib/workspace.files.ts";
 import { canDragMentions, setMentionDrag } from "@/lib/workspace.mention.ts";
+import { words } from "../../lang/lang.ts";
 
+const SAY = words(
+  { open: "Open files", unsaved: "(unsaved changes)", close: (name: string) => `Close ${name}` },
+  { open: "File terbuka", unsaved: "(perubahan belum disimpan)", close: (name) => `Tutup ${name}` },
+);
 const FOCUS = "focus-ring-inset";
 /** DOM id of a file tab and of its pane. */
 export const fileTabId = (base: string, i: number) => `${base}-file-${i}`;
@@ -43,8 +48,9 @@ export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: 
     onSelect(files[n]!);
     requestAnimationFrame(() => document.getElementById(fileTabId(idBase, n))?.focus());
   };
+  const t = SAY();
   return (
-    <div role="tablist" aria-label="Open files" onKeyDown={onKey} className="flex h-9 flex-none items-stretch overflow-x-auto border-b bg-muted/30 [scrollbar-width:none]">
+    <div role="tablist" aria-label={t.open} onKeyDown={onKey} className="flex h-9 flex-none items-stretch overflow-x-auto border-b bg-muted/30 [scrollbar-width:none]">
       {files.map((p, i) => {
         const on = p === active;
         const name = baseName(p);
@@ -60,9 +66,9 @@ export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: 
               <FileIcon name={name} />
               <span className="truncate">{name}</span>
               <BadgeChip badge={badgeOf(p)} />
-              {dirty[p] && <span className="sr-only">(unsaved changes)</span>}
+              {dirty[p] && <span className="sr-only">{t.unsaved}</span>}
             </button>
-            <button type="button" tabIndex={-1} aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(p)}
+            <button type="button" tabIndex={-1} aria-label={t.close(name)} title={t.close(name)} onClick={() => onClose(p)}
               className="group/x mr-1.5 inline-flex size-5 flex-none items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-9">
               {dirty[p]
                 ? <><span aria-hidden className="size-2 rounded-full bg-foreground/70 group-hover/x:hidden" /><X aria-hidden className="hidden size-3.5 group-hover/x:block" /></>

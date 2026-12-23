@@ -3,6 +3,7 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { SaveState } from "./workspace.autosave.ts";
 import { groupByReply, listChanges, upsertEntry } from "./workspace.changes.ts";
 import { useManagersSocket } from "./use.managers.ts";
+import { words } from "../../lang/lang.ts";
 
 // File badges shared by the tree, the tabs and the editor: save state per open file, and "Claude" for the files of the latest
 // reply or worker entry (cleared when the file is opened). A small store because the three readers have no common parent
@@ -10,7 +11,13 @@ import { useManagersSocket } from "./use.managers.ts";
 
 export type Badge = Exclude<SaveState, "saved"> | "claude";
 /** Short label for a badge (the file row shows it as text next to a colour, never colour alone). */
-export const BADGE_LABEL: Record<Badge, string> = { conflict: "Conflict", error: "Not saved", saving: "Saving", unsaved: "Unsaved", claude: "Claude" };
+const SAY = words(
+  { conflict: "Conflict", error: "Not saved", saving: "Saving", unsaved: "Unsaved" },
+  { conflict: "Konflik", error: "Belum tersimpan", saving: "Menyimpan", unsaved: "Belum disimpan" },
+);
+export const BADGE_LABEL: Readonly<Record<Badge, string>> = {
+  get conflict() { return SAY().conflict; }, get error() { return SAY().error; }, get saving() { return SAY().saving; }, get unsaved() { return SAY().unsaved; }, claude: "Claude",
+};
 const ORDER: Badge[] = ["conflict", "error", "saving", "unsaved", "claude"];
 
 let root = "";
