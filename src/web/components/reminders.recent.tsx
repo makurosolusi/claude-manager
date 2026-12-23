@@ -5,17 +5,28 @@ import { useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { NOW_TICK_MS, SECOND_TICK_MS, useNow } from "@/lib/now.ts";
-import { QUICK_EXAMPLES, type TimePreset } from "@/lib/reminder.form.model.ts";
+import { QUICK_EXAMPLES, QUICK_EXAMPLES_EN, type TimePreset } from "@/lib/reminder.form.model.ts";
+import { words } from "../../lang/lang.ts";
 import { REMINDER_HISTORY_PATH, type ReminderHistory } from "@/lib/reminders.client.ts";
 import { COUNTDOWN_SECONDS_MS, countdown, RECENT_LIMIT, todayLines, type RecentLine } from "@/lib/reminders.recent.ts";
 import { splitQuickAdd } from "../../reminders/reminder.time.ts";
 
-const CHIP = "focus-ring inline-flex items-center rounded-full border bg-background px-3 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground min-h-7 max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)";
+const SAY = words(
+  {
+    quick: "Quick times", nothing: "Nothing to remember right now", line: "Add a reminder above. It shows up here and, if you like, on your phone through Telegram when it is due.",
+    earlier: "Earlier today", done: "Done", due: "Due", at: "at", load: (why: string) => couldnt("load today's reminders", why),
+  },
+  {
+    quick: "Waktu cepat", nothing: "Belum ada yang perlu diingat", line: "Tambahkan pengingat di atas. Saat jatuh tempo ia muncul di sini dan, kalau Anda mau, di ponsel lewat Telegram.",
+    earlier: "Hari ini sebelumnya", done: "Selesai", due: "Jatuh tempo", at: "pukul", load: (why) => `Tidak bisa memuat pengingat hari ini. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+  },
+);
+const CHIP ="focus-ring inline-flex items-center rounded-full border bg-background px-3 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground min-h-7 max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)";
 
 /** One-tap times for the add form ("In 1 hour", "Tonight", "Tomorrow 9:00"); `onPick` gets the phrase to put in "When". */
 export function QuickTimes({ presets, active, onPick }: { presets: readonly TimePreset[]; active: string; onPick: (phrase: string) => void }) {
   return (
-    <ul aria-label="Quick times" className="flex flex-wrap gap-1.5">
+    <ul aria-label={SAY().quick} className="flex flex-wrap gap-1.5">
       {presets.map((p) => (
         <li key={p.id}>
           <button type="button" aria-pressed={active.trim().toLowerCase() === p.phrase} onClick={() => onPick(p.phrase)} className={`${CHIP} aria-pressed:border-primary aria-pressed:text-foreground`}>{p.label}</button>
@@ -39,17 +50,19 @@ function CountdownText({ text }: { text: string | null }) {
 }
 
 /** The examples as text plus the time phrase, so a tap fills the add form instead of adding a reminder nobody asked for. */
-export const EXAMPLE_DRAFTS = QUICK_EXAMPLES.map((ex) => {
+const drafts = (examples: readonly string[]) => examples.map((ex) => {
   const s = splitQuickAdd(ex);
   return { label: ex, text: s.text, when: s.phrase ?? "" };
 });
+/** The English drafts. */
+export const EXAMPLE_DRAFTS = drafts(QUICK_EXAMPLES_EN);
 
 /** Nothing open: what reminders are for, with examples that fill the add form. */
 export function RemindersEmpty({ onExample }: { onExample: (text: string, when: string) => void }) {
   return (
-    <EmptyState size="compact" icon={Bell} title="Nothing to remember right now"
-      line="Add a reminder above. It shows up here and, if you like, on your phone through Telegram when it is due."
-      examples={EXAMPLE_DRAFTS.map((d) => ({ label: d.label, onClick: () => onExample(d.text, d.when) }))} />
+    <EmptyState size="compact" icon={Bell} title={SAY().nothing}
+      line={SAY().line}
+      examples={drafts(QUICK_EXAMPLES).map((d) => ({ label: d.label, onClick: () => onExample(d.text, d.when) }))} />
   );
 }
 
@@ -57,7 +70,7 @@ export function RemindersEmpty({ onExample }: { onExample: (text: string, when: 
 export function EarlierTodayList({ lines }: { lines: readonly RecentLine[] }) {
   if (!lines.length) return null;
   return (
-    <PanelSection title="Earlier today" count={lines.length} collapsible>
+    <PanelSection title={SAY().earlier}count={lines.length} collapsible>
       <ul className="flex flex-col">
         {lines.map((l) => (
           <li key={l.id} data-recent={l.id} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-sm">
@@ -67,7 +80,7 @@ export function EarlierTodayList({ lines }: { lines: readonly RecentLine[] }) {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className={l.kind === "done" ? "break-words text-muted-foreground line-through decoration-muted-foreground/50" : "break-words"}>{l.text}</p>
               <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                <span>{l.kind === "done" ? "Done" : "Due"} at <time dateTime={l.at} title={fmtTime(l.at)}>{clock(l.at)}</time></span>
+                <span>{l.kind === "done" ? SAY().done : SAY().due} {SAY().at} <time dateTime={l.at} title={fmtTime(l.at)}>{clock(l.at)}</time></span>
               </p>
             </div>
           </li>
@@ -83,6 +96,6 @@ const clock = (iso: string) => { const d = new Date(iso); return `${String(d.get
 export function EarlierToday({ tick }: { tick: number }) {
   const now = useNow();
   const h = useApi<ReminderHistory>(REMINDER_HISTORY_PATH, { limit: RECENT_LIMIT }, tick);
-  if (h.error && !h.data) return <p role="alert" className="px-1 text-xs text-muted-foreground">{couldnt("load today's reminders", h.error.message)}</p>;
+  if (h.error && !h.data) return <p role="alert" className="px-1 text-xs text-muted-foreground">{SAY().load(h.error.message)}</p>;
   return <EarlierTodayList lines={todayLines(h.data?.items ?? [], now)} />;
 }

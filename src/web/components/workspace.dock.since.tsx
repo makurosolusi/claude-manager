@@ -7,7 +7,8 @@ import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type Ca
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
-import { fmtUsd } from "@/lib/format.ts";
+import { fmtInt, fmtUsd } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { onWork } from "@/lib/needs.store.ts";
@@ -21,22 +22,39 @@ const SIGNS = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
 
 const dayStart = (ms: number, days = 0) => { const t = new Date(ms); return new Date(t.getFullYear(), t.getMonth(), t.getDate() - days).getTime(); };
 
+const SAY = words(
+  {
+    locale: "en-GB", yesterday: "Yesterday ", span: (from: string, to: string) => `${from} to ${to}`, one: "task finished or stuck", many: "tasks finished or stuck",
+    finished: "finished", stuck: "stuck or failed", spent: (about: boolean, usd: string) => `${about ? "About " : ""}${usd} spent`, needs: (n: number) => `${n} new in Needs you`,
+    more: (n: number) => `${n} more on the Tasks page`, finishedHead: (n: number) => `${n} finished`, stuckHead: (n: number) => `${n} stuck or failed`, usage: "Open Usage",
+    written: (cost: string) => `Written by Claude from the titles above. Cost ${cost}.`, busy: "Summarising…", ask: "Summarise in two sentences", price: "One small Claude call",
+    got: "Got it", nothing: "Nothing new", what: "what happened since you left", quiet: "Nothing new since you were last here.",
+  },
+  {
+    locale: "id-ID", yesterday: "Kemarin ", span: (from, to) => `${from} sampai ${to}`, one: "tugas selesai atau macet", many: "tugas selesai atau macet",
+    finished: "selesai", stuck: "macet atau gagal", spent: (about, usd) => `${about ? "Sekitar " : ""}${usd} terpakai`, needs: (n) => `${fmtInt(n)} baru di Menunggu Anda`,
+    more: (n) => `${fmtInt(n)} lagi di halaman Tugas`, finishedHead: (n) => `${fmtInt(n)} selesai`, stuckHead: (n) => `${fmtInt(n)} macet atau gagal`, usage: "Buka Usage",
+    written: (cost) => `Ditulis Claude dari judul di atas. Biaya ${cost}.`, busy: "Meringkas…", ask: "Ringkas dalam dua kalimat", price: "Satu panggilan kecil ke Claude",
+    got: "Mengerti", nothing: "Tidak ada yang baru", what: "apa yang terjadi sejak Anda pergi", quiet: "Tidak ada yang baru sejak Anda terakhir di sini.",
+  },
+);
+
 /** "22:10 to 23:05", "Yesterday 22:10 to 07:45", "Fri 18 Dec 18:00 to 07:45". */
 export function awayWords(s: Span, now: number): string {
-  const day = s.from >= dayStart(now) ? "" : s.from >= dayStart(now, 1) ? "Yesterday " : `${new Date(s.from).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "")} `;
-  return `${day}${clockAt(s.from)} to ${clockAt(s.to)}`;
+  const t = SAY();
+  const day = s.from >= dayStart(now) ? "" : s.from >= dayStart(now, 1) ? t.yesterday : `${new Date(s.from).toLocaleDateString(t.locale, { weekday: "short", day: "numeric", month: "short" }).replace(",", "")} `;
+  return `${day}${t.span(clockAt(s.from), clockAt(s.to))}`;
 }
 
-export const sinceCount = (v: SinceView | null) => cardCount(v ? v.finished.count + v.stuck.count : 0, "task finished or stuck", "tasks finished or stuck");
+export const sinceCount = (v: SinceView | null) => cardCount(v ? v.finished.count + v.stuck.count : 0, SAY().one, SAY().many);
 
 export const offersSummary = (s: Span): boolean => s.to - s.from >= SUMMARY_AWAY_MS;
 
 /** The closed card: "4 finished · 1 stuck or failed". */
-export const sinceMeta = (v: SinceView, count?: CardCount): string => [v.finished.count && countedWords(v.finished.count, "finished", count), v.stuck.count && countedWords(v.stuck.count, "stuck or failed", count)].filter(Boolean).join(" · ");
+export const sinceMeta = (v: SinceView, count?: CardCount): string => [v.finished.count && countedWords(v.finished.count, SAY().finished, count), v.stuck.count && countedWords(v.stuck.count, SAY().stuck, count)].filter(Boolean).join(" · ");
 
 /** "About $4.20 spent" when a part has no price yet or work still runs. */
-const costWords = (c: NonNullable<SinceView["cost"]>): string => `${c.about ? "About " : ""}${fmtUsd(c.usd)} spent`;
-const newNeedsWords = (n: number): string => `${n} new in Needs you`;
+const costWords = (c: NonNullable<SinceView["cost"]>): string => SAY().spent(!!c.about, fmtUsd(c.usd));
 
 const ROW = "flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm text-sm max-sm:min-h-11";
 
@@ -67,7 +85,7 @@ function Tasks({ list }: { list: SinceList }) {
           </a>
         </li>
       ))}
-      {left > 0 && <li><a href={hashHref("/tasks")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{left} more on the Tasks page</a></li>}
+      {left > 0 && <li><a href={hashHref("/tasks")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{SAY().more(left)}</a></li>}
     </>
   );
 }
@@ -78,13 +96,13 @@ const namesOf = (l: SinceList) => l.items.map((i) => i.title).join(", ");
 export function SinceLines({ view: v, now, onOpen }: { view: SinceView; now: number; onOpen: (line: string, open: boolean) => void }) {
   return (
     <div className="flex min-w-0 flex-col">
-      <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${newNeedsWords(v.newNeeds)}`}</p>
-      {v.finished.count > 0 && <Line head={`${v.finished.count} finished`} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} /></Line>}
-      {v.stuck.count > 0 && <Line head={`${v.stuck.count} stuck or failed`} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} /></Line>}
+      <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${SAY().needs(v.newNeeds)}`}</p>
+      {v.finished.count > 0 && <Line head={SAY().finishedHead(v.finished.count)} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} /></Line>}
+      {v.stuck.count > 0 && <Line head={SAY().stuckHead(v.stuck.count)} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} /></Line>}
       {v.cost && (
         <Line head={costWords(v.cost)} onOpen={(o) => onOpen("cost", o)}>
           {v.cost.items.map((c) => <li key={c.project} className={ROW}><span className="min-w-0 flex-1 truncate">{c.project}</span><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtUsd(c.usd)}</span></li>)}
-          <li><a href={hashHref("/analytics")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>Open Usage</a></li>
+          <li><a href={hashHref("/analytics")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{SAY().usage}</a></li>
         </Line>
       )}
     </div>
@@ -96,13 +114,13 @@ export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary
   if (said) return (
     <div role="status" className="flex min-w-0 flex-col gap-0.5 rounded-md bg-muted/50 px-2 py-1.5">
       <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{said.text}</p>
-      <p className="text-xs text-muted-foreground">Written by Claude from the titles above. Cost {fmtUsd(said.costUsd)}.</p>
+      <p className="text-xs text-muted-foreground">{SAY().written(fmtUsd(said.costUsd))}</p>
     </div>
   );
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={busy} onClick={onAsk}>{busy ? "Summarising…" : "Summarise in two sentences"}</Button>
-      <span className="text-xs text-muted-foreground">One small Claude call</span>
+      <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={busy} onClick={onAsk}>{busy ? SAY().busy : SAY().ask}</Button>
+      <span className="text-xs text-muted-foreground">{SAY().price}</span>
       {problem && <p role="alert" className="w-full text-xs break-words text-tone-danger-fg">{problem}</p>}
     </div>
   );
@@ -166,7 +184,7 @@ function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: () => vo
       <SinceLines view={view} now={Date.now()} onOpen={toggle} />
       {/* Asked for, it is read: the card then stays until Got it. */}
       {offersSummary(view.span) && <Summary from={view.span.from} onAsk={() => toggle("summary", true)} />}
-      <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>Got it</Button>
+      <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>{SAY().got}</Button>
     </div>
   );
 }
@@ -187,16 +205,16 @@ export function useSinceCard(on: boolean, readOnly: boolean): CardView {
   return {
     facts,
     count,
-    meta: view ? sinceMeta(view, count) : "Nothing new",
+    meta: view ? sinceMeta(view, count) : SAY().nothing,
     body: (
       <>
-        <StaleNote what="what happened since you left" facts={facts} onRetry={() => void read.reload()} />
+        <StaleNote what={SAY().what} facts={facts} onRetry={() => void read.reload()} />
         {view ? (
           <SinceBody key={view.span.from} view={view} onDone={() => { setDone(view.span.from); setReading(null); }} onSeen={() => {
             setReading(view);
             call("POST", `${SINCE_PATH}/seen`, { from: view.span.from }).then(() => read.reload(), () => { setReading(null); setDone(null); }); // not told: it stays, and is told again
           }} />
-        ) : <NothingNow>Nothing new since you were last here.</NothingNow>}
+        ) : <NothingNow>{SAY().quiet}</NothingNow>}
       </>
     ),
   };

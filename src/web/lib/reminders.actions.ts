@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { couldnt } from "./error.copy.ts";
-import { plural } from "./format.ts";
+import { fmtInt, plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
 import { REMINDERS_PATH, writeReminder, type Reminder } from "./reminders.client.ts";
 
 // The writes of the Reminders page, one reminder or a selection at a time. A selection is sent one request per reminder
@@ -8,7 +9,23 @@ import { REMINDERS_PATH, writeReminder, type Reminder } from "./reminders.client
 
 export interface ReminderToast { text: string; undo?: () => void }
 const item = (r: Pick<Reminder, "id">) => `${REMINDERS_PATH}/${r.id}`;
-const title = (rs: readonly Reminder[], verb: string) => (rs.length === 1 ? `${verb}: ${rs[0]!.text}` : `${plural(rs.length, "reminder")} ${verb.toLowerCase()}`);
+const SAY = words(
+  {
+    one: (verb: string, text: string) => `${verb}: ${text}`, many: (n: number, verb: string) => `${plural(n, "reminder")} ${verb.toLowerCase()}`,
+    failed: (n: number, of: number, why: string) => `${n} of ${of} failed: ${why}`, reopened: "Reopened", done: "Done", snoozed: "Snoozed", back: "Back as before", deleted: "Deleted",
+    until: (what: string, label: string) => `${what} · until ${label}`, couldnt: (what: string, why: string) => couldnt(what, why),
+    reopen: (n: number) => (n === 1 ? "reopen the reminder" : "reopen the reminders"), complete: (n: number) => (n === 1 ? "mark the reminder done" : "mark the reminders done"),
+    snooze: (n: number) => (n === 1 ? "snooze the reminder" : "snooze the reminders"), remove: (n: number) => (n === 1 ? "delete the reminder" : "delete the reminders"), undoSnooze: "undo the snooze",
+  },
+  {
+    one: (verb, text) => `${verb}: ${text}`, many: (n, verb) => `${fmtInt(n)} pengingat ${verb.toLowerCase()}`,
+    failed: (n, of, why) => `${fmtInt(n)} dari ${fmtInt(of)} gagal: ${why}`, reopened: "Dibuka lagi", done: "Selesai", snoozed: "Ditunda", back: "Kembali seperti semula", deleted: "Dihapus",
+    until: (what, label) => `${what} · sampai ${label}`, couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+    reopen: () => "membuka lagi pengingat", complete: () => "menandai pengingat selesai",
+    snooze: () => "menunda pengingat", remove: () => "menghapus pengingat", undoSnooze: "membatalkan penundaan",
+  },
+);
+const title = (rs: readonly Reminder[], verb: string) => (rs.length === 1 ? SAY().one(verb, rs[0]!.text) : SAY().many(rs.length, verb));
 
 export interface EachResult { done: Reminder[]; failed: Reminder[]; /** Every failed id and why, or null when none failed. */ error: string | null }
 
@@ -26,7 +43,7 @@ export async function eachReminder(rs: readonly Reminder[], write: (r: Reminder)
       why.push(`${r.id} (${e instanceof Error ? e.message : String(e)})`);
     }
   }
-  return { done, failed, error: why.length ? `${why.length} of ${rs.length} failed: ${why.join("; ")}` : null };
+  return { done, failed, error: why.length ? SAY().failed(why.length, rs.length, why.join("; ")) : null };
 }
 
 /** Undo of "done" or of a snooze: open again at the time `r` had, so a reminder that already fired does not fire twice. */
@@ -52,22 +69,22 @@ export function useReminderActions(refresh: () => void) {
     setBusy(false);
     refresh();
     setToast(res.done.length ? after(res.done) : null);
-    if (res.error) setProblem(couldnt(what, res.error));
+    if (res.error) setProblem(SAY().couldnt(what, res.error));
     return res.failed;
   };
 
   const closeToast = useCallback(() => setToast(null), []); // stable: the toast's auto-dismiss timer restarts when it changes
-  const reopen = (rs: readonly Reminder[]) => run(rs.length === 1 ? "reopen the reminder" : "reopen the reminders", rs, reopenReminder, (ok) => ({ text: title(ok, "Reopened") }));
+  const reopen = (rs: readonly Reminder[]) => run(SAY().reopen(rs.length), rs, reopenReminder, (ok) => ({ text: title(ok, SAY().reopened) }));
   return {
     busy, problem, toast,
     closeToast,
     /** A toast without a write here ("Copied"), or for one made elsewhere, with its Undo. */
     notify: (text: string, undo?: () => void) => setToast({ text, undo }),
     /** Shows a failure that did not come from a write here. */
-    report: (what: string, e: unknown) => setProblem(couldnt(what, e instanceof Error ? e.message : String(e))),
-    complete: (rs: readonly Reminder[]) => run(rs.length === 1 ? "mark the reminder done" : "mark the reminders done", rs, completeReminder, (ok) => ({ text: title(ok, "Done"), undo: () => void reopen(ok) })),
+    report: (what: string, e: unknown) => setProblem(SAY().couldnt(what, e instanceof Error ? e.message : String(e))),
+    complete: (rs: readonly Reminder[]) => run(SAY().complete(rs.length), rs, completeReminder, (ok) => ({ text: title(ok, SAY().done), undo: () => void reopen(ok) })),
     reopen,
-    snooze: (rs: readonly Reminder[], at: string, label: string) => run(rs.length === 1 ? "snooze the reminder" : "snooze the reminders", rs, (r) => snoozeReminderTo(r, at), (ok) => ({ text: `${title(ok, "Snoozed")} · until ${label}`, undo: () => void run("undo the snooze", ok, reopenReminder, (back) => ({ text: title(back, "Back as before") })) })),
-    remove: (rs: readonly Reminder[]) => run(rs.length === 1 ? "delete the reminder" : "delete the reminders", rs, deleteReminder, (ok) => ({ text: title(ok, "Deleted") })),
+    snooze: (rs: readonly Reminder[], at: string, label: string) => run(SAY().snooze(rs.length), rs, (r) => snoozeReminderTo(r, at), (ok) => ({ text: SAY().until(title(ok, SAY().snoozed), label), undo: () => void run(SAY().undoSnooze, ok, reopenReminder, (back) => ({ text: title(back, SAY().back) })) })),
+    remove: (rs: readonly Reminder[]) => run(SAY().remove(rs.length), rs, deleteReminder, (ok) => ({ text: title(ok, SAY().deleted) })),
   };
 }

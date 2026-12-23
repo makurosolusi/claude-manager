@@ -1,31 +1,48 @@
 import { parseDue } from "../../reminders/reminder.time.ts";
 import { NEXT_SESSION, REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
 import type { Reminder } from "./reminders.client.ts";
+import { fmtInt } from "./format.ts";
+import { words } from "../../lang/lang.ts";
 
 // The reminder sheet's model and the time presets shared by the sheet, the snooze menu and the due-now banner. Every preset
 // is a phrase the server's own parser reads (parseDue), resolved here in the browser's timezone.
 
 export interface TimePreset { id: string; label: string; phrase: string }
 
+const SAY = words(
+  {
+    later: "Later today", tomorrow: "Tomorrow 9:00", week: "Next week", next: "Next session", morning: "Tomorrow morning", hour: "1 hour", evening: "This evening",
+    noText: "Write what to be reminded of.", long: (max: number, now: number) => `Keep it under ${max} characters (now ${now}).`,
+    noTime: "Pick a date and time, or choose a preset.", past: "That time has passed. Pick a time ahead.", noProject: "Pick a project, or choose Global.",
+    examples: ["Call the bank tomorrow 9am", "Take the food out of the oven in 2h", "Pay the electricity bill next mon", "Ask about the budget next session"],
+  },
+  {
+    later: "Nanti hari ini", tomorrow: "Besok 09:00", week: "Minggu depan", next: "Sesi berikutnya", morning: "Besok pagi", hour: "1 jam", evening: "Malam ini",
+    noText: "Tulis apa yang perlu diingatkan.", long: (max, now) => `Maksimal ${fmtInt(max)} karakter (sekarang ${fmtInt(now)}).`,
+    noTime: "Pilih tanggal dan waktu, atau pakai preset.", past: "Waktu itu sudah lewat. Pilih waktu yang akan datang.", noProject: "Pilih proyek, atau pilih Global.",
+    // Each ends in a time parseDue reads (DUE_FORMS in reminders/reminder.time.ts).
+    examples: ["Telepon bank besok jam 9", "Keluarkan makanan dari oven 2 jam lagi", "Bayar listrik senin depan", "Tanyakan anggaran sesi depan"],
+  },
+);
+
+type TextKey = "later" | "tomorrow" | "week" | "next" | "morning" | "hour" | "evening";
+/** A preset whose label is in the language of the page when it is read. */
+const preset = (id: string, key: TextKey, phrase: string): TimePreset => ({ id, get label() { return SAY()[key]; }, phrase });
+
 /** Due presets of the sheet; "pick" (a date and time field) is the last choice and has no phrase. */
-export const DUE_PRESETS: TimePreset[] = [
-  { id: "later", label: "Later today", phrase: "in 3h" },
-  { id: "tomorrow", label: "Tomorrow 9:00", phrase: "tomorrow 9:00" },
-  { id: "week", label: "Next week", phrase: "next week" },
-  { id: "next", label: "Next session", phrase: NEXT_SESSION },
-];
+export const DUE_PRESETS: TimePreset[] = [preset("later", "later", "in 3h"), preset("tomorrow", "tomorrow", "tomorrow 9:00"), preset("week", "week", "next week"), preset("next", "next", NEXT_SESSION)];
 export const PICK = "pick";
 
 /** The main snooze choice, and where "Move all to tomorrow" puts them. */
-export const TOMORROW_MORNING: TimePreset = { id: "tomorrow", label: "Tomorrow morning", phrase: "tomorrow 9:00" };
-export const ONE_HOUR: TimePreset = { id: "hour", label: "1 hour", phrase: "in 1h" };
+export const TOMORROW_MORNING: TimePreset = preset("tomorrow", "morning", "tomorrow 9:00");
+export const ONE_HOUR: TimePreset = preset("hour", "hour", "in 1h");
 
 /** Snooze choices, the main one first: "This evening" only while the evening is still ahead. */
 export function snoozePresets(now: Date = new Date()): TimePreset[] {
   return [
     TOMORROW_MORNING, ONE_HOUR,
-    ...(now.getHours() < 17 ? [{ id: "evening", label: "This evening", phrase: "tonight" }] : []),
-    { id: "week", label: "Next week", phrase: "next week" },
+    ...(now.getHours() < 17 ? [preset("evening", "evening", "tonight")] : []),
+    preset("week", "week", "next week"),
   ];
 }
 
@@ -63,13 +80,13 @@ export function draftDue(d: ReminderDraft, now: Date = new Date()): string | nul
 export function draftErrors(d: ReminderDraft, now: Date = new Date(), editing?: Pick<Reminder, "due">): DraftErrors {
   const e: DraftErrors = {};
   const text = d.text.trim();
-  if (!text) e.text = "Write what to be reminded of.";
-  else if (text.length > REMINDER_TEXT_MAX) e.text = `Keep it under ${REMINDER_TEXT_MAX} characters (now ${text.length}).`;
+  if (!text) e.text = SAY().noText;
+  else if (text.length > REMINDER_TEXT_MAX) e.text = SAY().long(REMINDER_TEXT_MAX, text.length);
   const due = draftDue(d, now);
-  if (!due) e.when = "Pick a date and time, or choose a preset.";
+  if (!due) e.when = SAY().noTime;
   // A picked time that has passed would fire at once; an edit may keep its own (overdue) time.
-  else if (d.when === PICK && Date.parse(due) <= now.getTime() && !(editing && toLocalInput(editing.due) === d.pick)) e.when = "That time has passed. Pick a time ahead.";
-  if (!d.global && !d.project) e.project = "Pick a project, or choose Global.";
+  else if (d.when === PICK && Date.parse(due) <= now.getTime() && !(editing && toLocalInput(editing.due) === d.pick)) e.when = SAY().past;
+  if (!d.global && !d.project) e.project = SAY().noProject;
   return e;
 }
 
@@ -88,4 +105,5 @@ export const quickBody = (text: string, due: string, project?: string, telegram 
   ({ text, ...(due === NEXT_SESSION ? { nextSession: true } : { at: due }), ...(project ? { project } : { global: true }), ...(telegram ? {} : { telegram: false }) });
 
 /** Quick-add examples for the empty state; each one reads as a task plus a time. */
-export const QUICK_EXAMPLES = ["Call the bank tomorrow 9am", "Take the food out of the oven in 2h", "Pay the electricity bill next mon", "Ask about the budget next session"];
+export const QUICK_EXAMPLES_EN: readonly string[] = SAY("en").examples;
+export const QUICK_EXAMPLES: readonly string[] = Object.defineProperties(new Array<string>(4), Object.fromEntries([0, 1, 2, 3].map((i) => [i, { enumerable: true, get: () => SAY().examples[i] }])));

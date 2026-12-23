@@ -9,13 +9,27 @@ import { Button } from "@/components/ui/button.tsx";
 import { useTelegram } from "@/lib/telegram.client.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { draftBody, draftDue, draftErrors, draftOf, DUE_PRESETS, PICK, type ReminderDraft } from "@/lib/reminder.form.model.ts";
 import { REMINDERS_PATH, writeReminder, type Reminder } from "@/lib/reminders.client.ts";
 import { REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
 import type { ClaudeProject } from "../../server/claude.types.ts";
 
-const SEG = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 aria-checked:border-tone-info-border aria-checked:bg-tone-info-bg aria-checked:text-tone-info-fg hover:bg-surface-hover aria-checked:hover:bg-tone-info-bg";
+const SAY = words(
+  {
+    addIt: "add the reminder", saveIt: (id: string) => `save reminder ${id}`, reminder: "Reminder", ask: "What should claude-manager remind you of?", when: "When", reminds: "Reminds", pick: "Pick…", where: "Where",
+    everywhere: "Shows in every project and at every session start.", here: "Shows only in this project's sessions.", global: "Global", one: "A project", project: "Project", choose: "Choose a project", noProjects: "No projects yet. Open a folder in Workspace first.",
+    telegram: "Send to Telegram when due", unlinked: "Telegram not linked", cancel: "Cancel", saving: "Saving…", save: "Save", add: "Add reminder", edit: "Edit reminder", couldnt: (what: string, why: string) => couldnt(what, why),
+  },
+  {
+    addIt: "menambah pengingat", saveIt: (id) => `menyimpan pengingat ${id}`, reminder: "Pengingat", ask: "claude-manager perlu mengingatkan Anda tentang apa?", when: "Kapan", reminds: "Mengingatkan", pick: "Pilih…", where: "Di mana",
+    everywhere: "Tampil di semua proyek dan di setiap awal sesi.", here: "Hanya tampil di sesi proyek ini.", global: "Global", one: "Satu proyek", project: "Proyek", choose: "Pilih proyek", noProjects: "Belum ada proyek. Buka folder di Workspace dulu.",
+    telegram: "Kirim ke Telegram saat jatuh tempo", unlinked: "Telegram belum terhubung", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan", add: "Tambah pengingat", edit: "Edit pengingat", couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+  },
+);
+
+const SEG ="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 aria-checked:border-tone-info-border aria-checked:bg-tone-info-bg aria-checked:text-tone-info-fg hover:bg-surface-hover aria-checked:hover:bg-tone-info-bg";
 
 /** Radio buttons as a segmented row; arrows move like a native radio group. */
 function Choice({ label, value, options, onChange }: { label: string; value: string; options: { id: string; label: string; icon?: ReactNode }[]; onChange: (v: string) => void }) {
@@ -59,41 +73,42 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
       const res = editing ? await writeReminder("PATCH", `${REMINDERS_PATH}/${editing.id}`, draftBody(d, editing)) : await writeReminder("POST", REMINDERS_PATH, draftBody(d));
       onDone(res.reminder, editing ? "saved" : "added");
     } catch (err) {
-      setFailure(couldnt(editing ? `save reminder ${editing.id}` : "add the reminder", err instanceof Error ? err.message : String(err)));
+      setFailure(SAY().couldnt(editing ? SAY().saveIt(editing.id) : SAY().addIt, err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
   };
   const len = d.text.trim().length;
+  const t = SAY();
 
   return (
     <form onSubmit={(e) => void submit(e)} noValidate className="mt-4 flex flex-col gap-5">
-      <Field id="rem-text" label="Reminder" error={errors.text} aside={<span className={cn("text-xs tabular-nums", len > REMINDER_TEXT_MAX * 0.9 ? "text-tone-warning-fg" : "text-muted-foreground")}>{len} / {REMINDER_TEXT_MAX}</span>}>
-        <textarea id="rem-text" value={d.text} onChange={(e) => set("text", e.target.value)} rows={3} autoFocus aria-invalid={!!errors.text || undefined} placeholder="What should claude-manager remind you of?" className={INPUT} />
+      <Field id="rem-text" label={t.reminder}error={errors.text} aside={<span className={cn("text-xs tabular-nums", len > REMINDER_TEXT_MAX * 0.9 ? "text-tone-warning-fg" : "text-muted-foreground")}>{len} / {REMINDER_TEXT_MAX}</span>}>
+        <textarea id="rem-text" value={d.text} onChange={(e) => set("text", e.target.value)} rows={3} autoFocus aria-invalid={!!errors.text || undefined} placeholder={t.ask} className={INPUT} />
       </Field>
-      <Field id="rem-when" label="When" error={errors.when} hint={due ? <span className="inline-flex items-center gap-1.5">Reminds <DueChip r={{ due, status: "open" }} now={Date.now()} /></span> : undefined}>
-        <Choice label="When" value={d.when} onChange={(v) => set("when", v)} options={[...DUE_PRESETS.map((p) => ({ id: p.id, label: p.label })), { id: PICK, label: "Pick…" }]} />
+      <Field id="rem-when" label={t.when} error={errors.when} hint={due ? <span className="inline-flex items-center gap-1.5">{t.reminds} <DueChip r={{ due, status: "open" }} now={Date.now()} /></span> : undefined}>
+        <Choice label={t.when} value={d.when} onChange={(v) => set("when", v)} options={[...DUE_PRESETS.map((p) => ({ id: p.id, label: p.label })), { id: PICK, label: t.pick }]} />
         {d.when === PICK && <input id="rem-when" type="datetime-local" value={d.pick} onChange={(e) => set("pick", e.target.value)} aria-invalid={!!errors.when || undefined} className={INPUT} />}
       </Field>
-      <Field id="rem-scope" label="Where" error={errors.project} hint={d.global ? "Shows in every project and at every session start." : "Shows only in this project's sessions."}>
-        <Choice label="Where" value={d.global ? "global" : "project"} onChange={(v) => set("global", v === "global")}
-          options={[{ id: "global", label: "Global", icon: <Globe aria-hidden className="size-4" /> }, { id: "project", label: "A project", icon: <Folder aria-hidden className="size-4" /> }]} />
-        {!d.global && <Picker id="rem-scope" label="Project" placeholder="Choose a project" options={options} value={d.project} onChange={(v) => set("project", v)} loading={projects.loading}
-          invalid={!!errors.project} empty="No projects yet. Open a folder in Workspace first." />}
+      <Field id="rem-scope" label={t.where} error={errors.project} hint={d.global ? t.everywhere : t.here}>
+        <Choice label={t.where} value={d.global ? "global" : "project"} onChange={(v) => set("global", v === "global")}
+          options={[{ id: "global", label: t.global, icon: <Globe aria-hidden className="size-4" /> }, { id: "project", label: t.one, icon: <Folder aria-hidden className="size-4" /> }]} />
+        {!d.global && <Picker id="rem-scope" label={t.project} placeholder={t.choose} options={options} value={d.project} onChange={(v) => set("project", v)} loading={projects.loading}
+          invalid={!!errors.project} empty={t.noProjects} />}
       </Field>
       {!editing && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
             <input type="checkbox" className="size-4 accent-primary" checked={d.telegram} onChange={(e) => set("telegram", e.target.checked)} />
-            Send to Telegram when due
+            {t.telegram}
           </label>
-          {tg?.status && !tg.status.owner && <span className="text-xs text-muted-foreground">Telegram not linked</span>}
+          {tg?.status && !tg.status.owner && <span className="text-xs text-muted-foreground">{t.unlinked}</span>}
         </div>
       )}
       {failure && <p role="alert" className="text-sm text-tone-danger-fg">{failure}</p>}
       <div className="sticky bottom-0 -mx-4 flex justify-end gap-2 border-t bg-card px-4 pt-3 sm:-mx-5 sm:px-5">
-        <Button type="button" variant="outline" className="max-sm:min-h-11 max-sm:flex-1" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button type="submit" className="max-sm:min-h-11 max-sm:flex-1" disabled={busy}>{busy ? "Saving…" : editing ? "Save" : "Add reminder"}</Button>
+        <Button type="button" variant="outline" className="max-sm:min-h-11 max-sm:flex-1" disabled={busy} onClick={onClose}>{t.cancel}</Button>
+        <Button type="submit" className="max-sm:min-h-11 max-sm:flex-1" disabled={busy}>{busy ? t.saving : editing ? t.save : t.add}</Button>
       </div>
     </form>
   );
@@ -102,7 +117,7 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
 /** Add or edit one reminder: text, when (presets or a picked time) and where (Global or a project). Mounted only while open. */
 export function ReminderSheet({ open, editing, initial, onDone, onClose }: { open: boolean; editing?: Reminder; initial?: Partial<ReminderDraft>; onDone: (r: Reminder, how: "added" | "saved") => void; onClose: () => void }) {
   return (
-    <ReminderModal open={open} title={editing ? "Edit reminder" : "Add reminder"} onClose={onClose}>
+    <ReminderModal open={open} title={editing ? SAY().edit : SAY().add} onClose={onClose}>
       <Form editing={editing} initial={initial} onDone={onDone} onClose={onClose} />
     </ReminderModal>
   );
