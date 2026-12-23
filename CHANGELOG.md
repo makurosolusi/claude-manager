@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.31.1] - 2026-12-23
+
+### Added
+- **You hear what happened.** A private chat message, a message for a manager and one that needs your yes or no now each have their own sound, also softly when a manager answers by itself. A message that Central only read stays on screen until you close it. [Open Sounds](#/settings/notifications?focus=sounds)
+
+### Changed
+- **The floating robot waits for voice.** It stays in the header until voice is set up, then opens by itself. [Open Settings › Voice](#/settings/voice)
+- **Contacts shows who their managers are.** Each manager is listed with its project: click the name to message it, or "@" (also typed in the chat box) to mention it in your chat.
+
+### Fixed
+- Opening a browser no longer fails with "Streaming is not enabled for this session", and the dashboard waits for a browser to finish opening before it starts its live view.
+- **Messages from other devices reach your manager without a click.** Central now gets every message written to it, also in a conversation a friend started. It reads them, tells you what came in and does not answer; the conversation says "Read by" with its name. Messages that were still waiting go in by themselves, also after the hourly limit. When one does wait for you, the conversation says why. [Open Inbox](#/inbox)
+
 ## [3.31.0] - 2026-12-22
 
 ### Added
