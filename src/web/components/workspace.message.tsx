@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Brain, Check, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import { ImageGrid } from "@/components/chat.images.tsx";
@@ -14,13 +14,13 @@ import { thoughtLabel } from "@/lib/workspace.model.ts";
 /** How long the Copy button shows "Copied", in ms. */
 const COPIED_MS = 1500;
 
-/** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). */
-export const Prose = ({ text, caret = false }: { text: string; caret?: boolean }) => (
+/** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). Its markdown is read again only when the text changes. */
+export const Prose = memo(({ text, caret = false }: { text: string; caret?: boolean }) => (
   <div className="flex min-w-0 flex-col gap-3 text-[15px] leading-[1.7] break-words [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0">
     <PathsProvider text={text} caret={caret}><Markdown text={plainMarkers(text)} /></PathsProvider>
     {caret && <p className="-mt-3"><StreamCaret /></p>}
   </div>
-);
+));
 
 /** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open; `owner` is the message uuid once it is stored. */
 export const UserBubble = ({ children, images, owner }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string }) => (

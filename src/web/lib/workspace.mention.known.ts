@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listDir, parentOf, whyFailed } from "./workspace.files.ts";
 
 // Which bare `@name` mentions (Makefile, `@scope/pkg`) name real project files, so only those become chips. One folder
@@ -34,5 +34,7 @@ export function useKnownPaths(root: string | undefined, candidates: readonly str
     Promise.all(want.split("\n").map((d) => namesIn(root, d))).then((lists) => { if (alive) setFound(new Set(lists.flat())); });
     return () => { alive = false; };
   }, [root, want]);
-  return (path) => found.has(path) || extra.includes(path);
+  // The same function while its answers are the same: every message of his is drawn again when it changes.
+  const more = [...new Set(extra)].sort().join("\n");
+  return useMemo(() => { const known = new Set([...found, ...more.split("\n")]); return (path: string) => path !== "" && known.has(path); }, [found, more]);
 }

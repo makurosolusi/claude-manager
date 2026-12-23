@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shiftMarks } from "../../attachments/picture.marks.ts";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
@@ -169,6 +169,11 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const said = [...s.view.chat.messages.filter((x) => x.role === "user").map((x) => x.text), ...act.earlier.items.filter((x) => x.role === "user").map((x) => x.text), ...out.pending.map((p) => p.text)];
   const known = useKnownPaths(root?.id, said.flatMap(mentionCandidates), changes.entries.flatMap((e) => e.files.map((f) => f.path)));
 
+  // The same objects while they say the same: every row of the chat is drawn again when one of these changes (ChatThread keeps its rows).
+  const paths = useMemo(() => ({ root: root?.id, onOpenFile }), [root?.id, onOpenFile]);
+  const logFor = useCallback<NonNullable<Crew["logFor"]>>((w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }), [files, sid, id]);
+  const changesOf = useCallback((uuid: string) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />, [changes.entries, onOpenChanges, readOnly, root?.id]);
+
   if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
   if (s.load.state === "not-found" || s.load.state === "outside") return <Gone root={root} />;
   if (s.load.state === "host-down") return <HostDownCard cause={s.load.cause} stoppedByOwner={s.load.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
@@ -213,7 +218,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: chat.servedModel ?? meta.model ?? m.model ?? undefined, mood: live ? (idleShell ? "waiting" : activity.mood) : outcome ?? undefined,
     entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined, hidePaths,
     workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: setOpenWorker, card: board.board?.card ?? null,
-    logFor: (w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }),
+    logFor,
   };
   const runMood = idleShell ? "waiting" : activity.mood;
   const runLabel = idleShell ? "Waiting on a background command" : activity.label;
@@ -252,12 +257,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">Dismiss</button></p></div>}
       {!empty && !startup && board.board?.journeys?.length ? <div ref={scroll.aboveRef} className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} hidePaths={hidePaths} onAnswer={fold.write} folded={!scroll.atBottom} onShown={setCardShown}
         team={joined ? { word: slimLabel(workingNow(s.view.workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div> : null}
-      <PathContext.Provider value={{ root: root?.id, onOpenFile }}>
+      <PathContext.Provider value={paths}>
       <div className="relative flex min-h-0 flex-1 flex-col">
       <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
         <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={central} onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread fates={board.board?.fates} newAt={newAt} crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={turnRuns} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
+            : <ChatThread fates={board.board?.fates} newAt={newAt} crew={crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} running={turnRuns} footer={changesOf} answered={cards.approvals.filter((x) => x.status !== "pending")} onRefill={refill} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} onRetryPending={canSend ? (key) => { setStopped(false); out.retry(key); } : undefined} onEditPending={editPending} after={after} onRetry={!canSend ? undefined :(t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </ScrollPane>
