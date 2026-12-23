@@ -7,6 +7,7 @@ import { makeSpeechModule } from "../src/server/speech.api.ts";
 import { makeSpeechUsageModule } from "../src/server/speech.usage.api.ts";
 import { keyPrint, SpeechHealth } from "../src/speech/speech.health.ts";
 import { AUDIO_MAX_BYTES } from "../src/speech/speech.listen.ts";
+import type { MacVoice } from "../src/speech/speech.mac.ts";
 import type { UsageRow } from "../src/speech/speech.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -21,7 +22,7 @@ let vault: Map<string, string>;
 let cfg: Config;
 let rows: UsageRow[];
 let mod: ReturnType<typeof makeSpeechModule>;
-let makeMod: (builtIn?: Parameters<typeof makeSpeechModule>[0]["builtIn"]) => ReturnType<typeof makeSpeechModule>;
+let makeMod: (builtIn?: MacVoice | null) => ReturnType<typeof makeSpeechModule>;
 let transcribeStatus = 200;
 let seenAuth: string[] = [];
 let seenLang: unknown[] = [];
