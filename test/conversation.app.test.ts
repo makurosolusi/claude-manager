@@ -174,10 +174,10 @@ describe("surviving a route change", () => {
     await advance(0);
     const render = (managerId: string) => renderToStaticMarkup(createElement(VoiceButton, { managerId, canConverse: true, canSwitch: true, working: false, send: () => undefined, onText: () => undefined }));
     // On: the one button shows it and ends it with one click, the state in words beside it.
-    expect(render(M)).toMatch(/<button[^>]*aria-label="End conversation"[^>]*aria-pressed="true"/);
+    expect(render(M)).toMatch(/<button[^>]*data-focus-skip=""[^>]*aria-label="End conversation"[^>]*aria-pressed="true"/); // a click on it is not pointing
     expect(render(M)).toMatch(/role="status"[^>]*>Listening…</);
     expect(render(M)).not.toContain('aria-label="Talk"');
-    expect(render("other")).toMatch(/<button[^>]*aria-label="Talk"[^>]*aria-pressed="false"/);
+    expect(render("other")).toMatch(/<button[^>]*data-focus-skip=""[^>]*data-talk="idle"[^>]*aria-label="Talk"[^>]*aria-pressed="false"/);
     expect(render("other")).not.toContain("End conversation");
     closeManagersSocket(); // the render opened it
     stopConversation();
