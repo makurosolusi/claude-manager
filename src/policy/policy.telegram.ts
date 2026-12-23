@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { HOST_ONLY_SECRETS, SECRET_CODE_NAMES } from "../secrets/secrets.names.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
+import { isPlainDevLine } from "./policy.plain.line.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
@@ -205,7 +206,8 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
   if (NAMED_RE.test(text) || text.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && inTelegramState(w, undefined, home))) return true;
   if (API_RE.test(text) && NET_RE.test(text)) return true; // curl, a function or alias wrapping it, a heredoc to a runtime
   if (VERB_RE.test(text) && calls.some((c) => RUNTIMES.test(baseName(c.argv[0] ?? "")))) return true;
-  return SECRET_CODE_RE.test(text) && calls.some(runsCode); // inline runtime code (`-e`, `-c`, a heredoc) that imports what reads the vault
+  // Inline runtime code (`-e`, `-c`, a heredoc) that imports what reads the vault; not a test file's name beside `bunx tsc`.
+  return SECRET_CODE_RE.test(text) && calls.some(runsCode) && !(dialect === "sh" && isPlainDevLine(command, calls));
 }
 
 /**
