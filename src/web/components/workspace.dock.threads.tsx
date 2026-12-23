@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
+import { LOOP_STOP } from "@/lib/inbox.thread.view.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
 import { fetchThread, fetchThreads, postToThread, type PeerThread, type PeerThreadView } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
@@ -42,7 +43,7 @@ export function ThreadRows({ threads, openId, onOpen, panel = false }: { threads
               </span>
               <span className="flex w-full min-w-0 flex-wrap gap-1 text-[11px] text-muted-foreground">
                 <span className="rounded-full border px-1.5">{scopeText(t)}</span>
-                {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">Paused after 20 messages</span>}
+                {t.paused && <span className="rounded-full border border-tone-warning-border px-1.5">{`Paused after ${LOOP_STOP} messages`}</span>}
                 {t.pair && t.title && <span className="w-full min-w-0 truncate">{t.title}</span>}
               </span>
             </button>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { LoaderCircle, Pause, Play } from "lucide-react";
 import type { RecDetail } from "../../notes/notes.rec.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { RecorderBig, useRecordsHere } from "@/components/recording.wave.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -288,10 +289,12 @@ export function lengthText(seconds: number): string {
 }
 
 const NOTE_LINE = "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm";
-/** Above the player: how far the text and the summary are, and what went wrong. Nothing when all is done. */
-export function RecordingHead({ rec, readOnly, hidden }: { rec: RecordingState; readOnly: boolean; /** Privacy mode is on: voices and words stay off the screen. */ hidden?: boolean }) {
+/** Above the player: the big recorder while this tab records the note, then how far the text and the summary are, and what went wrong. Nothing when all is done. */
+export function RecordingHead({ rec, id, readOnly, hidden }: { rec: RecordingState; /** The note's id. */ id: string; readOnly: boolean; /** Privacy mode is on: voices and words stay off the screen. */ hidden?: boolean }) {
   const { detail: d, error } = rec;
+  const here = useRecordsHere(id);
   if (hidden) return <p className={cn(NOTE_LINE, "text-muted-foreground")}>{REC_HIDDEN}</p>;
+  if (here) return <RecorderBig note={id} />;
   if (!d) return error ? <p role="alert" className="text-sm text-tone-danger-fg">The recording could not be read: {error}</p> : <Skeleton label="Loading the recording" className="h-12" />;
   const { note } = d.recording;
   return (

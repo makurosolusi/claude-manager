@@ -107,8 +107,9 @@ export interface MessageView {
   at: number;
   /** A message they wrote later was here first: "Arrived late". */
   late?: true;
-  /** deleted: "This message was deleted". unknown: "Update claude-manager to open this message." Both have empty text. */
-  kind: "msg" | "deleted" | "unknown";
+  /** deleted: "This message was deleted". unknown: "Update claude-manager to open this message." Both have empty text.
+   * joined: they joined with the owner's code; the text is the name their device had then. Made here, never sent. */
+  kind: "msg" | "deleted" | "unknown" | "joined";
   text: string;
   quote: QuoteView | null;
   file: FileView | null;

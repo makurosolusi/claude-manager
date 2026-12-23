@@ -3,14 +3,15 @@ import { writeAudit } from "./peers.audit.ts";
 import { bodyOf, finish, gate, type Job } from "./peers.auto.ts";
 import { isAuto, type ChatCtx, type LocalManager } from "./peers.chat.types.ts";
 import { getContact } from "./peers.contacts.ts";
-import { DIRECT_TURNS_PER_HOUR, holdForOwner, messageSettings, type HeldWhy } from "./peers.review.ts";
+import { limitFreeAt } from "./peers.pace.ts";
+import { holdForOwner, LIMIT_REASONS, messageSettings, type HeldWhy } from "./peers.review.ts";
 import { isDirect } from "./peers.settings.ts";
-import { allow, announce, insertWork } from "./peers.thread.ts";
+import { announce, insertWork } from "./peers.thread.ts";
 import type { Identity } from "./peers.types.ts";
 
 // Messages that wait although nobody has to decide on them (#323): from before messages went straight to the manager, from while the
-// switch was off or its gate shut, and what the hourly limit held back. Each round of the host looks at them, so they go in after an
-// update, when the owner turns the switch on, and when the hour is over. Queuing one moves it out of "waiting" for good in the same
+// switch was off or its gate shut, and what came over the arrival limits. Each round of the host looks at them, so they go in after an
+// update, when the owner turns the switch on, and when the hour has room again; how fast they then go is the pace's (peers.pace.ts). Queuing one moves it out of "waiting" for good in the same
 // transaction, so none goes twice. A request for work (`ask`), and a message a manager already had, stay the owner's.
 
 /** What Central couldn't take is tried again after this long, or as soon as its state changes to one that can. */
@@ -25,9 +26,9 @@ const waitingRows = (db: Database, now: number): Waiting[] => (db.query(`SELECT 
     AND NOT EXISTS (SELECT 1 FROM work w WHERE w.done = 0 AND w.from_device = r.from_device AND w.msg_id = r.msg_id)
   ORDER BY m.at, m.rowid`).all(now) as Waiting[]).filter((r) => { const m = bodyOf(db, r.from_device, r.msg_id); return m !== null && !isAuto(m); });
 
-/** The owner was told that this message waits for him. One over the hourly limit goes in by itself, so its arrival tells him nothing. */
+/** The owner was told that this message waits for him. One over an arrival limit goes in by itself, so its arrival tells him nothing. */
 const wasTold = (db: Database, r: Pick<Job, "from_device" | "msg_id">): boolean =>
-  db.query("SELECT 1 FROM audit WHERE device = ? AND msg = ? AND (action = 'hold' OR (action = 'arrive-waiting' AND detail IS NOT 'direct-limit'))").get(r.from_device, r.msg_id) !== null;
+  db.query("SELECT 1 FROM audit WHERE device = ? AND msg = ? AND (action = 'hold' OR (action = 'arrive-waiting' AND COALESCE(detail, '') NOT IN (?, ?)))").get(r.from_device, r.msg_id, ...LIMIT_REASONS) !== null;
 
 /** Stores why a message waits. One that was to go in by itself and now doesn't is told to the owner, unless he knows. */
 function setHeld(db: Database, me: string, r: Waiting, held: HeldWhy | null): void {
@@ -90,17 +91,17 @@ export function giveWaiting(ctx: ChatCtx, db: Database, me: Identity, now = Date
   const settings = messageSettings(db);
   for (const r of waitingRows(db, now)) {
     const contact = getContact(db, r.from_device);
-    if (!contact || !isDirect(settings, contact)) { setHeld(db, me.deviceId, r, null); continue; }
+    const limited = r.held === "limit"; // the reply desk may answer it as well, so the switch doesn't matter
+    if (!contact || (!limited && !isDirect(settings, contact))) { setHeld(db, me.deviceId, r, null); continue; }
+    if (limited && limitFreeAt(db, r.from_device, now) > now) continue;
     const g = gate(ctx, db, me, { ...r, seq: 0, kind: "desk" }, "manager");
+    if (!g.ok && g.hold && limited) continue;
     if (!g.ok) { setHeld(db, me.deviceId, r, null); continue; }
     if (r.held === "unable" && !mayRetry(db, r.target, g.manager, now)) continue;
     const key = `${r.from_device} ${r.thread_id} ${r.target}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
-  for (const group of groups.values()) { // one turn each, so each counts once
-    if (allow(db, `direct:${group[0]!.from_device}`, DIRECT_TURNS_PER_HOUR, now)) queue(db, group, now);
-    else for (const r of group) setHeld(db, me.deviceId, r, "limit");
-  }
+  for (const group of groups.values()) queue(db, group, now);
 }
 
 /** These messages wait for the owner, for the reason `held`. He is told of each once, also when it was tried again in between. */
@@ -111,12 +112,11 @@ export function holdAll(db: Database, me: string, jobs: readonly Pick<Job, "from
   }
 }
 
-/** Central refused one conversation's messages: they wait until it is worth another try, and the turn it didn't take is not counted. */
+/** Central refused one conversation's messages: they wait until it is worth another try. */
 export function holdUnable(db: Database, me: string, jobs: readonly Job[], m: LocalManager, now: number): void {
   const first = jobs[0];
   if (!first) return;
   db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(refusalKey(first.target), JSON.stringify({ at: now, shut: m.shut === true } satisfies Refusal));
-  db.query("DELETE FROM rate WHERE rowid = (SELECT rowid FROM rate WHERE key = ? ORDER BY at DESC LIMIT 1)").run(`direct:${first.from_device}`);
   holdAll(db, me, jobs, "unable");
 }
 

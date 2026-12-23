@@ -3,7 +3,8 @@ import { readText, sendText } from "../src/peers/peers.chat.actions.ts";
 import { runChat } from "../src/peers/peers.chat.command.ts";
 import { managerSender } from "../src/peers/peers.chat.ts";
 import { recordMessage } from "../src/peers/peers.db.ts";
-import { INCOMING_MAX, NEW_THREADS_PER_HOUR, REMOTE_TURNS_PER_HOUR, type ChatCtx, type ChatMsg, type LocalManager, type Sender } from "../src/peers/peers.chat.types.ts";
+import { countTurn, paceOf } from "../src/peers/peers.pace.ts";
+import { AUTO_TURN_LIMIT, DAY_TURNS, HOUR_TURNS, INCOMING_MAX, LOCAL_THREADS_PER_HOUR, NEW_THREADS_PER_HOUR, type ChatCtx, type ChatMsg, type LocalManager, type Sender } from "../src/peers/peers.chat.types.ts";
 import { getContact, saveContact } from "../src/peers/peers.contacts.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import type { HookInput } from "../src/policy/policy.types.ts";
@@ -86,8 +87,8 @@ describe("labels, titles and caps (re-review)", () => {
   test("a local manager may start only 5 new threads an hour", async () => {
     const s = await solo();
     const mine = `${s.me.deviceId}/web`;
-    const made = Array.from({ length: NEW_THREADS_PER_HOUR + 2 }, () => routeMessage(s.dev.db, s.me.deviceId, s.me.deviceId, s.msg({ members: [mine, `${s.me.deviceId}/api`], from: { handle: mine } })));
-    expect(made.filter(Boolean)).toHaveLength(NEW_THREADS_PER_HOUR);
+    const made = Array.from({ length: LOCAL_THREADS_PER_HOUR + 2 }, () => routeMessage(s.dev.db, s.me.deviceId, s.me.deviceId, s.msg({ members: [mine, `${s.me.deviceId}/api`], from: { handle: mine } })));
+    expect(made.filter(Boolean)).toHaveLength(LOCAL_THREADS_PER_HOUR);
   });
 
   test("a manager's shell may not start `mcp serve --manager <id>`: the hook asks, env cleared or not", () => {
@@ -113,31 +114,30 @@ describe("who may speak as a person", () => {
     }
   });
 
-  test("a remote device's human claim is not believed: it does not resume a paused thread, and it counts as a turn", async () => {
+  test("a remote device's human claim only resumes the loop count: its pace, and a refused thread, stay as they are", async () => {
     const s = await solo();
     const thread = newId();
     const send = (human: boolean) => routeMessage(s.dev.db, s.me.deviceId, REMOTE, s.msg({ thread, from: { human } }));
-    for (let i = 0; i < 20; i++) send(false);
-    expect(getThread(s.dev.db, thread)!.autoTurns).toBe(20);
+    for (let i = 0; i < AUTO_TURN_LIMIT; i++) send(false);
+    expect(getThread(s.dev.db, thread)).toMatchObject({ autoTurns: AUTO_TURN_LIMIT, needsOwnerAt: expect.any(Number) });
+    s.dev.db.query("UPDATE threads SET rejected_at = 1").run();
+    for (let i = 0; i < DAY_TURNS; i++) countTurn(s.dev.db, REMOTE, thread);
     send(true);
-    expect(getThread(s.dev.db, thread)).toMatchObject({ autoTurns: 20 });
-    expect(getThread(s.dev.db, thread)!.needsOwnerAt).not.toBeNull();
+    expect(getThread(s.dev.db, thread)).toMatchObject({ autoTurns: 0, needsOwnerAt: null });
+    expect(s.dev.db.query("SELECT rejected_at FROM threads").get()).toEqual({ rejected_at: 1 });
+    expect(paceOf(s.dev.db, REMOTE, thread).why).toBe("day");
   });
 });
 
 describe("flooding from one device", () => {
-  test("new threads and automatic turns are capped per device per hour", async () => {
+  test("new threads are all kept, and the turns they cause are capped per device", async () => {
     const s = await solo();
     const made = Array.from({ length: NEW_THREADS_PER_HOUR + 3 }, () => routeMessage(s.dev.db, s.me.deviceId, REMOTE, s.msg()));
-    expect(made.filter(Boolean)).toHaveLength(NEW_THREADS_PER_HOUR);
-    const threads = Array.from({ length: 3 }, () => newId());
-    // existing threads cannot be used to beat the cap either: the device's own turn budget runs out first
-    const wakeRows = () => (s.dev.db.query("SELECT COUNT(*) AS n FROM work WHERE kind = 'wake'").get() as { n: number }).n;
-    const before = wakeRows();
+    expect(made.every(Boolean)).toBe(true);
+    // Neither a new thread nor another one of its own beats the device's pace.
     const first = s.dev.db.query("SELECT id FROM threads LIMIT 1").get() as { id: string };
-    for (let i = 0; i < 30; i++) routeMessage(s.dev.db, s.me.deviceId, REMOTE, s.msg({ thread: first.id }));
-    expect(wakeRows() - before).toBeLessThanOrEqual(REMOTE_TURNS_PER_HOUR);
-    expect(threads).toHaveLength(3);
+    for (let i = 0; i < HOUR_TURNS; i++) countTurn(s.dev.db, REMOTE, first.id);
+    for (const thread of [first.id, newId()]) expect(paceOf(s.dev.db, REMOTE, thread)).toMatchObject({ why: "hour", at: expect.any(Number) });
   });
 });
 

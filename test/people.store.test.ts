@@ -7,7 +7,7 @@ import { filesDir, movingFiles, nextChunk, noteHave, openFile, stageFile } from 
 import { applyDelete, deleteChat, deleteMessage, prunePeople } from "../src/people/people.prune.ts";
 import { noteSent, outAccepted, outDropped, outQueue, queueReceipts, resealUndelivered, sentWithin } from "../src/people/people.out.ts";
 import {
-  addOutgoing, applyReceipts, chatDevices, chatList, chatPage, markRead, noteName, patchChat, saveSettings, sentView, storeIncoming,
+  addOutgoing, applyReceipts, chatDevices, chatList, chatPage, markRead, noteName, patchChat, saveSettings, sentView, storeIncoming, storeJoined,
 } from "../src/people/people.store.ts";
 import type { Envelope } from "../src/peers/peers.types.ts";
 import { sendFile } from "./people.files.helpers.ts";
@@ -220,6 +220,19 @@ describe("what the page gets", () => {
     expect(sentView(b.db, id(a), answer).quote).toEqual({ id: "message-1", mine: false, text: "m1", fileName: null, gone: false });
     deleteMessage(b.db, id(a), "message-1", { mine: false }, b.dir);
     expect(sentView(b.db, id(a), answer).quote).toMatchObject({ text: "", gone: true });
+  });
+
+  test("a joined row: unread with the cleaned name, no receipt goes out for it, and it can be deleted", () => {
+    storeJoined(b.db, id(a), " Ana\nLaptop ", T);
+    const { messages: [row], firstUnread } = chatPage(b.db, id(a));
+    expect(row).toMatchObject({ kind: "joined", mine: false, at: T, state: null });
+    expect(row!.text).toMatch(/^Ana.*Laptop$/); // one line
+    expect(firstUnread).toBe(row!.seq);
+    expect(queueReceipts(b.db, id(a))).toBe(false);
+    expect(markRead(b.db, id(a), row!.seq, T)).toBe(0);
+    expect(queueReceipts(b.db, id(a))).toBe(false);
+    deleteMessage(b.db, id(a), row!.id, { mine: false }, b.dir);
+    expect(chatPage(b.db, id(a)).messages[0]).toMatchObject({ kind: "deleted", text: "" });
   });
 
   test("the list: newest first, muted chats not counted, too old after 15 minutes online", async () => {

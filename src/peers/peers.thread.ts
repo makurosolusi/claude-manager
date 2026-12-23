@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { base32 } from "./peers.crypto.ts";
-import { AUTO_TURN_LIMIT, HUMAN_TAIL, isAuto, isTalk, isThreadId, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REMOTE_TURNS_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, HUMAN_TAIL, isAuto, isTalk, isThreadId, LOCAL_THREADS_PER_HOUR, MEMBERS_MAX, NEW_THREADS_PER_HOUR, RATE_WINDOW_MS, RELAY_MESSAGE_MAX, REVIEW_RATE_PER_HOUR, sealedSize, TEXT_MAX, TITLE_MAX, type ChatMsg, type Sender } from "./peers.chat.types.ts";
 import { cacheDirectory, deviceOfHandle, noteHeard, parseDirectory, senderLabel } from "./peers.directory.ts";
 import { getContact } from "./peers.contacts.ts";
 import { recordMessage } from "./peers.db.ts";
+import { isRepeat, ownerLetsGo, personWrote } from "./peers.pace.ts";
 import { mayReachAny } from "./peers.perms.ts";
-import { enqueue, getReview, messageSettings, REVIEW_RATE_PER_HOUR, DIRECT_TURNS_PER_HOUR, type DeskState, type ReviewState } from "./peers.review.ts";
+import { admit, enqueue, getReview, messageSettings, setDesk, type DeskState, type ReviewState } from "./peers.review.ts";
 import { stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { assertMayTalk, isDirect, wakeTargets } from "./peers.settings.ts";
@@ -89,6 +90,12 @@ export function friendStarted(db: Database, me: string, threadId: string): boole
   return first !== null && first.from_device !== me && getContact(db, first.from_device)?.trust !== "mine";
 }
 
+/** True when the manager `handle` of this device wrote the thread's first message. */
+export function openedBy(db: Database, me: string, threadId: string, handle: string): boolean {
+  const first = db.query("SELECT from_device, body FROM messages WHERE thread_id = ? ORDER BY rowid LIMIT 1").get(threadId) as { from_device: string; body: string } | null;
+  return first?.from_device === me && (JSON.parse(first.body) as Partial<ChatMsg>).from?.handle === handle;
+}
+
 /**
  * The members a friend's message may name. Of the owner's side only the one manager here it starts to write to, and this device's
  * person: others it lists (on this device or another of the owner's) would hear, and be woken by, what that manager answers.
@@ -124,7 +131,9 @@ export function deliverMessage(db: Database, me: string, fromDevice: string, msg
   if (!r || deviceOfHandle(r.target) !== me || isHuman(r.target)) return false;
   return db.transaction(() => {
     // Whatever was still going to answer it is replaced: the manager itself does. One that got it before may get it again.
-    db.query("UPDATE work SET done = 1 WHERE kind IN ('desk', 'reply') AND done = 0 AND from_device = ? AND msg_id = ?").run(fromDevice, msgId);
+    db.query("UPDATE work SET done = 1 WHERE kind IN ('desk', 'reply', 'wake') AND done = 0 AND from_device = ? AND msg_id = ?").run(fromDevice, msgId);
+    // One that waited only for a limit has nothing left to wait for.
+    db.query("UPDATE review SET state = 'direct', held = NULL, decided_at = ?, decided_by = 'system' WHERE from_device = ? AND msg_id = ? AND state = 'waiting' AND ask IS NULL AND held = 'limit'").run(now, fromDevice, msgId);
     db.query("DELETE FROM work WHERE kind = 'talk' AND done = 1 AND from_device = ? AND msg_id = ?").run(fromDevice, msgId);
     return insertWork(db, "talk", fromDevice, msgId, r.target, r.threadId, now);
   }).immediate();
@@ -143,15 +152,10 @@ export function allow(db: Database, key: string, max: number, now: number): bool
   return true;
 }
 
-/** When the hourly limit lets this device's next message through again; `now` when it is not used up. */
-export function directFreeAt(db: Database, device: string, now = Date.now()): number {
-  const nth = db.query("SELECT at FROM rate WHERE key = ? ORDER BY at DESC LIMIT 1 OFFSET ?").get(`direct:${device}`, DIRECT_TURNS_PER_HOUR - 1) as { at: number } | null;
-  return Math.max(now, (nth?.at ?? 0) + RATE_WINDOW_MS);
-}
-
 /**
- * Checks and applies one message on this device: sender really is on `fromDevice`, thread and members, the loop guard, and
- * the work for the host (wake rows for local members, the desk's reply to a friend, answers for calls and directory requests). False means it was refused.
+ * Checks and applies one message on this device: sender really is on `fromDevice`, thread and members, the count of machine messages in a
+ * row, and the work for the host (wake rows for local members, the desk's reply to a friend, answers for calls and directory requests).
+ * False means it was refused. How many or how fast never refuses another device's message: its work waits (peers.pace.ts).
  */
 export function routeMessage(db: Database, me: string, fromDevice: string, msg: ChatMsg, now = Date.now()): boolean {
   const from = msg.from;
@@ -174,51 +178,55 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
   }
   if (msg.k !== "msg" || !isThreadId(msg.thread) || !Array.isArray(msg.members) || !msg.members.includes(from.handle) || msg.members.length > MEMBERS_MAX) return false;
   const members = msg.members.filter((h): h is string => typeof h === "string" && HANDLE_RE.test(h));
-  // "Human" is only believed for a person posting on this very device: a remote device's claim is just a manager's message.
+  // The owner is only a person posting on this very device. Another device can claim that a person wrote, and that starts the count of machine
+  // messages again, nothing more: in every other way it is a manager's message.
   const human = from.human === true && !remote;
+  const auto = isAuto(msg);
+  const person = from.human === true && !auto;
   const known = getThread(db, msg.thread);
   // A stranger cannot write into someone's thread; another device already in it may bring its own other managers in (a redirect
   // needs this). A manager on this device must be a member itself.
   if (known && !known.members.includes(from.handle) && !human && !(remote && known.members.some((h) => deviceOfHandle(h) === fromDevice))) return false;
-  // Per sender (each local manager too) and, for another device, per device as well so changing handles gains nothing.
-  if (!known && !human && (!allow(db, `thread:${from.handle}`, NEW_THREADS_PER_HOUR, now) || (remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now)))) return false; // a new thread id is not a fresh 20-turn budget
+  // New conversations: per local manager, which is refused, and per other device, whatever handles it uses, whose message is kept for later.
+  if (!known && !remote && !human && !allow(db, `thread:${from.handle}`, LOCAL_THREADS_PER_HOUR, now)) return false;
+  const crowded = !known && remote && !allow(db, `thread:${fromDevice}`, NEW_THREADS_PER_HOUR, now);
   const contact = remote ? getContact(db, fromDevice) : null;
   const friend = remote && contact?.trust !== "mine";
   const named = friend ? friendsMembers(db, me, known, members) : members;
   upsertThread(db, msg.thread, line(msg.title, TITLE_MAX), known && !known.members.includes(from.handle) ? [from.handle] : named, now);
   const t = getThread(db, msg.thread)!;
-  let wake = true;
   if (human) {
-    db.query("UPDATE threads SET auto_turns = 0, needs_owner_at = NULL, rejected_at = NULL WHERE id = ?").run(t.id);
-    db.query("DELETE FROM rate WHERE key LIKE 'turn:%'").run(); // the owner stepped in: every device's hourly turn budget starts again
-  } else if (t.autoTurns >= AUTO_TURN_LIMIT || (remote && !allow(db, `turn:${fromDevice}`, REMOTE_TURNS_PER_HOUR, now))) {
-    db.query("UPDATE threads SET needs_owner_at = ? WHERE id = ?").run(now, t.id);
-    wake = false;
-  } else db.query("UPDATE threads SET auto_turns = auto_turns + 1 WHERE id = ?").run(t.id);
+    db.query("UPDATE threads SET rejected_at = NULL WHERE id = ?").run(t.id);
+    ownerLetsGo(db, t.id, now);
+  } else if (person) personWrote(db, t.id);
+  else db.query("UPDATE threads SET auto_turns = MIN(auto_turns + 1, ?1), needs_owner_at = CASE WHEN auto_turns + 1 >= ?1 THEN COALESCE(needs_owner_at, ?2) END WHERE id = ?3").run(AUTO_TURN_LIMIT, now, t.id);
+  /** This message is the one that stopped the conversation: the owner is told once. */
+  const stopped = !person && t.needsOwnerAt === null && t.autoTurns + 1 >= AUTO_TURN_LIMIT;
+  const repeat = isRepeat(db, fromDevice, msg, now);
   // The owner's switches (peers.settings.ts): a device or manager turned off is neither woken nor queued; the message stays in the thread.
   const locals = t.members.filter((h) => deviceOfHandle(h) === me && h !== from.handle && !isHuman(h));
   const targets = wakeTargets(db, contact, human, locals);
-  const auto = isAuto(msg);
   if (friend) {
     // A friend's message wakes no manager (peers.review.ts): the reply desk answers it (peers.desk.ts), and only the owner's decision on it
-    // queues a wake (deliverReviewed). Known here already: no automatic reply in a paused or switched-off conversation, and none to what
-    // another desk wrote, or two desks would loop. The desk checks the rest. One review row per message (its key is sender and id), so
-    // with several local members only the first is the target; redirect reaches others.
+    // queues a wake (deliverReviewed). Known here already: no automatic reply in a switched-off conversation, and none to what another desk
+    // wrote, or two desks would loop, or to the same words again. The desk checks the rest. One review row per message (its key is sender
+    // and id), so with several local members only the first is the target; redirect reaches others.
     const target = targets[0] ?? locals[0];
     if (target) {
-      const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now);
-      const desk: DeskState | undefined = auto ? "quiet" : !wake || !targets.length ? "off" : undefined;
-      const direct = isDirect(messageSettings(db), contact);
-      const overDirect = direct && !desk && !allow(db, `direct:${fromDevice}`, DIRECT_TURNS_PER_HOUR, now);
-      const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over, directOver: overDirect, desk }, now);
+      const over = !allow(db, `review:${fromDevice}`, contact?.perms?.ratePerHour ?? REVIEW_RATE_PER_HOUR, now) || crowded;
+      const desk: DeskState | undefined = auto || repeat ? "quiet" : !targets.length ? "off" : undefined;
+      const state = enqueue(db, { from: fromDevice, id: msg.id, thread: t.id, target, perms: contact?.perms ?? null, overLimit: over && !desk, desk }, now);
       if (state === "direct" && !desk) insertWork(db, "desk", fromDevice, msg.id, target, t.id, now);
-      // Over the hourly limit it goes in by itself later (peers.waiting.ts): nothing for the owner to do.
-      announce(db, me, fromDevice, msg, target, state, state === "waiting" ? "handled" : state !== "direct" || (!desk && isDirect(messageSettings(db), contact)) ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : desk ? "unanswered" : undefined, now); // the manager itself hears an answer to what it asked
+      const open = !desk && !stopped;
+      // Over the hourly limit it goes in by itself later (peers.waiting.ts), and a repeat needs no answer: nothing for the owner to do.
+      announce(db, me, fromDevice, msg, target, state, state === "waiting" || (repeat && !auto) ? "handled" : state !== "direct" || (open && isDirect(messageSettings(db), contact)) ? undefined : awaitsAnswer(db, me, t.id) ? "answer" : open ? undefined : "unanswered", now); // the manager itself hears an answer to what it asked
     }
-  } else if (wake && !auto && (remote || !isTalk(msg)) && (remote ? mayReachAny(contact, "call") : human || !friendStarted(db, me, t.id))) {
+  } else if (!auto && (remote || !isTalk(msg)) && (remote ? mayReachAny(contact, "call") : human || !friendStarted(db, me, t.id))) {
     // In a thread a friend started, a manager answers that friend only: the friend, not the owner, may have put the others in it.
-    // Own devices skip review. Which project one may reach is checked again when waking (peers.wake.ts), where the project is known.
-    for (const h of targets) insertWork(db, "wake", fromDevice, msg.id, h, t.id, now);
+    // Own devices skip review; their row only says how it went. Which project one may reach is checked again when waking (peers.wake.ts), where the project is known.
+    if (remote && targets[0]) admit(db, { from: fromDevice, id: msg.id, thread: t.id, target: targets[0] }, now);
+    if (!repeat) for (const h of targets) insertWork(db, "wake", fromDevice, msg.id, h, t.id, now);
+    else if (remote) setDesk(db, fromDevice, msg.id, "quiet");
   }
   return true;
 }

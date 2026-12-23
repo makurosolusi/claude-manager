@@ -4,7 +4,7 @@ import { startPeople } from "../people/people.host.ts";
 import { listContacts } from "./peers.contacts.ts";
 import { openPeersDb, peersDbPath } from "./peers.db.ts";
 import { syncDirectories } from "./peers.directory.sync.ts";
-import { pollOnce } from "./peers.inbox.ts";
+import { pollOnce, receiveEarly } from "./peers.inbox.ts";
 import { hasOpenInvite } from "./peers.invite.ts";
 import { syncLinks } from "./peers.link.ts";
 import { sendRosters } from "./peers.mesh.ts";
@@ -16,7 +16,8 @@ import type { ChatCtx } from "./peers.chat.types.ts";
 // The host's side of peers: while this device has a link (or an open invite) it long-polls the relay, flushes the outbox and
 // refreshes presence. A device that never used peers does nothing: no file is made, no request is sent.
 
-const IDLE_MS = 30_000;
+/** With nobody linked: how soon a code made or entered on the page is noticed. */
+const IDLE_MS = 5_000;
 const POLLED_MS = 1_000;
 const DOWN_MS = 60_000;
 /** An old server is asked again this often (the owner may update it). */
@@ -30,6 +31,7 @@ export async function localChat(ctx: ChatCtx): Promise<void> {
   if (ctx.signal?.aborted || !existsSync(peersDbPath(ctx.dir ?? appDir()))) return;
   const db = openPeersDb(ctx.dir);
   try {
+    await receiveEarly(ctx, db);
     await chatTick(ctx, db);
     await syncDirectories(ctx, db); // here and not only after a poll: that one may wait long, and an Accept should show managers now
   } catch (err) {

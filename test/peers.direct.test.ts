@@ -3,13 +3,14 @@ import { dropMessageLock, writeMessageLock } from "../src/policy/message.lock.ts
 import { listAudit } from "../src/peers/peers.audit.ts";
 import { readText } from "../src/peers/peers.chat.actions.ts";
 import { managerSender } from "../src/peers/peers.chat.ts";
-import { AUTO_TURN_LIMIT } from "../src/peers/peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, HOUR_GAP_MS, HOUR_TURNS } from "../src/peers/peers.chat.types.ts";
 import { setBlocked } from "../src/peers/peers.contacts.ts";
 import { askOwner, messageTurnText } from "../src/peers/peers.direct.ts";
 import { setHiddenProjects } from "../src/peers/peers.identity.ts";
 import type { Perms } from "../src/peers/peers.perms.ts";
 import { changeSettings, reviewAct } from "../src/peers/peers.review.command.ts";
-import { DIRECT_TURNS_PER_HOUR, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { countTurn } from "../src/peers/peers.pace.ts";
+import { saveMessageSettings } from "../src/peers/peers.review.ts";
 import { newId, openThread, recordLocal, composeMessage } from "../src/peers/peers.thread.ts";
 import { REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
 import { cleanSetups, setup } from "./peers.direct.helpers.ts";
@@ -120,12 +121,18 @@ describe("by default a message goes to the manager", () => {
     }
   });
 
-  test("the direct-turn cap: ten automatic turns, then it waits for the owner (T-954)", async () => {
+  test("the device's turns are counted when given, not when a message comes in; one that has to wait stays queued (T-954)", async () => {
     const s = await setup();
-    const thread = newId();
-    const msgs = Array.from({ length: DIRECT_TURNS_PER_HOUR + 1 }, () => s.send({ thread }));
-    expect(msgs.slice(0, DIRECT_TURNS_PER_HOUR).map((m) => s.row(m)?.state)).toEqual(Array(DIRECT_TURNS_PER_HOUR).fill("direct"));
-    expect(s.row(msgs.at(-1)!)).toMatchObject({ state: "waiting" });
+    const thread = newId(), now = Date.now();
+    for (let i = 0; i < 5; i++) s.send({ thread });
+    await s.tick(now);
+    for (let i = 1; i < HOUR_TURNS; i++) countTurn(s.db, s.friend.deviceId, thread, now); // the five made one
+    const m = s.send({ thread });
+    await s.tick(now + 1);
+    expect(s.turns).toHaveLength(1);
+    expect(s.row(m)).toMatchObject({ state: "direct", desk: null });
+    await s.tick(now + HOUR_GAP_MS);
+    expect(s.turns).toHaveLength(2);
   });
 });
 
@@ -342,7 +349,7 @@ describe("passing on by hand", () => {
     expect(listAudit(s.db).some((a) => a.actor === "owner" && a.action === "message")).toBe(true);
   });
 
-  test("a card stays a card; a decided message, a hidden project and a paused conversation are refused with the reason", async () => {
+  test("a card stays a card; a stopped conversation goes on; a decided message and a hidden project are refused with the reason", async () => {
     const s = await setup();
     s.host.act = s.ask();
     const m = s.send();
@@ -354,7 +361,8 @@ describe("passing on by hand", () => {
     expect(s.turns).toHaveLength(2);
     expect(s.row(m)).toMatchObject({ state: "waiting" });
     s.db.query("UPDATE threads SET auto_turns = ?").run(AUTO_TURN_LIMIT);
-    await expect(reviewAct(s.ctx, s.db, "message", ref)).rejects.toThrow(/paused after 20/);
+    expect(await reviewAct(s.ctx, s.db, "message", ref)).toMatchObject({ delivered: true });
+    expect(s.db.query("SELECT auto_turns AS n FROM threads").get()).toEqual({ n: 0 });
     await setHiddenProjects(["web"], s.ctx.dir);
     await expect(reviewAct(s.ctx, s.db, "message", ref)).rejects.toThrow(/may not reach/);
     await reviewAct(s.ctx, s.db, "reject", ref);

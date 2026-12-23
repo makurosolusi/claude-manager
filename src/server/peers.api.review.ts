@@ -4,6 +4,7 @@ import { searchMessages } from "../peers/peers.chat.ts";
 import { listContacts } from "../peers/peers.contacts.ts";
 import { isHuman, storedMessage, type Thread } from "../peers/peers.thread.ts";
 import { auditPage, changeSettings, parseReviewId, REVIEW_STATES, reviewAct, reviewId, reviewList, type ReviewVerb } from "../peers/peers.review.command.ts";
+import { waitOf } from "../peers/peers.pace.ts";
 import { getReview, type DeskState, type ReviewRow, type ReviewState } from "../peers/peers.review.ts";
 import { settingsView } from "../peers/peers.settings.ts";
 import { isAuto, type ChatCtx, type ChatMsg, type LocalManager } from "../peers/peers.chat.types.ts";
@@ -15,7 +16,8 @@ import { maskDeep, maskPaths } from "./privacy.state.ts";
 
 // The friend-message review queue under /api/peers (peers.api.ts checks who may call; the writes are MANAGE_VERBS: this computer and
 // the owner's tunnel, never a phone or an agent). The same functions run behind `claude-manager peers review | forward | ...`.
-//   GET   /api/peers/review?state=waiting   { items, settings, untrusted }   (overdue items first become "expired")
+//   GET   /api/peers/review?state=waiting   { items, settings, untrusted }   (overdue items first become "expired"); an item, like a message
+//         of a thread, says with why? and goesAt? (ms) what keeps it from its manager and until when (peers.pace.ts WaitWhy)
 //   POST  /api/peers/{forward,message,redirect,reject,reject-block}   { id: "<device>:<msg>", to? }   -> { item, delivered, relay? }
 //         forward: yes, the manager does it; message: the manager only reads and answers it (Central only reads), nothing is decided
 //   GET | PATCH /api/peers/message-settings   { talk, direct, stopAll, expiryDays } or { talk, device | manager }   -> the settings + devicesOff
@@ -112,7 +114,8 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
     if (!asked || !from || isHuman(from) || from.endsWith("/terminal")) return new Set();
     const rows = db.query(`SELECT r.from_device, r.msg_id FROM review r JOIN messages m ON m.from_device = r.from_device AND m.id = r.msg_id
       WHERE r.thread_id = ? AND r.state = 'direct' AND COALESCE(r.desk, '') NOT IN ('manager', 'manager-running') AND m.rowid > ?`).all(threadId, asked.rowid) as { from_device: string; msg_id: string }[];
-    return new Set(rows.filter((r) => contacts.get(r.from_device)?.blocked === false).map((r) => key(r.from_device, r.msg_id)));
+    // An own device's message has a row only to say how it went: it never asks for a tap.
+    return new Set(rows.filter((r) => { const c = contacts.get(r.from_device); return c?.blocked === false && c.trust !== "mine"; }).map((r) => key(r.from_device, r.msg_id)));
   }
 
   /**
@@ -149,7 +152,8 @@ export function inboxView(db: Database, me: Identity, managers: readonly LocalMa
           id: reviewId(r), state: r.state === "waiting" && r.expiresAt <= Date.now() ? "expired" as const : r.state, ask: r.ask === null ? null : cut(r.ask, ASK_MAX),
           expiresAt: r.expiresAt, ...(open.has(key(r.fromDevice, r.msgId)) ? { answer: true as const } : {}),
         };
-        return { who: person(m.from.handle), auto: m.auto === true, review, desk: deskOf(r), ...(r && reads(r) ? { reads: true as const } : {}) };
+        // Queued behind something is not "is replying": `why` says what it waits for, and `goesAt` until when.
+        return { who: person(m.from.handle), auto: m.auto === true, review, desk: deskOf(r), ...(r && reads(r) ? { reads: true as const } : {}), ...waitOf(db, me.deviceId, m.device, m.id, managers, me.hiddenProjects) };
       };
     },
   };

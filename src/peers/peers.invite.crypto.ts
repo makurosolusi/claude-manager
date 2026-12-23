@@ -23,9 +23,10 @@ export const acceptProof = (secret: string, inviter: string, acceptor: string): 
 /** The text the joiner signs with its Ed25519 key inside its sealed answer. */
 export const joinedText = (inviteId: string, inviter: string, joiner: string): string => `v1|joined|${inviteId}|${inviter}|${joiner}`;
 
-/** `cm-link:<inviter id>-<secret>` to its parts; null for anything else. */
+/** The `cm-link:<inviter id>-<secret>` inside any text (a whole pasted message), or a bare `<inviter id>-<secret>`, to its parts; null without one. */
 export function parseLink(text: string): { inviter: string; secret: string } | null {
-  const m = /^(?:CM-LINK:)?([0-9A-Z]{16})-([0-9A-Z]{16})$/.exec(text.trim().toUpperCase());
+  const all = text.toUpperCase();
+  const m = /CM-LINK:\s*([0-9A-Z]{16})-([0-9A-Z]{16})(?![0-9A-Z])/.exec(all) ?? /(?<![0-9A-Z-])([0-9A-Z]{16})-([0-9A-Z]{16})(?![0-9A-Z-])/.exec(all);
   return m?.[1] && m[2] ? { inviter: m[1], secret: m[2] } : null;
 }
 

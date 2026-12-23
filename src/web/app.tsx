@@ -8,7 +8,7 @@ import { ShowOffers } from "@/components/show.toast.tsx";
 import { PeerNotices } from "@/components/peer.notice.tsx";
 import { DriveLayer } from "@/components/drive.layer.tsx";
 import { CompanionLayer } from "@/components/companion.layer.tsx";
-import { REC_BAR_ROOM, REC_BAR_ROOM_STICKY, RecordingBar } from "@/components/recording.bar.tsx";
+import { RecordingPill } from "@/components/recording.pill.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
@@ -17,7 +17,6 @@ import { SelectionToolbar } from "@/components/selection.toolbar.tsx";
 import { WhatsnewToast } from "@/components/whatsnew.toast.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { cn } from "@/lib/cn.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
@@ -85,7 +84,7 @@ export function App() {
   }, [canToggle, sidebar.toggle]);
 
   return (
-    <div className={cn("flex min-h-dvh", REC_BAR_ROOM, !full && !fill && REC_BAR_ROOM_STICKY)}>
+    <div className="flex min-h-dvh">
       <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>Skip to content</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
@@ -103,7 +102,6 @@ export function App() {
             <span>{bindNote(location.hostname, location.port)}</span>
           </div>
         </footer>}
-        <RecordingBar />
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <AgentFileHost />
@@ -114,6 +112,7 @@ export function App() {
       <PeerNotices />
       <DriveLayer />
       <CompanionLayer route={route} />
+      <RecordingPill />
       {voice.toast && <Toast tone="info" autoDismissMs={TOAST_MS} onClose={voice.close}>{voice.toast.text}</Toast>}
     </div>
   );

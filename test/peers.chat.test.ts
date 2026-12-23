@@ -91,7 +91,7 @@ describe("two devices through the relay", () => {
     expect(await readText(A.dev.ctx, A.dev.db, id)).toContain("Only the EUR ones");
   });
 
-  test("a thread pauses after 20 automatic turns and a person's post resumes it", async () => {
+  test("a thread stops after 40 automatic turns and a person's post on either side resumes it", async () => {
     const { A, B, fromA, fromB, idA, idB } = await twoDevices();
     await pump(findText(A.ctx, A.dev.db, A.managers, fromA, "", true, 5000), A, B);
     await openText(A.ctx, A.dev.db, A.managers, fromA, ["beta:billing"], "turn 1", "loop");
@@ -104,7 +104,7 @@ describe("two devices through the relay", () => {
       try {
         await sendText(h.ctx, h.dev.db, from, id, `turn ${sent + 1}`);
       } catch (err) {
-        expect((err as Error).message).toMatch(/paused after 20 automatic turns/);
+        expect((err as Error).message).toMatch(/paused after 40 automatic turns/);
         break;
       }
       await settle(A, B);
@@ -117,13 +117,12 @@ describe("two devices through the relay", () => {
     await expect(sendText(B.ctx, B.dev.db, fromB, id, "one more")).rejects.toThrow(/paused/);
     expect(B.wakes.length + A.wakes.length).toBe(before);
 
-    // alpha's owner posts as a person: alpha resumes, but beta does not believe a remote "human" claim
+    // alpha's owner posts as a person: that resumes both sides
     await sendText(A.ctx, A.dev.db, humanSender(idA), id, "please carry on");
     await settle(A, B);
-    expect(getThread(A.dev.db, id)).toMatchObject({ autoTurns: 0, needsOwnerAt: null });
-    expect(getThread(B.dev.db, id)!.autoTurns).toBe(AUTO_TURN_LIMIT);
-    await expect(sendText(B.ctx, B.dev.db, fromB, id, "still paused")).rejects.toThrow(/paused/);
-    // beta's own owner posts: that resumes beta
+    for (const h of [A, B]) expect(getThread(h.dev.db, id)).toMatchObject({ autoTurns: 0, needsOwnerAt: null });
+    // and so does beta's own
+    B.dev.db.query("UPDATE threads SET auto_turns = ?").run(AUTO_TURN_LIMIT);
     await sendText(B.ctx, B.dev.db, humanSender(idB), id, "go on");
     expect(getThread(B.dev.db, id)).toMatchObject({ autoTurns: 0, needsOwnerAt: null });
     await chatTick(B.ctx, B.dev.db, Date.now() + WAKE_GAP_MS + 1);

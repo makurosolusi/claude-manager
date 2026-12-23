@@ -17,21 +17,17 @@ export type ReviewState = "waiting" | "forwarded" | "redirected" | "rejected" | 
 export type DeskState = "running" | "replied" | "quiet" | "failed" | "off" | "manager-running" | "manager";
 export const givenToManager = (r: Pick<ReviewRow, "desk"> | null): boolean => r?.desk === "manager" || r?.desk === "manager-running";
 /**
- * Why a message waits although messages go straight to the manager. "unable": Central can't take a message turn; "limit": the hourly
- * limit, it goes in by itself (peers.waiting.ts). A row from before #326 may still say "first" until the next round of the host lets it in.
+ * Why a message waits although messages go straight to the manager. "unable": Central can't take a message turn; "limit": its device sent
+ * too many this hour, it goes in by itself (peers.waiting.ts). A row from before #326 may still say "first" until the next round of the host lets it in.
  */
 export type HeldWhy = "unable" | "limit";
 export type ReviewAction = "forward" | "redirect" | "reject" | "expire";
 export interface ReviewRow { fromDevice: string; msgId: string; threadId: string; target: string; toHandle: string | null; state: ReviewState; at: number; expiresAt: number; decidedAt: number | null; decidedBy: AuditActor | null; ask: string | null; desk: DeskState | null; held: HeldWhy | null }
 
 export const DAY_MS = 86_400_000;
-/** Messages one friend's device may send per hour before they are turned away as "limited". */
-export const REVIEW_RATE_PER_HOUR = 30;
-/** Direct turns one friend's device may cause per hour (T-954); beyond that a message waits until the hour is over (peers.waiting.ts). */
-export const DIRECT_TURNS_PER_HOUR = 10;
-/** At most one audit row for "limited" arrivals per device in this time. */
+/** At most one audit row for arrivals over the limit per device in this time. */
 export const LIMITED_AUDIT_GAP_MS = 3_600_000;
-export const SETTINGS_KEY = "messages:settings";
+export const SETTINGS_KEY ="messages:settings";
 
 /** `direct`: a message from another device goes to the manager itself, as a message it can only answer; off: friends get the reply desk, own devices a normal wake. */
 export interface MessageSettings { talk: boolean; stopAll: boolean; expiryDays: number; managersOff: string[]; direct: boolean }
@@ -63,13 +59,15 @@ export function saveMessageSettings(db: Database, patch: Partial<MessageSettings
   return next;
 }
 
-export interface ArrivalFacts { overLimit: boolean; threadRejected: boolean; /** The device used up its direct-turn cap: it waits until the hour is over. */ directOver?: boolean }
+export interface ArrivalFacts { /** The device sent too many this hour: it waits until there is room. */ overLimit: boolean; threadRejected: boolean }
 
-/** Where a friend's message starts. First match wins: limited, thread rejected, over the direct-turn cap (waits for the hour to end), else direct. */
+/** The audit's reasons for a message that waits only because of a limit; "direct-limit" is what versions up to 3.31 wrote. */
+export const LIMIT_REASONS = ["rate-limit", "direct-limit"] as const;
+
+/** Where a friend's message starts. First match wins: thread rejected, over the hourly limit (waits, and goes in by itself), else direct. "limited" (turned away) is only in rows of versions up to 3.31. */
 export function decideArrival(f: ArrivalFacts): { state: ReviewState; by: AuditActor; reason: string } {
-  if (f.overLimit) return { state: "limited", by: "system", reason: "rate-limit" };
   if (f.threadRejected) return { state: "rejected", by: "system", reason: "thread-rejected" };
-  if (f.directOver) return { state: "waiting", by: "system", reason: "direct-limit" };
+  if (f.overLimit) return { state: "waiting", by: "system", reason: LIMIT_REASONS[0] };
   return { state: "direct", by: "system", reason: "new" };
 }
 
@@ -101,7 +99,7 @@ export const listReview = (db: Database, state: ReviewState = "waiting"): Review
   (db.query("SELECT * FROM review WHERE state = ? ORDER BY at, msg_id").all(state) as Row[]).map(toRow);
 
 /** `perms` is the sender's stored grants; none of them lets a message past review (`autoForward` is ignored). `desk` is set when it is known on arrival that no automatic reply will be tried. */
-export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean; directOver?: boolean; desk?: DeskState }
+export interface Arrival { from: string; id: string; thread: string; target: string; perms: Perms | null; overLimit?: boolean; desk?: DeskState }
 
 /**
  * Records a friend's message and decides its arrival state. A message seen before returns its stored state and writes nothing
@@ -112,13 +110,14 @@ export function enqueue(db: Database, a: Arrival, now = Date.now()): ReviewState
     const seen = getReview(db, a.from, a.id);
     if (seen) return seen.state;
     const t = db.query("SELECT rejected_at FROM threads WHERE id = ?").get(a.thread) as { rejected_at: number | null } | null;
-    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null, directOver: a.directOver === true });
+    const d = decideArrival({ overLimit: a.overLimit === true, threadRejected: t?.rejected_at != null });
+    const over = d.state === "waiting";
     const expires = now + messageSettings(db).expiryDays * DAY_MS;
     // decided_at is also what pruning counts from, so a direct message has it too; only the owner's own decision lets one through (ownerSentTo).
     db.query("INSERT INTO review (from_device, msg_id, thread_id, target, state, at, expires_at, decided_at, decided_by, desk, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(a.from, a.id, a.thread, a.target, d.state, now, expires, now, d.by, d.state === "direct" ? a.desk ?? null : null, d.reason === "direct-limit" ? "limit" : null);
-    // A flood writes at most one "limited" audit row per device per hour; the review row above still records each message.
-    const quiet = d.state === "limited" && db.query("SELECT 1 FROM audit WHERE action = 'arrive-limited' AND device = ? AND at > ?").get(a.from, now - LIMITED_AUDIT_GAP_MS) !== null;
+      .run(a.from, a.id, a.thread, a.target, d.state, now, expires, now, d.by, d.state === "direct" ? a.desk ?? null : null, over ? "limit" : null);
+    // A flood writes at most one audit row per device per hour; the review row above still records each message.
+    const quiet = over && db.query("SELECT 1 FROM audit WHERE action = 'arrive-waiting' AND detail = ? AND device = ? AND at > ?").get(d.reason, a.from, now - LIMITED_AUDIT_GAP_MS) !== null;
     if (!quiet) writeAudit(db, { actor: d.by, action: `arrive-${d.state}`, device: a.from, thread: a.thread, msg: a.id, detail: d.reason }, now);
     return d.state;
   })();

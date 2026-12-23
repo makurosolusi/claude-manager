@@ -9,6 +9,7 @@ import { ensureIdentity } from "../src/peers/peers.identity.ts";
 import { createInvite, joinLink } from "../src/peers/peers.invite.ts";
 import { pollOnce } from "../src/peers/peers.inbox.ts";
 import { enqueue, raiseAsk } from "../src/peers/peers.review.ts";
+import { sendTo } from "../src/peers/peers.send.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
 import { peersApiDeps } from "../src/server/peers.api.ts";
@@ -178,8 +179,11 @@ describe("contacts", () => {
     // the friend side is `other`; mine plays the inviter here, so it learns of the join by polling
     const otherId = (await ensureIdentity(other.dir)).deviceId;
     await pollOnce(mine.ctx, mine.db);
-    const c = ((await call(req("GET", "/api/peers", undefined, T))).body.contacts as Record<string, unknown>[])[0]!;
-    expect(c).toMatchObject({ deviceId: otherId, state: "pending", via: null, online: false, perms: { directory: true, call: true, projects: null } }); // nothing stored: every project by default
+    const first = async () => ((await call(req("GET", "/api/peers", undefined, T))).body.contacts as Record<string, unknown>[])[0]!;
+    expect(await first()).toMatchObject({ deviceId: otherId, state: "active", heard: true });
+    mine.db.run("UPDATE contacts SET state = 'pending'"); // as a version up to 3.31.1 left it
+    const c = await first();
+    expect(c).toMatchObject({ deviceId: otherId, state: "pending", heard: true, via: null, online: false, perms: { directory: true, call: true, projects: null } }); // nothing stored: every project by default
     expect((await call(req("POST", "/api/peers/perms", { device: otherId }))).status).toBe(400); // nothing to change
     expect((await call(req("POST", "/api/peers/perms", { device: otherId, call: "yes" }))).status).toBe(400);
     expect((await call(req("POST", "/api/peers/perms", { device: otherId, projects: [1] }))).status).toBe(400);
@@ -223,6 +227,12 @@ describe("contacts", () => {
     const made = await createInvite(other.ctx, other.db, "mine");
     const joined = await call(req("POST", "/api/peers/join", { link: made.link, mine: true })); // the owner's own flag, not the card's claim
     expect(joined).toMatchObject({ status: 200, body: { contact: { name: "phone", trust: "mine" } } });
+    const heard = async () => ((await call(req("GET", "/api/peers", undefined, T))).body.contacts as { heard: boolean }[])[0]!.heard;
+    expect(await heard()).toBe(false); // it has not answered yet
+    await pollOnce(other.ctx, other.db);
+    await sendTo(other.ctx, other.db, (await ensureIdentity(mine.dir)).deviceId, "{}");
+    await pollOnce(mine.ctx, mine.db);
+    expect(await heard()).toBe(true);
     const invite = await call(req("POST", "/api/peers/invite", { mine: true }));
     expect(invite.body.link).toMatch(/^cm-link:/);
     expect((await call(req("POST", "/api/peers/join", { link: "nonsense" }))).status).toBe(400);
