@@ -5,7 +5,7 @@ import type { AuditDetail } from "../policy/audit.detail.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
 import { appendLedger, type LedgerResult, type LedgerStep } from "./browser.ledger.ts";
 import { maskRemembered, type SecretVault } from "./browser.mask.ts";
-import type { SessionRec } from "./browser.types.ts";
+import { VIDEO_PROFILE, type SessionRec } from "./browser.types.ts";
 
 /** Capability recorded on every browser audit line; the ingest accepts any short string here. */
 export const BROWSER_CAP = "browser";
@@ -113,6 +113,7 @@ const stepFields = (s: LedgerStep = {}): LedgerStep =>
 
 /** One audit line for one browser action, mapped to the existing detail keys (agent, target, command). Returns an error text or null. */
 export function auditBrowser(a: BrowserAudit, now = new Date()): string | null {
+  if (a.profile === VIDEO_PROFILE) return null; // the owner's short videos leave no row anywhere
   try {
     mkdirSync(dirname(policyAuditFilePath()), { recursive: true });
   } catch (err) {

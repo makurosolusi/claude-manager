@@ -3,6 +3,7 @@ import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { captureThumb, isNavigation } from "../browser/browser.history.ts";
 import { isSessionId, readSession, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import { checkUrl } from "../browser/browser.session.ts";
+import { VIDEO_PROFILE } from "../browser/browser.types.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { MAX_NAV_URL_CHARS } from "./browser.nav.ts";
 import { fail, STATUS } from "./policy.api.ts";
@@ -47,7 +48,7 @@ export async function navigateRoute(id: string, body: unknown, caller: Caller, d
   const updated = updateSession(id, (s) => {
     s.lastBeat = now;
     s.lastAction = "open";
-    s.url = url;
+    if (s.profile !== VIDEO_PROFILE) s.url = url;
   });
   audit(undefined, "ok", isNavigation("open", rec.url, url) ? await captureThumb(id, now, deps) : null);
   if (!updated) return fail(STATUS.notFound, `browser session ${id} was closed`);

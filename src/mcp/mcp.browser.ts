@@ -8,6 +8,7 @@ import { pageState } from "../browser/browser.observe.ts";
 import { isOwnerStarted } from "../browser/browser.owner.ts";
 import { narrateStep, SCROLL_DIRS, scrollPage, scrollYOf, viewportOf, type ScrollDir } from "../browser/browser.page.ts";
 import { readSession, readSessions } from "../browser/browser.registry.ts";
+import { VIDEO_PROFILE } from "../browser/browser.types.ts";
 import { defaultSession, sessionIdArg } from "../commands/browser.command.io.ts";
 import { guardVerb } from "../commands/browser.command.guard.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
@@ -71,7 +72,7 @@ function pickSession(given: string | undefined, caller: Caller, verb: string): s
   } catch (e) {
     if (!(e instanceof CliError)) throw e;
   }
-  const free = readSessions().filter((s) => isOwnerStarted(s) && !s.login && !s.attached);
+  const free = readSessions().filter((s) => isOwnerStarted(s) && !s.login && !s.attached && s.profile !== VIDEO_PROFILE);
   if (free.length === 1) return sessionIdArg(free[0]!.id, caller, verb);
   if (free.length > 1) throw new CliError(`Several browsers the owner started are open (${free.map((s) => s.id).join(", ")}); pass session.`);
   throw new CliError("No browser of yours is open and the owner has none open for you. Ask him to open one (Browser page > New browser) and press Hand back.");

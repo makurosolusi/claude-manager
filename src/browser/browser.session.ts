@@ -12,6 +12,8 @@ import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser
 import { DASHBOARD_REFUSED, showsDashboard } from "./browser.dashboard.ts";
 import { openedTitle } from "./browser.observe.ts";
 import { freshSeen } from "./browser.seen.ts";
+import { VIDEO_PROFILE } from "./browser.types.ts";
+import type { BreakSite } from "../web/lib/break.window.ts";
 import { claimSession, readSession, readSessions, removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
 
 const DEFAULT_PROFILE = "default";
@@ -35,7 +37,7 @@ export interface OpenOpts {
   agent?: string;
   headed?: boolean;
   /** Set when the owner opens it from the dashboard: control is theirs from the start; `by` is who asked. */
-  owner?: { by: string; login: boolean };
+  owner?: { by: string; login: boolean; videoSite?: BreakSite };
 }
 
 /** Where an owner-started session opens when no address is given; only the owner's open may use it. */
@@ -110,6 +112,8 @@ function readDaemonPid(id: string, deps: BrowserDeps): number | null {
 export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps): Promise<StoredSession & { title?: string }> {
   const href = o.owner && o.url === BLANK_URL ? BLANK_URL : checkUrl(o.url).href;
   const profile = o.profile ?? DEFAULT_PROFILE;
+  const isPrivate = profile === VIDEO_PROFILE;
+  if (isPrivate && caller.agent) throw new CliError(`Profile ${VIDEO_PROFILE} is the owner's own; agents never use it. Leave out --profile.`, 1, "conflict", "forbidden");
   const agent = o.agent ?? caller.managerAgent ?? DEFAULT_AGENT;
   const cap = sessionCap(deps.totalMem());
   const now = deps.now();
@@ -117,7 +121,8 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     id, owner: { callerId: o.owner ? null : caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
     // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer waits for it before it
     // touches the stream (browser.upstream.ts); a takeover waits for it like for any verb.
-    createdAt: now, lastBeat: now, lastAction: "open", acting: now, url: href === BLANK_URL ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
+    createdAt: now, lastBeat: now, lastAction: "open", acting: now, url: href === BLANK_URL || isPrivate ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
+    ...(o.owner?.videoSite && { videoSite: o.owner.videoSite }),
     ...(o.owner && { control: "owner" as const, controlBy: `dashboard:${o.owner.by}`, ownerSince: now, startedBy: "owner" as const, attached: null, login: o.owner.login }),
   });
   // The cap check and the claim are one locked step; if full, make room (a slow close, outside the lock) and claim again.
@@ -145,7 +150,7 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     const launch = [...buildLaunchArgs({ session: sid, profileDir: held.dir, chrome: await deps.chrome(), headed: !!o.headed, startedBy: rec.startedBy }),...downloadPathArgs(ensureDownloadsDir(sid)), ...(o.headed ? [] : askScriptArgs())];
     const opened = await deps.run([...launch, "open", href]);
     if (opened.code !== 0) throw new CliError(`could not open ${rec.url}: ${failText(opened)}`);
-    title = openedTitle(opened.out);
+    if (!isPrivate) title = openedTitle(opened.out);
     // A redirect can lead an agent's page to the owner's dashboard: close it before a thumbnail of it is kept.
     if (caller.agent && (await showsDashboard(sid, href, deps))) throw new CliError(DASHBOARD_REFUSED, 1, "conflict", "forbidden");
     // The stream is on from launch on a random loopback port (wave 0, S3); only a viewer turns it on.

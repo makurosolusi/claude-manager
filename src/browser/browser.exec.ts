@@ -14,6 +14,7 @@ import { observationKind, observedSignals, pageLine, pageState, renderObserved, 
 import { batchCall, hiddenValues, isPasswordType, mask, parseTyping, passwordWarning } from "./browser.secret.ts";
 import { parseVerb } from "./browser.verb.ts";
 import { readSession, updateSession } from "./browser.registry.ts";
+import { VIDEO_PROFILE } from "./browser.types.ts";
 
 export interface ExecResult {
   code: number;
@@ -47,6 +48,8 @@ function reachesPermissions(argv: string[], verb: string): string | null {
 export async function execVerb(id: string, argv: string[], caller: Caller, deps: BrowserDeps, secret?: string): Promise<ExecResult> {
   const rec = readSession(id);
   if (!rec) return { code: 1, out: "", err: withNext(`no browser session ${id}; list them with \`claude-manager browser list\``) };
+  const isPrivate = rec.profile === VIDEO_PROFILE;
+  if (isPrivate && caller.agent) return { code: 1, out: "", err: withNext(`browser ${id} is the owner's own; agents never use it. Open your own with \`claude-manager browser open <url>\``) };
   const parsed = parseVerb(argv);
   if (parsed.sessions.some((s) => s !== id)) return { code: 1, out: "", err: withNext(`--session must be ${id} here; use the session you opened`) };
   const verb = parsed.verb;
@@ -132,8 +135,8 @@ export async function execVerb(id: string, argv: string[], caller: Caller, deps:
     const done = updateSession(id, (s) => {
       s.lastBeat = deps.now();
       s.lastAction = verb;
-      if (url) s.url = url;
-      if (state?.title) s.title = state.title;
+      if (url && !isPrivate) s.url = url;
+      if (state?.title && !isPrivate) s.title = state.title;
       if (typing && (secret !== undefined || password)) rememberSecrets(s, [typing.text.join(" ")]);
       if (changed) resetLoop(s);
     });

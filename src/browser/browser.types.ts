@@ -1,4 +1,11 @@
+import type { BreakSite } from "../web/lib/break.window.ts";
 import type { PermissionName } from "./browser.permissions.text.ts";
+
+/**
+ * The saved profile of the owner's short videos. Private: agents cannot use it, and no page address, title, thumbnail
+ * or history row of a session on it is ever kept.
+ */
+export const VIDEO_PROFILE = "video";
 
 /** Who holds the browser right now. */
 export type Control = "agent" | "owner";
@@ -45,6 +52,8 @@ export interface SessionRec {
   attached?: AttachedAgent | null;
   /** True for a "Log in to a profile" session: closing it (Done) records the profile's lastLoginAt. */
   login?: boolean;
+  /** Set only on the owner's short-video session: the site it is on (never the page he watches). */
+  videoSite?: BreakSite;
   /** The element the agent last acted on (page CSS pixels), for the manager cursor on the live view. */
   cursor?: BrowserCursor | null;
   /** A risky action held for the owner's yes (browser.gate.ts); null or absent when none is. */

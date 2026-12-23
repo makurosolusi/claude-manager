@@ -5,7 +5,8 @@ import { PROFILE_NAME_RE } from "./browser.paths.ts";
 import { listProfiles, noteProfile } from "./browser.profiles.ts";
 import { readSession, updateSession, type StoredSession } from "./browser.registry.ts";
 import { BLANK_URL, closeById, openSession } from "./browser.session.ts";
-import type { AttachedAgent } from "./browser.types.ts";
+import { VIDEO_PROFILE, type AttachedAgent } from "./browser.types.ts";
+import type { BreakSite } from "../web/lib/break.window.ts";
 
 // Owner-started sessions (browser v2): the owner opens a browser from the dashboard (New browser, Log in to a profile),
 // holds it from the start, and one agent may attach to it. See docs/browser.md "Sessions the owner starts".
@@ -21,6 +22,8 @@ export interface OwnerOpen {
   url?: string;
   /** Log in to a profile: refused on a busy profile (the login would land in a copy and be lost); Done records lastLoginAt. */
   login?: boolean;
+  /** The short-video session: the site it starts on. */
+  videoSite?: BreakSite;
 }
 
 const inUse = (profile: string) =>
@@ -32,7 +35,7 @@ export async function openAsOwner(o: OwnerOpen, caller: Caller, deps: BrowserDep
   const login = !!o.login;
   if (login && listProfiles().find((p) => p.name === o.profile)?.heldBy) throw inUse(o.profile);
   const rec = await openSession(
-    { url: o.url ?? BLANK_URL, profile: o.profile, task: login ? LOGIN_TASK : "", agent: OWNER_AGENT, owner: { by: caller.by, login } },
+    { url: o.url ?? BLANK_URL, profile: o.profile, task: login ? LOGIN_TASK : "", agent: OWNER_AGENT, owner: { by: caller.by, login, videoSite: o.videoSite } },
     caller,
     deps,
   );
@@ -57,7 +60,8 @@ export function claimAttach(id: string, caller: Caller): AttachedAgent | null {
   let got: AttachedAgent | null = null;
   updateSession(id, (s) => {
     // A Log in session holds what the owner types (a password `get value` would read back): no agent ever attaches.
-    if (!isOwnerStarted(s) || s.login) return;
+    // The video profile is private too: what the owner watches is his alone.
+    if (!isOwnerStarted(s) || s.login || s.profile === VIDEO_PROFILE) return;
     if (!s.attached) s.attached = { callerId: caller.id, agent: caller.managerAgent ?? "agent" };
     if (s.attached.callerId === caller.id) got = s.attached;
   });

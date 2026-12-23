@@ -14,6 +14,7 @@ import type { Caller } from "../control/control.caller.ts";
 import { callerOfRequest, hostOf } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { openRoute } from "./browser.open.api.ts";
+import { isVideoWrite, VIDEO_PATH, videoRead, videoWrite } from "./browser.video.api.ts";
 import { NAVIGATE_RE, navigateRoute } from "./browser.navigate.api.ts";
 import { RECORD_RE, recordRoute } from "./browser.record.api.ts";
 import { GATE_RE, gateRoute, handsView } from "./browser.gate.ts";
@@ -38,6 +39,7 @@ import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute
 //   POST   /api/browser/sessions/:id/point -> { pointed } (owner only; { x, y }: the element under that page point, told to the agent next, browser.point.ts)
 //   POST   /api/browser/sessions/:id/gate -> { gate } (owner only; { allow }: Yes or No to an action the agent's command held, browser.gate.ts)
 //   POST   /api/browser/sessions/:id/permission, GET and POST /api/browser/profiles/:name/permissions (owner only: what sites may use; browser.permissions.api.ts)
+//   POST and GET /api/browser/video, POST /api/browser/video/act (owner only: the short-video session, browser.video.api.ts)
 //   DELETE /api/browser/sessions/:id   ->{ closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt;
 //                                       a b-seen-N id stops a detected browser only under stopSeen's pid checks, else 409)
 //   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
@@ -68,6 +70,8 @@ export type BrowserSessionView = SessionRec & {
   /** The attached agent of an owner-started session (callerId always null), else null. */
   attached: AttachedAgent | null;
   login: boolean;
+  /** The owner's short-video session (browser.video.api.ts); the page shows it as a widget, not in the browser list. */
+  video?: true;
   /** The chat (caller session) that opened or uses it. Set only in the list pushed to the dashboard: agents read the plain GET too, so it is null there. */
   chat: string | null;
   /** What the ledger says about the session and the badges it earns (browser.signals.ts); null and empty in the plain GET. */
@@ -88,6 +92,7 @@ export function sessionView(s: StoredSession, handBackAt: number | null = null, 
     ownerSince: s.ownerSince ?? null, warning: s.warning ? maskPaths(s.warning) : null, handBackAt,
     needsYou: s.attention && s.needsYouAt ? { reason: maskPaths(s.attention), at: s.needsYouAt } : null,
     startedBy: s.startedBy ?? "agent", attached: s.attached ? { callerId: null, agent: s.attached.agent } : null, login: !!s.login,
+    ...(s.videoSite && { video: true as const }),
     chat: pushed ? (s.owner.callerId ?? s.attached?.callerId ?? null) : null,
     signals: pushed?.signals ?? null, anomalies: pushed?.anomalies ?? [],
     ...handsView(s),
@@ -98,7 +103,7 @@ let shared: BrowserDeps | undefined;
 /** The browser wiring the API and the broker use; tests replace `deps`. */
 export const browserApiDeps: { deps: () => BrowserDeps } = { deps: () => (shared ??= realDeps()) };
 
-const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p) || POINT_RE.test(p) || GATE_RE.test(p) || PERMISSION_RE.test(p) || SITE_PERMISSIONS_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
+const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || isVideoWrite(p) || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p) || POINT_RE.test(p) || GATE_RE.test(p) || PERMISSION_RE.test(p) || SITE_PERMISSIONS_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
 
 function read(url: URL, req?: Request, session?: WriteSession): Response | Promise<Response> {
   const path = trim(url.pathname);
@@ -112,6 +117,10 @@ function read(url: URL, req?: Request, session?: WriteSession): Response | Promi
   if (permissionsOf !== undefined) {
     if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
     return sitePermissionsRead(decodeURIComponent(permissionsOf));
+  }
+  if (path === VIDEO_PATH) {
+    if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, BROWSER_AGENT_REFUSED);
+    return checkRead(req, session) ?? videoRead();
   }
   if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)), seen: freshSeen().map(seenView), cap: sessionCap(browserApiDeps.deps().totalMem()) });
   if (path === PROFILES_PATH) return Response.json({ profiles: listProfiles().map((p) => ({ ...p, note: maskPaths(p.note) })) });
@@ -171,6 +180,7 @@ export const browserModule: ApiModule = {
       if (recording !== undefined) return await recordRoute(decodeURIComponent(recording), checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps());
       const nav = NAVIGATE_RE.exec(path)?.[1];
       if (nav !== undefined) return await navigateRoute(decodeURIComponent(nav), checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));
+      if (isVideoWrite(path)) return await videoWrite(path, checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps());
       if (path === SESSIONS_PATH) return await openRoute(checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));
       const profile = PROFILE_RE.exec(path)?.[1];
       if (profile !== undefined) return await removeNamed(decodeURIComponent(profile));
