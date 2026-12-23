@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { memo, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -7,8 +7,9 @@ import { fmtInt } from "../src/web/lib/format.ts";
 import { serverLang, useLang } from "../src/web/lib/lang.use.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
-const restore = installTinyDom();
-afterAll(restore);
+let restore = (): void => undefined;
+beforeAll(() => { restore = installTinyDom(); });
+afterAll(async () => { await Bun.sleep(20); restore(); }); // React's own scheduler still looks at `window` once after the last unmount
 afterEach(() => setCurrentLang("en"));
 
 let mounts = 0;
@@ -33,5 +34,5 @@ test("a change of language redraws the page under App without a remount, so a dr
   expect(mounts).toBe(1);
   flushSync(() => serverLang("en"));
   expect(box.textContent).toBe("typehalo|1,2341,2341,234");
-  root.unmount();
+  flushSync(() => root.unmount());
 });
