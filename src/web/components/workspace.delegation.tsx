@@ -116,7 +116,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{t.files(entry.files.length)}</span>}
           {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
           {worker?.tokens !== undefined && <span className="max-sm:hidden">{t.tokens(fmtTokens(worker.tokens))}</span>}
-          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? t.waitingOn(waiting) : t.waiting) : state !== "working" || !worker ? s.label : phone ? <><LoaderCircle aria-hidden className="size-3 animate-spin motion-reduce:animate-none" /><span className="sr-only">{s.label} </span><Elapsed since={worker.startedAt} /></> : <>{s.label} · <Elapsed since={worker.startedAt} /></>}</ToneBadge>}
+          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? t.waitingOn(waiting) : t.waiting) : state !== "working" || !worker ? s.label : phone ? <span className="inline-flex items-center gap-1"><LoaderCircle aria-hidden className="size-3 animate-spin motion-reduce:animate-none" /><span className="sr-only">{s.label} </span><Elapsed since={worker.startedAt} /></span> :<>{s.label} · <Elapsed since={worker.startedAt} /></>}</ToneBadge>}
           {worker && ctx.onOpenWorker && <button type="button" aria-label={t.openLive(nick)} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
         </span>
       </summary>
