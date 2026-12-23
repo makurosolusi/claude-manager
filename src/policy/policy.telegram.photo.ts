@@ -1,6 +1,6 @@
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { shellCalls } from "./policy.shell.ts";
-import { cliWords } from "./policy.three.ts";
+import { cliTails } from "./policy.three.ts";
 
 // What the main manager session may send the owner on Telegram: a screenshot (`telegram photo`), a video (`telegram video`) and a short text
 // (`telegram send`), nothing else, and only the main session. A worker that tries gets its own rule,
@@ -16,11 +16,8 @@ const SHELLS = ["Bash", "Monitor", "PowerShell"];
 /** The CLI's `telegram` subcommands the main session may run; every other one is the owner's. */
 const OWNER_SENDS = ["photo", "video", "send"];
 
-/** The CLI's own words are `telegram photo …` or `telegram send …`. */
-export function isOwnerSendCli(argv: string[]): boolean {
-  const words = cliWords(argv);
-  return !!words && words[0] === "telegram" && OWNER_SENDS.includes(words[1] ?? "");
-}
+/** The CLI's own words (`cliWords`) are `telegram photo …` or `telegram send …`. */
+export const isOwnerSendCli = (words: string[]): boolean => words[0] === "telegram" && OWNER_SENDS.includes(words[1] ?? "");
 
 /** True for the MCP tools the main session may use to reach the owner. */
 export const isOwnerSendTool = (tool: string): boolean => tool === PHOTO_TOOL || tool === VIDEO_TOOL || tool === SEND_TOOL;
@@ -31,7 +28,7 @@ export function sendsToOwner(input: HookInput): boolean {
   if (isOwnerSendTool(tool)) return true;
   const ti = input.tool_input && typeof input.tool_input === "object" && !Array.isArray(input.tool_input) ? (input.tool_input as Record<string, unknown>) : {};
   if (!SHELLS.includes(tool) || typeof ti.command !== "string") return false;
-  return shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh").some((c) => c.argv.some((_, i) => isOwnerSendCli(c.argv.slice(i))));
+  return shellCalls(ti.command, tool === "PowerShell" ? "ps" : "sh").some((c) => cliTails(c.argv).some(isOwnerSendCli));
 }
 
 /**
@@ -40,8 +37,7 @@ export function sendsToOwner(input: HookInput): boolean {
  */
 export function sendAuditCommand(command: string, dialect: "sh" | "ps" = "sh"): string | null {
   for (const c of shellCalls(command, dialect)) {
-    const at = c.argv.findIndex((_, i) => { const w = cliWords(c.argv.slice(i)); return !!w && w[0] === "telegram" && w[1] === "send"; });
-    if (at < 0) continue;
+    if (!cliTails(c.argv).some((w) => w[0] === "telegram" && w[1] === "send")) continue;
     const i = c.argv.findIndex((w) => w === "--text" || w.startsWith("--text="));
     const text = i < 0 ? undefined : c.argv[i]!.startsWith("--text=") ? c.argv[i]!.slice("--text=".length) : c.argv[i + 1];
     return `claude-manager telegram send (${text === undefined ? "text not stored" : `${text.length} chars`})`;

@@ -1,11 +1,11 @@
-import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
-import { HOST_ONLY_SECRETS, SECRET_CODE_NAMES } from "../secrets/secrets.names.ts";
+import { HOST_ONLY_SECRETS } from "../secrets/secrets.names.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
+import { callRunsSecret, lineRunsSecret, RUNTIMES } from "./policy.runs.secret.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
-import { cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
+import { cliTails, cliWords, RUNNERS, touchesSecret } from "./policy.three.ts";
 import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 
 // The owner channel (Telegram) is the owner's alone (H2, H3): no agent session, main or worker, may run the telegram
@@ -21,7 +21,7 @@ import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 // (`find ~`), a link made earlier. The feedback tokens are held the same way: /api/feedback, the remote verb
 // `nodes feedback-token` and `nodes feedback-url` (also inside an ssh or `sh -c` string) and `secret exec|get` of the feedback secrets. The owner-only
 // remote verb `nodes claude-update` (it installs software on a node and runs there without the agent guard) is held the same way. Runtime code
-// that names a secret-reading module or helper (SECRET_CODE_NAMES) is denied too, inline or in a script file it names.
+// that names a secret-reading module or helper (SECRET_CODE_NAMES) is denied too, inline or in a script file it names (policy.runs.secret.ts).
 // The private chat between people (/api/people-chat, ~/.claude-manager/people-chat) and this device's identity keys
 // (peers/identity.json, and the peers folder taken whole) are held the same way (T-985).
 
@@ -31,13 +31,8 @@ const SHELLS = ["Bash", "Monitor", "PowerShell"];
 const API_RE = /\/api\/(?:telegram|people-chat|feedback|claude\/remotes)(?![\w-])/i;
 /** A network client or code that can make a request, anywhere in the command (an alias or function body included). */
 const NET_RE = /(?<![\w-])(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod)|fetch|requests|urllib\d?|httpx|aiohttp|nc|ncat|socat|telnet|openssl|bun|deno|node|python[\d.]*|ruby|perl|php)(?![\w-])/i;
-const RUNTIMES = /^(?:bun|bunx|deno|node|npx|tsx|python[\d.]*|ruby|perl|php|osascript)$/i;
 /** A host verb named as a string in code: `"telegram.pair.confirm"`; a file path (`src/telegram/telegram.token.ts`) is not quoted there. */
 const VERB_RE = /['"`]telegram\.[a-z]/i;
-/** Code naming a module or helper that reads vault values: `import … from "./src/feedback/feedback.tokens.ts"`, `readDeviceMap()`. */
-const SECRET_CODE_RE = new RegExp(`(?<![\\w-])(?:${SECRET_CODE_NAMES.map((n) => n.replaceAll(".", "\\.")).join("|")})(?![\\w-])`);
-/** Largest script file read to look for SECRET_CODE_RE; a bigger one is read up to this size. */
-const SCRIPT_READ_MAX = 512 * 1024;
 const DIRS = new Set(["cd", "pushd", "set-location", "sl", "chdir"]);
 const FILE_TOOLS = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Grep", "Glob"];
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
@@ -126,13 +121,12 @@ export function inTelegramState(word: string, cwd: string | undefined, home = pr
 const OWNER_NODE_VERBS = new Set(["feedback-token", "feedback-url", "claude-update", "telegram-link", "telegram-unlink"]);
 
 /**
- * The CLI's own words name the channel: `telegram …` (but `telegram photo` when `photo`, the main session's screenshot),
+ * The CLI's own words (`cliWords`) name the channel: `telegram …` (but `telegram photo` when `photo`, the main session's screenshot),
  * an owner-only `nodes` verb, or `secret exec|get` of a host-only secret.
  */
-function cliNamesChannel(argv: string[], photo: boolean): boolean {
-  const words = cliWords(argv);
+function cliNamesChannel(words: string[] | null, photo: boolean): boolean {
   if (!words) return false;
-  if (words[0] === "telegram") return !(photo && isOwnerSendCli(argv));
+  if (words[0] === "telegram") return !(photo && isOwnerSendCli(words));
   if (words[0] === "nodes" && OWNER_NODE_VERBS.has(words[1] ?? "")) return true;
   return words[0] === "secret" && (words[1] === "exec" || words[1] === "get") && words.slice(2).some((w) => HOST_ONLY_SECRETS.includes(w));
 }
@@ -140,15 +134,15 @@ function cliNamesChannel(argv: string[], photo: boolean): boolean {
 /** One shell call that reaches the owner channel, its state folder or its token; `net` = the command can make a request. */
 function channelCall(call: Call, cwd: string | undefined, net: boolean, photo: boolean): boolean {
   const { argv, raw } = call;
-  const channelCli = (words: string[]) => cliNamesChannel(words, photo);
-  if (channelCli(argv)) return true;
+  const channelCli = (words: string[] | null) => cliNamesChannel(words, photo);
+  // The CLI itself, or later in the words (`ssh box claude-manager nodes feedback-token`).
+  if (cliTails(argv).some(channelCli)) return true;
   if (net && argv.some(namesApi)) return true; // the words the shell passes: quotes and `\` removed, curl globs expanded
   if ([...raw, ...call.ins, ...call.outs].some((w) => inTelegramState(w, cwd))) return true;
   const at = raw.findIndex((w) => RUNNERS.has(baseName(w))); // `npx claude-manager telegram pair`, as answersApproval reads it
-  if (at >= 0 && raw.slice(at + 1).some((_, i, tail) => channelCli(tail.slice(i)))) return true;
-  // The CLI later in the words (`ssh box claude-manager nodes feedback-token`), or a word that is a command line of its own
-  // (`ssh box 'claude-manager nodes feedback-token'`, `sh -c '…'`).
-  if (argv.some((w, i) => (i > 0 && channelCli(argv.slice(i))) || (/\s/.test(w) && shellCalls(w, "sh").some((c) => channelCli(c.argv))))) return true;
+  if (at >= 0 && cliTails(raw.slice(at + 1)).some(channelCli)) return true;
+  // A word that is a command line of its own (`ssh box 'claude-manager nodes feedback-token'`, `sh -c '…'`).
+  if (argv.some((w) => /\s/.test(w) && shellCalls(w, "sh").some((c) => channelCli(cliWords(c.argv))))) return true;
   return touchesSecret(call) && raw.some((w) => HOST_ONLY_SECRETS.some((s) => w.includes(s)));
 }
 
@@ -157,31 +151,6 @@ function moveTo(arg: string | undefined, cwd: string | undefined, home: string):
   const to = (arg ?? "~").replace(HOME_RE, home);
   if (to === "-" || /[$%`]/.test(to)) return undefined;
   return isAbsolute(to) ? resolve(to) : cwd ? resolve(cwd, to) : undefined;
-}
-
-/** A call that runs code: a runtime or a package runner anywhere in its words, except a test run (`bun test`, `bun run test`). */
-function runsCode(call: Call): boolean {
-  const words = call.raw.map(baseName);
-  const at = words.findIndex((w) => RUNTIMES.test(w) || RUNNERS.has(w));
-  if (at < 0) return false;
-  const next = words.slice(at + 1, at + 3);
-  // Test files import the token modules on purpose and run on a temp HOME with fake vaults (test.preload.ts).
-  return !(next[0] === "test" || (next[0] === "run" && next[1] === "test"));
-}
-
-/** True when a script file this call names (resolved against `cwd`) names a secret-reading module or helper. Unreadable: not seen. */
-function scriptNamesSecretCode(call: Call, cwd: string | undefined): boolean {
-  return call.raw.slice(1).some((w) => {
-    if (w.startsWith("-") || /[\s$`]/.test(w)) return false;
-    const path = isAbsolute(w) ? w : cwd ? join(cwd, w) : null;
-    if (!path) return false;
-    try {
-      if (!statSync(path).isFile()) return false;
-      return SECRET_CODE_RE.test(readFileSync(path).subarray(0, SCRIPT_READ_MAX).toString("utf8"));
-    } catch {
-      return false; // missing or unreadable: an ordinary word, not a script this hook can read (a known limit, as above)
-    }
-  });
 }
 
 /** A shell command that reaches the channel: per call (following `cd`/`pushd`/`popd`), then over its whole text. */
@@ -198,14 +167,14 @@ function channelCommand(command: string, dialect: "sh" | "ps", cwd: string | und
       at = moveTo(c.argv.slice(1).find((w) => !w.startsWith("-")), at, home);
     } else if (name === "popd") at = stack.pop() ?? at;
     if (channelCall(c, at, net, photo)) return true;
-    if (runsCode(c) && scriptNamesSecretCode(c, at)) return true; // a script file that imports what reads the vault
+    if (callRunsSecret(c, at)) return true; // a script or preload file that is, or imports, what reads the vault
   }
   if (callsOnly) return false;
   const text = normalisePaths(command.replace(/(?<![\w.-])(?:~|\$HOME|\$\{HOME\})(?=[\\/])/g, home));
   if (NAMED_RE.test(text) || text.split(/[\s'"`=(),;]+/).some((w) => w.length > 1 && isAbsolute(w) && inTelegramState(w, undefined, home))) return true;
   if (API_RE.test(text) && NET_RE.test(text)) return true; // curl, a function or alias wrapping it, a heredoc to a runtime
   if (VERB_RE.test(text) && calls.some((c) => RUNTIMES.test(baseName(c.argv[0] ?? "")))) return true;
-  return SECRET_CODE_RE.test(text) && calls.some(runsCode); // inline runtime code (`-e`, `-c`, a heredoc) that imports what reads the vault
+  return lineRunsSecret(command, text, calls, dialect);
 }
 
 /**
