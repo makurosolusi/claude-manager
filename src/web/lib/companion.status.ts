@@ -4,7 +4,7 @@ import { CONV_SAY, type ConvState } from "@/lib/conversation.vad.ts";
 // What the companion's comic balloon says (T-890): one status, a pair of emoji and icons, and a 2 to 3 word label. Pure: every input is state
 // the app already holds (the conversation, the manager's row and, when a caller has it, the tool the manager runs).
 
-export type BalloonKind = "listening" | "hearing" | "transcribing" | "sending" | "waking" | "searching" | "thinking" | "team" | "speaking" | "paused" | "error" | "done";
+export type BalloonKind = "listening" | "hearing" | "transcribing" | "sending" | "waking" | "searching" | "thinking" | "team" | "speaking" | "paused" | "error" | "done" | "ready";
 /** Animated extra the balloon draws after the label: sound dots, "…" or pulsing bars. */
 export type BalloonAnim = "dots" | "ellipsis" | "bars" | null;
 
@@ -24,6 +24,8 @@ export const BALLOON: Record<BalloonKind, BalloonStatus> = {
   paused: { kind: "paused", emoji: ["⏸️"], icons: [MicOff], label: "Paused", anim: null },
   error: { kind: "error", emoji: ["⚠️"], icons: [AlertTriangle], label: "Something failed", anim: null },
   done: { kind: "done", emoji: ["✅"], icons: [CircleCheck], label: "Done", anim: null },
+  /** The greeting of a companion that just opened by itself. */
+  ready: { kind: "ready", emoji: ["👋"], icons: [Mic], label: "Ready, click me", anim: null },
 };
 
 /** Tools of the manager that look something up or read; while one runs the balloon says it is searching. */
