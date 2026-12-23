@@ -25,7 +25,7 @@ export const WORK_BOARD_ID = "work-board";
 /**
  * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins. What needs the
  * owner first, what happened while he was away, then what happens now, what comes next, people, and the rest. A card shows only when it has something to say
- * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end, but `needs` and `since` at the top (workspace.dock.order.ts).
+ * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end, but `needs` at the top with `since` after it (workspace.dock.order.ts).
  */
 export const DOCK_CARD_IDS = ["needs", "since", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
 export type DockCardId = (typeof DOCK_CARD_IDS)[number];

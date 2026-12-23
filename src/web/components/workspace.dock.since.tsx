@@ -30,21 +30,20 @@ export function awayWords(s: Span, now: number): string {
 /** The closed card: "4 finished · 1 stuck or failed". */
 export const sinceMeta = (v: SinceView): string => [v.finished.count && `${v.finished.count} finished`, v.stuck.count && `${v.stuck.count} stuck or failed`].filter(Boolean).join(" · ");
 
-/** "About $4.20" when a part has no price yet or work still runs. */
-export const costWords = (c: NonNullable<SinceView["cost"]>): string => `${c.about ? "About " : ""}${fmtUsd(c.usd)}`;
-export const newNeedsWords = (n: number): string => `${n} new in Needs you`;
+/** "About $4.20 spent" when a part has no price yet or work still runs. */
+const costWords = (c: NonNullable<SinceView["cost"]>): string => `${c.about ? "About " : ""}${fmtUsd(c.usd)} spent`;
+const newNeedsWords = (n: number): string => `${n} new in Needs you`;
 
 const ROW = "flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm text-sm max-sm:min-h-11";
 
 /** One line that opens to what it counts. */
-function Line({ head, names, after, onOpen, children }: { head: string; names?: string; after?: string; onOpen: (open: boolean) => void; children: ReactNode }) {
+function Line({ head, names, onOpen, children }: { head: string; names?: string; onOpen: (open: boolean) => void; children: ReactNode }) {
   return (
     <details className="group/line min-w-0" onToggle={(e) => onOpen(e.currentTarget.open)}>
       <summary className={cn(ROW, "cursor-pointer list-none hover:bg-accent/50 [&::-webkit-details-marker]:hidden", FOCUS)}>
         <ChevronRight aria-hidden className="size-3 shrink-0 text-muted-foreground group-open/line:rotate-90 motion-safe:transition-transform" />
         <span className="shrink-0 font-medium tabular-nums">{head}</span>
         {names && <span title={names} className="min-w-0 truncate text-muted-foreground group-open/line:hidden">{names}</span>}
-        {after && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{after}</span>}
       </summary>
       <ul className="flex min-w-0 flex-col pl-4">{children}</ul>
     </details>
@@ -71,15 +70,13 @@ function Tasks({ list }: { list: SinceList }) {
 
 const namesOf = (l: SinceList) => l.items.map((i) => i.title).join(", ");
 
-/** At most three lines: finished, stuck or failed (with how much is new in Needs you), and the cost. */
+/** When, with how much is new in Needs you, then at most three lines: finished, stuck or failed, and the cost. */
 export function SinceLines({ view: v, now, onOpen }: { view: SinceView; now: number; onOpen: (line: string, open: boolean) => void }) {
-  const news = v.newNeeds > 0 ? newNeedsWords(v.newNeeds) : undefined;
   return (
     <div className="flex min-w-0 flex-col">
-      <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}</p>
+      <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${newNeedsWords(v.newNeeds)}`}</p>
       {v.finished.count > 0 && <Line head={`${v.finished.count} finished`} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} /></Line>}
-      {v.stuck.count > 0 && <Line head={`${v.stuck.count} stuck or failed`} names={namesOf(v.stuck)} after={news} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} /></Line>}
-      {v.stuck.count === 0 && news && <p className={cn(ROW, "pl-[1.125rem] font-medium")}>{news}</p>}
+      {v.stuck.count > 0 && <Line head={`${v.stuck.count} stuck or failed`} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} /></Line>}
       {v.cost && (
         <Line head={costWords(v.cost)} onOpen={(o) => onOpen("cost", o)}>
           {v.cost.items.map((c) => <li key={c.project} className={ROW}><span className="min-w-0 flex-1 truncate">{c.project}</span><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtUsd(c.usd)}</span></li>)}

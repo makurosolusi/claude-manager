@@ -21,12 +21,11 @@ describe("Since you left", () => {
   test("three lines that open to links; what waits is only counted", () => {
     const out = lines(view());
     expect(out.match(/<details/g)).toHaveLength(3);
-    expect(out).toContain("Yesterday 22:10 to 07:45");
+    expect(out).toContain("Yesterday 22:10 to 07:45 · 3 new in Needs you</p>");
     expect(out).toContain(">2 finished</span>");
     expect(out).toContain("Menu, Logo");
     expect(out).toMatch(/href="[^"]*task=T-7[^"]*"/);
-    expect(out).toContain(">3 new in Needs you</span>");
-    expect(out).toContain(">About $4.20</span>");
+    expect(out).toContain(">About $4.20 spent</span>");
     expect(out).toContain('href="#/analytics"');
   });
   test("a line with nothing to say is not there", () => {
@@ -38,8 +37,9 @@ describe("Since you left", () => {
   test("the day is said only when it is another one", () => {
     expect([awayWords({ from: at(23, 6), to: at(23, 7) }, NOW), awayWords({ from: at(18, 18), to: at(23, 7) }, NOW)]).toEqual(["06:00 to 07:00", "Fri 18 Dec 18:00 to 07:00"]);
   });
-  test("a saved order from before the card gets it on top, right after Needs you", () => {
+  test("a saved order from before the card gets it right after Needs you, wherever he put that", () => {
     expect(orderCards(["now", "work"]).slice(0, 4)).toEqual(["needs", "since", "now", "work"]);
+    expect(orderCards(["now", "needs", "work"]).slice(0, 4)).toEqual(["now", "needs", "since", "work"]);
     expect(orderCards(["needs", "now", "work"]).slice(0, 4)).toEqual(["needs", "since", "now", "work"]);
     expect(orderCards(["now", "since", "needs"]).slice(0, 3)).toEqual(["now", "since", "needs"]);
   });

@@ -130,7 +130,7 @@ export class WorkerRegistry {
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       for (const t of ev.toolUses ?? []) {
         r.lastTool = t.name;
-        trackEdit(r, t.name, t.input);
+        trackEdit(r, t.name, t.input, this.o.now());
         if (t.name === "Bash") r.openBash = { id: t.id, name: t.name, input: t.input ?? null };
       }
       if (r.openBash && ev.toolResults?.includes(r.openBash.id)) r.openBash = null;
@@ -140,6 +140,11 @@ export class WorkerRegistry {
 
   list(): WorkerView[] {
     return [...this.recs.values()].map((r) => this.view(r));
+  }
+
+  /** By task id, the files each worker changed lately and when. Host-only: not in the view. */
+  edits(): ReadonlyMap<string, Readonly<Record<string, number>>> {
+    return new Map([...this.recs.values()].flatMap((r) => (r.edits ? [[idOf(r), r.edits] as const] : [])));
   }
 
   find(idOrAgentId: string): WorkerView | null {

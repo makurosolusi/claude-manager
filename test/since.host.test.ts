@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDb } from "../src/db/db.schema.ts";
+import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { NeedItem } from "../src/needs/needs.types.ts";
 import { addReminder } from "../src/reminders/reminder.store.ts";
@@ -43,16 +44,19 @@ function rig(o: { settings?: Partial<TelegramSettings>; paired?: boolean } = {})
     push: (i) => !r.sent.some((s) => s.dedupe === i.dedupe) && r.sent.push(i) > 0, issue: () => "n", settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), afk: () => false,
     watching: () => false, nameOf: (id) => id, inQuiet: () => r.quiet, sleeping: () => r.asleep, now: () => clock,
   });
+  // The host's own record of the helpers: it alone gets what their calls change (`publicEvent` drops that for every other listener).
+  const registry = new WorkerRegistry({ managerId: "m1", now: () => clock, writeUnsafe: () => {}, transcriptOf: () => null });
   const boot = () => startSince({
     db, usage: () => usage, isPrivate: (cwd) => cwd.startsWith("/secret"), now: () => clock,
-    reg: { list: () => [{ id: "m1", cwd: "/work/app" }, { id: "m2", cwd: "/secret/plan" }], workerList: () => r.workers, recordExit: (id, p) => r.notes.push({ id, note: p.note }) },
+    reg: { list: () => [{ id: "m1", cwd: "/work/app" }, { id: "m2", cwd: "/secret/plan" }], workerList: () => r.workers, workerEdits: () => registry.edits(), recordExit: (id, p) => r.notes.push({ id, note: p.note }) },
     needs: async () => ({ at: clock, count: r.needs.length, items: r.needs, later: 0, partial: [], closed: [] }),
     telegram: () => (o.paired === false ? { state: () => "off", send: () => false } : notifier.morning), language: () => r.language, changed: () => { r.changed++; }, log: (l) => r.logs.push(l),
   });
   let since = boot();
   let seenVerb = since.hear({ "voice.seen": async (_: { input?: boolean }) => ({}) });
   return Object.assign(r, {
-    get since() { return since; },
+    registry,
+    tick: () => since.tick(),
     restart: () => { since.dispose(); usage = openDb(join(home.home, "data.db")); since = boot(); seenVerb = since.hear({ "voice.seen": async () => ({}) }); },
     /** A click on some device, or (false) the ping of a page nobody touches. */
     ping: (input = true) => seenVerb["voice.seen"]({ input }),
@@ -215,7 +219,7 @@ describe("Since you left", () => {
 
 describe("the morning summary", () => {
   const night = () => { task("Menu baru", { status: "done", when: at(23, 2) }); };
-  const go = async (r: ReturnType<typeof rig>, when: number) => { clock = when; await r.since.tick(); return r.sent.length; };
+  const go = async (r: ReturnType<typeof rig>, when: number) => { clock = when; await r.tick(); return r.sent.length; };
 
   test("from 07:30, once a day, also after a restart, and again the next day", async () => {
     const r = rig();
@@ -289,7 +293,12 @@ describe("the morning summary", () => {
 
 describe("two helpers on one file", () => {
   const helper = (id: string, over: Partial<WorkerView> = {}): WorkerView => ({ taskId: id, agentId: id, type: "coder", description: "", status: "running", by: null, startedAt: new Date(clock - MIN).toISOString(), lastTool: null, unsafe: false, transcriptPath: null, toolUseId: `call-${id}`, ...over });
-  const edit = (r: ReturnType<typeof rig>, id: string, file: string, name = "Edit") => r.since.onEvent({ type: "ev", managerId: "m1", ev: { type: "worker", parentToolUseId: `call-${id}`, kind: "assistant", toolUses: [{ id: "t", name, input: { file_path: file } }] } } as never);
+  const edit = (r: ReturnType<typeof rig>, id: string, file: string, name = "Edit") => {
+    const call = `call-${id}`;
+    r.registry.onEvent({ type: "message", msgId: "m", text: "", toolUses: [{ id: call, name: "Agent", input: { subagent_type: "coder", description: id, prompt: id } }] });
+    r.registry.onEvent({ type: "task", phase: "started", taskId: id, toolUseId: call } as never);
+    r.registry.onEvent({ type: "worker", parentToolUseId: call, kind: "assistant", toolUses: [{ id: "t", name, input: { file_path: file } }] });
+  };
 
   test("both named in the hint, one note for the manager's next turn, gone when one ends", async () => {
     const r = rig();
@@ -297,12 +306,12 @@ describe("two helpers on one file", () => {
     edit(r, "a", "/work/app/src/a.ts");
     edit(r, "b", "src/a.ts", "Write"); // from the chat's folder
     edit(r, "b", "/work/app/src/b.ts");
-    await r.since.tick();
+    await r.tick();
     expect((await r.hints()).clashes).toEqual([{ file: "src/a.ts", taskIds: ["a", "b"] }]);
     expect(r.notes).toHaveLength(1);
     expect(r.notes[0]!.note).toStartWith("[claude-manager] helper coder (a) and helper coder (b) are both changing src/a.ts now.");
     clock += CLASH_EVERY_MS;
-    await r.since.tick();
+    await r.tick();
     expect(r.notes).toHaveLength(1);
     r.workers = [helper("a"), helper("b", { status: "completed" })];
     expect((await r.hints()).clashes).toEqual([]);
@@ -311,16 +320,16 @@ describe("two helpers on one file", () => {
   test("looked for once a minute at most, and an edit of ten minutes ago is over", async () => {
     const r = rig();
     r.workers = [helper("a"), helper("b")];
-    await r.since.tick();
+    await r.tick();
     edit(r, "a", "/work/app/x.ts"); edit(r, "b", "/work/app/x.ts");
     clock += CLASH_EVERY_MS - 1;
-    await r.since.tick();
+    await r.tick();
     expect((await r.hints()).clashes).toEqual([]);
     clock += 1;
-    await r.since.tick();
+    await r.tick();
     expect((await r.hints()).clashes).toHaveLength(1);
     clock += 11 * MIN;
-    await r.since.tick();
+    await r.tick();
     expect((await r.hints()).clashes).toEqual([]);
   });
 
@@ -330,7 +339,7 @@ describe("two helpers on one file", () => {
     edit(r, "a", "/work/app/.claude/worktrees/one/src/a.ts"); edit(r, "b", "/work/app/.claude/worktrees/two/src/a.ts");
     edit(r, "a", "/work/app/y.ts"); edit(r, "a", "/work/app/y.ts"); edit(r, "b", "/work/app/y.ts", "Read");
     edit(r, "a", "/work/app/z.ts"); edit(r, "c", "/work/app/z.ts");
-    await r.since.tick();
+    await r.tick();
     expect((await r.hints()).clashes).toEqual([]);
     expect(r.notes).toEqual([]);
   });

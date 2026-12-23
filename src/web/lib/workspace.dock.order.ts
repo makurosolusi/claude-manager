@@ -6,21 +6,17 @@ export const DOCK_ORDER_KEY = "cm-workspace-dock-order";
 /** Today's id of a stored one: a merged card for its parts, else the id itself. */
 const today = (id: string): string => DOCK_CARD_IDS.find((c) => DOCK_MERGED[c]?.includes(id)) ?? id;
 
-/** Cards a saved order that lacks them gets on top. */
-const ON_TOP: ReadonlySet<DockCardId> = new Set<DockCardId>(["needs", "since"]);
-
 /**
  * The saved order first (known, unique ids only), then every other card in its default place: a card added later appends at the end.
- * A merged card stands where the first of its parts stood. What waits on the owner is on top until he moves it himself, then what
- * happened while he was away.
+ * A merged card stands where the first of its parts stood. What waits on the owner is on top until he moves it himself; what happened
+ * while he was away follows it.
  */
 export function orderCards(saved: readonly string[], all: readonly DockCardId[] = DOCK_CARD_IDS): DockCardId[] {
   const known = new Set<string>(all);
   const first = [...new Set(saved.map(today))].filter((id): id is DockCardId => known.has(id));
   const rest = all.filter((id) => !first.includes(id));
-  const top = rest.filter((id) => ON_TOP.has(id));
-  const lead = first[0] === "needs" ? first.splice(0, 1) : [];
-  return [...lead, ...top, ...first, ...rest.filter((id) => !ON_TOP.has(id))];
+  const placed = [...rest.filter((id) => id === "needs"), ...first].flatMap((id): DockCardId[] => (id === "needs" && rest.includes("since") ? [id, "since"] : [id]));
+  return [...placed, ...rest.filter((id) => !placed.includes(id))];
 }
 
 /** Moves a card one step (-1 up, 1 down), or before/after another card; an unknown card or target leaves the order as it is. */

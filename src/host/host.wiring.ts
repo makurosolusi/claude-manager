@@ -70,7 +70,7 @@ import { startTasks } from "../tasks/tasks.host.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
 import { NEEDS_TICK_MS, startNeeds, type Needs } from "../needs/needs.host.ts";
-import { startSince, type Since } from "../since/since.host.ts";
+import { startSince } from "../since/since.host.ts";
 import { configuredLanguage } from "../telegram/telegram.lang.ts";
 import { startQuestions, type Questions } from "../tasks/questions.host.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost, type TelegramHostDeps } from "../telegram/telegram.host.ts";
@@ -191,7 +191,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   // The "Needs you" list and the stored questions start after the tasks; events before that change nothing they show.
-  let needs: Needs | undefined, since: Since | undefined, questions: Questions | undefined, tasksTick: (() => Promise<void>) | undefined;
+  let needs: Needs | undefined, questions: Questions | undefined, tasksTick: (() => Promise<void>) | undefined;
   const hearWork = (e: HostEvent) => {
     if (e.type === "approval" || e.type === "resolved" || e.type === "status" || e.type === "question") needs?.changed(e.managerId ? [e.managerId] : []);
     if (e.type === "inbox") needs?.changed([]);
@@ -203,7 +203,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
     hearWork(e);
-    since?.onEvent(e);
     // A message turn (manager.message.ts) shows in the chat and counts for the budget; nothing remembers it, resends it, reads it aloud or calls the owner for it.
     if (e.type === "ev" && registry?.inMessageTurn(e.managerId)) {
       budget?.onEvent(e);
@@ -284,7 +283,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const asked = (questions = startQuestions({ db: tasks.db, reg, budgetPaused: (id) => budget?.paused(id) ?? false, shownOnTelegram: (id) => tg?.questionShown(id) ?? false, log, onAsked: (q) => onEvent({ type: "question", managerId: q.managerId, question: q }), onChanged: (ids) => needs?.changed(ids) }));
   const board = startBoard({ reg, db: tasks.db, log, onCard: (id, card) => (tg?.onCard(id, card), voice?.onCard(id, card)), onAsks: (id, asks) => void asked.fileProse(id, asks) });
   const list = (needs = startNeeds({ db: tasks.db, managers: () => reg.list(), approvals: () => approvals.pending(), state: (id) => board.state(id), finish: tasks.finish, emit: (e) => subscribers.emit(e), log }));
-  const away = (since = startSince({ db: tasks.db, reg, needs: list.view, telegram: () => tg?.morning, language: () => configuredLanguage(log), changed: () => needs?.changed([]), log }));
+  const away = startSince({ db: tasks.db, reg, needs: list.view, telegram: () => tg?.morning, language: () => configuredLanguage(log), changed: () => list.changed([]), log });
   tasksTick = tasks.tick;
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).

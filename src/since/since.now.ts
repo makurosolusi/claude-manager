@@ -1,7 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { RoleTime } from "../board/journey.types.ts";
-import type { UiEvent } from "../host/chat.events.ts";
-import { editedPath } from "../host/workers.size.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import type { Clash, Slow } from "./since.types.ts";
 
@@ -19,34 +17,20 @@ const SLOW_MIN_MS = 5 * 60_000;
 type Helper = Pick<WorkerView, "taskId" | "type" | "status" | "startedAt" | "toolUseId" | "parentToolUseId">;
 const running = (workers: readonly Helper[]) => workers.filter((w) => w.status === "running");
 
-/** Who changed which file when, for one chat: absolute path, then the Agent call of the helper. */
-export class EditLog {
-  private readonly files = new Map<string, Map<string, number>>();
-
-  /** Notes the files a helper changes; a helper in a worktree of its own has other paths, so it never clashes. */
-  hear(ev: UiEvent, cwd: string, now: number): void {
-    if (ev.type !== "worker") return;
-    for (const t of ev.toolUses ?? []) {
-      const path = editedPath(t.name, t.input);
-      if (!path) continue;
-      const file = resolve(cwd, path);
-      this.files.set(file, (this.files.get(file) ?? new Map<string, number>()).set(ev.parentToolUseId, now));
-    }
+/**
+ * The files two helpers that run now both changed a moment ago. `edits`: by helper, the paths as it named them and when. One in a
+ * worktree of its own has other paths, so it never clashes; a helper and the one that started it work in turns.
+ */
+export function clashesOf(workers: readonly Helper[], edits: ReadonlyMap<string, Readonly<Record<string, number>>>, cwd: string, now: number): Clash[] {
+  const by = new Map<string, Helper[]>();
+  for (const w of running(workers)) {
+    const files = Object.entries(edits.get(w.taskId) ?? {}).filter(([, at]) => now - at <= CLASH_MS).map(([path]) => resolve(cwd, path));
+    for (const file of new Set(files)) by.set(file, [...(by.get(file) ?? []), w]);
   }
-
-  /** The files two helpers that run now both changed a moment ago. A helper and the one that started it work in turns. */
-  clashes(workers: readonly Helper[], cwd: string, now: number): Clash[] {
-    const live = new Map(running(workers).flatMap((w) => (w.toolUseId ? [[w.toolUseId, w] as const] : [])));
-    const out: Clash[] = [];
-    for (const [file, by] of this.files) {
-      for (const [call, at] of by) if (now - at > CLASH_MS) by.delete(call);
-      if (!by.size) this.files.delete(file);
-      const editors = [...by.keys()].flatMap((call) => live.get(call) ?? []);
-      const apart = editors.filter((w) => !editors.some((o) => o.toolUseId === w.parentToolUseId));
-      if (apart.length > 1) out.push({ file: shown(file, cwd), taskIds: apart.map((w) => w.taskId).sort() });
-    }
-    return out;
-  }
+  return [...by].flatMap(([file, editors]) => {
+    const apart = editors.filter((w) => !w.parentToolUseId || !editors.some((o) => o.toolUseId === w.parentToolUseId));
+    return apart.length > 1 ? [{ file: shown(file, cwd), taskIds: apart.map((w) => w.taskId).sort() }] : [];
+  });
 }
 
 /** The path as people name it: from the chat's folder when it is in there. */

@@ -2,9 +2,8 @@ import type { Database } from "bun:sqlite";
 import { roleTimes } from "../board/journey.host.ts";
 import { CliError } from "../cli.error.ts";
 import { openDb } from "../db/db.schema.ts";
-import type { UiEvent } from "../host/chat.events.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
-import type { HostEvent, ManagerRecord } from "../host/host.types.ts";
+import type { ManagerRecord } from "../host/host.types.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { listJobs, MAX_LIMIT as JOBS_MAX } from "../jobs/job.store.ts";
 import { jobSubject } from "../jobs/job.types.ts";
@@ -19,7 +18,7 @@ import type { MorningGate } from "../telegram/telegram.notify.ts";
 import { arrive, closeSpan, NO_MARK, sinceState, spanOf, type Mark, type SinceState } from "./since.away.ts";
 import { factsIn, openNeeds, plainTitle, type FactsDeps } from "./since.facts.ts";
 import { dayOf, endOfDay, morningDue, morningText, overnight, type Morning } from "./since.morning.ts";
-import { EditLog, slowOf } from "./since.now.ts";
+import { clashesOf, slowOf } from "./since.now.ts";
 import type { Clash, NowHints, SinceVerbs, SinceView } from "./since.types.ts";
 
 // The host side of "Since you left", the morning summary and the hints of Working now. All of it reads records the app keeps already:
@@ -32,7 +31,6 @@ const MARK_EVERY_MS = 60_000;
 const FILE_MAX = 200;
 const MARK_KEY = "mark";
 const MORNING_KEY = "morning";
-const NO_HINTS: NowHints = { clashes: [], slow: [] };
 
 export interface SinceDeps {
   /** tasks.db; null when it could not be opened: then there is no card and no summary. */
@@ -40,6 +38,8 @@ export interface SinceDeps {
   reg: {
     list(): (Pick<ManagerRecord, "id" | "cwd"> & Partial<Pick<ManagerRecord, "exit">>)[];
     workerList(id: string): WorkerView[];
+    /** By helper, the files it changed lately and when. */
+    workerEdits(id: string): ReadonlyMap<string, Readonly<Record<string, number>>>;
     recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note: string }): unknown;
   };
   needs: () => Promise<NeedsView>;
@@ -57,8 +57,6 @@ export interface SinceDeps {
 
 export interface Since {
   handlers: Pick<HostHandlers, keyof SinceVerbs>;
-  /** Every host event; only the helpers' file changes matter. */
-  onEvent(e: HostEvent): void;
   /** Wraps the pages' own `voice.seen` ping (every device sends it): a click or key means he is here. */
   hear<H extends { "voice.seen"?: (a: { input?: boolean }) => unknown }>(handlers: H): H;
   /** Looks for clashes and sends the morning summary when it is due. Never throws. */
@@ -88,7 +86,6 @@ export function startSince(d: SinceDeps): Since {
   let mark: Mark | null = null;
   let markSaved = 0;
   let usage: Database | null = null;
-  const edits = new Map<string, EditLog>();
   let clashes = new Map<string, Clash[]>();
   /** Clashes the manager was told about; one that is over may be told again. */
   let told = new Set<string>();
@@ -158,11 +155,12 @@ export function startSince(d: SinceDeps): Since {
   }
 
   function hints({ managerId }: SinceVerbs["since.now"]["args"]): NowHints {
-    const running = new Set(d.reg.list().some((m) => m.id === managerId) ? d.reg.workerList(managerId).filter((w) => w.status === "running").map((w) => w.taskId) : []);
-    if (!running.size) return NO_HINTS;
+    if (!d.reg.list().some((m) => m.id === managerId)) return { clashes: [], slow: [] };
+    const workers = d.reg.workerList(managerId);
+    const running = new Set(workers.filter((w) => w.status === "running").map((w) => w.taskId));
     return {
       clashes: (clashes.get(managerId) ?? []).filter((c) => c.taskIds.every((id) => running.has(id))),
-      slow: db ? slowOf(d.reg.workerList(managerId), roleTimes(db, now()), now()) : [],
+      slow: db && running.size ? slowOf(workers, roleTimes(db, now()), now()) : [],
     };
   }
 
@@ -171,12 +169,12 @@ export function startSince(d: SinceDeps): Since {
     looked = now();
     const found = new Map<string, Clash[]>();
     const known = new Set<string>();
-    const chats = new Map(d.reg.list().map((m) => [m.id, m]));
-    for (const [id, log] of edits) {
-      const m = chats.get(id);
-      if (!m) { edits.delete(id); continue; }
+    for (const m of d.reg.list()) {
+      const { id } = m;
+      const edits = d.reg.workerEdits(id);
+      if (edits.size < 2) continue;
       const workers = d.reg.workerList(id);
-      const list = log.clashes(workers, m.cwd, now());
+      const list = clashesOf(workers, edits, m.cwd, now());
       if (list.length) found.set(id, list);
       for (const c of list) {
         const key = JSON.stringify([id, c.file, c.taskIds]);
@@ -221,14 +219,6 @@ export function startSince(d: SinceDeps): Since {
 
   return {
     handlers: { "since.get": get, "since.seen": seen, "since.now": hints },
-    onEvent(e) {
-      if (e.type !== "ev" || (e.ev as UiEvent).type !== "worker") return;
-      const cwd = d.reg.list().find((m) => m.id === e.managerId)?.cwd;
-      if (!cwd) return;
-      let log = edits.get(e.managerId);
-      if (!log) edits.set(e.managerId, (log = new EditLog()));
-      log.hear(e.ev as UiEvent, cwd, now());
-    },
     hear(handlers) {
       const inner = handlers["voice.seen"];
       return inner ? { ...handlers, "voice.seen": (a: { input?: boolean }) => { if (a?.input === true) here(); return inner(a); } } : handlers;

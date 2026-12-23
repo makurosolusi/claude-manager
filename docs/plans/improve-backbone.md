@@ -231,7 +231,7 @@ It writes a normal status row: by `host`, why "every step checked and merged", r
 **Old pile:** one pass recorded as `finished-requests-v1` in `task_sweeps`, without the 10-minute wait, as one batch: "Closed 9 finished requests · Undo". The rest fall into the "asks once" card.
 
 ## 5. "Since you left"
-No new storage. Wave 4 reads `task_history` (indexed by kind and time), `owner_questions.asked_at` and `closed_at`, the jobs ledger, `requests.cost_usd`, and the newest `seen` in the sidebar document. Limit: `exit` keeps only the latest crash of a chat.
+Built in `src/since/`. It reads `task_history` (indexed by kind and time), `task_runs`, the Needs you list and `requests.cost_usd`. One mark for all devices in `since_state` (tasks.db) says when he was last here, from the pages' own `voice.seen` ping (a click, key or scroll); before the first one it is the newest `seen` in the sidebar document. The absence stays open until one device says he saw the card, so it is told once, also across a restart. The same facts make the morning summary on Telegram (`telegram.morning`).
 
 ## 6. Events
 

@@ -47,13 +47,13 @@ describe("the rule: a card shows only when it has something to say", () => {
 
 describe("what the owner stored keeps its meaning", () => {
   test("a merged card stands where the first of its parts stood", () => {
-    expect(ids(order.orderCards(["contacts", "work", "jobs", "running", "reminders", "threads", "team"])).startsWith("needs,people,work,coming,now,")).toBe(true);
+    expect(ids(order.orderCards(["contacts", "work", "jobs", "running", "reminders", "threads", "team"])).startsWith("needs,since,people,work,coming,now,")).toBe(true);
     seeded({ [order.DOCK_ORDER_KEY]: ids(["team", ...OLD.filter((x) => x !== "team")]) });
-    expect(ids(order.readOrder())).toBe("needs,now,work,coming,browser,files,notes,learning,people,telegram");
+    expect(ids(order.readOrder())).toBe("needs,since,now,work,coming,browser,files,notes,learning,people,telegram");
   });
   test("what waits on him is on top of an order that does not know it, and stays where he puts it", () => {
     expect(order.orderCards(["people", "nextup"])[0]).toBe("needs"); // Next up is gone: its place says nothing
-    expect(ids(order.orderCards(["work", "needs", "people"])).startsWith("work,needs,people,")).toBe(true);
+    expect(ids(order.orderCards(["work", "needs", "people"])).startsWith("work,needs,since,people,")).toBe(true);
   });
   test("a merged card is hidden only when all its parts were hidden", () => {
     seeded({ [order.DOCK_HIDDEN_KEY]: "running,reminders,jobs,contacts,session" });
