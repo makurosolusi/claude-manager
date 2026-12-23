@@ -6,8 +6,8 @@ import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { startNotes } from "../src/notes/notes.host.ts";
 import { openNotesIndex } from "../src/notes/notes.index.ts";
 import type { RecSteps } from "../src/notes/notes.rec.host.ts";
-import { recordingsRoot, recStagingDir } from "../src/notes/notes.rec.store.ts";
-import { REC_PART_MAX_BYTES, type RecActive, type RecDetail } from "../src/notes/notes.rec.types.ts";
+import { recordingsRoot, recStagingDir, saveSegmentText } from "../src/notes/notes.rec.store.ts";
+import { REC_FIX_MAX, REC_PART_MAX_BYTES, type RecActive, type RecDetail } from "../src/notes/notes.rec.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { isWriteRoute } from "../src/server/api.routes.ts";
 import { makeRecordingsModule, type RecHostCaller } from "../src/server/recordings.api.ts";
@@ -114,7 +114,7 @@ describe("recording routes", () => {
     const { mod, sent } = setup();
     const { note } = await start(mod);
     sent.length = 0;
-    const routes = [["GET", "/active"], ["GET", `/${note}`], ["GET", `/${note}/audio/1`], ["POST", ""], ["POST", `/${note}/parts?${P1}`], ["POST", `/${note}/state`], ["POST", `/${note}/retry`], ["DELETE", `/${note}/audio`]] as const;
+    const routes = [["GET", "/active"], ["GET", `/${note}`], ["GET", `/${note}/audio/1`], ["POST", ""], ["POST", `/${note}/parts?${P1}`], ["POST", `/${note}/state`], ["POST", `/${note}/retry`], ["POST", `/${note}/fix`], ["DELETE", `/${note}/audio`]] as const;
     for (const [method, path] of routes) expect([method, path, (await ask(mod, method, `/api/recordings${path}`, { agent: true })).status]).toEqual([method, path, 409]);
     expect(sent).toEqual([]);
     expect(existsSync(recStagingDir()) ? readdirSync(recStagingDir()) : []).toEqual([]);
@@ -132,6 +132,27 @@ describe("recording routes", () => {
     expect(active.status).toBe(200);
     expect(active.body.active.note).toBe(note);
     expect(JSON.stringify(active.body)).not.toContain(secret);
+  });
+
+  test("the owner corrects a line and takes it back; not in privacy mode, not without text", async () => {
+    const { mod, sent } = setup();
+    const { note } = await start(mod);
+    await part(mod, note, P1);
+    const fix = (json: unknown) => ask(mod, "POST", `/api/recordings/${note}/fix`, { json });
+    const seg = async () => ((await ask(mod, "GET", `/api/recordings/${note}`)).body as RecDetail).recording.segs[0]!;
+    expect((await fix({ n: 1, text: "Friday" })).status).toBe(409);
+    saveSegmentText(note, 1, 2, { state: "done", tries: 1, text: "Fryday", usd: 0 });
+    expect(await fix({ n: 1, text: " Friday " })).toMatchObject({ status: 200, body: { ok: true, n: 1, fixed: "Friday" } });
+    expect(await seg()).toMatchObject({ text: "Fryday", fixed: "Friday" });
+    for (const bad of [{ n: 1 }, { n: 1, text: "" }, { n: 1, text: 5 }, { n: 1, text: "a".repeat(REC_FIX_MAX + 1) }, { n: "1", text: "x" }, { text: "x" }]) expect([bad, (await fix(bad)).status]).toEqual([bad, 400]);
+    expect((await fix({ n: 2, text: "x" })).status).toBe(404);
+    setPrivacy(true);
+    sent.length = 0;
+    expect((await fix({ n: 1, text: null })).status).toBe(403);
+    expect(sent).toEqual([]);
+    setPrivacy(false);
+    expect((await fix({ n: 1, text: null })).body).toEqual({ ok: true, n: 1, fixed: null });
+    expect(await seg()).not.toHaveProperty("fixed");
   });
 
   test("sizes, numbers and types are checked", async () => {
@@ -163,7 +184,7 @@ describe("recording routes", () => {
 
   test("the route table knows the writes and nothing else", () => {
     const N = "/api/recordings/0123456789ab";
-    for (const [m, p] of [["POST", "/api/recordings"], ["POST", `${N}/parts`], ["POST", `${N}/state`], ["POST", `${N}/retry`], ["DELETE", `${N}/audio`]] as const) expect([m, p, isWriteRoute(m, p)]).toEqual([m, p, true]);
+    for (const [m, p] of [["POST", "/api/recordings"], ["POST", `${N}/parts`], ["POST", `${N}/state`], ["POST", `${N}/retry`], ["POST", `${N}/fix`], ["DELETE", `${N}/audio`]] as const) expect([m, p, isWriteRoute(m, p)]).toEqual([m, p, true]);
     for (const [m, p] of [["DELETE", N], ["POST", `${N}/audio`], ["DELETE", `${N}/audio/1`], ["PUT", N], ["POST", "/api/recordings/active"]] as const) expect([m, p, isWriteRoute(m, p)]).toEqual([m, p, false]);
   });
 });

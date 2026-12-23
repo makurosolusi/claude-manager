@@ -20,6 +20,8 @@ export const REC_RETRY_EVERY_MS = 5 * 60_000;
 export const REC_RETRY_MAX = 12;
 /** The summary is refused above this many characters of text. */
 export const REC_TEXT_MAX_CHARS = 400_000;
+/** Longest correction of one segment (30 to 60 seconds of speech). */
+export const REC_FIX_MAX = 5000;
 /** Audio of a trashed note goes after this long. */
 export const REC_TRASH_KEEP_MS = 30 * 24 * 60 * 60_000;
 /** A staged part the host never took (it was down) goes after this long; the browser stages it anew when it sends it again. */
@@ -57,7 +59,10 @@ export interface RecSegment {
   /** Its text: not written yet, written, no words in it, or given up. */
   state: "new" | "done" | "silent" | "failed";
   tries: number;
+  /** As it was heard; a correction never changes it. */
   text: string | null;
+  /** The owner's correction of `text`: the line reads like this everywhere (textLines). Absent = none; a new part of the segment clears it. */
+  fixed?: string;
   /** What writing its text cost; null when not written or when the price is unknown. */
   usd: number | null;
 }
@@ -80,16 +85,27 @@ export interface Recording {
   overCap: boolean;
   /** Since when the host has seen the note in the trash (REC_TRASH_KEEP_MS counts from it); null while the note is there. */
   trashedAt: string | null;
-  /** `hash`: of the block last written into the note, to see whether the owner changed it. */
-  summary: { state: "none" | "done" | "failed"; hash: string | null; usd: number | null };
+  /**
+   * `hash`: of the block last written into the note, to see whether the owner changed it. `sources`: where the bullets of that block were
+   * said; absent on a summary from before 3.32.
+   */
+  summary: { state: "none" | "done" | "failed"; hash: string | null; usd: number | null; sources?: RecSource[] };
 }
 
-/** What the model returns for the summary, after cleaning. Written into the note; not stored in rec.json. */
+/**
+ * Where one bullet of the summary was said. `text`: the bullet as it was written into the note, a task with its name in brackets, so a
+ * bullet the owner changed matches none. `segs`: segment numbers, ascending, at least one. A bullet without a source has no entry.
+ */
+export interface RecSource { text: string; segs: number[] }
+
+/** What the model returns for the summary, after cleaning. Written into the note; of it only `sources` is stored in rec.json. */
 export interface RecSummary {
   title: string;
   discussed: string[];
   decisions: string[];
   tasks: { text: string; who: string | null }[];
+  /** In the order of the note. */
+  sources: RecSource[];
 }
 
 /** What a note row shows (`NoteMeta.recording`). */
@@ -159,6 +175,10 @@ export type RecAction = "pause" | "resume" | "finish";
 export interface RecRetryBody { what: "text" | "summary"; overCap?: boolean }
 /** Answer of the state and retry routes. */
 export interface RecStateResult { state: RecState; ended: RecEnd | null }
+/** POST /api/recordings/:note/fix: corrects the text of segment `n` (1 to REC_FIX_MAX characters); `text` null takes the correction back. */
+export interface RecFixBody { n: number; text: string | null }
+/** `fixed`: the correction as it is stored (one line, spaces trimmed), null when there is none now. */
+export interface RecFixResult { ok: true; n: number; fixed: string | null }
 /** DELETE /api/recordings/:note/audio. `freed`: bytes. */
 export interface RecDropResult { ok: true; freed: number }
 
@@ -175,9 +195,11 @@ export interface RecordingVerbs {
   "notes.rec.get": { args: { note: string }; result: RecDetail };
   "notes.rec.active": { args: Record<string, never>; result: RecActiveResult };
   "notes.rec.retry": { args: RecRetryBody & { note: string }; result: RecStateResult };
+  /** 409 when the segment has no text. Starts no new summary; the next one reads the correction. */
+  "notes.rec.fix": { args: RecFixBody & { note: string }; result: RecFixResult };
   /** Deletes the audio; text and summary stay. */
   "notes.rec.drop": { args: { note: string }; result: RecDropResult };
 }
 export const REC_VERBS = [
-  "notes.rec.start", "notes.rec.part", "notes.rec.state", "notes.rec.get", "notes.rec.active", "notes.rec.retry", "notes.rec.drop",
+  "notes.rec.start", "notes.rec.part", "notes.rec.state", "notes.rec.get", "notes.rec.active", "notes.rec.retry", "notes.rec.fix", "notes.rec.drop",
 ] as const satisfies readonly (keyof RecordingVerbs)[];

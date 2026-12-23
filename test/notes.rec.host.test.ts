@@ -8,14 +8,17 @@ import { blockHash, isPrivateProject, placeBlock, startRecordings, summaryBlock,
 import { appendPart, finishRecording, readRecording, saveSegmentText, segmentAudio, stagePart, startRecording, updateRecording } from "../src/notes/notes.rec.store.ts";
 import { REC_IDLE_MS, REC_RETRY_EVERY_MS, REC_TRASH_KEEP_MS, type RecActive, type Recording, type RecordingVerbs, type RecSummary } from "../src/notes/notes.rec.types.ts";
 import { writeSummary } from "../src/notes/notes.rec.summary.ts";
-import { priceNow, type RecTextDeps, writeText } from "../src/notes/notes.rec.text.ts";
+import { fullText, priceNow, type RecTextDeps, writeText } from "../src/notes/notes.rec.text.ts";
 import type { Note, NotesVerbs } from "../src/notes/notes.types.ts";
 import { SpeechHealth } from "../src/speech/speech.health.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
 const HOUR = 3_600_000;
-const SUMMARY: RecSummary = { title: "Budget talk", discussed: ["The budget"], decisions: ["Ship on Friday"], tasks: [{ text: "Send the offer", who: "Ana" }, { text: "Call back", who: null }] };
+const SUMMARY: RecSummary = {
+  title: "Budget talk", discussed: ["The budget"], decisions: ["Ship on Friday"], tasks: [{ text: "Send the offer", who: "Ana" }, { text: "Call back", who: null }],
+  sources: [{ text: "The budget", segs: [1] }, { text: "Send the offer (Ana)", segs: [1] }],
+};
 let clock = 0;
 let open: { dispose(): void }[] = [];
 afterEach(() => { for (const h of open) h.dispose(); open = []; });
@@ -85,8 +88,9 @@ describe("from Stop to the note", () => {
     await h.call("notes.update", { id: note, body: "my own words" });
     expect(await finish(h, note)).toEqual({ state: "writing", ended: "owner" });
     const rec = await until(note, "ready");
-    expect(rec.summary).toMatchObject({ state: "done", usd: 0.02 });
+    expect(rec.summary).toMatchObject({ state: "done", usd: 0.02, sources: SUMMARY.sources });
     const after = (await h.call("notes.get", { id: note })).note;
+    for (const s of rec.summary.sources!) expect(after.body).toMatch(new RegExp(`^- (\\[ \\] )?${s.text.replace(/[()]/g, "\\$&")}$`, "m")); // a source names its bullet word for word
     expect(after.title).toBe("Budget talk");
     expect(after.body).toBe("## Summary\n\n- The budget\n\n## Decisions\n\n- Ship on Friday\n\n## Action items\n\n- [ ] Send the offer (Ana)\n- [ ] Call back\n\nmy own words");
     expect(await h.call("notes.rec.get", { note })).toMatchObject({ seconds: 3, bytes: 2, usd: 0.03 });
@@ -103,7 +107,7 @@ describe("from Stop to the note", () => {
 
   test("a rerun replaces the block when it is unchanged, else the new one goes on top", async () => {
     let title = "One";
-    const h = host({ writeSummary: async () => ({ summary: { title: "t", discussed: [title], decisions: [], tasks: [] }, usd: null }) });
+    const h = host({ writeSummary: async () => ({ summary: { title: "t", discussed: [title], decisions: [], tasks: [], sources: [] }, usd: null }) });
     const note = await begin(h);
     await finish(h, note);
     await until(note, "ready");
@@ -138,6 +142,33 @@ describe("from Stop to the note", () => {
       await g.call("notes.rec.retry", { note, what: "summary" });
       expect(await until(note, "ready")).toMatchObject(want);
     }
+  });
+
+  test("sources follow the summary that stands in the note: a failed one keeps them, a new one replaces them", async () => {
+    const answers: SummaryResult[] = [{ summary: SUMMARY, usd: 0 }, { failed: true }, { summary: { ...SUMMARY, sources: [] }, usd: 0 }];
+    const h = host({ writeSummary: async () => answers.shift()! });
+    const note = await begin(h);
+    await finish(h, note);
+    for (const want of [SUMMARY.sources, SUMMARY.sources, []]) {
+      expect((await until(note, "ready")).summary.sources).toEqual(want);
+      if (answers.length) await h.call("notes.rec.retry", { note, what: "summary" });
+    }
+  });
+
+  test("a correction asks for no new summary; the next one is made with it", async () => {
+    const read: string[] = [];
+    const h = host({ writeSummary: async (rec) => (read.push(fullText(rec)), { summary: SUMMARY, usd: 0 }) });
+    const note = await begin(h);
+    await finish(h, note);
+    await until(note, "ready");
+    expect(await h.call("notes.rec.fix", { note, n: 1, text: "words one" })).toEqual({ ok: true, n: 1, fixed: "words one" });
+    await Bun.sleep(10);
+    expect(read).toHaveLength(1);
+    await h.call("notes.rec.retry", { note, what: "summary" });
+    await until(note, "ready");
+    expect(read[1]).toContain("words one");
+    expect(readRecording(note).segs[0]).toMatchObject({ text: "words 1", fixed: "words one" });
+    expect(await h.call("notes.rec.fix", { note, n: 1, text: null })).toEqual({ ok: true, n: 1, fixed: null });
   });
 
   test("over the cap it waits, and 'Write it anyway' goes on at once", async () => {
@@ -325,7 +356,8 @@ test("the real text and summary steps, over fakes for the provider and Claude: w
   let prompt = "";
   const run: OneshotRun = async (_argv, o) => {
     prompt = o.stdin;
-    return { code: 0, stdout: JSON.stringify({ result: "", structured_output: SUMMARY, total_cost_usd: 0.02 }), stderr: "" };
+    const answer = { title: "Budget talk", discussed: [{ text: "The budget", segs: [1, 7] }], decisions: [], tasks: [] };
+    return { code: 0, stdout: JSON.stringify({ result: "", structured_output: answer, total_cost_usd: 0.02 }), stderr: "" };
   };
   const h = host({
     price: () => priceNow(text), writeText: (rec, signal) => writeText(rec, { ...text, signal }),
@@ -334,13 +366,13 @@ test("the real text and summary steps, over fakes for the provider and Claude: w
   expect((await h.call("notes.rec.active", {})).price).toMatchObject({ provider: "OpenAI" });
   const note = await begin(h);
   await finish(h, note);
-  expect(await until(note, "ready")).toMatchObject({ segs: [{ state: "done", text: "We ship on Friday" }], summary: { state: "done", usd: 0.02 } });
+  expect(await until(note, "ready")).toMatchObject({ segs: [{ state: "done", text: "We ship on Friday" }], summary: { state: "done", usd: 0.02, sources: [{ text: "The budget", segs: [1] }] } });
   expect(prompt).toContain("We ship on Friday");
   expect(await bodyOf(h, note)).toStartWith("## Summary\n\n- The budget");
 });
 
 test("the block is found by its hash, wherever it stands", () => {
-  const block = summaryBlock({ title: "", discussed: [], decisions: [], tasks: [{ text: "a\n- [ ] b", who: null }] });
+  const block = summaryBlock({ title: "", discussed: [], decisions: [], tasks: [{ text: "a\n- [ ] b", who: null }], sources: [] });
   expect(block).toBe("## Summary\n\nNo main points were found.\n\n## Action items\n\n- [ ] a - [ ] b");
   const body = `## Summary\n\nmine\n\n${block}\n\nend`;
   expect(placeBlock(body, "NEW", blockHash(block))).toBe("## Summary\n\nmine\n\nNEW\n\nend");

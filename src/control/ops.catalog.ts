@@ -145,6 +145,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/recordings/:note/parts", reason: VOICES },
   { method: "POST", path: "/api/recordings/:note/state", reason: VOICES },
   { method: "POST", path: "/api/recordings/:note/retry", reason: VOICES },
+  { method: "POST", path: "/api/recordings/:note/fix", reason: VOICES },
   { method: "DELETE", path: "/api/recordings/:note/audio", reason: VOICES },
   { method: "POST", path: "/api/people-chat/files", reason: PEOPLE_CHAT },
   { method: "POST", path: "/api/people-chat/:device/send", reason: PEOPLE_CHAT },

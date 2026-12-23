@@ -54,18 +54,19 @@ export function addSpoken(project: string, id: string, text: unknown, at: number
   writeAtomic(path, JSON.stringify({ v: 1, items: [...items, { at, text }] }));
 }
 
-/** The ids of the notes that were spoken into (by file name; no content is read). A folder that can't be read is logged and skipped. */
-export function voiceIds(log: (line: string) => void = () => undefined): Set<string> {
-  const ids = new Set<string>();
+/** The notes that were spoken into (by file name; no content is read). A folder that can't be read is logged and skipped. */
+export function voiceFiles(log: (line: string) => void = () => undefined): { project: string; id: string }[] {
+  const files: { project: string; id: string }[] = [];
   for (const project of projectsOnDisk()) {
     try {
       for (const e of readdirSync(confine(project, [VOICE]), { withFileTypes: true })) {
         const id = e.isFile() ? FILE_RE.exec(e.name)?.[1] : undefined;
-        if (id) ids.add(id);
+        if (id) files.push({ project, id });
       }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") log(`notes: list spoken notes of ${project}: ${(err as Error).message}`);
     }
   }
-  return ids;
+  return files;
 }
+export const voiceIds = (log?: (line: string) => void): Set<string> => new Set(voiceFiles(log).map((f) => f.id));
