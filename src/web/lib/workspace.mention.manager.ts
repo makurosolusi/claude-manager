@@ -14,49 +14,58 @@ const PEERS_CACHE_MS = 30_000;
 export const mentionInsert = (m: Pick<PeerManager, "call" | "name" | "label" | "callAddress">, project: string): string =>
   (m.callAddress ? `@${m.callAddress} ` : `${managerName(m)} (${project}) `);
 
-/** `waiting`: this stands for a whole device whose managers are not known yet, and says why; it is a status line, never picked. */
+/** A person's or own device as its section header shows it; `face` is the name its face is drawn from. This computer has no `trust` or `presence`. */
+export interface DeviceHead { key: string; device: string; face: string; trust: string | null; presence: string | null; online: boolean }
+
+/** `waiting`: this stands for a whole device whose managers are not known yet, and says why; it is never picked. */
 export interface ManagerChoice {
   handle: string; name: string; animal: string | null; project: string; device: string; insert: string; waiting?: string;
-  task: string | null; status: string;
-  /** One per project on a device; `presence` and `online` describe that device. */
-  group: string; presence: string; online: boolean;
+  task: string | null; status: string; head: DeviceHead;
 }
 /** The rows of one project on one device; `more` counts the ones left out until a name is typed. */
-export interface ChoiceGroup { key: string; project: string; device: string; presence: string; online: boolean; items: ManagerChoice[]; more: number }
+export interface ProjectRows { project: string; items: ManagerChoice[]; more: number }
+export interface DeviceSection extends DeviceHead { waiting: string | null; projects: ProjectRows[] }
 
-/** Rows a group shows before a query is typed. */
+/** Rows a project shows before a query is typed. */
 export const GROUP_MAX = 5;
-/** The `device` of this computer's own groups is not shown: this stands for it. */
-export const THIS_COMPUTER = "This computer";
+/** This computer's section is named by this, not by its host name. */
+const THIS_COMPUTER = "This computer";
 
 const NOT_ANSWERED = "has not answered yet";
 const waitingFor = (c: PeerContact): string | null => (c.heard === false && !c.blocked && c.state !== "pending" ? NOT_ANSWERED : unlistedLine(c));
 
+const working = (m: Pick<PeerManager, "status">): number => (m.status === "working" ? 0 : 1);
+
 /**
- * Running managers of accepted contacts and of this computer's projects other than the chat's own (`ownLabel`: its host label): the chat's
- * project first (by name, on any device), then online devices, then the rest. Devices whose managers are not known yet come last.
+ * Running managers of accepted contacts and of this computer's projects other than the chat's own (`ownLabel`: its host label), in the order
+ * the menu draws them. Devices: another one that has the chat's project (by name), then online ones (this computer first), then the rest.
+ * In a device: the chat's project, then projects with a working manager. In a project: working managers first.
  */
 export function managerChoices(o: PeersOverview, ownLabel?: string, now = Date.now()): ManagerChoice[] {
   const own = (label: string) => ownLabel === label || !!ownLabel?.endsWith(` · ${label}`);
   const mine = (p: PeerProject) => p.managers.some((m) => own(m.label));
   const chatProject = o.me.projects.find(mine)?.project;
-  const of = (deviceId: string, name: string, presence: string, online: boolean, projects: readonly PeerProject[]) => projects.flatMap(({ project, managers }) => managers.filter((m) => m.status !== "exited")
-    .map((m) => ({
-      rank: project === chatProject ? 0 : online ? 1 : 2,
-      choice: {
-        handle: m.handle, name: shown(managerName(m)), animal: m.animal ?? null, project: shown(project), device: shown(name), insert: mentionInsert(m, project),
-        task: m.task ? shown(m.task) : null, status: m.status, group: JSON.stringify([deviceId, project]), presence, online,
-      } satisfies ManagerChoice,
-    })));
-  const ranked = [
-    ...o.contacts.filter((c) => !c.blocked && c.state !== "pending").flatMap((c) => of(c.deviceId, c.name, presenceText(c, now), c.online, c.projects)),
-    ...of(o.me.deviceId, o.me.name, THIS_COMPUTER, true, o.me.projects.filter((p) => !mine(p))),
+  const running = (projects: readonly PeerProject[]) => projects
+    .map((p) => ({ project: p.project, managers: p.managers.filter((m) => m.status !== "exited").sort((a, b) => working(a) - working(b)) }))
+    .filter((p) => p.managers.length > 0)
+    .sort((a, b) => projectRank(a) - projectRank(b));
+  const projectRank = (p: PeerProject) => (p.project === chatProject ? 0 : p.managers.some((m) => m.status === "working") ? 1 : 2);
+  const me: DeviceHead = { key: o.me.deviceId, device: THIS_COMPUTER, face: shown(o.me.name), trust: null, presence: null, online: true };
+  const devices = [
+    { head: me, projects: running(o.me.projects.filter((p) => !mine(p))), why: null, rank: 1 },
+    ...o.contacts.filter((c) => !c.blocked && c.state !== "pending").map((c) => {
+      const head: DeviceHead = { key: c.deviceId, device: shown(c.name), face: shown(c.name), trust: c.trust === "mine" ? "Your device" : "Friend", presence: presenceText(c, now), online: c.online };
+      const projects = running(c.projects);
+      return { head, projects, why: waitingFor(c), rank: projects.some((p) => p.project === chatProject) ? 0 : c.online ? 1 : 2 };
+    }),
   ].sort((a, b) => a.rank - b.rank);
-  const waiting = o.contacts.flatMap((c): ManagerChoice[] => {
-    const why = waitingFor(c);
-    return why ? [{ handle: c.deviceId, name: shown(c.name), animal: null, project: "", device: shown(c.name), insert: "", waiting: why, task: null, status: "", group: "", presence: "", online: c.online }] : [];
-  });
-  return [...ranked.map((r) => r.choice), ...waiting];
+  return devices.flatMap(({ head, projects, why }): ManagerChoice[] => [
+    ...(why ? [{ handle: head.key, name: head.device, animal: null, project: "", device: head.device, insert: "", waiting: why, task: null, status: "", head }] : []),
+    ...projects.flatMap(({ project, managers }) => managers.map((m) => ({
+      handle: m.handle, name: shown(managerName(m)), animal: m.animal ?? null, project: shown(project), device: head.device, insert: mentionInsert(m, project),
+      task: m.task ? shown(m.task) : null, status: m.status, head,
+    }))),
+  ]);
 }
 
 /** What is typed after an `@` that ends the box and starts a word; null otherwise (an e-mail address, a word, a file path). */
@@ -67,27 +76,26 @@ export function filterChoices(all: readonly ManagerChoice[], query: string): Man
   return all.filter((c) => [c.name, c.project, c.device, c.task ?? ""].some((s) => s.toLowerCase().includes(q)));
 }
 
-/** Choices by project and device, in the order each first comes; working managers lead their group. */
-function grouped(all: readonly ManagerChoice[], max: number): ChoiceGroup[] {
-  const groups = new Map<string, ManagerChoice[]>();
-  for (const c of all) groups.set(c.group, [...(groups.get(c.group) ?? []), c]);
-  return [...groups].map(([key, rows]) => {
-    const { project, device, presence, online } = rows[0]!;
-    const items = [...rows].sort((a, b) => Number(b.status === "working") - Number(a.status === "working")).slice(0, max);
-    return { key, project, device, presence, online, items, more: rows.length - items.length };
-  });
+/** Choices by device, then by project, keeping the order they come in; a project shows at most `max` rows. */
+function sections(all: readonly ManagerChoice[], max: number): DeviceSection[] {
+  const devices = new Map<string, DeviceSection>();
+  for (const c of all) {
+    const section = devices.get(c.head.key) ?? { ...c.head, waiting: null, projects: [] };
+    devices.set(c.head.key, section);
+    if (c.waiting) { section.waiting = `${c.waiting.charAt(0).toUpperCase()}${c.waiting.slice(1)}`; continue; }
+    let rows = section.projects.find((p) => p.project === c.project);
+    if (!rows) section.projects.push(rows = { project: c.project, items: [], more: 0 });
+    if (rows.items.length < max) rows.items.push(c);
+    else rows.more++;
+  }
+  return [...devices.values()];
 }
 
-const statusLine = (device: string, why: string): string =>
-  (why === NOT_ANSWERED ? `${device} ${why}` : `${device}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`);
-
-/** What the `@` menu shows: the managers to pick, by group (`items`: the same rows in drawn order), and lines that only say something. Never both empty. */
-export function atMenu(o: PeersOverview, ownLabel: string | undefined, query: string, now = Date.now()): { groups: ChoiceGroup[]; items: ManagerChoice[]; lines: string[] } {
-  const all = managerChoices(o, ownLabel, now);
-  const groups = grouped(filterChoices(all.filter((c) => !c.waiting), query), query ? Infinity : GROUP_MAX);
-  const items = groups.flatMap((g) => g.items);
-  const lines = filterChoices(all.filter((c) => c.waiting), query).map((c) => statusLine(c.device, c.waiting!));
-  return { groups, items, lines: items.length || lines.length ? lines : ["Nobody by that name"] };
+/** What the `@` menu shows: device sections, the managers to pick (`items`: in drawn order), and a line when nothing matches. Never both empty. */
+export function atMenu(o: PeersOverview, ownLabel: string | undefined, query: string, now = Date.now()): { groups: DeviceSection[]; items: ManagerChoice[]; lines: string[] } {
+  const groups = sections(filterChoices(managerChoices(o, ownLabel, now), query), query ? Infinity : GROUP_MAX);
+  const items = groups.flatMap((g) => g.projects.flatMap((p) => p.items));
+  return { groups, items, lines: groups.length ? [] : ["Nobody by that name"] };
 }
 
 /** The box's text after a pick: the trailing `@…` word is replaced. */

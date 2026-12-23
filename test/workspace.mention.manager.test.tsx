@@ -34,9 +34,9 @@ describe("manager mentions", () => {
     expect(mentionInsert(mgr("rusa", { callAddress: null }), "shop")).toBe("Rusa (shop) ");
   });
   test("offers accepted contacts and this computer's other projects, running managers only", () => {
-    expect(managerChoices(overview, "studio · here 2").map((c) => [c.name, c.project, c.device])).toEqual([["Peacock", "tracea", "office-nabila"], ["Rusa", "shop", "studio"]]);
+    expect(managerChoices(overview, "studio · here 2").map((c) => [c.name, c.project, c.device])).toEqual([["Rusa", "shop", "This computer"], ["Peacock", "tracea", "office-nabila"]]);
   });
-  test("a device whose list has not come, or that has not answered, is a status line and not an option; blocked, pending and empty ones are absent", () => {
+  test("a device whose list has not come, or that has not answered, is a section with the reason and no option; blocked, pending and empty ones are absent", () => {
     const none = (over: Partial<PeerContact>) => contact({ projects: [], listed: false, ...over });
     const o: PeersOverview = { ...overview, contacts: [
       none({ deviceId: "new", name: "macbook-air", online: false, lastSeen: null }), none({ deviceId: "off", name: "old-mac", online: false }),
@@ -45,19 +45,22 @@ describe("manager mentions", () => {
     ] };
     const menu = atMenu(o, undefined, "");
     expect(menu.items.map((c) => c.name)).toEqual(["Otter", "Rusa"]);
-    expect(menu.lines).toEqual(["macbook-air: getting its managers…", "old-mac: offline: its managers show when it is back", "quiet-pc has not answered yet"]);
-    expect(atMenu(o, undefined, "quiet")).toEqual({ groups: [], items: [], lines: ["quiet-pc has not answered yet"] });
+    expect(menu.groups.map((g) => [g.device, g.waiting])).toEqual([
+      ["This computer", null], ["quiet-pc", "Has not answered yet"], ["macbook-air", "Getting its managers…"], ["old-mac", "Offline: its managers show when it is back"],
+    ]);
+    expect(menu.lines).toEqual([]);
+    const quiet = atMenu(o, undefined, "quiet");
+    expect([quiet.groups.map((g) => g.device), quiet.items, quiet.lines]).toEqual([["quiet-pc"], [], []]);
     const out = renderToStaticMarkup(createElement(ManagerMenu, { listId: "l", ...menu, active: 0, onPick: () => {}, onHover: () => {} }));
     expect(out.match(/role="option"/g)).toHaveLength(2);
-    expect(out).toMatch(/role="status".*>macbook-air: getting its managers…<.*>quiet-pc has not answered yet</s);
-    expect(out).toMatch(/max-sm:min-h-11[^>]*><span class="truncate">macbook-air/);
+    expect(out).toMatch(/>quiet-pc<.*role="status"[^>]*>Has not answered yet<.*>macbook-air<.*role="status"[^>]*>Getting its managers…</s);
   });
-  test("the open chat's project comes first, on any device, then online devices, then the rest, each in its own order", () => {
+  test("devices: the one with the open chat's project, then online ones with this computer first, then the rest; that project leads inside", () => {
     const on = (name: string, online: boolean, ...projects: [string, string][]) =>
       contact({ deviceId: name, name, online, projects: projects.map(([project, call]) => ({ project, managers: [mgr(call)] })) });
     const o: PeersOverview = { ...overview, contacts: [on("away", false, ["x", "ant"], ["here", "bee"]), on("up", true, ["x", "cat"], ["y", "dog"])] };
-    expect(managerChoices(o, "studio · here 2").map((c) => c.name)).toEqual(["Bee", "Cat", "Dog", "Rusa", "Ant"]);
-    expect(managerChoices(o).map((c) => c.name)).toEqual(["Cat", "Dog", "Otter", "Rusa", "Ant", "Bee"]);
+    expect(managerChoices(o, "studio · here 2").map((c) => c.name)).toEqual(["Bee", "Ant", "Rusa", "Cat", "Dog"]);
+    expect(managerChoices(o).map((c) => c.name)).toEqual(["Otter", "Rusa", "Cat", "Dog", "Ant", "Bee"]);
   });
   test("text that matches nobody gets one quiet line, without options", () => {
     const menu = atMenu(overview, undefined, "Makefile");
@@ -132,37 +135,44 @@ describe("manager mentions", () => {
   ] };
   const open = (query = "") => atMenu(grouped, "studio · here 2", query, 10 * HOUR);
 
-  test("one group per project on a device, with one header; rows carry face, name, task and state only", () => {
-    const menu = open();
-    expect(menu.groups.map((g) => [g.project, g.device, g.presence, g.online])).toEqual([["here", "old-mac", "Seen 3h ago", false], ["tmpl", "air", "Online", true]]);
+  const tree = (menu: ReturnType<typeof atMenu>) => menu.groups.map((g) => [g.device, g.projects.map((p) => [p.project, p.items.map((c) => c.name), p.more])]);
+
+  test("one section per device, then its projects, then their managers; no device twice", () => {
+    const o: PeersOverview = { ...overview, me: { ...overview.me, projects: [many("shop", ["rusa"])] }, contacts: [
+      contact({ deviceId: "air", name: "air", projects: [many("tmpl", ["a"]), many("web", ["b"])] }),
+    ] };
+    const menu = atMenu(o, undefined, "");
+    expect(tree(menu)).toEqual([["This computer", [["shop", ["Rusa"], 0]]], ["air", [["tmpl", ["A"], 0], ["web", ["B"], 0]]]]);
+    expect(menu.groups.map((g) => [g.trust, g.presence])).toEqual([[null, null], ["Friend", "Online"]]);
     const out = render(menu);
     expect(out).toContain("Mention a manager");
-    expect(out.match(/role="group"/g)).toHaveLength(2);
-    expect(out).toMatch(/role="group" aria-labelledby="l-group-1".*id="l-group-1"[^>]*>.*tmpl.*air.*Online/s);
-    expect(out.match(/>tmpl</g)).toHaveLength(1);
     expect(out.match(/>air</g)).toHaveLength(1);
-    expect(out).toMatch(/>B<\/span>.*Fix the login.*>Working<\/span>/s);
+    expect(out.match(/role="group"/g)).toHaveLength(5);
+    expect(out.match(/data-people-face=""/g)).toHaveLength(2);
+    expect(out).toMatch(/role="group" aria-labelledby="l-device-1".*id="l-device-1"[^>]*>air<.*>Friend<.*>Online<.*role="group" aria-labelledby="l-project-1-0".*id="l-project-1-0"[^>]*>tmpl<.*role="option".*aria-labelledby="l-project-1-1".*>web</s);
+  });
+  test("this computer is a section named so; an own device says it is yours", () => {
+    const menu = atMenu({ ...overview, contacts: [contact({ trust: "mine" })] }, undefined, "");
+    expect(menu.groups.map((g) => [g.device, g.trust, g.presence])).toEqual([["This computer", null, null], ["office-nabila", "Your device", "Online"]]);
+    expect(render(menu)).toContain(">This computer<");
+  });
+  test("working projects and managers lead; the open chat's project comes before them; five show and the others are counted", () => {
+    expect(tree(open())).toEqual([["old-mac", [["here", ["Ant"], 0]]], ["air", [["tmpl", ["B", "A", "C", "D", "E"], 3]]]]);
+    const o: PeersOverview = { ...overview, me: { ...overview.me, projects: [] }, contacts: [contact({ projects: [many("idle", ["i"]), many("busy", ["w"], { status: "working" }), many("here", ["h"])] })] };
+    const projects = (from: PeersOverview, label?: string) => atMenu(from, label, "").groups[0]!.projects.map((p) => p.project);
+    expect(projects(o)).toEqual(["busy", "idle", "here"]);
+    expect(projects({ ...o, me: { ...o.me, projects: [many("here", ["otter"], { label: "here 2" })] } }, "studio · here 2")).toEqual(["here", "busy", "idle"]);
+    const out = render(open());
+    expect(out).toContain("3 more: type a name");
     expect(out).toContain(">Needs you<");
     expect(out).toContain(">Sleeping<");
-  });
-  test("this computer's group says so", () => {
-    const menu = atMenu(overview, undefined, "");
-    expect(menu.groups.find((g) => g.project === "shop")?.presence).toBe("This computer");
-    expect(render(menu)).toContain("This computer");
-  });
-  test("working comes first in its group; five show and the others are counted in a line that is no option", () => {
-    const menu = open();
-    expect(menu.items.map((c) => c.name)).toEqual(["Ant", "B", "A", "C", "D", "E"]);
-    expect(menu.groups[1]!.more).toBe(3);
-    const out = render(menu);
-    expect(out).toContain("3 more: type a name");
     expect(out.match(/role="option"/g)).toHaveLength(6);
   });
-  test("a typed query shows every match, by name, project, device or task, and drops empty groups", () => {
-    const all = open("tmpl");
-    expect(all.items).toHaveLength(8);
-    expect(all.groups.map((g) => [g.project, g.more])).toEqual([["tmpl", 0]]);
-    expect(open("login").items.map((c) => c.name)).toEqual(["B"]);
+  test("a typed query shows every match; a device or project name shows all under it; empty ones vanish", () => {
+    expect(tree(open("tmpl"))).toEqual([["air", [["tmpl", ["B", "A", "C", "D", "E", "F", "G", "H"], 0]]]]);
+    expect(open("air").items).toHaveLength(8);
+    expect(tree(open("old-mac"))).toEqual([["old-mac", [["here", ["Ant"], 0]]]]);
+    expect(tree(open("login"))).toEqual([["air", [["tmpl", ["B"], 0]]]]);
   });
   test("more than eight managers are all listed", () => {
     const o: PeersOverview = { ...overview, me: { ...overview.me, projects: [] }, contacts: [contact({ projects: ["p", "q", "r"].map((p) => many(p, [`${p}1`, `${p}2`, `${p}3`, `${p}4`])) })] };
@@ -173,6 +183,7 @@ describe("manager mentions", () => {
     let active = 0;
     for (let i = 1; i < menu.items.length; i++) active = (menuKey("ArrowDown", active, menu.items.length, true) as { index: number }).index;
     expect(active).toBe(5);
+    expect(menu.items.map((c) => c.name)).toEqual(["Ant", "B", "A", "C", "D", "E"]);
     expect(menuKey("ArrowDown", active, menu.items.length, true)).toEqual({ do: "move", index: 0 });
     const rows = [...render(menu, 1).matchAll(/<li id="l-opt-(\d)" role="option" aria-selected="(\w+)".*?<\/li>/gs)];
     expect(rows.map((r) => r[1])).toEqual(["0", "1", "2", "3", "4", "5"]);
