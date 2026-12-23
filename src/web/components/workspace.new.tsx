@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { withoutMarks } from "../../attachments/picture.marks.ts";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
+import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
 import { HowItWorks, TeamHero } from "@/components/workspace.hero.tsx";
 import { TeamStarters } from "@/components/workspace.starters.tsx";
 import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
@@ -62,6 +63,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   useEffect(() => { carry?.settled(); return () => carry?.left(); }, []);
   const cap = failed ? parseCap(failed.detail) : null;
   const data = useHeroData();
+  const host = useHostState();
   // Not resolved yet: the loading hero (a team face, Send off), never plain Claude as a stand-in.
   const hero = agent ? heroOf(agent, data.snap) : heroOf("manager", undefined);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
@@ -95,6 +97,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
           : failed && <ProblemCard readOnly={readOnly} problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
         {failed?.plain && !failed.down && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
+        {!failed?.down && <HostDownBar host={host} canStart={!readOnly} />}
         <WorkspaceComposer
           draftKey={newChatDraftKey(root.id)}
           onSend={(t, i) => start(t, i)}

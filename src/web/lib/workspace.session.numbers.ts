@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
-/** What the Overview's head says about this chat. `requested`: the model asked for; differs from `model` when a backup connection answered. */
-export interface SessionData { model?: string; requested?: string; usedPct: number | null; costUsd: number }
+import type { TodayCost } from "./budget.model.ts";
+
+/** What the Overview's head says: this chat, and what all chats cost `today`. `requested`: the model asked for; differs from `model` when a backup connection answered. */
+export interface SessionData { model?: string; requested?: string; usedPct: number | null; costUsd: number; today?: TodayCost }
 
 /** A chat's last known numbers and when they were seen (ms). */
 export interface KnownNumbers { usedPct: number | null; costUsd: number; at: number }

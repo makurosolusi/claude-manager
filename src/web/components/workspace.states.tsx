@@ -43,8 +43,8 @@ export const ReconnectingStrip = () => (
 /** Account usage is close to (or at) its limit. */
 export const UsageStrip = ({ text }: { text: string }) => <Strip tone="warning" icon={TriangleAlert}>{text}</Strip>;
 
-/** The host that runs Claude is not running; Start host brings it up and retries. */
-export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { cause: string; stoppedByOwner?: boolean; canStart: boolean; onStarted: () => void }) {
+/** Starts the background service, then calls `onStarted`. */
+export function useStartHost(onStarted: () => void) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const start = async () => {
@@ -52,6 +52,12 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
     setFailure(null);
     try { await startHost(); onStarted(); } catch (e) { setFailure((e as Error).message); } finally { setBusy(false); }
   };
+  return { busy, failure, start };
+}
+
+/** The host that runs Claude is not running; Start host brings it up and retries. */
+export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { cause: string; stoppedByOwner?: boolean; canStart: boolean; onStarted: () => void }) {
+  const { busy, failure, start } = useStartHost(onStarted);
   // The host gave up after several starts: its own text (times, exit codes) stays under Details.
   const capped = [failure, stoppedByOwner ? null : cause].find((t) => t && isStartCap(t)) ?? null;
   return (
