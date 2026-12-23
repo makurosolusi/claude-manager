@@ -45,6 +45,26 @@ export const OWNER_KEY = "owner";
 
 const failText = (r: { out: string; err: string }) => (r.err.trim() || r.out.trim() || "no output").split("\n")[0]!.slice(0, 300);
 
+/** True only when `stream status --json` states the stream is off; anything else (not JSON, no `enabled`) is not proof. */
+function saysStreamOff(out: string): boolean {
+  try {
+    return (JSON.parse(out) as { data?: { enabled?: unknown } } | null)?.data?.enabled === false;
+  } catch {
+    return false; // the failed disable stays the error
+  }
+}
+
+/**
+ * Turns the session's stream off; null when it is off, else why not. agent-browser exits 1 when the stream is off
+ * already (a dashboard viewer turned it off, or it never started), so a failed disable counts only if it is still on.
+ */
+export async function streamOff(run: BrowserDeps["run"], id: string): Promise<string | null> {
+  const off = await run(["--session", id, "stream", "disable"]);
+  if (off.code === 0) return null;
+  const status = await run(["--session", id, "stream", "status", "--json"]);
+  return status.code === 0 && saysStreamOff(status.out) ? null : failText(off);
+}
+
 /** Accepts only http and https URLs (not file:, chrome:, javascript:); no host blocklist, localhost test pages are a real use. */
 export function checkUrl(raw: string): URL {
   let u: URL;
@@ -95,8 +115,8 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
   const now = deps.now();
   const make = (id: string): StoredSession => ({
     id, owner: { callerId: o.owner ? null : caller.id, agent, task: o.task ?? "" }, profile, clone: null, streamPort: null, daemonPid: null,
-    // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer that turned the stream on
-    // meanwhile waits for it and turns it on again (wave 1 acceptance bug A); a takeover waits for it like for any verb.
+    // `acting` stays set until the launch and its `stream disable` are done: a dashboard viewer waits for it before it
+    // touches the stream (browser.upstream.ts); a takeover waits for it like for any verb.
     createdAt: now, lastBeat: now, lastAction: "open", acting: now, url: href === BLANK_URL ? BLANK_URL : hostPath(href), control: "agent", attention: null, headed: !!o.headed,
     ...(o.owner && { control: "owner" as const, controlBy: `dashboard:${o.owner.by}`, ownerSince: now, startedBy: "owner" as const, attached: null, login: o.owner.login }),
   });
@@ -129,8 +149,8 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     // A redirect can lead an agent's page to the owner's dashboard: close it before a thumbnail of it is kept.
     if (caller.agent && (await showsDashboard(sid, href, deps))) throw new CliError(DASHBOARD_REFUSED, 1, "conflict", "forbidden");
     // The stream is on from launch on a random loopback port (wave 0, S3); only a viewer turns it on.
-    const off = await deps.run(["--session", sid, "stream", "disable"]);
-    if (off.code !== 0) throw new CliError(`could not turn off the live stream of ${sid}: ${failText(off)}`);
+    const on = await streamOff(deps.run, sid);
+    if (on !== null) throw new CliError(`could not turn off the live stream of ${sid}: ${on}`);
   } catch (e) {
     await undoOpen(sid, held, deps, e);
     throw e;

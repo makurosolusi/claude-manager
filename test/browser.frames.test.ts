@@ -7,7 +7,7 @@ import { toUpstream } from "../src/server/browser.input.ts";
 import { mouseInput, scalePoint } from "../src/web/lib/browser.view.ts";
 import { MAX_BUFFERED_BYTES } from "../src/server/managers.hub.ts";
 import { start as startPage, type PageServer } from "./browser/page.server";
-import { caller, makeRig, type Rig } from "./browser/session.deps";
+import { caller, makeRig, strictDisable, type Rig } from "./browser/session.deps";
 import { useTempHome } from "./test.home.ts";
 
 // The upstream's failure cleanup (amendment 2: a stream turned on but unusable is turned off again) and the frame
@@ -64,6 +64,22 @@ test("a status with no port turns the stream off again", async () => {
   const noPort: Runner = async (argv) => (sub(argv) === "status" ? { code: 0, out: "{}", err: "" } : rig.fake.run(argv));
   await expect(openUpstream(s.id, noPort, ignore)).rejects.toThrow(/gave no port/);
   expect(rig.fake.session(s.id)?.streamPort).toBeNull();
+});
+
+test("a stream turned off elsewhere before stop() is no failure", async () => {
+  const s = await open();
+  const run = strictDisable(rig.deps.run);
+  const up = await openUpstream(s.id, run, ignore);
+  await run(["--session", s.id, "stream", "disable"]);
+  await up.stop();
+  expect(readSession(s.id)?.streamPort).toBeNull();
+});
+
+test("a stream already off while abandoning it keeps only the real cause", async () => {
+  const s = await open(); // the open left the stream off
+  const offStatus: Runner = async (argv) => (sub(argv) === "enable" ? { code: 0, out: "", err: "" } : strictDisable(rig.deps.run)(argv));
+  const err = await openUpstream(s.id, offStatus, ignore).then(() => null, (e: Error) => e.message);
+  expect(err).toBe(`agent-browser stream status for ${s.id} gave no port`);
 });
 
 test("frame size comes from each frame's metadata, the status size only without it; a stage click maps onto it", async () => {

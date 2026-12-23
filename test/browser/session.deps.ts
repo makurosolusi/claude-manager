@@ -23,6 +23,16 @@ export interface Rig {
   stop(): void;
 }
 
+/** `run`, except that like real agent-browser 0.45.1 a `stream disable` of a stream that is already off exits 1. */
+export const strictDisable = (run: BrowserDeps["run"]): BrowserDeps["run"] => async (argv, stdin) => {
+  const at = argv.indexOf("stream");
+  if (at >= 0 && argv[at + 1] === "disable") {
+    const status = JSON.parse((await run([...argv.slice(0, at), "stream", "status", "--json"])).out);
+    if (!status.data?.enabled) return { code: 1, out: "", err: "✗ Streaming is not enabled for this session\n" };
+  }
+  return run(argv, stdin);
+};
+
 /** A caller as the CLI sees an agent session. */
 export const caller = (id: string | null = "abcdef123456", managerAgent?: string): Caller => ({ agent: true, id, by: `manager:${id}`, ...(managerAgent ? { managerAgent } : {}) });
 

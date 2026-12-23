@@ -73,9 +73,9 @@ function opening(id: string): boolean {
   return r.lastAction === "open" && !!r.acting && Date.now() - r.acting < ACTING_STALE_MS;
 }
 
-/** Resolves once the session's own open is done; throws if the session went away meanwhile. */
-async function opened(id: string): Promise<void> {
-  while (opening(id)) await Bun.sleep(OPEN_POLL_MS);
+/** Waits while the session's own open runs; returns early once nobody watches or the session is gone. */
+async function opened(id: string, feed: Feed): Promise<void> {
+  while (feed.viewers.size && readSession(id) && opening(id)) await Bun.sleep(OPEN_POLL_MS);
 }
 
 export interface UpstreamHooks {
@@ -156,27 +156,22 @@ export function createUpstreams(h: UpstreamHooks) {
     for (;;) {
       if (feed.viewers.size > 0 && !feed.upstream) {
         setState(id, feed, { stream: "connecting" });
-        // While the session's own open runs, its `stream disable` may land after our enable (acceptance bug A): a
-        // failure or an end then is not final; wait for the open to finish and connect again (enable is idempotent).
-        const early = opening(id);
-        const fps = upstreamFps(feed.viewers.values());
-        let up: Upstream;
-        try {
-          up = await openUpstream(id, h.deps().run, {
-            frame: (f) => feed.upstream === up && onFrame(id, feed, f),
-            state: (s) => feed.upstream === up && setState(id, feed, s),
-            ended: (why) => {
-              if (feed.upstream !== up) return;
-              feed.upstream = null;
-              if (early) return void sync(id, feed);
-              endViews(id, feed, BAD_GATEWAY, `live view ended: ${why}`);
-            },
-          }, { maxFps: fps });
-        } catch (err) {
-          if (!early) throw err;
-          await opened(id);
+        // While the session's own open runs, leave its stream alone: the open turns it off, which would end our view,
+        // and our commands would run against its launch. Then look again: the viewers or the session may be gone.
+        if (opening(id)) {
+          await opened(id, feed);
           continue;
         }
+        const fps = upstreamFps(feed.viewers.values());
+        const up: Upstream = await openUpstream(id, h.deps().run, {
+          frame: (f) => feed.upstream === up && onFrame(id, feed, f),
+          state: (s) => feed.upstream === up && setState(id, feed, s),
+          ended: (why) => {
+            if (feed.upstream !== up) return;
+            feed.upstream = null;
+            endViews(id, feed, BAD_GATEWAY, `live view ended: ${why}`);
+          },
+        }, { maxFps: fps });
         [feed.upstream, feed.fps] = [up, fps];
         setState(id, feed, { stream: "live" });
         retune(feed);
