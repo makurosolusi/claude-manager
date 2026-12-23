@@ -107,11 +107,11 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
   const surface = inPanel ? "top-0 -mx-3 bg-popover px-3" : "top-12 -mx-1 bg-background px-1";
   const saved = open.save === "saved";
   return (
-    <div ref={box} className="@container/note flex min-w-0 flex-col gap-3" style={{ "--note-min-h": recorded ? SUMMARY_MIN_H : TEXT_MIN_H } as CSSProperties}
+    <div ref={box} data-rec-note={recorded ? note.id : undefined /* where the floating recorder glides to at Stop */} className="@container/note flex min-w-0 flex-col gap-3" style={{ "--note-min-h": recorded ? SUMMARY_MIN_H : TEXT_MIN_H } as CSSProperties}
       onFocus={(e) => { if (e.target.closest(WRITING)) { setWriting(true); if (tab === "note") setPicked("note"); } }}
       // The next frame tells where focus went; it stays put when only the browser window lost it (the picture chooser).
       onBlur={() => requestAnimationFrame(() => { const el = document.activeElement; if (!(el?.closest(WRITING) && box.current?.contains(el))) setWriting(false); })}>
-      {recorded && !(hidden && tab === "original") && <RecordingHead rec={rec} readOnly={readOnly} hidden={hidden} />}
+      {recorded && !(hidden && tab === "original") && <RecordingHead rec={rec} id={note.id} readOnly={readOnly} hidden={hidden} />}
       <div className={cn("sticky flex flex-col", Z.raised, surface)}>
         {recorded && player.tracks.length > 0 && <div className="pt-1 pb-1.5"><RecordingPlayer p={player} /></div>}
         {player.error && <p role="alert" className="pb-1 text-sm break-words text-tone-danger-fg">{player.error}</p>}

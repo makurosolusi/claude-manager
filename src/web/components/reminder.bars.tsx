@@ -27,9 +27,6 @@ export function DueBanner({ count, canWrite, busy, onSnooze, onDone }: { count: 
   );
 }
 
-/** At the bottom, above the bar of a running recording (recording.bar.tsx). */
-export const BULK_BAR_PLACE = "fixed inset-x-3 bottom-[calc(0.75rem+var(--rec-bar,0px))]";
-
 /** The bar over a selection: Complete, Snooze, Delete and Clear; it floats at the bottom so it stays in reach on a phone. */
 export function BulkBar({ count, canWrite, busy, onComplete, onSnooze, onDelete, onClear }: {
   count: number; canWrite: boolean; busy: boolean; onComplete: () => void; onSnooze: Snooze; onDelete: () => void; onClear: () => void;
@@ -38,7 +35,7 @@ export function BulkBar({ count, canWrite, busy, onComplete, onSnooze, onDelete,
   return (
     <Portal>
     <div role="toolbar" aria-label={`${plural(count, "reminder")} selected`}
-      className={`${BULK_BAR_PLACE} ${Z.overlay} mx-auto flex max-w-xl items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-popover-foreground shadow-lg pb-[max(0.375rem,env(safe-area-inset-bottom))]`}>
+      className={`fixed inset-x-3 bottom-3 ${Z.overlay} mx-auto flex max-w-xl items-center gap-1 rounded-xl border bg-popover p-1.5 pl-3 text-popover-foreground shadow-lg pb-[max(0.375rem,env(safe-area-inset-bottom))]`}>
       <p aria-live="polite" className="mr-auto text-sm font-medium tabular-nums">{plural(count, "selected", "selected")}</p>
       {canWrite && <>
         <Button size="sm" variant="ghost" disabled={busy} className="max-sm:min-h-11" onClick={onComplete}><Check aria-hidden /><span className="max-sm:sr-only">Complete</span></Button>

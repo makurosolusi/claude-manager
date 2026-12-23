@@ -2,13 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RecDetail, Recording, RecSegment } from "../src/notes/notes.rec.types.ts";
 import { NoteItems } from "../src/web/components/notes.items.tsx";
-import { kindOf, RecordingBarView, warningOf, type BarProps } from "../src/web/components/recording.bar.tsx";
+import { kindOf, warningOf } from "../src/web/lib/rec.hosted.ts";
 import { factsOf, lengthText, noticesOf, RecordingHead, RecordingPlayer, trackAt, type PlayerState } from "../src/web/components/recording.panel.tsx";
 import { StartFacts } from "../src/web/components/recording.start.tsx";
 import type { Note } from "../src/notes/notes.types.ts";
-import { BULK_BAR_PLACE } from "../src/web/components/reminder.bars.tsx";
-import { panelPlace } from "../src/web/components/workspace.float.shell.tsx";
-import { PHONE_PANEL_PLACE } from "../src/web/components/workspace.panel.tsx";
 import { introOf, quoteForChat, RECORDED_INTRO } from "../src/web/lib/notes.float.ts";
 import { quoteInsert } from "../src/web/lib/selection.actions.ts";
 import { keepRecording } from "../src/web/lib/notes.open.use.ts";
@@ -34,34 +31,12 @@ const player = (d: RecDetail, over: Partial<PlayerState> = {}): PlayerState => {
 const words = (d: RecDetail) => noticesOf(d).map((n) => html(<>{n.text}</>).replace(/<[^>]+>/g, ""));
 const actions = (d: RecDetail) => noticesOf(d).map((n) => n.action);
 
-describe("the bar", () => {
-  const bar = (p: Partial<BarProps>) => <RecordingBarView kind="mine" phase="recording" ms={724_000} note="note000001" title="Weekly talk" onPause={noop} onResume={noop} onStop={noop} {...p} />;
-  test("recording: red dot, time, Pause and Stop; still for people who asked for less motion", () => {
-    expect(text(bar({}))).toBe("|Recording 12:04|Pause|Stop|Weekly talk|");
-    expect(html(bar({}))).toContain("motion-safe:animate-pulse");
-    expect(html(bar({}))).not.toMatch(/[" ]animate-pulse/);
-  });
-  test("paused, saving, left behind by a reload, and in another place", () => {
-    expect(text(bar({ phase: "paused" }))).toContain("|Paused 12:04|Resume|Stop|");
-    expect(text(bar({ phase: "stopping" }))).toBe("|Saving the recording…|Weekly talk|");
-    expect(text(bar({ kind: "left" }))).toContain("|Recording stopped when the page closed.|Continue|Finish|");
-    const other = text(bar({ kind: "elsewhere" }));
-    expect(other).toContain("|Recording 12:04|in another tab or device|");
-    expect(other).not.toContain("Stop");
-  });
+describe("the running recording", () => { // how the recorder looks: web.recording.pill.test.tsx
   test("no sound is said first: that audio is gone, while audio that can't be sent waits", () => {
     expect(warningOf({ problem: REC_SAY.offline, muted: false, stalled: false })).toBe("Can't reach the dashboard. Still recording; keep this tab open.");
     expect(warningOf({ problem: REC_SAY.offline, muted: true, stalled: true })).toBe("The microphone is silent. Your phone or another app may be using it.");
     expect(warningOf({ problem: REC_SAY.offline, muted: false, stalled: true })).toBe(REC_SAY.stalled);
     expect(warningOf({ problem: null, muted: false, stalled: false })).toBeNull();
-    expect(text(bar({ warning: REC_SAY.offline }))).toContain(REC_SAY.offline);
-  });
-  test("it is a row of the page, not an overlay, with 44 px buttons on a phone, and the companion keeps off it", () => {
-    const out = html(bar({}));
-    expect(out).toContain("sticky bottom-0");
-    expect(out).not.toMatch(/class="[^"]*(?<!:)\b(fixed|absolute)\b/);
-    expect(out.match(/min-h-touch/g)).toHaveLength(2);
-    expect(out).toContain("data-composer-stack");
   });
   test("whose recording is it", () => {
     const s = { lockHeld: false, mineNote: null, seenBefore: false, movedAgoMs: null };
@@ -122,9 +97,9 @@ describe("what the note says about its recording", () => {
   });
   test("privacy mode shows nothing of it; a recording that can't be read says why", () => {
     const rec = { detail: detail(), error: null, busy: false, refresh: noop, act: noop, fix: async () => undefined };
-    expect(text(<RecordingHead rec={rec} readOnly hidden />)).toBe("|The recording is hidden in privacy mode.|");
-    expect(text(<RecordingHead rec={{ ...rec, detail: null, error: "The host is off." }} readOnly={false} />)).toContain("The recording could not be read: The host is off.");
-    expect(text(<RecordingHead rec={{ ...rec, detail: detail({ state: "waiting", why: "retry" }) }} readOnly={false} />)).toContain("|Try again|");
+    expect(text(<RecordingHead id="note000001" rec={rec} readOnly hidden />)).toBe("|The recording is hidden in privacy mode.|");
+    expect(text(<RecordingHead id="note000001" rec={{ ...rec, detail: null, error: "The host is off." }} readOnly={false} />)).toContain("The recording could not be read: The host is off.");
+    expect(text(<RecordingHead id="note000001" rec={{ ...rec, detail: detail({ state: "waiting", why: "retry" }) }} readOnly={false} />)).toContain("|Try again|");
   });
 });
 
@@ -164,16 +139,6 @@ describe("Send to chat of a recorded note", () => {
     expect(keepRecording(a, b).recording).toEqual(rec);
     expect(keepRecording(a, { ...b, id: "n2" }).recording).toBeUndefined();
     expect(keepRecording(null, b)).toBe(b);
-  });
-});
-
-describe("room for the bar", () => {
-  test("the phone sheet, the docked panel and the reminder selection end above it", () => {
-    const room = "--rec-bar";
-    expect(panelPlace(true, false)).toContain(room);
-    expect(panelPlace(false, true)).toContain(room);
-    expect(BULK_BAR_PLACE).toContain(room);
-    expect(PHONE_PANEL_PLACE).toContain(room);
   });
 });
 
