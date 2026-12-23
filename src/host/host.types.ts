@@ -16,6 +16,7 @@ export type { BrainVerbs } from "./brain.verbs.types.ts";
 import type { RemotesVerbs } from "../nodes/nodes.view.types.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
+import { NEEDS_VERBS, type NeedsVerbs } from "../needs/needs.types.ts";
 import type { NotesVerbs } from "../notes/notes.types.ts";
 import { REC_VERBS, type RecordingVerbs } from "../notes/notes.rec.types.ts";
 import type { Board, Card } from "../board/board.types.ts";
@@ -76,7 +77,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NeedsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -159,8 +160,8 @@ export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, Conne
   "shells.dismiss": { args: ById & { taskId: string; by?: string }; result: { taskId: string; dismissed: true } };
   /** Stops that one background shell (the CLI's stop_task for its id; the session keeps running). 404 unknown, 409 not a chat manager. */
   "shells.stop": { args: ById & { taskId: string; by?: string }; result: { taskId: string; stopped: true } };
-  /** The Stop hook asks for the closing card: built, saved as card.json and returned. `backgroundTasks` = the hook's `background_tasks` (a terminal manager's shells). 404 unknown manager. */
-  "board.close": { args: ById & { backgroundTasks?: unknown }; result: { card: Card } };
+  /** The Stop hook asks for the closing card: built, saved as card.json and returned. `backgroundTasks` = the hook's `background_tasks` (a terminal manager's shells); `asks` = questions to the owner found in the reply's own words. 404 unknown manager. */
+  "board.close": { args: ById & { backgroundTasks?: unknown; asks?: { text: string; recommend?: string }[] }; result: { card: Card } };
   /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
   "workers.list": { args: ById; result: { workers: WorkerView[] } };
   /**
@@ -268,13 +269,13 @@ export const HOST_VERBS = [
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add", ...REC_VERBS,
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
-  ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
+  ...NEEDS_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "claude.status", "connections.usedBy", "connections.hostEnv",
   "workers.list", "board", "shells.list", "shells.tail", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
-  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "tasks.byMessage", "telegram.status", "telegram.history", "sleep.changed", "fs.areas", "voice.status",
+  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "tasks.byMessage", "needs.list", "questions.list", "telegram.status", "telegram.history", "sleep.changed", "fs.areas", "voice.status",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

@@ -103,6 +103,22 @@ function addRequestsAndDocs(db: Database): void {
   if (!docCols.some((c) => c.name === "hash")) db.run("ALTER TABLE task_docs ADD COLUMN hash TEXT");
 }
 
+/**
+ * Questions that wait on the owner, and what he put off in the "Needs you" list (shapes: needs/needs.types.ts). Own tables, so
+ * they never inflate the task counts. Made on every open like addRequestsAndDocs, without a version bump: an older binary ignores them.
+ */
+function addQuestionsAndSnooze(db: Database): void {
+  db.run(`CREATE TABLE IF NOT EXISTS owner_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, manager_id TEXT NOT NULL, project TEXT NOT NULL,
+    task_id INTEGER REFERENCES tasks(id), text TEXT NOT NULL, recommend TEXT, options TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT 'tool', asked_at INTEGER NOT NULL, passed INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'open', answer TEXT, by TEXT, closed_at INTEGER, why TEXT,
+    delivery_uuid TEXT, delivered_at INTEGER
+  )`);
+  db.run("CREATE INDEX IF NOT EXISTS owner_questions_open ON owner_questions(state, manager_id, asked_at)");
+  db.run("CREATE TABLE IF NOT EXISTS needs_snooze (key TEXT PRIMARY KEY, until INTEGER NOT NULL, by TEXT NOT NULL)");
+}
+
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
 /** Opens tasks.db (dir 0700, files 0600, WAL, foreign keys on) and migrates it; refuses a schema newer than this binary's. */
@@ -131,6 +147,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       db.run(WORKER_INDEX);
       addOriginColumn(db);
       addRequestsAndDocs(db);
+      addQuestionsAndSnooze(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

@@ -78,6 +78,39 @@ describe("openTasksDb", () => {
     c.close();
   });
 
+  test("an old db gains the question and snooze tables with its data untouched, and an older binary still opens it", () => {
+    const path = dbPath();
+    const a = openTasksDb(path);
+    const id = insertTask(a);
+    a.run("INSERT INTO task_history (task_id, at, by, kind) VALUES (?, 1, 'host', 'created')", [id]);
+    // What a db from before this support looks like.
+    a.run("DROP TABLE IF EXISTS owner_questions");
+    a.run("DROP TABLE IF EXISTS needs_snooze");
+    const data = (db: Database) => ["tasks", "task_history"].map((t) => db.query(`SELECT * FROM ${t}`).all());
+    const before = data(a);
+    a.close();
+
+    const b = openTasksDb(path);
+    expect(data(b)).toEqual(before);
+    const names = b.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name IN ('owner_questions','needs_snooze') AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
+    expect(names).toEqual(["needs_snooze", "owner_questions", "owner_questions_open"]);
+    b.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES ('m1','p',?,'Release now?',5)", [id]);
+    expect(b.query("SELECT * FROM owner_questions").get()).toEqual({
+      id: 1, manager_id: "m1", project: "p", task_id: id, text: "Release now?", recommend: null, options: "[]", source: "tool", asked_at: 5, passed: 0,
+      state: "open", answer: null, by: null, closed_at: null, why: null, delivery_uuid: null, delivered_at: null,
+    });
+    expect(() => b.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES ('m1','p',999,'x',5)")).toThrow(/FOREIGN KEY/);
+    b.run("INSERT INTO needs_snooze (key, until, by) VALUES ('question:1', 9, 'owner:loopback')");
+    // An older binary refuses only a higher user_version than its own, which is 2.
+    expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+    b.close();
+
+    const c = openTasksDb(path); // a reopen keeps the rows
+    expect(c.query("SELECT text FROM owner_questions").all()).toEqual([{ text: "Release now?" }]);
+    expect(c.query("SELECT key, until FROM needs_snooze").all()).toEqual([{ key: "question:1", until: 9 }]);
+    c.close();
+  });
+
   test("refuses a schema newer than this binary's", () => {
     const path = dbPath();
     openTasksDb(path).close();

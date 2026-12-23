@@ -27,7 +27,7 @@ STATUS: DONE: backbone plan for one status source, stored questions, one "Needs 
 ## 1. Status
 
 ```ts
-// src/board/work.state.ts: pure, no node or host imports
+// src/board/work.state.ts: pure, no node imports; at runtime it reuses only pure helpers (calmError, stoppedExit, isOpen)
 export type WorkState = "waiting" | "failed" | "working" | "paused" | "next" | "idle" | "done";
 export type WorkReason =
   | "approval" | "question" | "parked"                                  // waiting
@@ -47,10 +47,10 @@ export interface RequestFacts {
   current: boolean;   // the chat's turn is open and this is the request of his last filed message
   chat: WorkView;
 }
-export function chatState(f: ChatFacts): WorkView;
+export function chatState(f: ChatFacts, now = Date.now()): WorkView;    // now: is `resumeAt` still ahead
 export function requestState(f: RequestFacts): WorkView;
 export function projectState(chats: readonly WorkView[]): WorkView;     // waiting > failed > working > paused > idle
-export function stepState(t: { status: TaskStatus; parked: boolean }, live: boolean): StepState | null;
+export function stepState(t: { status: TaskStatus; parked: boolean }, live: boolean): StepState | "waiting" | null; // waiting = parked on the owner
 export function stuckReason(...): string | null;                        // moved from tasks.signals.ts:46
 export const factsOfRow: (m: ManagerRow) => ChatFacts;                  // page fallback when a row has no `state`
 ```
@@ -74,6 +74,12 @@ export const factsOfRow: (m: ManagerRow) => ChatFacts;                  // page 
 | 13 | Else | idle / ready |
 
 While something runs, a filed question does not hide the work: state stays `working` and `asks` is above 0, so the row shows both. Row 9 fixes X14: with the limit off it falls to row 12.
+
+Two exits would never reach their own row, so rows 3 and 7 leave them out:
+- The host marks a budget cut mid-work `problem: "interrupted"` with a failed turn of class `interrupted` (`crash.resume.ts`, `alertCut`). Row 3 skips `interrupted` when the exit is `budget`; row 7 skips the class `interrupted`.
+- A chat parked with no usable connection always has a failed last turn. Row 7 skips the exit `connection`.
+
+`factsOfRow` cannot know the live budget, filed questions or shells: it claims none of them, so an old budget exit reads as asleep. `liveRuns` and `endedRuns` count the runs of the request and its steps together. A step follows the request's order: live run, parked, blocked.
 
 **Request: first match wins**
 
@@ -185,7 +191,7 @@ export interface NeedsVerbs {
   "tasks.finish": { args: { ids?: number[]; batch?: string; undo?: boolean; by: string }; result: { batch: string; tasks: Task[] } };
 }
 ```
-`OwnerQuestion` mirrors the table in camelCase, plus `delivered: boolean`.
+`OwnerQuestion` mirrors the table in camelCase, plus `delivered: boolean`. `source` is `tool` or `prose`; `state` is `open`, `answered` or `closed`. A verb without a handler answers 501.
 
 | Order | Kind | Source | Actions | Snooze |
 |---|---|---|---|---|
