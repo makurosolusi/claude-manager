@@ -34,13 +34,13 @@ export function learningLines(s: LearningStats): Line[] {
     { label: "From you", value: `Learned ${plural(owner.captured, "new thing")} from you this fortnight${waiting}`, trend: null },
     { label: "Repeated mistakes", value: `${owner.repeats} (was ${owner.repeatsPrev})`, trend: trendOf(owner.repeats, owner.repeatsPrev, false), rose: owner.repeats > owner.repeatsPrev },
     {
-      label: "Workers' claims checked true",
+      label: "Helpers' claims checked true",
       value: workers.acc === null ? NOT_REPORTED : `${pct(workers.acc)}${workers.accPrev === null ? "" : ` (was ${pct(workers.accPrev)})`} of ${plural(workers.n, "report")}`,
       trend: trendOf(workers.acc, workers.accPrev, true),
       rose: (workers.acc ?? 0) > (workers.accPrev ?? 0),
     },
     {
-      label: "Lessons for workers",
+      label: "Lessons for helpers",
       value: `${lessons.active} in use; mistake came back after a lesson: ${lessons.recurRate === null ? NOT_REPORTED : pct(lessons.recurRate)}`,
       trend: null,
     },

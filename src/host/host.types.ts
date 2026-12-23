@@ -18,6 +18,7 @@ import type { ConnectionVerbs } from "./connection.types.ts";
 import type { TasksVerbs } from "../tasks/tasks.verbs.types.ts";
 import { NEEDS_VERBS, type NeedsVerbs } from "../needs/needs.types.ts";
 import { SINCE_VERBS, type SinceVerbs } from "../since/since.types.ts";
+import { HABITS_VERBS, type HabitsVerbs } from "../habits/habits.types.ts";
 import type { NotesVerbs } from "../notes/notes.types.ts";
 import { REC_VERBS, type RecordingVerbs } from "../notes/notes.rec.types.ts";
 import type { Board, Card } from "../board/board.types.ts";
@@ -79,7 +80,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NeedsVerbs, SinceVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, NeedsVerbs, SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -273,13 +274,13 @@ export const HOST_VERBS = [
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add", ...REC_VERBS,
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
-  ...NEEDS_VERBS, ...SINCE_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
+  ...NEEDS_VERBS, ...SINCE_VERBS, ...HABITS_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "busy", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "claude.auth", "claude.status", "connections.usedBy", "connections.hostEnv",
   "workers.list", "board", "shells.list", "shells.tail", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff", "remotes.subscribe", "remotes.state",
-  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "tasks.byMessage", "tasks.usual", "needs.list", "questions.list", "since.get", "since.now", "telegram.status", "telegram.history", "sleep.changed", "fs.areas", "voice.status",
+  "tasks.list", "tasks.get", "tasks.analytics", "tasks.digest", "tasks.byMessage", "tasks.usual", "needs.list", "questions.list", "since.get", "since.now", "habits.get", "habits.rules", "telegram.status", "telegram.history", "sleep.changed", "fs.areas", "voice.status",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

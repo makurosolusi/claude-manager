@@ -78,7 +78,7 @@ export function DockCard({ id, title, count, meta, head, collapsed, onToggle, on
   return (
     // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
     // details hides everything but its summary. The summary keeps room for them.
-    <div className={cn("relative", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
+    <div data-widget={id} className={cn("relative", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
     <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
       <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pr-11 pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 max-sm:pr-14 [&::-webkit-details-marker]:hidden", reorder && onExpand && "pr-[4.5rem] max-sm:pr-24", FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />

@@ -12,6 +12,7 @@ import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
 import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
 import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
 import { useSinceCard } from "@/components/workspace.dock.since.tsx";
+import { SuggestionLine } from "@/components/workspace.dock.suggestion.tsx";
 import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
 import { useNeedsCard } from "@/components/needs.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
@@ -25,6 +26,7 @@ import { clockAt } from "@/lib/workspace.dock.read.ts";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import { placeOf, serverGone, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
+import { useUnusedWidget } from "@/lib/workspace.dock.usage.ts";
 import { CHAT_MIN_PX, DOCK_CARD_TITLES as TITLES, DOCK_ID, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { useNowHints } from "@/lib/workspace.now.hints.ts";
 import type { SessionData } from "@/lib/workspace.session.numbers.ts";
@@ -126,6 +128,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const wanted = visible.filter((id) => place(id) !== "none" && !(quiet && id === "coming" && !kept.includes(id)));
   const { shown: settled, waiting, join } = useSettled(box, wanted, kept, !loading);
   const shown = visible.filter((id) => settled.includes(id));
+  const unused = useUnusedWidget(box, shown, kept);
   // The needs card gone at zero: its one line says whether that is known. The server being gone is said once for the column.
   const said = visible.includes("needs") && !shown.includes("needs") && !gone && calm;
   const toggle = (id: DockCardId, open: boolean) => {
@@ -143,8 +146,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} kept={kept} states={states} titled={docked}
         line={!hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />}
         news={waiting.length} onNews={join}
-        onShow={show} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
+        onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
       <p role="status" className="sr-only">{moved}</p>
+      {!gone && <SuggestionLine unused={unused} onWidget={(id, on) => show(id, on, false)} />}
       {gone && <ServerGone since={gone.since} />}
       {said}
       {quiet && <QuietLine next={kept.includes("coming") ? null : next} now={now} said={!!said} />}

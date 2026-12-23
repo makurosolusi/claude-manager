@@ -29,22 +29,22 @@ describe("the Learning widget", () => {
     const out = text(stats());
     expect(out).toContain("Learned 4 new things from you this fortnight");
     expect(out).toContain("Repeated mistakes 2 (was 5)");
-    expect(out).toContain("Workers' claims checked true 92% (was 88%) of 25 reports");
+    expect(out).toContain("Helpers' claims checked true 92% (was 88%) of 25 reports");
     expect(out).toContain("Memory 61 notes, uses 58% of its startup budget");
     expect(out).toContain("mistake came back after a lesson: 8%");
   });
 
   test("fewer repeats and more true claims both read as better; the reverse as worse", () => {
     const trends = (s: LearningStats) => Object.fromEntries(learningLines(s).map((l) => [l.label, l.trend]));
-    expect(trends(stats())).toMatchObject({ "Repeated mistakes": "better", "Workers' claims checked true": "better" });
-    expect(trends(stats({ owner: { repeats: 6 }, workers: { acc: 0.8 } }))).toMatchObject({ "Repeated mistakes": "worse", "Workers' claims checked true": "worse" });
-    expect(trends(stats({ workers: { accPrev: null } }))["Workers' claims checked true"]).toBeNull();
+    expect(trends(stats())).toMatchObject({ "Repeated mistakes": "better", "Helpers' claims checked true": "better" });
+    expect(trends(stats({ owner: { repeats: 6 }, workers: { acc: 0.8 } }))).toMatchObject({ "Repeated mistakes": "worse", "Helpers' claims checked true": "worse" });
+    expect(trends(stats({ workers: { accPrev: null } }))["Helpers' claims checked true"]).toBeNull();
   });
 
   test("unknown numbers say not reported yet, never a blank or NaN", () => {
     const out = text(stats({ owner: { captured: 1 }, lessons: { hitsAfter: null, recurRate: null }, workers: { acc: null, accPrev: null, n: 0 }, brain: { injectedChars: null, budgetChars: null } }));
     expect(out).toContain("Learned 1 new thing from you");
-    expect(out).toContain(`Workers' claims checked true ${NOT_REPORTED}`);
+    expect(out).toContain(`Helpers' claims checked true ${NOT_REPORTED}`);
     expect(out).toContain(`mistake came back after a lesson: ${NOT_REPORTED}`);
     expect(out).toContain(`startup use ${NOT_REPORTED}`);
     expect(out).not.toMatch(/NaN|null|undefined/);

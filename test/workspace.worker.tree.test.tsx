@@ -52,7 +52,7 @@ describe("nested workers", () => {
 
   test("a manager that handed back while its workers run is waiting on them, with each child in a tree row that opens its panel", () => {
     const html = renderToStaticMarkup(<DelegatedCard call={call()} worker={MANAGER} ctx={{ workers: ALL, onOpenWorker: () => {} }} />);
-    expect(html).toContain("Waiting on 2 workers");
+    expect(html).toContain("Waiting on 2 helpers");
     expect(html).not.toContain("Handed back");
     expect(html).toContain("debugger");
     expect(html).toContain("Stress-testing sw-download e2e test");
@@ -84,6 +84,6 @@ describe("worker panel", () => {
     expect(html).toContain("Stop ");
     expect(html).toContain("Loading its steps");
     expect(renderToStaticMarkup(<WorkerPanel {...running} readOnly />)).not.toContain("Stop ");
-    expect(renderToStaticMarkup(<WorkerPanel {...props} readOnly={false} />)).toContain("Workers it started");
+    expect(renderToStaticMarkup(<WorkerPanel {...props} readOnly={false} />)).toContain("Helpers it started");
   });
 });

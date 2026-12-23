@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { RulesLine } from "@/components/workspace.dock.rules.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { leftTone } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -12,7 +14,7 @@ import { useSessionNumbers, type SessionData } from "@/lib/workspace.session.num
 import { contextLeft } from "@/lib/workspace.team.ts";
 
 /** What the Cost row measures: the CLI's running `total_cost_usd` for this chat's Claude process, priced from tokens (not a bill). */
-const COST_TIP = "Estimated from token prices: the total for this chat since its Claude process started, workers included. Not your bill.";
+const COST_TIP = "Estimated from token prices: the total for this chat since its Claude process started, helpers included. Not your bill.";
 
 /** "claude-opus-4-7-20260101" → "Opus 4.7"; a model outside the known families keeps its short id. */
 export function modelName(model: string | undefined): string {
@@ -63,13 +65,14 @@ export function sessionParts(s: Numbers, now: number): { model: string; left: nu
   return { model: s.model ? modelName(s.model) : "", left, rest: [left !== null && s.at ? asOf(s.at) : "", (s.today && todayLine(s.today, now, asOf)) ?? ""].filter(Boolean) };
 }
 
-/** This chat, and what all chats cost today, in one line of the column's head; a click opens this chat's details with its own cost. Nothing known, nothing shown. */
+/** This chat, and what all chats cost today, in one line of the column's head; a click opens this chat's details with its own cost and the owner's rules it follows. Nothing known, nothing shown. */
 export function SessionLine({ chat, session }: { chat?: string; session: SessionData }) {
   const s = useSessionNumbers(chat, session);
   const p = sessionParts(s, useNow());
+  const [open, setOpen] = useState(false);
   if (!p.model && p.left === null && !p.rest.length) return null;
   return (
-    <details id="dock-session" className="group/session">
+    <details id="dock-session" className="group/session" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
       <summary className={cn("flex min-h-7 cursor-pointer list-none items-center gap-1 rounded text-xs text-muted-foreground tabular-nums hover:text-foreground max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
         <span className="sr-only">This chat: </span>
         <span className="min-w-0">
@@ -79,7 +82,7 @@ export function SessionLine({ chat, session }: { chat?: string; session: Session
         </span>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/session:rotate-90 motion-safe:transition-transform" />
       </summary>
-      <div className="mt-2 rounded-lg border bg-card p-3"><SessionBody session={s} /></div>
+      <div className="mt-2 flex flex-col gap-3 rounded-lg border bg-card p-3"><SessionBody session={s} /><RulesLine chat={chat} on={open} /></div>
     </details>
   );
 }
