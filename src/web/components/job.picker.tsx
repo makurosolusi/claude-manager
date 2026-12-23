@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
+import { words } from "../../lang/lang.ts";
 
 export interface PickerOption { value: string; label: string; hint?: ReactNode; icon?: ReactNode; meta?: ReactNode; group?: string; search: string }
 
@@ -24,6 +25,10 @@ export function placePanel(box: { top: number; bottom: number }, view: { top: nu
   return to === "down" ? { side: to, top: under, maxHeight: below } : { side: to, top: end - Math.min(need, above), maxHeight: above };
 }
 const FOCUS = "outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+const SAY = words(
+  { find: (what: string) => `Find ${what}`, loading: "Loading…", noMatch: "No match." },
+  { find: (what) => `Cari ${what}`, loading: "Memuat…", noMatch: "Tidak ada yang cocok." },
+);
 
 /** Options matching `q` (every word somewhere in `search`), in their given order. */
 export const filterOptions = (options: readonly PickerOption[], q: string): PickerOption[] => {
@@ -90,14 +95,14 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
         onClick={() => (open ? close() : (setActive(Math.max(0, options.findIndex((o) => o.value === value))), setOpen(true)))}
         className={cn("flex min-h-11 w-full items-center gap-2.5 rounded-md border border-input bg-transparent px-3 py-1.5 text-left text-sm dark:bg-input/30", FOCUS, invalid && "border-tone-danger-border")}>
         {chosen ? <>{chosen.icon}<span className="flex min-w-0 flex-1 flex-col"><span className="truncate font-medium">{chosen.label}</span>{chosen.hint && <span className="truncate text-xs text-muted-foreground">{chosen.hint}</span>}</span>{chosen.meta}</>
-          : <span className="flex-1 text-muted-foreground">{loading ? "Loading…" : placeholder}</span>}
+          : <span className="flex-1 text-muted-foreground">{loading ? SAY().loading : placeholder}</span>}
         <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </button>
       {open && (
         <div ref={panel} popover="manual" className={`absolute inset-x-0 top-full mt-1 overflow-hidden rounded-md border bg-popover p-0 text-popover-foreground shadow-lg open:fixed open:flex open:flex-col ${Z.overlay} open:inset-auto open:m-0`}>
           <div className="flex shrink-0 items-center gap-2 border-b px-3">
             <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            <input autoFocus role="combobox" aria-label={`Find ${label.toLowerCase()}`} aria-expanded aria-controls={list} aria-autocomplete="list"
+            <input autoFocus role="combobox" aria-label={SAY().find(label.toLowerCase())} aria-expanded aria-controls={list} aria-autocomplete="list"
               aria-activedescendant={shown.length ? optId(at) : undefined} value={q} placeholder={`Find ${label.toLowerCase()}…`}
               onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey}
               className="h-11 min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:h-10 sm:text-sm" />
@@ -120,7 +125,7 @@ export function Picker({ id, label, placeholder, options, value, onChange, inval
               );
             })}
           </ul>
-          {!shown.length && <p role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{options.length ? "No match." : empty}</p>}
+          {!shown.length && <p role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{options.length ? SAY().noMatch : empty}</p>}
         </div>
       )}
     </div>

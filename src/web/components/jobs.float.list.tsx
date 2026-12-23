@@ -14,7 +14,7 @@ import { fmtDuration } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
-import { EXAMPLE_JOBS, type JobForm } from "@/lib/job.form.model.ts";
+import { exampleJobs,type JobForm } from "@/lib/job.form.model.ts";
 import { jobSubject, kindLabel, lastRunText, runNowBusy, runNowLabel, statusOf, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 
 export type FloatAction = "pause" | "resume" | "run";
@@ -134,7 +134,7 @@ export function JobsEmptyState({ onStart }: { onStart?: StartJob }) {
     <EmptyState size="compact" icon={Timer} title={t.noJobs}
       line={t.what}
       action={onStart ? { label: t.newJob, onClick: () => onStart({}) } : { label: SAY().openPage, href: hashHref("/jobs") }}
-      examples={onStart ? EXAMPLE_JOBS.map((x) => ({ label: x.title, onClick: () => onStart(x.form) })) : undefined} />
+      examples={onStart ? exampleJobs().map((x) =>({ label: x.title, onClick: () => onStart(x.form) })) : undefined} />
   );
 }
 

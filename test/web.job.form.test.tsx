@@ -10,7 +10,7 @@ import { AdvancedSection, wayOf } from "../src/web/components/job.form.advanced.
 import { inAdvanced } from "../src/web/components/job.form.tsx";
 import { needsWho, projectOptions, WhatSection, WhoSection } from "../src/web/components/job.form.what.tsx";
 import type { Job } from "../src/jobs/job.types.ts";
-import { blockedReason, closeRelay, editBody, EMPTY_FORM, EXAMPLE_JOBS, formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
+import { blockedReason, closeRelay, editBody, EMPTY_FORM, exampleJobs,formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
 import { fmtRun, nextRuns, parseCron, scheduleOf, scheduleSummary } from "../src/web/lib/job.schedule.ts";
 
 const TZ = "Asia/Jakarta"; // UTC+7, no DST
@@ -192,7 +192,7 @@ test("F16: three steps in plain words; cron, loop and limits are folded under Ad
 });
 
 test("a Telegram job: no agent, no run time or spend; the body is the text and the schedule", () => {
-  const ex = EXAMPLE_JOBS.find((x) => x.title === "Send me a message every hour")!;
+  const ex = exampleJobs().find((x) => x.title === "Send me a message every hour")!;
   const f: JobForm = { ...EMPTY_FORM, project: "/work/app", ...ex.form };
   expect(f.type).toBe("telegram");
   expect(validateForm(f)).toEqual({});
