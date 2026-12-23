@@ -5,7 +5,7 @@ import { waitsOnAnswer } from "./questions.store.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts";
 import { statusNote } from "./tasks.owner.ts";
-import { changeInMain, lastAnswer, lastSaid, projectFiles } from "./tasks.proof.ts";
+import { answerIn, changeInMain, countedFiles, lastSaid, projectFiles, readTurns, type Turn } from "./tasks.proof.ts";
 import { applyStep, getTask, runsOf, subtasksOf } from "./tasks.store.ts";
 import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks.sync.ts";
 import { BOUNCE_WHY, isOpen, OPEN_STATUSES, taskRef, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
@@ -139,6 +139,8 @@ export function startFinish(s: SyncCtx): Finish {
   let sweep: { left: number[]; proven: Proof[] } | null = null;
   let left = 0;
   let swept = false;
+  /** The transcripts read in this tick, each once; null = unreadable. */
+  const read = new Map<string, Turn[] | null>();
 
   const num = (sql: string, ...binds: SQLQueryBindings[]): number | null => db.query<{ n: number | null }, SQLQueryBindings[]>(sql).get(...binds)?.n ?? null;
   const openIds = (): number[] => db.query<{ id: number }, SQLQueryBindings[]>(`SELECT id FROM tasks WHERE kind = 'request' AND source = 'owner' AND status IN (${marks(OPEN_STATUSES.length)}) ORDER BY id`)
@@ -193,7 +195,8 @@ export function startFinish(s: SyncCtx): Finish {
       const files = projectFiles(x.cwd, r.evidence?.files ?? []);
       return files.length ? [{ cwd: x.cwd, files, commits: r.evidence!.commits, startedAt: r.startedAt }] : [];
     }));
-    if (edits.length) return { fail: (await changeInMain(git, edits)) ? null : "no change in the main branch yet", answered: null };
+    const inMain = await changeInMain(git, edits);
+    if (inMain !== null) return { fail: inMain ? null : "no change in the main branch yet", answered: null };
     const answered = answerTo(f);
     return answered === null ? { fail: "no answer in the chat yet", answered } : { fail: null, answered };
   }
@@ -203,13 +206,20 @@ export function startFinish(s: SyncCtx): Finish {
     const chat = f.t.managerId;
     const path = chat && s.host.list().find((m) => m.id === chat)?.transcriptPath;
     if (!path) return null;
-    let at: number | null;
-    try {
-      at = lastAnswer(path);
-    } catch (err) {
-      s.log(`tasks: looking for the answer to ${taskRef(f.t.id)} in chat ${chat} failed: ${(err as Error).message}`);
-      return null;
+    if (!read.has(path)) {
+      try {
+        read.set(path, readTurns(path));
+      } catch (err) {
+        s.log(`tasks: looking for the answer to ${taskRef(f.t.id)} in chat ${chat} failed: ${(err as Error).message}`);
+        read.set(path, null);
+      }
     }
+    const turns = read.get(path);
+    if (!turns) return null;
+    const runs = allRuns(f).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
+    const ids = [f.t, ...f.steps].map((x) => x.id);
+    const messages = db.query<{ uuid: string }, number[]>(`SELECT msg_uuid AS uuid FROM task_inbox WHERE task_id IN (${marks(ids.length)})`).all(...ids);
+    const at = answerIn(turns, { last: runs.at(-1)?.agentId ?? null, agents: new Set(runs.flatMap((r) => r.agentId ?? [])), messages: new Set(messages.map((m) => m.uuid)) });
     const asked = num("SELECT MIN(at) AS n FROM task_inbox WHERE task_id = ?", f.t.id) ?? f.t.createdAt;
     const after = Math.max(asked, ...allRuns(f).map((r) => r.endedAt ?? 0));
     return at !== null && at > after && lastSaid(db, chat) <= at ? at : null;
@@ -233,10 +243,17 @@ export function startFinish(s: SyncCtx): Finish {
       ...s.git, branchMerged: async () => false,
       merged: (root, sha) => ask(`merged ${root} ${sha}`, () => s.git.merged(root, sha)),
       cleanInBase: async (root, files, since) => files.length > 0 && ask(`clean ${root} ${since} ${files.join("\0")}`, () => s.git.cleanInBase(root, files, since)),
+      allInBase: async (root, files, since) => ask(`all ${root} ${since} ${files.join("\0")}`, () => s.git.allInBase(root, files, since)),
+      ownCommit: (root, sha, since, files) => ask(`own ${root} ${sha} ${since} ${files.join("\0")}`, () => s.git.ownCommit(root, sha, since, files)),
+    };
+    const guardClean = async (root: string, files: readonly string[], ended: number): Promise<boolean> => {
+      if (!files.length) return false;
+      // For the guard, a run that wrote no file git keeps in the project has nothing to commit.
+      const counted = await countedFiles(git, root, files);
+      return counted.length === 0 || git.cleanInBase(root, counted, ended);
     };
     try {
-      // For the guard, a run that only wrote scratch files has nothing to commit.
-      const fail = await missing(f, { ...git, cleanInBase: async (root, files, ended) => files.length > 0 && (projectFiles(root, files).length === 0 || git.cleanInBase(root, projectFiles(root, files), ended)) });
+      const fail = await missing(f, { ...git, cleanInBase: guardClean });
       seen = fail ? { fail, answered: null } : await result(f, git);
     } catch (err) {
       if (err instanceof OutOfChecks) return false;
@@ -301,6 +318,7 @@ export function startFinish(s: SyncCtx): Finish {
     const now = s.now();
     if (now - s.since < BOOT_QUIET_MS) return;
     left = CHECKS_PER_TICK;
+    read.clear();
     if (!swept && !(await sweepOld())) return;
     const open = openIds();
     const known = new Set(open);
