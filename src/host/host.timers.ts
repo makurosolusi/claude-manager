@@ -92,7 +92,7 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     setInterval(() => (markTick("reap"), void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), reg.reconcileTick(), tidyTaskLists(reg.list().filter((m) => m.pid !== null).map((m) => m.sessionId ?? m.id), log), void condenser.tick().then(() => reg.reapTick()).catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
     setInterval(() => (markTick("reminders"), conn.expiryTick(), updateNoticeTick({ readRun: () => readUpdateRun(), readMarker: () => readMarker(), writeMarker: (m) => writeMarker(m), notice, ownerAlert, log, now: Date.now }), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
-    setInterval(() => (markTick("tokens"), void tokenTick({ managers: () => reg.list(), send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app"), paused: (id) => budget?.paused(id) ?? false, log })), TOKEN_WATCH_MS),
+    setInterval(() => (markTick("tokens"), tokenTick({ managers: () => reg.list(), log })), TOKEN_WATCH_MS),
     setInterval(() => (markTick("drive"), void drive.tick().catch((err: unknown) => log(`drive tick failed: ${msg(err)}`))), DRIVE_TICK_MS),
     setInterval(() => (markTick("jobs"), void jobTick(jobDeps)), JOB_INTERVAL_MS),
     setInterval(() => (markTick("market"), void marketRefreshTick({

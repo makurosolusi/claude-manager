@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { appendAlert } from "../alerts/alerts.queue.ts";
 import { localDate } from "../config/config.smart.ts";
 import { openDb } from "../db/db.schema.ts";
-import { sync } from "../ingest/ingest.service.ts";
 import { writeAtomic } from "../notes/notes.store.ts";
 import { findingsPath, projectOf, readFindings, type Finding } from "../supervise/token.state.ts";
 import { judge, type Call, type Cause, type Numbers } from "../supervise/token.watch.ts";
@@ -16,18 +16,15 @@ export const TOKEN_WATCH_MS = 10 * 60_000;
 const HOUR_MS = 3_600_000;
 const HISTORY_MS = 7 * 24 * HOUR_MS;
 const KEPT_DAYS = 30;
+/** The dashboard keeps data.db up to date; older than this, nobody does and there is nothing to judge. */
+const STALE_MS = 15 * 60_000;
 const DONE = 'new helpers in this project stay off opus until midnight unless the brief has "Why opus:"';
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface TokenTickDeps {
   managers: () => ManagerRecord[];
-  /** One app turn to a manager (registry.send). */
-  send: (managerId: string, text: string) => Promise<void>;
-  paused: (managerId: string) => boolean;
   log: (line: string) => void;
   now?: () => number;
-  /** Brings data.db up to date; the dashboard may not be running. */
-  refresh?: (db: Database) => Promise<unknown>;
 }
 
 interface Row extends Omit<Call, "helper" | "ts"> { project: string; agent: string | null; ts: string }
@@ -64,26 +61,28 @@ function findings(db: Database, now: number): Map<string, { cause: Cause; number
 }
 
 const WHY: Record<Cause, (n: Numbers) => string> = {
-  context: (n) => `a chat or helper reads ${Math.round(n.contextTokens / 1000)}k tokens per call on average: start a new chat or a smaller job`,
-  rewritten: (n) => `the whole chat was written again ${n.rewrites} times after pauses (${Math.round(n.rewrittenShare * 100)}% of the cost)`,
+  context: (n) => `${Math.round(n.contextTokens / 1000)}k tokens per call: give helpers smaller jobs; the chat condenses by itself`,
+  rewritten: (n) => `the whole chat was rewritten ${n.rewrites} times after pauses (${Math.round(n.rewrittenShare * 100)}% of the cost)`,
   expensive: (n) => `the most expensive model did ${Math.round(n.expensiveShare * 100)}% of the cost`,
   helpers: (n) => `${n.helpers} helpers ran in one hour: start fewer`,
 };
 
+/** One alert line, so it stays within ALERT_TEXT_MAX. */
 function noteOf(f: Finding): string {
-  const usual = f.numbers.usualUsd === null ? "" : `, a usual busy hour is $${f.numbers.usualUsd.toFixed(2)}`;
-  return `[claude-manager] This project is using far more tokens than it should: the last hour cost $${f.numbers.hourUsd.toFixed(2)}${usual}. Cause: ${WHY[f.cause](f.numbers)}. Done by the app: ${f.done}. Nothing was stopped; do not ask the owner.`;
+  const usual = f.numbers.usualUsd === null ? "" : ` (usual $${f.numbers.usualUsd.toFixed(2)})`;
+  return `[claude-manager] High token use: $${f.numbers.hourUsd.toFixed(2)} last hour${usual}. ${WHY[f.cause](f.numbers)}. Opus needs "Why opus:" till midnight. Don't ask him.`;
 }
 
-async function tell(d: TokenTickDeps, f: Finding): Promise<boolean> {
+/** Queued to ride along with the manager's next turn: a turn of its own would read its whole chat for one line. */
+function tell(d: TokenTickDeps, f: Finding): boolean {
   let told = false;
   for (const m of d.managers()) {
-    if (m.pid === null || projectOf(m.cwd) !== f.project || d.paused(m.id)) continue;
+    if (m.pid === null || projectOf(m.cwd) !== f.project) continue;
     try {
-      await d.send(m.id, noteOf(f));
+      appendAlert(m.id, { kind: "watch", text: noteOf(f) });
       told = true;
     } catch (err) {
-      d.log(`token watch: note to manager ${m.id} not delivered: ${msg(err)}`);
+      d.log(`token watch: note for manager ${m.id} not queued: ${msg(err)}`);
     }
   }
   return told;
@@ -99,16 +98,13 @@ function kept(log: (line: string) => void): Finding[] {
 }
 
 /** One run. Never throws: a failure is logged and the next run tries again. */
-export async function tokenTick(d: TokenTickDeps): Promise<void> {
+export function tokenTick(d: TokenTickDeps): void {
   const now = d.now?.() ?? Date.now();
   let db: Database | undefined;
   try {
     db = openDb();
-    try {
-      await (d.refresh ?? sync)(db);
-    } catch (err) {
-      d.log(`token watch: usage not brought up to date: ${msg(err)}`);
-    }
+    const newest = db.query<{ ts: string | null }, []>("SELECT MAX(ts) AS ts FROM requests").get()?.ts;
+    if (!newest || now - Date.parse(newest) > STALE_MS) return;
     const day = localDate(new Date(now));
     const oldest = localDate(new Date(now - KEPT_DAYS * 24 * HOUR_MS));
     const list = kept(d.log).filter((f) => f.day >= oldest);
@@ -124,7 +120,7 @@ export async function tokenTick(d: TokenTickDeps): Promise<void> {
       writeAtomic(findingsPath(), JSON.stringify([...list, ...added]));
     };
     save(); // the saving holds even when no manager can be told
-    for (const f of untold) f.told = await tell(d, f);
+    for (const f of untold) f.told = tell(d, f);
     save();
   } catch (err) {
     d.log(`token watch failed: ${msg(err)}`);

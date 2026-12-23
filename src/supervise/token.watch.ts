@@ -25,7 +25,9 @@ export const BUSY_HOURS_MIN = 20;
 export const CONTEXT_LIMIT = 250_000;
 const CONTEXT_CALLS = 20;
 /** Fewer calls than this say nothing about a chat's average. */
-const CONTEXT_CALLS_MIN = 5;
+const CONTEXT_CALLS_MIN = 10;
+/** An hour cheaper than this is not worth a word, however quiet the usual one is. */
+const USUAL_FLOOR_USD = 5;
 /** A call that read almost nothing from the cache and wrote a lot sent the whole chat again. */
 const REWRITE_READ_MAX = 50_000;
 const REWRITE_WRITE_MIN = 100_000;
@@ -61,7 +63,8 @@ export function judge(hour: readonly Call[], busy: readonly number[]): { cause: 
   const hourUsd = sum(hour);
   const usualUsd = busy.length >= BUSY_HOURS_MIN ? median(busy) : null;
   const contextTokens = largestContext(hour);
-  if (!(usualUsd && hourUsd >= USUAL_TIMES * usualUsd) && contextTokens <= CONTEXT_LIMIT) return null;
+  const overUsual = usualUsd !== null && hourUsd >= USUAL_FLOOR_USD && hourUsd >= USUAL_TIMES * usualUsd;
+  if (!overUsual && contextTokens <= CONTEXT_LIMIT) return null;
   const rewritten = hour.filter((c) => c.cacheRead < REWRITE_READ_MAX && c.cacheWrite > REWRITE_WRITE_MIN);
   const share = (list: readonly Call[]) => (hourUsd ? sum(list) / hourUsd : 0);
   const numbers: Numbers = {

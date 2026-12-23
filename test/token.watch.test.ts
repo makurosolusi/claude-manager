@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { drainAlerts } from "../src/alerts/alerts.queue.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
 import { tokenTick, type TokenTickDeps } from "../src/host/token.tick.ts";
@@ -28,7 +29,12 @@ describe("rules", () => {
   test("the context average needs the chat's last 20 calls over 250k, each chat on its own", () => {
     expect(judge([...calls(10, { context: 600_000 }), ...calls(20, { context: 100_000, ts: NOW })], [])).toBeNull();
     expect(judge([...calls(20, { context: 400_000 }), ...calls(100, { chat: "s2", context: 20_000 })], [])?.cause).toBe("context");
-    expect(judge(calls(4, { context: 600_000 }), [])).toBeNull();
+    expect(judge(calls(9, { context: 600_000 }), [])).toBeNull();
+    expect(judge(calls(10, { context: 600_000 }), [])?.cause).toBe("context");
+  });
+  test("an hour under 5 dollars is never far over usual", () => {
+    expect(judge(calls(4, { cost: 1.2 }), usual(20, 0.1))).toBeNull();
+    expect(judge(calls(5), usual(20, 0.1))).not.toBeNull();
   });
   test.each([
     ["rewritten", calls(30, { cacheRead: 0, cacheWrite: 180_000 })],
@@ -43,14 +49,12 @@ describe("rules", () => {
 describe("the tick", () => {
   let dir: string;
   let home: string | undefined;
-  let sent: [string, string][];
   let logs: string[];
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "token-watch-"));
     home = process.env.CLAUDE_MANAGER_HOME;
     process.env.CLAUDE_MANAGER_HOME = dir;
-    sent = [];
     logs = [];
   });
   afterEach(() => {
@@ -73,9 +77,10 @@ describe("the tick", () => {
   }
   const manager = { id: "m1", cwd: PROJECT, pid: 1 } as ManagerRecord;
   const deps = (over: Partial<TokenTickDeps> = {}): TokenTickDeps => ({
-    managers: () => [manager], send: async (id, text) => void sent.push([id, text]), paused: () => false,
-    log: (line) => void logs.push(line), now: () => NOW, refresh: async () => {}, ...over,
+    managers: () => [manager], log: (line) => void logs.push(line), now: () => NOW, ...over,
   });
+  /** The notes queued for the manager, to ride along with its next turn. */
+  const notes = () => drainAlerts("m1", 10, 10_000);
   const agent = (role: string, prompt = "do it", cwd = PROJECT) => ({ tool_name: "Agent", cwd, tool_input: { model: "opus", subagent_type: role, prompt } });
 
   test("keeps the finding, tells the project's manager once a day, and the hook refuses opus until midnight", async () => {
@@ -83,9 +88,11 @@ describe("the tick", () => {
     await tokenTick(deps());
     await tokenTick(deps());
     expect(logs).toEqual([]);
-    expect(sent.length).toBe(1);
-    expect(sent[0]![0]).toBe("m1");
-    expect(sent[0]![1]).toContain("300k");
+    const queued = notes();
+    expect(queued.length).toBe(1);
+    expect(queued[0]).toContain("300k");
+    expect(queued[0]).toContain("give helpers smaller jobs; the chat condenses by itself");
+    expect(queued[0]).toEndWith("Don't ask him."); // not cut by the queue
     expect(readFindings()).toMatchObject([{ project: PROJECT, cause: "context", day: "2026-12-23", told: true, numbers: { contextTokens: 300_000 } }]);
     expect(saverOn(`${PROJECT}/src`, NOW)).toBe(true);
     expect(saverOn("/work/app-two", NOW)).toBe(false);
@@ -104,8 +111,15 @@ describe("the tick", () => {
     await tokenTick(deps({ managers: () => [] }));
     expect(readFindings()).toMatchObject([{ told: false }]);
     await tokenTick(deps());
-    expect(sent.length).toBe(1);
+    expect(notes().length).toBe(1);
     expect(readFindings()).toMatchObject([{ told: true }]);
+  });
+
+  test("usage older than 15 minutes is not judged: nobody keeps the database up to date", async () => {
+    seed(25, { end: NOW - 16 * 60_000 });
+    await tokenTick(deps());
+    expect(readFindings()).toEqual([]);
+    expect(notes()).toEqual([]);
   });
 
   test("a damaged state file is replaced, not a reason to stop watching", async () => {
@@ -113,7 +127,7 @@ describe("the tick", () => {
     writeFileSync(join(dir, "token-watch.json"), "{");
     seed(25);
     await tokenTick(deps());
-    expect(sent.length).toBe(1);
+    expect(notes().length).toBe(1);
     expect(logs.join()).toContain("token watch");
   });
 
