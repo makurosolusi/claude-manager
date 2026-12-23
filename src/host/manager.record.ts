@@ -57,6 +57,8 @@ export interface ManagerRecord {
     cut?: CutBy;
     /** `reason: "budget"` only: the pause is over (raised, switched off, a new day). The chat stays suspended until a send or Resume. */
     lifted?: true;
+    /** `reason: "budget"` only: it was made to go on by itself after this cut, whether that worked or not. Never twice. */
+    wentOn?: true;
     /** Open tasks when the watchdog found it still suspended (suspend.watch.ts); the status event carries the alert to Telegram. */
     stillOpen?: number;
   } | null;
@@ -66,6 +68,8 @@ export interface ManagerRecord {
   hostResumes?: string[];
   /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
   resumeAt?: string;
+  /** When it last went on by itself after a spending pause (ms), for the chat's one line. */
+  wentOnAt?: number;
   /** Session a `continue { mode: "fork" }` branched from. */
   forkedFrom?: string;
   /** The chat this one goes on from (chat.next.ts): its Claude session and title. */

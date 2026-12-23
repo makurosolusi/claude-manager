@@ -53,6 +53,8 @@ export interface HostBudgetDeps {
   withdraw?: (code: string) => void;
   /** A manager the budget stopped is paused no more, or again: its health changed. */
   onPause?: (rec: ManagerRecord) => void;
+  /** The limit just let go of a manager it had stopped; `pressedAt`: when the owner himself added to today's limit last. */
+  onLift?: (rec: ManagerRecord, pressedAt?: string) => void;
 }
 
 const OVER_GUIDE = "budget-over-guide";
@@ -174,11 +176,13 @@ export class HostBudget {
     for (const m of this.d.reg.list()) this.markLifted(m, !this.paused(m.id));
   }
 
-  /** A manager the budget stopped says so only while the budget still pauses it. It stays suspended: the owner's send or Resume wakes it. */
+  /** A manager the budget stopped says so only while the budget still pauses it. It stays suspended: the owner's send or Resume wakes it, or `onLift`. */
   private markLifted(m: ManagerRecord, lifted: boolean): void {
     if (m.exit?.reason !== "budget" || !!m.exit.lifted === lifted) return;
     const { lifted: _was, ...exit } = m.exit;
-    this.d.onPause?.(this.d.reg.recordExit(m.id, { exit: lifted ? { ...exit, lifted } : exit }));
+    const rec = this.d.reg.recordExit(m.id, { exit: lifted ? { ...exit, lifted } : exit });
+    this.d.onPause?.(rec);
+    if (lifted) this.d.onLift?.(rec, this.fresh()?.pressedAt);
   }
 
   /**

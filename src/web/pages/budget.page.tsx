@@ -1,5 +1,6 @@
 import { Wallet } from "lucide-react";
 import type { ManagersList } from "../../server/managers.types.ts";
+import { GoOnAfterPause } from "@/components/budget.go.on.tsx";
 import { BudgetLimits } from "@/components/budget.limits.tsx";
 import { RoutingSettings } from "@/components/budget.routing.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -25,6 +26,7 @@ export function BudgetSettings({ view, managers, readOnly, busy, save }: {
     <>
       <p className="text-sm tabular-nums" data-level={view.state.level}>{budgetLine(s.budget, view.state)}</p>
       <BudgetLimits key={JSON.stringify(s.budget)} budget={s.budget} managers={rows} readOnly={readOnly} busy={busy} onSave={save} />
+      <GoOnAfterPause goOn={s.goOn} readOnly={readOnly} busy={busy} onSave={save} />
       <RoutingSettings routing={s.routing} planGuard={s.planGuard} readOnly={readOnly} busy={busy} onSave={save} />
     </>
   );

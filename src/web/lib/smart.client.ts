@@ -13,6 +13,7 @@ export type { BudgetView };
 export interface SmartPatch {
   routing?: SmartSettings["routing"];
   planGuard?: boolean;
+  goOn?: Partial<SmartSettings["goOn"]>;
   budget?: { enabled?: boolean | null;dailyUsd?: number; weeklyUsd?: number | null; perManager?: SmartSettings["budget"]["perManager"] };
   confirm?: boolean;
 }

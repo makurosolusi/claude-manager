@@ -8,7 +8,7 @@ import { pausedResumable } from "../src/web/lib/workspace.model.ts";
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 const act = { busy: null, error: null, clearError() {}, actions: { recover() {} } } as never;
 const strips = (o: { canResume?: boolean; readOnly?: boolean }) => html(
-  <ActiveStrips health={[]} startupFailed={false} crashed={false} stopped={false} readOnly={!!o.readOnly} act={act} paused="Paused to free up room." canResume={o.canResume} modeNote={null} usage={null} modeError={null} onDismissModeError={() => {}} />,
+  <ActiveStrips health={[]} startupFailed={false} crashed={false} stopped={false} readOnly={!!o.readOnly} act={act} paused="Paused to free up room." canResume={o.canResume} modeNote={null} wentOn={null} usage={null} modeError={null} onDismissModeError={() => {}} />,
 );
 
 describe("chat dock (phase C)", () => {

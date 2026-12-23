@@ -42,7 +42,7 @@ import { ActiveStrips } from "@/components/workspace.active.strips.tsx";
 import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
 import { HostDownBar, useHostState } from "@/components/workspace.host.bar.tsx";
 import { SilentLine } from "@/components/workspace.silent.tsx";
-import { stoppedByBudget } from "@/lib/budget.stop.ts";
+import { stoppedByBudget, wentOnLine } from "@/lib/budget.stop.ts";
 import { useNow } from "@/lib/now.ts";
 import { useRunsOut } from "@/lib/usage.speed.ts";
 import { useSilentCheck } from "@/lib/workspace.silent.ts";
@@ -291,7 +291,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
           {budgetStop && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
           <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
-          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modeNote} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
+          <ActiveStrips health={budgetStop ? s.health.filter((h) => h.code !== "budget-paused") : s.health} startupFailed={!!startup} crashed={crashed} stopped={m.status === "exited"} readOnly={readOnly} act={act} paused={paused} canResume={pausedResumable(m, sending)} modeNote={modeBackLine(m.modeBack, chat.messages) ?? modeNote} wentOn={wentOnLine(m.wentOnAt)} usage={usage} modeError={modeError} onDismissModeError={() => setModeError(null)} />
           {m.mode === "chat" && <NearlyFull manager={m} usedPct={chat.contextPct} root={root?.id} working={live || waiting > 0} readOnly={readOnly} />}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} cwd={m.cwd} />
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}

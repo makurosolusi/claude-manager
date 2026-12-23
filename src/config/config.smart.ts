@@ -25,6 +25,16 @@ export interface SmartBudget {
 export interface BudgetOverride {
   date: string;
   extraUsd: number;
+  /** When the owner himself last pressed it (ISO); unset when a command or an agent did. */
+  pressedAt?: string;
+}
+
+/** Work the limit cut goes on by itself once the limit is over (host/budget.go.on.ts); each switch starts a paid turn. */
+export interface GoOnSettings {
+  /** After the owner's own "+$5 for today". */
+  afterAdd: boolean;
+  /** At midnight, when a new day begins. */
+  newDay: boolean;
 }
 
 export interface SmartSettings {
@@ -33,6 +43,7 @@ export interface SmartSettings {
   planGuard: boolean;
   budget: SmartBudget;
   budgetOverride: BudgetOverride;
+  goOn: GoOnSettings;
 }
 
 /** Spend / limit ratios: pause stops at the end of the turn, runaway interrupts. */
@@ -53,6 +64,8 @@ export const smartDefaults = (): SmartSettings => ({
   // Off by default: the $20 is a guide (one notice a day when crossed); nothing pauses until the owner saves a budget.
   budget: { enabled: false, dailyUsd: DEFAULT_DAILY_BUDGET_USD, perManager: {} },
   budgetOverride: { date: "", extraUsd: 0 },
+  // His own press says "go on"; midnight is nobody's word, so it is his to switch on.
+  goOn: { afterAdd: true, newDay: false },
 });
 
 /** Local calendar date YYYY-MM-DD (the override resets at local midnight). */
@@ -61,11 +74,12 @@ export function localDate(now: Date): string {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
-/** The override after one more "+$5 today" tap: stacks on today's, starts over on a new day; capped at the override max. */
-export function nextBudgetOverride(current: BudgetOverride, now: Date): BudgetOverride {
+/** The override after one more "+$5 today" tap: stacks on today's, starts over on a new day; capped at the override max. `his`: the owner pressed it himself. */
+export function nextBudgetOverride(current: BudgetOverride, now: Date, his = false): BudgetOverride {
   const date = localDate(now);
-  const base = current.date === date ? current.extraUsd : 0;
-  return { date, extraUsd: Math.min(OVERRIDE_USD_RANGE[1], base + BUDGET_OVERRIDE_STEP_USD) };
+  const today = current.date === date;
+  const pressedAt = his ? now.toISOString() : today ? current.pressedAt : undefined;
+  return { date, extraUsd: Math.min(OVERRIDE_USD_RANGE[1], (today ? current.extraUsd : 0) + BUDGET_OVERRIDE_STEP_USD), ...(pressedAt ? { pressedAt } : {}) };
 }
 
 export { smartSettings } from "./config.smart.check.ts";

@@ -7,6 +7,7 @@ import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { saveState } from "../src/host/host.state.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { readText } from "../src/install/install.target.ts";
+import { markActor } from "../src/server/access.guard.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { makeSmartModule } from "../src/server/smart.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -111,6 +112,17 @@ describe("PUT /api/smart", () => {
     expect((await savedSmart()).budget).toEqual({ dailyUsd: 10, weeklyUsd: 60, perManager: { [MID]: { dailyUsd: 3 } } });
   });
 
+  test("one go-on switch is saved without touching the other; anything else in it is a 400", async () => {
+    await seedConfig({ goOn: { afterAdd: false } });
+    const res = await put(fakeHost().mod, { goOn: { newDay: true } });
+    expect((await res.json()).smart.goOn).toEqual({ afterAdd: false, newDay: true });
+    for (const goOn of [{ nope: true }, { newDay: "yes" }, true]) expect((await put(fakeHost().mod, { goOn })).status).toBe(400);
+    const agent = new Request(`${BASE}/api/smart`, { method: "PUT", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": await etag() }, body: JSON.stringify({ goOn: { afterAdd: true } }) });
+    markActor(agent, "manager:x");
+    expect((await fakeHost().mod.write(agent, db, "/api/smart", RW, PORT)).status).toBe(403);
+    expect((await savedSmart()).goOn).toEqual({ afterAdd: false, newDay: true });
+  });
+
   test("weeklyUsd null clears the weekly limit", async () => {
     await seedConfig({ budget: { weeklyUsd: 60 } });
     expect((await put(fakeHost().mod, { budget: { weeklyUsd: null } })).status).toBe(200);
@@ -209,11 +221,23 @@ describe("POST /api/budget/override", () => {
     expect((sent[0]!.args as { state: any }).state).toMatchObject({ level: "ok", limitTodayUsd: 0, perManager: { s1: { level: "ok" } } });
   });
 
+  test("an agent's +$5 raises the limit but is not marked as the owner's press, so nothing goes on by itself", async () => {
+    await seedConfig({ budget: { enabled: true, dailyUsd: 10 } });
+    const { mod, sent } = fakeHost();
+    const req = new Request(`${BASE}/api/budget/override`, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify({ confirm: true }) });
+    markActor(req, "manager:x");
+    expect((await mod.write(req, db, "/api/budget/override", RW, PORT)).status).toBe(200);
+    expect((await savedSmart()).budgetOverride).toEqual({ date: TODAY, extraUsd: 5 });
+    expect((sent[0]!.args as { state: any }).state.pressedAt).toBeUndefined();
+    await send(mod, "POST", "/api/budget/override", { confirm: true });
+    expect((sent[1]!.args as { state: any }).state.pressedAt).toEqual(expect.any(String));
+  });
+
   test("an override from another day starts over; the host being down still saves it (pushed: false)", async () => {
     await seedConfig({ budgetOverride: { date: "2026-11-27", extraUsd: 15 } });
     const res = await send(fakeHost(() => new HostDownError("down")).mod, "POST", "/api/budget/override", { confirm: true });
     expect([res.status, (await res.json()).pushed]).toEqual([200, false]);
-    expect((await savedSmart()).budgetOverride).toEqual({ date: TODAY, extraUsd: 5 });
+    expect((await savedSmart()).budgetOverride).toEqual({ date: TODAY, extraUsd: 5, pressedAt: expect.any(String) }); // his own press
   });
 
   test("400 without confirm: true; 403 read-only; nothing written or pushed", async () => {

@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { applyConfig, assertEtag } from "../config/config.apply.ts";
 import { smartSettings } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
+import { callerOfRequest } from "./access.guard.ts";
 import { errorResponse, fail, STATUS } from "./policy.api.ts";
 import { type BudgetView, budgetView, type SavedOnly } from "./smart.budget.api.ts";
 import { pushSaved } from "../commands/dashboard.budget.tick.ts";
@@ -11,7 +12,9 @@ import type { SmartDeps } from "./smart.api.ts";
 // clamped numbers reported in `warnings`.
 
 export const SMART_PATH = "/api/smart";
-const TOP = ["routing", "planGuard", "budget", "confirm"];
+const TOP = ["routing", "planGuard", "budget", "goOn", "confirm"];
+const GO_ON_KEYS = ["afterAdd", "newDay"];
+const FORBIDDEN = 403;
 const BUDGET_KEYS = ["enabled", "dailyUsd", "weeklyUsd", "perManager"];
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -31,7 +34,8 @@ const withoutNulls = (o: Record<string, unknown>) => Object.fromEntries(Object.e
 function mergeSmart(raw: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
   const budget = withoutNulls({ ...(isObj(raw.budget) ? raw.budget : {}), ...(isObj(b.budget) ? b.budget : {}) });
   const { confirm: _confirm, ...rest } = b;
-  return withoutNulls({ ...raw, ...rest, ...(b.budget ? { budget } : {}) });
+  const goOn = { ...(isObj(raw.goOn) ? raw.goOn : {}), ...(isObj(b.goOn) ? b.goOn : {}) };
+  return withoutNulls({ ...raw, ...rest, ...(b.budget ? { budget } : {}), ...(b.goOn ? { goOn } : {}) });
 }
 
 /** Warnings the PUT introduced (not already in config.json): clamps are reported, anything else is a 400. */
@@ -48,6 +52,8 @@ export async function putSmart(req: Request, db: Database, body: unknown, deps: 
   if (!isObj(body)) return bad("body must be a JSON object");
   let err = unknownKey(body, TOP, "body");
   if (!err && body.budget !== undefined) err = isObj(body.budget) ? unknownKey(body.budget, BUDGET_KEYS, "budget") : bad("budget: expected an object");
+  if (!err && body.goOn !== undefined) err = isObj(body.goOn) ? unknownKey(body.goOn, GO_ON_KEYS, "goOn") : bad("goOn: expected an object");
+  if (!err && body.goOn !== undefined && callerOfRequest(req)?.agent) err = fail(FORBIDDEN, "Only the owner decides whether work goes on by itself after a spending pause");
   if (err) return err;
   const now = deps.now();
   try {

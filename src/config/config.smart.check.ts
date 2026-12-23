@@ -37,6 +37,10 @@ export function smartSettings(config: Partial<Config>, now = new Date()): { sett
   if (raw.routing !== undefined) ROUTING.includes(raw.routing) ? (settings.routing = raw.routing as RoutingMode) : bad("routing", 'must be "auto", "saver" or "off"');
   if (raw.planGuard !== undefined) typeof raw.planGuard === "boolean" ? (settings.planGuard = raw.planGuard) : bad("planGuard", "must be a boolean");
 
+  const g = raw.goOn;
+  if (g !== undefined && !isObj(g)) bad("goOn", "must be an object");
+  else if (g) for (const k of ["afterAdd", "newDay"] as const) if (g[k] !== undefined) typeof g[k] === "boolean" ? (settings.goOn[k] = g[k]) : bad(`goOn.${k}`, "must be a boolean");
+
   const b = raw.budget;
   if (b !== undefined && !isObj(b)) bad("budget", "must be an object");
   else if (b) {
@@ -71,7 +75,8 @@ export function smartSettings(config: Partial<Config>, now = new Date()): { sett
     if (!isObj(o) || typeof o.date !== "string" || !DATE_RE.test(o.date)) bad("budgetOverride", "must be { date: YYYY-MM-DD, extraUsd }");
     else if (o.date === localDate(now)) {
       const extra = num("budgetOverride.extraUsd", o.extraUsd, OVERRIDE_USD_RANGE);
-      if (extra !== undefined) settings.budgetOverride = { date: o.date, extraUsd: extra };
+      const pressed = typeof o.pressedAt === "string" && Number.isFinite(Date.parse(o.pressedAt)) ? { pressedAt: o.pressedAt } : {};
+      if (extra !== undefined) settings.budgetOverride = { date: o.date, extraUsd: extra, ...pressed };
     } // another day: the override has reset (no warning, it is the normal case)
   }
 

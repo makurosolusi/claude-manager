@@ -11,6 +11,8 @@ export interface BudgetState {
   perManager: Record<string, { level: BudgetLevel; spentTodayUsd: number; limitTodayUsd?: number }>;
   /** Set while the global budget is off: the daily guide in USD. Crossing it raises one notice a day, nothing is paused. */
   guideUsd?: number;
+  /** When the owner himself pressed "+$5 for today" last, today (ISO); unset when he did not. */
+  pressedAt?: string;
   /** ISO time it was computed. */
   at: string;
 }

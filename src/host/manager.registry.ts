@@ -99,6 +99,7 @@ export class ManagerRegistry extends RegistryLend {
     const senderLine = senderLogLine(id, uuid, text); if (senderLine) this.log(senderLine);
     if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
     const sent = imageIds.length ? await storeSent(imageIds, { uuid, managerId: id, sessionId: rec.sessionId ?? id, by }) : null; // 400 before anything is spawned
+    if (o.ownerTry) delete rec.wentOnAt; // he is here again: the line did its work
     try {
       await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true);
     } catch (err) {
@@ -143,6 +144,21 @@ export class ManagerRegistry extends RegistryLend {
   async sendNote(id: string, uuid: string): Promise<void> {
     this.get(id);
     await this.deliver(id, uuid, null);
+  }
+
+  /**
+   * Sends the note of the budget cut at `cutAt` as a turn, so the chat goes on by itself (budget.go.on.ts). The cut is marked first: a try
+   * that fails is not made again. Nothing happens when the chat moved on since (a send, a Resume, his Stop).
+   */
+  async goOn(id: string, cutAt: string): Promise<void> {
+    const rec = this.get(id);
+    if (rec.pid !== null || rec.exit?.at !== cutAt || rec.exit.reason !== "budget" || rec.exit.wentOn) return;
+    this.recordExit(id, { exit: { ...rec.exit, wentOn: true } });
+    const uuid = crypto.randomUUID();
+    await this.sendNote(id, uuid);
+    if (this.live.get(id)?.first?.uuid !== uuid) return; // his own message got there first and took the note along
+    rec.wentOnAt = this.now().getTime();
+    this.setStatus(rec, rec.status, true);
   }
 
   /** Restores (vault) and resumes a manager without a child; no-op when it has one. `restored`: the caller already did. */
