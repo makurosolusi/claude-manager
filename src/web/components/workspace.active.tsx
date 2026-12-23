@@ -34,7 +34,8 @@ import { WorkBoard } from "@/components/work.board.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
-import { useRunningWidgetShown } from "@/lib/dock.running.ts";
+import { useWidgetShown } from "@/lib/dock.running.ts";
+import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { CHAT_COLUMN, READING_LINES, useChatDock } from "@/lib/workspace.layout.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
@@ -160,7 +161,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const place = dock.docked ? "side" as const : "sheet" as const;
   const showWorker = (task: string | null) => { if (task && dock.drawerOpen) dock.close(); setOpenWorker(task); };
   const overviewShown = dock.docked && dock.open && !viewing;
-  const runningShown = useRunningWidgetShown(overviewShown);
+  const runningShown = useWidgetShown("now", overviewShown);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
   const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
@@ -305,6 +306,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {strip && !(joined && cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <SubtitleBar box={scroll.ref} managerId={id} />
+          <NextStepLine chat={id} draft={draft} board={board.board} live={live} overview={overviewShown} quiet={!canSend || empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { ask(text); focusComposer(); }} />
           <SimilarRequest draft={draft} />
           <UsualRequest draft={draft} project={root?.id} />
           {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
