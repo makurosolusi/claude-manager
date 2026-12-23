@@ -42,6 +42,12 @@ export interface GitCheck {
    * (a squash merge, §18.2). Another commit that touches only some of the files does not count.
    */
   cleanInBase(root: string, files: readonly string[], endedMs: number): Promise<boolean>;
+  /** Like `cleanInBase`, but every one of `files` must have changed in the base since `sinceMs`. */
+  allInBase(root: string, files: readonly string[], sinceMs: number): Promise<boolean>;
+  /** True when the commit `sha` was made after `sinceMs` and touches at least one of `files`. */
+  ownCommit(root: string, sha: string, sinceMs: number, files: readonly string[]): Promise<boolean>;
+  /** `files` without the gitignored ones; all of them when git cannot say. */
+  unignored(root: string, files: readonly string[]): Promise<string[]>;
   /** The branch `cwd` has out, or null (detached, not a repo, timeout). */
   branch(cwd: string): Promise<string | null>;
 }
@@ -92,8 +98,35 @@ export function gitCheck(log: (line: string) => void, timeoutMs = TASKS_GIT_TIME
     }
     return false;
   };
+  // git prints repo-relative paths; a run's files may be absolute (an Edit's file_path).
+  const among = (files: readonly string[], printed: readonly string[]) => files.filter((f) => printed.some((t) => f === t || f.endsWith(`/${t}`)));
+  const NAMES = ["-c", "core.quotePath=false"];
+  /** How many of `files` base commits changed since `sinceMs`; null when one is not clean or git cannot say. */
+  const changedInBase = async (root: string, files: readonly string[], sinceMs: number): Promise<number | null> => {
+    if (!files.length) return null;
+    const st = await run(root, ["status", "--porcelain", "--", ...files]);
+    if (!st || st.code !== 0 || st.out) return null;
+    const base = await baseOf(root);
+    if (!base) return null;
+    const lg = await run(root, [...NAMES, "log", "--name-only", "--format=", `--since=${new Date(sinceMs).toISOString()}`, base, "--", ...files]);
+    return lg && lg.code === 0 ? among(files, lg.out.split("\n").filter(Boolean)).length : null;
+  };
   return {
     merged,
+    async allInBase(root, files, sinceMs) {
+      return (await changedInBase(root, files, sinceMs)) === files.length;
+    },
+    async ownCommit(root, sha, sinceMs, files) {
+      const r = await run(root, [...NAMES, "show", "--name-only", "--format=%ct", "-m", "--first-parent", sha, "--"]);
+      if (!r || r.code !== 0) return false;
+      const [at, ...printed] = r.out.split("\n").filter(Boolean);
+      return Number(at) >= Math.floor(sinceMs / 1000) && among(files, printed).length > 0;
+    },
+    async unignored(root, files) {
+      const r = await run(root, [...NAMES, "check-ignore", "--", ...files]);
+      const ignored = new Set(r?.code === 0 ? r.out.split("\n") : []);
+      return files.filter((f) => !ignored.has(f));
+    },
     async branchMerged(root, branch, head) {
       const ref = await run(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
       if (!ref) return false;
@@ -109,17 +142,8 @@ export function gitCheck(log: (line: string) => void, timeoutMs = TASKS_GIT_TIME
       return false;
     },
     async cleanInBase(root, files, endedMs) {
-      if (!files.length) return false;
-      const st = await run(root, ["status", "--porcelain", "--", ...files]);
-      if (!st || st.code !== 0 || st.out) return false;
-      const base = await baseOf(root);
-      if (!base) return false;
-      const lg = await run(root, ["log", "--name-only", "--format=", `--since=${new Date(endedMs).toISOString()}`, base, "--", ...files]);
-      if (!lg || lg.code !== 0) return false;
-      // git prints repo-relative paths; a run's files may be absolute (an Edit's file_path).
-      const touched = new Set(lg.out.split("\n").filter(Boolean));
-      const hit = files.filter((f) => touched.has(f) || [...touched].some((t) => f.endsWith(`/${t}`))).length;
-      return hit * 2 >= files.length;
+      const hit = await changedInBase(root, files, endedMs);
+      return hit !== null && hit * 2 >= files.length;
     },
     async branch(cwd) {
       const r = await run(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);

@@ -5,13 +5,15 @@ import { waitsOnAnswer } from "./questions.store.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts";
 import { statusNote } from "./tasks.owner.ts";
+import { answerIn, changeInMain, countedFiles, lastSaid, projectFiles, readTurns, type Turn } from "./tasks.proof.ts";
 import { applyStep, getTask, runsOf, subtasksOf } from "./tasks.store.ts";
 import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks.sync.ts";
 import { BOUNCE_WHY, isOpen, OPEN_STATUSES, taskRef, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
 
 // Finished owner requests (docs/plans/improve-backbone.md §4). One that is proven finished closes by itself, with Undo for a day; one
 // that looks finished but cannot be proven is offered once in the "Needs you" list. Proof is strict: every run ended, was checked and
-// has its commits in the main branch, every done step has a run, and nothing about it waits, runs or changed a moment ago.
+// has its commits in the main branch, every done step has a run, and nothing about it waits, runs or changed a moment ago. On top of
+// that the host must have seen the result itself (tasks.proof.ts): the edits in the main branch, or without edits an answer to him.
 
 /** No judging this long after the host started: a chat that was mid-turn may still be coming back. */
 export const BOOT_QUIET_MS = 2 * 60_000;
@@ -52,7 +54,7 @@ const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
 const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS} AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%') OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
 
 /** Why a request is not proven; `not looked` = the check itself broke. */
-type Unproven = GuardFail | "a step without a run" | "the last report is not a finished one" | "not looked";
+type Unproven = GuardFail | "a step without a run" | "the last report is not a finished one" | "no change in the main branch yet" | "no answer in the chat yet" | "not looked";
 
 /** An open request offered to him for closing. */
 export interface FinishAsk {
@@ -98,7 +100,9 @@ interface Facts {
   /** When he last sent it, or a step of it, back (`SENT_BACK`). */
   sentBackAt: number | null;
 }
-type Proof = { id: number; moved: number };
+/** `answered`: the answer it closes on, null when it closes on its edits. */
+type Proof = { id: number; moved: number; answered: number | null };
+type Seen = { fail: Unproven | null; answered: number | null };
 type CloseRow = { id: number; taskId: number; title: string; at: number; ref: string; old: TaskStatus; latest: number };
 
 const conflict = (message: string) => new CliError(message, 1, "conflict");
@@ -129,12 +133,14 @@ class OutOfChecks extends Error {}
 
 export function startFinish(s: SyncCtx): Finish {
   const { db } = s;
-  const checked = new Map<number, { at: number; moved: number; fail: Unproven | null }>();
+  const checked = new Map<number, Seen & { at: number; moved: number }>();
   /** The check under way and the answers it has, so a request with many commits gets through in several ticks. */
-  let begun: (Proof & { answers: Map<string, boolean> }) | null = null;
+  let begun: { id: number; moved: number; answers: Map<string, boolean> } | null = null;
   let sweep: { left: number[]; proven: Proof[] } | null = null;
   let left = 0;
   let swept = false;
+  /** The transcripts read in this tick, each once; null = unreadable. */
+  const read = new Map<string, Turn[] | null>();
 
   const num = (sql: string, ...binds: SQLQueryBindings[]): number | null => db.query<{ n: number | null }, SQLQueryBindings[]>(sql).get(...binds)?.n ?? null;
   const openIds = (): number[] => db.query<{ id: number }, SQLQueryBindings[]>(`SELECT id FROM tasks WHERE kind = 'request' AND source = 'owner' AND status IN (${marks(OPEN_STATUSES.length)}) ORDER BY id`)
@@ -183,6 +189,42 @@ export function startFinish(s: SyncCtx): Finish {
     return null;
   }
 
+  /** What the host saw of the result: with edits, that the main branch holds them; without, the manager's answer to him. */
+  async function result(f: Facts, git: GitCheck): Promise<Seen> {
+    const edits = [f.t, ...f.steps].flatMap((x) => f.runs.get(x.id)!.flatMap((r) => {
+      const files = projectFiles(x.cwd, r.evidence?.files ?? []);
+      return files.length ? [{ cwd: x.cwd, files, commits: r.evidence!.commits, startedAt: r.startedAt }] : [];
+    }));
+    const inMain = await changeInMain(git, edits);
+    if (inMain !== null) return { fail: inMain ? null : "no change in the main branch yet", answered: null };
+    const answered = answerTo(f);
+    return answered === null ? { fail: "no answer in the chat yet", answered } : { fail: null, answered };
+  }
+
+  /** When the chat's manager answered after he asked and after the last helper ended, with no message of his since; else null. */
+  function answerTo(f: Facts): number | null {
+    const chat = f.t.managerId;
+    const path = chat && s.host.list().find((m) => m.id === chat)?.transcriptPath;
+    if (!path) return null;
+    if (!read.has(path)) {
+      try {
+        read.set(path, readTurns(path));
+      } catch (err) {
+        s.log(`tasks: looking for the answer to ${taskRef(f.t.id)} in chat ${chat} failed: ${(err as Error).message}`);
+        read.set(path, null);
+      }
+    }
+    const turns = read.get(path);
+    if (!turns) return null;
+    const runs = allRuns(f).sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
+    const ids = [f.t, ...f.steps].map((x) => x.id);
+    const messages = db.query<{ uuid: string }, number[]>(`SELECT msg_uuid AS uuid FROM task_inbox WHERE task_id IN (${marks(ids.length)})`).all(...ids);
+    const at = answerIn(turns, { last: runs.at(-1)?.agentId ?? null, agents: new Set(runs.flatMap((r) => r.agentId ?? [])), messages: new Set(messages.map((m) => m.uuid)) });
+    const asked = num("SELECT MIN(at) AS n FROM task_inbox WHERE task_id = ?", f.t.id) ?? f.t.createdAt;
+    const after = Math.max(asked, ...allRuns(f).map((r) => r.endedAt ?? 0));
+    return at !== null && at > after && lastSaid(db, chat) <= at ? at : null;
+  }
+
   /** Checks one request and remembers the answer; false when this tick's git questions ran out first. */
   async function check(f: Facts): Promise<boolean> {
     if (begun?.id !== f.t.id || begun.moved !== f.moved) begun = { id: f.t.id, moved: f.moved, answers: new Map() };
@@ -196,25 +238,38 @@ export function startFinish(s: SyncCtx): Finish {
       answers.set(key, yes);
       return yes;
     };
-    let fail: Unproven | null;
+    let seen: Seen;
+    const git: GitCheck = {
+      ...s.git, branchMerged: async () => false,
+      merged: (root, sha) => ask(`merged ${root} ${sha}`, () => s.git.merged(root, sha)),
+      cleanInBase: async (root, files, since) => files.length > 0 && ask(`clean ${root} ${since} ${files.join("\0")}`, () => s.git.cleanInBase(root, files, since)),
+      allInBase: async (root, files, since) => ask(`all ${root} ${since} ${files.join("\0")}`, () => s.git.allInBase(root, files, since)),
+      ownCommit: (root, sha, since, files) => ask(`own ${root} ${sha} ${since} ${files.join("\0")}`, () => s.git.ownCommit(root, sha, since, files)),
+    };
+    const guardClean = async (root: string, files: readonly string[], ended: number): Promise<boolean> => {
+      if (!files.length) return false;
+      // For the guard, a run that wrote no file git keeps in the project has nothing to commit.
+      const counted = await countedFiles(git, root, files);
+      return counted.length === 0 || git.cleanInBase(root, counted, ended);
+    };
     try {
-      fail = await missing(f, {
-        ...s.git, branchMerged: async () => false,
-        merged: (root, sha) => ask(`merged ${root} ${sha}`, () => s.git.merged(root, sha)),
-        cleanInBase: async (root, files, ended) => files.length > 0 && ask(`clean ${root} ${ended} ${files.join("\0")}`, () => s.git.cleanInBase(root, files, ended)),
-      });
+      const fail = await missing(f, { ...git, cleanInBase: guardClean });
+      seen = fail ? { fail, answered: null } : await result(f, git);
     } catch (err) {
       if (err instanceof OutOfChecks) return false;
       s.log(`tasks: checking whether ${taskRef(f.t.id)} is finished failed: ${(err as Error).message}`);
-      fail = "not looked";
+      seen = { fail: "not looked", answered: null };
     }
     begun = null;
-    checked.set(f.t.id, { at: s.now(), moved: f.moved, fail });
+    checked.set(f.t.id, { at: s.now(), moved: f.moved, ...seen });
     return true;
   }
-  const proven = (f: Facts): boolean => {
+  /** The proof of the last check, while nothing changed since; null when there is none. */
+  const proven = (f: Facts): Proof | null => {
     const c = checked.get(f.t.id);
-    return c?.moved === f.moved && c.fail === null && settled(f);
+    if (c?.moved !== f.moved || c.fail !== null || !settled(f)) return null;
+    if (c.answered !== null && lastSaid(db, f.t.managerId!) > c.answered) return null;
+    return { id: f.t.id, moved: f.moved, answered: c.answered };
   };
 
   function closeOne(t: Task, by: string, why: string, ref: string): Task | null {
@@ -230,7 +285,8 @@ export function startFinish(s: SyncCtx): Finish {
     db.transaction(() => {
       for (const p of list) {
         const f = factsOf(p.id);
-        if (f && f.moved === p.moved && mayClose(f, s.now())) closeOne(f.t, "host", CLOSED_WHY, ref);
+        const stillSaid = !f || p.answered === null || lastSaid(db, f.t.managerId!) <= p.answered;
+        if (f && f.moved === p.moved && stillSaid && mayClose(f, s.now())) closeOne(f.t, "host", CLOSED_WHY, ref);
       }
     }).immediate();
   }
@@ -244,7 +300,8 @@ export function startFinish(s: SyncCtx): Finish {
       const f = factsOf(sweep.left[0]!);
       if (f && mayClose(f, s.now())) {
         if (!(await check(f))) return false;
-        if (proven(f)) sweep.proven.push({ id: f.t.id, moved: f.moved });
+        const p = proven(f);
+        if (p) sweep.proven.push(p);
       }
       sweep.left.shift();
     }
@@ -261,6 +318,7 @@ export function startFinish(s: SyncCtx): Finish {
     const now = s.now();
     if (now - s.since < BOOT_QUIET_MS) return;
     left = CHECKS_PER_TICK;
+    read.clear();
     if (!swept && !(await sweepOld())) return;
     const open = openIds();
     const known = new Set(open);
@@ -272,7 +330,8 @@ export function startFinish(s: SyncCtx): Finish {
       if (!f || f.held || !allRuns(f).length || now - f.moved < FINISH_QUIET_MS) continue;
       if (!settled(f) && !looksDone(f) && now - f.moved < ASK_STALE_MS) continue;
       if (!(await check(f))) break;
-      if (proven(f)) found.push({ id, moved: f.moved });
+      const p = proven(f);
+      if (p) found.push(p);
     }
     closeProven(found);
   }
