@@ -39,10 +39,10 @@ export function useDockOrder() {
     const next = among[among.indexOf(id) + delta];
     if (next) place(id, delta < 0 ? moveCard(order, id, { before: next }) : moveCard(order, next, { before: id }), among);
   };
-  /** Shows (`on`) or hides the widget `id`. */
-  const show = (id: DockItemId, on: boolean) => {
+  /** Shows (`on`) or hides the widget `id`. `stay`: false for an Undo, which puts it back as it was and is no choice to keep it when empty. */
+  const show = (id: DockItemId, on: boolean, stay = on) => {
     const next = setShown(hidden, id, on);
-    if (id !== "session") keep(id, on);
+    if (id !== "session") keep(id, stay);
     setHidden(next);
     writeHidden(next);
   };

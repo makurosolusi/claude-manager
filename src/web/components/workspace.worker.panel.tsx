@@ -113,7 +113,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
       )}
       {relayVia && state === "working" && <WorkerRelay managerId={managerId} manager={relayVia} worker={w} nick={nick} terminal={!!terminal} readOnly={readOnly} />}
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3" aria-live="polite" aria-busy={log.state === "loading"}>
-        {kids.length > 0 && <section className="flex flex-col gap-1"><h3 className={H}>Workers it started</h3><WorkerTree list={kids} ctx={{ workers, groups, pool, hidePaths, onOpenWorker }} /></section>}
+        {kids.length > 0 && <section className="flex flex-col gap-1"><h3 className={H}>Helpers it started</h3><WorkerTree list={kids} ctx={{ workers, groups, pool, hidePaths, onOpenWorker }} /></section>}
         {log.state === "loading" && <p className="text-sm text-muted-foreground">Loading its steps…</p>}
         {log.state === "error" && <p role="alert" className="text-sm text-tone-danger-fg">Could not read its steps: {log.message}</p>}
         {log.state === "ready" && !l && <p className="text-sm text-muted-foreground">No transcript yet. Its steps show here once Claude Code writes them.</p>}

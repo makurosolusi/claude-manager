@@ -246,7 +246,7 @@ export function ComingPanel() {
             );
           })}
         </ul>
-        <ShowMore left={jobs.left} onMore={jobs.more} seeAll={{ href: hashHref("/jobs"), label: "Open Jobs" }} />
+        <ShowMore left={jobs.left} onMore={jobs.more} seeAll={{ href: hashHref("/jobs"), label: "Open Schedule" }} />
       </section>
       {s.toast}
     </div>

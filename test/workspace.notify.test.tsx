@@ -40,11 +40,11 @@ describe("task notifications", () => {
     expect(parseNotification("hello")).toBeNull();
   });
 
-  test("the card shows the line and its state: waiting on its own work = Waiting on workers, completed = Done with the result", () => {
+  test("the card shows the line and its state: waiting on its own work = Waiting on helpers, completed = Done with the result", () => {
     const { byCard } = notesByCard([{ id: "u9", text: WAITING }], [W]);
     const waiting = renderToStaticMarkup(<DelegatedCard call={call} worker={W} ctx={{ notes: byCard }} />);
     expect(waiting).toContain("wkr-manager-web-client-01 · waiting on its own work");
-    expect(waiting).toContain("Waiting on workers");
+    expect(waiting).toContain("Waiting on helpers");
     expect(waiting).not.toContain(OUTPUT);
     const done = notesByCard([{ id: "u9", text: note("completed", "Agent wkr-manager-web-client-01 completed") }], [W]).byCard;
     const html = renderToStaticMarkup(<DelegatedCard call={call} worker={W} ctx={{ notes: done }} />);
