@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lockDecision, MESSAGE_TURN_DENY } from "../src/commands/hook.message.ts";
+import { buildTools } from "../src/mcp/mcp.tools.ts";
 import { denyAllBut, dropMessageLock, MESSAGE_DENY, MESSAGE_TOOLS, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -77,6 +78,18 @@ describe("while the lock stands", () => {
     mkdirSync(join(dir, `${ID}.json`)); // not even a file
     expect(readMessageLock(ID)).toBe("broken");
   }, 20_000);
+});
+
+test("Central's tools, all of them: each layer alone shuts everything but the three (#323)", () => {
+  const names = buildTools({ managerId: ID, call: async () => null, loadConfig: () => ({}) as never }, true, "central").map((t) => `mcp__cm__${t.name}`);
+  for (const t of ["central_delegate", "central_overview", "brain_add", "show_owner"]) expect(names).toContain(`mcp__cm__${t}`);
+  const all = [...new Set([...names, ...MESSAGE_TOOLS]),"mcp__cm__central_report", "Agent", "Task", "Bash", "Read", "Write", "Edit", "Skill", "ToolSearch", "WebFetch", "ListMcpResourcesTool", "ReadMcpResourceTool", "mcp__linear__create_issue"];
+  const three = (t: string) => (MESSAGE_TOOLS as readonly string[]).includes(t);
+  const byHook = all.filter((t) => decision(lockDecision(lock, call(t, { thread: THREAD }))) !== "deny");
+  const byRules = all.filter((t) => !MESSAGE_DENY.some((r) => t.startsWith(r.slice(0, -1))));
+  expect(byHook.sort()).toEqual(all.filter(three).sort());
+  expect(byRules.sort()).toEqual(all.filter(three).sort());
+  expect(byHook).toHaveLength(3);
 });
 
 test("no lock, no host session or a foreign id: no message turn", () => {

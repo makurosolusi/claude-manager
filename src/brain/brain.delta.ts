@@ -2,6 +2,7 @@ import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { loadConfigSync } from "../config/config.store.ts";
 import { peerRow } from "../managers/peer.message.ts";
 import { toMessage } from "../managers/transcript.read.ts";
+import { outsideMessageTurns } from "../peers/peers.turn.text.ts";
 
 /** Default raw window per call (spec §7.4 step 1). */
 export const DELTA_MAX_BYTES = 24 * 1024;
@@ -71,6 +72,7 @@ export function readDelta(path: string, offset: number, opts: DeltaOptions = {})
     let next = start + end;
     if (end === 0 && buf.length === maxBytes) next = skipLine(fd, start + buf.length, size) ?? start; // oversized line
     const rows: string[] = [];
+    const keep = outsideMessageTurns(); // judged on the real text, also when the owner's words are left out
     let last: string | null = null;
     let from = 0;
     while (from < end) {
@@ -81,12 +83,13 @@ export function readDelta(path: string, offset: number, opts: DeltaOptions = {})
       if (!line.trim()) continue;
       let msg;
       try {
-        msg = toMessage(JSON.parse(line), lineStart, showUserText);
+        msg = toMessage(JSON.parse(line), lineStart, true);
       } catch {
         continue; // a bad line renders nothing; the offset still moves past it
       }
-      if (!msg) continue;
+      if (!msg || !keep(msg)) continue;
       if (msg.role === "user") {
+        if (!showUserText) continue;
         const peer = peerRow(msg.text);
         if (msg.text) rows.push(clip(peer ?? `user: ${msg.text}`));
         continue;

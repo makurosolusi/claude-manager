@@ -1,0 +1,1 @@
+**Messages from other devices reach your manager without a click.** An answer to something Central wrote now goes to Central, and messages that were still waiting go in by themselves, also after the hourly limit. When one does wait for you, the conversation says why. [Open Inbox](#/inbox)

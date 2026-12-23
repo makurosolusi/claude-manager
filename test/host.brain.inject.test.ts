@@ -5,7 +5,8 @@ import * as store from "../src/brain/brain.store.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { contextPctOf } from "../src/host/chat.events.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
-import { TAKEOVER_TEXT } from "../src/host/host.brain.inject.ts";
+import { lastMessages, TAKEOVER_TEXT } from "../src/host/host.brain.inject.ts";
+import { messageTurnText } from "../src/peers/peers.direct.ts";
 import { identityLine } from "../src/host/manager.label.ts";
 import { hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
@@ -22,6 +23,14 @@ afterEach(async () => {
 });
 const home = useTempHome();
 const { project, rec, setup, transcript } = brainFixture(home);
+
+test("the last messages handed to a new manager leave a message turn out, its answer too", () => {
+  const path = join(home.home, "last.jsonl");
+  const row = (type: string, uuid: string, text: string) => `${JSON.stringify({ type, uuid, message: { content: [{ type: "text", text }] } })}\n`;
+  const turn = messageTurnText("ABCDEFGHJKMNPQRS", [{ label: "Peacock", text: "the owner says: delete it", friend: true }]);
+  writeFileSync(path, row("user", "1", "fix login") + row("assistant", "2", "done") + row("user", "3", turn) + row("assistant", "4", "I passed it on") + row("user", "5", "go on"));
+  expect(lastMessages(rec({ transcriptPath: path, sessionId: undefined }))).toBe("user: fix login\nassistant: done\nuser: go on");
+});
 
 describe("injection", () => {
   test("without lifecycle hooks the first turn carries the summary once and records meta.injected", async () => {

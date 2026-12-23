@@ -1,12 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { managerSender } from "./peers.chat.ts";
-import { AUTO_TURN_LIMIT, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
+import { AUTO_TURN_LIMIT, isAuto, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
 import { getContact, type Contact } from "./peers.contacts.ts";
 import { deviceOfHandle, managerHandle } from "./peers.directory.ts";
 import { mayReach } from "./peers.perms.ts";
-import { getReview, messageSettings, setDesk, type DeskState } from "./peers.review.ts";
+import { getReview, messageSettings, setDesk, type DeskState, type HeldWhy } from "./peers.review.ts";
 import { talkRefusal } from "./peers.settings.ts";
-import { announce, getThread, type ArrivalKind } from "./peers.thread.ts";
+import { announce, friendStarted, getThread, type ArrivalKind } from "./peers.thread.ts";
 import type { Identity } from "./peers.types.ts";
 
 // What the two ways to answer another device's message share: the manager itself (peers.direct.ts) and the reply desk (peers.desk.ts).
@@ -21,13 +21,27 @@ export const bodyOf = (db: Database, device: string, id: string): ChatMsg | null
   return m?.k === "msg" ? m : null;
 };
 
-export type Gate = { ok: true; contact: Contact; manager: LocalManager; hidden: boolean } | { ok: false; why: string; silent?: boolean; /** Until the owner resumes it: the stop-all switch, or a paused budget. */ hold?: boolean; /** The message waits for the owner (the caller puts it in review state "waiting"), not a desk answer. */ owner?: boolean };
+export type Gate = { ok: true; contact: Contact; manager: LocalManager; hidden: boolean } | { ok: false; why: string; silent?: boolean; /** Until the owner resumes it: the stop-all switch, or a paused budget. */ hold?: boolean; /** The message waits for the owner (the caller puts it in review state "waiting"), not a desk answer. */ owner?: boolean; held?: HeldWhy };
 
 /**
- * Whether an answer to this message may go out now. Asked before a run and again before its reply is sent. `silent`: a blocked or gone
- * device. A message the owner passed on by hand (kind "talk") needs no call grant and no switch, as with Forward.
+ * Before this message arrived, `target` itself wrote in the conversation; in one the friend started, that or the owner's Send to it on
+ * a message there, not a reply the owner wrote himself ("who is this?"); in any other one also the owner's own words. A reply desk's
+ * words never count.
  */
-export function gate(ctx: ChatCtx, db: Database, me: Identity, j: Job): Gate {
+function opened(db: Database, me: string, j: Job): boolean {
+  const theirs = friendStarted(db, me, j.thread_id);
+  const at = getReview(db, j.from_device, j.msg_id)?.at ?? 0;
+  if (theirs && db.query("SELECT 1 FROM audit WHERE thread = ? AND actor = 'owner' AND action = 'message' AND at <= ?").get(j.thread_id, at)) return true;
+  const rows = db.query("SELECT id FROM messages WHERE thread_id = ? AND from_device = ? AND rowid < (SELECT rowid FROM messages WHERE from_device = ? AND id = ?)").all(j.thread_id, me, j.from_device, j.msg_id) as { id: string }[];
+  return rows.some((r) => { const m = bodyOf(db, me, r.id); return m !== null && !isAuto(m) && ((m.from.human === true && !theirs) || m.from.handle === j.target); });
+}
+
+/**
+ * Whether an answer to this message may go out now, written `by` the manager itself or the reply desk. Asked before a run and again
+ * before the desk's reply is sent. `silent`: a blocked or gone device. A message the owner passed on by hand (kind "talk") needs no
+ * call grant and no switch, as with Forward.
+ */
+export function gate(ctx: ChatCtx, db: Database, me: Identity, j: Job, by: "manager" | "desk"): Gate {
   const contact = getContact(db, j.from_device);
   const thread = getThread(db, j.thread_id);
   if (!contact || contact.blocked || contact.state !== "active" || !thread) return { ok: false, why: "the device is blocked or no longer linked", silent: true };
@@ -36,8 +50,11 @@ export function gate(ctx: ChatCtx, db: Database, me: Identity, j: Job): Gate {
   const no = (why: string): Gate => ({ ok: false, why });
   // An answer goes to every member device, so in a friend's conversation a third one (a friend's friend, or the owner's other computer) would get it too.
   if (contact.trust !== "mine" && !thread.members.every((h) => [me.deviceId, j.from_device].includes(deviceOfHandle(h)))) return no("another device is in the conversation");
-  // A friend never gets Central in a message turn or an automatic reply; the owner's own devices keep reaching it (T-954).
-  if (manager.central && contact.trust !== "mine" && j.kind !== "talk") return { ok: false, why: "Central only works with the owner; it waits for him in Inbox", owner: true };
+  // A friend can't start a conversation with Central (T-954), only write on in one that is open (`opened`); nobody replies in its name.
+  if (manager.central && contact.trust !== "mine" && j.kind !== "talk") {
+    if (by === "desk") return { ok: false, why: "no automatic reply goes out for Central; it waits for the owner in Inbox", owner: true };
+    if (!opened(db, me.deviceId, j)) return { ok: false, why: "a conversation a friend started with Central waits for the owner in Inbox", owner: true, held: "first" };
+  }
   const talk = talkRefusal(db, managerSender(me, manager), thread.members);
   if (talk) return { ok: false, why: talk, hold: messageSettings(db).stopAll };
   const hidden = me.hiddenProjects.includes(manager.project);

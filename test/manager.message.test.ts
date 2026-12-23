@@ -89,6 +89,17 @@ describe("a message turn", () => {
     expect(s.events.some((e) => e.type === "approval")).toBe(false);
   }, 15_000);
 
+  test("Central gets the same lock: the deny rules stand and the host refuses its own tools too", async () => {
+    const s = await manager();
+    await s.reg.markCentral(s.id);
+    let atStart: unknown;
+    expect(await s.message("ASK mcp__cm__central_delegate ASK Agent ASK mcp__cm__brain_note ASK mcp__cm__peer_send", () => { atStart = s.lock(); })).toBe("answered");
+    expect(one(s.reg, s.id).central).toBe(true);
+    expect(atStart).toMatchObject({ thread: THREAD });
+    expect(s.lines()[0]).toBe(DENY);
+    expect(s.lines().filter((l) => l.startsWith("perm"))).toEqual(["perm mcp__cm__central_delegate deny", "perm Agent deny", "perm mcp__cm__brain_note deny", "perm mcp__cm__peer_send allow"]);
+  }, 15_000);
+
   test("a Claude Code that takes no deny rules gets no message turn, and works on", async () => {
     const s = await manager({}, { FAKE_NO_FLAGS: "1" });
     expect(await s.message("hello")).toBe("unable");

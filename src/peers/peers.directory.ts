@@ -36,7 +36,8 @@ export const deviceOfHandle = (handle: string): string => handle.slice(0, handle
 export function localManagers(records: readonly ManagerRecord[], machine = machineName()): LocalManager[] {
   const list = records.filter((m) => !!m && typeof m.cwd === "string");
   backfillLabels(list as ManagerRecord[], machine);
-  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), ...(m.callName ? { call: m.callName } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}), ...(m.central ? { central: true as const } : {}) }));
+  return list.map((m) => ({ id: m.id, label: m.label ?? machine, ...(m.name ? { name: m.name } : {}), ...(m.callName ? { call: m.callName } : {}), ...(m.aliases?.length ? { aliases: m.aliases } : {}), ...(m.animal ? { animal: m.animal } : {}), project: projectPart(m.cwd), status: m.status, ...(m.title ? { task: m.title } : {}), ...(m.central ? { central: true as const } : {}),
+    ...(m.mode === "terminal" || m.unattended || m.status === "exited" ? { shut: true as const } : {}) }));
 }
 
 /** Managers read from the host's state file (for the CLI and the MCP server, which are not the host). */

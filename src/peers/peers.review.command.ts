@@ -14,7 +14,7 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { expireWaiting, forward, getReview, givenToManager, listReview, nextState, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
 import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
 import { setTalk, settingsView, talkRefusal, type SettingsView } from "./peers.settings.ts";
-import { deliverMessage, deliverReviewed, getThread, isHuman, storedMessage } from "./peers.thread.ts";
+import { deliverMessage, deliverReviewed, directFreeAt, getThread, isHuman, storedMessage } from "./peers.thread.ts";
 import { postMessage } from "./peers.chat.ts";
 
 // The review queue of friends' messages, as the owner's verbs: `peers review | forward | redirect | reject | messages | audit`.
@@ -235,10 +235,10 @@ export function mutedNow(db: Database, now = Date.now()): { contacts: Map<string
   };
 }
 
-/** The list the owner sees: overdue items first become "expired". */
-export function reviewList(db: Database, state: ReviewState = "waiting"): ReviewRow[] {
+/** The list the owner sees: overdue items first become "expired". `heldUntil`: when the hourly limit lets the message go in by itself. */
+export function reviewList(db: Database, state: ReviewState = "waiting"): (ReviewRow & { heldUntil?: number })[] {
   expireWaiting(db);
-  return listReview(db, state);
+  return listReview(db, state).map((r) => (r.state === "waiting" && r.held === "limit" ? { ...r, heldUntil: directFreeAt(db, r.fromDevice) } : r));
 }
 
 export const auditPage = (db: Database, before?: number): AuditEntry[] => listAudit(db, before);
@@ -254,8 +254,9 @@ const onOff = (v: string | undefined, flag: string): boolean | undefined => {
   return v === "on";
 };
 const ASK_SHOW = 200;
+const HELD_TEXT = { first: "a friend started it with Central", unable: "Central can't take it now" } as const;
 const age = (ms: number): string => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.round(ms / 86_400_000)} d`);
-const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, expires in ${age(r.expiresAt - now)}` : ""}${r.ask ? `  asks: ${cleanLine(r.ask, ASK_SHOW)}` : ""}${givenToManager(r) ? "  answered by the manager itself" : r.desk ? `  automatic reply: ${r.desk}` : ""}`;
+const line = (r: ReviewRow, now: number): string => `${showId(r.fromDevice)}/${r.msgId}  ${r.state}  -> ${r.toHandle ?? r.target}  ${age(now - r.at)} ago${r.state === "waiting" ? `, ${r.held === "limit" ? "over the hourly limit: goes to the manager by itself" : `${r.held ? `${HELD_TEXT[r.held]}, ` : ""}expires in ${age(r.expiresAt - now)}`}` : ""}${r.ask ? `  asks: ${cleanLine(r.ask, ASK_SHOW)}` : ""}${givenToManager(r) ? "  answered by the manager itself" : r.desk ? `  automatic reply: ${r.desk}` : ""}`;
 /** The friend's own words under an item, whole: the ask is a model's line that the friend may have steered, these are what a yes covers. */
 const words = (db: Database, r: ReviewRow): string => {
   const m = storedMessage(db, r.fromDevice, r.msgId);

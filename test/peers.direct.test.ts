@@ -1,72 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { MessageOutcome, MessageTurn } from "../src/host/manager.message.ts";
 import { dropMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { listAudit } from "../src/peers/peers.audit.ts";
-import { readText, sendText } from "../src/peers/peers.chat.actions.ts";
+import { readText } from "../src/peers/peers.chat.actions.ts";
 import { managerSender } from "../src/peers/peers.chat.ts";
-import { AUTO_TURN_LIMIT, type ChatMsg, type LocalManager } from "../src/peers/peers.chat.types.ts";
-import { saveContact, setBlocked } from "../src/peers/peers.contacts.ts";
-import { recordMessage } from "../src/peers/peers.db.ts";
-import { deskTick, type DeskCtx } from "../src/peers/peers.desk.ts";
-import { askOwner, directTick, messageTurnText } from "../src/peers/peers.direct.ts";
-import { managerHandle } from "../src/peers/peers.directory.ts";
-import { ensureIdentity, setHiddenProjects } from "../src/peers/peers.identity.ts";
+import { AUTO_TURN_LIMIT } from "../src/peers/peers.chat.types.ts";
+import { setBlocked } from "../src/peers/peers.contacts.ts";
+import { askOwner, messageTurnText } from "../src/peers/peers.direct.ts";
+import { setHiddenProjects } from "../src/peers/peers.identity.ts";
 import type { Perms } from "../src/peers/peers.perms.ts";
 import { changeSettings, reviewAct } from "../src/peers/peers.review.command.ts";
-import { DIRECT_TURNS_PER_HOUR, getReview, saveMessageSettings } from "../src/peers/peers.review.ts";
-import { newId, onReviewArrival, openThread, recordLocal, composeMessage, routeMessage } from "../src/peers/peers.thread.ts";
-import { chatTick, REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
-import { cleanDirs, makeDevice } from "./peers.link.helpers.ts";
+import { DIRECT_TURNS_PER_HOUR, saveMessageSettings } from "../src/peers/peers.review.ts";
+import { newId, openThread, recordLocal, composeMessage } from "../src/peers/peers.thread.ts";
+import { REVIEWED_NOTE } from "../src/peers/peers.wake.ts";
+import { cleanSetups, setup } from "./peers.direct.helpers.ts";
 import { useTempHome } from "./test.home.ts";
 
 // A message from another device goes to the manager itself (#294): the queue's side, with a fake host. The relay address is closed.
 
 useTempHome(); // the message lock and the owner's words live in the app dir
-const dirs: string[] = [];
-const offs: (() => void)[] = [];
-afterEach(() => { for (const off of offs.splice(0)) off(); cleanDirs(dirs); });
-const NOWHERE = "http://127.0.0.1:1";
-
-async function setup(o: { trust?: "mine" | "contact"; perms?: Perms; central?: boolean } = {}) {
-  const dev = await makeDevice("home", NOWHERE, dirs), pal = await makeDevice("pal", NOWHERE, dirs);
-  const me = await ensureIdentity(dev.dir), friend = await ensureIdentity(pal.dir);
-  saveContact(dev.db, { deviceId: friend.deviceId, name: "nabila", signPub: friend.signPub, boxPub: friend.boxPub, trust: o.trust ?? "contact", perms: o.perms ?? null });
-  const managers: LocalManager[] = [{ id: "m1", label: "home · web", project: "web", call: "baru", status: "waiting", ...(o.central ? { central: true as const } : {}) }, { id: "m2", label: "home · api", project: "api", status: "waiting" }];
-  const web = managerHandle(me.deviceId, "home · web"), api = managerHandle(me.deviceId, "home · api"), fox = `${friend.deviceId}/fox`;
-  const wakes: [string, string][] = [], turns: { id: string; m: MessageTurn }[] = [], kinds: (string | null)[] = [], runs: unknown[] = [];
-  offs.push(onReviewArrival((a) => kinds.push(a.kind ?? null)));
-  /** What the fake host does with a turn: refuse it, or start it, run `act` as the manager and end so. */
-  const host: { refuse?: MessageOutcome; end: MessageOutcome; act: (m: MessageTurn) => unknown; running: boolean } = { end: "answered", act: () => undefined, running: false };
-  const ctx: DeskCtx = {
-    ...dev.ctx, managers: () => managers, inject: async (id, text) => (wakes.push([id, text]), "turn"), log: () => undefined, claudeBin: "/x/claude", model: () => "haiku",
-    run: async (argv) => (runs.push(argv), { code: 0, stdout: JSON.stringify({ type: "result", is_error: false, total_cost_usd: 0, structured_output: { reply: "desk says hi", ask: null } }), stderr: "" }),
-    messaging: () => host.running,
-    message: async (id, m, started) => {
-      if (host.refuse) return host.refuse;
-      started();
-      turns.push({ id, m });
-      writeMessageLock(id, { turn: "t", thread: m.thread, msgs: m.msgs, at: Date.now() });
-      try { await host.act(m); } finally { dropMessageLock(id); }
-      return host.end;
-    },
-  };
-  const send = (over: Partial<ChatMsg> = {}): ChatMsg => {
-    const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread: newId(), members: [fox, web], text: "hi there", from: { handle: fox, name: "fox" }, ...over };
-    recordMessage(dev.db, { id: m.id, thread: m.thread, from: friend.deviceId, body: JSON.stringify(m), at: Date.now() });
-    expect(routeMessage(dev.db, me.deviceId, friend.deviceId, m)).toBe(true);
-    return m;
-  };
-  const running = new Set<string>();
-  const tick = async () => {
-    await Promise.all(await directTick(ctx, dev.db, running));
-    await deskTick(ctx, dev.db);
-    await chatTick(ctx, dev.db, Date.now() + 60_000);
-  };
-  const row = (m: ChatMsg) => getReview(dev.db, friend.deviceId, m.id);
-  const reply = (text = "hello friend") => (m: MessageTurn) => sendText(dev.ctx, dev.db, managerSender(me, managers[0]!), m.thread, text, "message-turn");
-  const ask = (text = "Fix the login page") => (m: MessageTurn) => askOwner(dev.db, "m1", m.thread, text);
-  return { db: dev.db, ctx, me, friend, managers, web, api, fox, wakes, turns, kinds, runs, host, send, tick, row, reply, ask };
-}
+afterEach(cleanSetups);
 
 describe("by default a message goes to the manager", () => {
   for (const trust of ["contact", "mine"] as const) {
@@ -143,7 +95,7 @@ describe("by default a message goes to the manager", () => {
     expect(s.turns.map((t) => t.m.msgs.length)).toEqual([2, 1]);
   });
 
-  test("Central: a friend's message waits for the owner, no turn and no reply; an own device's reaches it (T-954)", async () => {
+  test("Central: a friend's first message waits for the owner, no turn and no reply; an own device's reaches it (T-954)", async () => {
     const f = await setup({ central: true });
     const m = f.send({ text: "what are you working on?" });
     await f.tick();
@@ -162,6 +114,41 @@ describe("by default a message goes to the manager", () => {
     expect(msgs.slice(0, DIRECT_TURNS_PER_HOUR).map((m) => s.row(m)?.state)).toEqual(Array(DIRECT_TURNS_PER_HOUR).fill("direct"));
     expect(s.row(msgs.at(-1)!)).toMatchObject({ state: "waiting" });
   });
+});
+
+describe("the turn text holds only what is still undecided", () => {
+  type S = Awaited<ReturnType<typeof setup>>;
+  const ref = (s: S, id: string) => ({ device: s.friend.deviceId, msg: id });
+  const ways: [string, (s: S, id: string) => unknown][] = [
+    ["No", (s, id) => reviewAct(s.ctx, s.db, "reject", ref(s, id))],
+    ["Yes", (s, id) => reviewAct(s.ctx, s.db, "forward", ref(s, id))],
+    ["another manager", (s, id) => reviewAct(s.ctx, s.db, "redirect", ref(s, id), s.api)],
+    ["closed as answered", (s, id) => { s.db.query("UPDATE review SET desk = 'quiet' WHERE msg_id = ?").run(id); s.db.query("UPDATE work SET done = 1 WHERE msg_id = ?").run(id); }],
+  ];
+  for (const when of ["while the manager was busy", "just before the text went in"] as const) {
+    test(`decided ${when}: only the other message's words arrive, once`, async () => {
+      for (const [name, decide] of ways) {
+        const s = await setup();
+        const a = s.send({ text: "FIRST words" });
+        const b = s.send({ text: "SECOND words", thread: a.thread });
+        if (when === "while the manager was busy") {
+          s.host.refuse = "busy";
+          await s.tick();
+          await decide(s, a.id);
+          delete s.host.refuse;
+        } else {
+          s.host.before = async () => { delete s.host.before; await decide(s, a.id); };
+          await s.tick();
+          expect([name, s.turns.length, s.runs.length, s.row(b)?.desk]).toEqual([name, 0, 0, null]); // nothing this round, and no desk reply for it
+        }
+        await s.tick();
+        await s.tick();
+        expect([name, s.turns.map((t) => t.m.msgs.map((m) => m.id))]).toEqual([name, [[b.id]]]);
+        expect(s.turns[0]!.m.text).toContain("SECOND words");
+        expect(s.turns[0]!.m.text).not.toContain("FIRST words");
+      }
+    });
+  }
 });
 
 describe("what still holds", () => {

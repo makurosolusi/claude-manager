@@ -9,11 +9,15 @@ import { HIDDEN_NOTE, outcomeText, PHONE_DECIDE_HINT, revealHidden, SEND_HINT, s
 import type { MessageReview, ReviewAction } from "@/lib/messages.client.ts";
 
 const TAP = "max-sm:min-h-11";
+/** A button with a manager's name: it may wrap, and is never lower than the plain ones beside it (h-8). */
+const NAMED = `${TAP} h-auto whitespace-normal sm:min-h-8 max-sm:basis-full!`;
 
 export interface InboxRequestProps {
   review: MessageReview;
   /** Who wrote, already safe to show. */
   from: string;
+  /** Set when the message goes to the manager by itself later, and says when: no card then. */
+  later?: string | null;
   /** The friend's words as stored; null when they are not on this device. */
   text: string | null;
   file?: PeerFileView | null;
@@ -74,10 +78,10 @@ export function InboxRequest(p: InboxRequestProps) {
   );
   const words = p.text === null ? null : revealHidden(p.text);
   const send = manager && !p.handled && !p.sent && (
-    <Button type="button" size="sm" className={`${TAP} h-auto whitespace-normal max-sm:basis-full!`} disabled={off || words === null} onClick={() => act("message")}>Send to {manager}</Button>
+    <Button type="button" size="sm" className={NAMED} disabled={off || words === null} onClick={() => act("message")}>Send to {manager}</Button>
   );
   const yes = manager && (
-    <Button type="button" size="sm" variant="outline" className={`${TAP} h-auto whitespace-normal max-sm:basis-full!`} disabled={off || words === null} onClick={() => act("forward")}>Yes, let {manager} do it</Button>
+    <Button type="button" size="sm" variant="outline" className={NAMED} disabled={off || words === null} onClick={() => act("forward")}>Yes, let {manager} do it</Button>
   );
   const no = <Button type="button" size="sm" variant="outline" className={TAP} disabled={off} onClick={() => act("reject")}>No</Button>;
   const another = (
@@ -98,9 +102,10 @@ export function InboxRequest(p: InboxRequestProps) {
       onConfirm={() => { setConfirming(false); act("reject-block"); }} onCancel={() => setConfirming(false)} />
   );
 
-  if (p.sent || (p.review.state === "direct" && !p.waits)) {
+  if (p.sent || p.later || (p.review.state === "direct" && !p.waits)) {
     return (
       <div className="flex flex-col items-start gap-1">
+        {p.later && !p.sent && <p className="text-xs text-muted-foreground">{p.later}</p>}
         {p.sent && manager && <p ref={p.note ? undefined : after} tabIndex={-1} role="status" className="focus-ring rounded-sm text-xs text-muted-foreground">{sentLine(manager)}</p>}
         {menu(<>{send}{yes}{no}{another}{block}{hint}</>)}
         {picker}
@@ -116,7 +121,8 @@ export function InboxRequest(p: InboxRequestProps) {
     <section aria-label={title} data-companion-row="never" className={`flex min-w-0 flex-col gap-2 rounded-xl border-2 bg-card p-3 text-sm text-card-foreground ${asks ? "border-tone-warning" : ""}`}>
       <h4 className="font-semibold [overflow-wrap:anywhere]">{title}</h4>
       {p.review.ask && <p className="[overflow-wrap:anywhere] text-muted-foreground">{revealHidden(p.review.ask).text}</p>}
-      {words === null ? <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p> : (
+      {words === null ? <p className="text-muted-foreground">The text is not stored on this device, so you cannot say Yes to it.</p> : (asks || words.hidden) && (
+        // Raw: the ask is a model's line the sender may have steered, and the bubble above draws the words as markdown. A Yes covers these.
         <blockquote tabIndex={0} aria-label={`${p.from}'s own words`} className="focus-ring max-h-48 overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
           {words.text || "No text, only a file."}
         </blockquote>
