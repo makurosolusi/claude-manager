@@ -1,0 +1,1 @@
+**Long chats stay light.** A chat with hundreds of messages opens faster, stays smooth while an answer is written, and an open page asks the computer for less while nothing happens. [Open the Workspace](#/workspace)
