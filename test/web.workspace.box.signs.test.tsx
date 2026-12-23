@@ -160,7 +160,7 @@ describe('B8: "ya semua" shows the answers first', () => {
 describe("E10: pictures in one low row", () => {
   test("small, side by side, and still opened, numbered and removed", () => {
     const pic = (key: string) => ({ key, name: "image.png", image: true, status: "done" as const, progress: 100, preview: `blob:${key}` });
-    const html = renderToStaticMarkup(createElement(AttachmentChips, { items: [pic("a"), pic("b"), pic("c")], onRemove: noop, onInsert: noop }));
+    const html = renderToStaticMarkup(createElement(AttachmentChips, { items: [pic("a"), pic("b"), pic("c")], onRemove: noop, onInsert: noop, onDraw: noop, onUndoDraw: noop }));
     expect(html).not.toContain("flex-wrap");
     expect(html).toContain("overflow-x-auto");
     expect(html).not.toContain("size-20");

@@ -5,7 +5,19 @@ import { isGenericName } from "../src/attachments/picture.marks.ts";
 import { revokePreviews, type Attachment } from "../src/web/lib/workspace.attach.ts";
 
 const chip = (p: Partial<Attachment>): Attachment => ({ key: "a1", name: "image.png", image: true, status: "done", progress: 100, ...p });
-const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} />);
+const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} onDraw={() => {}} onUndoDraw={() => {}} />);
+
+describe("drawing on a picture (E9)", () => {
+  const file = new File(["x"], "image.png", { type: "image/png" });
+  test("a picture this page has can be drawn on, with a 44 px button on a phone; other files, one still going up and one that came back with a draft cannot", () => {
+    expect(html([chip({ preview: "blob:x", file })])).toMatch(/aria-label="Draw on image 1"[^>]*class="[^"]*max-sm:size-11/);
+    for (const a of [chip({ name: "a.pdf", image: false }), chip({ preview: "blob:x", file, status: "uploading" }), chip({ preview: "data:x" })]) expect(html([a])).not.toContain("Draw on");
+  });
+  test("a drawn one can be put back", () => {
+    expect(html([chip({ preview: "blob:x", file })])).not.toContain("Undo drawing");
+    expect(html([chip({ preview: "blob:y", file, original: { preview: "blob:x", file, id: "s1" } })])).toContain('aria-label="Undo drawing on image 1"');
+  });
+});
 
 describe("attachment chip preview", () => {
   test("an image with a preview shows a low 32px thumbnail (44 on a phone) with empty alt, and hides a generic name", () => {

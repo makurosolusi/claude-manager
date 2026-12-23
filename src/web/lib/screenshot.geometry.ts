@@ -13,8 +13,12 @@ export const MIN_CROP = 16;
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+/** How far a numbered dot reaches from its middle, for a text line `lineHeight` high. */
+export const dotRadius = (lineHeight: number): number => lineHeight * 0.75;
+
 export function boundsOf(s: Shape, textSize: TextSize): Rect {
   if (s.kind === "text") return { ...s.at, ...textSize((s as TextShape).text) };
+  if (s.kind === "number") { const r = dotRadius(textSize("0").h); return { x: s.at.x - r, y: s.at.y - r, w: 2 * r, h: 2 * r }; }
   if (s.kind !== "arrow" && s.kind !== "pen") return s.rect;
   const pts = s.kind === "arrow" ? [s.from, s.to] : s.points;
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
@@ -22,10 +26,10 @@ export function boundsOf(s: Shape, textSize: TextSize): Rect {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
-/** Resize points of a shape; pen lines and text only move. */
+/** Resize points of a shape; pen lines, text and numbers only move. */
 export function handlesOf(s: Shape): { id: Handle; at: Pt }[] {
   if (s.kind === "arrow") return [{ id: "from", at: s.from }, { id: "to", at: s.to }];
-  if (s.kind === "pen" || s.kind === "text") return [];
+  if (s.kind === "pen" || s.kind === "text" || s.kind === "number") return [];
   const { x, y, w, h } = s.rect;
   const at = (id: Handle, px: number, py: number) => ({ id, at: { x: px, y: py } });
   return [at("nw", x, y), at("n", x + w / 2, y), at("ne", x + w, y), at("e", x + w, y + h / 2), at("se", x + w, y + h), at("s", x + w / 2, y + h), at("sw", x, y + h), at("w", x, y + h / 2)];
@@ -50,19 +54,26 @@ function nearSegment(p: Pt, a: Pt, b: Pt, tol: number): boolean {
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) <= tol;
 }
 
-/** On the ink (or the filled area of a text or blur). */
+/** On the line of the ellipse in `r`: between one `tol` larger and one `tol` smaller. */
+function onEllipse(r: Rect, p: Pt, tol: number): boolean {
+  const inside = (grow: number) => { const a = r.w / 2 + grow, b = r.h / 2 + grow; return a > 0 && b > 0 && ((p.x - r.x - r.w / 2) / a) ** 2 + ((p.y - r.y - r.h / 2) / b) ** 2 <= 1; };
+  return inside(tol) && !inside(-tol);
+}
+
+/** On the ink (or the filled area of a text, number or blur). */
 function onMark(s: Shape, p: Pt, tol: number, textSize: TextSize): boolean {
   if (s.kind === "crop") return false;
   if (s.kind === "arrow") return nearSegment(p, s.from, s.to, tol);
   if (s.kind === "pen") return s.points.some((a, i) => nearSegment(p, a, s.points[i + 1] ?? a, tol));
+  if (s.kind === "circle") return onEllipse(s.rect, p, tol);
   if (s.kind === "box") return inRect(s.rect, p, tol) && !(p.x > s.rect.x + tol && p.x < s.rect.x + s.rect.w - tol && p.y > s.rect.y + tol && p.y < s.rect.y + s.rect.h - tol);
   return inRect(boundsOf(s, textSize), p);
 }
 
-/** Index of the mark under `p`, top first; the empty inside of a box only counts when no ink is hit. Crop is not a mark. */
+/** Index of the mark under `p`, top first; the empty inside of a box or circle only counts when no ink is hit. Crop is not a mark. */
 export function hitTest(shapes: readonly Shape[], p: Pt, tol: number, textSize: TextSize): number | null {
   let i = shapes.findLastIndex((s) => onMark(s, p, tol, textSize));
-  if (i < 0) i = shapes.findLastIndex((s) => s.kind === "box" && inRect(s.rect, p));
+  if (i < 0) i = shapes.findLastIndex((s) => (s.kind === "box" || s.kind === "circle") && inRect(s.rect, p));
   return i < 0 ? null : i;
 }
 
@@ -75,7 +86,7 @@ export function moveShape(s: Shape, dx: number, dy: number, bounds: Bounds, text
   const go = (p: Pt): Pt => ({ x: p.x + mx, y: p.y + my });
   if (s.kind === "arrow") return { ...s, from: go(s.from), to: go(s.to) };
   if (s.kind === "pen") return { ...s, points: s.points.map(go) };
-  if (s.kind === "text") return { ...s, at: go(s.at) };
+  if (s.kind === "text" || s.kind === "number") return { ...s, at: go(s.at) };
   return { ...s, rect: { ...s.rect, x: s.rect.x + mx, y: s.rect.y + my } };
 }
 
@@ -122,10 +133,10 @@ export function fitRatio(r: Rect, ratio: number, bounds: Bounds): Rect {
   return { x: clamp(Math.round(r.x + (r.w - w) / 2), 0, bounds.w - w), y: clamp(Math.round(r.y + (r.h - h) / 2), 0, bounds.h - h), w, h };
 }
 
-/** Drags a handle of a box, blur, crop or arrow. */
+/** Drags a handle of a box, circle, blur, crop or arrow. */
 export function resizeShape(s: Shape, handle: Handle, to: Pt, bounds: Bounds, ratio: number | null): Shape {
   if (s.kind === "arrow") return { ...s, [handle]: { x: clamp(to.x, 0, bounds.w), y: clamp(to.y, 0, bounds.h) } };
-  if (s.kind === "pen" || s.kind === "text") return s;
+  if (s.kind === "pen" || s.kind === "text" || s.kind === "number") return s;
   const crop = s.kind === "crop";
   return { ...s, rect: resizeRect(s.rect, handle, to, bounds, { ratio: crop ? ratio : null, min: crop ? MIN_CROP : MIN_DRAG }) };
 }
