@@ -110,7 +110,7 @@ export function tokenTick(d: TokenTickDeps): void {
     const list = kept(d.log).filter((f) => f.day >= oldest);
     const added: Finding[] = [];
     for (const [project, found] of findings(db, now)) {
-      if (list.some((f) => f.day === day && f.project === project && f.cause === found.cause)) continue;
+      if (list.some((f) => f.day === day && f.project === project && (f.undone || f.cause === found.cause))) continue;
       added.push({ project, day, at: new Date(now).toISOString(), ...found, done: DONE, told: false });
     }
     const untold = [...list.filter((f) => f.day === day && !f.told), ...added];

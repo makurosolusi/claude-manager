@@ -12,6 +12,7 @@ import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
 import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
 import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
 import { useSinceCard } from "@/components/workspace.dock.since.tsx";
+import { TokenSaverLine } from "@/components/workspace.dock.saver.tsx";
 import { SuggestionLine } from "@/components/workspace.dock.suggestion.tsx";
 import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
 import { useNeedsCard } from "@/components/needs.list.tsx";
@@ -153,6 +154,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
         news={waiting.length} onNews={join}
         onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
       <p role="status" className="sr-only">{moved}</p>
+      {!gone && <TokenSaverLine root={data.root} />}
       {!gone && <SuggestionLine unused={unused} onWidget={(id, on) => show(id, on, false)} />}
       {gone && <ServerGone since={gone.since} />}
       {said}
