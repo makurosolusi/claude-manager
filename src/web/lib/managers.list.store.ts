@@ -1,7 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { listManagers } from "./managers.client.ts";
-import { LIST_POLL_MS } from "./managers.live.ts";
+import { forgetManagers, nextPollMs, pollManagers, readManagers } from "./managers.list.shared.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
@@ -33,16 +32,16 @@ const patch = (list: readonly ManagerRow[], m: ManagerRow): ManagerRow[] =>
 export function subscribeManagerRows(socket: ManagersSocket, listener: () => void, deps: StoreDeps = {}): () => void {
   listeners.add(listener);
   if (!stop) {
-    const fetchRows = deps.fetchRows ?? (async () => (await listManagers()).managers);
     // A failed fetch (host down) shows as no managers, as the presence pill did before.
-    const load = () => {
+    const load = (read: typeof readManagers = readManagers) => {
       const g = gen;
-      return fetchRows().then((r) => g === gen && publish(r), () => g === gen && publish([]));
+      return (deps.fetchRows ? deps.fetchRows() : read().then((d) => d.managers)).then((r) => g === gen && publish(r), () => g === gen && publish([]));
     };
     void load();
-    const stopPoll = startVisiblePoll(load, deps.pollMs ?? LIST_POLL_MS, deps.doc, deps.timers);
+    const stopPoll = startVisiblePoll(() => load(pollManagers), deps.pollMs ?? nextPollMs, deps.doc, deps.timers);
     const off = socket.on("status", (f) => {
       gen++;
+      forgetManagers();
       if (rows) publish(patch(rows, f.manager as ManagerRow));
       if (f.status === "waiting" || f.status === "needs_you") void load();
     });

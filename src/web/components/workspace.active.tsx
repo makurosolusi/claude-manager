@@ -145,7 +145,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const runningShown = useRunningWidgetShown(dock.docked && dock.open);
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
-  const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
+  const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null, s.view.shells.length > 0 || openShell !== null || s.view.chat.turn === "running" || workingNow(s.view.workerViews).length > 0);
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);

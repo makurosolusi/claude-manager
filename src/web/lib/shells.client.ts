@@ -9,6 +9,8 @@ import { apiJson } from "./workspace.files.ts";
 export const SHELL_TAIL_MS = 2000;
 /** How often the chips re-read the shell list while a shell runs. */
 export const SHELL_LIST_MS = 5000;
+/** How often they re-read it while the chat is at rest and no shell runs. */
+export const SHELL_IDLE_MS = 30_000;
 
 export interface ShellTail { text: string; size: number }
 
@@ -25,7 +27,7 @@ export const dismissShell = (managerId: string, taskId: string) => sendJson<unkn
  * Reads once now, then every `ms` while the tab is visible, until the returned stop is called. A failed read goes to `onError`
  * and the next tick tries again. `doc` and `timers` are injectable for tests.
  */
-export function startPolling<T>(read: () => Promise<T>, onData: (v: T) => void, onError: (e: unknown) => void, ms: number, doc?: PollDoc, timers?: PollTimers): () => void {
+export function startPolling<T>(read: () => Promise<T>, onData: (v: T) => void, onError: (e: unknown) => void, ms: number | (() => number), doc?: PollDoc, timers?: PollTimers): () => void {
   let live = true;
   const load = () => read().then((v) => { if (live) onData(v); }, (e: unknown) => { if (live) onError(e); });
   void load();
@@ -35,13 +37,17 @@ export function startPolling<T>(read: () => Promise<T>, onData: (v: T) => void, 
 
 const warn = (what: string) => (e: unknown) => console.warn(`${what} failed: ${e instanceof Error ? e.message : String(e)}`);
 
-/** The manager's shells, refreshed while `active` (a shell runs or the board is open); nothing is fetched or polled otherwise. */
-export function useShells(managerId: string, active: boolean): ShellInfo[] {
+/** How long until the list is read again: soon while a shell can start, run or end, else seldom (a chat at rest starts none). */
+export const shellListDelay = (busy: boolean, list: readonly Pick<ShellInfo, "endedAt">[]): number => (busy || list.some((s) => s.endedAt === undefined) ? SHELL_LIST_MS : SHELL_IDLE_MS);
+
+/** The manager's shells, refreshed while `active` (a shell runs or the board is open); nothing is fetched or polled otherwise. `busy`: the chat works, so a shell may start any moment. */
+export function useShells(managerId: string, active: boolean, busy: boolean): ShellInfo[] {
   const [list, setList] = useState<ShellInfo[]>([]);
   useEffect(() => {
     if (!active) return;
-    return startPolling(() => fetchShells(managerId), setList, warn("shells read"), SHELL_LIST_MS);
-  }, [managerId, active]);
+    let now: readonly ShellInfo[] = [];
+    return startPolling(() => fetchShells(managerId), (v) => { now = v; setList(v); }, warn("shells read"), () => shellListDelay(busy, now));
+  }, [managerId, active, busy]);
   return active ? list : [];
 }
 
