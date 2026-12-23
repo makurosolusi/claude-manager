@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import { OPEN_STATUSES, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 
 // A small snapshot of the open tasks (`<appDir>/tasks/open.json`) that the host's ticker rewrites when it changes. Hooks
@@ -12,27 +13,65 @@ export const OPEN_PER_KEY = 50;
 /** Most open tasks the writer reads from the store in one pass. */
 const OPEN_READ_MAX = 2000;
 
-/** `tg`: promised in a Telegram conversation (the task has an origin); the resume capsule lists those. */
-export interface OpenTask { id: number; title: string; status: TaskStatus; priority: TaskPriority; tg?: true }
-/** `projects` is keyed by the lower-cased project key: the same folder reaches tasks.db and the brain with different case on macOS. */
-export interface OpenSnapshot { v: 1; managers: Record<string, OpenTask[]>; projects: Record<string, OpenTask[]> }
+/** His last messages kept per manager; those he sent that nobody filed yet are kept as well. */
+export const ORDERS_PER_KEY = 8;
+
+/** `tg`: promised in a Telegram conversation (the task has an origin); the resume capsule lists those. `req`: a request of the owner. */
+export interface OpenTask { id: number; title: string; status: TaskStatus; priority: TaskPriority; tg?: true; req?: true }
+export interface OpenQuestion { id: number; text: string }
+/** A message of the owner, secrets masked, as task_inbox holds it (cut at INBOX_TEXT_MAX). `unfiled`: it is no task yet. */
+export interface OwnerOrder { uuid: string; at: number; text: string; unfiled?: true }
+/**
+ * `projects` is keyed by the lower-cased project key: the same folder reaches tasks.db and the brain with different case on macOS.
+ * `questions` and `orders` are keyed by manager, oldest first; absent in a file from before them, or when their table could not be read.
+ */
+export interface OpenSnapshot { v: 1; managers: Record<string, OpenTask[]>; projects: Record<string, OpenTask[]>; questions?: Record<string, OpenQuestion[]>; orders?: Record<string, OwnerOrder[]> }
 
 export const openSnapshotPath = () => join(appDir(), "tasks", "open.json");
 
-/** The snapshot as JSON: open tasks, most recently updated first, ≤ OPEN_PER_KEY per manager and per project. */
+const byManager = <T extends { managerId: string }>(rows: T[]): Record<string, Omit<T, "managerId">[]> => {
+  const out: Record<string, Omit<T, "managerId">[]> = {};
+  for (const { managerId, ...r } of rows) (out[managerId] ??= []).push(r);
+  return out;
+};
+
+const questionsOf = (db: Database) => byManager(db.query<{ managerId: string; id: number; text: string }, []>(
+  `SELECT manager_id AS managerId, id, text FROM owner_questions WHERE state = 'open' ORDER BY asked_at, id LIMIT ${OPEN_READ_MAX}`).all().map((q) => ({ ...q, text: redactSecrets(q.text) })));
+
+const ordersOf = (db: Database) => byManager(db.query<{ managerId: string; uuid: string; at: number; text: string; state: string }, []>(
+  `SELECT manager_id AS managerId, msg_uuid AS uuid, at, text, state FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY manager_id ORDER BY at DESC, id DESC) AS n
+     FROM task_inbox WHERE channel IN ('web', 'telegram') AND text NOT LIKE '[claude-manager]%')
+   WHERE n <= ${ORDERS_PER_KEY} OR state = 'open' ORDER BY at DESC, id DESC LIMIT ${OPEN_READ_MAX}`).all().reverse()
+  .map(({ state, ...o }) => ({ ...o, text: redactSecrets(o.text), ...(state === "open" ? { unfiled: true as const } : {}) })));
+
+/** Parts whose failure was told already: the ticker comes by every few seconds. */
+const told = new Set<string>();
+/** `read()`, or undefined with one stderr line per process when it fails: the open tasks never wait for the newer parts. */
+function optional<T>(what: string, read: () => T): T | undefined {
+  try {
+    return read();
+  } catch (err) {
+    if (!told.has(what)) process.stderr.write(`claude-manager: ${what} left out of the open tasks snapshot (${(err as Error).message})\n`);
+    told.add(what);
+    return undefined;
+  }
+}
+
+/** The snapshot as JSON: open tasks, most recently updated first, ≤ OPEN_PER_KEY per manager and per project (a manager's owner requests are all kept), with its open questions and the owner's last messages. */
 export function buildOpenSnapshot(db: Database): string {
-  const rows = db.query<OpenTask & { managerId: string | null; project: string; origin: string | null }, []>(
-    `SELECT id, title, status, priority, manager_id AS managerId, project, origin FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})
-     ORDER BY updated_at DESC, id DESC LIMIT ${OPEN_READ_MAX}`).all();
-  const snap: OpenSnapshot = { v: 1, managers: {}, projects: {} };
-  const add = (into: Record<string, OpenTask[]>, key: string | null, t: OpenTask) => {
+  // Read with the requests first, so no long list of other tasks pushes one past the limit; then newest first.
+  const rows = db.query<OpenTask & { managerId: string | null; project: string; origin: string | null; kind: string | null; updatedAt: number }, []>(
+    `SELECT id, title, status, priority, manager_id AS managerId, project, origin, kind, updated_at AS updatedAt FROM tasks WHERE status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})
+     ORDER BY kind IS 'request' DESC, updated_at DESC, id DESC LIMIT ${OPEN_READ_MAX}`).all().sort((a, b) => b.updatedAt - a.updatedAt || b.id - a.id);
+  const snap: OpenSnapshot = { v: 1, managers: {}, projects: {}, questions: optional("open questions", () => questionsOf(db)), orders: optional("the owner's messages", () => ordersOf(db)) };
+  const add = (into: Record<string, OpenTask[]>, key: string | null, t: OpenTask, always = false) => {
     if (!key) return;
     const list = (into[key] ??= []);
-    if (list.length < OPEN_PER_KEY) list.push(t);
+    if (always || list.length < OPEN_PER_KEY) list.push(t);
   };
   for (const r of rows) {
-    const t: OpenTask = { id: r.id, title: r.title, status: r.status, priority: r.priority, ...(r.origin ? { tg: true as const } : {}) };
-    add(snap.managers, r.managerId, t);
+    const t: OpenTask = { id: r.id, title: r.title, status: r.status, priority: r.priority, ...(r.origin ? { tg: true as const } : {}), ...(r.kind === "request" ? { req: true as const } : {}) };
+    add(snap.managers, r.managerId, t, t.req);
     add(snap.projects, r.project.toLowerCase(), t);
   }
   return JSON.stringify(snap);

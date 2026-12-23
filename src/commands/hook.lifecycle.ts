@@ -9,6 +9,7 @@ import { projectKeyOf } from "../host/pins.ts";
 import { SESSION_NAME_ENV, SESSION_NAME_ID_ENV, validSessionName } from "../host/session.name.ts";
 import { isManagerAgent } from "../managers/manager.kind.ts";
 import { beatKey, readBeats, type Beat } from "../policy/heartbeat.ts";
+import { carryText } from "../policy/carry.ts";
 import { capsule, runningWorkers } from "../policy/resume.capsule.ts";
 import { settleTaskStops } from "../policy/heartbeat.stop.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
@@ -39,6 +40,8 @@ interface LifecycleInput extends HookInput {
 export type LifecycleEvent = "session-start" | "subagent-start" | "pre-compact" | "stop" | "session-end";
 /** SessionStart `additionalContext` cap per string (code.claude.com/docs/en/hooks). */
 export const SESSION_CONTEXT_MAX_CHARS = 10_000;
+/** Between two blocks of the start context. */
+const BLOCK_GAP = "\n\n";
 export const QUEUE_LINE_MAX_BYTES = 512;
 /** Env var set on the summarizer's own runs: their lifecycle hooks must do nothing. */
 export const BRAIN_RUN_ENV = "CLAUDE_MANAGER_BRAIN_RUN";
@@ -96,19 +99,21 @@ function beatsOf(input: LifecycleInput, env: Env): Map<string, Beat> {
   }
 }
 
-/** After a compaction: where this session was, for a manager or any main session with running workers. */
-function resumeCapsule(input: LifecycleInput, env: Env, manager: boolean): string {
-  if (input.source !== "compact") return "";
-  const beats = beatsOf(input, env);
+/** After a compaction a manager, or any main session with running workers, is told where it was. */
+const resumes = (input: LifecycleInput, env: Env, manager: boolean) => input.source === "compact" && (manager || runningWorkers(beatsOf(input, env), Date.now()).length > 0);
+
+/** After a compaction: the project's notes on where this session was. `carried`: the carry-over stands before it and has the workers and the owner's orders. */
+function resumeCapsule(input: LifecycleInput, env: Env, carried: boolean): string {
+  const beats = carried ? new Map<string, Beat>() : beatsOf(input, env);
   const now = Date.now();
-  if (!manager && !runningWorkers(beats, now).length) return "";
   let brain = null;
   try {
     brain = readBrain(projectKey(input, env));
   } catch (err) {
     process.stderr.write(`claude-manager hook: brain left out of the resume capsule (${(err as Error).message})\n`);
   }
-  return capsule(brain, beats, now, capsuleCheckpoint(input, env), channelOf(env, now));
+  const cp = capsuleCheckpoint(input, env);
+  return capsule(brain, beats, now, cp && carried ? { ...cp, order: undefined } : cp, channelOf(env, now));
 }
 
 /** The host manager's Telegram thread for the capsule; null outside a host manager or when unreadable (one stderr line). */
@@ -156,17 +161,21 @@ function orNone(what: string, read: () => string): string {
 }
 
 /**
- * SessionStart `additionalContext`: the brain summary (managers only), the resume capsule, then who this session is and the foundation (every main session). Read only: the host records `meta.injected` (at the child's init, after this hook ran), so the
+ * SessionStart `additionalContext`: after a compaction the carry-over, then the brain summary (managers only), then who this session is and the foundation (every main session). The host records `meta.injected` (at the child's init, after this hook ran), so the
  * hook and the host never race on meta.json.
  */
 function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string {
   // The feature map and the foundation ride in the protected tail with the identity, so a long brain never cuts them.
   const tail = [manager ? orNone("the feature map", featureMapBlock) : "", orNone("the identity", () => managerIdentity(loadSnapshot(), env)), FOUNDATION].filter(Boolean).join("\n\n");
-  return startOutput(startTitle(input, env), fitContext([orNone("the notes", () => startBlocks(input, env, manager))], tail));
+  const resuming = orNone("the running workers", () => (resumes(input, env, manager) ? "yes" : "")) !== "";
+  const lead = [manager ? orNone("the name", () => identityLine({ cwd: cwdOf(input, env) })) : "", ownerLanguageLine()].filter(Boolean).join("\n\n");
+  // The carry-over is made to fit what the tail and the lead leave, so nothing cuts it: the notes behind it give way.
+  const carry = resuming ? orNone("the carry-over", () => carryText(input, env, SESSION_CONTEXT_MAX_CHARS - [tail, lead].reduce((n, t) => n + t.length + BLOCK_GAP.length, 0))) : "";
+  return startOutput(startTitle(input, env), fitContext([carry, lead, orNone("the notes", () => startBlocks(input, env, manager, resuming, carry !== ""))], tail));
 }
 
-/** What a session start tells beyond the tail; the size limit cuts its end. */
-function startBlocks(input: LifecycleInput, env: Env, manager: boolean): string {
+/** What a session start tells beyond the lead and the tail; the size limit cuts its end. After a compaction where it was comes before the notes. */
+function startBlocks(input: LifecycleInput, env: Env, manager: boolean, resuming: boolean, carried: boolean): string {
   let summary = "";
   if (manager) {
     const key = projectKey(input, env);
@@ -174,15 +183,18 @@ function startBlocks(input: LifecycleInput, env: Env, manager: boolean): string 
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  return [manager ? identityLine({ cwd: cwdOf(input, env) }) : "", ownerLanguageLine(), summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", resumeCapsule(input, env, manager), manager ? deviceMapBlock(cwdOf(input, env)) : ""].filter(Boolean).join("\n\n");
+  const capsuleText = resuming ? resumeCapsule(input, env, carried) : "";
+  // Reading the events marks them as told. Behind a carry-over they could be cut off, so the next prompt or tool call brings them (hook.context.ts).
+  const events = manager && !carried ? eventsOf(input, env) : "";
+  return [capsuleText, summary, manager ? remindersOf(input, env) : "", events, manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", manager ? deviceMapBlock(cwdOf(input, env)) : ""].filter(Boolean).join(BLOCK_GAP);
 }
 
 /** The blocks then `tail` (who this session is), within `max`: the blocks are cut to make room, never `tail`. */
 export function fitContext(blocks: string[], tail: string, max = SESSION_CONTEXT_MAX_CHARS): string {
-  const head = blocks.filter(Boolean).join("\n\n");
+  const head = blocks.filter(Boolean).join(BLOCK_GAP);
   if (!tail) return head.slice(0, max);
-  const room = max - tail.length - 2;
-  return [room > 0 ? head.slice(0, room) : "", tail].filter(Boolean).join("\n\n");
+  const room = max - tail.length - BLOCK_GAP.length;
+  return [room > 0 ? head.slice(0, room) : "", tail].filter(Boolean).join(BLOCK_GAP);
 }
 
 /**

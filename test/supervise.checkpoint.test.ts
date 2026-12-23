@@ -72,6 +72,11 @@ describe("latest owner order", () => {
     expect(o.length).toBeLessThanOrEqual(300);
   });
 
+  test("a text by the app after it is not his order", () => {
+    writeFileSync(transcript(), [user("make the header blue"), user("[claude-manager] Connection dua was rejected"), user("Stop hook feedback:\nreport first"), user("/compact")].join("\n") + "\n");
+    expect(lastOrder(transcript())).toBe("make the header blue");
+  });
+
   test("PreCompact prints it first and the capsule carries it", () => {
     session(80);
     appendFileSync(transcript(), `${user("add the budget row to the dashboard")}\n`);
