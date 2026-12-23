@@ -110,7 +110,7 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
       <NoteNoticeBar notice={actions.notice ?? notice} onClose={() => { actions.clear(); setNotice(null); }} />
       <div className="grid min-w-0 gap-6 md:grid-cols-[18rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
         {/* From md up the list stays beside the note and scrolls by itself; on phones the page scrolls it. */}
-        <aside className={`flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem-var(--rec-bar,0px))] md:self-start ${showPane ? "max-md:hidden" : ""}`} aria-label="Note list">
+        <aside className={`flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start ${showPane ? "max-md:hidden" : ""}`} aria-label="Note list">
           {/* New note and Record share a row; the templates New note opens take the full width under it. */}
           {!trash && <div className="grid flex-none grid-cols-[minmax(0,1fr)_auto] gap-2 [&>div]:contents [&_ul]:col-span-2 [&_ul]:row-start-2">
             <NewNote disabled={!canWrite} busy={busy} onCreate={(t) => void create(t)} />
