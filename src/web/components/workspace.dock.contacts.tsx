@@ -14,7 +14,9 @@ import { LiveDot } from "@/components/live.dot.tsx";
 import { Face } from "@/components/inbox.list.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cn } from "@/lib/cn.ts";
+import { ReadError } from "@/components/read.error.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
+import { whyOf } from "@/lib/managers.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { acceptDevice, contactLine, fetchPeers, fetchThreads, groupContacts, managerName, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PeerProject, type PeersOverview } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
@@ -172,6 +174,7 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
   const [data, setData] = useState<PeersOverview | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const contacts = data?.contacts;
@@ -184,8 +187,9 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
       setData(peers);
       setConversations(buildConversations({ threads, waiting: [], telegram: null }));
       setError(null);
+      setLoadError(null);
     } catch (e) {
-      setError(couldnt("load contacts", msg(e)));
+      setLoadError(msg(e));
     }
   }, []);
   useEffect(() => { void load(); }, [load, dataVersion]);
@@ -197,7 +201,7 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
       await fn();
       await load();
     } catch (e) {
-      setError(couldnt(what, msg(e)));
+      setError(couldnt(what, whyOf(e)));
     } finally {
       setBusy(false);
     }
@@ -209,7 +213,8 @@ export function ContactsBody({ dataVersion = 0, panel = false }: { dataVersion?:
           {error}<Button size="sm" variant="outline" className={BTN} onClick={() => void load()}>Try again</Button>
         </div>
       )}
-      {!data && !error && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
+      {loadError && <ReadError what="load contacts" detail={loadError} onRetry={() => void load()} />}
+      {!data && !error && !loadError && <p role="status" className="text-xs text-muted-foreground">Loading…</p>}
       {contacts?.length === 0 && (
         <EmptyState size="compact" icon={Users} title="No people yet" line="Send someone a code. Once they join, you can write to each other."
           action={{ label: "Connect someone", href: INVITE_HREF }} />

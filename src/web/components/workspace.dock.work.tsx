@@ -129,7 +129,7 @@ export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => v
   const label = WORK_TABS.find((t) => t.id === tab)!.label;
   return (
     <>
-      <Tabs variant="segment" label="Work" idBase={ID} value={tab} onChange={choose} items={WORK_TABS.map((t) => ({ ...t, count: rows[t.id].length || undefined }))} />
+      <Tabs variant="segment" dense label="Work" idBase={ID} value={tab} onChange={choose} items={WORK_TABS.map((t) => ({ ...t, count: rows[t.id].length || undefined }))} />
       <div role="tabpanel" id={`${ID}-panel-${tab}`} aria-labelledby={`${ID}-tab-${tab}`} className="flex min-w-0 flex-col gap-0.5">
         {rows[tab].length ? <RowList key={tab} label={label} rows={rows[tab]} /> : empty[tab]}
       </div>

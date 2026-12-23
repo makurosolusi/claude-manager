@@ -46,6 +46,7 @@ const MENU_ITEM = `flex min-h-8 items-center rounded-md px-2 text-xs hover:bg-ac
 function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act: RowActions }) {
   const [menu, setMenu] = useState(false);
   const s = STATE_TONE[b.state];
+  const label = b.nickname && b.nickname !== b.name ? `${b.nickname} (${b.name})` : b.name;
   const task = b.worker?.description && taskText(b.worker.description, hidePaths);
   const w = b.worker;
   // A nested worker has no card of its own: its top-level ancestor's card stands in.
@@ -53,12 +54,12 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
   const open = b.state === "working" && w && act.onOpenWorker ? () => act.onOpenWorker!(w.taskId) : () => setMenu((x) => !x);
   return (
     <li className="flex min-w-0 flex-col">
-      <button type="button" onClick={open} aria-expanded={b.state === "working" ? undefined : menu} aria-label={b.state === "working" ? `${b.name}, working. Open its live view` : `${b.name}, ${s.label}. Actions`}
+      <button type="button" onClick={open} aria-expanded={b.state === "working" ? undefined : menu} aria-label={b.state === "working" ? `${label}, working. Open its live view` : `${label}, ${s.label}. Actions`}
         className={`flex min-w-0 items-start gap-3 px-3 py-2.5 text-left hover:bg-accent/60 ${FOCUS}`}>
         <Face role={b.name} size={32} working={b.state === "working"} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
-            <Truncate className="text-sm font-medium">{b.name}</Truncate>
+            <Truncate className="text-sm font-medium">{label}</Truncate>
             <ToneBadge tone={s.tone} className="ml-auto shrink-0">{s.label}</ToneBadge>
           </span>
           {b.job && <Truncate className="text-xs text-muted-foreground">{b.job}</Truncate>}

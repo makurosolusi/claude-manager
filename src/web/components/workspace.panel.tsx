@@ -10,7 +10,7 @@ import { FileTree } from "@/components/workspace.tree.tsx";
 import { ShellTab } from "@/components/workspace.shell.tsx";
 import { WorkspaceBrowser } from "@/components/workspace.browser.tsx";
 import { SuggestStrip, useSuggestions } from "@/components/workspace.suggest.tsx";
-import { onDiskChange } from "@/lib/workspace.badges.ts";
+import { onConflictSolved, onDiskChange } from "@/lib/workspace.badges.ts";
 import { usePreviews } from "@/lib/workspace.preview.ts";
 import type { SuggestAct } from "@/lib/workspace.suggest.ts";
 import { useAgentInputToast, useShellCrashToast } from "@/lib/workspace.panel.notices.ts";
@@ -70,9 +70,11 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
   // Notice: an open file that changed on disk (or met unsaved edits).
   useEffect(() => onDiskChange((path, conflict) => setToast({
     tone: conflict ? "warning" : "info",
+    ...(conflict ? { conflict: path } : {}),
     text: conflict ? `${baseName(path)} changed on disk while you have unsaved edits.` : `${baseName(path)} changed on disk and was reloaded.`,
     action: { label: "Open", onClick: () => openFile(path) },
   })), [rootId]);
+  useEffect(() => onConflictSolved((path) => setToast((t) => (t?.conflict === path ? null : t))), []);
   useEffect(() => { if (open && tab === "preview") setPreviewError(false); }, [open, tab]);
   useEffect(() => { if (file) setFiles((f) => withTab(f, file)); }, [file]);
   // Saves, creates, deletes and uploads close their entry without a socket event, so opening the tab reads the list again.
@@ -179,7 +181,7 @@ export function WorkspacePanel({ ctl, rootId, chatId = null, changes, onMention,
       ))}
       <SuggestStrip items={suggestions.items} onAct={(a, s) => act(a, s.key)} onDismiss={suggestions.dismiss} />
       </div>
-      <PanelToast {...toast} onClose={hideToast} />
+      <PanelToast {...toast} stack={slim} onClose={hideToast} />
       <ConfirmDialog
         open={closing !== null}
         destructive

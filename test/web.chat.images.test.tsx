@@ -60,10 +60,10 @@ describe("images in the chat", () => {
 });
 
 describe("a failed send with images", () => {
-  test("says how many images were not sent and puts them back in the message box", () => {
+  test("says how many images were not sent and can put them back in the message box", () => {
     const html = renderToStaticMarkup(<ChatThread view={emptyView()} earlier={{ items: [], before: null, loading: false, error: null } as never} onLoadEarlier={() => {}} hasTranscript={false}
       pending={[{ key: "k", text: "see", imageCount: 2, error: "host is down" }]} onDismissPending={() => {}} running={false} crew={{ speaker: CLAUDE_SPEAKER }} />);
-    expect(html).toContain("Not sent: host is down 2 images were not sent; they are back in the message box.");
+    expect(html).toContain("Not sent: host is down 2 images were not sent.");
     let n = 0;
     const back = restoredItems([], [{ id: "s1", name: "a.png" }, { id: "s2" }], () => `r${++n}`);
     expect(back).toEqual([

@@ -30,6 +30,15 @@ export function takeEscape(e: EscKey, covered: boolean = nativeLayerOpen()): boo
   return true;
 }
 
+const TEXT_FIELD = "input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=range],[type=file]),textarea,[contenteditable]:not([contenteditable=false])";
+const MESSAGE_BOX_ID = "workspace-composer";
+
+/** Typing somewhere else than the message box: Esc there belongs to that field and never stops the work. */
+const otherTextField = (t: unknown): boolean => {
+  const el = t as { matches?: (selector: string) => boolean; id?: string } | null;
+  return !!el?.matches?.(TEXT_FIELD) && el.id !== MESSAGE_BOX_ID;
+};
+
 /** When the last used Esc was pressed (event time, ms). */
 let usedAt = -Infinity;
 
@@ -45,7 +54,7 @@ export function onFreeEscape(act: () => boolean | void,win: Pick<Window, "addEve
     if (e.key !== "Escape") return;
     drop();
     const before = usedAt;
-    const wasCovered = covered();
+    const wasCovered = covered() || otherTextField(e.target);
     usedAt = e.timeStamp; // used, until the end of its way says otherwise
     last = (end) => {
       if (end !== e) return;

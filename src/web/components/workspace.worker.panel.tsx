@@ -19,6 +19,7 @@ import { botStateOf, taskText } from "@/lib/workspace.team.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { childrenOf, useWorkerLog, workerLabel } from "@/lib/workspace.workers.ts";
 import { takeEscape } from "@/lib/escape.ts";
+import { useReturnFocus } from "@/lib/focus.return.ts";
 import { Z } from "@/lib/layers.ts";
 import { Portal } from "@/components/ui/portal.tsx";
 
@@ -66,6 +67,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
   const [stopError, setStopError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
+  useReturnFocus();
   useEffect(() => { close.current?.focus(); }, [w.taskId]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (takeEscape(e)) onClose(); };

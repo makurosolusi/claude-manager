@@ -72,7 +72,9 @@ export function WorkspaceBrowserAgent({ wb, chatId, visible, max, onMax, canMax,
     feed.subscribe(id, "stage", PANEL_FPS);
     return () => feed.unsubscribe(id);
   }, [feed, id, visible]);
-  if (!wb.ready) return <p role="status" className="m-auto text-sm text-muted-foreground">Looking for agent browsers…</p>;
+  if (!wb.ready) return wb.failed
+    ? <div role="alert" className="m-auto flex flex-col items-center gap-2 p-4 text-center text-sm text-tone-danger-fg">{wb.failed}<Button size="sm" variant="outline" className="max-sm:h-11" onClick={wb.retry}>Try again</Button></div>
+    : <p role="status" className="m-auto text-sm text-muted-foreground">Looking for agent browsers…</p>;
   if (!viewed || !id) return <NoAgentBrowser />;
   const mine = viewed.control === "owner";
   const driving = mine && !inputRefused(error?.id === id ? error : null);

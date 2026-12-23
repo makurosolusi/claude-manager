@@ -71,7 +71,7 @@ describe("the Work widget", () => {
     expect(out.indexOf("Item 3 Coder finished. Check it.")).toBeLessThan(out.indexOf("Item 1 Up next for Tester"));
     expect(out).toContain("Item 4 Up next");
     expect(out).not.toContain("Item 2");
-    expect(out).toContain("To do 3 In progress 1 Done");
+    expect(out).toContain("To do 3 Now 1 Done");
   });
   test("zero counts are never printed and the internal words are gone", () => {
     for (const b of [board(), board([step("T-1", "next")]), board([step("T-1", "doing")]), board([step("T-1", "review")])]) {

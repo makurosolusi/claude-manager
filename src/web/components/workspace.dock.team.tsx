@@ -10,6 +10,7 @@ import { workingFirst } from "@/lib/workspace.team.ts";
 /** Tallest the Team card grows, so Running, This chat and Work stay in view (Tailwind `max-h-56`). */
 const TEAM_MAX = "max-h-56";
 
+/** Only for a bot without a nickname. */
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 type Bots = TeamProps["bots"];
 const count = (bots: Bots) => {
@@ -20,7 +21,7 @@ const count = (bots: Bots) => {
 
 /** "Coder is working.", "Coder and Reviewer are working.", "3 are working." (3 or more: names would not fit). */
 const sentence = (bots: Bots, verb: string) => {
-  const names = bots.map((b) => cap(b.name));
+  const names = bots.map((b) => b.nickname ?? cap(b.name));
   if (names.length === 1) return `${names[0]} is ${verb}.`;
   return names.length === 2 ? `${names[0]} and ${names[1]} are ${verb}.` : `${names.length} are ${verb}.`;
 };

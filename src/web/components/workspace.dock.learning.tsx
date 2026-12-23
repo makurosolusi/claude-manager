@@ -16,7 +16,7 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-soli
 
 /** Whether a change is good news, bad news or neither (no earlier value, or the same). */
 type Trend = "better" | "worse" | null;
-interface Line { label: string; value: string; trend: Trend }
+interface Line { label: string; value: string; trend: Trend; /** The number went up (the arrow); `trend` says whether that is good (the colour). */ rose?: boolean }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -32,11 +32,12 @@ export function learningLines(s: LearningStats): Line[] {
   const kept = [brain.archived ? `${brain.archived} archived` : "", brain.merged14d ? `${brain.merged14d} tidied this fortnight` : ""].filter(Boolean).join(", ");
   return [
     { label: "From you", value: `Learned ${plural(owner.captured, "new thing")} from you this fortnight${waiting}`, trend: null },
-    { label: "Repeated mistakes", value: `${owner.repeats} (was ${owner.repeatsPrev})`, trend: trendOf(owner.repeats, owner.repeatsPrev, false) },
+    { label: "Repeated mistakes", value: `${owner.repeats} (was ${owner.repeatsPrev})`, trend: trendOf(owner.repeats, owner.repeatsPrev, false), rose: owner.repeats > owner.repeatsPrev },
     {
       label: "Workers' claims checked true",
       value: workers.acc === null ? NOT_REPORTED : `${pct(workers.acc)}${workers.accPrev === null ? "" : ` (was ${pct(workers.accPrev)})`} of ${plural(workers.n, "report")}`,
       trend: trendOf(workers.acc, workers.accPrev, true),
+      rose: (workers.acc ?? 0) > (workers.accPrev ?? 0),
     },
     {
       label: "Lessons for workers",
@@ -50,10 +51,10 @@ export function learningLines(s: LearningStats): Line[] {
 /** The header: "4 learned" this fortnight; nothing when none. */
 export const learningMeta = (s: LearningStats | undefined): string => (s?.owner.captured ? `${s.owner.captured} learned` : "");
 
-function TrendMark({ trend }: { trend: Trend }) {
+function TrendMark({ trend, rose }: Pick<Line, "trend" | "rose">) {
   if (!trend) return null;
-  const Icon = trend === "better" ? ArrowUp : ArrowDown;
-  return <Icon role="img" aria-label={trend} className={cn("size-3 shrink-0", trend === "better" ? TONE_CLASSES.success.text : TONE_CLASSES.warning.text)} />;
+  const Icon = rose ? ArrowUp : ArrowDown;
+  return <Icon role="img" aria-label={`${rose ? "up" : "down"}, ${trend}`}className={cn("size-3 shrink-0", trend === "better" ? TONE_CLASSES.success.text : TONE_CLASSES.warning.text)} />;
 }
 
 /** The lines (each wraps at any width), and a link to the memory page. */
@@ -63,7 +64,7 @@ export function LearningView({ stats }: { stats: LearningStats }) {
       <ul aria-label="How the manager is learning" className="flex min-w-0 flex-col divide-y rounded-md border">
         {learningLines(stats).map((l) => (
           <li key={l.label} className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5 text-xs">
-            <span className="flex min-w-0 items-center gap-1 font-medium break-words">{l.label}<TrendMark trend={l.trend} /></span>
+            <span className="flex min-w-0 items-center gap-1 font-medium break-words">{l.label}<TrendMark trend={l.trend} rose={l.rose} /></span>
             <span className="min-w-0 text-[11px] break-words text-muted-foreground">{l.value}</span>
           </li>
         ))}

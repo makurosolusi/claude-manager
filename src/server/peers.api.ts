@@ -129,11 +129,12 @@ async function overview(ctx: PeersCtx, db: Database): Promise<Response> {
   });
 }
 
-/** "kambing ⇄ rusa@office": each member's name, with its device's name when the member is not on this device. */
-function pairOf(db: Database, me: string, members: readonly string[]): string {
+/** "kambing ⇄ rusa@office": each member's own name (as the sidebar says it), with its device's name when the member is not on this device. */
+function pairOf(db: Database, me: string, members: readonly string[], entries: ReturnType<typeof allEntries>): string {
   const contacts = listContacts(db);
   const name = (h: string) => {
-    const tail = cleanLine(h.slice(h.indexOf("/") + 1), PAIR_NAME_MAX);
+    const known = entries.find((e) => e.handle === h);
+    const tail = cleanLine(known?.call ?? known?.name ?? h.slice(h.indexOf("/") + 1), PAIR_NAME_MAX);
     const device = deviceOfHandle(h);
     return device === me ? tail : `${tail}@${cleanLine(contacts.find((c) => c.deviceId === device)?.name ?? device.slice(0, 8), PAIR_NAME_MAX)}`;
   };
@@ -146,6 +147,7 @@ async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
   const inbox = inboxView(db, identity, peersApiDeps.managers());
   const unread = db.query("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND read_at IS NULL AND from_device != ?");
   const muted = mutedNow(db).threads;
+  const entries = allEntries(db, identity, peersApiDeps.managers());
   const last = db.query("SELECT MAX(at) AS at FROM messages WHERE thread_id = ?");
   return privately({
     untrusted: true,
@@ -153,7 +155,7 @@ async function threadList(ctx: PeersCtx, db: Database): Promise<Response> {
       id: t.id, title: t.title, lastAt: (last.get(t.id) as { at: number | null }).at, members: t.members.length, paused: t.needsOwnerAt !== null || t.autoTurns >= AUTO_TURN_LIMIT, unread: (unread.get(t.id, me) as { n: number }).n,
       // "device": the members live on more than one device; "project": all on this one.
       scope: new Set(t.members.map(deviceOfHandle)).size > 1 ? "device" : "project",
-      pair: pairOf(db, me, t.members), ...(muted.has(t.id) ? { mutedUntil: muted.get(t.id) } : {}), // only a muted thread carries it
+      pair: pairOf(db, me, t.members, entries),...(muted.has(t.id) ? { mutedUntil: muted.get(t.id) } : {}), // only a muted thread carries it
       ...inbox.thread(t),
     })),
   });

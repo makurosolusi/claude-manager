@@ -32,8 +32,17 @@ export function enterRoot(r: string): void {
 export function publishSave(r: string, path: string, state: SaveState): void {
   if (r !== root) return;
   if (saves.get(path) === state || (state === "saved" && !saves.has(path))) return;
+  const solved = saves.get(path) === "conflict";
   if (state === "saved") saves.delete(path); else saves.set(path, state);
   bump();
+  if (solved) for (const l of [...solvedListeners]) l(path);
+}
+
+const solvedListeners = new Set<(path: string) => void>();
+/** Listens for a file leaving its conflict (the owner chose a version); returns the stop function. */
+export function onConflictSolved(cb: (path: string) => void): () => void {
+  solvedListeners.add(cb);
+  return () => void solvedListeners.delete(cb);
 }
 
 const diskListeners = new Set<(path: string, conflict: boolean) => void>();

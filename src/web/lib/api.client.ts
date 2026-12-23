@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApiError } from "../../server/dashboard.types.ts";
 
 /** Rows per page for every paginated table (server caps pageSize at 200). */
@@ -54,6 +54,8 @@ export interface ApiState<T> {
   error: Error | undefined;
   loading: boolean;
   stale: boolean;
+  /** When this resource was last read without error (ms); a failed refresh says how old the shown data is. */
+  okAt?: number;
 }
 
 /** Query params that slide on every refresh (the range's lower bound) and so don't identify the resource. Callers also pass `range`, which does: a new range is a new resource, the same range recomputing `since` is a refresh. */
@@ -97,14 +99,18 @@ export function useApi<T>(path: string | null, query: Query = {}, tick = 0): Api
   const url = path === null ? "" : withQuery(path, query);
   const key = identityOf(url);
   const [state, setState] = useState<{ key: string; path: string; data: T | undefined; error: Error | undefined }>({ key, path: path ?? "", data: undefined, error: undefined });
+  const ok = useRef<{ key: string; at: number }>(undefined);
   useEffect(() => {
     if (path === null) return;
     const ctrl = new AbortController();
     getJson<T>(path, query, ctrl.signal).then(
-      (data) => setState((s) => {
-        const d = keepRef(s.key === key ? s.data : undefined, data);
-        return s.key === key && !s.error && d === s.data ? s : { key, path: path!, data: d, error: undefined };
-      }),
+      (data) => {
+        ok.current = { key, at: Date.now() };
+        setState((s) => {
+          const d = keepRef(s.key === key ? s.data : undefined, data);
+          return s.key === key && !s.error && d === s.data ? s : { key, path: path!, data: d, error: undefined };
+        });
+      },
       (error: unknown) => {
         if (ctrl.signal.aborted) return; // superseded by a newer request; its result will land instead
         setState((s) => ({ key, path: path!, data: s.key === key ? s.data : undefined, error: error instanceof Error ? error : new Error(String(error)) }));
@@ -114,7 +120,7 @@ export function useApi<T>(path: string | null, query: Query = {}, tick = 0): Api
   }, [url, tick]);
   // The effect runs after the render that changed the key; hide the old resource's data in that render too.
   const { cur, stale } = path === null ? { cur: undefined, stale: false } : viewOf(state, key, path);
-  return { data: cur?.data, error: cur?.error, loading: isLoading(cur, path !== null), stale };
+  return { data: cur?.data, error: cur?.error, loading: isLoading(cur, path !== null), stale, okAt: ok.current?.key === key ? ok.current.at : undefined };
 }
 
 /** Fetches every full URL (results keyed by URL; an Error value marks a failed one, a missing key is still loading). Results of resources no longer requested are dropped; the rest stay (even across a sliding `since`) until the refetch replaces them. */

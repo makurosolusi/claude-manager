@@ -17,6 +17,9 @@ export const SelectMark = ({ on }: { on: boolean }) => (
 );
 
 /** Inline name box: Enter or blur saves, Esc cancels. `onDone` gets the new name, or null when nothing changed. */
+/** After Esc out of a row's rename box: the focus goes to that row's ⋮ button, drawn again in the next frame. */
+const focusRowMenu = (title: string) => requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]')].find((b) => b.getAttribute("aria-label") === `More for ${title}`)?.focus());
+
 export function RenameField({ title, onDone }: { title: string; onDone: (name: string | null) => void }) {
   const done = (el: HTMLInputElement, save: boolean) => {
     const name = el.value.trim().slice(0, TITLE_MAX);
@@ -25,7 +28,7 @@ export function RenameField({ title, onDone }: { title: string; onDone: (name: s
   return (
     <li className="px-0.5">
       <input autoFocus aria-label="Chat name" defaultValue={title} maxLength={TITLE_MAX} onFocus={(e) => e.currentTarget.select()} onBlur={(e) => done(e.currentTarget, true)}
-        onKeyDown={(e) => { if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); done(e.currentTarget, false); } }}
+        onKeyDown={(e) => { if (e.key === "Enter") done(e.currentTarget, true); else if (e.key === "Escape") { e.preventDefault(); done(e.currentTarget, false); focusRowMenu(title); } }}
         className="h-8 w-full rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 max-sm:h-11" />
     </li>
   );

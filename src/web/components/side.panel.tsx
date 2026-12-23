@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useReturnFocus } from "@/lib/focus.return.ts";
 
 /** Props of the side panel. */
 export interface SidePanelProps {
@@ -23,6 +24,7 @@ export interface SidePanelProps {
 export function SidePanel({ open, title, description, onClose, children }: SidePanelProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  useReturnFocus(open); // the native return is lost when the whole panel is unmounted on close
   useEffect(() => {
     const d = ref.current;
     if (!d) return;

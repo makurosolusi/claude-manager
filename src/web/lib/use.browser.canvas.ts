@@ -163,6 +163,10 @@ export function useStageResize(feed: BrowserFeed | null, id: string, area: RefOb
 export type ViewStatus = "connecting" | "live" | "idle" | "ended" | "reconnecting";
 export const VIEW_STATUS_LABEL: Record<ViewStatus, string> = { connecting: "Connecting", live: "Live", idle: "Idle", ended: "Ended", reconnecting: "Reconnecting" };
 
+/** A detected browser (`b-seen-N`) whose picture cannot be had still runs: it is never called "Ended". */
+export const runsOutside = (status: ViewStatus, id: string): boolean => status === "ended" && /^b-seen-\d+$/.test(id);
+export const viewStatusLabel = (status: ViewStatus, id: string): string => (runsOutside(status, id) ? "Runs outside this chat" : VIEW_STATUS_LABEL[status]);
+
 /** The chip's state from the socket, the stream state and when the last picture came. */
 export function viewStatus(o: { connected: boolean; stream: BrowserState["stream"] | null; lastAt: number | null; now: number }): ViewStatus {
   if (!o.connected) return o.lastAt === null ? "connecting" : "reconnecting";

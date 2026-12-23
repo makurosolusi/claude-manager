@@ -33,6 +33,8 @@ export interface NextUpViewProps {
   busy: string | null;
   onAct: (item: NextItem, act: WriteAct) => void;
   onDismiss: (item: NextItem) => void;
+  /** Set while the jobs cannot be read (see `useJobsWithRuns`). */
+  jobsStaleAt?: string;
 }
 
 /** One suggestion: a dot, what needs the owner (2 lines at most), why, then its actions and Dismiss. */
@@ -55,14 +57,18 @@ function NextRow({ item, busy, onAct, onDismiss }: { item: NextItem; busy: boole
 }
 
 /** The card's one-line summary while closed: "2 need you"; nothing pending says so. */
-export const nextUpMeta = (n: number) => (n ? `${n} ${n === 1 ? "needs" : "need"} you` : "Nothing needs you");
+export const nextUpMeta = (n: number, jobsUnread = false) => (n ? `${n} ${n === 1 ? "needs" : "need"} you` : jobsUnread ? "Jobs not checked" : "Nothing needs you");
 
 /** The Next up widget's body: the 3 most urgent things that need the owner, the rest behind "Show more"; a line when none. */
-export function NextUpView({ items, busy, onAct, onDismiss }: NextUpViewProps) {
+export function NextUpView({ items, busy, onAct, onDismiss, jobsStaleAt }: NextUpViewProps) {
   const { visible, left, more } = useShowMore(items, { initial: NEXT_UP_SHOWN });
-  if (!items.length) return <p className="text-xs text-muted-foreground">Nothing needs you right now.</p>;
+  const stale = jobsStaleAt === undefined ? null : (
+    <p role="alert" className="text-xs text-tone-danger-fg">{jobsStaleAt ? `Couldn't check the jobs. Shown as of ${jobsStaleAt}.` : "Couldn't check the jobs."}</p>
+  );
+  if (!items.length) return stale ?? <p className="text-xs text-muted-foreground">Nothing needs you right now.</p>;
   return (
     <div className="flex min-w-0 flex-col gap-1">
+      {stale}
       <ul aria-label="Next up" className="flex min-w-0 flex-col divide-y">
         {visible.map((it) => <NextRow key={it.key} item={it} busy={busy === it.key} onAct={onAct} onDismiss={onDismiss} />)}
       </ul>
@@ -79,12 +85,12 @@ function useNextUp(board: Board | null) {
   const tick = useNow(BADGE_POLL_MS) + version;
   const now = useNow();
   const reminders = useApi<ReminderList>(REMINDERS_PATH, { status: "open" }, tick).data?.items ?? [];
-  const { jobs, lastRun } = useJobsWithRuns(tick);
+  const { jobs, lastRun, staleAt } = useJobsWithRuns(tick);
   const browsers = sessionsOf(useApi<unknown>(BROWSER_SESSIONS, {}, tick).data);
   const approvals = useNeedsYouCount();
   const taskHref = useTaskHref();
   const items = nextUp({ now, reminders, jobs, lastRun, steps: board?.steps ?? [], approvals, browsers, taskHref });
-  return { items, now, reload: () => setVersion((v) => v + 1) };
+  return { items, now, jobsStaleAt: staleAt, reload: () => setVersion((v) => v + 1) };
 }
 
 /** Runs an action; resolves to the words of its toast. */
@@ -106,7 +112,7 @@ const WHAT: Record<WriteAct["kind"], string> = { done: "mark the reminder done",
 
 /** The "Next up" widget with its actions: each hides its row at once, then a toast says what happened (Done has Undo). */
 export function NextUpCard({ board, ...shell }: { board: Board | null } & Omit<ComponentProps<typeof DockCard>, "meta" | "children">) {
-  const { items, now, reload } = useNextUp(board);
+  const { items, now, jobsStaleAt, reload } = useNextUp(board);
   const [hidden, setHidden] = useState(readDismissed);
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -134,8 +140,8 @@ export function NextUpCard({ board, ...shell }: { board: Board | null } & Omit<C
   const open = items.filter((it) => !hidden.has(it.key));
   return (
     <>
-      <DockCard {...shell} meta={nextUpMeta(open.length)}>
-        <NextUpView items={open} busy={busy} onAct={(it, a) => void act(it, a)} onDismiss={dismiss} />
+      <DockCard {...shell} meta={nextUpMeta(open.length, jobsStaleAt !== undefined)}>
+        <NextUpView items={open} jobsStaleAt={jobsStaleAt}busy={busy} onAct={(it, a) => void act(it, a)} onDismiss={dismiss} />
       </DockCard>
       {feedback && <Toast tone={feedback.tone} onClose={closeToast} action={feedback.undo}>{feedback.text}</Toast>}
     </>

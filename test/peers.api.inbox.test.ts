@@ -89,6 +89,7 @@ describe("threads list", () => {
     await openAndSend(mine.ctx, mine.db, managers, managerSender(me, managers[0]!), [`${me.deviceId}/laptop-web`], "merged and installed", "M");
     const [t] = await list();
     expect(t).toMatchObject({ kind: "local", people: [baru, { name: "Kambing", animal: "kambing", device: "laptop", project: "web" }], last: { text: "merged and installed", who: baru, mine: true }, waiting: 0 });
+    expect(t.pair).toBe("baru ⇄ kambing"); // the managers' own names, as the sidebar says them (T-1053 X18)
   });
 
   test("the owner's own message is by You, and an own device makes a mine thread", async () => {

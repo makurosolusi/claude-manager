@@ -6,7 +6,7 @@ import { COPY_FAILED, writeClip } from "@/lib/browser.clip.ts";
 import { useCanvasInput } from "@/lib/use.canvas.input.ts";
 import { useBlankWatch } from "@/lib/browser.flat.ts";
 import { usePinchZoom } from "@/lib/use.pinch.zoom.ts";
-import { useBrowserCanvas, useStageResize, VIEW_STATUS_LABEL, type ViewStatus } from "@/lib/use.browser.canvas.ts";
+import { runsOutside, useBrowserCanvas, useStageResize, viewStatusLabel, type ViewStatus } from "@/lib/use.browser.canvas.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import type { BrowserCursor } from "../../browser/browser.types.ts";
 import { CursorLayer, usePointClicks } from "@/components/browser.hands.tsx";
@@ -104,11 +104,11 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
         )}
       />
       {stage && <CursorLayer cursor={cursor} by={by} wrap={wrap} canvas={canvas} size={view.size} />}
-      {!view.size && <span className="text-xs text-muted-foreground">{placeholder}</span>}
+      {!view.size && !runsOutside(view.status, id) && <span className="text-xs text-muted-foreground">{placeholder}</span>}
       {note && <span role="alert" className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-2 py-1 text-xs text-white">{note}</span>}
       {input && <textarea ref={keys} aria-label="Keyboard input for the page" autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}
       <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
-        {chip && showChip(view.status) && <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", CHIP[view.status])}>{VIEW_STATUS_LABEL[view.status]}</span>}
+        {chip && showChip(view.status) && <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", runsOutside(view.status, id) ? "bg-black/60 text-white" : CHIP[view.status])}>{viewStatusLabel(view.status, id)}</span>}
         {stage && (
           <button type="button" onClick={fullscreen} aria-label="Full screen" title="Full screen" className="rounded bg-black/60 p-1 text-white hover:bg-black/80">
             <Maximize2 aria-hidden className="size-3.5" />

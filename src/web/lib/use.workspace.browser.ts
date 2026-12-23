@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { call } from "./managers.client.ts";
+import { couldnt } from "./error.copy.ts";
+import { call, whyOf } from "./managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "./now.ts";
 import { forgetDecoders } from "./use.browser.canvas.ts";
 import { useBrowserFeed } from "./use.browser.feed.hooks.ts";
-import type { BrowserSession } from "./browser.view.ts";
+import { sessionsOf, type BrowserSession } from "./browser.view.ts";
 import { browserAlert, scopedSessions, sessionKeyDir, stepSession, viewedSession } from "./workspace.browser.ts";
 
 /** What the Browser tab's agent view needs: the live feed, this chat's sessions, the one on screen, and follow. */
@@ -13,7 +14,23 @@ export function useWorkspaceBrowser(o: { chatId: string | null; /** The agent so
   const [follow, setFollow] = useState(true);
   const [picked, setPicked] = useState<string | null>(null);
   const shown = useRef<{ id: string | null; at: number }>({ id: null, at: 0 });
-  const all = sessions ?? [];
+  // The socket pushes the list only when it changes, so a page that joins later is told nothing: read it once.
+  const [first, setFirst] = useState<BrowserSession[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
+  const pushed = sessions !== null;
+  useEffect(() => {
+    if (!o.on || pushed) return;
+    let alive = true;
+    setFailed(null);
+    call<unknown>("GET", "/api/browser/sessions").then(
+      (body) => { if (alive) setFirst(sessionsOf(body)); },
+      (e: unknown) => { if (alive) setFailed(couldnt("look for agent browsers", whyOf(e))); },
+    );
+    return () => { alive = false; };
+  }, [o.on, pushed, tries]);
+  const retry = useCallback(() => setTries((n) => n + 1), []);
+  const all = sessions ?? first ?? [];
   const list = scopedSessions(all, o.chatId);
   const id = viewedSession({ sessions: all, chat: o.chatId, follow, picked, current: shown.current.id, switchedAt: shown.current.at, now });
   useEffect(() => { if (shown.current.id !== id) shown.current = { id, at: Date.now() }; });
@@ -34,6 +51,6 @@ export function useWorkspaceBrowser(o: { chatId: string | null; /** The agent so
     return () => document.removeEventListener("keydown", onKey);
   }, [o.keys, step]);
   const end = useCallback((s: BrowserSession) => call("DELETE", `/api/browser/sessions/${encodeURIComponent(s.id)}`), []);
-  return { feed, connected, ready: sessions !== null, error, clearError, list, viewed, follow, setFollow, pick, step, end, alert: browserAlert(all) };
+  return { feed, connected, ready: pushed || first !== null, failed, retry, error,clearError, list, viewed, follow, setFollow, pick, step, end, alert: browserAlert(all) };
 }
 export type WorkspaceBrowser = ReturnType<typeof useWorkspaceBrowser>;
