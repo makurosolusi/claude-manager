@@ -2,7 +2,7 @@ import { managerPersona } from "./bot.persona.ts";
 import { isCentralRow } from "./central.ts";
 import { isTeamAgent } from "./workspace.hero.ts";
 import type { ChatLine, ProjectNode } from "./workspace.sidebar.model.ts";
-import { markOf } from "./workspace.sidebar.words.ts";
+import { markOf, MARKS } from "./workspace.sidebar.words.ts";
 
 // Which managers a project row names (face, name, state). A plain Claude chat has no name of its own; Central has its own row on top.
 
@@ -19,9 +19,9 @@ export const managersOf = (n: ProjectNode, folded: boolean): NamedChat[] =>
     return name && !isCentralRow({ agent: chat.agent }) ? [{ root: p.root.id, chat, name }] : [];
   }));
 
-/** Works, waits for the owner or stopped with an error. */
-export const isBusy = (m: NamedChat): boolean => markOf(m.chat.state) !== null;
+/** Who waits for the owner, then who stopped with an error, then who works: what needs him is never behind "+2 more". */
+export const busyManagers = (list: readonly NamedChat[]): NamedChat[] => MARKS.flatMap((mark) => list.filter((m) => markOf(m.chat.state) === mark));
 
-/** Whose name stands in the row itself: the one that was active last, a busy one before the others. */
+/** Whose name stands in the row itself while no line does: a busy one, else the one that was active last. */
 export const lastManager = (list: readonly NamedChat[]): NamedChat | undefined =>
-  [...list].sort((a, b) => Number(isBusy(b)) - Number(isBusy(a)) || (b.chat.at ?? "").localeCompare(a.chat.at ?? ""))[0];
+  busyManagers(list)[0] ?? [...list].sort((a, b) => (b.chat.at ?? "").localeCompare(a.chat.at ?? ""))[0];

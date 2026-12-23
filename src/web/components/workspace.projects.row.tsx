@@ -8,7 +8,7 @@ import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
 import { splitWorktrees, statesOf, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
-import { isBusy, lastManager, managersOf, MANAGERS_SHOWN } from "@/lib/workspace.sidebar.managers.ts";
+import { busyManagers, lastManager, managersOf, MANAGERS_SHOWN } from "@/lib/workspace.sidebar.managers.ts";
 import { chatWords, markOf, projectWords } from "@/lib/workspace.sidebar.words.ts";
 import { useStill } from "@/lib/workspace.still.ts";
 
@@ -115,7 +115,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const unread = node.markers.unread;
   const managers = managersOf(node, !wtOpen);
   const line = useRef<HTMLSpanElement>(null);
-  const still = useStill(managers.filter(isBusy).map((m) => m.chat.id), () => line.current?.closest("[data-projects-tree]"));
+  const still = useStill(busyManagers(managers).map((m) => m.chat.id), () => line.current?.closest("[data-projects-tree]"));
   const busy = still.flatMap((chat) => managers.find((m) => m.chat.id === chat) ?? []);
   const shown = allBusy ? busy : busy.slice(0, MANAGERS_SHOWN);
   const more = busy.length - MANAGERS_SHOWN;
