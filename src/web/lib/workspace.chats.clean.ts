@@ -7,7 +7,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 
 const BASE = "/api/workspace/chats";
 /** What every question before a delete says. The server keeps the files a while (workspace.chats.trash.ts), but no page brings them back, so none is promised. */
-export const FOR_GOOD_NOTE = "You can undo it for a few seconds. After that it cannot come back.";
+export const FOR_GOOD_NOTE = "You can undo this for a few seconds. After that a deleted chat cannot come back.";
 /** The idle windows "Archive older chats…" offers (the server previews the same two). */
 export const CLEANUP_DAYS = [7, 30] as const;
 

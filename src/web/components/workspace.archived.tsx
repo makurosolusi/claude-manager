@@ -17,9 +17,11 @@ import type { HistoryItem } from "@/lib/workspace.client.ts";
 export function ArchivedRow({ title, lastTs, onRestore, onDelete }: { title: string; lastTs: string | null; onRestore?: () => void; onDelete?: () => void }) {
   return (
     <li className="group/row relative" onContextMenu={openMenu}>
-      <div className={cn(ROW, onRestore && ROW_ROOM)}>
-        <span className="min-w-0 flex-1 truncate" title={title}>{title}</span>
-        {lastTs && <span className="flex-none text-xs text-fg-subtle"><RelativeTime iso={lastTs} /></span>}
+      <div className={cn(ROW, "h-11", onRestore && ROW_ROOM)}>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
+          <span className="truncate" title={title}>{title}</span>
+          {lastTs && <span className="text-xs text-muted-foreground"><RelativeTime iso={lastTs} /></span>}
+        </span>
         {onRestore && (
           <button type="button" onClick={onRestore} aria-label={`Restore ${title}`}
             className={`inline-flex h-6 flex-none items-center gap-1 rounded px-1.5 text-xs text-foreground hover:bg-background max-sm:h-11 max-sm:px-3 ${FOCUS}`}>
