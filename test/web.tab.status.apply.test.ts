@@ -1,8 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
 import { applyTabStatus, LOGO_URL, restoreTab, type TabEnv } from "../src/web/lib/tab.status.apply.ts";
-import { isTabError, tabState } from "../src/web/lib/tab.status.ts";
-import type { ManagerRow } from "../src/server/managers.types.ts";
-import type { InboxItem } from "../src/web/lib/managers.inbox.ts";
 
 const noop = (o: Record<string, unknown>) => new Proxy(o, { get: (t, k: string) => (k in t ? t[k] : () => {}), set: () => true });
 
@@ -44,20 +41,4 @@ test("idle uses the plain logo without a canvas", () => {
   const { e, icons } = env({ context: () => { throw new Error("must not be called"); } });
   applyTabStatus({ mode: "idle", count: 0 }, false, e);
   expect(icons).toEqual([LOGO_URL]);
-});
-
-const NOW = Date.parse("2026-12-12T12:00:00Z");
-const m = (id: string, o: Record<string, unknown> = {}) => ({ id, status: "waiting", createdAt: "2026-12-10T00:00:00Z", lastEventAt: "2026-12-12T11:59:00Z", ...o }) as unknown as ManagerRow;
-const item = (kind: string, managerId: string) => ({ kind, id: managerId + kind, managerId }) as unknown as InboxItem;
-
-test("a recent crash is red, an old one is not, a failed turn is red, stuck is not", () => {
-  expect(isTabError(m("a", { status: "exited", exit: { reason: "crash", at: "2026-12-12T10:00:00Z" } }), NOW)).toBe(true);
-  expect(isTabError(m("a", { status: "exited", exit: { reason: "crash", at: "2026-12-01T10:00:00Z" } }), NOW)).toBe(false);
-  expect(isTabError(m("a", { lastTurnOk: false, lastError: { class: "api", message: "x", at: "2026-12-12T11:00:00Z" } }), NOW)).toBe(true);
-  expect(isTabError(m("a", { status: "stuck" }), NOW)).toBe(false);
-});
-
-test("a manager with an approval and an error counts once, as an error", () => {
-  const crashed = m("a", { status: "exited", exit: { reason: "crash", at: "2026-12-12T10:00:00Z" } });
-  expect(tabState([item("approval", "a"), item("manager", "a")], [crashed], NOW)).toEqual({ working: 0, approvals: 0, questions: 0, errors: 1 });
 });

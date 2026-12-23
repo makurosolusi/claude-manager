@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Board, Step } from "../src/board/board.types.ts";
+import type { Board, Card, Step } from "../src/board/board.types.ts";
+import type { NeedsView } from "../src/needs/needs.types.ts";
 import { WorkBoard } from "../src/web/components/work.board.tsx";
+import { WorkCard } from "../src/web/components/work.card.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { endedLine, WorkBody, workMeta, workSummary } from "../src/web/components/workspace.dock.work.tsx";
-import { doneRows, loadWorkTab, saveWorkTab, WORK_TAB_KEY } from "../src/web/components/workspace.dock.work.tabs.ts";
+import { doneRows, loadWorkPart, saveWorkPart, WORK_TAB_KEY, type WorkPart } from "../src/web/components/workspace.dock.work.tabs.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
 
 // test-only fixtures
 const speaker: Speaker = { role: "manager", nickname: "Max", title: "Manager", manager: true };
@@ -19,126 +23,104 @@ const data = (over: Partial<DockData> = {}): DockData => ({
   board: board(), onOpenBoard: () => {}, ...over,
 });
 const dock = (docked: boolean, over: Partial<DockData> = {}) => renderToStaticMarkup(createElement(ChatDock, { docked, ...data(over) }));
-const work = (b: Board | null) => renderToStaticMarkup(createElement(WorkBody, { board: b, onOpenBoard: () => {} }));
 /** Visible text only: tags (and the href that may carry a task id) dropped. */
-const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const g = globalThis as unknown as { localStorage?: unknown };
 const saved = g.localStorage;
-afterEach(() => { g.localStorage = saved; });
+let stop = () => {};
+afterEach(() => { g.localStorage = saved; stop(); stop = () => {}; });
 /** An in-memory localStorage holding `init`. */
 const store = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init));
   g.localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
   return m;
 };
+/** The Work widget with `part` open. */
+const work = (b: Board | null, part?: WorkPart) => { store(part ? { [WORK_TAB_KEY]: part } : {}); return renderToStaticMarkup(createElement(WorkBody, { board: b, onOpenBoard: () => {} })); };
 
-describe("the Work widget", () => {
+describe("the Work widget is the team's queue", () => {
+  test("one line, then its parts; no row before one is opened", () => {
+    const out = work(board([step("T-1", "next"), step("T-2", "next"), step("T-3", "review"), step("T-4", "blocked"), step("T-5", "doing"), step("T-6", "done")]));
+    expect(text(out)).toBe("4 waiting for the team · 1 in progress 2 next 1 to check 1 stuck 1 now Done");
+    expect(out).not.toContain("<li");
+    expect(out.match(/aria-expanded="false"/g)).toHaveLength(5);
+  });
+  test("what is parked on the owner is not the team's: the Needs you card has it", () => {
+    const w = workSummary(board([step("T-1", "next", { parked: true }), step("T-2", "blocked", { parked: true }), step("T-3", "next")]));
+    expect([w.next.map((s) => s.id), w.stuck, w.waiting]).toEqual([["T-3"], [], 1]);
+  });
+  test("a question in the debt is no row and no number here", () => {
+    const out = text(work(board([step("T-1", "next")], [{ kind: "question", text: "waits on you: Bash" }]), "next"));
+    expect(out).toStartWith("1 waiting for the team 1 next Done");
+    expect(out).not.toContain("Bash");
+  });
+  test("the next ones say for whom, the stuck ones why", () => {
+    expect(text(work(board([step("T-1", "next", { owner: "tester" }), step("T-2", "next")]), "next"))).toContain("Item 1 Up next for Tester Item 2 Up next");
+    const stuck = text(work(board([step("T-3", "blocked", { why: "needs the API key" }), step("T-4", "blocked")]), "stuck"));
+    expect(stuck).toContain("Item 3 Stuck: needs the API key");
+    expect(stuck).toContain("Item 4 Stuck. Open to see why.");
+  });
+  test("a finished task is the manager's to check, and his only while it is in the Needs you list", async () => {
+    const b = board([step("T-1", "review", { owner: "coder" }), step("T-2", "review"), step("T-3", "review", { why: "Not closed: merge not detected" })]);
+    const before = text(work(b, "check"));
+    expect(before).toContain("Item 1 Coder finished. The manager checks it.");
+    expect(before).toContain("Item 3 Finished. Not closed: merge not detected.");
+    expect(before).not.toContain("Check it.");
+    const view = { at: 1, count: 1, later: 0, partial: [], closed: [], items: [{ key: "finished:2:9", keys: ["finished:2:9"], kind: "finished", title: "x", at: 1, managerId: "m1", taskId: 2, tone: "warning", canSnooze: true }] } as NeedsView;
+    stop = subscribeNeeds({ you: "x", on: () => () => {} } as unknown as ManagersSocket, () => {}, { fetch: async () => view, readOnly: () => false, doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear() {} } });
+    await new Promise((r) => setImmediate(r));
+    const after = text(work(b, "check"));
+    expect(after).toContain("Item 2 Finished. Check it.");
+    expect(after.match(/Check it\./g)).toHaveLength(1);
+  });
   test("a 200-character title wraps to 2 lines with the full title on hover, and every text row may shrink", () => {
     const long = "Worker governor and time limits ".repeat(7).slice(0, 200);
-    const out = work(board([step("T-1", "review", { text: long, owner: "coder" })]));
+    const out = work(board([step("T-1", "review", { text: long, owner: "coder" })]), "check");
     expect(out).toContain(`title="${long}"`);
     expect(out).toMatch(/title="Worker[^"]*" class="[^"]*line-clamp-2[^"]*min-w-0/);
-    expect(out).not.toContain("truncate\" title=\"Worker"); // the title wraps, it is not cut to one line
     for (const li of out.match(/<li class="[^"]*"/g) ?? []) expect(li).toContain("min-w-0");
   });
-  test("review and blocked tasks need the owner, in plain words, on the To do tab", () => {
-    const out = text(work(board([step("T-1", "review", { owner: "coder" }), step("T-2", "review"), step("T-3", "blocked", { why: "needs the API key" })])));
-    expect(out).toContain("To do 3");
-    expect(out).toContain("Coder finished. Check it.");
-    expect(out).toContain("Item 2 Finished. Check it."); // no owner
-    expect(out).toContain("Stuck: needs the API key");
-    expect(text(work(board([step("T-4", "blocked")])))).toContain("Item 4 Stuck. Open to see why.");
-  });
-  test("a finished task the ticker flagged as not closed says why instead of Check it (T-920)", () => {
-    const out = text(work(board([step("T-1", "review", { owner: "coder", why: "Not closed: merge not detected" }), step("T-2", "review", { why: "partial" })])));
-    expect(out).toContain("Coder finished. Not closed: merge not detected.");
-    expect(out).toContain("Item 2 Finished. Check it.");
-  });
-  test("review comes before blocked, then questions", () => {
-    const w = workSummary(board([step("T-1", "blocked"), step("T-2", "review")], [{ kind: "question", text: "waits on you: Bash" }]));
-    expect(w.needs.map((n) => n.step?.id ?? n.reason)).toEqual(["T-2", "T-1", "Waiting for your answer: Bash"]);
-    expect(w.needs.map((n) => n.tone)).toEqual(["warning", "danger", "warning"]);
-  });
-  test("7 review tasks show 5 rows and Show more (2 left)", () => {
-    const out = work(board(Array.from({ length: 7 }, (_, i) => step(`T-${i + 1}`, "review"))));
-    expect(text(out)).toContain("To do 7");
+  test("7 tasks show 5 rows and Show more (2 left)", () => {
+    const out = work(board(Array.from({ length: 7 }, (_, i) => step(`T-${i + 1}`, "review"))), "check");
     expect(out.match(/<a href/g)?.length).toBe(5 + 1); // 5 rows + "See all work"
     expect(out).toContain("Show more (2 left)</button>");
-    expect(work(board([step("T-1", "review")]))).not.toContain("Show more");
+    expect(work(board([step("T-1", "review")]), "check")).not.toContain("Show more");
   });
-  test("To do lists what needs the owner first, then what waits; the other tabs' rows stay hidden", () => {
-    const out = text(work(board([step("T-1", "next", { owner: "tester" }), step("T-2", "doing"), step("T-3", "review", { owner: "coder" }), step("T-4", "next")])));
-    expect(out.indexOf("Item 3 Coder finished. Check it.")).toBeLessThan(out.indexOf("Item 1 Up next for Tester"));
-    expect(out).toContain("Item 4 Up next");
-    expect(out).not.toContain("Item 2");
-    expect(out).toContain("To do 3 Now 1 Done");
+  test("in progress: who is on it with a live dot", () => {
+    const out = work(board([step("T-1", "doing", { owner: "coder" }), step("T-2", "doing"), step("T-9", "review")]), "doing");
+    expect(out.match(/<span class="sr-only">In progress<\/span>/g)?.length).toBe(2);
+    expect(text(out)).toContain("Coder is working on it");
+    expect(text(out)).toContain("Someone is working on it");
+    expect(text(out)).not.toContain("Item 9");
   });
-  test("zero counts are never printed and the internal words are gone", () => {
-    for (const b of [board(), board([step("T-1", "next")]), board([step("T-1", "doing")]), board([step("T-1", "review")])]) {
-      const out = text(work(b));
-      expect(out).not.toMatch(/>0|\b0\b/);
-      expect(out).not.toMatch(/\b(Doing|Next|Review|Blocked)\b/);
-      expect(out).not.toMatch(/T-\d/);
-      expect(workMeta(b)).not.toMatch(/\b0\b/);
-    }
-  });
-  test("cleanup items stay on the full board, never in the widget", () => {
-    const debt: Board["debt"] = [{ kind: "unverified", text: "[verify r-a0ffe33c · risk low]", ref: "r-a0ffe33c" }, { kind: "unreleased", text: "177 unreleased changes" }, { kind: "todo", text: "a" }, { kind: "skipped", text: "b" }, { kind: "unpushed", text: "c" }];
+  test("cleanup items stay on the full board, and zero counts and task ids are never printed", () => {
+    const debt: Board["debt"] = [{ kind: "unverified", text: "[verify r-a0ffe33c · risk low]", ref: "r-a0ffe33c" }, { kind: "unreleased", text: "177 unreleased changes" }, { kind: "todo", text: "a" }];
     const out = text(dock(true, { board: board([step("T-1", "doing")], debt) }));
-    for (const bad of ["Not released", "Unverified", "TODO left", "Not checked yet", "Not in a release yet", "177 unreleased", "r-a0ffe33c", "[verify"]) expect(out).not.toContain(bad);
-    expect(out).toContain("See all work");
-    expect(out).not.toContain("Open board");
+    for (const bad of ["Not released", "Unverified", "TODO left", "177 unreleased", "r-a0ffe33c", "[verify"]) expect(out).not.toContain(bad);
+    for (const b of [board(), board([step("T-1", "next")]), board([step("T-1", "doing")])]) for (const s of [text(work(b, "next")), workMeta(b)]) expect(s).not.toMatch(/\b0\b|T-\d/);
   });
-  test("empty states", () => {
-    expect(text(work(null))).toContain("No tasks yet They appear when this manager plans work.");
-    const todo = work(board([step("T-1", "done")]));
-    expect(text(todo)).toContain("All clear Nothing is waiting on you and nothing is queued.");
-    expect(todo).toMatch(/<a href="[^"]*view=tasks[^"]*"[^>]*>Open Tasks<\/a>/);
-    expect(text(work(board([step("T-1", "next")])))).not.toContain("All clear");
-    store({ [WORK_TAB_KEY]: "doing" });
-    expect(text(work(board()))).toContain("Nothing in progress A task shows here while someone works on it.");
-    store({ [WORK_TAB_KEY]: "done" });
-    expect(text(work(board()))).toContain("Nothing finished yet Finished and cancelled tasks show here, newest first.");
-  });
-  test("the summary line while closed", () => {
+  test("it never says All clear: that is the Needs you list's to say", () => {
+    expect(text(work(null))).toBe("No tasks yet. They appear when this manager plans work.");
+    expect(text(work(board()))).toBe("Nothing queued Done");
     expect(workMeta(null)).toBe("");
-    expect(workMeta(board())).toBe("All clear");
-    expect(workMeta(board([step("T-1", "done")]))).toBe("All clear");
-    expect(workMeta(board([step("T-1", "review"), step("T-2", "blocked"), step("T-3", "doing")]))).toBe("2 need you · 1 in progress");
-    expect(workMeta(board([step("T-1", "review")]))).toBe("1 needs you");
-    expect(workMeta(board([step("T-1", "doing"), step("T-2", "next")]))).toBe("1 in progress · 1 up next");
+    expect(workMeta(board([step("T-1", "done")]))).toBe("Nothing queued");
+    expect(workMeta(board([step("T-1", "review"), step("T-2", "blocked"), step("T-3", "doing")]))).toBe("2 waiting for the team · 1 in progress");
   });
 });
 
-describe("the Work widget's tabs", () => {
-  test("a tablist with To do selected by default; the panel is labelled by its tab and tabs are touch height", () => {
-    const out = work(board([step("T-1", "review")]));
-    expect(out).toContain('role="tablist" aria-label="Work"');
-    expect(out).toMatch(/id="dock-work-tab-todo"[^>]*role="tab" aria-selected="true"/);
-    expect(out).toMatch(/id="dock-work-tab-done"[^>]*aria-selected="false"[^>]*tabindex="-1"/);
-    expect(out).toContain('role="tabpanel" id="dock-work-panel-todo" aria-labelledby="dock-work-tab-todo"');
-    expect(out).toMatch(/role="tab"[^>]*class="[^"]*h-touch/);
-  });
-  test("the chosen tab is remembered per browser; junk or blocked storage falls back to To do", () => {
+describe("the open part and what is done", () => {
+  test("the opened part is remembered per browser; none, an older tab or blocked storage opens none", () => {
     const m = store();
-    saveWorkTab("done");
+    saveWorkPart("done");
     expect(m.get(WORK_TAB_KEY)).toBe("done");
-    expect(loadWorkTab()).toBe("done");
-    store({ [WORK_TAB_KEY]: "junk" });
-    expect(loadWorkTab()).toBe("todo");
+    expect(loadWorkPart()).toBe("done");
+    saveWorkPart(null);
+    expect(loadWorkPart()).toBeNull();
+    store({ [WORK_TAB_KEY]: "todo" });
+    expect(loadWorkPart()).toBeNull();
     g.localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-    expect(loadWorkTab()).toBe("todo");
-    expect(() => saveWorkTab("doing")).not.toThrow();
-  });
-  test("In progress: who is on it with a live dot, capped at 5 with Show more", () => {
-    store({ [WORK_TAB_KEY]: "doing" });
-    const out = work(board([step("T-1", "doing", { owner: "coder" }), ...Array.from({ length: 6 }, (_, i) => step(`T-${i + 2}`, "doing")), step("T-9", "review")]));
-    expect(out).toMatch(/id="dock-work-tab-doing"[^>]*aria-selected="true"/);
-    expect(out.match(/<span class="sr-only">In progress<\/span>/g)?.length).toBe(5);
-    expect(text(out)).toContain("Coder is working on it");
-    expect(text(out)).toContain("Someone is working on it");
-    expect(out).toContain("Show more (2 left)");
-    expect(text(out)).not.toContain("Item 9");
+    expect(loadWorkPart()).toBeNull();
+    expect(() => saveWorkPart("doing")).not.toThrow();
   });
   test("Done: newest first with when each ended; before the list loads, the board's done tasks show", () => {
     const rows = doneRows([
@@ -152,11 +134,22 @@ describe("the Work widget's tabs", () => {
     expect(endedLine({ cancelled: false, at: 0 }, 3 * H)).toBe("Done 3h ago");
     expect(endedLine({ cancelled: true, at: 0 }, 2 * 24 * H)).toBe("Cancelled 2d ago");
     expect(endedLine({ cancelled: false, at: null }, H)).toBe("Done");
-    store({ [WORK_TAB_KEY]: "done" });
-    const out = text(work(board([step("T-1", "done"), step("T-2", "review")])));
-    expect(out).toContain("Done 1");
-    expect(out).toContain("Item 1 Done");
-    expect(out).not.toContain("Item 2");
+    expect(text(work(board([step("T-1", "done"), step("T-2", "review")]), "done"))).toContain("Item 1 Done");
+    expect(text(work(board(), "done"))).toContain("Nothing finished yet.");
+  });
+});
+
+describe("the closing card", () => {
+  const card = (over: Partial<Card> = {}): Card => ({ at: "2026-12-14T10:00:00Z", state: "open", done: [], debt: [], next: ["Build it"], open: 24, ...over });
+  const html = (c: Card) => text(renderToStaticMarkup(createElement(WorkCard, { card: c })));
+  const steps = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `T-${from + i}`, text: `T-${from + i} Task ${from + i}` }));
+  test("Still open: 24 is split into what is next, to check and stuck, each opening its list", () => {
+    expect(html(card({ openBy: { next: steps(7), check: steps(12, 10), stuck: steps(2, 30) } }))).toBe("21 waiting for the team 7 next 12 to check 2 stuck");
+    expect(html(card({ openBy: { next: steps(1), check: [], stuck: [] } }))).toBe("1 waiting for the team 1 next");
+  });
+  test("a card of an older host, or with only running work, keeps the number it has", () => {
+    expect(html(card())).toBe("Still open: 24 Next Build it");
+    expect(html(card({ open: 1, next: [], openBy: { next: [], check: [], stuck: [] } }))).toBe("Still open: 1");
   });
 });
 
@@ -166,9 +159,7 @@ describe("no ids for the owner", () => {
   test("neither the board nor the dock's Work widget prints T-n, report ids or the verify command", () => {
     const b = { ...board(steps, debt), now: [{ kind: "worker" as const, who: "coder", task: "T-12 Add login", last: "Edit", stalled: false }] };
     const full = renderToStaticMarkup(createElement(WorkBoard, { board: b, loading: false, error: null, onClose: () => {} }));
-    const todoTab = dock(true, { board: b });
-    store({ [WORK_TAB_KEY]: "doing" });
-    for (const out of [full, todoTab + dock(true, { board: b })].map(text)) {
+    for (const out of [full, work(b, "doing") + work(b, "check")].map(text)) {
       expect(out).not.toMatch(/T-\d/);
       expect(out).not.toContain("verify show");
       expect(out).not.toContain("r-a0ffe33c");
@@ -179,8 +170,8 @@ describe("no ids for the owner", () => {
 });
 
 describe("widget order and titles", () => {
-  test("what needs the owner first, then what runs, what comes next, people, and the rest", () => {
-    expect([...DOCK_CARD_IDS]).toEqual(["work", "nextup", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
+  test("what waits on the owner first, then the queue, what runs, what comes next, people, and the rest", () => {
+    expect([...DOCK_CARD_IDS]).toEqual(["needs", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
     expect(DOCK_CARD_TITLES.files).toBe("Images");
   });

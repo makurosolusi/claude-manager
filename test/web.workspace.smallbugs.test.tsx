@@ -4,14 +4,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { emptyView } from "../src/web/components/manager.session.model.tsx";
 import { LearningView } from "../src/web/components/workspace.dock.learning.tsx";
-import { nextUpMeta } from "../src/web/components/workspace.dock.next.tsx";
 import { asOf } from "../src/web/lib/workspace.dock.read.ts";
 import { TeamView } from "../src/web/components/workspace.team.tsx";
 import { onFreeEscape } from "../src/web/lib/escape.ts";
 import { viewStatus, viewStatusLabel } from "../src/web/lib/use.browser.canvas.ts";
 import { lastRunOf } from "../src/web/lib/workspace.floats.use.ts";
 import { botsOf } from "../src/web/lib/workspace.team.ts";
-import { WORK_TABS } from "../src/web/components/workspace.dock.work.tabs.ts";
+import { WorkBody } from "../src/web/components/workspace.dock.work.tsx";
 import { WorkspaceBrowserAgent } from "../src/web/components/workspace.browser.agent.tsx";
 import { PanelToast } from "../src/web/components/workspace.panel.ui.tsx";
 import { enterRoot, onConflictSolved, publishSave } from "../src/web/lib/workspace.badges.ts";
@@ -31,8 +30,6 @@ describe("X2 + X30: job runs", () => {
   test("a failed read is said, never shown as healthy or as nothing to do", () => {
     expect(asOf(new Date(2026, 11, 19, 14, 20).getTime())).toBe("as of 14:20");
     expect(asOf(null)).toBe("not checked");
-    expect(nextUpMeta(0, true)).toBe("Jobs not checked");
-    expect(nextUpMeta(2, true)).toBe("2 need you");
   });
 });
 
@@ -136,8 +133,11 @@ describe("X25: the arrow follows the number", () => {
   });
 });
 
-describe("X28: the Work card's tabs", () => {
-  test("have short names, so the third one is not cut", () => {
-    expect(Math.max(...WORK_TABS.map((t) => t.label.length))).toBeLessThanOrEqual(5);
+describe("X28: the Work card's parts", () => {
+  test("wrap to a next line, so none is cut", () => {
+    const steps = (["next", "review", "blocked", "doing", "done"] as const).map((state, i) => ({ id: `T-${i}`, text: "x", state }));
+    const out = renderToStaticMarkup(createElement(WorkBody, { board: { managerId: "m1", at: "", now: [], debt: [], card: null, steps } }));
+    expect(out).toMatch(/role="group" aria-label="Work" class="flex flex-wrap/);
+    for (const label of ["1 next", "1 to check", "1 stuck", "1 now", "Done"]) expect(out).toContain(`>${label}</button>`);
   });
 });

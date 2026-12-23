@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createElement, type ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Board } from "../src/board/board.types.ts";
+import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { NeedsBadge } from "../src/web/components/needs.badge.tsx";
+import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
+import { TasksView } from "../src/web/components/tasks.view.tsx";
+import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import type { Speaker } from "../src/web/lib/bot.persona.ts";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { getNeeds, subscribeNeeds } from "../src/web/lib/needs.store.ts";
+import { tabState, tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+
+// T-1053 (B2, B3, X6): one number everywhere, and "All clear" only when that is known. Every reader is rendered over the same list.
+
+// test-only fixtures
+const speaker: Speaker = { role: "manager", nickname: "Max", title: "Manager", manager: true };
+const item = (kind: NeedKind, key: string, title: string): NeedItem => ({ key, keys: [key], kind, at: Date.now() - 60_000, managerId: "m1", taskId: null, title, tone: "warning", canSnooze: false });
+const three = [item("question", "question:1", "Which colour?"), item("job", "job:a:r1", "Job failed: news"), item("crash", "crash:m1:5", "Stopped by an error")];
+const view = (o: Partial<NeedsView> = {}): NeedsView => ({ at: Date.now(), count: o.items?.length ?? 0, items: [], later: 0, partial: [], closed: [], ...o });
+// Work the old counts counted: a review, a stuck task and a question in the board's debt.
+const board: Board = { managerId: "m1", at: "2026-12-14T10:00:00Z", now: [], card: null, debt: [{ kind: "question", text: "waits on you: Bash" }], steps: [{ id: "T-1", text: "Pay", state: "review" }, { id: "T-2", text: "Ship", state: "blocked" }] };
+const quiet: DockData = { run: { speaker, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] }, session: { usedPct: 38, costUsd: 0.42 }, board: { ...board, debt: [], steps: [] }, onOpenBoard: () => {} };
+const tasks = { params: new URLSearchParams("view=tasks"), root: { id: "/p", name: "proj", path_display: "/p" }, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {} }, readOnly: false };
+const html = <P,>(c: ComponentType<P>, props: P) => renderToStaticMarkup(createElement(c as ComponentType<object>, props as object));
+const text = (s: string) => s.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const dock = (d: Partial<DockData> = {}) => text(html(ChatDock, { docked: true, ...quiet, ...d }));
+
+let stop = () => {};
+afterEach(() => { stop(); closeManagersSocket(); });
+/** The page's store holding `v`; `up` false: the live connection is down. */
+async function shows(v: NeedsView | Error, up = true) {
+  const socket = { you: up ? "loopback#1" : null, on: () => () => {} } as unknown as ManagersSocket;
+  stop = subscribeNeeds(socket, () => {}, {
+    fetch: async () => { if (v instanceof Error) throw v; return v; }, readOnly: () => false,
+    doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear: () => {} },
+  });
+  await new Promise((r) => setImmediate(r));
+}
+
+test("bell, sidebar, tab title, Tasks and Overview say the same number, whatever else is unread or open", async () => {
+  await shows(view({ items: three }));
+  expect(html(NeedsBadge, {})).toContain('aria-label="3 waiting for you"');
+  expect(html(NavGroups, { path: "/memory", range: "7d" as never })).toContain('aria-label="3 waiting for you"');
+  expect(text(html(TasksView, tasks))).toContain("Needs you (3)");
+  const over = dock({ board });
+  expect(over).toContain("Needs you 3");
+  for (const i of three) expect(over).toContain(i.title);
+  const working = [{ id: "m1", status: "needs_you", createdAt: "", lastEventAt: null }] as unknown as ManagerRow[];
+  const tab = tabStatus(tabState(getNeeds(), working, 2));
+  expect(tab).toMatchObject({ mode: "needs", count: 3 });
+  expect(titleFor(tab, "cm")).toBe("(2) ! 3 need you · cm");
+});
+
+test("at zero there is no badge, no card and no number", async () => {
+  await shows(view());
+  expect(html(NeedsBadge, {})).toBe("");
+  expect(html(ChatDock, { docked: true, ...quiet })).not.toContain('id="dock-needs"');
+  expect(text(html(TasksView, tasks))).not.toContain("Needs you (");
+  expect(titleFor(tabStatus(tabState(getNeeds(), [], 0)), "cm")).toBe("cm");
+});
+
+describe("All clear is said only when it is known", () => {
+  test("a fresh, whole, empty list says so", async () => {
+    await shows(view());
+    expect(dock()).toContain("All clear");
+  });
+  test("a task of the team, or one step waiting, never makes it a lie: something waits", async () => {
+    await shows(view({ items: three.slice(0, 1) }));
+    for (const b of [board, quiet.board]) expect(dock({ board: b })).not.toContain("All clear");
+  });
+  test("a source that could not be read is named", async () => {
+    await shows(view({ partial: ["job", "friend"] }));
+    expect(dock()).not.toContain("All clear");
+    expect(dock()).toContain("Couldn't check jobs and friends' requests");
+  });
+  test("an old list says since when", async () => {
+    await shows(view({ at: new Date(2026, 11, 23, 14, 2).getTime() }), false);
+    expect(dock()).not.toContain("All clear");
+    expect(dock()).toContain("as of 14:02");
+  });
+  test("a list that was never read says that, and an open board with nothing in it does not fill in for it", async () => {
+    await shows(new Error("host is down"));
+    expect(dock()).not.toContain("All clear");
+    expect(dock()).toContain("Couldn't check what waits on you");
+  });
+});

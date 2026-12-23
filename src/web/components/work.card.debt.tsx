@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Info, ShieldCheck } from "lucide-react";
-import type { Debt, VerifyFacts } from "../../board/board.types.ts";
+import type { Card, Debt, VerifyFacts } from "../../board/board.types.ts";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtRelative, plural } from "@/lib/format.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
+import { useTasksLink } from "@/lib/tasks.link.ts";
 
 // The closing card's debt in plain words: unverified reports as a sentence plus chips, the owner's questions, the rest as muted info.
 
@@ -103,6 +104,30 @@ export function VerifyDebt({ debt, at, onAsk }: { debt: Debt; /** When the card 
 export function DebtLine({ debt, at, onAsk }: { debt: Debt; at?: string; onAsk?: (text: string) => void }) {
   if (debt.kind === "unverified") return <VerifyDebt debt={debt} at={at} onAsk={onAsk} />;
   return <li className="text-sm">{debtLine(debt.text.replace(/^waits on you:\s*/i, ""))}</li>;
+}
+
+type OpenBy = NonNullable<Card["openBy"]>;
+const OPEN_PARTS = [["next", "next"], ["check", "to check"], ["stuck", "stuck"]] as const satisfies readonly (readonly [keyof OpenBy, string])[];
+/** How many tasks wait for the team; 0 on a card of an older host. */
+export const waitingForTeam = (card: Pick<Card, "openBy">): number => (card.openBy ? OPEN_PARTS.reduce((n, [k]) => n + card.openBy![k].length, 0) : 0);
+
+/** What "21 waiting for the team" is made of: "7 next", "12 to check", "2 stuck", each opening its tasks. */
+export function OpenParts({ openBy }: { openBy: OpenBy }) {
+  const [open, setOpen] = useState<keyof OpenBy | null>(null);
+  const link = useTasksLink();
+  const parts = OPEN_PARTS.filter(([k]) => openBy[k].length > 0);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div role="group" aria-label="Waiting for the team" className="flex flex-wrap gap-1.5">
+        {parts.map(([k, word]) => <button key={k} type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} className={cn(ACTION, open === k && "bg-accent")}>{openBy[k].length} {word}</button>)}
+      </div>
+      {open && (
+        <ul className="flex max-h-60 min-w-0 flex-col overflow-y-auto text-sm">
+          {openBy[open].map((s) => <li key={s.id} className="min-w-0"><a href={link({ task: s.id })} className="block rounded-sm py-0.5 [overflow-wrap:anywhere] hover:underline focus-ring max-sm:py-3">{stripTaskId(s.text)}</a></li>)}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 const Label = ({ children }: { children: string }) => <dt className="text-xs text-muted-foreground">{children}</dt>;

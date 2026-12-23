@@ -47,13 +47,17 @@ describe("the rule: a card shows only when it has something to say", () => {
 
 describe("what the owner stored keeps its meaning", () => {
   test("a merged card stands where the first of its parts stood", () => {
-    expect(ids(order.orderCards(["contacts", "work", "jobs", "running", "reminders", "threads", "team"])).startsWith("people,work,coming,now,")).toBe(true);
+    expect(ids(order.orderCards(["contacts", "work", "jobs", "running", "reminders", "threads", "team"])).startsWith("needs,people,work,coming,now,")).toBe(true);
     seeded({ [order.DOCK_ORDER_KEY]: ids(["team", ...OLD.filter((x) => x !== "team")]) });
-    expect(ids(order.readOrder())).toBe("now,work,coming,nextup,browser,files,notes,learning,people,telegram");
+    expect(ids(order.readOrder())).toBe("needs,now,work,coming,browser,files,notes,learning,people,telegram");
+  });
+  test("what waits on him is on top of an order that does not know it, and stays where he puts it", () => {
+    expect(order.orderCards(["people", "nextup"])[0]).toBe("needs"); // Next up is gone: its place says nothing
+    expect(ids(order.orderCards(["work", "needs", "people"])).startsWith("work,needs,people,")).toBe(true);
   });
   test("a merged card is hidden only when all its parts were hidden", () => {
     seeded({ [order.DOCK_HIDDEN_KEY]: "running,reminders,jobs,contacts,session" });
-    expect(ids(order.readHidden())).toBe("session,nextup,coming,learning");
+    expect(ids(order.readHidden())).toBe("session,coming,learning");
   });
   test("and collapsed only when all its parts were collapsed", () => {
     seeded({ [layout.DOCK_CARDS_KEY]: "threads,contacts,running,work" });
@@ -69,9 +73,9 @@ describe("what the owner stored keeps its meaning", () => {
     expect(cards(out)).toEqual(["telegram"]);
     expect(out).not.toContain('<details id="dock-telegram" open');
   });
-  test("Next up turned on stays; Learning stays only for an owner who moved it", () => {
+  test("Next up turned on leaves no empty card behind; Learning stays only for an owner who moved it", () => {
     seeded({ [order.DOCK_OPTIN_KEY]: "nextup" });
-    expect(cards(dock())).toEqual(["nextup"]);
+    expect(cards(dock())).toEqual([]);
     expect(ids(order.readHidden())).toBe("learning");
     seeded({ [order.DOCK_ORDER_KEY]: ids(["learning", ...OLD.filter((x) => x !== "learning")]) });
     expect(order.readHidden()).not.toContain("learning" as never);

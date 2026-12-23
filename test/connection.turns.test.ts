@@ -7,7 +7,6 @@ import type { ManagerRecord, TurnError } from "../src/host/host.types.ts";
 import { classifyTurn, NO_UUID_REASON, RETRY_PENDING_REASON } from "../src/host/turn.error.classify.ts";
 import { managerTurns } from "../src/nodes/nodes.managers.ts";
 import { SessionHeader } from "../src/web/components/manager.session.header.tsx";
-import { isTabError } from "../src/web/lib/tab.status.ts";
 import { noteFailure, resetFailures } from "../src/gateway/gateway.failures.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
 
@@ -212,14 +211,10 @@ describe("where the error shows", () => {
     expect(turn!.lastError).toEqual({ class: "overloaded", message: "m", at: err.at, retry: err.retry });
   });
 
-  test("the session header and the tab: ignorable or retried-ok errors are not red or stuck", () => {
+  test("the session header: ignorable or retried-ok errors are not red or stuck", () => {
     const header = (e: TurnError) => renderToStaticMarkup(createElement(SessionHeader, { manager: rec({ lastTurnOk: false, lastError: e }), costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: () => {}, onStop: () => {}, onResume: () => {}, onPin: () => {}, onRename: () => {}, onForget: () => {}, onMode: () => {} } as never));
     expect(header(err)).not.toContain('role="alert"');
     expect(header({ ...err, class: "interrupted", next: "ignore", retry: null })).not.toContain('role="alert"');
     expect(header({ ...err, next: "owner", retry: null })).toContain('role="alert"');
-    const row = (e: TurnError) => ({ ...rec({ lastTurnOk: false, lastError: e }), workers: 0 }) as never;
-    expect(isTabError(row({ ...err, next: "ignore", retry: null }), T0)).toBe(false);
-    expect(isTabError(row({ ...err, retry: { at: err.at, outcome: "running" } }), T0)).toBe(false);
-    expect(isTabError(row({ ...err, next: "owner", retry: null }), T0)).toBe(true);
   });
 });

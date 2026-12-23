@@ -113,18 +113,17 @@ interface Props {
   href: (id: number) => string;
   /** Open tasks for the inbox's "Merge into…" picker. */
   open: { id: number; title: string }[];
-  /** Tasks in progress, for the empty state. */
-  inProgress: number;
   /** Cards shown; the rest sit behind "See all", which links to the Needs you tab. Absent: the panel cap, then "Show more". */
   limit?: number;
   allHref?: string;
-  /** Show nothing (but an Undo toast) when nothing needs the owner, so the list moves up. */
-  hideEmpty?: boolean;
   onChanged: () => void;
 }
 
-/** The "Needs you" strip: what needs the owner, most urgent first, each with one reason and one main action. */
-export function AttentionStrip({ signals, now, readOnly, href, open, inProgress, limit, allHref, hideEmpty, onChanged }: Props) {
+/**
+ * The "For the team" strip: work that stands still, most urgent first, each with one reason and one main action. It is never part of
+ * the count of what waits on the owner (`useNeeds()`), and with nothing in it, it takes no room (but for an Undo toast).
+ */
+export function AttentionStrip({ signals, now, readOnly, href, open, limit, allHref, onChanged }: Props) {
   // The Accept just made, offered for Undo in a toast; an Undo that failed shows its own error toast.
   const [accepted, setAccepted] = useState<TaskListItem | null>(null);
   const [undoError, setUndoError] = useState<string | null>(null);
@@ -143,20 +142,18 @@ export function AttentionStrip({ signals, now, readOnly, href, open, inProgress,
     )}
     {undoError && <Toast tone="danger" onClose={closeError}>{undoError}</Toast>}
   </>;
-  if (hideEmpty && signals.length === 0) return toasts;
+  if (signals.length === 0) return toasts;
   return (
-    <section aria-label="Needs you" className="@container flex flex-col gap-2">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">Needs you <span className="text-muted-foreground tabular-nums">{signals.length}</span>
+    <section aria-label="For the team" className="@container flex flex-col gap-2">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">For the team <span className="text-muted-foreground tabular-nums">{signals.length}</span>
         {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">See all {signals.length}</a>}
       </h2>
       {toasts}
-      {signals.length === 0
-        ? <p className="text-xs text-muted-foreground">Nothing needs you{inProgress > 0 ? ` · ${inProgress} in progress` : ""}</p>
-        : <ul className="grid gap-2 grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3">
-            {shown.map((a) => a.kind === "inbox"
-              ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
-              : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => { setUndoError(null); setAccepted(t); }} />)}
-          </ul>}
+      <ul className="grid gap-2 grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3">
+        {shown.map((a) => a.kind === "inbox"
+          ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
+          : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => { setUndoError(null); setAccepted(t); }} />)}
+      </ul>
       {limit == null && <ShowMore left={cap.left} onMore={cap.more} />}
     </section>
   );

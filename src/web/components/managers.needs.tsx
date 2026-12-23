@@ -32,7 +32,7 @@ export function NeedsYouStrip({ approvals, requests, managers, deviceNames, canW
   return (
     <section aria-labelledby="needs-h" className="flex flex-col gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg/40 p-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="needs-h" className="text-sm font-semibold">Needs you · {items.length}</h2>
+        <h2 id="needs-h" className="text-sm font-semibold">Answer here</h2>
         <a href={NEEDS_HREF} className="inline-flex min-h-11 items-center rounded-sm text-sm underline-offset-4 outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0">Open</a>
       </div>
       <ul className="flex flex-col gap-2">

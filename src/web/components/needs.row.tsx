@@ -1,0 +1,126 @@
+import { useState, type MouseEvent } from "react";
+import type { NeedItem } from "../../needs/needs.types.ts";
+import { PUT_OFF } from "../../needs/needs.build.ts";
+import { QuestionForm } from "@/components/approval.question.tsx";
+import { useAnswer } from "@/components/approval.parts.tsx";
+import { LiveDot } from "@/components/live.dot.tsx";
+import type { NeedsActions } from "@/components/needs.act.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { Input } from "@/components/ui/input.tsx";
+import { useTaskHref } from "@/components/work.board.tsx";
+import { answerApproval } from "@/lib/managers.client.ts";
+import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
+import type { NeedRow } from "@/lib/overview.suggest.ts";
+import { refreshNeeds } from "@/lib/needs.store.ts";
+import { ago } from "@/lib/reminders.view.ts";
+import { cn } from "@/lib/cn.ts";
+import { clockAt } from "@/lib/workspace.dock.read.ts";
+import type { RequestView } from "../../server/policy.requests.api.ts";
+
+/** Longest own answer the host takes. */
+const ANSWER_MAX = 1000;
+/** From this hour "Tonight" is over. */
+const TONIGHT_HOUR = 19;
+/** A long option or command wraps inside its button; one word stays 44 px wide on a phone. */
+const WRAP = "h-auto min-h-6 max-w-full py-1 text-left whitespace-normal [overflow-wrap:anywhere] max-sm:min-w-11";
+
+export interface NeedRowProps {
+  row: NeedRow;
+  /** Who asks: the chat's name, or nothing when it is no chat's. */
+  who?: string;
+  now: number;
+  readOnly: boolean;
+  actions: NeedsActions;
+  requests: readonly RequestView[];
+  /** Runs before a link leaves the list: a drawer steps aside. */
+  onLeave?: () => void;
+}
+
+/** His own words as the answer. */
+function OwnAnswer({ id, title, busy, onSend }: { id: number; title: string; busy: boolean; onSend: (answer: string) => void }) {
+  const [text, setText] = useState("");
+  return (
+    <form className="flex min-w-0 gap-1.5" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSend(text.trim()); }}>
+      <Input id={`need-answer-${id}`} aria-label={`Your answer: ${title}`} value={text} maxLength={ANSWER_MAX} placeholder="Your answer" disabled={busy} className="h-7 flex-1 px-2 text-sm" onChange={(e) => setText(e.target.value)} />
+      <Button type="submit" size="xs" variant="outline" className="h-7" disabled={busy || !text.trim()}>Send</Button>
+    </form>
+  );
+}
+
+/** The form of a question the chat stands still for. */
+function BlockingQuestion({ ask }: { ask: NonNullable<NeedRow["ask"]> }) {
+  const { busy, error, send } = useAnswer((e) => /answered/i.test(e.serverMessage));
+  return (
+    <>
+      <QuestionForm questions={ask.questions} busy={busy} onSubmit={(answers) => void send(() => answerApproval(ask.approval, { decision: "allow", answers }), () => void refreshNeeds())} />
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+    </>
+  );
+}
+
+/** Tonight and Tomorrow, and Dismiss where the kind allows it. */
+function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number; busy: boolean; onPick: (until: "tonight" | "tomorrow" | "dismiss") => void }) {
+  const [open, setOpen] = useState(false);
+  const { later, dismiss } = PUT_OFF[item.kind];
+  const button = (label: string, onClick: () => void, name = label) => <Button key={label} type="button" size="xs" variant="ghost" className="text-muted-foreground" disabled={busy} aria-label={`${name}: ${item.title}`} onClick={onClick}>{label}</Button>;
+  if (!later) return dismiss ? button("Dismiss", () => onPick("dismiss")) : null;
+  if (!open) return button("Later", () => setOpen(true));
+  return (
+    <span role="group" aria-label={`Later: ${item.title}`} className="flex flex-wrap gap-1.5">
+      {new Date(now).getHours() < TONIGHT_HOUR && button("Tonight", () => onPick("tonight"))}
+      {button("Tomorrow", () => onPick("tomorrow"))}
+      {dismiss && button("Dismiss", () => onPick("dismiss"))}
+    </span>
+  );
+}
+
+/** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
+export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave }: NeedRowProps) {
+  const { item, link, field, tasks } = row;
+  const taskHref = useTaskHref();
+  const [writing, setWriting] = useState(false);
+  const [showing, setShowing] = useState(false);
+  const busy = item.keys.some((k) => actions.busy.has(k));
+  const meta = [who, now - item.at < 60_000 ? "just now" : `waits ${ago(now - item.at)}`, item.expiresAt ? `until ${clockAt(item.expiresAt)}` : ""].filter(Boolean).join(" · ");
+  const leave = (e: MouseEvent) => {
+    if (link?.jump) {
+      if (chatIsOpen(location.hash, item.managerId)) e.preventDefault();
+      jumpToNeed(item);
+    }
+    onLeave?.();
+  };
+  const go = link && <a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={`${link.label}: ${item.title}`}>{link.label}</a>;
+  const detail = tasks && tasks.length > 1 ? undefined : row.what ? undefined : item.detail;
+  return (
+    <li className="flex min-w-0 items-start gap-2 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>
+      <LiveDot tone={item.tone} label={item.tone === "danger" ? "Problem" : "Needs you"} pulse={false} className="mt-1.5" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <p className="text-sm font-medium [overflow-wrap:anywhere]">{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{item.title}</a> : item.title}</p>
+        <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">{meta}</p>
+        {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
+        {detail && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{detail}</p>}
+        {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
+        {!readOnly && (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {row.buttons.map((b) => (
+              <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={WRAP} disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
+                {b.label}{b.best && <span className="font-normal opacity-80">recommended</span>}
+              </Button>
+            ))}
+            {tasks && tasks.length > 1 && <Button type="button" size="xs" variant="outline" aria-expanded={showing} onClick={() => setShowing((s) => !s)}>{showing ? "Hide" : "Show"}</Button>}
+            {tasks?.length === 1 && <a href={taskHref(`T-${tasks[0]!.id}`)} onClick={onLeave} className={buttonVariants({ size: "xs", variant: "outline" })}>Show</a>}
+            {field && !field.open && !writing && <Button type="button" size="xs" variant="outline" onClick={() => setWriting(true)}>Write…</Button>}
+            {go}
+            <LaterButtons item={item} now={now} busy={busy} onPick={(until) => actions.later(item, until)} />
+          </div>
+        )}
+        {!readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={item.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />}
+        {tasks && tasks.length > 1 && (showing || readOnly) && (
+          <ul aria-label="Finished requests" className="flex min-w-0 flex-col">
+            {tasks.map((t) => <li key={t.id} className="min-w-0"><a href={taskHref(`T-${t.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{t.title}</a></li>)}
+          </ul>
+        )}
+      </div>
+    </li>
+  );
+}

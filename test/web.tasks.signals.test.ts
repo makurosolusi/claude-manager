@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { attention, inboxSuggestion, STUCK_LIVE_MS, STUCK_MS } from "../src/web/lib/tasks.signals.ts";
+import { STUCK_LIVE_MS, STUCK_MS } from "../src/board/work.state.ts";
+import { attention, inboxSuggestion } from "../src/web/lib/tasks.signals.ts";
 import { cardTitle, fileWords } from "../src/web/lib/tasks.docs.ts";
 import { boardKey, pageKey } from "../src/web/lib/tasks.board.keys.ts";
 import { REVIEW_STALE_MS, type InboxItem, type TaskListItem } from "../src/tasks/tasks.types.ts";

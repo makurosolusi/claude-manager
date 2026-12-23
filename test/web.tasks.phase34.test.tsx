@@ -26,13 +26,13 @@ test("a/b act only outside inputs and without a modifier", () => {
   expect(reviewKey("a", { ...ok, mod: true })).toBeNull();
 });
 
-test("a review item of Needs you is focusable and advertises a/b; other items are not", () => {
+test("a review item of For the team is focusable and advertises a/b; other items are not", () => {
   const t = (id: number, over: Partial<TaskListItem>): TaskListItem => ({
     id, title: `Task ${id}`, status: "todo", priority: 2, kind: null, doc: null, managerId: "m1", project: "/p", cwd: "/p", runs: 0, subtasks: 0, subtasksDone: 0,
     createdAt: 0, updatedAt: NOW, startedAt: null, estMin: null, lastRun: null, ...over,
   } as unknown as TaskListItem);
   const signals = attention([t(1, { status: "review" }), t(2, { managerId: null })], [], NOW);
-  const html = (readOnly: boolean) => renderToStaticMarkup(createElement(AttentionStrip, { signals, now: NOW, readOnly, href: (id: number) => `#/t/${id}`, open: [], inProgress: 0, onChanged: () => {} }));
+  const html = (readOnly: boolean) => renderToStaticMarkup(createElement(AttentionStrip, { signals, now: NOW, readOnly, href: (id: number) => `#/t/${id}`, open: [], onChanged: () => {} }));
   const rw = html(false);
   expect(rw.match(/aria-keyshortcuts="a b"/g)).toHaveLength(1);
   expect(rw.match(/tabindex="0"/g)).toHaveLength(1);

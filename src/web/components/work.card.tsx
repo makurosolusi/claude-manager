@@ -1,6 +1,6 @@
 import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react";
 import { CARD_NEXT_MAX, type Card } from "../../board/board.types.ts";
-import { DebtBlock, humanLine } from "@/components/work.card.debt.tsx";
+import { DebtBlock, humanLine, OpenParts, waitingForTeam } from "@/components/work.card.debt.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -40,7 +40,8 @@ interface Props {
 
 /** The closing card under the last finished reply: what got done, the debt left (in plain words), and the next 3 tasks. */
 export function WorkCard({ card, className, summary, onAsk }: Props) {
-  const { title } = cardLabel(card.state, card.debt.length, card.open);
+  const queue = waitingForTeam(card);
+  const title = card.state === "open" && queue ? `${queue} waiting for the team` : cardLabel(card.state, card.debt.length, card.open).title;
   // Amber is for unverified chips only: the frame is green when all is done, neutral otherwise.
   const tone: ToneKey = card.state === "done" ? "success" : "neutral";
   const Icon = ICON[card.state];
@@ -53,8 +54,9 @@ export function WorkCard({ card, className, summary, onAsk }: Props) {
       <dl className="flex flex-col gap-3 text-foreground">
         <List label="Done" items={done.length ? done : summary ? [summary] : []} />
         <DebtBlock debt={card.debt} at={card.at} onAsk={onAsk} />
-        <List label="Next" items={next.slice(0, CARD_NEXT_MAX)} more={more} />
+        {!queue && <List label="Next" items={next.slice(0, CARD_NEXT_MAX)} more={more} />}
       </dl>
+      {queue > 0 && <OpenParts openBy={card.openBy!} />}
     </section>
   );
 }

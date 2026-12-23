@@ -29,9 +29,13 @@ describe("Jobs header button", () => {
 });
 
 describe("Work widget See all work", () => {
-  test("opens the Tasks page filtered to the selected tab", () => {
-    const html = renderToStaticMarkup(<WorkBody board={board([step("T-1", "doing")])} />);
-    expect(html).toMatch(/<a href="[^"]*view=tasks[^"]*status=todo%2Creview%2Cblocked[^"]*"[^>]*>See all work<\/a>/);
+  test("opens the Tasks page filtered to the opened part", () => {
+    const g = globalThis as unknown as { localStorage?: unknown };
+    const saved = g.localStorage;
+    g.localStorage = { getItem: () => "check", setItem: () => {} };
+    const html = renderToStaticMarkup(<WorkBody board={board([step("T-1", "review")])} />);
+    g.localStorage = saved;
+    expect(html).toMatch(/<a href="[^"]*view=tasks[^"]*status=review[^"]*"[^>]*>See all work<\/a>/);
     expect(WORK_STATUSES.doing).toBe("in_progress");
     expect(WORK_STATUSES.done).toBe("done,cancelled");
   });
