@@ -1,8 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { managerSender } from "./peers.chat.ts";
-import { AUTO_TURN_LIMIT, type ChatCtx, type ChatMsg, type LocalManager } from "./peers.chat.types.ts";
+import type { ChatCtx, ChatMsg, LocalManager } from "./peers.chat.types.ts";
 import { getContact, type Contact } from "./peers.contacts.ts";
 import { deviceOfHandle, managerHandle } from "./peers.directory.ts";
+import { noteBudget, wakePace } from "./peers.pace.ts";
 import { mayReach } from "./peers.perms.ts";
 import { getReview, messageSettings, setDesk, type DeskState } from "./peers.review.ts";
 import { talkRefusal } from "./peers.settings.ts";
@@ -12,8 +13,10 @@ import type { Identity } from "./peers.types.ts";
 // What the two ways to answer another device's message share: the manager itself (peers.direct.ts) and the reply desk (peers.desk.ts).
 
 export interface Job { seq: number; kind: string; from_device: string; msg_id: string; target: string; thread_id: string }
-export const openJobs = (db: Database, kinds: readonly string[]): Job[] =>
-  db.query(`SELECT seq, kind, from_device, msg_id, target, thread_id FROM work WHERE done = 0 AND kind IN (${kinds.map(() => "?").join(",")}) ORDER BY seq`).all(...kinds) as Job[];
+/** The open work of these kinds, oldest first. A normal wake that the pace still holds back is left out, unless `held` asks for all: a message turn has its own pace. */
+export const openJobs = (db: Database, kinds: readonly string[], held = false): Job[] =>
+  (db.query(`SELECT seq, kind, from_device, msg_id, target, thread_id FROM work WHERE done = 0 AND kind IN (${kinds.map(() => "?").join(",")}) ORDER BY seq`).all(...kinds) as Job[])
+    .filter((j) => held || j.kind !== "wake" || wakePace(db, j).at <= Date.now());
 
 export const bodyOf = (db: Database, device: string, id: string): ChatMsg | null => {
   const row = db.query("SELECT body FROM messages WHERE from_device = ? AND id = ? AND json_valid(body)").get(device, id) as { body: string } | null;
@@ -26,7 +29,7 @@ export type Gate = { ok: true; contact: Contact; manager: LocalManager; hidden: 
 /**
  * Whether an answer to this message may go out now, written `by` the manager itself or the reply desk. Asked before a run and again
  * before the desk's reply is sent. `silent`: a blocked or gone device. A message the owner passed on by hand (kind "talk") needs no
- * call grant and no switch, as with Forward.
+ * call grant and no switch, as with Forward. How soon it may go is not asked here (peers.pace.ts).
  */
 export function gate(ctx: ChatCtx, db: Database, me: Identity, j: Job, by: "manager" | "desk"): Gate {
   const contact = getContact(db, j.from_device);
@@ -44,11 +47,9 @@ export function gate(ctx: ChatCtx, db: Database, me: Identity, j: Job, by: "mana
   const hidden = me.hiddenProjects.includes(manager.project);
   const reach = j.kind === "talk" ? !contact.perms?.deny?.includes(manager.project) : mayReach(contact, manager.project, "call");
   if (hidden || !reach) return no("this device may not message that project's managers");
-  if (ctx.paused?.(manager.id)) return { ok: false, why: "the manager is paused by its budget", hold: true };
-  if (thread.autoTurns >= AUTO_TURN_LIMIT) {
-    db.query("UPDATE threads SET needs_owner_at = COALESCE(needs_owner_at, ?) WHERE id = ?").run(Date.now(), thread.id);
-    return no(`paused after ${AUTO_TURN_LIMIT} automatic turns`);
-  }
+  const paused = ctx.paused?.(manager.id) ?? false;
+  noteBudget(db, j.target, paused);
+  if (paused) return { ok: false, why: "the manager is paused by its budget", hold: true };
   return { ok: true, contact, manager, hidden };
 }
 

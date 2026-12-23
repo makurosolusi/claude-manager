@@ -1,0 +1,1 @@
+**You always see that it records.** While recording, a small recorder stays at the top of every page with a live wave of your voice, the time, Pause and Stop; drag it wherever you like. [Open Notes](#/notes)

@@ -48,7 +48,8 @@ export async function setup(o: { trust?: "mine" | "contact"; perms?: Perms; cent
     },
   };
   const send = (over: Partial<ChatMsg> = {}, at = Date.now()): ChatMsg => {
-    const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread: newId(), members: [fox, web], text: "hi there", from: { handle: fox, name: "fox" }, ...over };
+    const m: ChatMsg = { v: 1, k: "msg", id: newId(), thread: newId(), members: [fox, web], text: `hi there ${newId()}`, // the same text again makes no turn
+ from: { handle: fox, name: "fox" }, ...over };
     recordMessage(dev.db, { id: m.id, thread: m.thread, from: friend.deviceId, body: JSON.stringify(m), at });
     expect(routeMessage(dev.db, me.deviceId, friend.deviceId, m, at)).toBe(true);
     return m;
@@ -56,7 +57,7 @@ export async function setup(o: { trust?: "mine" | "contact"; perms?: Perms; cent
   const running = new Set<string>();
   const tick = async (now = Date.now()) => {
     await Promise.all(await directTick(ctx, dev.db, running, now));
-    await deskTick(ctx, dev.db);
+    await deskTick(ctx, dev.db, now);
     await chatTick(ctx, dev.db, now + 60_000);
   };
   const row = (m: ChatMsg) => getReview(dev.db, friend.deviceId, m.id);
