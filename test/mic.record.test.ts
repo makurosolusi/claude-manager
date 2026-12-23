@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CONVERSATION_TIP } from "../src/web/components/conversation.button.tsx";
+import { CONV_BUTTON_SAY } from "../src/web/components/conversation.button.tsx";
 import { VoiceButton } from "../src/web/components/voice.button.tsx";
 import { appendTranscript, fmtClock, keepStream, MIC_MAX_MS, MIC_SAY, micError, micUnavailable, needsKey, pickMime, sendAudio, stopDue, TRANSCRIBE_PATH } from "../src/web/lib/mic.record.ts";
 import { secureHint } from "../src/web/lib/secure.context.ts";
@@ -165,5 +165,5 @@ test("the voice button starts off, dictates on a click, and says what a conversa
   expect(html.match(/focus-visible:ring-\[3px\]/g)).toHaveLength(2); // a visible focus ring on both
   expect(html).not.toContain('role="status"'); // no state label while off
   expect(html).not.toMatch(/aria-label="Talk"[^>]*disabled/);
-  expect(CONVERSATION_TIP).toContain("until you stop (Esc)");
+  expect(CONV_BUTTON_SAY("en").tip).toContain("until you stop (Esc)");
 });

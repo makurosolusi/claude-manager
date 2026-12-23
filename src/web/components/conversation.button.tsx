@@ -5,6 +5,7 @@ import { resumeLeft } from "@/lib/conversation.resume.ts";
 import { attachChat, dismissConversationNote, resumeConversation, sendNowConversation, sendsNow, startConversation, stopConversation, useAppConversation } from "@/lib/conversation.app.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { PAUSE_SAY } from "@/lib/conversation.pause.ts";
+import { words } from "../../lang/lang.ts";
 
 /** The app's one conversation (conversation.app.ts) as this chat shows it: state, the last note (and the settings link it needs), start
  *  and stop. The chat lends it its send, `working` and live box while mounted; leaving the chat does not end it (Esc, a hidden tab or
@@ -46,23 +47,35 @@ export function useConversation({ managerId, send, working, onLive }: { managerI
 /** The chip's words: with live words showing, "Listening…" while they flow; "Writing down…" while the server writes the turn down (T-877). */
 export const liveLabel = (s: ConvState, hearing: boolean): string => labelOf(hearing && s === "hearing" ? "listening" : s);
 
+/** The words of the conversation's chips and buttons. */
+export const CONV_BUTTON_SAY = words(
+  {
+    sending: (left: number) => `Sending in ${left}…`, sendNow: "Send now (Enter)",
+    tip: "Conversation: I listen, send what you say and read the reply aloud, until you stop (Esc)",
+    resume: "Resume conversation", resumeTip: "The conversation was on before the page reloaded: one click picks it up again",
+    listen: PAUSE_SAY.resume, listenTip: PAUSE_SAY.resumeTip,
+  },
+  {
+    sending: (left) => `Dikirim dalam ${left}…`, sendNow: "Kirim sekarang (Enter)",
+    tip: "Percakapan: saya mendengar, mengirim ucapan Anda, dan membacakan balasan, sampai Anda hentikan (Esc)",
+    resume: "Lanjutkan percakapan", resumeTip: "Percakapan menyala sebelum halaman dimuat ulang: sekali klik untuk melanjutkan",
+    listen: "Lanjutkan", listenTip: "Dengarkan lagi (atau ucapkan “manager lanjut”)",
+  },
+);
 /** The chip while a pause counts down to sending the turn. */
-export const pauseLabel = (left: number): string => `Sending in ${left}…`;
-export const SEND_NOW = "Send now (Enter)";
+export const pauseLabel = (left: number): string => CONV_BUTTON_SAY().sending(left);
 export { sendsNow };
 
 /** Composer icon button: 32 px on desktop with a visible focus ring, 44 px on phones. */
 export const VOICE_BTN = "inline-flex h-8 min-w-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:min-w-11";
 /** A note over the composer: no `relative` wrapper, so it sits above the whole composer (WorkspaceComposer's positioned root), clear of its chips. */
 export const VOICE_NOTE = "absolute right-2 bottom-full mb-2 flex w-72 max-w-[calc(100%-1rem)] items-start gap-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-md";
-export const CONVERSATION_TIP = "Conversation: I listen, send what you say and read the reply aloud, until you stop (Esc)";
-export const RESUME_LABEL = "Resume conversation";
-export const RESUME_TIP = "The conversation was on before the page reloaded: one click picks it up again";
 
 /** Shown while paused ("manager jeda"): listens again, like saying "manager lanjut". */
 export function ResumeButton({ onResume }: { onResume: () => void }) {
+  const t = CONV_BUTTON_SAY();
   return (
-    <button type="button" title={PAUSE_SAY.resumeTip} onClick={onResume}
-      className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{PAUSE_SAY.resume}</button>
+    <button type="button" title={t.listenTip} onClick={onResume}
+      className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{t.listen}</button>
   );
 }

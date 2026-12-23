@@ -8,6 +8,7 @@ import { listenReady, type SpeechProviderId } from "@/lib/speech.client.ts";
 import { CONV, createVad, rmsOf, speechWindows, wavOf, type Span, type Vad } from "@/lib/conversation.vad.ts";
 import { speechProbe } from "@/lib/vad.probe.ts";
 import { secureHint, type SecureEnv } from "@/lib/secure.context.ts";
+import { words } from "../../lang/lang.ts";
 
 // The chat mic: record a clip in the browser, send it to POST /api/speech/transcribe, hand back the text. Audio stays in memory.
 
@@ -30,6 +31,26 @@ export const MIC_SAY = {
   noKey: "Voice input needs a free key first. Add one in Settings › Voice.",
   network: "The recording did not reach the dashboard. Try again.",
 } as const;
+
+const MIC_WORDS = words(
+  MIC_SAY,
+  {
+    blocked: "Mikrofon diblokir untuk halaman ini. Izinkan di bilah alamat, lalu coba lagi.",
+    none: "Mikrofon tidak ditemukan. Colokkan satu, lalu coba lagi.",
+    unsupported: "Browser ini tidak bisa merekam suara di sini.",
+    short: "Terlalu pendek. Klik mikrofon, bicara, lalu klik lagi untuk berhenti.",
+    quiet: "Tidak ada ucapan yang terdengar. Klik mikrofon, bicara, lalu klik lagi untuk berhenti.",
+    failed: "Mikrofon tidak bisa dimulai. Coba lagi.",
+    noKey: "Input suara perlu kunci gratis lebih dulu. Tambahkan di Pengaturan › Suara.",
+    network: "Rekaman tidak sampai ke dasbor. Coba lagi.",
+  },
+);
+
+/** A mic sentence in the page's language (MIC_SAY is what is kept and compared); any other text as it is. */
+export function micNote(text: string): string {
+  const key = (Object.keys(MIC_SAY) as (keyof typeof MIC_SAY)[]).find((k) => MIC_SAY[k] === text);
+  return key ? MIC_WORDS()[key] : text;
+}
 
 /** The first format the browser records, or "" to let it choose. */
 export const pickMime = (supported: (type: string) => boolean): string => MIC_FORMATS.find((t) => supported(t)) ?? "";

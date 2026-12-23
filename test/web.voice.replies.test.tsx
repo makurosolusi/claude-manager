@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VoiceMenu, VoiceNote } from "../src/web/components/voice.button.tsx";
-import { applyFrame, IDLE_OFF_TEXT, viewOf, VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
+import { applyFrame, REPLIES_SAY, viewOf,VOICE_KEY_HREF, type RepliesState, type RepliesView } from "../src/web/lib/voice.replies.ts";
 
 const noop = () => {};
 const render = (view: RepliesView | null, setUp?: string) => renderToStaticMarkup(createElement(VoiceMenu, { replies: { view, turnOn: noop, turnOff: noop }, setUp }));
@@ -44,7 +44,7 @@ describe("voice replies in the voice menu", () => {
   });
 
   test("a quiet-stretch switch-off says so in plain words, until it is closed", () => {
-    const html = renderToStaticMarkup(createElement(VoiceNote, { text: IDLE_OFF_TEXT, href: null, onDismiss: noop }));
+    const html = renderToStaticMarkup(createElement(VoiceNote, { text: REPLIES_SAY("en").idle, href: null, onDismiss: noop }));
     expect(html).toContain("Voice replies turned off after a quiet stretch");
     expect(html).toContain('aria-label="Dismiss"');
   });

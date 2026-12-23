@@ -48,7 +48,7 @@ const SAY = words(
     dashLost: "The dashboard did not come back within 30 s. Check Machine › Background, or reload this page.",
     label: (state: string, summary: string) => `System: ${state}. ${summary}. Show details`, status: (state: string) => `System ${state}`,
     popover: "System status", engineTitle: "Restart the managers engine?",
-    engineBody: "Running chats and their workers keep going; the engine is back in a few seconds. Use this when the engine or the sync is stuck.",
+    engineBody: "Running chats and their helpers keep going; the engine is back in a few seconds. Use this when the engine or the sync is stuck.",
     restartEngine: "Restart engine", dashTitle: "Restart the dashboard?", dashBody: (shells: string) => `${shells} Managers and their chats keep running.`,
     shells: (n: number) => (n === 0 ? "No terminals are open in the dashboard." : `${n} open terminal${n === 1 ? "" : "s"} in the dashboard will close.`),
   },
