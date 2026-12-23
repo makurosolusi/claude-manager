@@ -65,6 +65,8 @@ async function setup(o: { path?: string; since?: number; swept?: boolean } = {})
     cleanInBase: async (_root, files) => { asked.push("clean"); return files.every((f) => f.endsWith("/a.ts")); }, // the main branch holds a.ts
     allInBase: async (_root, files) => { asked.push("clean"); return files.every((f) => f.endsWith("/a.ts")); },
     ownCommit: async (_root, sha) => sha.startsWith("merged"),
+    unmerged: async () => false,
+    tip: async () => null,
     unignored: async (_root, files) => [...files],
     branch: async () => null,
   };

@@ -245,6 +245,7 @@ export function startFinish(s: SyncCtx): Finish {
       cleanInBase: async (root, files, since) => files.length > 0 && ask(`clean ${root} ${since} ${files.join("\0")}`, () => s.git.cleanInBase(root, files, since)),
       allInBase: async (root, files, since) => ask(`all ${root} ${since} ${files.join("\0")}`, () => s.git.allInBase(root, files, since)),
       ownCommit: (root, sha, since, files) => ask(`own ${root} ${sha} ${since} ${files.join("\0")}`, () => s.git.ownCommit(root, sha, since, files)),
+      unmerged: (root, files, since) => ask(`unmerged ${root} ${since} ${files.join("\0")}`, () => s.git.unmerged(root, files, since)),
     };
     const guardClean = async (root: string, files: readonly string[], ended: number): Promise<boolean> => {
       if (!files.length) return false;
