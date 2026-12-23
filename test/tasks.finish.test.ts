@@ -1,0 +1,476 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { addQuestion, answerQuestion, closeQuestion } from "../src/tasks/questions.store.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import {
+  ASK_QUIET_MS, ASK_STALE_MS, BOOT_QUIET_MS, CHECKS_PER_TICK, FINISH_CHECK_MS, FINISH_QUIET_MS, FINISH_UNDO_MS, FINISHED_SWEEP, startFinish,
+} from "../src/tasks/tasks.finish.ts";
+import { gitCheck, type GitCheck } from "../src/tasks/tasks.git.ts";
+import { startTasks } from "../src/tasks/tasks.host.ts";
+import { addHistory, applyStep, endRun, getTask, listHistory, runsOf, updateFields, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
+import type { SyncCtx } from "../src/tasks/tasks.sync.ts";
+import type { RunEvidence, RunOutcome, Task, TaskStatus } from "../src/tasks/tasks.types.ts";
+import { fakeReg, MID, tempRepo } from "./tasks.fixture.ts";
+
+const dirs: string[] = [];
+afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+const dbPath = () => {
+  const d = mkdtempSync(join(tmpdir(), "tasks-finish-"));
+  dirs.push(d);
+  return join(d, "tasks.db");
+};
+const T0 = 1_800_000_000_000;
+const BY = "owner:loopback";
+const PROJECT = "-tmp-proj";
+let runNo = 0;
+
+const evidence = (o: Partial<RunEvidence> = {}): RunEvidence => ({ label: "DONE", status: "DONE", need: "verify", resolved: { how: "review", at: "", ref: "" }, commits: ["merged"], files: ["a.ts"], ...o });
+const add = (db: Database, t: Partial<NewTask>, at: number): Task => upsertTask(db, { project: PROJECT, cwd: "/tmp/proj", managerId: MID, title: "a task", source: "manager", ...t }, "host", at).task;
+/** A run on the task that ended at `at`; `outcome` null = still going. */
+function ran(db: Database, taskId: number, at: number, e: RunEvidence | null = evidence(), outcome: RunOutcome | null = "verified"): string {
+  const runKey = `run-${++runNo}`;
+  upsertRun(db, { managerId: MID, runKey, taskId, agentId: runKey, name: null, role: "coder", model: null, wstatus: "completed", link: "explicit", rid: null, startedAt: at, evidence: e, commits: e?.commits ?? [] });
+  if (outcome) endRun(db, MID, runKey, { outcome, endedAt: at, tokens: null });
+  return runKey;
+}
+const move = (db: Database, id: number, to: TaskStatus, by: string, at: number) => {
+  const t = getTask(db, id)!;
+  applyStep(db, t, { status: to, why: null, history: [{ kind: "status", field: "status", old: t.status, new: to }] }, by, at);
+};
+/** An owner request whose two steps are done, checked and merged. */
+function finished(db: Database, at: number, title = "tidy the page", status: TaskStatus = "in_progress") {
+  const request = add(db, { title, source: "owner", kind: "request", status }, at);
+  const steps = ["one", "two"].map((n) => add(db, { title: n, parentId: request.id, status: "done" }, at));
+  for (const s of steps) ran(db, s.id, at, evidence({ commits: [`merged-${s.id}`] }));
+  return { request, steps };
+}
+
+/** The rule over a real database, a fake clock and a git that knows one merged commit. The one-time sweep has run already. */
+async function setup(o: { path?: string; since?: number; swept?: boolean } = {}) {
+  let clock = T0;
+  const asked: string[] = [];
+  const open = new Set<string>();
+  const logs: string[] = [];
+  let during: (() => void) | null = null;
+  const git: GitCheck = {
+    merged: async (_root, sha) => { asked.push(sha); during?.(); return sha.startsWith("merged"); },
+    branchMerged: async () => { asked.push("branch"); return true; },
+    cleanInBase: async () => { asked.push("clean"); return false; },
+    branch: async () => null,
+  };
+  const reg = Object.assign(fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: PROJECT, brainKey: PROJECT, transcriptPath: null }]), { workNow: (id: string) => ({ working: open.has(id) }) });
+  const db = openTasksDb(o.path ?? dbPath());
+  const s: SyncCtx = { db, host: reg, git, log: (l) => logs.push(l), now: () => clock, record: () => null, brainDone: () => undefined, since: o.since ?? 0, reviewChecked: new Map() };
+  const finish = startFinish(s);
+  if (o.swept !== false) await finish.tick();
+  return { db, s, finish, reg, asked, open, logs, now: () => clock, wait: (ms: number) => { clock += ms; }, during: (fn: (() => void) | null) => { during = fn; },
+    status: (id: number) => getTask(db, id)!.status };
+}
+type Rig = Awaited<ReturnType<typeof setup>>;
+const code = (fn: () => unknown): string => {
+  try {
+    fn();
+  } catch (err) {
+    if (err instanceof CliError) return err.reason;
+    throw err;
+  }
+  return "ok";
+};
+
+describe("a proven request closes by itself", () => {
+  test("ten minutes after the last change, as the host, with the batch in its history", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.wait(FINISH_QUIET_MS - 1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    r.wait(1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+    const row = listHistory(r.db, request.id).items[0]!;
+    const [shown] = r.finish.closed();
+    expect(row).toMatchObject({ kind: "status", by: "host", old: "in_progress", new: "done", why: "every step checked and merged", ref: `auto:${shown!.batch}` });
+    expect(shown).toMatchObject({ at: r.now(), tasks: [{ id: request.id, title: "tidy the page" }] });
+    expect(r.finish.asks().items).toEqual([]);
+  });
+
+  test("a request without steps closes on its own run, and a cancelled step does not hold it", async () => {
+    const r = await setup();
+    const alone = add(r.db, { title: "one small thing", source: "owner", kind: "request", status: "review" }, T0);
+    const key = ran(r.db, alone.id, T0, evidence(), "unverified");
+    const { request } = finished(r.db, T0);
+    add(r.db, { title: "dropped", parentId: request.id, status: "cancelled" }, T0);
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    expect([r.status(alone.id), r.status(request.id)]).toEqual(["done", "done"]);
+    expect(runsOf(r.db, alone.id).find((x) => x.runKey === key)!.outcome).toBe("verified"); // checked after it ended
+  });
+});
+
+describe("each rule failing alone keeps it open", () => {
+  type Case = [name: string, make: (r: Rig) => number, before?: (r: Rig, id: number) => void];
+  const plain = (r: Rig) => finished(r.db, T0).request.id;
+  const withRun = (e: RunEvidence | null, outcome: RunOutcome | null = "verified") => (r: Rig) => {
+    const f = finished(r.db, T0);
+    ran(r.db, f.steps[1]!.id, T0 + 1, e, outcome);
+    return f.request.id;
+  };
+  const ask = (r: Rig, taskId: number | null) => addQuestion(r.db, { managerId: MID, project: PROJECT, taskId, text: "Blue or green?", recommend: null, options: [], askedAt: T0, source: "tool" });
+  const cases: Case[] = [
+    ["1: not a request", (r) => { const t = add(r.db, { source: "owner", status: "in_progress" }, T0); ran(r.db, t.id, T0); return t.id; }],
+    ["1: not the owner's", (r) => { const t = add(r.db, { source: "manager", kind: "request", status: "in_progress" }, T0); ran(r.db, t.id, T0); return t.id; }],
+    ["2: no run at all", (r) => add(r.db, { source: "owner", kind: "request", status: "in_progress" }, T0).id],
+    ["2: a step is open", (r) => { const f = finished(r.db, T0); const x = add(r.db, { parentId: f.request.id, status: "review" }, T0); ran(r.db, x.id, T0); return f.request.id; }],
+    ["2: a step of a step is open", (r) => { const f = finished(r.db, T0); const x = add(r.db, { parentId: f.steps[0]!.id, status: "todo" }, T0); ran(r.db, x.id, T0); return f.request.id; }],
+    ["3: a run is going", withRun(evidence(), null)],
+    ["3: not checked", withRun(evidence({ resolved: undefined }))],
+    ["3: labelled unverified", withRun(evidence({ resolved: { how: "labelled-unverified", at: "", ref: "" } }))],
+    ["3: not merged", withRun(evidence({ commits: ["merged", "elsewhere"] }))],
+    ["3: not committed", withRun(evidence({ commits: [] }))],
+    ["3: the last report says failed", withRun(evidence({ status: "FAILED", need: "none", resolved: undefined, commits: [], files: [] }), "failed")],
+    ["3: the last report says partial", withRun(evidence({ status: "PARTIAL" }), "partial")],
+    ["4: a step was closed on the manager's word", (r) => { const f = finished(r.db, T0); add(r.db, { parentId: f.request.id, status: "done" }, T0); return f.request.id; }],
+    ["4: a step's only run failed without a report", (r) => { const f = finished(r.db, T0); const x = add(r.db, { parentId: f.request.id, status: "done" }, T0); ran(r.db, x.id, T0, null, "failed"); ran(r.db, f.steps[0]!.id, T0 + 1); return f.request.id; }],
+    ["5: a question on it is open", plain, (r, id) => void ask(r, id)],
+    ["5: a question of its chat is open", plain, (r) => void ask(r, null)],
+    ["5: his answer did not reach the manager yet", plain, (r, id) => void answerQuestion(r.db, ask(r, id).id, "blue", BY, T0)],
+    ["5: it is parked on him", plain, (r, id) => void updateFields(r.db, id, { assigneeName: "owner" }, "host", T0)],
+    ["5: a turn is open", plain, (r) => void r.open.add(MID)],
+    ["5: something was written on it just now", plain, (r, id) => void addHistory(r.db, id, { kind: "comment", new: "wait" }, BY, T0 + FINISH_QUIET_MS)],
+    ["6: he reopened it", (r) => { const f = finished(r.db, T0); move(r.db, f.request.id, "done", "manager:x", T0); move(r.db, f.request.id, "in_progress", BY, T0); return f.request.id; }],
+  ];
+  for (const [name, make, before] of cases) test(name, async () => {
+    const r = await setup();
+    const id = make(r);
+    before?.(r, id);
+    const good = finished(r.db, T0, "a good one");
+    r.wait(FINISH_QUIET_MS);
+    for (let i = 0; i < 4; i++) await r.finish.tick();
+    expect(r.status(id)).toBe("in_progress");
+    // The rule itself ran: a good one beside it closed, unless the whole chat waits.
+    const chatHeld = r.open.size > 0 || name.includes("of its chat");
+    expect(r.status(good.request.id)).toBe(chatHeld ? "in_progress" : "done");
+  });
+
+  test("once the reason is gone it closes", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    const q = addQuestion(r.db, { managerId: MID, project: PROJECT, taskId: request.id, text: "Blue or green?", recommend: null, options: [], askedAt: T0, source: "tool" });
+    r.open.add(MID);
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    r.open.clear();
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    closeQuestion(r.db, q.id, "host", "gone", r.now());
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+
+  test("a change while git is asked keeps it open", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.wait(FINISH_QUIET_MS);
+    r.during(() => { addHistory(r.db, request.id, { kind: "comment", new: "one more thing" }, BY, r.now()); r.during(null); });
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+  });
+});
+
+describe("git", () => {
+  test("a merge that is not on the main branch is no proof, also when the task's branch is main; on main it is", async () => {
+    const r = await setup();
+    r.s.git = gitCheck(() => undefined);
+    const repo = tempRepo(dirs);
+    repo.git("checkout", "-q", "-b", "work");
+    const sha = repo.commit("work.txt");
+    repo.git("checkout", "-q", "-b", "side", "main");
+    repo.git("merge", "-q", "--no-ff", "-m", "Merge branch 'work'", "work");
+    const request = add(r.db, { title: "side work", source: "owner", kind: "request", status: "review", cwd: repo.dir, branch: "main" }, T0);
+    ran(r.db, request.id, T0, evidence({ commits: [sha], files: ["work.txt"] }));
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("review");
+    repo.git("checkout", "-q", "main");
+    repo.git("merge", "-q", "--no-ff", "-m", "merge", "work");
+    r.wait(FINISH_CHECK_MS - 1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("review"); // looked at every ten minutes at most
+    r.wait(1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+
+  test("five checks per tick at most, and a request that needs more still gets through", async () => {
+    const r = await setup();
+    const big = add(r.db, { title: "a long one", source: "owner", kind: "request", status: "review" }, T0);
+    ran(r.db, big.id, T0, evidence({ commits: Array.from({ length: 12 }, (_, i) => `merged${i}`) }));
+    const { request } = finished(r.db, T0);
+    r.wait(FINISH_QUIET_MS);
+    const per: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const before = r.asked.length;
+      await r.finish.tick();
+      per.push(r.asked.length - before);
+    }
+    expect(Math.max(...per)).toBe(CHECKS_PER_TICK);
+    expect([r.status(big.id), r.status(request.id)]).toEqual(["done", "done"]);
+    expect(new Set(r.asked.filter((x) => x !== "merged")).size).toBe(r.asked.filter((x) => x !== "merged").length); // no check twice
+  });
+
+  test("a slow git holds the tick, not the host", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.wait(FINISH_QUIET_MS);
+    let release = () => {};
+    r.s.git.merged = () => new Promise((ok) => { release = () => ok(true); });
+    const tick = r.finish.tick();
+    await Bun.sleep(0);
+    expect(r.finish.asks().items).toEqual([]);
+    expect(r.finish.handle({ ids: [request.id], by: BY }).tasks[0]!.status).toBe("done");
+    r.s.git.merged = async () => true;
+    release();
+    await tick;
+    expect(listHistory(r.db, request.id).items.filter((h) => h.kind === "status")).toHaveLength(1); // closed once, by him
+    expect(r.finish.closed()).toEqual([]);
+  });
+
+  test("nothing is judged in the first two minutes of a host: a chat may still be coming back", async () => {
+    const r = await setup({ since: T0, swept: false });
+    const { request } = finished(r.db, T0 - FINISH_QUIET_MS);
+    r.wait(BOOT_QUIET_MS - 1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    r.wait(1);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+});
+
+describe("Undo", () => {
+  async function closed(status: TaskStatus = "in_progress") {
+    const r = await setup();
+    const a = finished(r.db, T0, "first one", status).request;
+    const b = finished(r.db, T0, "second one", "todo").request;
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    const batch = r.finish.closed()[0]!.batch;
+    return { r, a, b, batch };
+  }
+
+  test("restores the exact old statuses, tells the manager, and they never close again", async () => {
+    const { r, a, b, batch } = await closed("review");
+    expect(r.finish.closed()).toHaveLength(1);
+    const res = r.finish.handle({ batch, undo: true, by: BY });
+    expect([res.batch, res.tasks.map((t) => [t.id, t.status, t.doneAt])]).toEqual([batch, [[a.id, "review", null], [b.id, "todo", null]]]);
+    expect(r.finish.closed()).toEqual([]);
+    await Bun.sleep(0);
+    expect(r.reg.notes).toHaveLength(1);
+    expect(r.reg.notes[0]!.text).toContain("first one");
+    for (let i = 0; i < 5; i++) {
+      r.wait(ASK_QUIET_MS);
+      await r.finish.tick();
+    }
+    expect([r.status(a.id), r.status(b.id)]).toEqual(["review", "todo"]);
+  });
+
+  test("also after the board moved on: what he or a worker moved since stays, the rest goes back", async () => {
+    const { r, a, b, batch } = await closed();
+    move(r.db, a.id, "todo", BY, r.now());
+    add(r.db, { title: "something new" }, r.now());
+    addHistory(r.db, b.id, { kind: "comment", new: "nice" }, BY, r.now());
+    expect(r.finish.closed()[0]!.tasks.map((t) => t.id)).toEqual([b.id]);
+    expect(r.finish.handle({ batch, undo: true, by: BY }).tasks.map((t) => [t.id, t.status])).toEqual([[b.id, "todo"]]);
+    expect(r.status(a.id)).toBe("todo");
+  });
+
+  test("a blocked request gets its reason back", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    applyStep(r.db, getTask(r.db, request.id)!, { status: "blocked", why: "no key", history: [{ kind: "status", field: "status", old: "in_progress", new: "blocked", why: "no key" }] }, "host", T0);
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+    r.finish.handle({ batch: r.finish.closed()[0]!.batch, undo: true, by: BY });
+    expect(getTask(r.db, request.id)).toMatchObject({ status: "blocked", why: "no key" });
+  });
+
+  test("two dashboards: the second Undo is told it is over; an old batch never touches a newer close", async () => {
+    const { r, a, batch } = await closed();
+    r.finish.handle({ batch, undo: true, by: BY });
+    expect(code(() => r.finish.handle({ batch, undo: true, by: "telegram:42" }))).toBe("conflict");
+    r.finish.handle({ ids: [a.id], by: BY });
+    expect(code(() => r.finish.handle({ batch, undo: true, by: BY }))).toBe("conflict");
+    expect(r.status(a.id)).toBe("done");
+  });
+
+  test("for 24 hours, by the owner only, for a batch that exists", async () => {
+    const { r, a, batch } = await closed();
+    expect(code(() => r.finish.handle({ batch, undo: true, by: "manager:x" }))).toBe("invalid");
+    expect(code(() => r.finish.handle({ batch: "nope", undo: true, by: BY }))).toBe("not_found");
+    expect(code(() => r.finish.handle({ batch, by: BY }))).toBe("invalid");
+    expect(code(() => r.finish.handle({ by: BY }))).toBe("invalid");
+    r.wait(FINISH_UNDO_MS + 1);
+    expect(r.finish.closed()).toEqual([]);
+    expect(code(() => r.finish.handle({ batch, undo: true, by: BY }))).toBe("conflict");
+    expect(r.status(a.id)).toBe("done");
+  });
+
+  test("a phone's Undo counts as his: it never closes again", async () => {
+    const { r, a, batch } = await closed();
+    r.finish.handle({ batch, undo: true, by: "telegram:42" });
+    r.wait(FINISH_CHECK_MS * 2);
+    await r.finish.tick();
+    expect(r.status(a.id)).toBe("in_progress");
+  });
+});
+
+describe("what cannot be proven is asked once", () => {
+  /** Steps done, one of them not merged. */
+  function unproven(r: Rig, e = evidence({ commits: ["elsewhere"] })) {
+    const f = finished(r.db, T0);
+    ran(r.db, f.steps[0]!.id, T0, e);
+    return f.request;
+  }
+
+  test("after a quiet day, with a key that changes only when the request does", async () => {
+    const r = await setup();
+    const request = unproven(r);
+    r.wait(ASK_QUIET_MS - 1);
+    await r.finish.tick();
+    expect(r.finish.asks()).toEqual({ items: [], complete: true });
+    r.wait(1);
+    const first = r.finish.asks();
+    expect(first).toEqual({ complete: true, items: [{ id: request.id, key: `finished:${request.id}:${T0}`, managerId: MID, project: PROJECT, title: "tidy the page", moved: T0, why: "merge not detected" }] });
+    r.wait(FINISH_CHECK_MS);
+    await r.finish.tick();
+    expect(r.finish.asks()).toEqual(first);
+    addHistory(r.db, request.id, { kind: "comment", new: "still going" }, BY, r.now());
+    expect(r.finish.asks().items).toEqual([]);
+  });
+
+  test("a step closed on the manager's word asks too; uncommitted, running, a question and an open turn do not", async () => {
+    const r = await setup();
+    const word = add(r.db, { title: "by word", source: "owner", kind: "request", status: "in_progress" }, T0);
+    add(r.db, { parentId: word.id, status: "done" }, T0);
+    const dirty = unproven(r, evidence({ commits: [] }));
+    const live = finished(r.db, T0).request;
+    ran(r.db, live.id, T0, null, null);
+    const asked = unproven(r);
+    addQuestion(r.db, { managerId: MID, project: PROJECT, taskId: asked.id, text: "Push it?", recommend: null, options: [], askedAt: T0, source: "tool" });
+    for (const ms of [ASK_QUIET_MS, ASK_STALE_MS]) {
+      r.wait(ms);
+      await r.finish.tick();
+      await r.finish.tick();
+      expect(r.finish.asks()).toMatchObject({ complete: true, items: [{ id: word.id }] });
+      expect(r.status(dirty.id)).toBe("in_progress");
+    }
+    r.open.add(MID);
+    expect(r.finish.asks().items).toEqual([]);
+  });
+
+  test("nothing moved for 14 days: asked, whatever its steps; not a day earlier", async () => {
+    const r = await setup();
+    const idle = add(r.db, { title: "never started", source: "owner", kind: "request" }, T0);
+    r.wait(ASK_STALE_MS - 1);
+    expect(r.finish.asks().items).toEqual([]);
+    r.wait(1);
+    expect(r.finish.asks().items.map((x) => [x.id, x.why])).toEqual([[idle.id, "no change for 14 days"]]);
+  });
+
+  test("a new host says its list is not complete until it looked", async () => {
+    const path = dbPath();
+    const r = await setup({ path });
+    unproven(r);
+    r.wait(ASK_QUIET_MS);
+    const again = startFinish(r.s);
+    expect(again.asks()).toEqual({ items: [], complete: false });
+    await again.tick();
+    expect(again.asks()).toMatchObject({ complete: true, items: [{ why: "merge not detected" }] });
+  });
+
+  test("Close all: closes what still waits, skips what runs again, and the second dashboard hears it is done", async () => {
+    const r = await setup();
+    const a = unproven(r);
+    const b = unproven(r);
+    ran(r.db, b.id, T0, null, null);
+    const done = r.finish.handle({ ids: [a.id, b.id], by: "telegram:42" });
+    expect(done.tasks.map((t) => [t.id, t.status])).toEqual([[a.id, "done"]]);
+    expect(listHistory(r.db, a.id).items[0]).toMatchObject({ by: "telegram:42", old: "in_progress", new: "done" });
+    expect(code(() => r.finish.handle({ ids: [a.id], by: BY }))).toBe("conflict");
+    expect(code(() => r.finish.handle({ ids: [b.id], by: BY }))).toBe("conflict");
+    expect(code(() => r.finish.handle({ ids: [999], by: BY }))).toBe("not_found");
+    expect(code(() => r.finish.handle({ ids: [add(r.db, {}, T0).id], by: BY }))).toBe("invalid");
+    expect(r.finish.closed()).toEqual([]); // only what closed by itself
+    expect(r.finish.handle({ batch: done.batch, undo: true, by: BY }).tasks[0]!.status).toBe("in_progress");
+  });
+});
+
+describe("the old pile", () => {
+  const sweeps = (db: Database) => db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM task_sweeps WHERE name = ?").get(FINISHED_SWEEP)!.n;
+
+  test("closes the proven ones as one batch without the wait, leaves the rest, and runs once ever", async () => {
+    const path = dbPath();
+    const r = await setup({ path, swept: false });
+    const good = [1, 2, 3, 4].map((n) => finished(r.db, T0, `old ${n}`).request);
+    const bad = finished(r.db, T0, "not merged");
+    ran(r.db, bad.steps[0]!.id, T0, evidence({ commits: ["elsewhere"] }));
+    await r.finish.tick(); // five checks are not enough for all of them
+    expect(good.map((g) => r.status(g.id))).toEqual(good.map(() => "in_progress"));
+    for (let i = 0; i < 3; i++) await r.finish.tick();
+    expect(r.finish.closed().map((c) => c.tasks.length)).toEqual([4]);
+    expect(r.status(bad.request.id)).toBe("in_progress");
+    expect(sweeps(r.db)).toBe(1);
+    const late = finished(r.db, T0, "late").request;
+    await r.finish.tick();
+    await startFinish(r.s).tick();
+    expect(r.status(late.id)).toBe("in_progress"); // from here on the ten minutes count
+  });
+
+  test("a restart in the middle closes nothing twice and still makes one batch", async () => {
+    const r = await setup({ swept: false });
+    const good = [1, 2, 3, 4].map((n) => finished(r.db, T0, `old ${n}`).request);
+    await r.finish.tick();
+    expect(sweepsOr0(r.db)).toBe(0);
+    const again = startFinish(r.s);
+    for (let i = 0; i < 3; i++) await again.tick();
+    expect(again.closed().map((c) => c.tasks.length)).toEqual([4]);
+    // The host that was replaced finishes its own pass late: the marker is taken, so it closes nothing.
+    again.handle({ batch: again.closed()[0]!.batch, undo: true, by: BY });
+    for (let i = 0; i < 3; i++) await r.finish.tick();
+    expect(good.map((g) => r.status(g.id))).toEqual(good.map(() => "in_progress"));
+    expect(sweeps(r.db)).toBe(1);
+  });
+  const sweepsOr0 = (db: Database) => (db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_sweeps'").get() ? sweeps(db) : 0);
+});
+
+describe("inside the task ticker", () => {
+  test("a request in Review waits for the one rule, and one he reopened stays open through the review check", async () => {
+    let clock = T0;
+    const repo = tempRepo(dirs);
+    const reg = fakeReg([{ id: MID, cwd: repo.dir, projectKey: PROJECT, brainKey: PROJECT, transcriptPath: null }]);
+    const t = startTasks({ reg, log: () => undefined, budgetPaused: () => false, dbPath: dbPath(), now: () => clock, everyMs: 3_600_000 });
+    t.dispose();
+    const db = t.db!;
+    clock += BOOT_QUIET_MS;
+    await t.tick(); // the sweep, on an empty board
+    const request = add(db, { title: "tidy the page", source: "owner", kind: "request", status: "review", cwd: repo.dir }, clock);
+    ran(db, request.id, clock, evidence({ commits: [repo.commit("a.ts")] }));
+    clock += FINISH_QUIET_MS - 1;
+    await t.tick();
+    expect(getTask(db, request.id)!.status).toBe("review");
+    clock += 1;
+    await t.tick();
+    expect(getTask(db, request.id)!.status).toBe("done");
+    (t.handlers["tasks.finish"] as (a: unknown) => unknown)({ batch: t.finish.closed()[0]!.batch, undo: true, by: BY });
+    for (let i = 0; i < 3; i++) {
+      clock += FINISH_CHECK_MS;
+      await t.tick();
+    }
+    expect(getTask(db, request.id)!.status).toBe("review");
+  });
+});

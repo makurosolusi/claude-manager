@@ -8,6 +8,7 @@ import { taskAnalytics, taskBounces } from "./tasks.analytics.ts";
 import { brainItemDone, syncBrain } from "./tasks.brain.ts";
 import { closeTasks } from "./tasks.close.ts";
 import { openTasksDb } from "./tasks.db.ts";
+import { startFinish, type Finish } from "./tasks.finish.ts";
 import { gitCheck } from "./tasks.git.ts";
 import { autoTaskFor } from "./tasks.link.ts";
 import { mirrorOps, nextEpoch, scopeOf, type MirrorOp, type MirrorState } from "./tasks.mirror.ts";
@@ -20,6 +21,7 @@ import { indexDocs } from "./tasks.docs.ts";
 import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
 import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, tasksByMessage } from "./tasks.inbox.ts";
 import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
+import type { TypedArgs } from "./questions.host.ts";
 import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The task system inside the host (plan §1, §9): one ticker every TASKS_TICK_MS folds the managers' TaskCreate/TaskUpdate calls,
@@ -42,6 +44,10 @@ export interface TasksDeps {
   originOf?: SyncCtx["originOf"];
   /** A new request was filed for `managerId` with this plain title; the host retitles the chat from it. */
   retitle?: (managerId: string, title: string) => void;
+  /** The owner's own message in a chat, as he wrote it: also a question or a plain "ya", which the inbox skips. Never a backfilled one. */
+  onOwnerText?: (a: TypedArgs) => void;
+  /** Tasks changed in a tick or a `tasks.*` write; the chats they belong to (none for tasks without a chat). */
+  onChanged?: (managerIds: string[]) => void;
   /** Test seams: the DB path, the clock and the interval. */
   dbPath?: string;
   now?: () => number;
@@ -109,8 +115,8 @@ const openWritten = new WeakMap<Database, string>();
 /** Ticks run per database, so the docs index runs on every DOC_INDEX_EVERY-th one. */
 const ticks = new WeakMap<Database, number>();
 
-/** One tick: each manager's mirror and runs, removed managers, Review completion, brains, then at most one token sum. */
-export async function tasksTick(s: SyncCtx): Promise<void> {
+/** One tick: each manager's mirror and runs, removed managers, Review completion, finished requests, brains, then at most one token sum. */
+export async function tasksTick(s: SyncCtx, finish: Finish): Promise<void> {
   const managers = s.host.list();
   const step = async (what: string, fn: () => Promise<void>) => {
     try {
@@ -123,6 +129,7 @@ export async function tasksTick(s: SyncCtx): Promise<void> {
   await step("removed managers", () => syncRemoved(s, new Set(managers.map((m) => m.id))));
   await step("merged review sweep", async () => void (await sweepMergedReview(s)));
   await step("review check", () => syncReview(s));
+  await step("finished requests", () => finish.tick());
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
   await step("inbox nudges", async () => {
@@ -153,14 +160,17 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
 
 const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
   "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close"] as const satisfies readonly (keyof TasksVerbs)[];
+/** What the needs list reads while the database is closed: nothing, and it says so. */
+const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], complete: false }), closed: () => [] };
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
 const UNAVAILABLE = 503;
 
 /**
  * Starts the ticker (re-entry guarded) and returns the `tasks.*` handlers, `dispose` (stops the ticker) and the DB (null when it
  * could not be opened or migrated: the host still starts, one log line and one owner notice say why, and every verb is 503).
+ * `finish` is what the "Needs you" list shows of finished requests.
  */
-export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void> } {
+export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void>; finish: Pick<Finish, "asks" | "closed"> } {
   let db: Database;
   try {
     db = openTasksDb(d.dbPath);
@@ -169,7 +179,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     d.log(`tasks: the task system is off, the host runs without it (${why})`);
     d.notify?.(`Tasks are off: ${(err as Error).message}`);
     const down = () => { throw new CliError(why, UNAVAILABLE, "server"); };
-    return { handlers: Object.fromEntries(TASK_VERBS.map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined };
+    return { handlers: Object.fromEntries([...TASK_VERBS, "tasks.finish"].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined, finish: NO_FINISH };
   }
   const now = d.now ?? Date.now;
   const logged = new Set<string>();
@@ -180,8 +190,23 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     d.log(line);
   };
   const s: SyncCtx = { db, host: d.reg, git: gitCheck(log), log, now, record: readRecord, brainDone: brainItemDone, since: now() - TASKS_TICK_MS, reviewChecked: new Map(), ...(d.originOf ? { originOf: d.originOf } : {}) };
+  const finish = startFinish(s);
+  /** For the calls out of here, which must fail neither a tick nor a verb. */
+  const guarded = (what: string, fn: () => void) => {
+    try { fn(); } catch (err) { log(`tasks: ${what} failed: ${(err as Error).message}`); }
+  };
+  const lastHistory = () => db.query<{ id: number }, []>("SELECT COALESCE(MAX(id), 0) AS id FROM task_history").get()!.id;
+  let told = lastHistory();
+  /** Reports the history rows written since the last call. */
+  const tellChanged = () => guarded("telling a task change", () => {
+    const last = lastHistory();
+    if (last === told) return;
+    const ids = db.query<{ id: string }, [number]>("SELECT DISTINCT t.manager_id AS id FROM task_history h JOIN tasks t ON t.id = h.task_id WHERE h.id > ? AND t.manager_id IS NOT NULL").all(told).map((r) => r.id);
+    told = last;
+    d.onChanged?.(ids);
+  });
   let running: Promise<void> | null = null;
-  const tick = () => (running ??= (markTick("tasks"), tasksTick(s)).finally(() => { running = null; }));
+  const tick = () => (running ??= (markTick("tasks"), tasksTick(s, finish)).finally(() => { running = null; tellChanged(); }));
   const timer = setInterval(() => void tick(), d.everyMs ?? TASKS_TICK_MS);
   timer.unref();
   const taskOf = (id: unknown) => {
@@ -220,7 +245,10 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       if (!m) throw new CliError(`no manager ${String(a?.managerId).slice(0, 60)}`, 1, "not_found");
       if (typeof a.uuid !== "string" || !a.uuid || typeof a.text !== "string") throw new CliError("uuid and text must be strings");
       if (a.channel !== "web" && a.channel !== "telegram" && a.channel !== "backfill") throw new CliError("channel must be web, telegram or backfill");
-      return capture(db, { managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid: a.uuid, text: a.text, channel: a.channel, question: a.question === true }, now());
+      const { uuid, text, channel } = a;
+      const res = capture(db, { managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid, text, channel, question: a.question === true }, now());
+      if (channel !== "backfill") guarded(`reading the owner message ${uuid} of manager ${m.id}`, () => d.onOwnerText?.({ managerId: m.id, uuid, text, channel }));
+      return res;
     },
     "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: String(a.project) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}) }) }),
     "tasks.byMessage": (a) => ({ items: tasksByMessage(db, a?.uuids) }),
@@ -234,5 +262,10 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.close": (a) => closeTasks({ db, host: d.reg, now }, a),
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
   };
-  return { handlers: verbs as HostHandlers, dispose: () => clearInterval(timer), db, tick };
+  const handlers = Object.fromEntries(Object.entries({ ...verbs, "tasks.finish": finish.handle }).map(([verb, run]) => [verb, (a: never) => {
+    const res = run(a);
+    tellChanged();
+    return res;
+  }])) as HostHandlers;
+  return { handlers, dispose: () => clearInterval(timer), db, tick, finish };
 }
