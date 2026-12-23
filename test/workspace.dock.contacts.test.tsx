@@ -89,12 +89,15 @@ describe("Contacts widget", () => {
     expect(out).toMatch(/title="Message &lt;b&gt;x&lt;\/b&gt;" class="[^"]*truncate/);
     expect(out).toMatch(/title="&lt;i&gt;p&lt;\/i&gt;" class="[^"]*truncate/);
   });
-  test("Stop messages and Allow messages sit in the opened row", () => {
-    expect(rows([contact()])).not.toContain("messages<");
-    const out = rows([contact()], "d1");
-    expect(out).toContain(">Allow messages<");
-    expect(out).toContain('aria-label="Allow budi-mbp to message my managers"');
-    expect(rows([contact({ trust: "mine", perms: { directory: true, call: true, projects: null } })], "d1")).toMatch(/Your device.*Stop messages/s);
+  test("no switch for messages; when they are off the row says so with Turn on, opened or not", () => {
+    for (const open of [null, "d1"]) {
+      const on = rows([contact({ perms: { directory: true, call: true, projects: null } })], open);
+      for (const s of ["Stop messages", "Allow messages", "Turn on"]) expect(on).not.toContain(s);
+      const off = rows([contact()], open);
+      expect(off).toContain("Messages from budi-mbp are off.");
+      expect(off).toMatch(/>Turn on<\/button>/);
+    }
+    expect(rows([contact({ blocked: true })], "d1")).not.toContain("Turn on");
   });
   test("a request shows Accept and Decline first, and never the project ticks", () => {
     const out = rows([contact(), contact({ deviceId: "d2", name: "ani", state: "pending" })], "d2");

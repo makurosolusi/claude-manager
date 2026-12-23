@@ -348,7 +348,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The reply desk answers friends' messages (peers.desk.ts); started after the listener above, so what it reports is heard.
   const desk = startDesk({
     log, ...hostChat(reg, paused), claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, model: () => loadConfigSync().tiers.basic,
-    firstUse: () => notice("friend-auto-replies", "Messages from friends and your other computers now reach your managers. A manager can only answer them; work needs your yes. Change it in Settings › Messages, or for one friend in Inbox › People."),
+    firstUse: () => notice("friend-auto-replies", "Messages from friends and your other computers now reach your managers. A manager can only answer them; work needs your yes. Stop all messages in Settings › Messages, or mute or block one friend in Inbox › People."),
   });
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
     osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)) });

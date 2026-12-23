@@ -6,7 +6,7 @@ import { AUTO_TURN_LIMIT } from "../src/peers/peers.chat.types.ts";
 import { LOOP_STOP } from "../src/web/lib/inbox.thread.view.ts";
 import { ThreadComposer } from "../src/web/components/inbox.composer.tsx";
 import {
-  InboxThread, LINE, orphanThread, ThreadBody, ThreadHeader, threadParts,
+  InboxThread, LINE, orphanThread, ThreadBody, ThreadHeader, threadOff, threadParts,
   type ThreadBodyProps, type ThreadData, type ThreadMessageView, type ThreadMeta,
 } from "../src/web/components/inbox.thread.tsx";
 import { fileLine } from "../src/web/components/peers.chat.file.tsx";
@@ -262,11 +262,27 @@ describe("the one line that says what is going on", () => {
     silent(body([msg(), byHand()], { meta: meta({ contact: { direct: undefined } }) })); // an older server names no switch
   });
   test("Turn on changes only what is off; the general switches don't touch the owner's own computer", () => {
-    expect(switchesOff(contact(), settings, "ME/web")).toBeNull();
-    expect(switchesOff(contact({ direct: false, perms: { directory: true, call: false, projects: null } }), { ...settings, talk: false, managersOff: ["ME/web", "ME/x"], devicesOff: ["THEM"] }, "ME/web"))
+    expect(switchesOff(contact(), settings, ["ME/web"])).toBeNull();
+    expect(switchesOff(contact({ direct: false, perms: { directory: true, call: false, projects: null } }), { ...settings, talk: false, managersOff: ["ME/web", "ME/x"], devicesOff: ["THEM"] }, ["ME/web"]))
       .toEqual({ perms: { call: true, direct: true }, settings: [{ talk: true }, { device: "THEM", talk: true }, { manager: "ME/web", talk: true }] });
-    expect(switchesOff(contact({ trust: "mine", direct: false }), { ...settings, talk: false }, "ME/web")).toBeNull();
-    expect(switchesOff(contact({ blocked: true, direct: false }), settings, null)).toBeNull();
+    expect(switchesOff(contact({ trust: "mine", direct: false }), { ...settings, talk: false }, ["ME/web"])).toBeNull();
+    expect(switchesOff(contact({ blocked: true, direct: false }), settings)).toBeNull();
+  });
+  test("the manager on the other side, and one of two managers here, can be turned on too", () => {
+    expect(threadOff(data([msg()]), meta({ settings: { managersOff: ["THEM/rusa"] } }), null)).toEqual({ perms: {}, settings: [{ manager: "THEM/rusa", talk: true }] });
+    const local: ThreadData = { ...data([]), thread: { ...data([]).thread, members: [{ handle: "ME/web", label: "baru" }, { handle: "ME/api", label: "kambing" }] } };
+    expect(threadOff(local, meta({ settings: { managersOff: ["ME/api", "ME/x"] } }), null)).toEqual({ perms: {}, settings: [{ manager: "ME/api", talk: true }] });
+    expect(threadOff(local, meta(), null)).toBeNull();
+  });
+  test("the owner's own computer: only a message that waits for it names the switch", () => {
+    const m = meta({ contact: { trust: "mine", direct: false } });
+    expect(threadOff(data([msg()]), m, msg())).toBeNull();
+    expect(threadOff(data([msg()]), m, msg({ why: "off" }))).toEqual({ perms: { direct: true }, settings: [] });
+  });
+  test("a project they may not see is no switch: the line says where to look, without a button that changes nothing", () => {
+    const out = body([msg({ review: plain, desk: "off", why: "off" })]);
+    expect(out).toContain("Messages from Nabila don&#x27;t reach Baru. Check what Nabila can see in Inbox › People.");
+    expect(out).not.toContain("Turn on");
   });
   test("Stop all comes first and offers Resume; what the button led to is said beside it", () => {
     const out = says({ why: "busy" }, meta({ settings: { stopAll: true }, contact: { direct: false } }));

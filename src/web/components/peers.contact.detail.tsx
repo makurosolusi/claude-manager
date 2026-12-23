@@ -1,13 +1,16 @@
-import { useState, type ReactNode } from "react";
-import { DirectSwitch } from "@/components/messages.direct.tsx";
+import { useEffect, useState, type ReactNode } from "react";
 import { MuteControl } from "@/components/messages.mute.tsx";
+import { ContactOff } from "@/components/messages.off.tsx";
 import { ManageButton } from "@/components/peers.contact.card.tsx";
 import { PeerProjects } from "@/components/peers.projects.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
+import { Fold } from "@/components/ui/fold.tsx";
+import { contactOff, turnOn } from "@/lib/inbox.thread.view.ts";
+import { fetchReview, type MessageSettings } from "@/lib/messages.client.ts";
 import { acceptDevice, deviceLine, muteTarget, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PermsPatch } from "@/lib/peers.client.ts";
 
-// The detail of one linked device, in the side panel (a full-screen sheet on a phone): what it may do here, which of this
-// device's projects it shares, its managers with Call, and Block / Unlink. Its name and managers are its own text: plain text only.
+// The detail of one linked device, in the side panel (a full-screen sheet on a phone): mute, which of this
+// device's projects it may see, its managers with Call, and Block / Unlink. Its name and managers are its own text: plain text only.
 
 /** Runs one change and reloads; `what` names it for the error line ("unlink this device"). Resolves true when it worked. */
 export type RunChange = (what: string, fn: () => Promise<unknown>) => Promise<boolean>;
@@ -50,6 +53,13 @@ function Toggle({ label, checked, disabled, hint, onChange }: { label: string; c
 /** The side panel for one contact. */
 export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint, run, onCall, onClose }: ContactDetailProps) {
   const [confirm, setConfirm] = useState(false);
+  const [settings, setSettings] = useState<MessageSettings | null>(null);
+  // Read again whenever the contact is, which includes after each change made here.
+  useEffect(() => {
+    let alive = true;
+    fetchReview().then((r) => { if (alive) setSettings(r.settings); }, (e: unknown) => console.warn(`person details: cannot read the message settings: ${e instanceof Error ? e.message : String(e)}`));
+    return () => { alive = false; };
+  }, [c]);
   const perm = (patch: PermsPatch) => void run("change what this device may do", () => setPerms(c.deviceId, patch));
   const kind = c.trust === "mine" ? "Your device" : "Friend";
   const pending = c.state === "pending";
@@ -66,31 +76,25 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
             </div>
           </Section>
         )}
-        <Section title="Permissions">
-          <Toggle label="Chat with me (always)" checked disabled />
-          {c.direct !== undefined && !c.blocked && !pending && <>
-            <DirectSwitch label="Goes straight to your managers" checked={c.direct} hint={manageHint} onChange={(on) => perm({ direct: on })} />
-            <p className="text-xs text-muted-foreground">{c.direct ? "Messages go straight to your managers; they start no work" : "Their messages wait for you"}</p>
-          </>}
-          <Toggle label="See my projects" checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
-          <Toggle label={c.trust === "mine" ? "Message my managers (uses your tokens)" : "Reply to them automatically (message only)"}
-            checked={c.perms.call} hint={manageHint} onChange={(on) => perm({ call: on })} />
-          {c.trust !== "mine" && c.direct !== undefined && <p className="text-xs text-muted-foreground">Automatic replies answer only when a message does not go straight to the manager.</p>}
-        </Section>
+        {contactOff(c, settings) && (
+          <Section title="Messages">
+            <ContactOff contact={c} settings={settings} hint={manageHint} onTurnOn={(l) => void run("turn their messages on", () => turnOn(l.device, l.on))} />
+          </Section>
+        )}
         <Section title="Notifications">
           <MuteControl name={c.name} mutedUntil={c.mutedUntil} now={now} hint={manageHint}
             onMute={(span) => void run("mute this device", () => muteTarget({ device: c.deviceId }, span))} />
           <p className="text-xs text-muted-foreground">Muted: no sound and no Telegram. Its requests still wait for you in the Inbox.</p>
         </Section>
-        <Section title="Shared projects">
-          {myProjects.length === 0 ? <p className="text-sm text-muted-foreground">This device has no projects with managers yet.</p> : (
-            <div className="flex flex-col">
-              {myProjects.map((p) => hidden.includes(p)
-                ? <Toggle key={p} label={`${p} (hidden from everyone)`} checked={false} disabled />
-                : <Toggle key={p} label={p} checked={sharesProject(c.perms, p)} hint={manageHint} onChange={() => perm(projectPatch(c.perms, p))} />)}
-            </div>
-          )}
-        </Section>
+        <Fold title={`What ${c.name} can see`} className="border-b">
+          <div className="flex flex-col px-4 py-2 sm:px-6">
+            <Toggle label="See my projects" checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
+            {myProjects.length === 0 && <p className="text-sm text-muted-foreground">This device has no projects with managers yet.</p>}
+            {myProjects.map((p) => hidden.includes(p)
+              ? <Toggle key={p} label={`${p} (hidden from everyone)`} checked={false} disabled />
+              : <Toggle key={p} label={p} checked={sharesProject(c.perms, p)} hint={manageHint} onChange={() => perm(projectPatch(c.perms, p))} />)}
+          </div>
+        </Fold>
         <Section title="Managers">
           {c.blocked ? <p className="text-sm text-muted-foreground">Blocked: nothing from this device reaches you.</p>
             : <PeerProjects projects={c.projects} onCall={pending ? undefined : onCall} />}

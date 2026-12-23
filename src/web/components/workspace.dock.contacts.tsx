@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { AtSign, Users } from "lucide-react";
 import { newestWith } from "@/components/inbox.new.tsx";
+import { ContactOff } from "@/components/messages.off.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { buildConversations, conversationHref, INVITE_HREF, type Conversation } from "@/lib/inbox.conversations.ts";
+import { turnOn } from "@/lib/inbox.thread.view.ts";
 import { QUOTE_EVENT } from "@/lib/selection.actions.ts";
 import { mentionInsert } from "@/lib/workspace.mention.manager.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -108,7 +110,7 @@ interface RowProps {
   canMention?: boolean;
 }
 
-/** One contact: dot, name, Your device/Friend, Write (their private chat), its managers, and (opened) the projects of this device it may see and the messaging button. */
+/** One contact: dot, name, Your device/Friend, Write (their private chat), its managers, and (opened) the projects of this device it may see. */
 export function ContactRow({ contact: c, myProjects = [], hidden = [], conversations = [], canMention = false, busy, open, onToggleOpen, onAct }: RowProps) {
   const pending = c.state === "pending";
   const line = contactLine(c);
@@ -127,29 +129,24 @@ export function ContactRow({ contact: c, myProjects = [], hidden = [], conversat
           : <Button size="xs" variant="outline" className={BTN} aria-label={`Write to ${c.name}`} onClick={(e) => { closeDrawer(e); openPeopleChat(c.deviceId); }}>Write</Button>}
       </div>
       {line && <p className="text-[11px] break-words text-muted-foreground">{line}</p>}
+      <ContactOff contact={c} settings={null} busy={busy} onTurnOn={(l) => onAct("turn their messages on", () => turnOn(l.device, l.on))} />
       <ContactManagers projects={c.projects} device={c.name} link={!pending && !c.blocked} canMention={canMention} conversations={conversations} />
       {open && !pending && (
-        <>
-          <fieldset className="flex min-w-0 flex-col gap-0.5 border-t pt-1" disabled={busy}>
-            <legend className="max-w-full break-words text-[11px] text-muted-foreground">Projects {c.name} may see</legend>
-            {myProjects.length === 0 && <p className="text-[11px] text-muted-foreground">This device has no projects with managers yet.</p>}
-            {myProjects.map((p) => {
-              const off = hidden.includes(p);
-              const label = off ? `${p} (hidden from everyone)` : p;
-              return (
-                <label key={p} className="flex min-h-9 items-center gap-2 max-sm:min-h-11">
-                  <input type="checkbox" checked={!off && sharesProject(c.perms, p)} disabled={off}
-                    onChange={() => onAct("change shared projects", () => setPerms(c.deviceId, projectPatch(c.perms, p)))} />
-                  <span className="min-w-0 break-words">{label}</span>
-                </label>
-              );
-            })}
-          </fieldset>
-          {!c.blocked && (
-            <Button size="sm" variant="outline" className={cn("self-start", BTN)} disabled={busy} aria-label={`${c.perms.call ? "Revoke" : "Allow"} ${c.name} to message my managers`}
-              onClick={() => onAct("change what they may do", () => setPerms(c.deviceId, { call: !c.perms.call }))}>{c.perms.call ? "Stop messages" : "Allow messages"}</Button>
-          )}
-        </>
+        <fieldset className="flex min-w-0 flex-col gap-0.5 border-t pt-1" disabled={busy}>
+          <legend className="max-w-full break-words text-[11px] text-muted-foreground">Projects {c.name} may see</legend>
+          {myProjects.length === 0 && <p className="text-[11px] text-muted-foreground">This device has no projects with managers yet.</p>}
+          {myProjects.map((p) => {
+            const off = hidden.includes(p);
+            const label = off ? `${p} (hidden from everyone)` : p;
+            return (
+              <label key={p} className="flex min-h-9 items-center gap-2 max-sm:min-h-11">
+                <input type="checkbox" checked={!off && sharesProject(c.perms, p)} disabled={off}
+                  onChange={() => onAct("change shared projects", () => setPerms(c.deviceId, projectPatch(c.perms, p)))} />
+                <span className="min-w-0 break-words">{label}</span>
+              </label>
+            );
+          })}
+        </fieldset>
       )}
     </li>
   );

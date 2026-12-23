@@ -161,9 +161,10 @@ describe("permissions", () => {
     expect(toggleProject({ directory: true, call: true, projects: null }, ["a", "b", "c"], "b")).toEqual(["a", "c"]);
   });
 
-  test("the panel shows the three permissions, shared projects and the danger zone", () => {
+  test("the panel shows what they can see, folded, and the danger zone", () => {
     const html = renderToStaticMarkup(<ContactDetail contact={budi} myProjects={["cm-feedback", "office-app"]} hidden={[]} now={NOW} run={async () => true} onCall={noop} onClose={noop} />);
-    for (const s of ["Chat with me (always)", "See my projects", "Reply to them automatically (message only)", "Shared projects", "cm-feedback", "office-app", "Danger zone", "Block", "Unlink"]) expect(html).toContain(s);
+    for (const s of ["See my projects", "cm-feedback", "office-app", "Danger zone", "Block", "Unlink"]) expect(html).toContain(s);
+    expect(html).toMatch(/<details(?![^>]* open)[^>]*><summary[^>]*>.*?What budi-mbp can see<\/summary>/);
     expect(html).toContain("#A1B2 · Friend · Seen 5m ago");
   });
 });
@@ -177,11 +178,11 @@ describe("paired phone", () => {
     for (const l of ["Connect someone", "I have a code", "Another computer of mine", "Accept", "Decline", "Cancel"]) disabledWithHint(html, l);
   });
 
-  test("the detail panel's toggles, Block and Unlink are off; Chat stays on", () => {
+  test("the detail panel's ticks, Block and Unlink are off", () => {
     const html = renderToStaticMarkup(<ContactDetail contact={budi} myProjects={["cm-feedback"]} hidden={[]} now={NOW} manageHint={PHONE_MANAGE_HINT} run={async () => true} onCall={noop} onClose={noop} />);
     disabledWithHint(html, "Block");
     disabledWithHint(html, "Unlink");
-    expect(html.match(/<input type="checkbox"[^>]*disabled=""/g)?.length).toBe(4);
+    expect(html.match(/<input type="checkbox"[^>]*disabled=""/g)?.length).toBe(2);
   });
 
   test("on a computer the same buttons are on", () => {
