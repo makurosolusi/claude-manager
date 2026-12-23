@@ -4,11 +4,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
 import { HeaderBadge } from "../src/web/components/workspace.float.shell.tsx";
-import { PanelsMenu, panelsLabel, panelsMark, panelsTotal } from "../src/web/components/workspace.floats.tsx";
 import { badgeText, chatMark, chatWords, jobsMark, jobsWords, notesMark, notesWords, remindersMark, remindersWords } from "../src/web/lib/workspace.floats.ts";
-import type { FloatBadges } from "../src/web/lib/workspace.floats.use.ts";
 
-const badges = (over: Partial<FloatBadges> = {}): FloatBadges => ({ chat: 0, notes: 0, due: 0, open: 0, jobs: { running: 0, failed: false }, ...over });
 const frame = () => renderToStaticMarkup(createElement(WorkspaceFrame, {
   rail: () => null, title: "Chat", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, minimize: () => {},
   panel: { node: null, open: true, toggle: () => {} }, children: createElement("main", null, "chat"),
@@ -74,23 +71,8 @@ describe("words", () => {
   });
 });
 
-describe("phone Panels menu", () => {
-  test("its badge is the sum, amber when a reminder is due", () => {
-    const b = badges({ chat: 2, notes: 2, open: 3, due: 1, jobs: { running: 1, failed: false } });
-    expect(panelsTotal(b)).toBe(8);
-    expect(panelsMark(b)).toEqual({ text: "8", tone: "warning" });
-    expect(panelsMark(badges())).toBeNull();
-    expect(panelsMark(badges({ jobs: { running: 0, failed: true } }))).toEqual({ text: "!", tone: "danger" });
-  });
-  test("the trigger names every total and shows the sum", () => {
-    const b = badges({ notes: 2, open: 3, due: 1 });
-    const html = renderToStaticMarkup(<PanelsMenu badges={b} />);
-    expect(html).toContain(`aria-label="${panelsLabel(b)}"`);
-    expect(html).toContain(">5<");
-    expect(html).toContain("sm:hidden");
-    expect(renderToStaticMarkup(<PanelsMenu badges={badges({ chat: 3 })} />)).toMatch(/role="menuitem" aria-label="Chat: 3 unread"/);
-  });
-  test("other pages have no Panels menu, so the top bar keeps the Chat button at every width", async () => {
+describe("the Chat button on other pages", () => {
+  test("there is no More menu there, so the top bar keeps the Chat button at every width", async () => {
     const { ChatFloat } = await import("../src/web/components/people.float.tsx");
     const cls = (html: string) => html.match(/<button[^>]*id="chat-float-toggle"[^>]*>/)![0];
     expect(cls(renderToStaticMarkup(<ChatFloat />))).toContain("max-sm:hidden");

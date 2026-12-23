@@ -12,7 +12,7 @@ test("the due chip's tooltip wrapper is bounded by its column so the chip can sh
   expect(html).toContain("overflow-hidden");
 });
 
-test("a suppressed tooltip never shows its bubble on hover or focus (Panels menu open)", () => {
+test("a suppressed tooltip never shows its bubble on hover or focus (its menu is open)", () => {
   const on = renderToStaticMarkup(<Tooltip content="x"><button>t</button></Tooltip>);
   const off = renderToStaticMarkup(<Tooltip content="x" suppressed><button>t</button></Tooltip>);
   expect(on).toContain("group-hover/tip:visible");
@@ -20,9 +20,9 @@ test("a suppressed tooltip never shows its bubble on hover or focus (Panels menu
   expect(off).not.toContain("group-focus-within/tip:visible");
 });
 
-test("the phone Panels trigger suppresses its tooltip while its menu is open", async () => {
-  const src = await Bun.file("src/web/components/workspace.floats.tsx").text();
-  expect(src).toContain('suppressed={t["aria-expanded"]}');
+test("the header's More button suppresses its tooltip while its menu is open", async () => {
+  const src = await Bun.file("src/web/components/workspace.header.more.tsx").text();
+  expect(src).toContain('suppressed={p["aria-expanded"]}');
 });
 
 test("Open Contacts link and the Telegram checkbox rows are 44 px on touch", async () => {

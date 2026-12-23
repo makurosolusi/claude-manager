@@ -46,15 +46,16 @@ export interface MoreFacts {
   badges: FloatBadges;
   /** Null until the sleep state is known: no entry yet. */
   asleep: boolean | null;
+  /** He put the companion away: an entry brings it back. His choice, so never news. */
   companionAway: boolean;
   /** Notes, Reminders and the side panel are entries too. */
   phone: boolean;
 }
-type MarkId = "notes" | "reminders" | "overview" | "working" | "messages" | "jobs" | "sleep" | "companion";
+type MarkId = "notes" | "reminders" | "overview" | "working" | "messages" | "jobs" | "sleep";
 export interface MoreMark { id: MarkId; words: string; tone: LiveTone }
 
 /** The entries with news, in menu order: each gets a dot, and together they put one on the More button. */
-export function moreMarks({ live, presence, busy, badges: b, asleep, companionAway, phone }: MoreFacts): MoreMark[] {
+export function moreMarks({ live, presence, busy, badges: b, asleep, phone }: MoreFacts): MoreMark[] {
   const all: (MoreMark | false)[] = [
     phone && b.notes > 0 && { id: "notes", words: plural(b.notes, "changed note"), tone: "neutral" },
     phone && b.open > 0 && { id: "reminders", words: b.due > 0 ? plural(b.due, "due reminder") : plural(b.open, "open reminder"), tone: b.due > 0 ? "warning" : "neutral" },
@@ -63,7 +64,6 @@ export function moreMarks({ live, presence, busy, badges: b, asleep, companionAw
     b.chat > 0 && { id: "messages", words: plural(b.chat, "unread message"), tone: "info" },
     b.jobs.running > 0 ? { id: "jobs", words: plural(b.jobs.running, "running job"), tone: "info" } : b.jobs.failed && { id: "jobs", words: "a job failed", tone: "danger" },
     asleep === true && { id: "sleep", words: "sleep mode is on", tone: "neutral" },
-    companionAway && { id: "companion", words: "the companion is hidden", tone: "neutral" },
   ];
   return all.filter((m) => m !== false);
 }
@@ -133,7 +133,7 @@ export function MoreMenu({ facts, overview, openBoard, details, onRename, onDele
           </Group>
           <Group label="Page">
             {asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name="Sleep mode" state={asleep ? "on" : "off"} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}
-            {facts.companionAway && <MoreEntry id="companion" icon={Bot} name="Show companion" mark={mark("companion")} onSelect={() => setCompanionMinimized(false)} />}
+            {facts.companionAway && <MoreEntry id="companion" icon={Bot} name="Show companion" onSelect={() => setCompanionMinimized(false)} />}
           </Group>
           <Group label="This chat">
             {openBoard && <MoreEntry id="board" icon={ListChecks} name="Open Work board" onSelect={openBoard} />}

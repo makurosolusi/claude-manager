@@ -14,8 +14,6 @@ import { useManagerRows } from "@/lib/managers.list.store.ts";
 const ORDER: Presence[] = ["working", "waiting", "idle"];
 /** Faces the phone pill shows (no "+N" there: the whole pill is the link). */
 const PHONE_FACES = 2;
-/** Faces the compact pill (Workspace header) shows before "+N". */
-const COMPACT_FACES = 2;
 
 /** What the pill shows: the managers that are on (working first), the sentence, and whether anything works right now. */
 export function presenceSummary(managers: readonly ManagerRow[], now: number): { bots: StackBot[]; text: string; live: boolean } {
@@ -38,10 +36,10 @@ const SHORTCUT = workingShortcutLabel(typeof navigator !== "undefined" && /Mac|i
 
 /**
  * Presence: faces of the managers that are on and "2 working · 3 workers"; on desktop it opens a menu of what runs where (project, manager, workers), each row a link to that chat.
- * `compact` (the Workspace header): faces only, desktop only, the sentence in its name and tooltip. Alt+Shift+W opens it through the app's one listener (openWorkingMenu).
+ * Alt+Shift+W opens it through the app's one listener (openWorkingMenu); the Workspace header has the same menu under More.
  * Reads the shared managers list (one visible-only poll); hidden when none is on or the host is down.
  */
-export function PresencePill({ compact = false }: { compact?: boolean }) {
+export function PresencePill() {
   const managers = useManagerRows() ?? [];
   const s = presenceSummary(managers, Date.now());
   // While the companion is minimized the pill stays (even with no manager on) and carries a dot: Central's row in its menu brings it back.
@@ -61,7 +59,7 @@ export function PresencePill({ compact = false }: { compact?: boolean }) {
         </button>
       )}
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}
-      {!compact && s.bots.length > 0 && (
+      {s.bots.length > 0 && (
         <a href="#/managers" className={cn(ring, "min-h-11 min-w-11 justify-center px-1 sm:hidden", LINK)}>
           <span aria-hidden className="flex items-center">
             {s.bots.slice(0, PHONE_FACES).map((b, i) => <AgentAvatar key={i} role={b.name} manager icon={botIcon(b.name)} size={22} decorative className={cn("rounded-full ring-2 ring-background", i > 0 && "-ml-2")} />)}
@@ -71,13 +69,13 @@ export function PresencePill({ compact = false }: { compact?: boolean }) {
       )}
       <span className="max-sm:hidden">
         <Popover label="Working now" align="end" trigger={(p) => (
-          <Tooltip side="bottom" content={`${compact ? s.text : "Working now"} (${SHORTCUT})${minimized ? " · companion minimized" : ""}`}>
-            <button type="button" {...p} {...{ [WORKING_TRIGGER_ATTR]: "" }} {...dock} aria-keyshortcuts="Alt+Shift+W" aria-label={compact ? `Working now: ${s.text}${minimized ? ", companion minimized" : ""}` : undefined}
-              className={cn(ring, "relative", compact ? "px-1" : "pr-3 pl-1 font-medium whitespace-nowrap text-foreground", "hover:bg-surface-hover", LINK)}>
-              {s.bots.length ? <FaceStack bots={s.bots} label="Managers on now" max={compact ? COMPACT_FACES : 3} size={22} live={s.live} />
+          <Tooltip side="bottom" content={`Working now (${SHORTCUT})${minimized ? " · companion minimized" : ""}`}>
+            <button type="button" {...p} {...{ [WORKING_TRIGGER_ATTR]: "" }} {...dock} aria-keyshortcuts="Alt+Shift+W"
+              className={cn(ring, "relative pr-3 pl-1 font-medium whitespace-nowrap text-foreground hover:bg-surface-hover", LINK)}>
+              {s.bots.length ? <FaceStack bots={s.bots} label="Managers on now" max={3} size={22} live={s.live} />
                 : <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />}
-              {!compact && s.text}
-              {!compact && minimized && <span className="sr-only">, companion minimized</span>}
+              {s.text}
+              {minimized && <span className="sr-only">, companion minimized</span>}
               {dot}
             </button>
           </Tooltip>
