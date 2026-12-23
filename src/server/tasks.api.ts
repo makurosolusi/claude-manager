@@ -9,15 +9,18 @@ import { projectKeyOf } from "../host/pins.ts";
 import { isPrivacy, maskDeep, pathFilter } from "./privacy.state.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 import { withTaskCost } from "./tasks.cost.ts";
-import type { TaskPage } from "../tasks/tasks.types.ts";
+import { briefOf } from "../tasks/tasks.brief.ts";
+import type { TaskDetail, TaskPage } from "../tasks/tasks.types.ts";
 import { cwdOf, fail, ID_MAX, INBOX, inboxArgs, inboxWritePlan, isDocWrite, isObject, str } from "./tasks.api.write.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics, /inbox,
-// /:id; POST create, /:id/priority, /:id/status, /:id/comments, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
+// /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
 // The host validates lengths; this boundary checks shapes only.
 
 const BASE = "/api/tasks";
 const ITEM = /^\/api\/tasks\/(\d{1,9})$/;
+/** One task in short, by its number as people write it (`T-12` or `12`); any other word reaches the 400 that says so. */
+const BRIEF = /^\/api\/tasks\/([^/]{1,40})\/brief$/;
 const WRITE = /^\/api\/tasks(\/\d{1,9}\/(priority|status|comments))?$/;
 const NOT_FOUND = 404;
 /** Analytics window when `since` is not given: 30 days. */
@@ -78,6 +81,8 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
     return { verb: "tasks.analytics", args: { since, project: projectParam(q.get("project")) } };
   }
   if (path === INBOX) return inboxArgs(q, projectParam(q.get("project")));
+  const brief = BRIEF.exec(path);
+  if (brief) return /^(?:t-)?\d{1,9}$/i.test(brief[1]!) ? { verb: "tasks.get", args: { id: Number(brief[1]!.replace(/^t-/i, "")) } } : fail("task: expected its number, such as T-12");
   const m = ITEM.exec(path);
   if (!m) return Response.json({ error: "not found" }, { status: NOT_FOUND });
   const historyBefore = uint(q.get("historyBefore"));
@@ -120,6 +125,7 @@ export function makeTasksModule(call: TasksHostCaller): ApiModule {
       if (denied) return denied;
       const plan = readPlan(clean(url.pathname), url.searchParams);
       if (plan instanceof Response) return plan;
+      if (BRIEF.test(clean(url.pathname))) return send(call, plan.verb, plan.args, (r) => briefOf(r as TaskDetail));
       return send(call, plan.verb, plan.args, plan.verb === "tasks.list" ? (r) => withTaskCost(db, r as TaskPage) : undefined);
     },
     async write(req, _db, pathname, session, port) {

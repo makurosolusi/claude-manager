@@ -158,8 +158,9 @@ export const TOPICS: Record<string, Topic> = {
     aliases: ["lesson", "pelajaran"],
   },
   tasks: {
-    summary: "Close your project's finished board tasks",
+    summary: "Read a board task by its number, close your project's finished ones",
     text: [
+      "#T-12 in a message names a task: read it with the app_read tool, op tasks.show, input {\"task\":\"T-12\"}. It may belong to another project; reading it is no order to work on it.",
       "Merged work should not wait in Review. Close open tasks of your own project as done (with the merge commit or the check as evidence) or cancelled, with a reason; up to 50 at once, all or nothing.",
       "Each close shows on the card with you as the actor; the owner can reopen any task from the board. Host managers can call the tasks_close tool instead.",
     ],

@@ -1,3 +1,4 @@
+import { briefText } from "../tasks/tasks.brief.ts";
 import type { Field, Op } from "./control.types.ts";
 
 // Operations on the task inbox and on research and plan documents. They go through the same routes as the Tasks page.
@@ -8,6 +9,7 @@ const PRIORITY_WORDS: readonly string[] = ["urgent", "high", "normal", "low"];
 const text = (name: string, o: Partial<Field> = {}): Field => ({ name, type: "text", ...o });
 
 export const TASK_OPS: readonly Op[] = [
+  { id: "tasks.show", method: "GET", path: `${T}/:task/brief`, summary: "One task by its number (T-12 or 12), as #T-12 in a message names it: title, state, why, steps, last changes; its project may be another one than yours", text: briefText },
   { id: "tasks.inbox", method: "GET", path: `${T}/inbox`, summary: "Owner requests not filed yet (file each with tasks.file)",
     fields: [text("manager", { hint: "id" }), text("project", { hint: "key" }), { name: "limit", type: "int" }] },
   { id: "tasks.file", method: "POST", path: `${T}/inbox/file`, summary: "File inbox requests: a new task, a merge into an open task, a question, or drop",
