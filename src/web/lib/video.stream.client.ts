@@ -1,0 +1,260 @@
+// T-1169: the smooth picture and sound of the Video widget, received over local WebRTC (browser/video.stream.ts sends
+// them). Whatever comes on the data channel was written inside the site's own page: it is untrusted, and only numbers
+// and two booleans are taken from it. Every failure ends the same way: nothing is laid over the live picture.
+import { useSyncExternalStore } from "react";
+import { call, ManagersApiError, whyOf } from "@/lib/managers.client.ts";
+
+const STREAM = "/api/browser/video/stream";
+const SOUND_KEY = "cm-video-sound";
+/** A rect and a page size are well under this. */
+const MESSAGE_MAX_CHARS = 500;
+/** The page sends at most 10 a second; faster ones wait, and only the newest is read. */
+const MESSAGE_GAP_MS = 100;
+const PAGE_MAX = 10_000;
+/** How long a browser may take to list its own loopback candidates before the answer goes as it is. */
+const GATHER_MS = 1_000;
+
+export interface Rect { x: number; y: number; w: number; h: number }
+export interface Place { rect: Rect | null; page: { w: number; h: number }; playing: boolean }
+/** Where to lay the video now: a rect in page pixels. */
+export interface Shown { rect: Rect; page: { w: number; h: number } }
+
+export interface StreamTiming {
+  tickMs: number;
+  /** No new picture for this long: the video is taken away. */
+  stallMs: number;
+  /** A playing video without a picture, or a connection that is not up, for this long: a new stream. */
+  lostMs: number;
+  /** Pauses before each new try; after the last one it gives up. */
+  retryMs: readonly number[];
+}
+const TIMING: StreamTiming = { tickMs: 500, stallMs: 2_000, lostMs: 6_000, retryMs: [500, 1_000, 2_000, 4_000, 8_000] };
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const clamp = (v: number, low: number, high: number) => Math.min(Math.max(v, low), high);
+
+/** A channel message as far as it can be trusted: bounded numbers, or null for anything else. */
+export function parsePlace(data: unknown): Place | null {
+  if (typeof data !== "string" || data.length > MESSAGE_MAX_CHARS) return null;
+  let m: { rect?: Partial<Record<keyof Rect, unknown>> | null; page?: { w?: unknown; h?: unknown } | null; playing?: unknown } | null;
+  try {
+    m = JSON.parse(data);
+  } catch {
+    return null; // not the sender's: dropped
+  }
+  const { w: pw, h: ph } = m?.page ?? {};
+  if (!finite(pw) || !finite(ph) || pw < 1 || ph < 1 || pw > PAGE_MAX || ph > PAGE_MAX) return null;
+  const { x, y, w, h } = m?.rect ?? {};
+  const rect = finite(x) && finite(y) && finite(w) && finite(h) && w > 0 && h > 0
+    ? { x: clamp(x, -pw, pw), y: clamp(y, -ph, ph), w: Math.min(w, 2 * pw), h: Math.min(h, 2 * ph) }
+    : null;
+  return { rect, page: { w: pw, h: ph }, playing: m?.playing === true };
+}
+
+// Sound: the owner's choice (remembered), and whether this browser refused to play it without a click.
+export interface SoundState {
+  on: boolean;
+  blocked: boolean;
+  /** The smooth video was given up: no sound can come to this tab. */
+  gone: boolean;
+}
+const wantsSound = (): boolean => {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== "off";
+  } catch {
+    return true; // storage is off: the default
+  }
+};
+let flags = { blocked: false, gone: false };
+let snapshot: SoundState = { on: true, ...flags };
+const listeners = new Set<() => void>();
+const soundState = (): SoundState => {
+  const on = wantsSound();
+  if (on !== snapshot.on || flags.blocked !== snapshot.blocked || flags.gone !== snapshot.gone) snapshot = { on, ...flags };
+  return snapshot;
+};
+const mark = (next: Partial<typeof flags>) => {
+  flags = { ...flags, ...next };
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => { listeners.add(l); return () => void listeners.delete(l); };
+export const useVideoSound = (): SoundState => useSyncExternalStore(subscribe, soundState, soundState);
+
+/** The running stream, so a click on a sound button reaches its element inside the click itself. */
+let running: (() => void) | null = null;
+
+export function setVideoSound(on: boolean): void {
+  try {
+    localStorage.setItem(SOUND_KEY, on ? "on" : "off");
+  } catch (e) {
+    console.warn(`video stream: the sound choice could not be saved: ${whyOf(e)}`);
+  }
+  mark({ blocked: false });
+  running?.();
+}
+
+/** A click in the picture: the moment a browser allows the sound it refused before. */
+export const unlockVideoSound = (): void => {
+  if (flags.blocked) setVideoSound(true);
+};
+
+/**
+ * Connects `video` to the running session's stream and keeps it connected. `onShow` gets where to lay it, or null
+ * while it must not be seen. Returns the function that closes everything.
+ */
+export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown | null) => void, timing: StreamTiming = TIMING): () => void {
+  if (typeof RTCPeerConnection === "undefined") return () => {};
+  let closed = false;
+  let tries = 0;
+  let turn = 0;
+  let pc: RTCPeerConnection | null = null;
+  let channel: RTCDataChannel | null = null;
+  let place: Place | null = null;
+  let frameAt: number | null = null;
+  /** Since when a playing video is waited for, or the connection is down. */
+  let waitingSince: number | null = null;
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let pending: string | null = null;
+  let gate: ReturnType<typeof setTimeout> | null = null;
+
+  const show = () => {
+    const fresh = frameAt !== null && Date.now() - frameAt < timing.stallMs;
+    onShow(fresh && place?.rect && pc?.connectionState === "connected" ? { rect: place.rect, page: place.page } : null);
+  };
+
+  const sendSound = () => {
+    if (channel?.readyState === "open") channel.send(JSON.stringify({ sound: wantsSound() }));
+  };
+  const play = () => {
+    if (!video.srcObject) return;
+    video.muted = !wantsSound() || flags.blocked;
+    void video.play()?.catch((e: Error) => {
+      if (e.name !== "NotAllowedError") return; // a newer stream replaced this one
+      mark({ blocked: true });
+      video.muted = true;
+      void video.play()?.catch((again: Error) => console.warn(`video stream: muted play failed: ${again.message}`));
+    });
+  };
+  const applySound = () => { play(); sendSound(); };
+
+  const onFrame = () => {
+    if (closed) return;
+    frameAt = Date.now();
+    tries = 0;
+    show();
+    video.requestVideoFrameCallback(onFrame);
+  };
+
+  const teardown = () => {
+    turn++;
+    if (gate) clearTimeout(gate);
+    gate = pending = null;
+    pc?.close();
+    pc = channel = place = frameAt = waitingSince = null;
+    video.srcObject = null;
+    onShow(null);
+  };
+
+  const lost = (why: string) => {
+    if (closed) return;
+    teardown();
+    const pause = timing.retryMs[tries++];
+    if (pause === undefined) {
+      console.warn(`video stream: given up, the live picture stays: ${why}`);
+      mark({ gone: true });
+      return;
+    }
+    retry = setTimeout(() => void connect(), pause);
+  };
+
+  const read = () => {
+    const next = pending === null ? null : parsePlace(pending);
+    pending = null;
+    if (!next) return;
+    place = next;
+    show();
+  };
+  const receive = (data: unknown) => {
+    if (typeof data !== "string" || data.length > MESSAGE_MAX_CHARS) return;
+    pending = data;
+    if (gate) return;
+    read();
+    gate = setTimeout(() => { gate = null; read(); }, MESSAGE_GAP_MS);
+  };
+
+  async function connect(): Promise<void> {
+    retry = null;
+    const mine = ++turn;
+    const current = () => !closed && mine === turn;
+    try {
+      const { offer, key } = await call<{ offer: RTCSessionDescriptionInit; key: string }>("POST", STREAM, {});
+      if (!current()) return;
+      const peer = new RTCPeerConnection();
+      pc = peer;
+      waitingSince = Date.now();
+      const media = new MediaStream();
+      peer.ontrack = (e) => {
+        media.addTrack(e.track);
+        video.srcObject = media;
+        play();
+      };
+      peer.ondatachannel = (e) => {
+        if (e.channel.label !== "cm") return;
+        channel = e.channel;
+        channel.onopen = sendSound;
+        channel.onmessage = (m) => { if (current()) receive(m.data); };
+        channel.onclose = () => { if (current()) lost("the page closed the channel"); };
+        sendSound();
+      };
+      peer.onconnectionstatechange = () => {
+        if (!current()) return;
+        if (peer.connectionState === "failed" || peer.connectionState === "closed") lost(`connection ${peer.connectionState}`);
+        else show();
+      };
+      await peer.setRemoteDescription(offer);
+      await peer.setLocalDescription(await peer.createAnswer());
+      await new Promise<void>((done) => {
+        const check = () => peer.iceGatheringState === "complete" && done();
+        peer.onicegatheringstatechange = check;
+        check();
+        setTimeout(done, GATHER_MS);
+      });
+      if (!current()) return;
+      const answer = peer.localDescription!;
+      await call("POST", `${STREAM}/answer`, { key, answer: { type: answer.type, sdp: answer.sdp } });
+    } catch (e) {
+      // 409: a newer stream took the page over; it is asked again like any other failure.
+      if (current()) lost(e instanceof ManagersApiError ? `HTTP ${e.status}: ${e.message}` : whyOf(e));
+    }
+  }
+
+  const tick = setInterval(() => {
+    if (!pc) return;
+    show();
+    // A tab in the background presents no pictures: that is no stall.
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      waitingSince = null;
+      return;
+    }
+    const now = Date.now();
+    const down = pc.connectionState !== "connected";
+    const starved = !!place?.playing && !!place.rect && (frameAt === null || now - frameAt >= timing.stallMs);
+    if (!down && !starved) waitingSince = null;
+    else if (waitingSince === null) waitingSince = now;
+    else if (now - waitingSince >= timing.lostMs) lost(down ? "not connected" : "no picture arrives");
+  }, timing.tickMs);
+
+  running = applySound;
+  mark({ blocked: false, gone: false });
+  video.requestVideoFrameCallback?.(onFrame);
+  void connect();
+
+  return () => {
+    closed = true;
+    clearInterval(tick);
+    if (retry) clearTimeout(retry);
+    teardown();
+    if (running === applySound) running = null;
+    mark({ blocked: false, gone: false });
+  };
+}

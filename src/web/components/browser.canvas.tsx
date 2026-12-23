@@ -107,7 +107,7 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
       {!view.size && !runsOutside(view.status, id) && <span className="text-xs text-muted-foreground">{placeholder}</span>}
       {note && <span role="alert" className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-2 py-1 text-xs text-white">{note}</span>}
       {input && <textarea ref={keys} aria-label="Keyboard input for the page" autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}
-      <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
+      <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
         {chip && showChip(view.status) && <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", runsOutside(view.status, id) ? "bg-black/60 text-white" : CHIP[view.status])}>{viewStatusLabel(view.status, id)}</span>}
         {stage && (
           <button type="button" onClick={fullscreen} aria-label="Full screen" title="Full screen" className="rounded bg-black/60 p-1 text-white hover:bg-black/80">
