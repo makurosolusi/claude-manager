@@ -169,24 +169,26 @@ function wellFormed(msg: ChatMsg): boolean {
 
 /**
  * Stores a message another device sent and routes it, as one step: when anything fails, nothing of it is left and it can be tried again.
- * The listeners hear of it once it is stored. Only routed when the id inside is the envelope's (`m.id`): the work it makes finds the
- * stored message by that id. False when it was here already.
+ * The listeners hear of it once it is stored. Of a "refused" one only the id is kept, so that it is known when it comes again: its words
+ * are in no conversation, whichever it names. The id inside must be the envelope's (`m.id`): the work it makes finds the stored message
+ * by that id. "known" when it was here already.
  */
-export function takeIn(db: Database, me: string, m: { id: string; from: string; body: string; at: number }, msg: Record<string, unknown>): boolean {
+export function takeIn(db: Database, me: string, m: { id: string; from: string; body: string; at: number }, msg: Record<string, unknown>): "taken" | "refused" | "known" {
   const told: ReviewArrival[] = [];
-  let fresh: boolean;
+  let how: "taken" | "refused" | "known";
   untold = told;
   try {
-    fresh = db.transaction(() => {
-      if (!recordMessage(db, { ...m, thread: typeof msg.thread === "string" ? msg.thread : "" })) return false;
-      if (msg.id === m.id) routeMessage(db, me, m.from, msg as unknown as ChatMsg);
-      return true;
+    how = db.transaction(() => {
+      if (!recordMessage(db, { ...m, thread: typeof msg.thread === "string" ? msg.thread : "" })) return "known";
+      if (msg.id === m.id && routeMessage(db, me, m.from, msg as unknown as ChatMsg)) return "taken";
+      db.query("UPDATE messages SET body = '{}', thread_id = '' WHERE from_device = ? AND id = ?").run(m.from, m.id);
+      return "refused";
     }).immediate();
   } finally {
     untold = null;
   }
   told.forEach(tell);
-  return fresh;
+  return how;
 }
 
 /**
@@ -208,6 +210,7 @@ export function routeMessage(db: Database, me: string, fromDevice: string, msg: 
     return true;
   }
   if (remote && msg.k !== "dir?") noteHeard(db, fromDevice, false, now);
+  if (msg.k === "rcpt") return true; // stored for applyReceipts (peers.receipts.ts), which reads it
   if (msg.k === "call" || msg.k === "dir?") {
     if (remote && !allow(db, `ask:${fromDevice}`, ASKS_PER_HOUR, now)) return false;
     if (remote && msg.k === "dir?") noteHeard(db, fromDevice, true, now);
@@ -338,7 +341,7 @@ export function readThread(db: Database, id: string, me: string, markRead = true
     } catch {
       continue; // not a chat message we wrote or accepted: nothing to show
     }
-    if (m.k !== "msg") continue;
+    if (m.k !== "msg" || typeof (m.from as Partial<Sender> | null | undefined)?.handle !== "string") continue; // versions up to 3.31 also kept what they refused
     const file = fileOf(m);
     out.push({ id: r.id, device: r.from_device, from: m.from, text: line(m.text, TEXT_MAX), at: r.at, read: r.read_at !== null || r.from_device === me, mine: r.from_device === me, ...(file ? { file } : {}), ...(isAuto(m) ? { auto: true } : {}) });
   }

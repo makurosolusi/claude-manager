@@ -144,8 +144,10 @@ async function handle(ctx: InboxCtx, db: Database, me: Identity, m: EarlyEnvelop
     if (!(await handleMesh(ctx, db, me, c, msg))) out.dropped++;
     return;
   }
-  if (!takeIn(db, me.deviceId, { id: m.id, from: m.from, body: plain, at: m.at }, msg)) return;
+  const how = takeIn(db, me.deviceId, { id: m.id, from: m.from, body: plain, at: m.at }, msg);
+  if (how === "known") return;
   out.stored++;
+  if (how === "refused") return; // only its id is there
   // Its file is checked and kept under peers/files (never opened for a manager), unless review turned the message away on arrival.
   const review = getReview(db, m.from, m.id)?.state;
   if (msg.k === "msg" && review !== "limited" && review !== "rejected") keepAttachment(msg.data, ctxDir(ctx));
