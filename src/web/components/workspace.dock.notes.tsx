@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { NoteKindIcon } from "@/components/notes.filter.tsx";
 import { ShowMore, SHOW_MORE_WIDGET, useShowMore } from "@/components/show.more.tsx";
-import { StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -24,9 +24,12 @@ import { BADGE_POLL_MS, changedSince, readSeen, SEEN_KEY } from "@/lib/workspace
 export const NOTES_SHOWN = SHOW_MORE_WIDGET;
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** The header: "12 notes · 2 new" (new = changed since the owner last opened Notes); a part with nothing in it is left out. */
-export function notesMeta(total: number, fresh: number): string {
-  return [total ? `${total} ${total === 1 ? "note" : "notes"}` : "", fresh ? `${fresh} new` : ""].filter(Boolean).join(" · ");
+/** The notes the card lists; with a plus when there are more than one read brings. */
+export const notesCount = ({ items, total }: { items: readonly NoteMeta[]; total: number }) => cardCount(items.length, "note", "notes", { more: total > items.length });
+
+/** The header: "12 notes · 2 new" (new = changed since the owner last opened Notes); a part with nothing in it, or that `count` says, is left out. */
+export function notesMeta(total: number, fresh: number, count?: CardCount): string {
+  return [total && total !== count?.n ? `${total} ${total === 1 ? "note" : "notes"}` : "",fresh ? `${fresh} new` : ""].filter(Boolean).join(" · ");
 }
 
 /** A manager's note counts as news for this long. */
@@ -40,12 +43,13 @@ export function managerNotes(items: readonly NoteMeta[], { chat, root, now }: { 
 }
 
 /** "robin wrote a note 10m ago", "3 new notes, the last by robin 10m ago". */
-export function noteNews(news: readonly NoteMeta[], nameOf: ManagerNameOf, now: number): string {
+export function noteNews(news: readonly NoteMeta[], nameOf: ManagerNameOf, now: number, count?: CardCount): string {
   const last = news[0];
   if (!last) return "";
   const who = authorName(last.createdBy, nameOf);
   const when = ago(last.created, now).toLowerCase(); // "Just now" stands inside a sentence here
-  return news.length === 1 ? `${who} wrote a note ${when}` : `${news.length} new notes, the last by ${who} ${when}`;
+  if (news.length === 1) return `${who} wrote a note ${when}`;
+  return `${news.length === count?.n ? "" : `${news.length} new notes, `}the last by ${who} ${when}`;
 }
 
 /** The notes, read with the page's token (`listNotes`) every BADGE_POLL_MS while the tab is visible; a failed read keeps the last list. */
@@ -122,9 +126,12 @@ export function useNotesCard(on: boolean, kept: boolean, { chat, root }: { chat?
   const nameOf = useManagerNames();
   const news = managerNotes(read.data?.items ?? [], { chat, root, now });
   const fresh = kept && read.data ? changedSince(read.data.items, readSeen(SEEN_KEY.notes, now)) : 0;
+  const listed = kept ? read.data : { items: news, total: news.length };
+  const count = !read.data || read.fail || !listed ? undefined : notesCount(listed);
   return {
     facts: { content: news.length > 0, loading: on && !read.data && !read.fail, fail: read.fail, okAt: read.okAt },
-    meta: noteNews(news, nameOf, now) || (kept ? notesMeta(read.data?.total ?? 0, fresh) : ""),
+    count,
+    meta: noteNews(news, nameOf, now, count) || (kept ? notesMeta(read.data?.total ?? 0, fresh, count) : ""),
     body: kept ? <NotesBody read={read} nameOf={nameOf} />
       : <><StaleNote what="the notes" facts={read} onRetry={() => void read.reload()} /><NewsRows news={news} now={now} nameOf={nameOf} /></>,
   };

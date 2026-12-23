@@ -7,7 +7,7 @@ import { NeedRowView } from "@/components/needs.row.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
-import type { CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, CountMark, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useNeeds, type NeedsState } from "@/lib/needs.store.ts";
@@ -102,7 +102,7 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
   const line = note && <p role="status" className="text-sm text-muted-foreground">{note}</p>;
   return {
     facts: { content: count > 0, loading: !view && !error, fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
-    head: count > 0 && <span className="text-sm font-semibold text-tone-warning-fg tabular-nums">{count}</span>,
+    head: <CountMark count={cardCount(count, "thing waiting for you", "things waiting for you", { warn: true })} />, // not `count`: the phone's title shows `head` too
     meta: count > 0 && !needs.fresh ? `as of ${clockAt(view!.at)}` : "",
     body: (
       <>

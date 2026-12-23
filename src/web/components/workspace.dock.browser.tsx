@@ -13,7 +13,7 @@ import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { cardPlace, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { ReadError } from "@/components/read.error.tsx";
-import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
@@ -49,10 +49,14 @@ export function splitBrowsers(list: BrowserList | null, chat: string | undefined
 /** "1 other browser on this computer", "" for none. */
 export const othersText = (n: number): string => (n === 0 ? "" : `${n} other ${n === 1 ? "browser" : "browsers"} on this computer`);
 
+const waitingIn = (here: readonly BrowserSession[]) => here.filter((s) => needsYouReason(s) !== null).length;
+
+export const browserCount = (here: readonly BrowserSession[]) => cardCount(here.length, "browser", "browsers", { warn: waitingIn(here) > 0 });
+
 /** The closed card: "1 waits for you · 2 open", else what else is open. */
-export function browserMeta(here: readonly BrowserSession[], others: number): string {
-  const waits = here.filter((s) => needsYouReason(s) !== null).length;
-  return [waits ? `${waits} ${waits === 1 ? "waits" : "wait"} for you` : "", here.length > waits ? `${here.length - waits} open` : ""].filter(Boolean).join(" · ") || othersText(others) || "None open";
+export function browserMeta(here: readonly BrowserSession[], others: number, count?: CardCount): string {
+  const waits = waitingIn(here);
+  return [waits ? countedWords(waits, `${waits === 1 ? "waits" : "wait"} for you`, count) : "", here.length > waits ? countedWords(here.length - waits, "open", count) : ""].filter(Boolean).join(" · ") || othersText(others) || "None open";
 }
 
 export { seenStarterText };
@@ -320,9 +324,11 @@ export function useBrowserCard(on: boolean, chat: string | undefined): CardView 
   const state = useBrowserList(on);
   const nameOf = useManagerNames();
   const { here, others } = splitBrowsers(state.list, chat);
+  const count = state.fail ? undefined : browserCount(here);
   return {
     facts: { content: here.length > 0, loading: on && !state.list && !state.fail, fail: state.fail, okAt: state.okAt },
-    meta: browserMeta(here, others.sessions.length + others.seen.length),
+    count,
+    meta: browserMeta(here, others.sessions.length + others.seen.length, count),
     body: <BrowserBody state={state} chat={chat} nameOf={nameOf} />,
   };
 }
