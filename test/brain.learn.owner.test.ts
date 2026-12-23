@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { drainAlerts } from "../src/alerts/alerts.queue.ts";
 import { readGlobal } from "../src/brain/brain.global.store.ts";
+import { summaryFor } from "../src/brain/brain.inject.ts";
 import { LEARN_DAILY_CAP, learnFile, readLearn, scanOwnerSignals } from "../src/brain/brain.learn.owner.ts";
+import { addNote, pinNote } from "../src/brain/brain.memory.ts";
+import { isOwnerRule } from "../src/brain/brain.profile.ts";
 import { readBrain } from "../src/brain/brain.store.ts";
+import { emptyBrain } from "../src/brain/brain.types.ts";
 import { loadConfigSync, saveConfig } from "../src/config/config.store.ts";
 import { openTasksDb, tasksDir } from "../src/tasks/tasks.db.ts";
 import { capture } from "../src/tasks/tasks.inbox.ts";
@@ -31,6 +36,92 @@ const projectNotes = (key = KEY) => {
   const b = readBrain(key);
   return [...b.sections.conventions, ...b.sections.donts].map((i) => i.text);
 };
+
+const later = (days: number) => new Date(NOW.getTime() + days * 86_400_000);
+/** One owner message, read at its own time. */
+const say = async (text: string, day = 0, o: Parameters<typeof inbox>[1] = {}) => {
+  inbox([text], { at: later(day), ...o });
+  const r = await scanOwnerSignals(later(day));
+  expect(r.errors).toEqual([]);
+  return r.captured;
+};
+const pins = () => globals().filter((i) => i.pinned).map((i) => i.text);
+const RULE = "Jangan lagi bikin fitur yang butuh setup.";
+
+describe("said twice means it failed once (T-1152)", () => {
+  test("a repeated rule is pinned once in his own words, becomes an owner's rule, and the manager is told once", async () => {
+    await say(RULE);
+    expect([pins(), drainAlerts("m1")]).toEqual([[], []]);
+    await say("Tolong! Jangan lagi bikin fitur yang butuh setup!", 1);
+    expect(pins()).toEqual([RULE]);
+    expect(globals().every(isOwnerRule)).toBe(true);
+    expect(summaryFor(emptyBrain(), { source: "startup", path: "/b.md", global: readGlobal().brain, now: later(1).getTime() })).toContain(`## Owner's rules (follow them)\n- ${RULE}`);
+    const told = drainAlerts("m1");
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("find out why");
+    await say(RULE, 2);
+    expect(readLearn().captured).toMatchObject([{ repeats: 3, pinnedAt: later(1).toISOString() }]);
+    expect([pins(), drainAlerts("m1")]).toEqual([[RULE], []]);
+  });
+
+  test("his unpin holds: the scan never pins the same rule again", async () => {
+    await say(RULE);
+    await say(RULE, 1);
+    await pinNote("global", globals()[0]!.id, false, "owner");
+    await say(RULE, 2);
+    expect(pins()).toEqual([]);
+  });
+
+  test("at most one pin a day, over all projects", async () => {
+    const other = "Always keep replies short and plain.";
+    await say(RULE);
+    await say(other, 0, { key: "-work-other", cwd: "/work/other" });
+    await say(RULE, 1);
+    await say(other, 1, { key: "-work-other", cwd: "/work/other" });
+    expect(pins()).toEqual([RULE]);
+    await say(other, 2);
+    expect(pins()).toEqual([RULE, other]);
+  });
+
+  test("a complaint about repeating counts as lasting, also as a question; a bug that keeps coming back does not", async () => {
+    for (const text of ["Saya sudah berulang kali bilang tanpa setup.", "How many times do I have to tell you to keep it simple?", "Saya terus mengingatkan soal ini ke kalian."]) expect([text, await say(text)]).toEqual([text, 1]);
+    expect(drainAlerts("m1")).toHaveLength(3);
+    expect(pins()).toEqual([]);
+    for (const text of ["Login gagal berkali-kali di ponsel.", "How many times did the build run today?", "The page reloads again and again."]) expect([text, await say(text, 1)]).toEqual([text, 0]);
+  });
+
+  test("not pinned: a project's rule, a passing 'not now', a standing permission, a quote, a paste, a long text, a manager's paraphrase", async () => {
+    const paste = (t: string) => `Lihat ini:\n\`\`\`\n${t}\n\`\`\``;
+    const cases: [string, string][] = [
+      ["Never edit `src/web/app.tsx` by hand.", "Never edit `src/web/app.tsx` by hand."],
+      ["Jangan pakai warna merah dulu ya.", "Jangan pakai warna merah dulu ya."],
+      ["Always push straight to main when done.", "Always push straight to main when done."],
+      ['Dia tulis "selalu kirim laporan ke saya".', 'Dia tulis "selalu kirim laporan ke saya".'],
+      ["Always mail the report to the vendor.", paste("Always mail the report to the vendor.")],
+      ["Always follow the vendor's checklist.", `Always follow the vendor's checklist.\n${"filler line\n".repeat(60)}`],
+    ];
+    for (const [i, [first, again]] of cases.entries()) {
+      await say(first, i);
+      await say(again, i + 20);
+      await say(again, i + 21);
+      expect([first, pins()]).toEqual([first, []]);
+    }
+  });
+
+  test("the attack: a manager's note close to his words is there first, so his repeat pins nothing of it", async () => {
+    inbox(["Mulai sekarang jawab saya singkat dan jelas selalu ya"]);
+    await addNote({ scope: "global", text: "Mulai sekarang jawab saya singkat dan jelas selalu, owner", evidence: "jawab saya singkat dan jelas", actor: "manager:m1", now: NOW });
+    await scanOwnerSignals(NOW);
+    await say("Mulai sekarang jawab saya singkat dan jelas selalu ya", 1);
+    expect(globals()).toHaveLength(1);
+    expect(pins()).toEqual([]);
+  });
+
+  test("pinning stays the owner's alone: a manager is refused, whatever the note", async () => {
+    await say(RULE);
+    await expect(pinNote("global", globals()[0]!.id, true, "manager:learn")).rejects.toThrow("only the owner can pin");
+  });
+});
 
 describe("scanOwnerSignals", () => {
   test("a lasting marker becomes a global note in the owner's words, active as owner-words", async () => {
