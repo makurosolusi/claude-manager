@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { cardTitle, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
+import { cardTitle, closesItself, MessagePopupView, type MessagePopupViewProps } from "../src/web/components/message.popup.tsx";
 import { CARDS_MAX, FoldedCount, offerFor,onScreen, REGION } from "../src/web/components/peer.notice.tsx";
 import { MessageNotifyView, systemState } from "../src/web/components/settings.notify.messages.tsx";
 import { detailsOf, frameDetails, waitsForDecision } from "../src/web/lib/peer.details.ts";
@@ -48,6 +48,23 @@ describe("the card", () => {
     expect(calm).toContain("Closes in 7 s");
     expect(calm).toContain("motion-reduce:transition-none");
     expect(waitsForDecision(MSG, { ...details.review!, state: "forwarded" })).toBe(false);
+  });
+
+  test("one Central only read stays, says so by its call name, and only a handled one counts down", () => {
+    const read = card({ kind: "read" }), answered = { ...details, review: { ...details.review!, state: "direct" as const } };
+    const html = view({ card: read, details: answered });
+    expect(html).toContain("Parrot read it. It does not answer.");
+    expect(html).toContain('role="status"'); // nothing is asked
+    expect(html).not.toContain("border-tone-warning");
+    for (const s of [">Reply<", ">Open<"]) expect(html).toContain(s);
+    expect(view({ card: read, details: frameDetails(read.latest) })).toContain("Central read it. It does not answer.");
+    expect(view({ card: read, details: answered, done: "Sent." })).not.toContain("does not answer");
+    expect(view()).not.toContain("does not answer");
+    // An older request on the same card: the line would be read as being about that one.
+    expect(view({ card: read, details })).not.toContain("does not answer");
+    const kinds = ["request", "answer", "unanswered", "read", "handled"] as const;
+    expect(kinds.filter((kind) => closesItself(card({ kind }).latest, null))).toEqual(["handled"]);
+    expect(closesItself(card({ kind: "handled" }).latest, details.review)).toBe(false);
   });
 
   test("reply open, then what happened or why not; a count for several messages", () => {
@@ -193,6 +210,7 @@ describe("the system notification", () => {
     expect(h.shown).toMatchObject([{ title: "Peacock wrote to Parrot", options: { body: "hello", icon: "face:peacock", tag: "cm-message-t 1", silent: true } }]);
     h.shown[0]!.click();
     expect(h.went).toEqual(["#/inbox?c=t%3At+1"]);
+    expect(await notifySystem({ ...MSG, id: "DEV:m2", kind: "read" }, text, h.d)).toBe(true);
   });
 
   test("none while this or another tab is in front, without permission, or when turned off", async () => {

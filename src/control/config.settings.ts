@@ -8,7 +8,8 @@ import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
 import { agentMayPublish, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
 import { LATEST_MODEL } from "../roles/model.ids.ts";
-import { SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
+import { soundSettingsOf } from "../sounds/sounds.config.ts";
+import { SOUND_EVENTS, SOUND_KEYS, SOUND_VOLUME_RANGE } from "../sounds/sounds.types.ts";
 import { DEFAULT_LOG_DETAIL, LOG_DETAILS } from "../policy/audit.detail.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
 
@@ -48,7 +49,9 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   soundConfirm: { type: "text", nullable: true, summary: "Sound when Claude asks for confirmation (sound id, none = off); see `claude-manager sounds`", applies: "now" },
   soundTurnEnd: { type: "text", nullable: true, summary: "Sound when a turn ends while work remains (sound id, none = off)", applies: "now" },
   soundAllDone: { type: "text", nullable: true, summary: "Sound when a turn ends and all workers are done (sound id, none = off)", applies: "now" },
-  soundMessage: { type: "text", nullable: true, summary: "Sound when a friend's message waits for your yes or no in Inbox (sound id, none = off)", applies: "now" },
+  soundRequest: { type: "text", nullable: true, summary: "Sound when a message needs your yes or no in Inbox (sound id, none = off)", applies: "now" },
+  soundMessage: { type: "text", nullable: true, summary: "Sound when a message for a manager arrives (sound id, none = off)", applies: "now" },
+  soundChat: { type: "text", nullable: true, summary: "Sound when a private chat message arrives (sound id, none = off)", applies: "now" },
   soundBrowserOpen: { type: "text", nullable: true, summary: "Sound when an agent opens a browser, or a browser with a known starter is detected (sound id, none = off)", applies: "now" },
   soundVolume: { type: "number", summary: "Volume of notification sounds, 0 to 1", applies: "now" },
   ownerLanguage: { type: "text", nullable: true, summary: "Language managers write to you in, such as id or Indonesian (none = follow your messages)", applies: "now" },
@@ -58,8 +61,13 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   nameStyle: { type: "text", values: ["en", "id"], summary: "Language of new generated names (manager call names, terminal names): en English (default) or id Indonesian; existing names stay", applies: "now" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
 };
+/** What a managers key is now; a sound as the event really plays it. */
+function managersValue(c: Config, key: keyof typeof MANAGER_KEYS): unknown {
+  const event = SOUND_EVENTS.find((e) => SOUND_KEYS[e] === key);
+  return event ? soundSettingsOf(c as unknown as Record<string, unknown>).events[event] : managersSettings(c).settings[key];
+}
 const managers = (Object.keys(MANAGER_KEYS) as (keyof typeof MANAGER_KEYS)[]).map((key): Setting => ({
-  key, ...MANAGER_KEYS[key], default: MANAGERS_DEFAULTS[key], get: (c) => managersSettings(c).settings[key],
+  key, ...MANAGER_KEYS[key], default: MANAGERS_DEFAULTS[key], get: (c) => managersValue(c, key),
   ...(Object.hasOwn(MANAGERS_RANGES, key) ? { range: MANAGERS_RANGES[key as keyof typeof MANAGERS_RANGES] } : {}),
   ...(key === "soundVolume" ? { range: SOUND_VOLUME_RANGE } : {}),
 }));

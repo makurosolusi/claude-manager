@@ -10,13 +10,14 @@ import { conversationHref } from "@/lib/inbox.conversations.ts";
 import { decide, HIDDEN_NOTE, oneAtATime, outcomeText, PHONE_DECIDE_HINT, revealHidden, sentLine, type Act } from "@/lib/inbox.thread.view.ts";
 import { actOn, type ReviewAction } from "@/lib/messages.client.ts";
 import { frameDetails, loadDetails, waitsForDecision, type CardDetails } from "@/lib/peer.details.ts";
-import { addKeys, CLOSED_KEY, needsOwner, type PopupCard } from "@/lib/peer.notice.ts";
+import { CENTRAL_NAME } from "@/lib/central.ts";
+import { addKeys, CLOSED_KEY, needsOwner, type PeerMessage, type PopupCard } from "@/lib/peer.notice.ts";
 import { postToThread } from "@/lib/peers.client.ts";
 import { clock } from "@/lib/peers.client.ts";
 import { OFFER_LINE } from "@/lib/peer.system.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
-/** How long a card nothing is asked of stays. */
+/** How long a card stays that closes by itself (closesItself). */
 export const CARD_SECONDS = 10;
 /** How long a card says what happened before it closes. */
 const DONE_MS = 3_000;
@@ -25,6 +26,9 @@ const WHOLE_MAX = 100;
 const WHOLE_LINES = 3;
 const TAP = "min-h-11 sm:min-h-8";
 const WIDE = `${TAP} h-auto max-w-full whitespace-normal`;
+
+/** Whether the card counts down: only one that was answered, or needed no answer, with nothing left to decide. */
+export const closesItself = (m: PeerMessage, review: CardDetails["review"]): boolean => !needsOwner(m) && !waitsForDecision(m, review);
 
 export const cardTitle = (d: CardDetails): string => (d.review?.ask ? `${d.name} asks for work` : `${d.name} wrote to ${d.manager?.name ?? "you"}`);
 
@@ -60,7 +64,8 @@ export interface MessagePopupViewProps {
 export function MessagePopupView(p: MessagePopupViewProps) {
   const { card, details: d } = p;
   const waits = waitsForDecision(card.latest, d.review) && !outcomeText(d.review!, "");
-  const needs = needsOwner(card.latest) || waits;
+  const onlyRead = card.latest.kind === "read" && !waits;
+  const needs = (needsOwner(card.latest) && !onlyRead) || waits;
   const title = cardTitle(d);
   const words = revealHidden(d.text);
   const short = words.text.length <= WHOLE_MAX && words.text.split("\n").length <= WHOLE_LINES;
@@ -102,6 +107,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
       {(expanded || p.showText) && words.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
       {expanded && d.file && <p className="text-xs break-all text-muted-foreground">Attached: {fileLine(d.file)} (the manager only learns the file exists)</p>}
       {newer > 0 && <p className="text-xs font-medium">+{newer} newer {newer === 1 ? "message" : "messages"}</p>}
+      {onlyRead && !p.done && <p className="text-xs font-medium">{d.manager?.name ?? CENTRAL_NAME} read it. It does not answer.</p>}
       {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (
         <>
           <div className="flex flex-wrap gap-2">
@@ -186,8 +192,7 @@ export function MessagePopup({ card, showText, phone, hidden, replying, offer, o
     if (box.current?.contains(document.activeElement)) before.current?.focus();
     onClose(card);
   };
-  const waits = waitsForDecision(m, details.review);
-  const counting = !needsOwner(m) && !waits && !done;
+  const counting = closesItself(m, details.review) && !done;
   const paused = hover || focused || replying || hidden || busy;
   useEffect(() => {
     if (!counting || paused) return;

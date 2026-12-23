@@ -221,17 +221,33 @@ A secret is stored once and used by name, so its value stays out of briefs, prom
 
 ```bash
 claude-manager sounds                          # the sound of each event, and the volume
-claude-manager sounds list                     # sounds you can pick: the system's and your own
-claude-manager sounds set confirm system:Glass # events: confirm, turn_end, all_done; "off" turns one off
+claude-manager sounds list                     # sounds you can pick: claude-manager's, the system's and your own
+claude-manager sounds set confirm system:Glass # events: see below; "off" turns one off
 claude-manager sounds volume 0.5               # 0 to 1, default 0.7
-claude-manager sounds test all_done            # play an event's sound, or any sound id, now
+claude-manager sounds test chat                # play an event's sound, or any sound id, now
 claude-manager sounds add ./ding.mp3           # copy a file into ~/.claude-manager/sounds/ and print its id
 claude-manager sounds adopt                    # move your own afplay/paplay/aplay hooks here
 ```
 
-Three moments can play a sound, each with its own pick or off (all start off): `confirm` when Claude asks for confirmation (the `PermissionRequest` hook, which fires the moment the dialog opens), `turn_end` when a main session's turn ends while its workers still run, and `all_done` when it ends and none of its workers is left running (it plays instead of `turn_end`). With no `all_done` sound set, that moment plays the `turn_end` sound, so setting only `turn_end` is heard at every turn end; set `all_done` to hear something else when everything is done. A worker's own stop never plays a sound. If the workers cannot be read, the turn counts as `turn_end`. Background shell tasks are not tracked, only workers.
+Each event has its own sound, or off:
 
-A sound id is `system:<Name>` (macOS `/System/Library/Sounds`, Windows `C:\Windows\Media`, Linux freedesktop sounds when present) or `custom:<file>` for a file in `~/.claude-manager/sounds/` (mp3, wav, aiff, m4a, up to 5 MB). The sound plays on the computer that runs Claude Code: `afplay` on macOS, PowerShell's `MediaPlayer` on Windows, the first of `paplay`, `pw-play`, `aplay` or `ffplay` on Linux (mp3 and m4a need `ffplay`). `install` adds the two hooks (`claude-manager hook sound confirm|stop`, on `PermissionRequest` and `Stop`; an install over an older version replaces the earlier `Notification` one); they start the player in the background and never delay or fail Claude, and do nothing while every event is off. The dashboard's Settings page has the same choices, a test button and an upload.
+| Event | When | Starts with |
+|---|---|---|
+| `confirm` | Claude asks for permission | `app:needs-you` |
+| `request` | a message needs your yes or no in Inbox | `app:needs-you` |
+| `message` | any other message for a manager | `app:message` |
+| `chat` | a private chat message | `app:chat` |
+| `turn_end` | a turn ends while workers still run | off |
+| `all_done` | a turn ends and no worker is left running | off |
+| `browser_open` | an agent opens a browser | a system sound |
+
+On a machine without a display every event starts off. If `message` was off before `request` and `chat` had a sound of their own, these two stay off until you pick one.
+
+Messages that arrive within 10 seconds ring once; only a `request` still rings after a softer one. A message that a manager answered by itself, or that Central only read, rings `message` at half the volume. The card of one that Central only read stays until you close, open or answer it. Muted people and conversations, quiet hours and sleep mode are silent. A dashboard open on another computer plays claude-manager's own sound for the event there, not one you picked: that is a file on the computer the managers run on.
+
+`confirm` comes from the `PermissionRequest` hook, which fires the moment the dialog opens. `turn_end` plays when a main session's turn ends while its workers still run, and `all_done` when it ends and none of its workers is left running (it plays instead of `turn_end`). With no `all_done` sound set, that moment plays the `turn_end` sound, so setting only `turn_end` is heard at every turn end; set `all_done` to hear something else when everything is done. A worker's own stop never plays a sound. If the workers cannot be read, the turn counts as `turn_end`. Background shell tasks are not tracked, only workers.
+
+A sound id is `app:<name>` for one of claude-manager's own (`app:chat`, two quick notes; `app:message`, one soft note; `app:needs-you`, three rising notes), `system:<Name>` (macOS `/System/Library/Sounds`, Windows `C:\Windows\Media`, Linux freedesktop sounds when present) or `custom:<file>` for a file in `~/.claude-manager/sounds/` (mp3, wav, aiff, m4a, up to 5 MB). The sound plays on the computer that runs Claude Code: `afplay` on macOS, PowerShell's `MediaPlayer` on Windows, the first of `paplay`, `pw-play`, `aplay` or `ffplay` on Linux (mp3 and m4a need `ffplay`). `install` adds the two hooks (`claude-manager hook sound confirm|stop`, on `PermissionRequest` and `Stop`; an install over an older version replaces the earlier `Notification` one); they start the player in the background and never delay or fail Claude, and do nothing while their events are off. The dashboard's Settings page has the same choices, a test button and an upload.
 
 If you already play sounds from your own hooks in `~/.claude/settings.json` (`afplay ~/.claude/sounds/confirm.mp3` on `Notification` or `Stop`), both would play. `doctor` warns; `sounds adopt` backs up settings.json, copies those files into your sounds, sets `soundConfirm`, `soundTurnEnd` and `soundAllDone` from them and removes exactly those hook entries.
 

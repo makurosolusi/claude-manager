@@ -2,19 +2,24 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { managersSettings } from "../config/config.managers.check.ts";
-import { SOUND_KEYS, type SoundEvent } from "./sounds.types.ts";
+import { SOUND_EVENTS, SOUND_KEYS, type SoundEvent } from "./sounds.types.ts";
 
 // The sound settings of config.json. The hook reads the file itself (no config store, no sqlite): it runs on every turn end.
 
 export interface SoundSettings { events: Record<SoundEvent, string | null>; volume: number }
 
-/** The sound settings in a parsed config.json (an invalid value reads as its default, like every managers key). */
+/** Events that were part of `message` before they had a setting of their own. */
+const ONCE_MESSAGE: readonly SoundEvent[] = ["request", "chat"];
+
+/**
+ * The sound settings in a parsed config.json (an invalid value reads as its default, like every managers key). While `message` is off,
+ * `request` and `chat` are too until the owner picks a sound for them: whoever wanted silence keeps it.
+ */
 export function soundSettingsOf(config: Record<string, unknown>): SoundSettings {
   const { settings } = managersSettings(config);
-  return {
-    events: { confirm: settings[SOUND_KEYS.confirm], turn_end: settings[SOUND_KEYS.turn_end], all_done: settings[SOUND_KEYS.all_done], message: settings[SOUND_KEYS.message], browser_open: settings[SOUND_KEYS.browser_open] },
-    volume: settings.soundVolume,
-  };
+  const of = (event: SoundEvent): string | null =>
+    ONCE_MESSAGE.includes(event) && config[SOUND_KEYS.message] === null && config[SOUND_KEYS[event]] === undefined ? null : settings[SOUND_KEYS[event]];
+  return { events: Object.fromEntries(SOUND_EVENTS.map((e) => [e, of(e)])) as SoundSettings["events"], volume: settings.soundVolume };
 }
 
 /** Blocking read of config.json for the hook; no file = everything off. Throws with the path on an unreadable or broken file. */

@@ -40,7 +40,11 @@
 | `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |
 | `claudePath` | none | Full path of the Claude Code program. Absent = found automatically, see [Finding Claude Code](#finding-claude-code). `claude-manager config set claudePath <path>` and the Claude page run `<path> --version` first and refuse a program that is not Claude Code. `config reset claudePath` goes back to automatic. Owner-only: refused from an agent session and from `PUT /api/config` (a manager's shell, MCP `app_change`). |
 | `terminalInput` | `loopback` | Who may type in a terminal-mode manager: `loopback` (local browser only) or `paired` (paired phones too). |
-| `soundConfirm` | none | Sound played when Claude asks for confirmation (a permission prompt): `system:<Name>` or `custom:<file>`, none = off. See [Sounds](cli.md#sounds). |
+| `soundConfirm` | `app:needs-you` | Sound played when Claude asks for permission: `app:<name>`, `system:<Name>` or `custom:<file>`, none = off. Without a display every sound starts off. See [Sounds](cli.md#sounds). |
+| `soundRequest` | `app:needs-you` | Sound played when a message needs your yes or no in Inbox. While `soundMessage` is off and this is not set, it is off too. |
+| `soundMessage` | `app:message` | Sound played for any other message for a manager; at half the volume when nothing is asked of you. |
+| `soundChat` | `app:chat` | Sound played for a private chat message. While `soundMessage` is off and this is not set, it is off too. |
+| `soundBrowserOpen` | a system sound | Sound played when an agent opens a browser. |
 | `soundTurnEnd` | none | Sound played when a main session's turn ends while its workers still run. |
 | `soundAllDone` | none | Sound played when a main session's turn ends and none of its workers is left running (played instead of `soundTurnEnd`; with none set, `soundTurnEnd` plays at that moment too). |
 | `ownerLanguage` | none | Language every manager and worker uses toward you (`id`, `Indonesian`): 2-40 letters, spaces or hyphens. Injected as one line at session start and into worker briefs. Product artifacts stay English. `config set ownerLanguage id`; none follows your messages. |

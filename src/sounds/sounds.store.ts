@@ -1,24 +1,28 @@
 import { CliError } from "../cli.error.ts";
 import { applyConfig } from "../config/config.apply.ts";
 import { managersSettings } from "../config/config.managers.check.ts";
-import { MANAGERS_DEFAULTS } from "../config/config.managers.ts";
 import type { Config } from "../config/config.store.ts";
 import { type CatalogOpts, listSounds } from "./sounds.catalog.ts";
-import { SOUND_KEYS, SOUND_VOLUME_RANGE, type SoundEvent } from "./sounds.types.ts";
+import { soundSettingsOf } from "./sounds.config.ts";
+import { SOUND_EVENTS, SOUND_KEYS, SOUND_VOLUME_RANGE, type SoundEvent } from "./sounds.types.ts";
 
 // Writes the sound keys of config.json through the same locked, backed-up path as every other config write.
 
-/** The config with `changes` applied; a key at its default is removed. The resolver's own rules refuse a bad value. */
+/** The config with `changes` applied; a key that says nothing new (its default) is removed. The resolver's own rules refuse a bad value. */
 function withSoundKeys(changes: Record<string, unknown>) {
   return (c: Config): Config => {
-    const next = { ...c } as unknown as Record<string, unknown>;
-    for (const [key, value] of Object.entries(changes)) {
-      // null stays written when the default is a sound: an explicit off must beat the desktop default.
-      if (value === MANAGERS_DEFAULTS[key as keyof typeof MANAGERS_DEFAULTS]) delete next[key];
-      else next[key] = value;
-    }
+    let next = { ...c, ...changes } as Record<string, unknown>;
     const problem = managersSettings(next).warnings.find((w) => Object.keys(changes).some((k) => w.startsWith(`${k}:`)));
     if (problem) throw new CliError(problem);
+    // `request` and `chat` read as off while `message` is: a choice for one event must not change what another plays.
+    const before = soundSettingsOf(c as unknown as Record<string, unknown>).events, after = soundSettingsOf(next).events;
+    for (const e of SOUND_EVENTS) if (!(SOUND_KEYS[e] in changes) && after[e] !== before[e]) next[SOUND_KEYS[e]] = before[e];
+    const chosen = soundSettingsOf(next);
+    for (const key of Object.keys(changes)) {
+      const without = { ...next };
+      delete without[key];
+      if (Bun.deepEquals(soundSettingsOf(without), chosen)) next = without;
+    }
     return next as unknown as Config;
   };
 }

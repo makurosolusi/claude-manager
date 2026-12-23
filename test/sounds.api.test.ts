@@ -33,8 +33,8 @@ test("it is registered, and GET shows events, volume, available sounds and legac
   const { mod } = setup();
   const body = await (await get(mod, db, "/api/sounds")).json();
   expect(body).toEqual({
-    events: { confirm: MANAGERS_DEFAULTS.soundConfirm, turn_end: null, all_done: null, message: MANAGERS_DEFAULTS.soundMessage, browser_open: MANAGERS_DEFAULTS.soundBrowserOpen }, volume: 0.7,
-    available: [{ id: "system:Basso", label: "Basso", kind: "system" }, { id: "system:Glass", label: "Glass", kind: "system" }], legacy: [],
+    events: { confirm: MANAGERS_DEFAULTS.soundConfirm, request: MANAGERS_DEFAULTS.soundRequest, message: MANAGERS_DEFAULTS.soundMessage, chat: MANAGERS_DEFAULTS.soundChat, turn_end: null, all_done: null, browser_open: MANAGERS_DEFAULTS.soundBrowserOpen }, volume: 0.7,
+    available: [...["chat", "message", "needs-you"].map((n) => ({ id: `app:${n}`, label: expect.any(String), kind: "app" })), { id: "system:Basso", label: "Basso", kind: "system" }, { id: "system:Glass", label: "Glass", kind: "system" }], legacy: [],
   });
 });
 
@@ -129,7 +129,10 @@ test("CLI: set, list, volume, test and add, with a fake player", async () => {
   expect(lines.at(-1)).toContain("custom:bell.wav");
   await run("set", "turn_end", "off");
   expect(config().soundTurnEnd).toBeUndefined();
-  await expect(run("set", "bogus", "off")).rejects.toThrow(/expected <confirm\|turn_end\|all_done\|message\|browser_open>/);
+  await expect(run("set", "bogus", "off")).rejects.toThrow(/expected <confirm\|request\|message\|chat\|turn_end\|all_done\|browser_open>/);
+  await run("set", "chat", "app:needs-you");
+  await run("test", "chat");
+  expect(lines.at(-1)).toBe("played app:needs-you");
   await expect(run("set", "confirm", "system:Missing")).rejects.toThrow(/unknown sound/);
   await expect(run("volume", "9")).rejects.toThrow(/0 to 1/);
   await run("set", "confirm", "off");

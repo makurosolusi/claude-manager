@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { playCue } from "./conversation.cue.ts";
+import { APP_SOUND_OF, BURST_MS, ringFor, SOFT_VOLUME, tellsMore, type Ring, type RingEvent } from "../../sounds/sounds.ring.ts";
+import { appSoundWav } from "../../sounds/sounds.synth.ts";
+import { DEFAULT_SOUND_VOLUME } from "../../sounds/sounds.types.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { audioUnlocked } from "./voice.browser.ts";
 
@@ -12,9 +14,9 @@ export interface PeerMessage { type: "peerMessage"; id: string; threadId: string
 /** The card of one conversation: every message it stands for and the newest to show; a higher `seq` sits on top. */
 export interface PopupCard { thread: string; ids: string[]; keys: string[]; latest: PeerMessage; seq: number }
 
-/** As the host's BURST_MS: messages this close together ring once. */
-const BURST_MS = 10_000;
+/** When this browser last rang, and when it last did for a request. */
 const RANG_KEY = "cm.peer.rang";
+const RANG_REQUEST_KEY = "cm.peer.rang.request";
 /** Messages whose card was closed or acted on, in any tab. */
 export const CLOSED_KEY = "cm.peer.closed";
 const KEYS_MAX = 200;
@@ -25,13 +27,14 @@ export const isFrame = (ev: unknown): ev is PeerMessage => {
   return !!e && e.type === "peerMessage" && typeof e.id === "string" && typeof e.threadId === "string" && typeof e.from === "string" && typeof e.preview === "string";
 };
 
-/** A message acts once, and once more when it turns out to be a request. */
-export const frameKey = (m: PeerMessage): string => (m.kind === "request" ? `${m.id}:request` : m.id);
+/** A message acts once, and once more as a request or as one a manager only read (tellsMore): those have a key of their own. */
+export const frameKey = (m: PeerMessage): string => (m.kind === "request" || m.kind === "read" ? `${m.id}:${m.kind}` : m.id);
 
+/** The owner has to see it: nobody answered. Its card stays until he closes, opens or answers it. */
 export const needsOwner = (m: PeerMessage): boolean => m.kind !== "handled";
 
 /**
- * The cards after `ev`: unchanged for a message it already has unless that one turned out to be a request. A message the reply desk
+ * The cards after `ev`: unchanged for a message it already has unless there is more to tell of that one. A message the reply desk
  * handled never covers one that needs the owner.
  */
 export function addCard(cards: readonly PopupCard[], ev: PeerMessage): readonly PopupCard[] {
@@ -39,7 +42,7 @@ export function addCard(cards: readonly PopupCard[], ev: PeerMessage): readonly 
   const seq = cards.reduce((n, c) => Math.max(n, c.seq), 0) + 1;
   if (!cur) return [...cards, { thread: ev.threadId, ids: [ev.id], keys: [frameKey(ev)], latest: ev, seq }];
   const known = cur.ids.includes(ev.id);
-  if (known && (ev.kind !== "request" || cur.latest.kind === "request")) return cards;
+  if (known && !tellsMore(cur.latest.kind, ev.kind)) return cards;
   const covered = ev.kind === "handled" && needsOwner(cur.latest);
   const next = { ...cur, ids: known ? cur.ids : [...cur.ids, ev.id], keys: [...cur.keys, frameKey(ev)], latest: covered ? cur.latest : ev, seq };
   return cards.map((c) => (c === cur ? next : c));
@@ -86,12 +89,14 @@ export const tabPlays = (ev: Pick<PeerMessage, "sound" | "port">, at: { hostname
 interface RingDeps { storage?: Pick<Storage, "getItem" | "setItem">; locks?: Pick<LockManager, "request">; now?: () => number }
 
 /** Runs `play` in one tab of this browser per burst: the stamp in storage, under a Web Lock where there is one (secure pages). */
-export async function onceAcrossTabs(play: () => unknown, d: RingDeps = { storage: globalThis.localStorage, locks: globalThis.navigator?.locks }): Promise<void> {
+export async function onceAcrossTabs(event: RingEvent, play: () => unknown, d: RingDeps = { storage: globalThis.localStorage, locks: globalThis.navigator?.locks }): Promise<void> {
   const now = d.now ?? Date.now;
   const claim = () => {
+    const request = event === "request"; // rings after a softer one, as on the host (createBurst)
     try {
-      if (now() - Number(d.storage?.getItem(RANG_KEY) ?? -BURST_MS) < BURST_MS) return;
+      if (now() - Number(d.storage?.getItem(request ? RANG_REQUEST_KEY : RANG_KEY) ?? -BURST_MS) < BURST_MS) return;
       d.storage?.setItem(RANG_KEY, String(now()));
+      if (request) d.storage?.setItem(RANG_REQUEST_KEY, String(now()));
     } catch {
       // storage can be off in private modes: ring anyway
     }
@@ -101,13 +106,18 @@ export async function onceAcrossTabs(play: () => unknown, d: RingDeps = { storag
   await d.locks.request(RANG_KEY, claim);
 }
 
-/** Two soft tings on a context of their own, closed after. */
-export async function ring(): Promise<void> {
+/** The event's own app sound, on a context that is closed after. A sound picked in Settings is a file on the host's computer: it plays there only. */
+export async function ring(r: Ring): Promise<void> {
   const ctx = new AudioContext();
   try {
     await ctx.resume();
-    await playCue(ctx);
-    await playCue(ctx);
+    const source = ctx.createBufferSource(), volume = ctx.createGain();
+    source.buffer = await ctx.decodeAudioData(appSoundWav(APP_SOUND_OF[r.event]).buffer);
+    volume.gain.value = DEFAULT_SOUND_VOLUME * (r.soft ? SOFT_VOLUME : 1);
+    source.connect(volume).connect(ctx.destination);
+    const ended = new Promise<void>((done) => { source.onended = () => done(); });
+    source.start();
+    await ended;
   } finally {
     await ctx.close();
   }
@@ -149,7 +159,8 @@ export function usePopupCards(onArrival: (m: PeerMessage) => void): { cards: rea
       if (open(ev.threadId)) addKeys(CLOSED_KEY, [key]);
       else setCards((all) => addCard(all, ev));
       arrived.current(ev);
-      if (tabPlays(ev, location, audioUnlocked())) void onceAcrossTabs(() => void ring().catch(couldNotPlay));
+      const r = ringFor(ev.kind);
+      if (tabPlays(ev, location, audioUnlocked())) void onceAcrossTabs(r.event, () => void ring(r).catch(couldNotPlay));
     });
     return () => {
       off();

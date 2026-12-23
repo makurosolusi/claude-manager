@@ -57,13 +57,14 @@ import { withPeers } from "../peers/peers.host.ts";
 import { hostChat } from "../peers/peers.wake.ts";
 import { startDesk } from "../peers/peers.desk.ts";
 import { onReviewArrival } from "../peers/peers.thread.ts";
-import { arrivalNotices, DASHBOARD_PORT, playMessageSound, tabVisibility } from "./review.notice.ts";
+import { arrivalNotices, DASHBOARD_PORT, playRing, tabVisibility } from "./review.notice.ts";
 import { onPeopleChange } from "../people/people.host.ts";
 import { peopleNotices } from "../people/people.notice.ts";
 import { FRESH_MS } from "../voice/voice.replies.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
+import { createBurst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { startNotes } from "../notes/notes.host.ts";
 import { startBoard } from "../board/board.host.ts";
@@ -312,11 +313,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       return log(`peers: sleep mode unreadable, notices go out as usual: ${msg(err)}`), false;
     }
   };
-  // A friend's message that needs the owner (review.notice.ts): a notice on every dashboard page, Telegram, the "message" sound and an
-  // OS notice when no tab is on screen; nothing while muted, silent during sleep mode and quiet hours. One the desk handled: pages only.
+  // A friend's message (review.notice.ts): a notice on every dashboard page, its sound and, when no tab is on screen, an OS notice, and
+  // Telegram when it needs the owner; nothing while muted, silent during sleep mode and quiet hours.
   const tabs = tabVisibility();
   const noticeRules = {
-    asleep: sleeping, port: DASHBOARD_PORT, log, tabVisible: tabs.visible,
+    asleep: sleeping, port: DASHBOARD_PORT, log, tabVisible: tabs.visible, burst: createBurst(),
     quiet: () => {
       try {
         return inQuietHours(telegramSettings(loadConfigSync()), new Date());
@@ -324,15 +325,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
         return log(`peers: quiet hours unreadable, notices go out as usual: ${msg(err)}`), false;
       }
     },
-    soundOn: () => {
+    soundOn: (event: RingEvent) => {
       try {
-        return !!soundFor(soundSettingsOf(loadConfigSync() as unknown as Record<string, unknown>).events, "message");
+        return !!soundFor(soundSettingsOf(loadConfigSync() as unknown as Record<string, unknown>).events, event);
       } catch (err) {
-        return log(`peers: no message sound, config unreadable: ${msg(err)}`), false; // a listener must not throw
+        return log(`peers: no ${event} sound, config unreadable: ${msg(err)}`), false; // a listener must not throw
       }
     },
     emit: (e: HostEvent) => subscribers.emit(e),
-    play: async () => playMessageSound((await loadConfig()) as unknown as Record<string, unknown>),
+    play: async (ring: Ring) => playRing((await loadConfig()) as unknown as Record<string, unknown>, ring),
     osNotify: (title: string) => runNotify(settings.notifyCommand, { kind: "message", managerId: "peers", title }),
   };
   const offArrival = onReviewArrival(arrivalNotices({

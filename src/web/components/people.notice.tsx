@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SendHorizontal, X } from "lucide-react";
 import { TEXT_MAX_CHARS, type ChatSummary } from "../../people/people.types.ts";
+import { CHAT_RING } from "../../sounds/sounds.ring.ts";
 import { peopleDraftKey } from "@/components/people.composer.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
@@ -43,7 +44,7 @@ export function usePeopleCards(): { cards: readonly PeopleCard[]; close: (card: 
   useEffect(() => socket.on("peopleChat", (ev: unknown) => {
     if (!chatFrame(ev)) return;
     peopleChatChanged(ev);
-    if (tabPlays(ev, location, audioUnlocked())) void onceAcrossTabs(() => void ring().catch(couldNotPlay));
+    if (tabPlays(ev, location, audioUnlocked())) void onceAcrossTabs(CHAT_RING.event, () => void ring(CHAT_RING).catch(couldNotPlay));
   }), [socket]);
   useEffect(() => {
     const fresh = freshChats(before.current, chats ?? []);
