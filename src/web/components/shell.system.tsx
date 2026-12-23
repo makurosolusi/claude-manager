@@ -9,6 +9,8 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import type { RestartStatus, RestartView } from "../../server/host.restart.api.ts";
 import { getRestartStatus, listManagers, restartHost, startHost, whyOf } from "@/lib/managers.client.ts";
@@ -36,6 +38,34 @@ export const RESTART_BURST_MS = 10_000;
 export const restartViewDelay = (running: boolean, fastUntil: number, now: number): number => (running || now < fastUntil ? RESTART_VIEW_FAST_MS : RESTART_VIEW_POLL_MS);
 /** The calm card install leaves when it did not restart the dashboard for the owner's open terminals. */
 export const UPDATE_READY_TEXT = "Update ready: restart the dashboard when your open terminals are done";
+const SAY = words(
+  {
+    updateReady: UPDATE_READY_TEXT, restartDash: "Restart dashboard", started: "Engine started", checking: "Checking the sync…",
+    noBack: "the engine did not come back", still: (s: number) => `still restarting after ${s}s; check it on Machine`,
+    restarted: (lost: number) => `Restarted · work lost ${lost}`, restarting: "Restarting…",
+    failed: (action: string, why: string) => `${action} failed: ${why}`,
+    dashRestarting: "Restarting the dashboard… this page reloads when it is back.",
+    dashLost: "The dashboard did not come back within 30 s. Check Machine › Background, or reload this page.",
+    label: (state: string, summary: string) => `System: ${state}. ${summary}. Show details`, status: (state: string) => `System ${state}`,
+    popover: "System status", engineTitle: "Restart the managers engine?",
+    engineBody: "Running chats and their workers keep going; the engine is back in a few seconds. Use this when the engine or the sync is stuck.",
+    restartEngine: "Restart engine", dashTitle: "Restart the dashboard?", dashBody: (shells: string) => `${shells} Managers and their chats keep running.`,
+    shells: (n: number) => (n === 0 ? "No terminals are open in the dashboard." : `${n} open terminal${n === 1 ? "" : "s"} in the dashboard will close.`),
+  },
+  {
+    updateReady: "Pembaruan siap: mulai ulang dasbor saat terminal Anda yang terbuka sudah selesai", restartDash: "Mulai ulang dasbor", started: "Layanan latar belakang berjalan", checking: "Memeriksa sinkron…",
+    noBack: "layanan latar belakang tidak kembali", still: (s) => `masih dimulai ulang setelah ${fmtInt(s)} dtk; periksa di Mesin`,
+    restarted: (lost) => `Dimulai ulang · pekerjaan hilang ${fmtInt(lost)}`, restarting: "Memulai ulang…",
+    failed: (action, why) => `${action} gagal: ${why}`,
+    dashRestarting: "Memulai ulang dasbor… halaman ini dimuat ulang saat sudah kembali.",
+    dashLost: "Dasbor tidak kembali dalam 30 dtk. Periksa Mesin › Latar belakang, atau muat ulang halaman ini.",
+    label: (state, summary) => `Sistem: ${state}. ${summary}. Lihat rincian`, status: (state) => `Sistem ${state}`,
+    popover: "Keadaan sistem", engineTitle: "Mulai ulang layanan latar belakang?",
+    engineBody: "Chat yang berjalan dan pembantunya terus bekerja; layanan latar belakang kembali dalam beberapa detik. Pakai saat layanan atau sinkron macet.",
+    restartEngine: "Mulai ulang layanan latar belakang", dashTitle: "Mulai ulang dasbor?", dashBody: (shells) => `${shells} Manager dan chat mereka tetap berjalan.`,
+    shells: (n) => (n === 0 ? "Tidak ada terminal yang terbuka di dasbor." : `${fmtInt(n)} terminal yang terbuka di dasbor akan ditutup.`),
+  },
+);
 /** Above this many characters the status word is dropped from the row (the age stays; the tooltip has both). */
 const ROW_TEXT_MAX = 24;
 
@@ -50,25 +80,25 @@ async function restartAndWait(calls: typeof SYSTEM_CALLS): Promise<RestartStatus
     await calls.sleep(RESTART_POLL_MS);
     const s = await calls.getRestartStatus();
     if (s.state === "done") return s;
-    if (s.state === "failed") throw new Error(s.error ?? "the engine did not come back");
+    if (s.state === "failed") throw new Error(s.error ?? SAY().noBack);
   }
-  throw new Error(`still restarting after ${RESTART_WAIT_MS / 1000}s; check it on Machine`);
+  throw new Error(SAY().still(RESTART_WAIT_MS / 1000));
 }
 
 type Note = { tone: "success" | "warning" | "danger" | "info"; text: string };
 
 /** A finished restart in the owner's words: its report line; any work lost turns it into a warning, never hidden. */
 export function restartNote(s: RestartStatus): Note {
-  if (!s.report) return { tone: "success", text: "Engine started" }; // none was running
-  return { tone: s.report.workLost > 0 ? "warning" : "success", text: s.line ?? `Restarted · work lost ${s.report.workLost}` };
+  if (!s.report) return { tone: "success", text: SAY().started }; // none was running
+  return { tone: s.report.workLost > 0 ? "warning" : "success", text: s.line ?? SAY().restarted(s.report.workLost) };
 }
 
 /** Runs a popover action's call; resolves to the toast. */
 export async function runSystemAction(a: SystemAction, calls: typeof SYSTEM_CALLS = SYSTEM_CALLS): Promise<Note> {
-  if (a.run === "startHost") { await calls.startHost(); return { tone: "success", text: "Engine started" }; }
+  if (a.run === "startHost") { await calls.startHost(); return { tone: "success", text: SAY().started }; }
   if (a.run === "restartHost") return restartNote(await restartAndWait(calls));
   calls.refreshMeta();
-  return { tone: "info", text: "Checking the sync…" };
+  return { tone: "info", text: SAY().checking };
 }
 
 /**
@@ -107,7 +137,8 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   const [restarting, setRestarting] = useState(false);
   const view = useRestartView();
   const health = systemStatus(host, syncState(meta, now), !!meta?.warnings.length);
-  const st = restarting || view?.hostRestarting ? { key: "starting" as const, label: "Restarting…", tone: "info" as const, live: false } : health;
+  const t = SAY();
+  const st = restarting || view?.hostRestarting ? { key: "starting" as const, label: t.restarting, tone: "info" as const, live: false } : health;
   const summary = syncSummary(meta, now);
   const [engine, setEngine] = useState<EngineInfo | null>(null);
   const [opened, setOpened] = useState(0);
@@ -134,7 +165,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
       setNote(await runSystemAction(a));
       refreshInbox();
     } catch (e) {
-      setNote({ tone: "danger", text: `${a.label.replace("…", "")} failed: ${whyOf(e)}` });
+      setNote({ tone: "danger", text: SAY().failed(a.label.replace("…", ""), whyOf(e)) });
     } finally {
       setBusy(false);
       setRestarting(false);
@@ -144,13 +175,13 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   // The service restart closes this page's server: say so, wait until it answers again, then load the new build.
   const restartDash = async () => {
     setBusy(true);
-    setNote({ tone: "info", text: "Restarting the dashboard… this page reloads when it is back." });
+    setNote({ tone: "info", text: SAY().dashRestarting });
     try {
       await runService("restart");
       if (await pollService(settled.restart)) location.reload();
-      else setNote({ tone: "danger", text: "The dashboard did not come back within 30 s. Check Machine › Background, or reload this page." });
+      else setNote({ tone: "danger", text: SAY().dashLost });
     } catch (e) {
-      setNote({ tone: "danger", text: `Restart dashboard failed: ${whyOf(e)}` });
+      setNote({ tone: "danger", text: SAY().failed(SAY().restartDash, whyOf(e)) });
     } finally {
       setBusy(false);
     }
@@ -158,13 +189,13 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   const update = view?.update ? <UpdateReady hostLine={view.update.hostLine} busy={busy} onRestart={() => setConfirm("dashboard")} /> : null;
 
   const dot = <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[st.tone].dot, st.live && "motion-safe:animate-pulse")} />;
-  const label = `System: ${st.label}. ${summary}. Show details`;
+  const label = t.label(st.label, summary);
   return (
     <>
       {!rail && update}
       {/* Announces the status word only when it changes, never the ticking age. */}
-      <span role="status" className="sr-only">{`System ${st.label}`}</span>
-      <Popover label="System status" trigger={(p) => {
+      <span role="status" className="sr-only">{t.status(st.label)}</span>
+      <Popover label={t.popover} trigger={(p) => {
         const button = (
           <button
             type="button" aria-label={label} {...p} onClick={() => { if (!p["aria-expanded"]) setOpened((n) => n + 1); }}
@@ -196,17 +227,17 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
       </Popover>
       <ConfirmDialog
         open={confirm === "engine"} busy={busy}
-        title="Restart the managers engine?"
-        body="Running chats and their workers keep going; the engine is back in a few seconds. Use this when the engine or the sync is stuck."
-        confirmLabel="Restart engine"
-        onConfirm={() => { setConfirm(null); void run({ id: "restart", label: "Restart engine", run: "restartHost" }); }}
+        title={t.engineTitle}
+        body={t.engineBody}
+        confirmLabel={t.restartEngine}
+        onConfirm={() => { setConfirm(null); void run({ id: "restart", label: t.restartEngine, run: "restartHost" }); }}
         onCancel={() => setConfirm(null)}
       />
       <ConfirmDialog
         open={confirm === "dashboard"} destructive busy={busy}
-        title="Restart the dashboard?"
-        body={`${dashboardShellsText(view?.openShells ?? 0)} Managers and their chats keep running.`}
-        confirmLabel="Restart dashboard"
+        title={t.dashTitle}
+        body={t.dashBody(dashboardShellsText(view?.openShells ?? 0))}
+        confirmLabel={t.restartDash}
         onConfirm={() => { setConfirm(null); void restartDash(); }}
         onCancel={() => setConfirm(null)}
       />
@@ -219,8 +250,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
 }
 
 /** What the dashboard restart does to the owner's terminals. */
-export const dashboardShellsText = (n: number): string =>
-  n === 0 ? "No terminals are open in the dashboard." : `${n} open terminal${n === 1 ? "" : "s"} in the dashboard will close.`;
+export const dashboardShellsText = (n: number): string => SAY().shells(n);
 
 /** The last engine restart's report; work lost above 0 is shown in the warning colour, never hidden. */
 export function LastRestart({ line, lost }: { line: string; lost: number }) {
@@ -229,12 +259,13 @@ export function LastRestart({ line, lost }: { line: string; lost: number }) {
 
 /** Install updated the engine but left the dashboard running for the owner's open terminals: a calm card, a button. */
 export function UpdateReady({ hostLine, busy, onRestart }: { hostLine: string | null; busy: boolean; onRestart: () => void }) {
+  const t = SAY();
   return (
     <div role="note" className="mb-1 rounded-md border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
-      <p className="text-foreground">{UPDATE_READY_TEXT}</p>
+      <p className="text-foreground">{t.updateReady}</p>
       {hostLine && <p className="mt-0.5 tabular-nums">{hostLine}</p>}
       <button type="button" disabled={busy} onClick={onRestart} className={cn("mt-1.5 rounded-md border border-border px-2 py-1 font-medium text-foreground hover:bg-surface-hover disabled:opacity-60", FOCUS)}>
-        Restart dashboard
+        {t.restartDash}
       </button>
     </div>
   );
