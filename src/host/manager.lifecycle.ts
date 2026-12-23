@@ -247,7 +247,8 @@ export abstract class RegistryCore extends RegistryBase {
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
     const knows = (agentId: string) => live.workers.find(agentId) !== null;
-    const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>, carried?: Parameters<typeof bridgePermission>[0]["carried"]) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d, knows, ...(notify ? { notify } : {}), ...(carried ? { carried } : {}) });
+    const extended = () => void (this.live.get(rec.id) === live && (this.refresh(rec, live, true), this.checkpoint(rec.id, live)));
+    const bridge = (req: PermissionRequest, d: RegistryDeps, notify?: (text: string) => Promise<void>, carried?: Parameters<typeof bridgePermission>[0]["carried"]) => bridgePermission({ rec, child, req, now: this.now(), changed, extended, log: this.log, d, knows, ...(notify ? { notify } : {}), ...(carried ? { carried } : {}) });
     // A new card goes into the checkpoint at once, so a host killed by force keeps its id, age and file.
     child.onPermission((req) => this.answerInMessage(live, child, req) || (bridge(req, this.d, (text) => this.send(rec.id, text, crypto.randomUUID())), this.checkpoint(rec.id, live)));
     // Announced before the handoff: no second `approval` fan-out (Telegram, notifications) and no second notice to the manager.

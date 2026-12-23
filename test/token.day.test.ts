@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 /** 400 finished tasks and one open one, tidied as the host does it; returns how many are still sent with a call. */
-function tasksLeft(tidy: boolean): number {
+async function tasksLeft(tidy: boolean): Promise<number> {
   const list = join(dir, "tasks", "day");
   mkdirSync(list, { recursive: true });
   const long = new Date(Date.now() - 24 * 3_600_000);
@@ -48,7 +48,7 @@ function tasksLeft(tidy: boolean): number {
     writeFileSync(path, JSON.stringify({ status: n <= TASKS ? "completed" : "pending" }));
     utimesSync(path, long, long);
   }
-  if (tidy) tidyTaskLists(["day"], (line) => { throw new Error(line); });
+  if (tidy) await tidyTaskLists(["day"], (line) => { throw new Error(line); });
   return readdirSync(list).length;
 }
 
@@ -56,11 +56,11 @@ const cost = (model: string, read: number, write5m: number, write1h: number) =>
   requestCost({ input: 0, cache_read: read, cache_5m: write5m, cache_1h: write1h, output: OUTPUT, web_search: 0, speed: null, geo: null }, DEFAULT_PRICING[model])!;
 
 /** One day; `limited` false is the day before the limits: the model's own 1M window, a five-minute cache, no tidying, no size stop. */
-function replay(limited: boolean): { usd: number; calls: Call[] } {
+async function replay(limited: boolean): Promise<{ usd: number; calls: Call[] }> {
   const env = limited ? withChatWindow({}, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "1000000" }, dir, (line) => { throw new Error(line); }) : {};
   const window = Number(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ?? 1_000_000);
   const hourCache = env.CLAUDE_CODE_PROMPT_CACHE_TTL === "1h";
-  const listTokens = tasksLeft(limited) * TASK_TOKENS;
+  const listTokens = (await tasksLeft(limited)) * TASK_TOKENS;
   const calls: Call[] = [];
   let usd = 0;
   let context = START;
@@ -88,13 +88,13 @@ function replay(limited: boolean): { usd: number; calls: Call[] } {
   return { usd, calls };
 }
 
-test("the made-up day stays under the ceiling, and without the limits it would not", () => {
-  const day = replay(true);
+test("the made-up day stays under the ceiling, and without the limits it would not", async () => {
+  const day = await replay(true);
   expect(day.usd).toBeLessThan(CEILING_USD);
   expect(judge(day.calls.filter((c) => !c.helper), [])).toBeNull();
 
   rmSync(join(dir, "tasks"), { recursive: true, force: true });
-  const before = replay(false);
+  const before = await replay(false);
   expect(before.usd).toBeGreaterThan(CEILING_USD);
   expect(judge(before.calls.filter((c) => !c.helper), [])?.cause).toBeDefined();
 });

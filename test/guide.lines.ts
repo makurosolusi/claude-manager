@@ -12,8 +12,10 @@ const vars = (s: string) => s.replace(/\$\{([^}]*)\}|\{([a-z]\w*\.\w+|tier)\}/g,
   return VARS[name] ?? `<${name}>`;
 });
 const clean = (s: string) => vars(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\\"/g, '"').replace(/ {2,}.*$/, "").replace(/ #.*$/, "").replace(/[.,:]$/, "").trim();
-/** `policy: ...`, `sleep mode: ...` and text cut inside a template expression are not commands. */
-const isCommand = (s: string) => /^[a-z]/.test(s) && !PROSE.test(s) && !/^[a-z-]+:|^sleep mode\b|\$\{| \? |\? "/.test(s);
+/** A sentence that starts with the product name and asks something: several bare words, then "?". */
+const QUESTION = /^[a-z]+(?: [A-Za-z]+){3,}\?$/;
+/** `policy: ...`, `sleep mode: ...`, a question and text cut inside a template expression are not commands. */
+const isCommand = (s: string) => /^[a-z]/.test(s) && !PROSE.test(s) && !QUESTION.test(s) &&!/^[a-z-]+:|^sleep mode\b|\$\{| \? |\? "/.test(s);
 
 /** Lines of a Markdown file: code blocks and inline code. */
 export function markdownLines(text: string): string[] {

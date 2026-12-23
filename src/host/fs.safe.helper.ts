@@ -9,7 +9,7 @@ export type FsKind = "file" | "dir" | "link" | "fifo" | "other";
 export interface FsInfo { kind: FsKind; size: number; mtimeMs: number; mode: number }
 /** One readdir entry; `kind` is of the entry itself, a symlink stays "link". */
 export interface FsEntry { name: string; kind: FsKind }
-export type FsOp = "lstat" | "stat" | "readlink" | "readdir" | "realpath" | "exists";
+export type FsOp = "lstat" | "stat" | "readlink" | "readdir" | "realpath" | "exists" | "read";
 export interface HelperRequest { id: number; op: FsOp; path: string }
 export type HelperReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: string };
 
@@ -18,10 +18,11 @@ export function helperMain(): void {
   const fs = process.getBuiltinModule("node:fs");
   const P = process.getBuiltinModule("node:path");
   const MAX_SYMLINKS = 40;
+  const READ_MAX = 1_048_576;
   const kindOf = (s: { isSymbolicLink(): boolean; isDirectory(): boolean; isFile(): boolean; isFIFO(): boolean }): FsKind =>
     s.isSymbolicLink() ? "link" : s.isDirectory() ? "dir" : s.isFile() ? "file" : s.isFIFO() ? "fifo" : "other";
   const info = (s: ReturnType<typeof fs.lstatSync> & object): FsInfo => ({ kind: kindOf(s), size: Number(s.size), mtimeMs: Number(s.mtimeMs), mode: Number(s.mode) });
-  const err = (code: string, p: string) => Object.assign(new Error(`${code}: realpath '${p}'`), { code });
+  const err = (code: string, p: string) => Object.assign(new Error(`${code}: '${p}'`), { code });
   const partsOf = (p: string) => p.slice(P.parse(p).root.length).split(/[\\/]/).filter(Boolean);
   const rootOf = (p: string) => P.parse(p).root.replace(/[\\/]+$/, "");
   function realpath(p: string): string {
@@ -56,6 +57,12 @@ export function helperMain(): void {
     if (op === "readlink") return fs.readlinkSync(p);
     if (op === "realpath") return realpath(p);
     if (op === "exists") return fs.statSync(p, { throwIfNoEntry: false }) !== undefined;
+    if (op === "read") {
+      // Plain files only (lstat: a FIFO or a link is refused before anything opens it), and never a huge one.
+      const s = fs.lstatSync(p);
+      if (!s.isFile() || s.size > READ_MAX) throw err(s.isFile() ? "EFBIG" : "EINVAL", p);
+      return fs.readFileSync(p, "utf8");
+    }
     return fs.readdirSync(p, { withFileTypes: true }).map((d) => ({ name: d.name, kind: kindOf(d) }));
   }
   process.on("message", (m: HelperRequest) => {

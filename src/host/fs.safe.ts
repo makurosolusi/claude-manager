@@ -185,6 +185,9 @@ export const safeReaddir = (path: string) => call<FsEntry[]>("readdir", path);
 /** The canonical path of `path`, symlinks followed, found with lstat/readlink only. */
 export const safeRealpath = (path: string) => call<string>("realpath", path);
 
+/** The text of the plain file `path` (at most 1 MB; a link, FIFO or bigger file answers unavailable). */
+export const safeRead = (path: string) => call<string>("read", path);
+
 /** True when `path` exists (symlinks followed), false when it is missing; other failures as they are. */
 export async function safeExists(path: string): Promise<FsResult<boolean>> {
   const r = await call<boolean>("exists", path);
