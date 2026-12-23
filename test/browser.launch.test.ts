@@ -40,6 +40,11 @@ describe("buildLaunchArgs", () => {
     expect(argsOf(buildLaunchArgs({ ...base, startedBy: "owner" }))).not.toContain("--mute-audio");
     expect(argsOf(buildLaunchArgs({ ...base, chrome: null }))).toContain("--mute-audio");
   });
+  test("extra Chrome flags join ours inside --args and leave the mute in place", () => {
+    const args = argsOf(buildLaunchArgs({ ...base, extraChromeArgs: ["--autoplay-policy=no-user-gesture-required"] }));
+    expect(args).toContain("--autoplay-policy=no-user-gesture-required");
+    expect(args).toContain("--mute-audio");
+  });
   test("no Chrome: no executable path or UA, stealth off", () => {
     const argv = buildLaunchArgs({ ...base, chrome: null });
     expect(argv).not.toContain("--executable-path");
