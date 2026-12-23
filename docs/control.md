@@ -18,6 +18,7 @@ claude-manager config set hostMaxManagers 8
 claude-manager usage                                        # this project, last 30 days
 claude-manager usage --since today --by agent --json
 claude-manager open claude --tab memory                     # open the dashboard there
+claude-manager open --app                                   # the whole dashboard as an app (docs/app-window.md)
 claude-manager open --list                                  # every page, where it is, which command does the same
 ```
 

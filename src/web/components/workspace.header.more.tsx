@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Activity, Bell, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
+import { InstallEntry } from "@/components/install.app.tsx";
 import { JOBS_SHORTCUT, JobsFloat } from "@/components/jobs.float.tsx";
 import { LiveDot, type LiveTone } from "@/components/live.dot.tsx";
 import { NOTES_SHORTCUT, NotesFloat } from "@/components/notes.float.tsx";
@@ -132,6 +133,7 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
           <Group label="Page">
             {asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name="Sleep mode" state={asleep ? "on" : "off"} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}
             {facts.companionAway && <MoreEntry id="companion" icon={Bot} name="Show companion" onSelect={() => setCompanionMinimized(false)} />}
+            <InstallEntry />
           </Group>
           {(chat || openBoard) && <ChatMenuItems chat={{ ...chat, onBoard: openBoard, onDelete: onDelete && (() => setAsking(true)) }} />}
         </div>

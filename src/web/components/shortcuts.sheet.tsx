@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/managers.dialog.tsx";
 import { nativeLayerOpen } from "@/lib/escape.ts";
-import { isHelpKey, keysOf, MORE_SHORTCUTS, TOP_SHORTCUTS, type Shortcut } from "@/lib/shortcuts.ts";
+import { isAppWindow } from "@/lib/install.app.ts";
+import { isHelpKey, keysOf, MORE_SHORTCUTS, topShortcuts, type Shortcut } from "@/lib/shortcuts.ts";
 
 /** Window event: open the sheet (the quick search's row). */
 const SHORTCUTS_EVENT = "cm:shortcuts";
@@ -21,10 +22,11 @@ function Rows({ items, mac }: { items: readonly Shortcut[]; mac: boolean }) {
 }
 
 /** The list itself: the ten most useful, and the rest behind one button. */
-export function ShortcutsList({ mac, all, onAll }: { mac: boolean; all: boolean; onAll: () => void }) {
+export function ShortcutsList({ mac, all, onAll, app = isAppWindow() }: { mac: boolean; all: boolean; onAll: () => void; app?: boolean }) {
+  const top = topShortcuts(app);
   return (
     <>
-      <Rows items={all ? [...TOP_SHORTCUTS, ...MORE_SHORTCUTS] : TOP_SHORTCUTS} mac={mac} />
+      <Rows items={all ? [...top, ...MORE_SHORTCUTS] : top} mac={mac} />
       {!all && <button type="button" onClick={onAll} className="focus-ring min-h-8 self-start rounded-sm text-sm underline underline-offset-2 max-sm:min-h-11">Show all shortcuts</button>}
     </>
   );
