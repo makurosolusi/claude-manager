@@ -109,7 +109,7 @@ const OVERDUE_ROWS_MAX = 3;
 /** "5 overdue · Move all to tomorrow": the count opens the rows, the button moves them all (with Undo). */
 export function OverdueLine({ count, open, busy, onToggle, onMoveAll }: { count: number; open: boolean; busy: boolean; onToggle: () => void; onMoveAll: () => void }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
       <button type="button" aria-expanded={open} onClick={onToggle} className={cn("inline-flex min-h-7 items-center gap-1 rounded-sm hover:underline max-sm:min-h-11", TONE_CLASSES.danger.text, FOCUS)}>
         <ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-90")} />{count} overdue
       </button>
