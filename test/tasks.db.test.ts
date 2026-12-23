@@ -93,7 +93,7 @@ describe("openTasksDb", () => {
     const b = openTasksDb(path);
     expect(data(b)).toEqual(before);
     const names = b.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name IN ('owner_questions','needs_snooze') AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
-    expect(names).toEqual(["needs_snooze", "owner_questions", "owner_questions_open"]);
+    expect(names).toEqual(["needs_snooze", "owner_questions", ...["closed", "delivery", "open", "task", "waiting"].map((i) => `owner_questions_${i}`)]);
     b.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES ('m1','p',?,'Release now?',5)", [id]);
     expect(b.query("SELECT * FROM owner_questions").get()).toEqual({
       id: 1, manager_id: "m1", project: "p", task_id: id, text: "Release now?", recommend: null, options: "[]", source: "tool", asked_at: 5, passed: 0,

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import type { Database } from "bun:sqlite";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,10 +11,11 @@ import {
 } from "../src/tasks/tasks.finish.ts";
 import { gitCheck, type GitCheck } from "../src/tasks/tasks.git.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
+import { fileRows } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, applyStep, endRun, getTask, listHistory, listTasks, runsOf, setOrigin, updateFields, upsertRun, upsertTask, type NewTask } from "../src/tasks/tasks.store.ts";
 import { createPromises } from "../src/telegram/telegram.promises.ts";
 import type { SyncCtx } from "../src/tasks/tasks.sync.ts";
-import type { RunEvidence, RunOutcome, Task, TaskStatus } from "../src/tasks/tasks.types.ts";
+import { isOpen, type RunEvidence, type RunOutcome, type Task, type TaskStatus } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID, tempRepo } from "./tasks.fixture.ts";
 
 const dirs: string[] = [];
@@ -179,6 +180,79 @@ describe("each rule failing alone keeps it open", () => {
     r.during(() => { addHistory(r.db, request.id, { kind: "comment", new: "one more thing" }, BY, r.now()); r.during(null); });
     await r.finish.tick();
     expect(r.status(request.id)).toBe("in_progress");
+  });
+});
+
+describe("sent back by him: only a run that ended later proves it finished", () => {
+  type Mark = [name: string, start: TaskStatus, act: (r: Rig, f: ReturnType<typeof finished>, at: number) => void];
+  const merged = (r: Rig, id: number, at: number) => {
+    const row = r.db.query<{ id: number }, SQLQueryBindings[]>("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at) VALUES (?,?,'/tmp/proj','web',?,'still broken',?) RETURNING id").get(MID, PROJECT, crypto.randomUUID(), at)!;
+    fileRows({ db: r.db, now: () => at }, { ids: [row.id], action: "merge", into: id, by: `manager:${MID}` });
+  };
+  const marks: Mark[] = [
+    ...(["in_progress", "todo", "blocked", "backlog"] as const).map((to): Mark => [`Review to ${to}`, "review", (r, f, at) => move(r.db, f.request.id, to, BY, at)]),
+    ["in progress to todo, from his phone", "in_progress", (r, f, at) => move(r.db, f.request.id, "todo", "telegram:42", at)],
+    ["a finished step he opened, that the manager closed again", "in_progress", (r, f, at) => { move(r.db, f.steps[0]!.id, "todo", BY, at); move(r.db, f.steps[0]!.id, "done", `manager:${MID}`, at); }],
+    ["his comment", "in_progress", (r, f, at) => void addHistory(r.db, f.request.id, { kind: "comment", new: "still broken" }, BY, at)],
+    ["his comment on a step", "in_progress", (r, f, at) => void addHistory(r.db, f.steps[1]!.id, { kind: "comment", new: "still broken" }, "telegram:42", at)],
+    ["his message merged into it by the manager", "in_progress", (r, f, at) => merged(r, f.request.id, at)],
+    ["his message merged into a step, which the manager then closed", "in_progress", (r, f, at) => {
+      move(r.db, f.steps[0]!.id, "review", "host", T0);
+      merged(r, f.steps[0]!.id, at);
+      move(r.db, f.steps[0]!.id, "done", `manager:${MID}`, at);
+    }],
+  ];
+  for (const [name, start, act] of marks) test(name, async () => {
+    for (const swept of [true, false]) {
+      const r = await setup({ swept });
+      const f = finished(r.db, T0, "tidy the page", start);
+      act(r, f, T0 + 1000);
+      r.wait(FINISH_QUIET_MS + 1000);
+      await r.finish.tick(); // with the old pile not done yet, this is that pass
+      r.wait(ASK_QUIET_MS);
+      await r.finish.tick();
+      expect([swept, isOpen(r.status(f.request.id)), r.finish.asks()]).toEqual([swept, true, { items: [], complete: true }]);
+      ran(r.db, f.steps[0]!.id, r.now());
+      r.wait(FINISH_QUIET_MS);
+      await r.finish.tick();
+      expect([swept, r.status(f.request.id)]).toEqual([swept, "done"]);
+    }
+  });
+
+  test("what does not send it back lets it close: a step he marked done, a comment of the manager", async () => {
+    const r = await setup();
+    const f = finished(r.db, T0);
+    move(r.db, f.steps[0]!.id, "review", "host", T0);
+    move(r.db, f.steps[0]!.id, "done", BY, T0 + 1000);
+    addHistory(r.db, f.request.id, { kind: "comment", new: "all merged" }, `manager:${MID}`, T0 + 1000);
+    r.wait(FINISH_QUIET_MS + 1000);
+    await r.finish.tick();
+    expect(r.status(f.request.id)).toBe("done");
+  });
+});
+
+describe("many old questions", () => {
+  /** 20,000 settled questions of this chat, as months of use leave them. */
+  const fill = (db: Database) => void db.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+    INSERT INTO owner_questions (manager_id, project, text, asked_at, state, answer, by, closed_at, delivery_uuid, delivered_at)
+    SELECT ?, ?, 'Old question ' || i || '?', ? - i, 'answered', 'yes', 'owner:loopback', ? - i, 'u' || i, ? - i FROM n`, [MID, PROJECT, T0, T0, T0]);
+
+  test("do not slow the list of 100 requests down", async () => {
+    const r = await setup();
+    for (let i = 0; i < 100; i++) finished(r.db, T0, `request ${i}`);
+    fill(r.db);
+    r.finish.asks();
+    const took = Array.from({ length: 5 }, () => { const from = performance.now(); r.finish.asks(); return performance.now() - from; });
+    expect(Math.min(...took)).toBeLessThan(40); // about 6 ms here, 130 ms when every request reads every settled question
+  });
+
+  test("one unreadable question holds up no request", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.db.run("INSERT INTO owner_questions (manager_id, project, text, asked_at) VALUES (?, ?, x'00ff', ?)", [MID, PROJECT, T0]);
+    r.wait(FINISH_QUIET_MS);
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
   });
 });
 

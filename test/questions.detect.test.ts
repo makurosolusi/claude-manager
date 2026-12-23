@@ -100,6 +100,11 @@ describe("sameQuestion", () => {
     expect(sameQuestion("Boleh saya hapus?", "Boleh saya rilis?")).toBe(false);
     expect(sameQuestion("Do you want me to merge it?", "Do you want me to delete it?")).toBe(false);
   });
+  test("a word more or another order asks for something else: two questions, either way round", () => {
+    for (const [a, b] of [["Hapus folder lama?", "Hapus folder lama dan database produksi?"], ["Hapus arsip?", "Hapus semua arsip?"], ["Boleh saya salin A ke B?", "Boleh saya salin B ke A?"], ["May I do it?", "Shall I do that now?"]] as const) {
+      expect([a, sameQuestion(a, b), sameQuestion(b, a)]).toEqual([a, false, false]);
+    }
+  });
   test("another number or letter: two questions", () => {
     expect(sameQuestion("Boleh saya rilis versi 3.31?", "Boleh saya rilis versi 3.32?")).toBe(false);
     expect(sameQuestion("Boleh saya hapus folder A?", "Boleh saya hapus folder B?")).toBe(false);

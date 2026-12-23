@@ -130,13 +130,13 @@ CREATE TABLE IF NOT EXISTS needs_snooze (key TEXT PRIMARY KEY, until INTEGER NOT
 
 **Filing.** `owner_question { action: "ask" | "close" | "list", question, recommend?, options?, task?, id?, why? }`.
 - Limits: question 300 characters, recommendation 80, four options of 60, ten open per chat. Text goes through `redactSecrets`.
-- A near-duplicate (`containment` ≥ 0.6, `tasks.link.ts:44`) returns the existing Q-n.
+- An open question with the same words beside the polite ones (`sameQuestion`) returns the existing Q-n; a word more is another question. One whose answer is on its way counts only when the text is the same but for case, spaces and punctuation (`exactQuestion`).
 - AskUserQuestion stays for "I cannot continue now". A parked task with no linked question shows as a question with its title.
 
 **Prose check.** `asksIn(reply)` in `questions.detect.ts` is pure and runs in the `verify-stop` hook. Its result travels in the existing `board.close` call as `asks`, so there is no second call and no block.
 - It skips code blocks and quotes, and takes at most 5: items under a heading such as "Masih menunggu Bapak", "Menunggu Bapak" or "Waiting on you", or a last-paragraph sentence that ends in "?" and holds "boleh saya", "apakah saya", "mau saya", "may I", "shall I" or "do you want me".
 - It reads the advice from "saran saya: …" or "my advice: …".
-- The host drops items that match an open question or one closed in the last 24 h, and skips message turns (`inMessageTurn`) and unattended sessions.
+- The host drops items that match an open question, or repeat the text of one closed in the last 24 h, and skips message turns (`inMessageTurn`) and unattended sessions.
 - When it records one, it queues one `appendAlert` line for the next prompt: "File questions with owner_question."
 
 **Answering**
@@ -149,9 +149,10 @@ CREATE TABLE IF NOT EXISTS needs_snooze (key TEXT PRIMARY KEY, until INTEGER NOT
 | Telegram button | New callback actions `question.answer` and `question.all`, using the existing one-use nonces |
 
 - A typed reply counts only if exactly one question is open in that chat, he has written nothing since it was asked (`passed = 0`), and a plain "ya" has a yes/no question or a recommendation to accept. Otherwise `passed` rises and the manager closes the question after reading his words.
+- On Telegram the one question must have arrived there (`tg_sent`) and be the only open one that did, over all chats. Otherwise a typed "ya" closes nothing.
 - "Ya semua" leaves out questions that have options but no recommendation, and says so.
 
-**Exactly once.** `UPDATE … WHERE state = 'open'`: the second channel gets 409 "already answered". After 5 s the host sets `delivery_uuid` (Undo is refused from here), sends one app turn with all waiting answers of that chat, then sets `delivered_at`. Retries reuse the uuid, which `registry.send` already deduplicates (`manager.registry.ts:75`). With the budget paused it goes as a note. Typed answers are marked delivered at once.
+**Exactly once.** `UPDATE … WHERE state = 'open'`: the second channel gets 409 "already answered". After 5 s the host sets `delivery_uuid` (Undo is refused from here), sends one app turn with all waiting answers of that chat, then sets `delivered_at`. Retries reuse the uuid, which `registry.send` already deduplicates (`manager.registry.ts:75`). With the budget paused, a Stop of his after the answer, or an answer older than 24 h, it joins the chat's pending note, which starts no turn. Typed answers are marked delivered at once.
 
 **Going away.** Answered; closed by the manager with a reason (stored as "closed by the manager", never as his answer); linked task done or cancelled; chat removed; prose questions on his next message.
 
@@ -219,7 +220,7 @@ export interface NeedsVerbs {
 3. `completeGuard` passes over all runs of the request and its steps, and not as `unverified`: ended, checked, merged.
 4. Every done step has a run. A step closed only on the manager's word is not proof.
 5. No open question or parked step, no open turn, and 10 minutes without a change.
-6. He never reopened it (no history row by `owner:` leaving `done`).
+6. A run ended after he last sent it back: any move of his on it or a step (but to done or cancelled), a comment of his, or a message of his merged into it.
 
 It writes a normal status row: by `host`, why "every step checked and merged", ref `auto:<batch>`. Undo restores the `old` status from that row. At most 5 git checks per tick, each request at most every 10 minutes.
 
