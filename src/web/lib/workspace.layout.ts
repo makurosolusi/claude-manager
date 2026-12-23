@@ -37,7 +37,7 @@ export const DOCK_OPT_IN: readonly DockCardId[] = ["learning"];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
 export const DOCK_CARD_TITLES: Record<DockItemId, string> = {
   session: "This chat", needs: "Needs you", since: "Since you left", work: "Work", now: "Working now", coming: "Coming up", people: "People",
-  browser: "Browser", files: "Images", notes: "Notes", telegram: "Telegram", learning: "Learning",
+  browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
 };
 /** Cards made of older ones: storage may still name the parts. */
 export const DOCK_MERGED: Partial<Record<DockItemId, readonly string[]>> = { now: ["running", "team"], coming: ["reminders", "jobs"], people: ["threads", "contacts"] };

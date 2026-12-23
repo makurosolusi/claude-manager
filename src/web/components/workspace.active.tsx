@@ -35,6 +35,7 @@ import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { useShells } from "@/lib/shells.client.ts";
 import { useBoard } from "@/lib/board.client.ts";
 import { useWidgetShown } from "@/lib/dock.running.ts";
+import { madeFiles } from "@/lib/made.files.ts";
 import { useCheckedReports } from "@/lib/answer.evidence.ts";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { CHAT_COLUMN, READING_LINES, useChatDock } from "@/lib/workspace.layout.ts";
@@ -256,7 +257,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     run: { speaker, live, waiting: waiting > 0, mood: runMood, label: runLabel, shells, shellInfos, ended: endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, s.view.workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: () => { if (dock.drawerOpen) dock.close(); },
-    files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); } },
+    files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { if (dock.drawerOpen) dock.close(); locator.locate(t); },
+      made: madeFiles(changes.entries, id), onOpenFile: (path: string) => { if (dock.drawerOpen) dock.close(); onOpenFile?.(path); } },
   };
   const sideView = panelWorker
     ? <WorkerPanel place={place} managerId={files.includes(panelWorker) && sid ? sid : id} terminal={files.includes(panelWorker)} worker={panelWorker} workers={s.view.workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />
