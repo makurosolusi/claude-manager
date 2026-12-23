@@ -27,11 +27,18 @@ export function readTheme(): ThemeChoice {
   }
 }
 
+/** The page's background per theme (index.css --background). */
+const BAR_COLOR = { light: "#fcfcfc", dark: "#0a0a0a" } as const;
+
 /** Applies a choice to <html data-theme> (absent = follow OS) and persists it when storage allows. */
 export function applyTheme(choice: ThemeChoice): void {
   const root = document.documentElement;
   if (choice === "system") delete root.dataset.theme;
   else root.dataset.theme = choice;
+  // The title bar of the app window; index.html has one line per system theme and sets both the same way at load.
+  for (const bar of document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")) {
+    bar.content = BAR_COLOR[choice === "system" ? (bar.media.includes("dark") ? "dark" : "light") : choice];
+  }
   try {
     if (choice === "system") localStorage.removeItem(THEME_STORAGE_KEY);
     else localStorage.setItem(THEME_STORAGE_KEY, choice);
