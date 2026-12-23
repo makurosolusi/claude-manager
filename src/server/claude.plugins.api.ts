@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { HostDownError, hostCall } from "../host/host.client.ts";
 import { projectParam } from "../claude/claude.projects.ts";
 import { makePluginService, PluginError, type PluginService } from "../claude/plugins.cli.ts";
 import { updateMarketplace } from "../claude/plugins.update.ts";
@@ -21,8 +22,18 @@ function failure(err: unknown, what: string): Response {
   return errorResponse(err, what);
 }
 
-/** The module, with the plugin service injectable for tests. */
-export function makeClaudePluginsModule(service: PluginService): ApiModule {
+/** Open chats take the changed plugins by themselves. The change is made either way, so a failure here is only logged. */
+async function reloadChats(reload: () => Promise<unknown>): Promise<void> {
+  try {
+    await reload();
+  } catch (err) {
+    // No host: no chat runs, and the next one starts with the plugins as they are.
+    if (!(err instanceof HostDownError)) console.error(`claude-manager: telling open chats to reload plugins failed: ${(err as Error).message}`);
+  }
+}
+
+/** The module, with the plugin service and the word to the open chats injectable for tests. */
+export function makeClaudePluginsModule(service: PluginService, reload: () => Promise<unknown> = async () => {}): ApiModule {
   return {
     matches: (p) => [PLUGINS_PATH, ...WRITE_PATHS].includes(trim(p)),
     isWrite: (m, p) => m === "POST" && WRITE_PATHS.includes(trim(p)),
@@ -42,7 +53,7 @@ export function makeClaudePluginsModule(service: PluginService): ApiModule {
       if (trim(pathname) === MARKETPLACE_PATH) {
         if (body.action !== "update") return failure(new PluginError(STATUS.badRequest, 'action: expected "update"'), `POST ${MARKETPLACE_PATH}`);
         return updateMarketplace(service, body.name).then(
-          async (outcome) => Response.json({ ...outcome, view: { ...(await service.list(true)), busy: null } }),
+          async (outcome) => (await reloadChats(reload), Response.json({ ...outcome, view: { ...(await service.list(true)), busy: null } })),
           (err) => failure(err, `POST ${MARKETPLACE_PATH}`),
         );
       }
@@ -53,6 +64,7 @@ export function makeClaudePluginsModule(service: PluginService): ApiModule {
           confirm: body.confirm === true, cwd: project?.root ?? null,
           ...(typeof body.projectPath === "string" ? { projectPath: body.projectPath } : {}), // only selects among listed rows
         });
+        await reloadChats(reload);
         return Response.json({ ...outcome, view: { ...(await service.list(true)), busy: null } }, { status: STATUS.ok });
       } catch (err) {
         return failure(err, `POST ${ACTION_PATH}`);
@@ -61,4 +73,4 @@ export function makeClaudePluginsModule(service: PluginService): ApiModule {
   };
 }
 
-export const claudePluginsModule: ApiModule = makeClaudePluginsModule(makePluginService());
+export const claudePluginsModule: ApiModule = makeClaudePluginsModule(makePluginService(), () => hostCall({ verb: "claude.plugins.reload", args: {} }));

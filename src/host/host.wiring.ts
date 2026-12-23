@@ -426,7 +426,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),

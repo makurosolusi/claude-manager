@@ -16,16 +16,18 @@ import { checkWrite } from "./write.guard.ts";
 // The host's Claude Code check for Settings › Claude and the banner's Re-check:
 //   GET  /api/claude/version                -> ClaudeStatus (the binary chats run, its version, when checked, every install)
 //   POST /api/claude/version/recheck        -> ClaudeStatus after a fresh check (the banner clears or changes at once)
+//   POST /api/claude/version/undo-newest    -> ClaudeStatus; PATH's Claude Code runs again, not the picked newer one (owner only)
 //   POST /api/claude/remotes/update { node? } -> { results } (owner only, from this computer: `nodes claude-update` over ssh)
 
 export const CLAUDE_VERSION_PATH = "/api/claude/version";
 const RECHECK_PATH = `${CLAUDE_VERSION_PATH}/recheck`;
 const REMOTES_PATH = "/api/claude/remotes/update";
+const UNDO_PATH = `${CLAUDE_VERSION_PATH}/undo-newest`;
 const FORBIDDEN = 403;
 /** Routes that wait on an updater or version reads; Bun's 10 s idle cut would end them early (Bun allows at most 255 s). */
-export const CLAUDE_LONG_PATHS: ReadonlySet<string> = new Set([RECHECK_PATH, REMOTES_PATH, "/api/managers/host/claude-update"]);
+export const CLAUDE_LONG_PATHS: ReadonlySet<string> = new Set([RECHECK_PATH, UNDO_PATH, REMOTES_PATH, "/api/managers/host/claude-update"]);
 export const CLAUDE_API_IDLE_S = 255;
-const PATHS = new Set([CLAUDE_VERSION_PATH, RECHECK_PATH, REMOTES_PATH]);
+const PATHS = new Set([CLAUDE_VERSION_PATH, RECHECK_PATH, UNDO_PATH, REMOTES_PATH]);
 
 /** The status as this page may see it: paths in their `~` form in privacy mode, file names only for another device. */
 export function statusView(s: ClaudeStatus, local: boolean): ClaudeStatus {
@@ -38,7 +40,7 @@ export function statusView(s: ClaudeStatus, local: boolean): ClaudeStatus {
 
 export const claudeVersionModule: ApiModule = {
   matches: (p) => PATHS.has(trim(p)),
-  isWrite: (m, p) => m === "POST" && (trim(p) === RECHECK_PATH || trim(p) === REMOTES_PATH),
+  isWrite: (m, p) => m === "POST" && trim(p) !== CLAUDE_VERSION_PATH && PATHS.has(trim(p)),
   async read(_db, url, req, _session, port) {
     if (trim(url.pathname) !== CLAUDE_VERSION_PATH) return fail(STATUS.notFound, `unknown endpoint ${trim(url.pathname)}`);
     try {
@@ -53,6 +55,10 @@ export const claudeVersionModule: ApiModule = {
     const path = trim(pathname);
     try {
       if (path === RECHECK_PATH) return Response.json(statusView(await hostCall<ClaudeStatus>({ verb: "claude.recheck", args: {} }), isLocal(req, new URL(req.url), port)));
+      if (path === UNDO_PATH) {
+        ownerOnly(callerOfRequest(req), "choose which Claude Code runs");
+        return Response.json(statusView(await hostCall<ClaudeStatus>({ verb: "claude.newest.undo", args: {} }), isLocal(req, new URL(req.url), port)));
+      }
       ownerOnly(callerOfRequest(req), "update Claude Code on the remotes");
       if (!ownerPlace(req, port)) return Response.json({ error: "Update Claude Code on the remotes from the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
       const node = (checked.body as { node?: unknown } | null)?.node;

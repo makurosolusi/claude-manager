@@ -6,7 +6,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { runHealthAction, type HealthHandlers } from "@/lib/health.action.ts";
 import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
-import { CLAUDE_RECHECK_VERB, checkedText, recheckClaude } from "@/lib/claude.version.client.ts";
+import { CLAUDE_NEWEST_UNDO_VERB, CLAUDE_RECHECK_VERB, checkedText, recheckClaude, undoNewestClaude } from "@/lib/claude.version.client.ts";
 import { sayWarning } from "@/lib/host.say.ts";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { words } from "../../lang/lang.ts";
@@ -14,11 +14,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     region: "Health", run: "Run", updating: "Updating Claude Code…", checking: "Checking…", recheck: "Re-check", dismiss: "Dismiss",
-    checkFailed: (why: string) => `Couldn't check Claude Code. ${why}`, updateFailed: (why: string) => `Couldn't update Claude Code. ${why}`,
+    checkFailed: (why: string) => `Couldn't check Claude Code. ${why}`, undoFailed: (why: string) => `Couldn't undo. ${why}`,updateFailed: (why: string) => `Couldn't update Claude Code. ${why}`,
   },
   {
     region: "Kondisi chat", run: "Jalankan", updating: "Memperbarui Claude Code…", checking: "Memeriksa…", recheck: "Periksa lagi", dismiss: "Tutup",
-    checkFailed: (why) => `Claude Code tidak bisa diperiksa. ${why}`, updateFailed: (why) => `Claude Code tidak bisa diperbarui. ${why}`,
+    checkFailed: (why) => `Claude Code tidak bisa diperiksa. ${why}`, undoFailed: (why) => `Tidak bisa diurungkan. ${why}`,updateFailed: (why) => `Claude Code tidak bisa diperbarui. ${why}`,
   },
 );
 const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverMessage : (e as Error).message);
@@ -97,6 +97,13 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
       (e: unknown) => (setRecheck(false), setUpdate({ busy: false, ok: false, message: SAY().checkFailed(whyOf(e)) })),
     );
   };
+  const onUndoNewest = () => {
+    setRecheck(true);
+    undoNewestClaude().then(
+      () => setRecheck(false),
+      (e: unknown) => (setRecheck(false), setUpdate({ busy: false, ok: false, message: SAY().undoFailed(whyOf(e)) })),
+    );
+  };
   const onUpdate = () => {
     setUpdate({ busy: true });
     updateClaudeCode().then(
@@ -126,6 +133,8 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
             <span className={MESSAGE}>{text}</span>
             {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onRecheck} className="max-sm:min-h-11">{recheck ? t.checking : action}</Button>
+              : h.primaryAction.verb === CLAUDE_NEWEST_UNDO_VERB && !readOnly
+              ? <Button size="sm" variant="outline" disabled={recheck} onClick={onUndoNewest} className="max-sm:min-h-11">{action}</Button>
               : <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />}
             <ClaudeCheck item={h} readOnly={readOnly} recheck={recheck} onRecheck={onRecheck} />
           </li>

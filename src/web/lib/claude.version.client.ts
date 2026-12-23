@@ -10,6 +10,9 @@ export const CLAUDE_RECHECK_VERB = "claude.recheck";
 
 /** Reads the path and version again now; the banner clears or changes by the pushed health. */
 export const recheckClaude = () => call<ClaudeStatus>("POST", `${CLAUDE_VERSION_API}/recheck`, {});
+export const CLAUDE_NEWEST_UNDO_VERB = "claude.newest.undo";
+/** PATH's Claude Code runs again instead of the newer one the app picked. */
+export const undoNewestClaude = () => call<ClaudeStatus>("POST", `${CLAUDE_VERSION_API}/undo-newest`, {});
 /** Runs `nodes claude-update` on every registered remote (owner only, from this computer). */
 export const updateClaudeOnRemotes = () => call<{ results: RemoteClaudeResult[] }>("POST", "/api/claude/remotes/update", {});
 

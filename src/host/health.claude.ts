@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { shadowFix } from "../claude/claude.installs.ts";
+import type { ClaudeNewest } from "../claude/claude.newest.ts";
 import { CLAUDE_TESTED_FLOOR, versionBelow, versionRule } from "../claude/claude.versions.ts";
 import type { ClaudeInstallFact } from "./health.context.ts";
 import type { HealthContext, Warning } from "./health.ts";
@@ -15,9 +16,11 @@ export interface ClaudeHealthFacts {
   checkedAt: string | null;
   readError: string | null;
   installs: ClaudeInstallFact[];
+  newest?: ClaudeNewest | null;
 }
 
 export const CLAUDE_RECHECK_VERB = "claude.recheck";
+export const CLAUDE_NEWEST_UNDO_VERB = "claude.newest.undo";
 /** Not a host verb: the dashboard links it to Settings › Claude. */
 export const CLAUDE_PAGE_VERB = "claude.page";
 /** Restarts the chat's child on the same session once quiet (manager.connection.ts `restartWhenIdle`). */
@@ -41,7 +44,13 @@ export function claudeHealth(rec: ManagerRecord, ctx: HealthContext, platform: s
   }
   const winner = c?.installs.find((i) => i.wins);
   const newer = winner?.version ? c!.installs.filter((i) => !i.wins && i.version && versionBelow(winner.version!, i.version)).sort((a, b) => (versionBelow(a.version!, b.version!) ? 1 : -1))[0] : undefined;
-  if (winner && newer) {
+  const picked = c?.newest && "path" in c.newest && c.newest.path === winner?.path ? c.newest : null;
+  if (picked) {
+    const message = `Chats run Claude Code ${winner!.version}, the newest on this computer; the one on PATH is ${picked.fromVersion ?? "not starting"}.`;
+    out.push({ code: "claude-newest", severity: "info", message, facts: { version: winner!.version, from: picked.fromVersion }, primaryAction: act("Undo", CLAUDE_NEWEST_UNDO_VERB), ...where });
+  }
+  // After Undo the newer one is passed over on purpose: nothing to fix.
+  if (winner && newer && !(c?.newest && "off" in c.newest)) {
     const fix = shadowFix(winner, newer);
     const facts = {
       used: winner.path, usedVersion: winner.version, usedDir: dirname(winner.path), newer: newer.path, newerVersion: newer.version, newerDir: dirname(newer.path),

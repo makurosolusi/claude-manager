@@ -4,6 +4,7 @@ import { delimiter, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { home } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { readNewest } from "./claude.newest.ts";
 
 // Where the `claude` binary is, for every caller (host spawns, connection test, sign-in, plugins, doctor, update, setup
 // status). A service or app started from the GUI gets a minimal PATH (/usr/bin:/bin:...), so PATH alone misses the
@@ -16,7 +17,7 @@ export const CLAUDE_BIN_ENV = "CLAUDE_MANAGER_CLAUDE_BIN";
 /** A resolution is reused this long, so a burst of spawns does not stat the disk each time. */
 export const CLAUDE_BIN_CACHE_MS = 5000;
 
-export type ClaudeSource = "config" | "env" | "path" | "known";
+export type ClaudeSource = "config" | "env" | "newest" | "path" | "known";
 /**
  * `path` is what to spawn; `found` is false when nothing executable is there (spawning it then fails with ENOENT).
  * `hint` says how to fix a miss caused by an npm `.cmd` launcher on Windows.
@@ -96,8 +97,11 @@ function firstIn(dirs: string[], q: Probe, base: string = DEFAULT_CLAUDE_BIN): s
   return null;
 }
 
-/** One uncached resolution. Order: config `claudePath`, CLAUDE_MANAGER_CLAUDE_BIN, PATH, then the known install folders. */
-export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.ProcessEnv; home?: string; platform?: string; exists?: (p: string) => boolean } = {}): ClaudeBin {
+/**
+ * One uncached resolution. Order: config `claudePath`, CLAUDE_MANAGER_CLAUDE_BIN, the picked `newest` while it is there,
+ * PATH, then the known install folders.
+ */
+export function findClaudeBin(o: { claudePath?: string | null; newest?: string | null; env?: NodeJS.ProcessEnv; home?: string; platform?: string; exists?: (p: string) => boolean } = {}): ClaudeBin {
   const q: Probe = { platform: o.platform ?? process.platform, env: o.env ?? process.env, exists: o.exists ?? isExecutable, shims: [] };
   const win = q.platform === "win32";
   // An explicit choice is final: a broken one is reported as not found, never silently swapped for another install.
@@ -111,6 +115,7 @@ export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.Proc
     const named = firstIn(pathDirs(q), q, given);
     return named ? { path: named, source: "env", found: true } : { path: given, source: "env", found: false, ...(q.shims[0] ? { hint: shimHint(q.shims[0]) } : {}) };
   }
+  if (o.newest && q.exists(o.newest)) return { path: o.newest, source: "newest", found: true };
   const fromPath = firstIn(pathDirs(q), q);
   if (fromPath) return { path: fromPath, source: "path", found: true };
   const known = firstIn(claudeKnownDirs(q.env, o.home ?? home(), q.platform), q);
@@ -136,11 +141,13 @@ let cached: { at: number; key: string; bin: ClaudeBin } | null = null;
  */
 export function resolveClaudeBin(fresh = false): ClaudeBin {
   const claudePath = savedClaudePath();
-  const key = [claudePath, process.env[CLAUDE_BIN_ENV], process.env.PATH, home()].join("\0");
+  const choice = readNewest();
+  const newest = choice && "path" in choice ? choice.path : null;
+  const key = [claudePath, newest, process.env[CLAUDE_BIN_ENV], process.env.PATH, home()].join("\0");
   const now = Date.now();
   // Only a found binary is reused: a miss is looked up again, so an install made a second ago is used at once.
   if (!fresh && cached?.bin.found && cached.key === key && now - cached.at < CLAUDE_BIN_CACHE_MS) return cached.bin;
-  const bin = findClaudeBin({ claudePath });
+  const bin = findClaudeBin({ claudePath, newest });
   cached = { at: now, key, bin };
   return bin;
 }

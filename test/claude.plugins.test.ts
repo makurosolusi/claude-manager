@@ -178,6 +178,14 @@ describe("spawn runner", () => {
 });
 
 describe("plugin actions", () => {
+  test("a change tells the open chats to reload, a refused one does not", async () => {
+    let told = 0;
+    const mod = makeClaudePluginsModule(makePluginService(fake().deps), async () => void told++);
+    expect((await post(mod, act("enable"))).status).toBe(200);
+    expect((await post(mod, act("uninstall"))).status).not.toBe(200);
+    expect(told).toBe(1);
+  });
+
   test("argv has no -y or --accept-command, passes -s and --json, and runs in HOME without a project", async () => {
     const f = fake();
     const mod = makeClaudePluginsModule(makePluginService(f.deps));

@@ -1,7 +1,8 @@
 import { CliError } from "../cli.error.ts";
-import { DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
+import { DEFAULT_CLAUDE_BIN, findClaudeBin, resolveClaudeBin } from "../claude/claude.bin.ts";
+import { readNewest, writeNewest } from "../claude/claude.newest.ts";
 import { installMethod, realOf, scanClaudeInstalls, type InstallMethod } from "../claude/claude.installs.ts";
-import { CLAUDE_TESTED_FLOOR, versionRule, type VersionRule } from "../claude/claude.versions.ts";
+import { CLAUDE_TESTED_FLOOR, versionBelow, versionRule, type VersionRule } from "../claude/claude.versions.ts";
 import { binaryPath, CLAUDE_VERSION_REFRESH_MS, updateClaude, versionOf, type ClaudeRun, type ClaudeUpdateResult } from "./claude.update.ts";
 import { childOld } from "./health.claude.ts";
 import type { ClaudeInstallFact, HostFacts } from "./health.context.ts";
@@ -110,8 +111,34 @@ export class HostClaudeVersion {
     }
     const installs = await this.scan(path, version);
     if (this.closed || gen !== this.gen) return; // a later check (timer, Re-check, update) holds the newer answer
-    Object.assign(f, { claudeVersion: version, claudePath: path, claudeCheckedAt: (this.d.now?.() ?? new Date()).toISOString(), claudeReadError: error, claudeInstalls: installs });
+    if (this.isDefault && this.pickNewest(installs)) return this.refresh();
+    Object.assign(f, { claudeVersion: version, claudePath: path, claudeCheckedAt: (this.d.now?.() ?? new Date()).toISOString(), claudeReadError: error, claudeInstalls: installs, claudeNewest: readNewest() });
     this.d.onChange(before);
+  }
+
+  /**
+   * Picks the newest install that answered `--version` when it is newer than PATH's (or PATH's does not answer), unless
+   * the owner chose a location himself or undid this. True when the choice changed.
+   */
+  private pickNewest(installs: ClaudeInstallFact[]): boolean {
+    const choice = readNewest();
+    const source = resolveClaudeBin().source;
+    if ((choice && "off" in choice) || source === "config" || source === "env") return false;
+    const usual = findClaudeBin();
+    const usualVersion = installs.find((i) => realOf(i.path) === realOf(usual.path))?.version ?? null;
+    const best = installs.filter((i) => i.version).sort((a, b) => (versionBelow(a.version!, b.version!) ? 1 : -1))[0];
+    const better = usual.found && !!best && (usualVersion === null || versionBelow(usualVersion, best.version!));
+    const want = better ? { path: best.path, from: usual.path, fromVersion: usualVersion } : null;
+    if ((choice?.path ?? null) === (want?.path ?? null)) return false;
+    writeNewest(want);
+    this.d.log(want ? `claude version: running ${want.path} (${best!.version}), newer than ${want.from} on PATH (${want.fromVersion ?? "no version"})` : `claude version: back to the one on PATH (${usual.path})`);
+    return true;
+  }
+
+  /** The `claude.newest.undo` verb: PATH's Claude Code runs again, and stays. */
+  async undoNewest(): Promise<ClaudeStatus> {
+    writeNewest({ off: true });
+    return this.recheck();
   }
 
   /** Records a version read outside a check (the update's own) as the newest answer, and pushes fresh health. */
@@ -170,9 +197,9 @@ export class HostClaudeVersion {
     return this.updating;
   }
 
-  /** Host verbs: `claude.update`, `claude.recheck`, `claude.status`. */
+  /** Host verbs: `claude.update`, `claude.recheck`, `claude.status`, `claude.newest.undo`. */
   handlers() {
-    return { "claude.update": () => this.update(), "claude.recheck": () => this.recheck(), "claude.status": async () => this.status() };
+    return { "claude.newest.undo": () => this.undoNewest(), "claude.update": () => this.update(),"claude.recheck": () => this.recheck(), "claude.status": async () => this.status() };
   }
 
   /** Host shutdown: stops the timer, kills an update in flight and ignores any read that lands later. */

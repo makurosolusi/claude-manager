@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import type { InstallMethod } from "../claude/claude.installs.ts";
+import type { ClaudeNewest } from "../claude/claude.newest.ts";
 import { CLAUDE_TESTED_FLOOR } from "../claude/claude.versions.ts";
 import type { HealthContext } from "./health.ts";
 import type { ManagerRecord } from "./host.types.ts";
@@ -21,6 +22,8 @@ export interface HostFacts {
   claudeReadError?: string | null;
   /** The host's binary first (`wins`), then every other `claude` on PATH and in the install folders. */
   claudeInstalls?: ClaudeInstallFact[];
+  /** The newest version picked over PATH's, or that this was undone (claude.newest.ts). */
+  claudeNewest?: ClaudeNewest | null;
   crashMaxResumes: number;
 }
 
@@ -43,7 +46,7 @@ export function healthContext(rec: ManagerRecord, facts: HostFacts, now = Date.n
     // ponytail: the effective cleanup age, transcript mtime and resume state are still defaults.
     cleanupPeriodDays: DEFAULT_CLEANUP_DAYS, transcriptMtimeMs: null, resumeBroken: false, ...brain,
     claudeVersion: facts.claudeVersion, managedBlocking: [],
-    claude: { path: facts.claudePath ?? null, checkedAt: facts.claudeCheckedAt ?? null, readError: facts.claudeReadError ?? null, installs: facts.claudeInstalls ?? [] },
+    claude: { path: facts.claudePath ?? null, checkedAt: facts.claudeCheckedAt ?? null, readError: facts.claudeReadError ?? null, installs: facts.claudeInstalls ?? [], newest: facts.claudeNewest ?? null },
     crashMaxResumes: facts.crashMaxResumes,
   };
 }

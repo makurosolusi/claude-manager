@@ -109,6 +109,7 @@ export const WARNING_SAY = words(
     "claude-outdated": (f: { version: string; tested: string; broken: boolean; below: string }) => lines(f.broken
       ? `Claude Code ${f.version} is too old: ${TOO_OLD("en")[f.below]}. Update it to keep working.`
       : `Claude Code ${f.version} is older than the tested ${f.tested}: ${TOO_OLD("en")[f.below]}. Work goes on.`, "Update Claude Code"),
+    "claude-newest": (f: { version: string; from: string | null }) => lines(`Chats run Claude Code ${f.version}, the newest on this computer; the one on PATH is ${f.from ?? "not starting"}.`, "Undo"),
     "claude-shadowed": (f: Shadowed) => lines(
       `Chats run ${f.used} (${f.usedVersion}), but ${f.newer} is newer (${f.newerVersion}). Put ${f.newerDir} before ${f.usedDir} in PATH, or ${f.uninstall ?? `remove ${f.used}`}, or choose ${f.newer} in Settings › Claude › Claude Code location.`,
       "Open Claude settings"),
@@ -149,6 +150,7 @@ export const WARNING_SAY = words(
     "claude-outdated": (f) => lines(f.broken
       ? `Claude Code ${f.version} terlalu lama: ${tooOldId(f.below)}. Perbarui agar tetap bisa bekerja.`
       : `Claude Code ${f.version} lebih lama dari ${f.tested}, versi terlama yang sudah diuji: ${tooOldId(f.below)}. Pekerjaan tetap berjalan.`, "Perbarui Claude Code"),
+    "claude-newest": (f) => lines(`Chat memakai Claude Code ${f.version}, yang terbaru di komputer ini; yang ada di PATH ${f.from ? `versi ${f.from}` : "tidak bisa dijalankan"}.`, "Urungkan"),
     "claude-shadowed": (f) => lines(
       `Chat memakai ${f.used} (${f.usedVersion}), padahal ${f.newer} lebih baru (${f.newerVersion}). Taruh ${f.newerDir} sebelum ${f.usedDir} di PATH, atau ${f.uninstall ? `jalankan ${f.uninstall}` : `hapus ${f.used}`}, atau pilih ${f.newer} di Pengaturan › Claude › Lokasi Claude Code.`,
       "Buka pengaturan Claude"),
