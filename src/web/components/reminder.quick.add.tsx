@@ -32,7 +32,7 @@ export function QuickAdd({ initial = "", project, onAdded, onMore }: Props) {
   const [error, setError] = useState<string | null>(null);
   const now = useNow(PREVIEW_TICK_MS);
   const parsed = splitQuickAdd(value, new Date(now));
-  const due = parsed.due ?? DEFAULT_DUE;
+  const due = parsed.due ?? parsed.repeat?.due ?? DEFAULT_DUE;
   const text = parsed.text.trim();
   const preview: Reminder = { id: "preview", text, due, scope: project ? "project" : "global", ...(project ? { project } : {}), author: "owner", status: "open", createdAt: "", updatedAt: "" };
 
@@ -79,7 +79,8 @@ export function QuickAdd({ initial = "", project, onAdded, onMore }: Props) {
           <span className="sr-only">Will remind</span>
           <DueChip r={preview} now={now} />
           <ScopeChip r={preview} />
-          {!parsed.due && <span>No time found: reminds at your next session.</span>}
+          {parsed.repeat && <span>Reminds once here. To repeat it, use Remind me in a chat's Overview.</span>}
+          {!parsed.due && !parsed.repeat && <span>No time found: reminds at your next session.</span>}
           {parsed.phrase && <span>Read “{parsed.phrase}” as the time.</span>}
           <Button type="submit" size="sm" className="ml-auto max-sm:min-h-11" disabled={!text || busy}>{busy ? "Adding…" : <>Add<CornerDownLeft aria-hidden /></>}</Button>
         </div>

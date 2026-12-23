@@ -31,11 +31,18 @@ export interface Attachment {
   thumb?: string;
   /** The id of a draft image the host swept: kept with the draft, never sent. */
   expiredId?: string;
+  /** The picture itself, while this page has it: what drawing on it starts from. Absent for one that came back with a draft. */
+  file?: File;
+  /** The picture as it was before it was drawn on, for "Undo drawing"; gone once the message is sent. */
+  original?: Picture;
 }
+/** What drawing on a picture replaces; its place, number and name stay. */
+type Picture = Pick<Attachment, "file" | "preview" | "thumb" | "id">;
+const pictureOf = ({ file, preview, thumb, id }: Attachment): Picture => ({ file, preview, thumb, id });
 
-/** Frees the object URLs of these attachments' previews. */
-export function revokePreviews(items: readonly Pick<Attachment, "preview">[]): void {
-  for (const a of items) if (a.preview) URL.revokeObjectURL(a.preview);
+/** Frees the object URLs of these attachments' previews, the undrawn ones included. */
+export function revokePreviews(items: readonly Pick<Attachment, "preview" | "original">[]): void {
+  for (const a of items) for (const url of [a.preview, a.original?.preview]) if (url) URL.revokeObjectURL(url);
 }
 
 export const isImage = (f: Pick<File, "type">): boolean => IMAGE_TYPES.includes(f.type);
@@ -102,6 +109,7 @@ export function draftOf(text: string, items: readonly Attachment[]): { text: str
   let count = pictures.length;
   for (const a of pictures) {
     if (a.status === "done" && a.id) images.push(stagedImage(a));
+    else if (a.original?.id) images.push(stagedImage({ ...a.original, name: a.name })); // its drawn copy is still going up
     else if (a.expiredId) images.push({ id: a.expiredId, name: a.name, expired: true });
     else kept = withoutPicture(kept, images.length + 1, count--, true);
   }
@@ -166,7 +174,7 @@ export function useAttachments(rootId: string | undefined) {
       const key = `a${++count.current}`;
       if (isImage(file)) numbers.push(++images);
       const preview = isImage(file) ? URL.createObjectURL(file) : undefined; // outside the updater: StrictMode runs updaters twice
-      update((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview } : {}) }]);
+      update((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0, ...(preview ? { preview, file } : {}) }]);
       if (isImage(file)) void makeThumb(file).then((thumb) => thumb && patch(key, { thumb }));
       taken.push({ key, file });
     }
@@ -184,12 +192,41 @@ export function useAttachments(rootId: string | undefined) {
     }
   };
 
+  /** Puts the picture as it was back, wherever its drawn copy is by now. */
+  const undoDraw = (key: string) => {
+    const a = live.current.find((x) => x.key === key);
+    if (!a?.original) return;
+    if (a.preview) URL.revokeObjectURL(a.preview);
+    patch(key, { ...a.original, original: undefined, status: "done", progress: 100, error: undefined });
+  };
+  /** The drawn copy takes the picture's place. The picture is kept until sending, and is back by itself when the copy cannot be saved. */
+  const redraw = async (key: string, png: Blob) => {
+    const a = live.current.find((x) => x.key === key);
+    if (!a || a.status !== "done") return;
+    const file = new File([png], a.name, { type: png.type });
+    if (a.original && a.preview) URL.revokeObjectURL(a.preview); // drawn on twice: only the first picture is kept
+    patch(key, { file, preview: URL.createObjectURL(file), thumb: undefined, id: undefined, status: "uploading", progress: 0, original: a.original ?? pictureOf(a) });
+    /** Undone or removed meanwhile: this copy is nobody's any more. */
+    const mine = (p: Partial<Attachment>) => { if (live.current.some((x) => x.key === key && x.file === file)) patch(key, p); };
+    void makeThumb(file).then((thumb) => thumb && mine({ thumb }));
+    try {
+      const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+      mine({ status: "done", progress: 100, ...(await uploadFile(file, { chat: true }, token, (progress) => mine({ progress }))) });
+    } catch (e) {
+      if (!live.current.some((x) => x.key === key && x.file === file)) return;
+      undoDraw(key);
+      setNotice(`Your drawing was not saved, so the picture is as it was. ${(e as Error).message}`);
+    }
+  };
+
   return {
     /** The project the files go into. */
     rootId,
     items,
     notice,
     add,
+    redraw: (key: string, png: Blob) => void redraw(key, png),
+    undoDraw,
     remove: (key: string) => { revokePreviews(live.current.filter((x) => x.key === key)); update((l) => l.filter((x) => x.key !== key)); },
     clear: () => { revokePreviews(live.current); update(() => []); setNotice(null); },
     /** Puts back the images of a send that failed (still staged), unless already there. Returns how many pictures were there before them. */

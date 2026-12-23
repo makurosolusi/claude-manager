@@ -17,7 +17,7 @@ const ID = "11111111-1111-1111-1111-111111111111"; // test-only
 const THUMB = "data:image/jpeg;base64,/9j/4AAQ"; // test-only
 let n = 0;
 const key = () => `a${++n}`;
-const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} />);
+const html = (items: Attachment[]) => renderToStaticMarkup(<AttachmentChips items={items} onRemove={() => {}} onInsert={() => {}} onDraw={() => {}} onUndoDraw={() => {}} />);
 const pasted: Attachment = { key: "a0", name: "image.png", image: true, status: "done", progress: 100, id: ID, preview: "blob:gone", thumb: THUMB };
 
 test("a pasted image's preview survives leave and return: save, reload the draft, restore, render the picture", () => {
@@ -83,6 +83,11 @@ test("a picture that cannot come back (still uploading, failed) leaves the draft
   const box = draftOf("like [Image 1], [Image 2] and [Image 3] or [Image 4].", [up, { ...pasted, id: "id-2" }, failed, { ...pasted, id: "id-4" }]);
   expect(box.images.map((i) => i.id)).toEqual(["id-2", "id-4"]);
   expect(box.text).toBe("like, [Image 1] and or [Image 2].");
+});
+
+test("a picture whose drawn copy is still going up is kept as it was, with its number", () => {
+  const drawn: Attachment = { ...pasted, id: undefined, thumb: undefined, status: "uploading", progress: 40, original: { id: ID, thumb: THUMB, preview: "blob:gone" } };
+  expect(draftOf("see [Image 1]", [drawn])).toEqual({ text: "see [Image 1]", images: [{ id: ID, name: "image.png", thumb: THUMB }] });
 });
 
 test("an expired picture holds its number for the pictures after it, also on the visit after", () => {

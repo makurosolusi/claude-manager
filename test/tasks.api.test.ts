@@ -6,6 +6,7 @@ import { privatePath, setPrivacy } from "../src/server/privacy.state.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
+import { briefText, type TaskBrief } from "../src/tasks/tasks.brief.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -187,6 +188,35 @@ describe("inbox and documents", () => {
     for (const p of ["/api/tasks/inbox/file", "/api/tasks/docs", "/api/tasks/3/promote", "/api/tasks/3/close"]) expect([p, mod.isWrite("POST", p)]).toEqual([p, true]);
     for (const p of ["/api/tasks/inbox", "/api/tasks/3/archive", "/api/tasks/docs/x"]) expect([p, mod.isWrite("POST", p)]).toEqual([p, false]);
     expect(mod.isWrite("GET", "/api/tasks/docs")).toBe(false);
+  });
+});
+
+describe("GET /api/tasks/:id/brief (tasks.show)", () => {
+  afterEach(() => setPrivacy(false));
+  const row = (id: number, kind: string, over = {}) => ({ id, taskId: 12, at: Date.UTC(2026, 11, 2, 10, id), by: "host", kind, field: null, old: null, new: null, why: null, ref: null, ...over });
+  const detail = {
+    task: { id: 12, title: "Pay the server", status: "blocked", why: "waits for the bank", cwd: "/Volumes/work/acme-secret", body: "Before Friday" },
+    subtasks: [{ id: 13, title: "Ask the bank", status: "done" }, { id: 14, title: "Pay", status: "todo" }],
+    history: [row(30, "status", { old: "todo", new: "blocked", why: "waits for the bank" }), ...Array.from({ length: 20 }, (_, i) => row(29 - i, "comment", { new: `note ${29 - i}`, by: "manager:ab12cd34" }))],
+    historyNext: null, runs: [], evidence: [], bounces: 0,
+  };
+  test("T-12, t-12 and 12 are one task; another word is refused before the host", async () => {
+    const { sent, mod } = fakeHost(() => detail);
+    for (const id of ["T-12", "t-12", "12"]) expect((await get(mod, `/api/tasks/${id}/brief`)).status).toBe(200);
+    expect(sent.map((s) => [s.verb, s.args.id])).toEqual(Array(3).fill(["tasks.get", 12]));
+    expect((await get(mod, "/api/tasks/pay/brief")).status).toBe(400);
+    expect(sent).toHaveLength(3);
+  });
+  test("title, state, why, steps and the last changes, short", async () => {
+    const b = (await (await get(fakeHost(() => detail).mod, "/api/tasks/T-12/brief")).json()) as TaskBrief;
+    expect(b).toMatchObject({ id: "T-12", title: "Pay the server", state: "blocked", why: "waits for the bank", project: "/Volumes/work/acme-secret", steps: [{ id: "T-13", state: "done" }, { id: "T-14", state: "todo" }] });
+    expect(b.history).toHaveLength(10);
+    expect(b.history[0]).toEqual({ at: "2026-12-02T10:30:00.000Z", by: "host", what: "status: todo → blocked (waits for the bank)" });
+    expect(briefText(b)).toContain("Steps (1 of 2 done):\n  T-13 [done] Ask the bank");
+  });
+  test("masked in privacy mode like the Tasks page", async () => {
+    setPrivacy(true);
+    expect(await (await get(fakeHost(() => detail).mod, "/api/tasks/T-12/brief")).text()).not.toContain("acme-secret");
   });
 });
 

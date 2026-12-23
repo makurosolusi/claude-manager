@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Board } from "../../board/board.types.ts";
 import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
+import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
 import { SessionLine } from "@/components/workspace.dock.session.tsx";
 import { WorkBody, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
 import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";
@@ -63,7 +64,7 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readon
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
     work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, meta: workMeta(board), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
     needs,
-    now: nowCard(run, team),
+    now: nowCard(run, team, useElsewhere(!off("now"), run.managerId)),
     coming,
     people: usePeopleCard(!off("people")),
     browser: useBrowserCard(!off("browser"), run.managerId),
@@ -72,7 +73,7 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, kept: readon
     telegram: useTelegramCard(!off("telegram"), kept.includes("telegram")),
     learning: useLearningCard(!off("learning")),
   };
-  return { cards, prefs, calm: needs.calm, next: coming.next, now: coming.now };
+  return { cards, prefs, calm: needs.calm, next: coming.next, now: coming.now, remind: coming.remind };
 }
 
 /** Nothing to look at: one calm line for the whole column, with what comes next. `said`: the line about what waits on him stands above already. */
@@ -111,7 +112,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const { order, hidden, kept, said: moved, reorderFor, step, show, reset, changed } = useDockOrder();
   const available = order.filter((id) => id !== "files" || !!data.files);
   const visible = available.filter((id) => !hidden.includes(id));
-  const { cards, prefs, calm, next, now } = useCards(data, (id) => !visible.includes(id), kept, docked);
+  const { cards, prefs, calm, next, now, remind } = useCards(data, (id) => !visible.includes(id), kept, docked);
   const place = (id: DockCardId) => placeOf(cards[id].facts, kept.includes(id));
   const facts = visible.map((id) => cards[id].facts);
   const loading = facts.some((f) => f.loading);
@@ -148,6 +149,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
         <DockCard key={id} id={id} title={TITLES[id]} meta={cards[id].meta} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
           onExpand={docked && id !== "needs" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
       ))}
+      {visible.includes("coming") && !shown.includes("coming") && !gone && !loading && remind}
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
       {visible.length === 0 && <p className="text-xs text-muted-foreground">All widgets are hidden. Use Customize widgets to show them again.</p>}
       {expanded && (

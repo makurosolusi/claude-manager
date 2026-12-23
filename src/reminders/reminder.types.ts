@@ -26,6 +26,8 @@ export interface Reminder {
   telegram?: false;
   /** Its time was set by a session start (a next-session reminder): it fires in that session, never on Telegram. */
   fromNextSession?: true;
+  /** What the last snooze moved it from: setting `due` back to that is its Undo, and what was announced then is not announced again. */
+  snoozedFrom?: Pick<Reminder, "due" | "notifiedAt" | "fromNextSession">;
 }
 
 export type HistoryOp = "add" | "edit" | "snooze" | "done" | "rm" | "due";

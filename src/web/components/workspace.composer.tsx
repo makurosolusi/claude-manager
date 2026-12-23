@@ -326,7 +326,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       {at && <ManagerMenu listId={listId} groups={at.groups} files={files.items} lines={at.lines} active={Math.min(active, count - 1)} onPick={pickAt} onPickFile={pickAt} onHover={setActive} />}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
-        <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} />
+        <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
         {managerId && <PointingChip onRemoved={focusComposer} />}
         {managerId && (
           <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">

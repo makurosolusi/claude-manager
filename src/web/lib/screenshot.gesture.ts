@@ -7,7 +7,7 @@ import { hitHandle, hitTest, inRect, MIN_CROP, moveShape, resizeRect, resizeShap
 export type Selection = number | "crop" | null;
 
 type Mode =
-  | { type: "draw"; tool: Exclude<Tool, "select" | "text">; color: string; points: Pt[] }
+  | { type: "draw"; tool: Exclude<Tool, "select" | "text" | "number">; color: string; points: Pt[] }
   | { type: "move"; index: number }
   | { type: "resize"; index: number; handle: Handle };
 
@@ -18,7 +18,7 @@ export const selectedIndex = (shapes: readonly Shape[], sel: Selection): number 
   return i !== null && i >= 0 && i < shapes.length ? i : null;
 };
 
-type Press = { shapes: Shape[]; tool: Exclude<Tool, "text">; sel: Selection; color: string; p: Pt; radius: number; textSize: TextSize };
+type Press = { shapes: Shape[]; tool: Exclude<Tool, "text" | "number">; sel: Selection; color: string; p: Pt; radius: number; textSize: TextSize };
 
 export function press({ shapes, tool, sel, color, p, radius, textSize }: Press): { sel: Selection; drag: Omit<Drag, "id"> | null } {
   const start = (next: Selection, mode: Mode) => ({ sel: next, drag: { from: p, to: p, base: shapes, moved: false, shift: false, textSize, mode } });

@@ -54,7 +54,7 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
     setAdding(true); setAddError(null); setNote(null);
     try {
       if (repeat === "once") await writeReminder("POST", REMINDERS_PATH, quickBody(text, at, undefined, telegram));
-      else setNote(await rep.create(repeat, text, at));
+      else setNote((await rep.create(repeat, text, at)).note);
       changed();
       return true;
     } catch (e) {

@@ -144,8 +144,8 @@ describe("form model", () => {
   });
 
   test("snooze presets drop This evening once the evening is close", () => {
-    expect(snoozePresets(new Date(2026, 11, 2, 10)).map((p) => p.label)).toEqual(["1 hour", "This evening", "Tomorrow", "Next week"]);
-    expect(snoozePresets(new Date(2026, 11, 2, 17)).map((p) => p.label)).toEqual(["1 hour", "Tomorrow", "Next week"]);
+    expect(snoozePresets(new Date(2026, 11, 2, 10)).map((p) => p.label)).toEqual(["Tomorrow morning", "1 hour", "This evening", "Next week"]);
+    expect(snoozePresets(new Date(2026, 11, 2, 17)).map((p) => p.label)).toEqual(["Tomorrow morning", "1 hour", "Next week"]);
   });
 
   test("datetime-local values round-trip in local time", () => {

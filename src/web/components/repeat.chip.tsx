@@ -41,17 +41,17 @@ export const repeatedNote = (r: Exclude<Repeat, "once">, first: Date, now: numbe
 
 /**
  * Makes a reminder repeat: `project` is the newest project folder (a Telegram message is only filed under one), or
- * undefined while unknown, when Repeat stays hidden. `create` resolves with the success note (it says when the repeat ends) or rejects with the reason.
+ * undefined while unknown, when Repeat stays hidden. `create` resolves with the success note (it says when the repeat ends) and the job's id, or rejects with the reason.
  */
-export function useRepeatJob(): { project: string | undefined; create: (r: Exclude<Repeat, "once">, text: string, due: string) => Promise<string> } {
+export function useRepeatJob(): { project: string | undefined; create: (r: Exclude<Repeat, "once">, text: string, due: string) => Promise<{ note: string; id: string }> } {
   const project = useApi<ClaudeProject[]>("/api/claude/projects").data?.[0]?.cwd;
   const create = async (r: Exclude<Repeat, "once">, text: string, due: string) => {
     if (!project) throw new Error("no project to file it under");
     const first = new Date(due);
     if (Number.isNaN(first.getTime())) throw new Error("pick a time to repeat from");
     const now = Date.now();
-    await writeJob("POST", JOBS_PATH, repeatJobBody(r, text, project, first, browserTimeZone(), now));
-    return repeatedNote(r, first, now);
+    const { job } = await writeJob("POST", JOBS_PATH, repeatJobBody(r, text, project, first, browserTimeZone(), now));
+    return { note: repeatedNote(r, first, now), id: job.id };
   };
   return { project, create };
 }

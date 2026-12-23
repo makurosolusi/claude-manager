@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { arrowHead, cropOf, emptyHistory, fitSize, pushShape, redo, rectBetween, shapeFromDrag, shrinkFactor, undo, type Shape } from "../src/web/lib/screenshot.annotate.ts";
+import { arrowHead, cropOf, emptyHistory, fitSize, nextNumber, pushShape, redo, rectBetween, shapeFromDrag, shrinkFactor, undo, type Shape } from "../src/web/lib/screenshot.annotate.ts";
+import { boundsOf, hitTest, moveShape } from "../src/web/lib/screenshot.geometry.ts";
 import { blockFor, pixelate } from "../src/web/lib/screenshot.pixelate.ts";
 
 const B = { w: 100, h: 80 };
@@ -13,6 +14,24 @@ describe("screenshot geometry", () => {
     expect(shapeFromDrag("box", "#f00", { x: 5, y: 5 }, { x: 7, y: 40 }, B)).toBeNull();
     expect(shapeFromDrag("arrow", "#f00", { x: 5, y: 5 }, { x: 6, y: 6 }, B)).toBeNull();
     expect(shapeFromDrag("blur", "#f00", { x: 5, y: 5 }, { x: 40, y: 40 }, B)).toEqual({ kind: "blur", rect: { x: 5, y: 5, w: 35, h: 35 } });
+  });
+  test("a circle is drawn like a box, picked on its line or in its empty middle, not at its corner", () => {
+    const c = shapeFromDrag("circle", "#f00", { x: 10, y: 10 }, { x: 50, y: 50 }, B)!;
+    expect(c).toEqual({ kind: "circle", color: "#f00", rect: { x: 10, y: 10, w: 40, h: 40 } });
+    const box: Shape = { kind: "box", color: "#f00", rect: { x: 0, y: 0, w: 60, h: 60 } };
+    const size = () => ({ w: 0, h: 8 });
+    expect(hitTest([c, box], { x: 30, y: 10 }, 2, size)).toBe(0); // on its line, though the box lies over it
+    expect(hitTest([c], { x: 30, y: 30 }, 2, size)).toBe(0);
+    expect(hitTest([c], { x: 5, y: 5 }, 2, size)).toBeNull();
+  });
+  test("numbers count on from the highest, are picked on their dot and move whole", () => {
+    const dot = (n: number, x = 20): Shape => ({ kind: "number", color: "#f00", at: { x, y: 20 }, n });
+    const size = () => ({ w: 0, h: 8 });
+    expect(nextNumber([])).toBe(1);
+    expect(nextNumber([dot(1), dot(3)])).toBe(4);
+    expect(boundsOf(dot(1), size)).toEqual({ x: 14, y: 14, w: 12, h: 12 });
+    expect(hitTest([dot(1)], { x: 25, y: 20 }, 1, size)).toBe(0);
+    expect(moveShape(dot(1), -50, 5, B, size)).toEqual({ kind: "number", color: "#f00", at: { x: 6, y: 25 }, n: 1 });
   });
   test("arrow head barbs sit behind the tip, symmetric", () => {
     const [a, b] = arrowHead({ x: 0, y: 0 }, { x: 10, y: 0 }, 5);

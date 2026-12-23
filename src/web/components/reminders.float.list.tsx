@@ -8,7 +8,7 @@ import { PanelSection } from "@/components/panel.section.tsx";
 import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useNow } from "@/lib/now.ts";
-import { presetDue, snoozePresets } from "@/lib/reminder.form.model.ts";
+import { ONE_HOUR, presetDue } from "@/lib/reminder.form.model.ts";
 import { isDueNow, type Reminder } from "@/lib/reminders.client.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
 import { quickTimes } from "@/lib/reminders.recent.ts";
@@ -103,7 +103,7 @@ interface ListProps {
 
 /** Snooze by one hour from now, the overdue row's one-tap choice. */
 function snoozeHour(r: Reminder, onSnooze: ListProps["onSnooze"]) {
-  const at = presetDue(snoozePresets()[0]!);
+  const at = presetDue(ONE_HOUR);
   onSnooze(r, at, snoozeLabel(at, Date.now()));
 }
 
@@ -117,13 +117,15 @@ export function ReminderRow({ r, now, busy, onDone, onSnooze, clamp, rowProps }:
     <li data-reminder={r.id} data-overdue={overdue || undefined} {...rowProps?.(r.id)} className={`${rowProps ? "focus-ring " : ""}flex min-w-0 items-start gap-2 rounded-lg px-2 py-2 hover:bg-surface-hover`}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className={clamp ? "line-clamp-2 text-sm break-words" : "text-sm break-words"} title={clamp ? r.text : undefined}>{r.text}</p>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"><DueChip r={r} now={now} />{!overdue && <Countdown due={r.due} />}<ScopeChip r={r} /></div>
-        {overdue && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-            <Button size="xs" variant="outline" aria-label={`Mark done: ${r.text}`} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />Done</Button>
-            <Button size="xs" variant="outline" aria-label={`Snooze 1 hour: ${r.text}`} disabled={busy} onClick={() => snoozeHour(r, onSnooze)}><AlarmClock aria-hidden />Snooze 1h</Button>
-          </div>
-        )}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <DueChip r={r} now={now} />{!overdue && <Countdown due={r.due} />}
+          {/* One for every project says nothing about it. */}
+          {r.scope === "project" && <ScopeChip r={r} />}
+          {overdue && <>
+            <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Mark done: ${r.text}`} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />Done</Button>
+            <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={`Snooze 1 hour: ${r.text}`} disabled={busy} onClick={() => snoozeHour(r, onSnooze)}><AlarmClock aria-hidden />Snooze 1h</Button>
+          </>}
+        </div>
       </div>
       {!overdue && <Button size="icon-sm" variant="ghost" aria-label={`Mark done: ${r.text}`} title="Mark done" disabled={busy} className="max-sm:size-11" onClick={() => onDone(r)}><Check aria-hidden /></Button>}
       <SnoozeMenu onPick={(at, label) => onSnooze(r, at, label)}

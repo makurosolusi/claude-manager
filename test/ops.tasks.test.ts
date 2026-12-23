@@ -19,6 +19,8 @@ test("tasks.file sends the route's body: one inbox row, `new` as `task`, priorit
 test("the other task operations reach their routes", () => {
   expect(plan("tasks.inbox", { project: "p", limit: 5 })).toMatchObject({ method: "GET", path: "/api/tasks/inbox?project=p&limit=5" });
   expect(plan("tasks.doc-new", { cwd: "/p", kind: "plan", title: "Ship it" })).toMatchObject({ path: "/api/tasks/docs", body: { cwd: "/p", kind: "plan", title: "Ship it" } });
+  expect(plan("tasks.show", { task: "T-12" })).toMatchObject({ method: "GET", path: "/api/tasks/T-12/brief" });
+  expect(plan("tasks.show", { task: 12 })).toMatchObject({ method: "GET", path: "/api/tasks/12/brief" });
   expect(plan("tasks.promote", { id: "5" })).toMatchObject({ method: "POST", path: "/api/tasks/5/promote" });
   expect(plan("tasks.close", { id: "5", reason: "not needed" })).toMatchObject({ path: "/api/tasks/5/close", body: { reason: "not needed" } });
 });

@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 // The real useAttachments hook in a child process with a minimal React stand-in (so the mock cannot leak into other test
 // files) and a stubbed URL: every preview URL created is revoked exactly once by remove, clear and unmount.
 
-const run = async (steps: string): Promise<{ created: string[]; revoked: string[]; items: number; numbers: number[][] }> => {
+const run = async (steps: string): Promise<{ created: string[]; revoked: string[]; items: number; numbers: number[][]; seen: unknown[] }> => {
   const script = `
     import { mock } from "bun:test";
     let items = [], cleanups = [];
@@ -21,7 +21,11 @@ const run = async (steps: string): Promise<{ created: string[]; revoked: string[
     URL.createObjectURL = () => { const u = "blob:" + ++n; created.push(u); return u; };
     URL.revokeObjectURL = (u) => { revoked.push(u); };
     globalThis.fetch = async () => new Response(JSON.stringify({ token: "t" }));
-    globalThis.XMLHttpRequest = class { upload = {}; open() {} setRequestHeader() {} send() {} };
+    const sent = []; // each upload waits until the test answers it
+    globalThis.XMLHttpRequest = class { upload = {}; open() {} setRequestHeader() {} send(file) { sent.push({ file, ok: (id) => { this.status = 200; this.responseText = JSON.stringify({ id }); this.onload(); }, fail: () => this.onerror() }); } };
+    const tick = () => Bun.sleep(5);
+    const see = () => items.map((a) => [a.key, a.id ?? null, a.preview, a.status]);
+    const seen = [];
     const { useAttachments } = await import(${JSON.stringify(new URL("../src/web/lib/workspace.attach.ts", import.meta.url).pathname)});
     const png = (name) => new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" });
     const hook = () => { at = 0; return useAttachments("root"); };
@@ -29,7 +33,7 @@ const run = async (steps: string): Promise<{ created: string[]; revoked: string[
     const numbers = [h.add([png("a.png"), png("b.png")])];
     h = hook();
     ${steps}
-    console.log(JSON.stringify({ created, revoked, items: items.length, numbers }));
+    console.log(JSON.stringify({ created, revoked, items: items.length, numbers, seen }));
   `;
   const p = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "inherit", env: { ...process.env } });
   return JSON.parse((await new Response(p.stdout).text()).trim().split("\n").at(-1)!);
@@ -65,6 +69,34 @@ test("clear revokes every preview", async () => {
   const r = await run("h.clear();");
   expect(r.revoked.sort()).toEqual(["blob:1", "blob:2"]);
   expect(r.items).toBe(0);
+});
+
+/** Both pictures are up (s1, s2), then the first is drawn on. */
+const DRAWN = `
+    await tick(); sent[0].ok("s1"); sent[1].ok("s2"); await tick();
+    h = hook(); h.redraw("a1", new Blob(["drawn"], { type: "image/png" })); await tick();`;
+
+test("a drawn copy takes the picture's place and number; Undo puts the picture back; its first preview lives until then", async () => {
+  const r = await run(`${DRAWN}
+    seen.push(see()); sent[2].ok("s3"); await tick(); seen.push(see(), items[0].name, [...revoked]);
+    hook().undoDraw("a1"); seen.push(see(), "original" in items[0] && items[0].original);`);
+  const second = ["a2", "s2", "blob:2", "done"];
+  expect(r.seen.slice(0, 4)).toEqual([[["a1", null, "blob:3", "uploading"], second], [["a1", "s3", "blob:3", "done"], second], "a.png", []]);
+  expect(r.seen[4]).toEqual([["a1", "s1", "blob:1", "done"], second]);
+  expect(r.revoked).toEqual(["blob:3"]);
+});
+
+test("a drawn copy that cannot be saved gives the picture back, never a failed one; an answer after Undo changes nothing", async () => {
+  const failed = await run(`${DRAWN} sent[2].fail(); await tick(); seen.push(see()[0]);`);
+  expect(failed.seen).toEqual([["a1", "s1", "blob:1", "done"]]);
+  const late = await run(`${DRAWN} hook().undoDraw("a1"); sent[2].ok("s3"); await tick(); seen.push(see()[0]);`);
+  expect(late.seen).toEqual([["a1", "s1", "blob:1", "done"]]);
+});
+
+test("drawn on twice, sent or removed: every preview is freed once", async () => {
+  const r = await run(`${DRAWN} sent[2].ok("s3"); await tick(); hook().redraw("a1", new Blob(["again"], { type: "image/png" })); await tick(); hook().clear();`);
+  expect(r.created).toEqual(["blob:1", "blob:2", "blob:3", "blob:4"]);
+  expect(r.revoked.sort()).toEqual(["blob:1", "blob:2", "blob:3", "blob:4"]);
 });
 
 test("unmount revokes the previews still attached", async () => {

@@ -7,6 +7,7 @@ import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { WorkerChip } from "@/components/workspace.activity.tsx";
 import { NothingNow, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { Elsewhere, type ElsewhereRow } from "@/components/workspace.dock.elsewhere.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Face, type TeamProps } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -113,14 +114,15 @@ function Faces({ names }: { names: readonly string[] }) {
   );
 }
 
-/** The Working now card: gone when nothing runs and nobody waits. */
-export function nowCard(run: RunData, team: TeamProps | undefined): CardView {
+/** The Working now card: gone when nothing runs and nobody waits. `others` is one closed line in it; work there never brings the card up, somebody who waits for the owner there does. */
+export function nowCard(run: RunData, team: TeamProps | undefined, others: readonly ElsewhereRow[] = []): CardView {
   const waits = waitingBots(team);
   const facts = nowFacts(run, waits);
+  const waitsThere = others.filter((r) => r.waits).length;
   return {
-    facts: { content: facts.content },
-    meta: nowMeta(facts),
+    facts: { content: facts.content || waitsThere > 0 },
+    meta: nowMeta({ working: facts.working, waiting: facts.waiting + waitsThere }),
     head: <Faces names={[...waits, ...run.bots].map((b) => b.name)} />,
-    body: <NowBody run={run} team={team} />,
+    body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}<Elsewhere rows={others} /></>,
   };
 }

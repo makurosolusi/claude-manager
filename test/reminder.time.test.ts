@@ -65,7 +65,7 @@ describe("parseDue: the forms quick add and the snooze menu use", () => {
   });
 
   test("rejects half-forms", () => {
-    for (const bad of ["next", "next year", "next tomorrow", "in 2 weeks", "tonight 9pm", "next mon 25:00"]) expect(() => parseDue(bad, NOW)).toThrow(/accepted forms/);
+    for (const bad of ["next", "next year", "next tomorrow", "in 2 months", "tonight 9am", "next mon 25:00"]) expect(() => parseDue(bad, NOW)).toThrow(/accepted forms/);
   });
 });
 
