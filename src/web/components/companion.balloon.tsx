@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppConversation } from "@/lib/conversation.app.ts";
-import { balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
+import { BALLOON, balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 
@@ -82,14 +82,15 @@ export function BalloonView({ status, place, toward, leaving = false, refEl }: {
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const boxOf = (r: DOMRect): Box => ({ x: r.left, y: r.top, w: r.width, h: r.height });
 
-/** Mounted inside the companion's avatar box (`size` px square, `fixed`): the balloon for the running conversation. `open`: the radial menu is out (the balloon hides). */
-export function CompanionBalloon({ size, toward, open }: { size: number; toward: "left" | "right"; open: boolean }) {
+/** Mounted inside the companion's avatar box (`size` px square, `fixed`): the balloon for the running conversation. `open`: the radial menu is out (the balloon hides). `greet`: it just opened by itself. */
+export function CompanionBalloon({ size, toward, open, greet = false }: { size: number; toward: "left" | "right"; open: boolean; greet?: boolean }) {
   const conv = useAppConversation();
   const rows = useManagerRows();
   const id = conv.activeId ?? conv.boundId ?? conv.centralId;
   const row = rows?.find((r) => r.id === id);
-  const live = balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null });
   const on = conv.state !== "off";
+  const live = balloonOf({ state: conv.state, pause: conv.pause, note: conv.note, workers: row?.workers ?? 0, waking: row ? wakingOf(row.status, callNameOf(row)) : null })
+    ?? (greet && !on ? BALLOON.ready : null);
   const [held, setHeld] = useState<BalloonStatus | null>(null);
   const [view, setView] = useState<{ s: BalloonStatus; leaving: boolean } | null>(null);
   const [place, setPlace] = useState<Place>("side");
@@ -118,7 +119,7 @@ export function CompanionBalloon({ size, toward, open }: { size: number; toward:
     if (!me || !face) return;
     setPlace(pickPlace(boxOf(face.getBoundingClientRect()), { w: me.offsetWidth, h: me.offsetHeight }, toward, (() => { const s = document.querySelector(COMPOSER_STACK)?.getBoundingClientRect(); return s && s.width > 0 ? boxOf(s) : null; })(), innerWidth, innerHeight));
   }, [shownKey, toward, size]);
-  const say = held?.label ?? (on ? (live?.label ?? "") : "");
+  const say = held?.label ?? (on || greet ? (live?.label ?? "") : "");
   return (
     <>
       <style>{BALLOON_CSS}</style>

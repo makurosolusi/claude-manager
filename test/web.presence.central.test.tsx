@@ -6,7 +6,7 @@ import { CentralItem, WorkingMenu } from "../src/web/components/presence.menu.ts
 const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
 const g = globalThis as Record<string, unknown>;
 const saved = { localStorage: g.localStorage, window: g.window };
-beforeEach(() => { g.localStorage = memory(); g.window = { dispatchEvent: () => true }; });
+beforeEach(() => { g.localStorage = memory(); g.window = { dispatchEvent: () => true }; setCompanionMinimized(false); });
 afterEach(() => { g.localStorage = saved.localStorage; g.window = saved.window; });
 
 const row = (id: string, over: Record<string, unknown> = {}) => ({ id, agent: "manager", status: "working", workers: 0, cwd: "/p", exit: null, lastEventAt: null, createdAt: "2026-12-05T11:00:00Z", ...over }) as never;

@@ -45,8 +45,11 @@ export interface SpeechReady { listen: boolean; speak: boolean }
 type ReadyView = Pick<SpeechView, "listenReady" | "speakReady">;
 let readyCache: { at: number; ready: SpeechReady } | null = null;
 
+const readySubs = new Set<() => void>();
+/** `f` runs whenever this tab may have changed which providers are usable (see resetListenCheck). */
+export const onSpeechChange = (f: () => void): (() => void) => { readySubs.add(f); return () => { readySubs.delete(f); }; };
 /** Forget the cached answer (a key was just saved or removed, or a test starts). */
-export const resetListenCheck = (): void => { readyCache = null; };
+export const resetListenCheck = (): void => { readyCache = null; readySubs.forEach((f) => f()); };
 
 /** Whether a listening and a speaking provider have a key, cached for LISTEN_CHECK_TTL_MS. When it cannot be checked both say true: the server is the backstop. */
 export async function speechReady(load: () => Promise<ReadyView> = getSpeech, now: () => number = Date.now): Promise<SpeechReady> {
