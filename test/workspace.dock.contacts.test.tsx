@@ -94,6 +94,17 @@ describe("Contacts widget", () => {
     expect(out).not.toMatch(/>site<\/span><\/label>/);
     expect(rows([contact()], "d1")).toContain("This device has no projects with managers yet.");
   });
+  test("a project tick's name wraps instead of being cut, so \"(hidden from everyone)\" stays readable", () => {
+    const out = rows([contact()], "d1", { myProjects: ["secret"], hidden: ["secret"] });
+    expect(out).toContain('<span class="min-w-0 break-words">secret (hidden from everyone)</span>');
+  });
+  test("\"ended\" sits outside the box that shares the line between name and project", () => {
+    const out = rows([one([mgr("old", { status: "exited" })])]);
+    expect(out).toMatch(/<span class="flex min-w-0 flex-1[^"]*"><span title="Message old"[^>]*>old<\/span><span title="tracea"[^>]*>tracea<\/span><\/span><span[^>]*>ended</);
+  });
+  test("Accept and Decline wrap together", () => {
+    expect(rows([contact({ state: "pending" })])).toMatch(/<span class="flex gap-2"><button[^>]*>Accept<\/button><button[^>]*>Decline<\/button><\/span>/);
+  });
   test("buttons are 44 px targets under sm", () => {
     expect(rows([contact()], "d1")).toContain("max-sm:h-11");
   });

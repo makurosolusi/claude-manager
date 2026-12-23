@@ -59,9 +59,12 @@ function ContactManagers({ projects, device, link, canMention, conversations }: 
           const body = (
             <>
               <Face animal={m.animal} name={name} size={20} />
-              <span title={link ? `Message ${name}` : name} className={cn("max-w-[60%] shrink-0 truncate", ended && "text-muted-foreground")}>{name}</span>
-              <span title={project} className="min-w-0 truncate text-muted-foreground">{project}</span>
-              {ended && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">ended</span>}
+              {/* The name's 60% cap is of what face and "ended" leave, so the project keeps a readable share. */}
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span title={link ? `Message ${name}` : name} className={cn("max-w-[60%] shrink-0 truncate", ended && "text-muted-foreground")}>{name}</span>
+                <span title={project} className="min-w-0 truncate text-muted-foreground">{project}</span>
+              </span>
+              {ended && <span className="shrink-0 text-[11px] text-muted-foreground">ended</span>}
             </>
           );
           return (
@@ -111,10 +114,10 @@ export function ContactRow({ contact: c, myProjects = [], hidden = [], conversat
         <button type="button" aria-expanded={open} onClick={onToggleOpen} title={c.name} className={cn("min-h-9 min-w-32 flex-1 truncate text-left font-medium max-sm:min-h-11", FOCUS)}>{c.name}</button>
         <span className="rounded-full border px-1.5 text-[11px]">{c.trust === "mine" ? "Your device" : "Friend"}</span>
         {pending ? (
-          <>
+          <span className="flex gap-2">
             <Button size="sm" className={BTN} disabled={busy} aria-label={`Accept ${c.name}`} onClick={() => onAct("accept", () => acceptDevice(c.deviceId))}>Accept</Button>
             <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={`Decline ${c.name}`} onClick={() => onAct("decline", () => unlinkDevice(c.deviceId))}>Decline</Button>
-          </>
+          </span>
         ) : c.blocked && <span className="text-muted-foreground">Blocked</span>}
       </div>
       {(pending || none) && <p className="break-words text-[11px] text-muted-foreground">{pending ? "Wants to link with you. " : ""}{none ? "No projects shared yet" : ""}</p>}
@@ -131,7 +134,7 @@ export function ContactRow({ contact: c, myProjects = [], hidden = [], conversat
                 <label key={p} className="flex min-h-9 items-center gap-2 max-sm:min-h-11">
                   <input type="checkbox" checked={!off && sharesProject(c.perms, p)} disabled={off}
                     onChange={() => onAct("change shared projects", () => setPerms(c.deviceId, projectPatch(c.perms, p)))} />
-                  <span title={label} className="min-w-0 truncate">{label}</span>
+                  <span className="min-w-0 break-words">{label}</span>
                 </label>
               );
             })}
