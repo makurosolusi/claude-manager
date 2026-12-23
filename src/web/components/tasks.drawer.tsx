@@ -20,7 +20,7 @@ const PRIORITIES: TaskPriority[] = [0, 1, 2, 3];
 
 const SAY = words(
   {
-    created: "Created", comment: (text: string) => `Comment: ${text}`, status: (from: string, to: string) => `Status: ${from} → ${to}`, value: (s: string) => s, field: "Field", bounced: " (bounced back)",
+    ran: "Run started", ranAuto: "Run started automatically", created: "Created", comment: (text: string) => `Comment: ${text}`, status: (from: string, to: string) => `Status: ${from} → ${to}`, value: (s: string) => s, field: "Field", bounced: " (bounced back)",
     task: "Task", loading: "Loading…", links: "Kind and links", cost: "Cost", time: "Time", tokens: "Tokens", runs: "Runs", bounces: "Bounces", work: "Work", branch: "Branch",
     chat: "Open the manager's chat", removed: "The manager was removed.", noChat: "No chat linked.", evidence: "Evidence", resolved: (how: string) => `resolved: ${how}`,
     commits: (list: string) => `Commits: ${list}`, files: (n: number, list: string) => `${n} file${n === 1 ? "" : "s"}: ${list}`, subtasks: "Subtasks", owner: "Owner actions", priority: "Priority",
@@ -28,7 +28,7 @@ const SAY = words(
     history: "History", older: "Older history",
   },
   {
-    created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, value: (s) => (STATUS_LABEL("id") as Record<string, string>)[s] ?? s, field: "Isian", bounced: " (dikirim balik)",
+    ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, value: (s) => (STATUS_LABEL("id") as Record<string, string>)[s] ?? s, field: "Isian", bounced: " (dikirim balik)",
     task: "Tugas", loading: "Memuat…", links: "Jenis dan tautan", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Dikirim balik", work: "Pekerjaan", branch: "Branch",
     chat: "Buka chat manager", removed: "Managernya sudah dihapus.", noChat: "Belum ada chat tertaut.", evidence: "Bukti", resolved: (how) => `diselesaikan: ${how}`,
     commits: (list) => `Commit: ${list}`, files: (n, list) => `${fmtInt(n)} file: ${list}`, subtasks: "Subtugas", owner: "Tindakan pemilik", priority: "Prioritas",
@@ -42,6 +42,8 @@ export function historyText(h: TaskHistory): string {
   const t = SAY();
   if (h.kind === "created") return t.created;
   if (h.kind === "comment") return t.comment(h.new ?? "");
+  // A run's value is the tool call's id: nothing a person reads.
+  if (h.kind === "run") return h.why === "auto" ? t.ranAuto : t.ran;
   const what = h.kind === "status" ? t.status(t.value(h.old ?? "—"), t.value(h.new ?? "—")) : h.kind === "field" ? `${h.field ?? t.field}: ${h.old ?? "—"} → ${h.new ?? "—"}` : `${h.kind}${h.new ? `: ${h.new}` : ""}`;
   return h.why ? `${what}${h.why === BOUNCE_WHY ? t.bounced : ` (${h.why})`}` : what;
 }

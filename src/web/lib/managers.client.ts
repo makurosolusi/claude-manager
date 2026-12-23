@@ -1,7 +1,8 @@
 import type { Approval } from "../../host/approvals.ts";
 import type { ClaudeUpdateResult } from "../../host/claude.update.ts";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
-import type { ExistingManager } from "../../managers/manager.live.ts";
+import { words } from "../../lang/lang.ts";
+import { MANAGERS_BUSY, type ExistingManager } from "../../managers/manager.live.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
 import type { PolicyRequest } from "../../policy/policy.types.ts";
@@ -24,8 +25,19 @@ export class ManagersApiError extends Error {
 
 /** What the owner reads when the request never got an answer. */
 export const NO_ANSWER = "The dashboard did not answer";
-/** An error in the owner's words: what the server said, without the request it was about. */
-export const whyOf = (e: unknown): string => (e instanceof ManagersApiError || e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
+const BUSY_SAY = words(
+  { busy: (_max: string, sent: string) => sent },
+  { busy: (max, _sent) => `Sudah ada ${max} chat yang berjalan dan semuanya sibuk. Tunggu satu selesai, atau hentikan satu.` },
+);
+
+/** An error in the owner's words: what the server said (by its code where the page has words for it), without the request it was about. */
+export function whyOf(e: unknown): string {
+  if (e instanceof ManagersApiError && e.code === MANAGERS_BUSY) {
+    const max = /\((\d+)\)/.exec(e.serverMessage)?.[1];
+    if (max) return BUSY_SAY().busy(max, e.serverMessage);
+  }
+  return e instanceof ManagersApiError || e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e);
+}
 
 type Method ="GET" | "POST" | "PUT" | "DELETE";
 interface ErrBody { error?: string; code?: string; action?: string; hostStoppedByOwner?: boolean; existing?: ExistingManager }

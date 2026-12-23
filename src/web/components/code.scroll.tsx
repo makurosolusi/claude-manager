@@ -3,6 +3,9 @@ import { WrapText } from "lucide-react";
 import { fadeEdges, fadeMask } from "@/components/ui/scroll.fade.tsx";
 import { useCodeWrap } from "@/lib/code.wrap.ts";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ wrap: "Wrap lines" }, { wrap: "Bungkus baris" });
 
 /**
  * The text of a code block: a line too long for the box fades at the edge it goes on, and `tools` (the block's title row) gets the
@@ -28,7 +31,7 @@ export function CodeScroll({ code, className, tools }: { code: string; className
   const button = (wrap || edges.start || edges.end) && (
     <button type="button" aria-pressed={wrap} onClick={toggle}
       className="inline-flex h-6 items-center gap-1 rounded px-1.5 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-pressed:text-tone-info-fg max-sm:h-11">
-      <WrapText aria-hidden className="size-3.5" />Wrap lines
+      <WrapText aria-hidden className="size-3.5" />{SAY().wrap}
     </button>
   );
   return (

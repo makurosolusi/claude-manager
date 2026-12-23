@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button.tsx";
-import { ManagersApiError } from "@/lib/managers.client.ts";
+import { ManagersApiError, whyOf } from "@/lib/managers.client.ts";
 import { parseCap } from "@/lib/managers.list.ts";
 import { MANAGER_EXISTS, type ExistingManager } from "../../managers/manager.live.ts";
 
@@ -11,7 +11,7 @@ export function failureOf(err: unknown): Failure {
   const conflict = err instanceof ManagersApiError && err.status === 409;
   const cap = conflict ? parseCap(text) : null;
   const existing = conflict && err.code === MANAGER_EXISTS ? err.existing : undefined;
-  return { text, idleId: cap?.idleId ?? null, cap: cap !== null, fork: conflict && /use fork/i.test(text), ...(existing ? { existing } : {}) };
+  return { text: whyOf(err), idleId: cap?.idleId ?? null, cap: cap !== null, fork: conflict && /use fork/i.test(text), ...(existing ? { existing } : {}) };
 }
 
 export function FailurePanel({ fail, busy, onSuspend, onFork }: { fail: Failure; busy: boolean; onSuspend: (id: string) => void; onFork?: () => void }) {

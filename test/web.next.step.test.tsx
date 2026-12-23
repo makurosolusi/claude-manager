@@ -1,5 +1,8 @@
 // P1 and E15: one line over the message box with the one best step. It opens a place or writes words in the box; it never sends anything.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { MANAGERS_BUSY } from "../src/managers/manager.live.ts";
+import { ManagersApiError, whyOf } from "../src/web/lib/managers.client.ts";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -97,5 +100,24 @@ describe("over the box", () => {
     flushSync(() => press(box, ""));
     expect(markupOf(box)).toBe("");
     flushSync(() => root.unmount());
+  });
+});
+
+describe("in Indonesian", () => {
+  afterEach(() => setCurrentLang("en"));
+  test("the line says what waits once, with the host's own title in the page's words", () => {
+    setCurrentLang("id");
+    const crash = need("crash", "1", { managerId: "m2", title: "Stopped by an error", say: { code: "chat-stopped", facts: { exit: null } } });
+    expect(nextStep(facts([crash]))).toMatchObject({ head: "Menunggu Anda:", title: "Berhenti karena error" });
+    const ask = need("approval", "2", { managerId: "m2", title: "Bash wants your approval", say: { code: "tool-waits", facts: { tool: "Bash" } } });
+    expect(nextStep(facts([ask]))).toMatchObject({ head: "", title: "Bash meminta izin Anda" });
+    expect(nextStep(facts([], [task(3, "review")]))).toMatchObject({ head: "Selesai, belum dicek:", label: "Cek" });
+  });
+  test("a start refused at the cap is said by its code, with its number", () => {
+    const sent = "manager cap reached (4) and every manager is busy. Wait for one to finish, or stop one";
+    const refused = new ManagersApiError("POST", "/api/managers", 409, sent, false, false, MANAGERS_BUSY);
+    expect(whyOf(refused)).toBe(sent);
+    setCurrentLang("id");
+    expect(whyOf(refused)).toBe("Sudah ada 4 chat yang berjalan dan semuanya sibuk. Tunggu satu selesai, atau hentikan satu.");
   });
 });

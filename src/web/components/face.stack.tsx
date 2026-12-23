@@ -4,6 +4,9 @@ import { BotIdentity } from "@/components/bot.identity.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { andList, botIcon, botName, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ more: (n: number) => `${n} more`, all: (n: number) => `Show all ${n}` }, { more: (n) => `${n} lagi`, all: (n) => `Tampilkan semua ${n}` });
 
 /** One face in a stack. */
 export interface StackBot {
@@ -39,7 +42,8 @@ export function FaceStack({ bots, label, max = 4, size = 24, live, className }: 
   const shown = bots.slice(0, Math.max(1, max));
   const rest = bots.length - shown.length;
   const names = shown.map((b) => botName(b.manager && b.name === "main" ? "manager" : b.name, b.from));
-  const spoken = `${label}: ${andList(rest > 0 ? [...names, `${rest} more`] : names)}`;
+  const say = SAY();
+  const spoken = `${label}: ${andList(rest > 0 ? [...names, say.more(rest)] : names)}`;
   return (
     <span role="group" aria-label={spoken} className={cn("relative inline-flex items-center", className)}>
       {live && <span aria-hidden className="absolute -inset-1 rounded-full bg-tone-info/20 motion-safe:animate-pulse motion-reduce:hidden" />}
@@ -52,7 +56,7 @@ export function FaceStack({ bots, label, max = 4, size = 24, live, className }: 
       </span>
       {rest > 0 && (
         <Popover label={label} trigger={(t) => (
-          <button type="button" {...t} aria-label={`Show all ${bots.length}`}
+          <button type="button" {...t} aria-label={say.all(bots.length)}
             className="group/more relative -ml-2 inline-flex items-center rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2.5 max-sm:min-h-11 max-sm:min-w-11">
             {/* The chip keeps the face size; on a phone the button around it is the 44 px tap target (the negative margin keeps the row height). */}
             <span style={{ height: size, minWidth: size }}

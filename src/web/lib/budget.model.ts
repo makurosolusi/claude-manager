@@ -1,6 +1,7 @@
 import { BUDGET_OVERRIDE_STEP_USD, type SmartSettings } from "../../config/config.smart.ts";
 import type { RateLimitEvent, TurnModel } from "../../host/chat.events.ts";
 import type { BudgetLevel, BudgetState } from "../../host/host.types.ts";
+import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtModel, fmtUsd } from "./format.ts";
 import { FAMILY_LABEL, modelFamily, type ModelFamily } from "./model.tier.ts";
@@ -30,8 +31,12 @@ export const TODAY_OLD_MS = 5 * 60_000;
 /** "today $13.76", "today $13.76 of $20.00", with "as of 14:02" once old; a count of another day is not today's: null. */
 export function todayLine(t: TodayCost, now: number, asOf: (ms: number) => string): string | null {
   if (new Date(t.at).toDateString() !== new Date(now).toDateString()) return null;
-  return `today ${fmtUsd(t.usd)}${t.limitUsd ? ` of ${fmtUsd(t.limitUsd)}` : ""}${now - t.at > TODAY_OLD_MS ? ` ${asOf(t.at)}` : ""}`;
+  return `${TODAY_SAY().today(fmtUsd(t.usd), t.limitUsd ? fmtUsd(t.limitUsd) : "")}${now - t.at > TODAY_OLD_MS ? ` ${asOf(t.at)}` : ""}`;
 }
+const TODAY_SAY = words(
+  { today: (usd: string, limit: string) => `today ${usd}${limit ? ` of ${limit}` : ""}` },
+  { today: (usd, limit) => `hari ini ${usd}${limit ? ` dari ${limit}` : ""}` },
+);
 export const todayText =(s: BudgetState): string => `Today ${spentText(s)}`;
 /** The PUT body that turns pausing on: the switch itself. */
 export const turnOn = (): { enabled: true } => ({ enabled: true });
