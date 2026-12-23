@@ -2,6 +2,7 @@ import { waitingText, type WaitingOn } from "../../host/waiting.on.ts";
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration, plural } from "./format.ts";
+import { crashWords } from "./host.words.ts";
 
 // One status vocabulary for a manager row (docs/ux.md): label, tone and the reason line. Pure: `now` is passed in.
 
@@ -59,7 +60,7 @@ function suspended(m: Source, now: number): RowStatus {
 function exited(m: Source, now: number): RowStatus {
   const why = m.exit?.reason;
   if (why && CRASHES.includes(why)) {
-    const base = why === "missing-transcript" ? "Transcript missing" : m.exit?.detail ?? "It stopped unexpectedly";
+    const base = why === "missing-transcript" ? "Transcript missing" : crashWords(m.exit?.detail);
     return row(why === "crash-loop" ? "crash-loop" : "crashed", why === "crash-loop" ? "Crash loop" : "Crashed", "danger", [base, countdown(m.resumeAt, now)].filter(Boolean).join(" · "));
   }
   return row("ended", "Ended", "neutral", why ? ENDED[why] ?? m.exit?.detail : undefined);

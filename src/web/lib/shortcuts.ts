@@ -1,11 +1,10 @@
 // The shortcuts sheet's list (`?`). Each row holds the key press itself and the rule that listens for it, never a written-down name: the
 // sheet draws the keys from the press, and a test sends every press to its rule, so a changed shortcut cannot leave an old line here.
-import { trayKey } from "./chat.tray.ts";
 import { isNotesShortcut } from "./notes.float.ts";
 import { isWorkingShortcut } from "./presence.menu.ts";
 import { isScreenshotKey } from "./screenshot.keys.ts";
 import { shellShortcut } from "./shell.routes.ts";
-import { isAltShift } from "./workspace.floats.ts";
+import { FLOAT_LABEL, isAltShift } from "./workspace.floats.ts";
 import { isOpenFolderKey } from "./workspace.folders.ts";
 import { tabForAltKey } from "./workspace.panel.ts";
 import { sidebarKey } from "./workspace.sidebar.keys.ts";
@@ -71,7 +70,7 @@ export const TOP_SHORTCUTS: readonly Shortcut[] = [
   { what: "Files and tools", press: cmd("b"), heard: isFilesKey },
   { what: "Notes", press: altShift("n"), heard: isNotesShortcut },
   { what: "Reminders", press: altShift("r"), heard: (e) => isAltShift(e, "R") },
-  { what: "Schedule", press: altShift("j"), heard: (e) => isAltShift(e, "J") },
+  { what: FLOAT_LABEL.jobs, press: altShift("j"), heard: (e) => isAltShift(e, "J") },
   { what: "Messages", press: altShift("c"), heard: (e) => isAltShift(e, "C") },
   { what: "This list", press: plain("?", { shiftKey: true }), heard: (e) => isHelpKey(e, null, false) },
 ];
@@ -84,7 +83,6 @@ export const MORE_SHORTCUTS: readonly Shortcut[] = [
   { what: "Open a folder", press: cmd("o"), heard: (e) => isOpenFolderKey(e, null, false) },
   { what: "Go to a project by its place", press: cmd("1"), heard: sidebar("jump"), keyText: "1–9" },
   { what: "Go to a tab of files and tools", press: alt("1"), heard: (e) => tabForAltKey(e) !== null, keyText: "1–5" },
-  { what: "Minimize the chat", press: alt("m"), heard: (e) => trayKey(e, false) },
   { what: "Show or fold the chats", press: alt("h"), heard: sidebar("chats") },
   { what: "Compact or wide chats", press: alt("l"), heard: sidebar("rail") },
   { what: "Collapse the projects", press: cmd("\\", { shiftKey: true }), heard: sidebar("collapse") },

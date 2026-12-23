@@ -14,7 +14,8 @@ import { PhoneButtons, PhoneFirst } from "../src/web/components/workspace.phone.
 import { LATEST_MAX, LatestChats, latestChats } from "../src/web/components/workspace.rail.latest.tsx";
 import { workspaceHref, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { showBadge } from "../src/web/lib/app.badge.ts";
-import { LATE_MS, showsFirst, startsApp } from "../src/web/lib/phone.first.ts";
+import { needRow } from "../src/web/lib/overview.suggest.ts";
+import { LATE_MS,showsFirst, startsApp } from "../src/web/lib/phone.first.ts";
 
 const noop = () => {};
 
@@ -27,6 +28,16 @@ describe("H1: what waits comes first on a phone", () => {
     const facts = { count: 2, error: false, tookMs: 300, typing: false };
     expect(showsFirst(facts)).toBe(true);
     for (const over of [{ count: 0 }, { typing: true }, { error: true }, { tookMs: LATE_MS + 1 }]) expect(showsFirst({ ...facts, ...over })).toBe(false);
+  });
+  test("a question with options says its words once, whole", () => {
+    const words = `Which colour? ${"Think of the old logo. ".repeat(12)}`.trim();
+    const item = { key: "approval:q", keys: ["approval:q"], kind: "approval", at: Date.now(), managerId: "m1", taskId: null, title: "Which colour?…", tone: "warning", canSnooze: false } as unknown as NeedItem;
+    const approval = { id: "q", managerId: "m1", kind: "question", tool: "AskUserQuestion", status: "pending", input: { questions: [{ question: words, header: "Colour", options: [{ label: "Blue", description: "" }], multiSelect: false }] } } as never;
+    const row = needRow(item, { chats: [], approvals: [approval], requests: [], taskHref: () => "#" });
+    const actions: NeedsActions = { busy: new Set(), act: noop, answerAll: noop, later: noop, back: noop, undoClosed: noop, said: [] };
+    const seen = renderToStaticMarkup(<NeedRowView row={row} now={Date.now()} readOnly={false} actions={actions} requests={[]} />).replace(/<legend class="sr-only">.*?<\/legend>/g, "").replace(/<[^>]*>/g, " ");
+    expect(seen.split(words)).toHaveLength(2);
+    expect(seen).toContain("Blue");
   });
   test("one button leads back to the chat, by its name", () => {
     expect(renderToStaticMarkup(<PhoneFirst chat="m1" title="Login page" onClose={noop} />)).toContain("Back to Login page");
@@ -107,11 +118,17 @@ describe("H9: on the home screen", () => {
   test("the manifest opens the app by itself, at its own address, with an icon that is there", async () => {
     const res = get("/manifest.webmanifest");
     expect(res?.headers.get("content-type")).toBe("application/manifest+json");
-    const m = await res!.json() as { start_url: string; display: string; theme_color: string; icons: { src: string; purpose: string }[] };
-    expect([m.start_url, m.display, m.theme_color, m.icons.map((i) => i.purpose)]).toEqual(["/", "standalone", "#fcfcfc", ["any", "maskable"]]);
-    const icon = get(m.icons[0]!.src);
-    expect(icon?.headers.get("content-type")).toBe("image/svg+xml");
-    const svg = await icon!.text();
+    const m = await res!.json() as { start_url: string; display: string; theme_color: string; icons: { src: string; sizes: string; type: string; purpose: string }[] };
+    expect([m.start_url, m.display, m.theme_color]).toEqual(["/", "standalone", "#fcfcfc"]);
+    expect(m.icons.filter((i) => i.purpose === "any").map((i) => `${i.type} ${i.sizes}`)).toEqual(["image/png 192x192", "image/png 512x512", "image/svg+xml any"]);
+    for (const i of m.icons) {
+      const res = get(i.src);
+      expect(res?.headers.get("content-type")).toBe(i.type);
+      if (i.type !== "image/png") continue;
+      const png = new DataView(await res!.arrayBuffer());
+      expect([png.getUint32(0), `${png.getUint32(16)}x${png.getUint32(20)}`]).toEqual([0x89504e47, i.sizes]); // a PNG, as large as it says
+    }
+    const svg = await get("/app-icon.svg")!.text();
     expect([svg.match(/<svg/g)!.length, svg.match(/<\/svg>/g)!.length]).toEqual([2, 2]);
   });
   test("the page names the manifest with the pairing cookie, and starts no worker that could keep old pages", async () => {

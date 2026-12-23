@@ -1,20 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
 import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
-
-// The two dialogs of a project row's menu: Rename… (a display name; the folder keeps its name) and the confirm of Remove from Workspace….
-
-/** Remove from Workspace… confirm: says plainly that nothing on disk is touched. */
-export function RemoveProjectDialog({ node, onCancel, onConfirm }: { node: ProjectNode | null; onCancel: () => void; onConfirm: (n: ProjectNode) => void }) {
-  return (
-    <ConfirmDialog open={node !== null} destructive title={`Remove “${node?.root.name ?? ""}” from the Workspace?`} confirmLabel="Remove from Workspace"
-      body={`This only hides the project from the Workspace. Its folder (${node?.root.path_display ?? ""}) and every file in it stay on your disk, and nothing is deleted. Open the folder again, or use Removed projects in the filter menu, to bring it back.`}
-      onCancel={onCancel} onConfirm={() => node && onConfirm(node)} />
-  );
-}
 
 /** Rename… dialog; an empty name resets to the folder name. */
 export function RenameProjectDialog({ node, current, onCancel, onSave }: { node: ProjectNode | null; current: string; onCancel: () => void; onSave: (id: string, name: string) => void }) {

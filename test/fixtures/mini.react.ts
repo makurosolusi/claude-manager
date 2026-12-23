@@ -10,7 +10,7 @@ const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x
 mock.module("react", () => ({
   useRef: (init: unknown) => (refs[r] ??= { current: init }, refs[r++]),
   useState: (init: unknown) => {
-    const cell = (cells[i++] ??= { v: init, q: [] });
+    const cell = (cells[i++] ??= { v: typeof init === "function" ? init() : init, q: [] });
     for (const u of cell.q.splice(0)) cell.v = u(cell.v); // lazy: runs now, after later statements of the earlier effect ran
     return [cell.v, (u: unknown) => { cell.q.push(typeof u === "function" ? (u as (x: unknown) => unknown) : () => u); dirty ||= typeof u === "function" || !Object.is(u, cell.v); }];
   },

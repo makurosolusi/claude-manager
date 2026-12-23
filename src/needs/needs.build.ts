@@ -5,6 +5,7 @@ import type { PolicyRequest } from "../policy/policy.types.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import type { FinishAsk } from "../tasks/tasks.finish.ts";
 import { questionsOf, summarizeInput } from "../web/lib/approval.summary.ts";
+import { crashWords } from "../web/lib/host.words.ts";
 import type { NeedItem, NeedKind, NeedsView, OwnerQuestion } from "./needs.types.ts";
 
 // The "Needs you" list, pure (docs/plans/improve-backbone.md §3): one item per thing that waits on the owner, in one order, equal
@@ -90,7 +91,8 @@ function questionEntry(q: OwnerQuestion): Entry {
 /** A chat that failed, or that only he can let go on; nothing for any other state. */
 function chatEntry({ id, view, resumes }: NeedsSources["chats"][number]): Entry[] {
   const at = view.since ?? 0;
-  const base = { at, managerId: id, taskId: null, ...(view.detail ? { detail: line(view.detail) } : {}) };
+  const why = view.reason === "crash" ? crashWords(view.detail) : view.detail;
+  const base = { at, managerId: id, taskId: null, ...(why ? { detail: line(why) } : {}) };
   if (view.state === "failed") return [entry("crash", { ...base, key: `crash:${id}:${at}`, title: view.reason === "turn-failed" ? "The last turn failed" : "Stopped by an error" })];
   if (view.state !== "paused" || resumes || (view.reason !== "budget" && view.reason !== "connection")) return [];
   return [entry("budget", { key: `budget:${id}:${at}`, at, managerId: id, taskId: null, title: view.reason === "budget" ? "Paused by budget" : "No usable connection" }, `budget:${view.reason}`)];

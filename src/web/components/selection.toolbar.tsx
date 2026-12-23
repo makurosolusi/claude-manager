@@ -5,7 +5,7 @@ import { openNotesPanel } from "@/lib/notes.float.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { whyOf } from "@/lib/managers.client.ts";
 import { createNote, getNote, listNotes, saveNote } from "@/lib/notes.client.ts";
-import { askMessage, clipSourceLine, clippingBody, CLIPPINGS_TITLE, copySelection, quoteInsert, QUOTE_EVENT, readCopyOnSelect, taskDraft } from "@/lib/selection.actions.ts";
+import { askMessage, CHAT_QUOTE_INTRO, clipSourceLine, clippingBody, CLIPPINGS_TITLE, copySelection, quoteInsert, QUOTE_EVENT, readCopyOnSelect, taskDraft } from "@/lib/selection.actions.ts";
 import { SELECT_TOOLBAR_ATTR, useSelection, type PageSelection } from "@/lib/selection.use.ts";
 import { createTask, whyFailed } from "@/lib/tasks.client.ts";
 import { sendWorkspaceMessage } from "@/lib/workspace.client.ts";
@@ -45,7 +45,7 @@ async function saveClipping(text: string, project: string, source: string): Prom
   return found.id;
 }
 
-/** Floating actions over a text selection in a chat or a document (copied at once when that setting is on): Quote, Ask manager, Make task, Save to Notes. */
+/** Floating actions over a text selection in a chat or a document (copied at once when that setting is on): Quote, Ask about this, Make task, Save to Notes. */
 export function SelectionToolbar({ chat, root }: Props) {
   const [mode, setMode] = useState<Mode>(null);
   const { selection, hide } = useSelection(mode !== null);
@@ -61,7 +61,8 @@ export function SelectionToolbar({ chat, root }: Props) {
   }, [text]);
   const done = (s: Say) => { setSay(s); hide(); getSelection()?.removeAllRanges(); };
   const fail = (what: string) => (e: unknown) => setSay({ tone: "danger", text: `${what}: ${whyOf(e)}` });
-  const quote = () => { if (toComposer(text)) hide(); else setSay({ tone: "info", text: "Open a chat to quote into it." }); };
+  const intro = selection?.source === "chat" ? CHAT_QUOTE_INTRO : undefined;
+  const quote = () => { if (toComposer(text, intro)) hide(); else setSay({ tone: "info", text: "Open a chat to quote into it." }); };
   const project = root ?? GLOBAL_PROJECT;
   const note = () => { saveClipping(text, project, selection?.source ?? "").then((id) => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}`, action: { label: "Open", onClick: () => openNotesPanel(id) } }), fail("Could not save to Notes")); };
   return (
@@ -69,11 +70,11 @@ export function SelectionToolbar({ chat, root }: Props) {
       {selection && <Bar selection={selection}>
         {mode === null && <>
           {document.getElementById("workspace-composer") && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={quote}><Quote aria-hidden className="size-3.5" />Quote</Button>}
-          {chat && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("ask")}><MessageCircleQuestion aria-hidden className="size-3.5" />Ask manager</Button>}
+          {chat && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("ask")}><MessageCircleQuestion aria-hidden className="size-3.5" />Ask about this</Button>}
           {root && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("task")}><ListPlus aria-hidden className="size-3.5" />Make task</Button>}
           <Button type="button" size="sm" variant="ghost" className={BTN} onClick={note}><FilePlus2 aria-hidden className="size-3.5" />Save to Notes</Button>
         </>}
-        {mode === "ask" && chat && <AskForm text={text} onSend={(p) => sendWorkspaceMessage(chat, askMessage(text, p)).then(() => done({ tone: "success", text: "Sent to the manager" }), fail("Could not send"))} />}
+        {mode === "ask" && chat && <AskForm text={text} onSend={(p) => sendWorkspaceMessage(chat, askMessage(text, p, intro)).then(() => done({ tone: "success", text: "Sent to the manager" }), fail("Could not send"))} />}
         {mode === "task" && root && <TaskForm text={text} onCreate={(title, body) => createTask({ title, body, priority: DEFAULT_PRIORITY, cwd: root }).then((r) => done({ tone: "success", text: `Task #${r.task.id} created` }), (e: unknown) => { setSay({ tone: "danger", text: whyFailed(e) }); })} />}
       </Bar>}
       {say && <Toast tone={say.tone} autoDismissMs={say.action ? undefined : TOAST_MS} action={say.action} onClose={closeSay}>{say.text}</Toast>}

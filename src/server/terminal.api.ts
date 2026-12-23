@@ -1,3 +1,4 @@
+import { withTurnParts } from "../host/turn.parts.store.ts";
 import { readSubagent } from "../managers/subagent.read.ts";
 import { linkWorkers, terminalWorkerLog, terminalWorkers } from "../managers/terminal.workers.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
@@ -33,7 +34,7 @@ function view(id: string, url: URL): Response {
   if (before !== undefined && !(Number.isInteger(before) && before >= 0)) return fail(HTTP.badRequest, `invalid before "${raw.before}": use a byte offset from a previous page`);
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_PAGE_LIMIT)) return fail(HTTP.badRequest, `invalid limit "${raw.limit}": use 1-${MAX_PAGE_LIMIT}`);
   try {
-    return Response.json({ page: readPage(path, { before, limit, showUserText: true }), workers: linkWorkers(terminalWorkers(id), path, id) });
+    return Response.json({ page: withTurnParts(readPage(path, { before, limit, showUserText: true }), id), workers: linkWorkers(terminalWorkers(id), path, id) });
   } catch (err) {
     throw new Error(`terminal session ${id}: ${(err as Error).message}`, { cause: err });
   }

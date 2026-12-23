@@ -12,7 +12,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
 import { jobAction, runNowDone, runNowLabel, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
-import { altShiftLabel, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
+import { altShiftLabel, FLOAT_LABEL, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
 
 const TRIGGER_ID = "jobs-float-toggle";
@@ -55,7 +55,7 @@ function JobsPanel({ data, changed, close, onStart }: { data: JobsData; changed:
     } finally { setBusy(null); }
   };
   return (
-    <FloatPanel id={PANEL_ID} label="Jobs" fullHref={hashHref("/jobs")} close={close}>
+    <FloatPanel id={PANEL_ID} label={FLOAT_LABEL.jobs} fullHref={hashHref("/jobs")} close={close}>
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       {told && <p role="status" className="break-words text-sm text-tone-success-fg">{told}</p>}
       {data.error && !data.jobs.length

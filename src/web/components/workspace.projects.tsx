@@ -4,7 +4,7 @@ import { CentralRow } from "@/components/workspace.central.row.tsx";
 import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx";
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
-import { RemoveProjectDialog, RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
+import { RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { WorkspaceBoard } from "@/components/workspace.board.tsx";
 import { dropOnPinned, dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
@@ -92,13 +92,12 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const [ask, setAsk] = useState<SidebarGroup | null>(null);
   const [undo, setUndo] = useState<{ text: string; edit?: Edit; /** Runs after the edit when Undo is clicked. */ then?: () => void } | null>(null);
   const [worktree, setWorktree] = useState<WorktreeState | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [removing, setRemoving] = useState<ProjectNode | null>(null);
   const [renamingProject, setRenamingProject] = useState<ProjectNode | null>(null);
-  const [forgetting, setForgetting] = useState<ProjectNode | null>(null);
+  const [askClean, setAskClean] = useState(false);
   const [board, setBoard] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [patch, setPatch] = useState<Record<string, ManagerRecord>>({});
@@ -180,10 +179,9 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     const at = doc.groups.findIndex((x) => x.id === g.id);
     apply(deleteGroup(g.id));
     setUndo({ text: `Deleted “${g.name}”. ${plural(members.length, "project")} moved to Ungrouped.`, edit: restoreGroup(g, at, members) });
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(groupTreeId(""))}"]`)?.focus());
   };
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), UNDO_MS); return () => clearTimeout(t); }, [undo]);
-  const memberCount = (g: SidebarGroup | null) => (g ? Object.values(doc.member).filter((id) => id === g.id).length : 0);
-
   // Opening a worktree's menu asks the server once whether it can be removed; the item says why not until it answers.
   const openMenu = (at: { x: number; y: number }, node: ProjectNode) => {
     setMenu({ kind: "project", at, node });
@@ -216,7 +214,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const cleanNow = () => {
     if (cleaning) return;
     setCleaning(true);
-    cleanProjects().then((r) => setUndo({ text: r.summary ? `${r.summary}.` : "Nothing to clean up." }), (e: unknown) => setUndo({ text: `Could not clean up: ${whyFailed(e)}` })).finally(() => setCleaning(false));
+    cleanProjects().then((r) => setUndo({ text: r.summary ? `${r.summary}.` : "No finished worktrees to remove." }), (e: unknown) => setUndo({ text: `Could not remove the finished worktrees: ${whyFailed(e)}` })).finally(() => setCleaning(false));
   };
 
   // Leftover projects: one offer a month. It is dated when it first shows, so it goes by itself after a day without an answer.
@@ -262,7 +260,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
         <ProjectsHeader attention={model.attention} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}
           onFilters={(filters) => setPrefs((p) => ({ ...p, filters }))} onSort={(sort) => setPrefs((p) => ({ ...p, sort }))}
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onBoard={() => setBoard(true)} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
-          onClean={editable ? cleanNow : undefined} cleaning={cleaning} />
+          onClean={editable ? () => setAskClean(true) : undefined} cleaning={cleaning} />
         <CentralRow managers={live} chatId={chatId} onNavigate={onNavigate} editable={editable} />
         <ProjectsFind value={q} onChange={setQ} />
         <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember} {...hold}>
@@ -289,19 +287,17 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
       <div id={CHATS_PANEL_ID} {...hold} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children(view)}</div>
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktree} onRemoveWorktree={setRemoving}
         onHidden={(text, edit) => setUndo({ text, edit })}
-        onRenameProject={setRenamingProject} onRemoveProject={setForgetting} onCopied={(text) => setUndo({ text })}
+        onRenameProject={setRenamingProject} onRemoveProject={forget} onCopied={(text) => setUndo({ text })}
         onReorder={pa.toManual}
-        onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={(g) => setAsk(g)}
+        onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={removeGroup}
         onClosed={() => lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus()} />
       <RenameProjectDialog node={renamingProject} current={renamingProject ? doc.alias[renamingProject.root.id] ?? "" : ""} onCancel={() => setRenamingProject(null)}
         onSave={(id, name) => { setRenamingProject(null); apply(setAlias(id, name)); }} />
-      <RemoveProjectDialog node={forgetting} onCancel={() => setForgetting(null)} onConfirm={(n) => { setForgetting(null); forget(n); }} />
+      <ConfirmDialog open={askClean} destructive title="Remove finished worktrees?" confirmLabel="Remove worktrees"
+        body="This deletes the folders of worktrees whose work is merged and that nobody uses, in every project. Their branches stay."
+        onCancel={() => setAskClean(false)} onConfirm={() => { setAskClean(false); cleanNow(); }} />
       <ConfirmDialog open={removing !== null} destructive title={`Remove the worktree “${removing?.git?.branch ?? removing?.root.name ?? ""}”?`} confirmLabel="Remove worktree"
         body={`This deletes its folder (${removing?.root.path_display ?? ""}) with git worktree remove. It has no uncommitted files and its commits are merged. The branch stays.`}
-        onCancel={() => setRemoving(null)} onConfirm={() => { const n = removing; setRemoving(null); if (n) remove(n); }} />
-      <ConfirmDialog open={ask !== null} destructive title={`Delete the group “${ask?.name ?? ""}”?`} confirmLabel="Delete group"
-        body={`Its ${plural(memberCount(ask), "project")} move to Ungrouped. Nothing else changes, and you can undo right after.`}
-        onCancel={() => setAsk(null)} onConfirm={() => { const g = ask; setAsk(null); if (g) { removeGroup(g); requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-tree-id="${CSS.escape(groupTreeId(""))}"]`)?.focus()); } }} />
-    </div>
+        onCancel={() => setRemoving(null)} onConfirm={() => { const n = removing; setRemoving(null); if (n) remove(n); }} />    </div>
   );
 }

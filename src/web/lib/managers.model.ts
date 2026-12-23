@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { RateLimitEvent, ToolUse, TurnModel, UiEvent } from "../../host/chat.events.ts";
+import { turnMessages } from "../../managers/turn.parts.ts";
 import { denialKind } from "../../policy/policy.denial.ts";
 import type { RetryInfo } from "./claude.retry.ts";
 import { applyLifecycle, applyTurnEnd } from "./managers.turn.ts";
@@ -28,6 +29,8 @@ export interface ChatMessage {
   model?: string;
   /** Images the owner attached (a user message); unset when none. */
   images?: AttachmentRef[];
+  /** `text` is the owner's own, whatever it looks like (turn.parts.ts). */
+  own?: true;
 }
 export interface ToolCall {
   id: string;
@@ -149,6 +152,21 @@ function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }>
 }
 
 /**
+ * The child that worked is gone: its turn ends without a `turn_end` (none will come). What it had written so far stays as a message, and
+ * a call that never got its result stops running. The same object when nothing was open.
+ */
+export function endTurn(s: ChatState): ChatState {
+  const cut = Object.entries(s.streaming).filter(([id, x]) => x.text && !s.messages.some((m) => m.id === id));
+  const open = Object.values(s.tools).filter((t) => t.status === "running");
+  if (s.turn === "idle" && !s.pending.length && !s.retry && !Object.keys(s.streaming).length && !open.length) return s;
+  return {
+    ...s, turn: "idle", pending: [], retry: null, streaming: {},
+    messages: [...s.messages, ...cut.map(([id, x]): ChatMessage => ({ id, role: "assistant", text: x.text, toolIds: [] }))],
+    tools: open.length ? { ...s.tools, ...Object.fromEntries(open.map((t) => [t.id, { ...t, status: "error" as const, preview: "It stopped before this finished." }])) } : s.tools,
+  };
+}
+
+/**
  * A host `system` event (`restored`, `restarted`, `host-restart`) becomes a centered notice row tagged with its kind.
  * ponytail: the host's UiEvent union has no `system` member yet, so it is read loosely; replays are only dropped when the event has an `id`.
  */
@@ -162,8 +180,8 @@ function applySystem(s: ChatState, ev: WireEvent): ChatState {
     if (!sys.summary || last.summary) return s;
     return { ...s, messages: [...s.messages.slice(0, -1), { ...last, summary: sys.summary }] };
   }
-  // A restore or restart means the child that owned the open turns is gone.
-  if (sys.kind === "restored" || sys.kind === "restarted" || sys.kind === "host-restart") s = { ...s, pending: [] };
+  // A restore or restart means the child that owned the open turns is gone; the new one says so when it starts a turn.
+  if (sys.kind === "restored" || sys.kind === "restarted" || sys.kind === "host-restart") s = endTurn(s);
   return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system", ...atOf(ev.at), ...(sys.summary ? { summary: sys.summary } : {}) }] });
 }
 
@@ -195,7 +213,7 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "delta": return cap(addDelta(s, ev));
     case "message": return cap(applyMessage(s, ev));
     case "tool_result": return applyResult(s, ev);
-    case "user": return cap({ ...s, turn: "running", messages: [...s.messages, { id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }] });
+    case "user": return cap({ ...s, turn: "running", messages: [...s.messages, ...turnMessages<ChatMessage>({ id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }, ev.parts)] });
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [], ...atOf(ev.at) }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max, status: ev.status ?? null, error: ev.error } };

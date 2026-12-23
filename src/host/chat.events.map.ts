@@ -103,7 +103,9 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
     const named = (i: EventImage): EventImage => { const name = noted.find((n) => n.key === i.key)?.name; return name ? { ...i, name } : i; };
     const images: EventImage[] = found.length ? found.map(eventImageOf).map(named) : noted;
     if (st.sent?.[uuid]) delete st.sent[uuid];
-    return { type: "user", uuid, text: textOf(content), ...(images.length ? { images } : {}) };
+    const parts = st.parts?.[uuid];
+    if (parts) delete st.parts![uuid];
+    return { type: "user", uuid, text: textOf(content), ...(images.length ? { images } : {}), ...(parts ? { parts } : {}) };
   }
   const tr = Array.isArray(content) ? content.find((b) => b?.type === "tool_result") : undefined;
   if (tr) {

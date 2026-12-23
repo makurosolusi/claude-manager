@@ -21,11 +21,11 @@ import { pageKey } from "@/lib/tasks.board.keys.ts";
 import { useLastActivity } from "@/lib/tasks.activity.ts";
 import { useInbox, useTasks } from "@/lib/tasks.client.ts";
 import { attention } from "@/lib/tasks.signals.ts";
-import { tasksHref } from "@/lib/tasks.route.ts";
+import { taskOf, tasksHref } from "@/lib/tasks.route.ts";
 import { distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, useWide, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
-import { parseTaskRef, taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
+import { taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
 
 const SEARCH_DEBOUNCE_MS = 300;
 /** Rows of "Needs you" and cards of "For the team" shown above the board on the other tabs; the Needs you tab shows them all. */
@@ -45,7 +45,7 @@ interface Props { params: URLSearchParams; root: WorkspaceRoot | undefined; rece
 /** The Workspace Tasks tab: view tabs, what needs the owner, what the team has to look at, Board or List, Insights (activity and analytics), the New task form and the task drawer. */
 export function TasksView({ params, root, recents, readOnly }: Props) {
   const f = filtersOf(params);
-  const taskId = parseTaskRef(params.get("task") ?? "");
+  const taskId = taskOf(params);
   const { local } = useDashboardPlace();
   const t = useTasks(readFilters(f), root?.id);
   const inbox = useInbox(f.thisProject ? root?.id : undefined);

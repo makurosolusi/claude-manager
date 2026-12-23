@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Activity, Bell, Bot, Ellipsis, ExternalLink, ListChecks, MessagesSquare, Minimize2, MoonStar, NotebookPen, PanelRight, Pencil, Timer, Trash2, Users, type LucideIcon } from "lucide-react";
+import { Activity, Bell, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { JOBS_SHORTCUT, JobsFloat } from "@/components/jobs.float.tsx";
 import { LiveDot, type LiveTone } from "@/components/live.dot.tsx";
@@ -13,10 +13,10 @@ import { sleepOffReason } from "@/components/sleep.toggle.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { closeMenu, DeleteChatDialog, ICON_BTN, MENU_ITEM, type ChatHead } from "@/components/workspace.header.tsx";
+import { ChatMenuItems, DeleteChatDialog, type ChatActions } from "@/components/workspace.chat.menu.tsx";
+import { closeMenu, ICON_BTN, MENU_ITEM, type ChatHead } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { TRAY_SHORTCUT } from "@/lib/chat.tray.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
@@ -24,7 +24,7 @@ import { usePhone } from "@/lib/phone.use.ts";
 import { isAsleep } from "@/lib/policy.status.ts";
 import { WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
 import { useSleep } from "@/lib/sleep.live.ts";
-import { chatWords, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
+import { chatWords, FLOAT_LABEL, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
 import { toggleFloat, useFloatBadges, type FloatBadges } from "@/lib/workspace.floats.use.ts";
 
 export const FILES_NAME = "Files and tools";
@@ -74,13 +74,13 @@ export const moreLabel = (marks: readonly MoreMark[]): string => (marks.length ?
 const TONE_ORDER: LiveTone[] = ["danger", "warning", "info"];
 const worstTone = (marks: readonly MoreMark[]): LiveTone => TONE_ORDER.find((t) => marks.some((m) => m.tone === t)) ?? "neutral";
 
-interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; kbd?: string; danger?: boolean; popup?: "dialog"; onSelect: () => void }
+interface EntryProps { id: string; icon: LucideIcon; name: string; /** The state in words; read out with the name, and shown when `quiet` is not set. */ state?: string; quiet?: boolean; mark?: LiveTone; kbd?: string; popup?: "dialog"; onSelect: () => void }
 /** One entry of the More menu: icon, name, its state in words, a dot when it has news, its shortcut. */
-export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, danger, popup, onSelect }: EntryProps) {
+export function MoreEntry({ id, icon: Icon, name, state, quiet, mark, kbd, popup, onSelect }: EntryProps) {
   return (
     <button type="button" role="menuitem" data-more={id} aria-haspopup={popup} aria-label={state ? `${name}: ${state}` : name} aria-keyshortcuts={kbd?.replace("⌘", "Meta+").replace("⌥", "Alt+").replace("⇧", "Shift+")}
-      className={cn(MENU_ITEM, danger && "text-tone-danger-fg")} onClick={(e) => closeMenu(e, onSelect)}>
-      <Icon aria-hidden className={cn("size-4 flex-none", !danger && "text-muted-foreground")} />
+      className={MENU_ITEM} onClick={(e) => closeMenu(e, onSelect)}>
+      <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />
       <span className="flex-none">{name}</span>
       <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{quiet ? "" : state}</span>
       {mark && <span data-more-dot="entry" className="flex-none"><LiveDot tone={mark} label="" pulse={false} /></span>}
@@ -95,17 +95,15 @@ const stateOf = (words: string) => words.slice(words.indexOf(": ") + 2);
 
 export interface MoreProps extends Pick<ChatHead, "overview" | "openBoard"> {
   facts: MoreFacts;
-  /** Link to the manager page of this chat (the technical view). */
-  details?: string;
-  onRename?: () => void;
-  onDelete?: () => void;
-  minimize?: () => void;
+  /** What can be done with the chat on screen; absent when there is none. */
+  chat?: ChatActions;
   panel?: { open: boolean; toggle: () => void };
 }
 
 /** The header's More button and menu: what to look at, how the page behaves, then this chat. */
-export function MoreMenu({ facts, overview, openBoard, details, onRename, onDelete, minimize, panel }: MoreProps) {
+export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps) {
   const [asking, setAsking] = useState(false);
+  const onDelete = chat?.onDelete;
   const { badges: b, phone, asleep } = facts;
   const marks = moreMarks(facts);
   const mark = (id: MarkId) => marks.find((m) => m.id === id)?.tone;
@@ -129,19 +127,13 @@ export function MoreMenu({ facts, overview, openBoard, details, onRename, onDele
             {overview && <MoreEntry id="overview" icon={Activity} name="Overview" state={overview.open ? "shown" : "hidden"} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}
             <MoreEntry id="working" icon={Users} name="Working now" state={facts.presence} mark={mark("working")} kbd={WORKING_KEY} popup="dialog" onSelect={() => press(WORKING_ID)} />
             <MoreEntry id="messages" icon={MessagesSquare} name="Messages" state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
-            <MoreEntry id="jobs" icon={Timer} name="Jobs" state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
+            <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
           </Group>
           <Group label="Page">
             {asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name="Sleep mode" state={asleep ? "on" : "off"} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}
             {facts.companionAway && <MoreEntry id="companion" icon={Bot} name="Show companion" onSelect={() => setCompanionMinimized(false)} />}
           </Group>
-          <Group label="This chat">
-            {openBoard && <MoreEntry id="board" icon={ListChecks} name="Open Work board" onSelect={openBoard} />}
-            {minimize && <MoreEntry id="minimize" icon={Minimize2} name="Minimize chat" kbd={TRAY_SHORTCUT} onSelect={minimize} />}
-            {onRename && <MoreEntry id="rename" icon={Pencil} name="Rename" onSelect={onRename} />}
-            {details && <a role="menuitem" data-more="details" href={details} className={MENU_ITEM}><ExternalLink aria-hidden className="size-4 text-muted-foreground" />Open technical view</a>}
-            {onDelete && <MoreEntry id="delete" icon={Trash2} name="Delete" danger onSelect={() => setAsking(true)} />}
-          </Group>
+          {(chat || openBoard) && <ChatMenuItems chat={{ ...chat, onBoard: openBoard, onDelete: onDelete && (() => setAsking(true)) }} />}
         </div>
       </Popover>
       {onDelete && <DeleteChatDialog open={asking} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }} />}

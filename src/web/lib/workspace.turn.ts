@@ -20,7 +20,7 @@ export function repliesOf(messages: ChatState["messages"]): Reply[] {
   const out: Reply[] = [];
   let cur: Reply | null = null;
   for (const m of messages) {
-    if (m.role === "user" && !m.text.startsWith(HOST_NOTE)) out.push((cur = { user: m.id, ids: [] }));
+    if (m.role === "user" && (m.own || !m.text.startsWith(HOST_NOTE))) out.push((cur = { user: m.id, ids: [] }));
     else if (m.role === "assistant") (cur ??= out[out.push({ user: null, ids: [] }) - 1]!).ids.push(m.id);
   }
   return out;

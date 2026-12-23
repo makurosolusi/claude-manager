@@ -21,11 +21,11 @@ async function shown(html: string): Promise<string[]> {
 }
 const entries = (html: string) => [...html.matchAll(/role="menuitem"[^>]*data-more="([\w-]+)"|data-more="([\w-]+)"[^>]*role="menuitem"/g)].map((m) => m[1] ?? m[2]);
 const frame = (over: Partial<Parameters<typeof WorkspaceFrame>[0]> = {}) => renderToStaticMarkup(createElement(WorkspaceFrame, {
-  rail: () => null, title: "Login page", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, onDelete: () => {}, details: "#/managers/m1", minimize: () => {},
+  rail: () => null, title: "Login page", newChatHref: "#/workspace", open: false, setOpen: () => {}, onRename: () => {}, chat: { onDelete: () => {}, details: "#/managers/m1" },
   panel: { node: null, open: false, toggle: () => {} }, children: createElement("main", null, "chat"), ...over,
 }));
 const facts = (over: Partial<MoreFacts> = {}): MoreFacts => ({ live: false, presence: "2 managers idle", busy: false, badges: { chat: 0, notes: 0, due: 0, open: 0, jobs: { running: 0, failed: false } }, asleep: false, companionAway: false, phone: false, ...over });
-const menu = (over: Partial<Parameters<typeof MoreMenu>[0]> = {}) => renderToStaticMarkup(createElement(MoreMenu, { facts: facts(), onRename: () => {}, onDelete: () => {}, details: "#/managers/m1", minimize: () => {}, panel: { open: false, toggle: () => {} }, ...over }));
+const menu = (over: Partial<Parameters<typeof MoreMenu>[0]> = {}) => renderToStaticMarkup(createElement(MoreMenu, { facts: facts(), chat: { onRename: () => {}, onDelete: () => {}, details: "#/managers/m1" }, panel: { open: false, toggle: () => {} }, ...over }));
 
 describe("the header keeps four things beside the title", () => {
   test("Notes, Reminders, Files and tools, More; nothing else", async () => {
@@ -35,7 +35,7 @@ describe("the header keeps four things beside the title", () => {
     expect(frame({ panel: { node: null, open: true, toggle: () => {} } })).toMatch(/aria-label="Files and tools"[^>]*aria-pressed="true"/);
   });
   test("a full view without a chat has More too (messages, jobs, sleep), without the chat's own entries", async () => {
-    const html = frame({ title: "Tasks", onRename: undefined, onDelete: undefined, details: undefined, minimize: undefined });
+    const html = frame({ title: "Tasks", onRename: undefined, chat: undefined });
     expect(await shown(html)).toContain("More");
     expect(entries(html)).toEqual(["working", "messages", "jobs"]); // Sleep joins once its state is read
   });
@@ -47,11 +47,11 @@ describe("the header keeps four things beside the title", () => {
 
 describe("More", () => {
   test("holds the rest by name, in one order", () => {
-    expect(entries(menu())).toEqual(["working", "messages", "jobs", "sleep", "minimize", "rename", "details", "delete"]);
+    expect(entries(menu())).toEqual(["working", "messages", "jobs", "sleep", "rename", "delete", "details"]);
   });
   test("a live chat adds Overview, with its state, and Open Work board; the menu renders them itself, so its arrow keys reach them", () => {
     const html = menu({ overview: { open: true, docked: true, toggle: () => {} }, openBoard: () => {} });
-    expect(entries(html)).toEqual(["overview", "working", "messages", "jobs", "sleep", "board", "minimize", "rename", "details", "delete"]);
+    expect(entries(html)).toEqual(["overview", "working", "messages", "jobs", "sleep", "rename", "delete", "board", "details"]);
     expect(html).toContain('aria-label="Overview: shown"');
   });
   test("on a phone Notes, Reminders and Files and tools come first", () => {
@@ -60,7 +60,7 @@ describe("More", () => {
   test("an entry shows its state in words, and one dot when it has news", () => {
     const html = menu({ facts: facts({ badges: { chat: 3, notes: 0, due: 0, open: 0, jobs: { running: 0, failed: true } }, asleep: true }) });
     expect(html).toContain('aria-label="Messages: 3 unread"');
-    expect(html).toContain('aria-label="Jobs: none running, last run failed"');
+    expect(html).toContain('aria-label="Schedule: none running, last run failed"');
     expect(html).toContain('aria-label="Sleep mode: on"');
     expect(html.match(/data-more-dot="entry"/g)).toHaveLength(3);
     expect(html.match(/data-more-dot="button"/g)).toHaveLength(1);

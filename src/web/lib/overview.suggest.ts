@@ -80,7 +80,10 @@ function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedR
   const [a] = all;
   if (!a) return { item, buttons: [], link }; // not read yet: nothing is approved unseen
   if (a.kind === "terminal") return { item, buttons: [], link: { label: "Open terminal", href: hashHref(`/managers/${encodeURIComponent(a.managerId)}`) } };
-  if (a.kind === "question") return { item, buttons: [], ask: { approval: a.id, questions: questionsOf(a) }, link };
+  if (a.kind === "question") {
+    const questions = questionsOf(a);
+    return { item, title: questions[0]?.question, buttons: [], ask: { approval: a.id, questions }, link }; // whole, so the form need not say it again
+  }
   const act = (allow: boolean, message?: string): NeedAct => ({ kind: "approve", ids: all.map((y) => y.id), allow, ...(message ? { message } : {}) });
   if (a.kind === "plan") {
     const plan = planOf(a);

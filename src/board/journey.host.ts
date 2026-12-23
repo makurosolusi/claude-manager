@@ -42,9 +42,10 @@ function requestsOf(db: Database, managerId: string): Task[] {
   ).all(managerId, ...OPEN_STATUSES, JOURNEYS_SCAN_MAX).map((r) => getTask(db, r.id)!);
 }
 
-/** The manager's open filed questions (`owner_questions`), oldest first. */
-export const openAsks = (db: Database, managerId: string): { taskId: number | null; text: string }[] =>
-  db.query<{ taskId: number | null; text: string }, [string]>("SELECT task_id AS taskId, text FROM owner_questions WHERE state = 'open' AND manager_id = ? ORDER BY asked_at, id").all(managerId);
+/** The manager's open filed questions (`owner_questions`) at `now`, oldest first, less those he put off or dismissed: nothing waits on him for them until they are back. */
+export const openAsks = (db: Database, managerId: string, now: number): { taskId: number | null; text: string }[] =>
+  db.query<{ taskId: number | null; text: string }, [string, number]>(`SELECT task_id AS taskId, text FROM owner_questions q WHERE state = 'open' AND manager_id = ?
+    AND NOT EXISTS (SELECT 1 FROM needs_snooze s WHERE s.key = 'question:' || q.id AND s.until > ?) ORDER BY asked_at, id`).all(managerId, now);
 
 /** The task the owner's last filed message went to: what the chat's open turn works on. */
 const lastFiledTask = (db: Database, managerId: string): number | null =>
@@ -61,8 +62,8 @@ export interface JourneyChat {
 }
 
 /** Reads what a request's state is built from; the chat's questions and its current request are read once for all of them. */
-export function requestReader(db: Database, managerId: string, chat: JourneyChat) {
-  const asks = openAsks(db, managerId);
+export function requestReader(db: Database, managerId: string, chat: JourneyChat, now: number) {
+  const asks = openAsks(db, managerId, now);
   const currentTask = chat.turnOpen ? lastFiledTask(db, managerId) : null;
   return (request: Task) => {
     const steps = subtasksOf(db, request.id).slice(0, STEPS_MAX);
@@ -81,7 +82,7 @@ export function buildJourneys(db: Database, managerId: string, now: number, chat
   const shown = requestsOf(db, managerId);
   if (!shown.length) return [];
   const times = roleTimes(db, now);
-  const read = requestReader(db, managerId, chat);
+  const read = requestReader(db, managerId, chat, now);
   return shown.map((request) => {
     const rows = read(request);
     const history = new Map<number, TaskHistory[]>([...rows.runs.keys()].map((id) => [id, listHistory(db, id).items]));

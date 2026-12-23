@@ -222,10 +222,13 @@ describe("clean up", () => {
     const p = await setup([["new1", 1], ["old10", 10], ["old40", 40], ["live40", 40], ["pin40", 40]]);
     saveSidebar({ ...loadSidebar().doc, pinnedChats: ["pin40"] }, "none");
     const live = [manager("live40", "suspended")];
-    expect(await cleanup(p.cwd, live)).toEqual({ stale: { 7: 2, 30: 1 }, archived: 0 }); // new1 too fresh; live40, pin40 spared; s-proj has no cwd age issue
+    const before = await cleanup(p.cwd, live);
+    expect(before.sample[7].map((s: { id: string }) => s.id)).toEqual(["old10", "old40"]); // named, newest first
+    expect(before.sample[7][0].title).toBeString();
+    expect(before).toMatchObject({ stale: { 7: 2, 30: 1 }, archived: 0 }); // new1 too fresh; live40, pin40 spared; s-proj has no cwd age issue
     const done = await post(mod(live), "/api/workspace/chats/archive-stale", { root: p.cwd, days: 30 });
     expect(done.body.ids).toEqual(["old40"]);
-    expect(await cleanup(p.cwd, live)).toEqual({ stale: { 7: 1, 30: 0 }, archived: 1 });
+    expect(await cleanup(p.cwd, live)).toMatchObject({ stale: { 7: 1, 30: 0 }, sample: { 30: [] }, archived: 1 });
     expect((await post(mod(), "/api/workspace/chats/archive-stale", { root: p.cwd, days: 0 })).status).toBe(400);
   });
 

@@ -118,6 +118,14 @@ describe("texts", () => {
     for (const t of ["Which colour?", "Is the stage ready?", "Pakai bahasa apa?"]) expect([t, detail(t)]).toEqual([t, undefined]);
   });
 
+  test("a crash says what happened, never only \"crash\"", () => {
+    const detail = (d?: string) => buildNeeds(sources({ chats: [chat("m1", "failed", "crash", d === undefined ? {} : { detail: d })] }), NONE, NOW).items[0]!.detail;
+    for (const d of [undefined, "crash", "ok"]) expect([d, detail(d)]).toEqual([d, "Claude Code closed by itself. Your conversation is saved."]);
+    expect(detail("crash: out of memory")).toBe("Claude Code closed by itself: out of memory");
+    expect(detail("missing-transcript")).toBe("Claude Code no longer has this conversation.");
+    expect(detail("the host stopped while it was working")).toBe("the host stopped while it was working");
+  });
+
   test("secrets are masked, control and invisible characters go, and a long text is cut", () => {
     const v = buildNeeds(sources({
       approvals: [approval("a", { input: { command: "curl -H 'Authorization: Bearer abcdef0123456789abcdef' x" } })],

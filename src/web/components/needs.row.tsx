@@ -55,7 +55,7 @@ function BlockingQuestion({ ask }: { ask: NonNullable<NeedRow["ask"]> }) {
   const { busy, error, send } = useAnswer((e) => /answered/i.test(e.serverMessage));
   return (
     <>
-      <QuestionForm questions={ask.questions} busy={busy} onSubmit={(answers) => void send(() => answerApproval(ask.approval, { decision: "allow", answers }), () => void refreshNeeds())} />
+      <QuestionForm titled={ask.questions[0]?.question} questions={ask.questions} busy={busy} onSubmit={(answers) => void send(() => answerApproval(ask.approval, { decision: "allow", answers }), () => void refreshNeeds())} />
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </>
   );
