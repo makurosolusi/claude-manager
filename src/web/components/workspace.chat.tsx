@@ -2,6 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { QueuedLine } from "@/components/workspace.queue.tsx";
 import { useKeptRows } from "@/lib/draw.kept.ts";
 import { retryNote } from "@/lib/claude.retry.ts";
+import { words } from "../../lang/lang.ts";
+import { useLang } from "@/lib/lang.use.ts";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { Card } from "../../board/board.types.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
@@ -50,7 +52,19 @@ const PENDING_ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus
 
 /** Enough of his message to know it by in a screen reader's list of headings. */
 const HEAD_CHARS = 60;
-const yourWords = (text: string): string => { const t = titleText(text).replace(/(^|\s)@(?=\S)/g, "$1").replace(/\s+/g, " ").trim(); return t ? `You: ${t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t}` : "You"; };
+const SAY = words(
+  {
+    you: "You", youSaid: (text: string) => `You: ${text}`, conversation: "Conversation", loading: "Loading…", earlier: "Load earlier messages", noPrompt: "(prompt text not stored)",
+    thinking: "Thinking…", working: "Working…", withImages: (n: number) => `With ${n === 1 ? "1 image" : `${n} images`}`, unconfirmed: "Not confirmed", notSent: "Not sent",
+    retry: "Try again", edit: "Edit", dismiss: "Dismiss", unsent: (n: number) => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`,
+  },
+  {
+    you: "Anda", youSaid: (text) => `Anda: ${text}`, conversation: "Percakapan", loading: "Memuat…", earlier: "Muat pesan lebih lama", noPrompt: "(teks prompt tidak disimpan)",
+    thinking: "Berpikir…", working: "Bekerja…", withImages: (n) => `Dengan ${n} gambar`, unconfirmed: "Belum pasti terkirim", notSent: "Belum terkirim",
+    retry: "Coba lagi", edit: "Ubah", dismiss: "Tutup", unsent: (n) => `${n} gambar tidak terkirim.`,
+  },
+);
+const yourWords = (text: string): string => { const t = titleText(text).replace(/(^|\s)@(?=\S)/g, "$1").replace(/\s+/g, " ").trim(); return t ? SAY().youSaid(t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t) : SAY().you; };
 /** The heading of a message, for a screen reader only: it jumps from one to the next. Left out of what he selects and copies. */
 const MessageHead = ({ words }: { words: string }) => <h2 className="sr-only select-none">{words}</h2>;
 
@@ -137,7 +151,11 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   // While an answer streams only `chat.streaming` changes: what is read from the messages is kept, and so are the rows drawn from it.
-  const keep = useKeptRows();
+  // A kept row holds its words, so the language is one of the things it is drawn from.
+  const lang = useLang();
+  const t = SAY(lang);
+  const kept = useKeptRows();
+  const keep = (key: string, from: unknown[], draw: () => ReactNode) => kept(key, [lang, ...from], draw);
   const byId = messagesById(chat.messages);
   const older = useMemo(() => olderThanLive(earlier.items, chat), [earlier.items, chat.messages]);
   // Every earlier item, not only the rows shown: the memo then changes only with the page of history or the worker list.
@@ -217,12 +235,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** What he wrote, and what became of it. */
   const his = (m: { id: string; images?: readonly AttachmentRef[] }, text: string) => <div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text}>{words}</SentText></UserBubble>{fate(m.id)}</div>;
   return (
-    <ol className="flex flex-col gap-6" aria-label="Conversation" data-select-source="chat">
+    <ol className="flex flex-col gap-6" aria-label={t.conversation} data-select-source="chat">
       {hasTranscript && earlier.before !== null && (
         <li className="flex flex-col items-center gap-1">
           <div className="flex w-full items-center gap-3 text-xs text-muted-foreground">
             <span aria-hidden className="h-px flex-1 bg-border" />
-            <button type="button" disabled={earlier.loading} onClick={onLoadEarlier} className="h-7 rounded-full border bg-background px-3 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 max-sm:h-11">{earlier.loading ? "Loading…" : "Load earlier messages"}</button>
+            <button type="button" disabled={earlier.loading} onClick={onLoadEarlier} className="h-7 rounded-full border bg-background px-3 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 max-sm:h-11">{earlier.loading ? t.loading : t.earlier}</button>
             <span aria-hidden className="h-px flex-1 bg-border" />
           </div>
           {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
@@ -235,7 +253,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (m.role === "user" && !m.own && isInjected(m.text)) return keep(key, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={key} className={ROW}>{row}</li>; });
         if (olderRuns.folded.has(m.id)) return null;
         if (m.role === "user" && isHostNote(m)) return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>);
-        if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || "(prompt text not stored)")));
+        if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt)));
         const extra = olderRuns.extra.get(m.id);
         const starts = olderStarts.has(m.id);
         const from = [m, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
@@ -304,23 +322,23 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} /></li>}
       {streaming.map(([mid, s]) => (
         <li key={`s:${mid}`} className="flex flex-col gap-1.5">
-          {s.text ? <PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider> : <p className="text-sm text-muted-foreground">{s.thinking ? "Thinking…" : "Working…"}</p>}
+          {s.text ? <PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider> : <p className="text-sm text-muted-foreground">{s.thinking ? t.thinking : t.working}</p>}
         </li>
       ))}
-      {running && streaming.length === 0 && !stepRuns && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
+      {running && streaming.length === 0 && !stepRuns && <li><p className="text-sm text-muted-foreground">{t.working}</p></li>}
       {chat.retry && <li><SystemRow text={retryNote(chat.retry, connection)} /></li>}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>
           <UserBubble images={p.images}><PictureText text={p.text}>{(t) => <MentionText text={t} known={crew.known} />}</PictureText></UserBubble>
-          {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">With {p.imageCount === 1 ? "1 image" : `${p.imageCount} images`}</p>}
+          {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
             {p.error ? (
               <span className="text-tone-danger-fg">
-                {p.unconfirmed ? "Not confirmed" : "Not sent"}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}
-                {onRetryPending && <button type="button" className={PENDING_ACT} onClick={() => onRetryPending(p.key)}>Try again</button>}
-                {onEditPending && !p.unconfirmed && <button type="button" className={PENDING_ACT} onClick={() => onEditPending(p.key)}>Edit</button>}
-                <button type="button" className={PENDING_ACT} onClick={() => onDismissPending(p.key)}>Dismiss</button>
+                {p.unconfirmed ? t.unconfirmed : t.notSent}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}
+                {onRetryPending && <button type="button" className={PENDING_ACT} onClick={() => onRetryPending(p.key)}>{t.retry}</button>}
+                {onEditPending && !p.unconfirmed && <button type="button" className={PENDING_ACT} onClick={() => onEditPending(p.key)}>{t.edit}</button>}
+                <button type="button" className={PENDING_ACT} onClick={() => onDismissPending(p.key)}>{t.dismiss}</button>
               </span>
             ) : <QueuedLine message={p} running={running} name={speakerName(crew.speaker)} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
           </p>
@@ -331,7 +349,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
 }
 
 /** What a failed send says about its images (Try again sends them, Edit puts them back in the message box). */
-export const unsentImages = (n: number): string => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`;
+export const unsentImages = (n: number): string => SAY().unsent(n);
 
 /** True when nothing was said yet and nothing is on its way (the empty-state greeting shows). */
 export function isEmptyChat(view: ChatView, earlier: Earlier, hasTranscript: boolean, pendingCount: number): boolean {
