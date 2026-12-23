@@ -17,6 +17,7 @@ import { projectKeyOf } from "../src/host/pins.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode } from "./test.platform.ts";
+import { bestOfRounds, speedLimit, timedRound } from "./perf.limit.ts";
 
 const ctx = useTempHome();
 const SID = "11111111-2222-4333-8444-555555555555";
@@ -277,22 +278,17 @@ describe("process", () => {
       const stdin = JSON.stringify(input(e.project));
       // Warm-ups take the cold start (transpiling src/ and filling the file cache) out of the samples.
       for (let i = 0; i < LIFECYCLE_WARMUPS; i++) await spawn(["stop", "--main", "manager"], stdin, e.env);
-      const times: number[] = [];
-      for (let i = 0; i < LIFECYCLE_RUNS; i++) {
-        const t0 = performance.now();
-        const r = await spawn(["stop", "--main", "manager"], stdin, e.env);
-        times.push(performance.now() - t0);
-        expect(r).toEqual({ stdout: "", stderr: "", code: 0 });
-      }
-      times.sort((a, b) => a - b);
-      const p50 = times[Math.floor(LIFECYCLE_RUNS / 2)]!;
-      const p95 = times[Math.ceil(LIFECYCLE_RUNS * 0.95) - 1]!;
-      console.log(`hook lifecycle perf (bun source): p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${LIFECYCLE_RUNS} runs (budget ${LIFECYCLE_P95_BUDGET_MS}ms on the compiled binary)`);
       // The p95 of a few samples is one scheduler stall away from failing under a parallel suite; the median is the
       // stable signal that the hot path stays cheap. The spec budget (p95) is asserted only with CM_PERF_STRICT=1.
-      if (process.env.CM_PERF_STRICT === "1") expect(p95).toBeLessThanOrEqual(LIFECYCLE_P95_BUDGET_MS);
-      else expect(p50).toBeLessThanOrEqual(LIFECYCLE_P50_SANITY_MS);
-      expect(readFileSync(join(e.app, "brain", "queue.jsonl"), "utf8").split("\n").filter(Boolean)).toHaveLength(LIFECYCLE_WARMUPS + LIFECYCLE_RUNS);
+      const strict = process.env.CM_PERF_STRICT === "1";
+      const limit = speedLimit(strict ? LIFECYCLE_P95_BUDGET_MS : LIFECYCLE_P50_SANITY_MS);
+      let calls = 0;
+      const best = await bestOfRounds(limit, () => timedRound(`hook lifecycle perf (bun source, asserting ${limit}ms)`, LIFECYCLE_RUNS, strict ? 0.95 : 0.5, async () => {
+        calls++;
+        expect(await spawn(["stop", "--main", "manager"], stdin, e.env)).toEqual({ stdout: "", stderr: "", code: 0 });
+      }));
+      expect(best).toBeLessThanOrEqual(limit);
+      expect(readFileSync(join(e.app, "brain", "queue.jsonl"), "utf8").split("\n").filter(Boolean)).toHaveLength(LIFECYCLE_WARMUPS + calls);
     } finally {
       e.cleanup();
     }

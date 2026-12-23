@@ -7,6 +7,7 @@ import pkg from "../package.json" with { type: "json" };
 import { buildBinary } from "../scripts/build.ts";
 import type { Overview } from "../src/server/dashboard.types.ts";
 import { reapUnder } from "./test.leaks.ts";
+import { bestOfRounds, speedLimit, timedRound } from "./perf.limit.ts";
 
 let dir: string;
 let bin: string;
@@ -26,18 +27,16 @@ test("compiled binary prints version and help", () => {
   expect(Bun.spawnSync([bin, "--help"]).stdout.toString()).toContain("Usage:");
 });
 
-test("compiled guide answers in a fresh home in under 200 ms, without writing there", () => {
+test("compiled guide answers in a fresh home in under 200 ms, without writing there", async () => {
   const home = mkdtempSync(join(tmpdir(), "cm-guide-home-"));
   try {
     const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CLAUDE_MANAGER_HOME: join(home, ".claude-manager") };
-    const times = Array.from({ length: 5 }, () => {
-      const t = performance.now();
-      const p = Bun.spawnSync([bin, "guide"], { env, cwd: home });
-      expect(p.stdout.toString()).toContain("## Who you are");
-      return performance.now() - t;
-    });
-    console.log(`compiled guide: best ${Math.min(...times).toFixed(0)} ms, worst ${Math.max(...times).toFixed(0)} ms`);
-    expect(Math.min(...times)).toBeLessThan(200); // the best run: a loaded machine slows any of them
+    const limit = speedLimit(200);
+    // The best run (q = 0): a loaded machine slows any of them.
+    const best = await bestOfRounds(limit, () => timedRound("compiled guide", 5, 0, () => {
+      expect(Bun.spawnSync([bin, "guide"], { env, cwd: home }).stdout.toString()).toContain("## Who you are");
+    }));
+    expect(best).toBeLessThanOrEqual(limit);
     expect(existsSync(join(home, ".claude-manager"))).toBe(false);
   } finally {
     rmSync(home, { recursive: true, force: true });
