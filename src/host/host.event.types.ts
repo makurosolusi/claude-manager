@@ -1,3 +1,4 @@
+import type { OwnerQuestion } from "../needs/needs.types.ts";
 import type { ForwardView, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { PeopleChatEvent } from "../people/people.types.ts";
 import type { SleepEvent } from "../policy/sleep.events.ts";
@@ -48,5 +49,9 @@ export type HostEvent =
   | { type: "peerDirectory"; id: string }
   /** Broadcast to every subscriber (`ui.drive`): a manager drives the owner's dashboard; the dashboard server passes it to one owner tab, which answers through `ui.drive.done`. */
   | DriveEvent
+  /** Broadcast to every subscriber: work or what waits on the owner changed for these managers. No texts; pages read the board and the needs list again. Dedupe by `id`. */
+  | { type: "work"; id: string; managerIds: string[] }
+  /** A manager filed a question with `owner_question`; goes through `RegistryDeps.onEvent`, so Telegram can send it. Never for one found in prose. */
+  | { type: "question"; managerId: string; question: OwnerQuestion }
   /** To `remotes.subscribe` connections only: every tunnel, at once and on change. */
   | { type: "remotes"; remotes: TunnelView[]; forwards?: ForwardView[] };

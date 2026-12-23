@@ -56,7 +56,7 @@ export class Subscribers {
   }
 
   emit(e: HostEvent): void {
-    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "peerMessage" || e.type === "peopleChat" || e.type === "peerDirectory" || e.type === "drive" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
+    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || e.type === "sleep" || e.type === "voice" || e.type === "voiceMode" || e.type === "show" || e.type === "peerMessage" || e.type === "peopleChat" || e.type === "peerDirectory" || e.type === "work" || e.type === "drive" || e.type === "remotes" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
     for (const push of targets) push(e);
   }

@@ -1,0 +1,86 @@
+// The "Needs you" list and the stored questions to the owner: shapes and host verbs (docs/plans/improve-backbone.md §2-4). No node imports.
+import type { Task } from "../tasks/tasks.types.ts";
+
+export type NeedKind = "approval" | "question" | "browser" | "crash" | "budget" | "friend" | "job" | "finished";
+
+/** One thing that waits on the owner. */
+export interface NeedItem {
+  key: string;
+  /** Every key this item stands for; more than one = grouped. */
+  keys: string[];
+  kind: NeedKind;
+  at: number;
+  managerId: string | null;
+  taskId: number | null;
+  title: string;
+  detail?: string;
+  tone: "warning" | "danger";
+  options?: string[];
+  recommend?: string;
+  expiresAt?: number;
+  canSnooze: boolean;
+}
+
+export interface NeedsView {
+  at: number;
+  /** Always `items.length`: the one number every badge shows. */
+  count: number;
+  items: NeedItem[];
+  /** How many are snoozed. */
+  later: number;
+  /** Sources that could not be read: with any here, a count of 0 is not "all clear". */
+  partial: NeedKind[];
+  /** Requests closed by themselves, for Undo. */
+  closed: { batch: string; at: number; tasks: { id: number; title: string }[] }[];
+}
+
+/** `tool` = filed with `owner_question`; `prose` = found by the host in a reply. */
+export type QuestionSource = "tool" | "prose";
+/** `answered` = by the owner; `closed` = went away without his answer (`why` says how). */
+export type QuestionState = "open" | "answered" | "closed";
+
+/** One row of `owner_questions`; times are epoch milliseconds. */
+export interface OwnerQuestion {
+  id: number;
+  managerId: string;
+  project: string;
+  taskId: number | null;
+  text: string;
+  recommend: string | null;
+  options: string[];
+  source: QuestionSource;
+  askedAt: number;
+  /** Messages he wrote since that did not answer it. */
+  passed: number;
+  state: QuestionState;
+  answer: string | null;
+  by: string | null;
+  closedAt: number | null;
+  why: string | null;
+  deliveryUuid: string | null;
+  deliveredAt: number | null;
+  /** The manager has the answer (`deliveredAt` is set). */
+  delivered: boolean;
+}
+
+/** `HostVerbs` extends this. `by` = `owner:<deviceId|loopback>` or `telegram:<id>`. */
+export interface NeedsVerbs {
+  "needs.list": { args: Record<string, never>; result: NeedsView };
+  /** `null` ends a snooze. */
+  "needs.snooze": { args: { keys: string[]; until: "tonight" | "tomorrow" | "dismiss" | null; by: string }; result: { until: number | null } };
+  /** `existing`: a near-duplicate was open already and is returned instead. */
+  "questions.ask": { args: { managerId: string; question: string; recommend?: string; options?: string[]; taskId?: number }; result: { question: OwnerQuestion; existing: boolean } };
+  "questions.list": { args: { managerId: string }; result: { items: OwnerQuestion[] } };
+  /** The manager closes its own question with a reason; never stored as the owner's answer. */
+  "questions.close": { args: { managerId: string; id: number; why: string }; result: { question: OwnerQuestion } };
+  /** First answer wins: 409 "already answered". */
+  "questions.answer": { args: { answers: { id: number; answer: string }[]; by: string }; result: { items: OwnerQuestion[] } };
+  /** Reopens answers not sent to the manager yet; refused after that. */
+  "questions.undo": { args: { ids: number[]; by: string }; result: { items: OwnerQuestion[] } };
+  /** Closes finished requests (`ids`) or undoes a closed `batch`. */
+  "tasks.finish": { args: { ids?: number[]; batch?: string; undo?: boolean; by: string }; result: { batch: string; tasks: Task[] } };
+}
+
+export const NEEDS_VERBS = [
+  "needs.list", "needs.snooze", "questions.ask", "questions.list", "questions.close", "questions.answer", "questions.undo", "tasks.finish",
+] as const satisfies readonly (keyof NeedsVerbs)[];
