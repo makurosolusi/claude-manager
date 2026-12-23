@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
-import { splitWorktrees, statesOf, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { familyOf, splitWorktrees, statesOf, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { isCentralRow } from "@/lib/central.ts";
 import { busyManagers, lastManager, managersOf, MANAGERS_SHOWN, whoOf } from "@/lib/workspace.sidebar.managers.ts";
 import { chatWords, markOf, projectWords } from "@/lib/workspace.sidebar.words.ts";
@@ -66,8 +66,8 @@ export interface RowHandlers {
   onOpen: (root: string, chat?: string) => void;
   onMenu: (at: { x: number; y: number }, node: ProjectNode) => void;
   /** The chat he is in. */ chatId?: string;
-  /** Whether the chats under a project show (absent: only under the one he is in), and the toggle, remembered. */
-  chatsOpen?: (project: string, selected: boolean) => boolean; onChats?: (project: string, open: boolean) => void;
+  /** Whether the chats under a project show (folded until he opens them), and the toggle, remembered. */
+  chatsOpen?: (project: string) => boolean; onChats?: (project: string, open: boolean) => void;
   drag?: { draggable: boolean; onDragStart: (e: DragEvent, id: string) => void; onDragOver: (e: DragEvent, id: string) => void; onDrop: (e: DragEvent, id: string) => void; onDragEnd: () => void; edgeOf: (id: string) => "before" | "after" | null };
 }
 
@@ -114,8 +114,6 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     onDrop: (e: DragEvent) => d.onDrop(e, id), onDragEnd: d.onDragEnd,
   } : {};
   const name = worktree && git?.branch ? git.branch : root.name;
-  const states = statesOf(node);
-  const said = projectWords(states);
   const t = SAY();
   const hover = [
     name, root.path_display, !worktree && git?.branch && t.branch(git.branch, !!git.dirty),
@@ -130,7 +128,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   ].filter(Boolean);
   const unread = node.markers.unread;
   const chats = node.chats.filter((c) => !isCentralRow({ agent: c.agent }));
-  const chatsOpen = chats.length > 0 && (h.chatsOpen?.(id, isSel) ?? isSel);
+  const chatsOpen = chats.length > 0 && !!h.chatsOpen?.(id);
   const shownChats = allChats ? chats : chats.filter((c, n) => n < CHATS_SHOWN || c.id === h.chatId);
   const hiddenChats = chats.length - shownChats.length;
   // Its own chats are listed below with their state: only who is busy elsewhere (a folded or hidden worktree) still needs a line.
@@ -141,7 +139,11 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const busy = still.flatMap((chat) => managers.find((m) => m.chat.id === chat) ?? []);
   const shown = allBusy ? busy : busy.slice(0, MANAGERS_SHOWN);
   const more = busy.length - MANAGERS_SHOWN;
-  const last = busy.length ? undefined : lastManager(everyone);
+  // While its chats show below, the row repeats neither their manager nor their words: only chats not on screen speak through it.
+  const onScreen = new Set(chatsOpen ? [...shown.map((m) => m.chat), ...shownChats].map((c) => c.id) : []);
+  const states = chatsOpen ? familyOf(node).flatMap((n) => n.chats).filter((c) => !onScreen.has(c.id)).map((c) => c.state) : statesOf(node);
+  const said = projectWords(states);
+  const last = busy.length || chatsOpen ? undefined : lastManager(everyone);
   const indent = worktree ? "pl-11" : "pl-5";
   const kids = busy.length + node.worktrees.length + chats.length > 0 ? (
     <ul role="group" className="flex flex-col pb-0.5">
