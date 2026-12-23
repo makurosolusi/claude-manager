@@ -6,6 +6,8 @@ import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
 import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
+import { createBatch } from "@/lib/draw.batch.ts";
+import type { WireEvent } from "@/lib/managers.model.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 
 /** What the page shows before (or instead of) the chat. `outside` = not host-owned: the transcript, read-only. */
@@ -48,12 +50,15 @@ export function useManagerSession(id: string): SessionData {
   const [view, setView] = useState<ChatView>(emptyView);
   const [reconnecting, setReconnecting] = useState(false);
   const [tick, setTick] = useState(0);
+  // Pieces of a streamed answer come many to a frame and are drawn once; everything else is applied as it comes, after the held pieces.
+  const [events] = useState(() => createBatch<WireEvent>((evs) => setView((v) => evs.reduce(reduceView, v))));
 
   useEffect(() => {
     let alive = true;
     getManager(id).then(
       (d) => {
         if (!alive) return;
+        events.flush();
         setManager(d.manager);
         setHealth(d.health);
         setApprovals((list) => (d.approvals as Approval[]).reduce(upsertApproval, list));
@@ -82,28 +87,30 @@ export function useManagerSession(id: string): SessionData {
     const onEv = (f: Frame) => {
       if (!mine(f) || !isWire(f.ev)) return;
       const ev = f.ev;
-      setView((v) => reduceView(v, ev));
+      if (ev.type === "delta") return events.hold(ev);
+      events.flush(ev);
       if (!down.current && touchesWorkers(ev, tools.current)) sync.poke();
     };
     let alive = true;
     let joined = false;
     const onSnapshot = (f: Frame) => {
       if (!mine(f)) return;
+      events.flush();
       setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f));
       // A later one means the link to the host was lost: the status frames of that time never came (a host that stopped in the middle of a turn).
       if (joined) {
         getManager(id).then(
-          (d) => { if (alive) { setManager(d.manager); setHealth(d.health); setView((v) => withStatus(v, d.manager)); } },
+          (d) => { if (alive) { events.flush(); setManager(d.manager); setHealth(d.health); setView((v) => withStatus(v, d.manager)); } },
           (err: unknown) => console.warn(`chat ${id}: reading it again after a lost link failed: ${(err as Error).message}`),
         );
       }
       joined = true;
     };
     const offs = [
-      () => { alive = false; sync.cancel(); },
+      () => { alive = false; events.flush(); sync.cancel(); },
       socket.on("snapshot", onSnapshot),
       socket.on("ev", onEv),
-      socket.on("status", (f: Frame) => { if (mine(f)) { setManager(f.manager); setView((v) => withStatus(v, f.manager)); } }),
+      socket.on("status", (f: Frame) => { if (mine(f)) { events.flush(); setManager(f.manager); setView((v) => withStatus(v, f.manager)); } }),
       socket.on("health", (f: Frame) => mine(f) && setHealth(f.health)),
       socket.on("approval", (f: Frame) => mine(f) && setApprovals((a) => upsertApproval(a, f.approval))),
       socket.on("resolved", (f: Frame) => mine(f) && f.kind !== "policy" && setApprovals((a) => resolveApproval(a, f as never, new Date().toISOString()))),
@@ -114,7 +121,7 @@ export function useManagerSession(id: string): SessionData {
       offs.forEach((off) => off());
       socket.unsubscribe(id);
     };
-  }, [socket, id, setWorkers]);
+  }, [socket, id, setWorkers, events]);
 
   return { load, manager, health, approvals, view, reconnecting, setWorkers, reload: () => { setLoad({ state: "loading" }); setTick((n) => n + 1); } };
 }
