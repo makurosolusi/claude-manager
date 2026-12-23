@@ -71,7 +71,7 @@ export const TOP_SHORTCUTS: readonly Shortcut[] = [
   { what: "Files and tools", press: cmd("b"), heard: isFilesKey },
   { what: "Notes", press: altShift("n"), heard: isNotesShortcut },
   { what: "Reminders", press: altShift("r"), heard: (e) => isAltShift(e, "R") },
-  { what: FLOAT_LABEL.jobs, press: altShift("j"), heard: (e) => isAltShift(e, "J") },
+  { get what() { return FLOAT_LABEL.jobs; }, press: altShift("j"), heard: (e) => isAltShift(e, "J") },
   { what: "Messages", press: altShift("c"), heard: (e) => isAltShift(e, "C") },
   { what: "This list", press: plain("?", { shiftKey: true }), heard: (e) => isHelpKey(e, null, false) },
 ];

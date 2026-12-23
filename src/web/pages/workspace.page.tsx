@@ -47,8 +47,22 @@ import { chatActionsShown, tasksPlace } from "@/lib/tasks.route.ts";
 import { PhoneFirst } from "@/components/workspace.phone.tsx";
 import { usePhoneFirst } from "@/lib/phone.first.ts";
 import { usePhone } from "@/lib/phone.use.ts";
+import { words } from "../../lang/lang.ts";
 
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
+
+const SAY = words(
+  {
+    empty: "No projects yet", emptyLine: "Open a folder or create a new project to chat about it. Projects where you already used Claude Code show up here too.",
+    openFolder: "Open folder…", newProject: "New project…", tasks: "Tasks", chat: "Chat", newChat: "New chat", retry: "Retry", dismiss: "Dismiss", renameWhat: "rename the chat",
+    refresh: (why: string) => `Could not refresh the project list: ${why}`, couldnt: (what: string, why: string) => `Could not ${what}: ${why}`,
+  },
+  {
+    empty: "Belum ada proyek", emptyLine: "Buka folder atau buat proyek baru untuk mengobrol tentangnya. Proyek yang sudah pernah Anda pakai dengan Claude Code juga muncul di sini.",
+    openFolder: "Buka folder…", newProject: "Proyek baru…", tasks: "Tugas", chat: "Chat", newChat: "Chat baru", retry: "Coba lagi", dismiss: "Tutup", renameWhat: "mengganti nama chat",
+    refresh: (why) => `Daftar proyek tidak bisa disegarkan: ${why}`, couldnt: (what, why) => `Tidak bisa ${what}: ${why}`,
+  },
+);
 
 /** `#/workspace?root=<id>&chat=<managerId>`: a claude.ai-like chat over the manager chat, for people who do not use a terminal. */
 export function WorkspacePage({ params }: Pick<PageProps, "params">) {
@@ -143,11 +157,11 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   useEffect(() => setHeaderFailure(null), [chat]);
   const headerAct = (what: string, run: () => Promise<unknown>, then: () => void) => {
     setHeaderFailure(null);
-    run().then(then, (e: unknown) => setHeaderFailure(`Could not ${what}: ${whyOf(e)}`));
+    run().then(then, (e: unknown) => setHeaderFailure(SAY().couldnt(what, whyOf(e))));
   };
-  const renameChat = (name: string) => headerAct("rename the chat", () => rename(chat!, name), recents.reload);
+  const renameChat = (name: string) => headerAct(SAY().renameWhat,() => rename(chat!, name), recents.reload);
   // The header's chat menu: the sidebar's own actions on the chat on screen. Central has no row there, so it cannot be pinned or put away.
-  const tidyAct: Act = (what, run, then) => { setHeaderFailure(null); void settle(run, { onChanged: recents.reload, then, onFail: (e) => setHeaderFailure(`Could not ${what}: ${whyOf(e)}`) }); };
+  const tidyAct: Act = (what, run, then) => { setHeaderFailure(null); void settle(run, { onChanged: recents.reload, then, onFail: (e) => setHeaderFailure(SAY().couldnt(what, whyOf(e))) }); };
   const tidy = useChatCleanup(tidyAct, { root: root?.id, chatId: chat, onChanged: recents.reload, fail: setHeaderFailure, leave: () => { location.hash = workspaceHref(root?.id); } });
   const { doc: sidebar, apply } = useSidebarDoc();
   const central = isCentralChat(chat, recents.all ?? recents.live);
@@ -180,14 +194,14 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
-      <h2 className="text-lg font-medium">No projects yet</h2>
-      <p className="text-sm text-muted-foreground">Open a folder or create a new project to chat about it. Projects where you already used Claude Code show up here too.</p>
+      <h2 className="text-lg font-medium">{SAY().empty}</h2>
+      <p className="text-sm text-muted-foreground">{SAY().emptyLine}</p>
       {onFolder && (
         <div className="flex flex-wrap justify-center gap-2">
           {hasNativeBridge()
-            ? <OpenFolderButton className={`${CTA} bg-primary text-primary-foreground`}><FolderOpen aria-hidden className="size-4" />Open folder…</OpenFolderButton>
-            : <button type="button" onClick={() => setFolder("open")} className={`${CTA} bg-primary text-primary-foreground`}><FolderOpen aria-hidden className="size-4" />Open folder…</button>}
-          <button type="button" onClick={() => setFolder("new")} className={`${CTA} border hover:bg-accent`}><FolderPlus aria-hidden className="size-4" />New project…</button>
+            ? <OpenFolderButton className={`${CTA} bg-primary text-primary-foreground`}><FolderOpen aria-hidden className="size-4" />{SAY().openFolder}</OpenFolderButton>
+            : <button type="button" onClick={() => setFolder("open")} className={`${CTA} bg-primary text-primary-foreground`}><FolderOpen aria-hidden className="size-4" />{SAY().openFolder}</button>}
+          <button type="button" onClick={() => setFolder("new")} className={`${CTA} border hover:bg-accent`}><FolderPlus aria-hidden className="size-4" />{SAY().newProject}</button>
         </div>
       )}
     </div>
@@ -195,7 +209,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
   const header = chatHeader(!tasksTab && !termId && central,
-    tasksTab ? "Tasks" : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? "Chat" : "New chat",
+    tasksTab ? SAY().tasks : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? SAY().chat : SAY().newChat,
     awaitingOpen || finding ? undefined : root?.name);
   return (
     <WorkspaceFrame
@@ -214,12 +228,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     >
       {refreshError && (
         <div className={`${CHAT_COLUMN} pt-2`}>
-          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={reload}>Retry</Button>}>Could not refresh the project list: {refreshError.message}</Strip>
+          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={reload}>{SAY().retry}</Button>}>{SAY().refresh(refreshError.message)}</Strip>
         </div>
       )}
       {headerFailure && (
         <div className={`${CHAT_COLUMN} pt-2`}>
-          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setHeaderFailure(null)}>Dismiss</Button>}>{headerFailure}</Strip>
+          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setHeaderFailure(null)}>{SAY().dismiss}</Button>}>{headerFailure}</Strip>
         </div>
       )}
       {/* The chat stays drawn under the list, so its place, its text and a voice talk go on. */}

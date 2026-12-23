@@ -200,6 +200,7 @@ const DONE: readonly string[] = [
   "components/workspace.projects.temp.tsx",
   "components/workspace.projects.tidy.tsx",
   "components/workspace.projects.tree.tsx",
+  "components/workspace.projects.tsx",
   "components/workspace.rail.auth.tsx",
   "components/workspace.rail.compact.tsx",
   "components/workspace.rail.latest.tsx",
@@ -321,6 +322,7 @@ const DONE: readonly string[] = [
   "lib/workspace.tree.ignored.ts",
   "lib/workspace.tree.ts",
   "lib/workspace.worktree.ts",
+  "pages/workspace.page.tsx",
 ];
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
