@@ -19,7 +19,8 @@ import { closeMenu, ICON_BTN, MENU_ITEM, type ChatHead } from "@/components/work
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { isAsleep } from "@/lib/policy.status.ts";
@@ -28,7 +29,25 @@ import { useSleep } from "@/lib/sleep.live.ts";
 import { chatWords, FLOAT_LABEL, FLOAT_STATE_EVENT, jobsWords, notesWords, remindersWords, type FloatName, type FloatState } from "@/lib/workspace.floats.ts";
 import { toggleFloat, useFloatBadges, type FloatBadges } from "@/lib/workspace.floats.use.ts";
 
-export const FILES_NAME = "Files and tools";
+const SAY = words(
+  {
+    files: "Files and tools", more: "More", moreOf: (what: string) => `More: ${what}`, open: "Open", page: "Page",
+    note: (n: number) => plural(n, "changed note"), due: (n: number) => plural(n, "due reminder"), reminder: (n: number) => plural(n, "open reminder"),
+    chatWorks: "this chat is working", unread: (n: number) => plural(n, "unread message"), jobs: (n: number) => plural(n, "running job"), jobFailed: "a job failed", asleep: "sleep mode is on",
+    notes: "Notes", reminders: "Reminders", overview: "Overview", working: "Working now", sleep: "Sleep mode", companion: "Show companion",
+    panel: "open", shown: "shown", hidden: "hidden", on: "on", off: "off", notesWord: "@4xl:[&_button]:after:content-['Notes']", remindersWord: "@4xl:[&_button]:after:content-['Reminders']",
+  },
+  {
+    files: "File dan alat", more: "Lainnya", moreOf: (what) => `Lainnya: ${what}`, open: "Buka", page: "Halaman",
+    note: (n) => `${fmtInt(n)} catatan berubah`, due: (n) => `${fmtInt(n)} pengingat jatuh tempo`, reminder: (n) => `${fmtInt(n)} pengingat terbuka`,
+    chatWorks: "chat ini sedang bekerja", unread: (n) => `${fmtInt(n)} pesan belum dibaca`, jobs: (n) => `${fmtInt(n)} jadwal berjalan`, jobFailed: "ada jadwal yang gagal", asleep: "mode tidur aktif",
+    notes: "Catatan", reminders: "Pengingat", overview: "Ringkasan", working: "Sedang berjalan", sleep: "Mode tidur", companion: "Tampilkan pendamping",
+    panel: "terbuka", shown: "tampil", hidden: "tersembunyi", on: "aktif", off: "mati", notesWord: "@4xl:[&_button]:after:content-['Catatan']", remindersWord: "@4xl:[&_button]:after:content-['Pengingat']",
+  },
+);
+
+/** The name of the side panel and of its button. */
+export const filesName = (): string => SAY().files;
 const FILES_KEY = "⌘B";
 const WORKING_KEY = workingShortcutLabel(typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 const MORE_ID = "workspace-more";
@@ -57,20 +76,21 @@ export interface MoreMark { id: MarkId; words: string; tone: LiveTone }
 
 /** The entries with news, in menu order: each gets a dot, and together they put one on the More button. */
 export function moreMarks({ live, presence, busy, badges: b, asleep, phone }: MoreFacts): MoreMark[] {
+  const t = SAY();
   const all: (MoreMark | false)[] = [
-    phone && b.notes > 0 && { id: "notes", words: plural(b.notes, "changed note"), tone: "neutral" },
-    phone && b.open > 0 && { id: "reminders", words: b.due > 0 ? plural(b.due, "due reminder") : plural(b.open, "open reminder"), tone: b.due > 0 ? "warning" : "neutral" },
-    live && { id: "overview", words: "this chat is working", tone: "info" },
+    phone && b.notes > 0 && { id: "notes", words: t.note(b.notes), tone: "neutral" },
+    phone && b.open > 0 && { id: "reminders", words: b.due > 0 ? t.due(b.due) : t.reminder(b.open), tone: b.due > 0 ? "warning" : "neutral" },
+    live && { id: "overview", words: t.chatWorks, tone: "info" },
     busy && { id: "working", words: presence, tone: "info" },
-    b.chat > 0 && { id: "messages", words: plural(b.chat, "unread message"), tone: "info" },
-    b.jobs.running > 0 ? { id: "jobs", words: plural(b.jobs.running, "running job"), tone: "info" } : b.jobs.failed && { id: "jobs", words: "a job failed", tone: "danger" },
-    asleep === true && { id: "sleep", words: "sleep mode is on", tone: "neutral" },
+    b.chat > 0 && { id: "messages", words: t.unread(b.chat), tone: "info" },
+    b.jobs.running > 0 ? { id: "jobs", words: t.jobs(b.jobs.running), tone: "info" } : b.jobs.failed && { id: "jobs", words: t.jobFailed, tone: "danger" },
+    asleep === true && { id: "sleep", words: t.asleep, tone: "neutral" },
   ];
   return all.filter((m) => m !== false);
 }
 
 /** The More button's name: "More", then what is new behind it. */
-export const moreLabel = (marks: readonly MoreMark[]): string => (marks.length ? `More: ${marks.map((m) => m.words).join(", ")}` : "More");
+export const moreLabel = (marks: readonly MoreMark[]): string => (marks.length ? SAY().moreOf(marks.map((m) => m.words).join(", ")) : SAY().more);
 
 const TONE_ORDER: LiveTone[] = ["danger", "warning", "info"];
 const worstTone = (marks: readonly MoreMark[]): LiveTone => TONE_ORDER.find((t) => marks.some((m) => m.tone === t)) ?? "neutral";
@@ -110,29 +130,30 @@ export function MoreMenu({ facts, overview, openBoard, chat, panel }: MoreProps)
   const mark = (id: MarkId) => marks.find((m) => m.id === id)?.tone;
   const label = moreLabel(marks);
   const open = (name: FloatName) => () => toggleFloat(name);
+  const t = SAY();
   return (
     <>
-      <Popover align="end" label="More" trigger={(p) => (
+      <Popover align="end" label={t.more} trigger={(p) => (
         <Tooltip side="bottom" content={label} suppressed={p["aria-expanded"]}>
           <button type="button" id={MORE_ID} aria-haspopup="menu" aria-label={label} {...p} {...{ [COMPANION_DOCK_ATTR]: "" }} className={cn(ICON_BTN, "relative @4xl:w-auto @4xl:gap-1.5 @4xl:px-2.5 @4xl:text-sm")}>
-            <Ellipsis aria-hidden className="size-4" /><span aria-hidden className="hidden @4xl:inline">More</span>
+            <Ellipsis aria-hidden className="size-4" /><span aria-hidden className="hidden @4xl:inline">{t.more}</span>
             {marks.length > 0 && <span data-more-dot="button" className="absolute top-1 right-1 inline-flex rounded-full ring-2 ring-background max-sm:top-2 max-sm:right-2"><LiveDot tone={worstTone(marks)} label="" pulse={false} /></span>}
           </button>
         </Tooltip>
       )}>
-        <div role="menu" aria-label="More" className="w-80 max-w-full">
-          <Group label="Open">
-            {phone && <MoreEntry id="notes" icon={NotebookPen} name="Notes" state={stateOf(notesWords(b.notes))} quiet={!mark("notes")} mark={mark("notes")} onSelect={open("notes")} />}
-            {phone && <MoreEntry id="reminders" icon={Bell} name="Reminders" state={stateOf(remindersWords(b))} quiet={!mark("reminders")} mark={mark("reminders")} onSelect={open("reminders")} />}
-            {phone && panel && <MoreEntry id="files" icon={PanelRight} name={FILES_NAME} state={panel.open ? "open" : undefined} onSelect={panel.toggle} />}
-            {overview && <MoreEntry id="overview" icon={Activity} name="Overview" state={overview.open ? "shown" : "hidden"} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}
-            <MoreEntry id="working" icon={Users} name="Working now" state={facts.presence} mark={mark("working")} kbd={WORKING_KEY} popup="dialog" onSelect={() => press(WORKING_ID)} />
+        <div role="menu" aria-label={t.more} className="w-80 max-w-full">
+          <Group label={t.open}>
+            {phone && <MoreEntry id="notes" icon={NotebookPen} name={t.notes} state={stateOf(notesWords(b.notes))} quiet={!mark("notes")} mark={mark("notes")} onSelect={open("notes")} />}
+            {phone && <MoreEntry id="reminders" icon={Bell} name={t.reminders} state={stateOf(remindersWords(b))} quiet={!mark("reminders")} mark={mark("reminders")} onSelect={open("reminders")} />}
+            {phone && panel && <MoreEntry id="files" icon={PanelRight} name={t.files} state={panel.open ? t.panel : undefined} onSelect={panel.toggle} />}
+            {overview && <MoreEntry id="overview" icon={Activity} name={t.overview} state={overview.open ? t.shown : t.hidden} mark={mark("overview")} popup={overview.docked ? undefined : "dialog"} onSelect={overview.toggle} />}
+            <MoreEntry id="working" icon={Users} name={t.working} state={facts.presence} mark={mark("working")} kbd={WORKING_KEY} popup="dialog" onSelect={() => press(WORKING_ID)} />
             <MoreEntry id="messages" icon={MessagesSquare} name={FLOAT_LABEL.chat} state={stateOf(chatWords(b.chat))} quiet={!mark("messages")} mark={mark("messages")} kbd={CHAT_SHORTCUT} onSelect={open("chat")} />
             <MoreEntry id="jobs" icon={Timer} name={FLOAT_LABEL.jobs} state={stateOf(jobsWords(b.jobs))} quiet={!mark("jobs")} mark={mark("jobs")} kbd={JOBS_SHORTCUT} onSelect={open("jobs")} />
           </Group>
-          <Group label="Page">
-            {asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name="Sleep mode" state={asleep ? "on" : "off"} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}
-            {facts.companionAway && <MoreEntry id="companion" icon={Bot} name="Show companion" onSelect={() => setCompanionMinimized(false)} />}
+          <Group label={t.page}>
+            {asleep !== null && <MoreEntry id="sleep" icon={MoonStar} name={t.sleep} state={asleep ? t.on : t.off} mark={mark("sleep")} popup="dialog" onSelect={() => press(SLEEP_ID)} />}
+            {facts.companionAway && <MoreEntry id="companion" icon={Bot} name={t.companion} onSelect={() => setCompanionMinimized(false)} />}
             <InstallEntry />
           </Group>
           {(chat || openBoard) && <ChatMenuItems chat={{ ...chat, onBoard: openBoard, onDelete: onDelete && (() => setAsking(true)) }} />}
@@ -188,11 +209,11 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
   const { panel } = menu;
   return (
     <div className="relative flex flex-none items-center gap-1 sm:[--spacing-hit:2.25rem]">
-      <div className={`${WORDED} @4xl:[&_button]:after:content-['Notes']`}><NotesFloat badge={badges.notes} /></div>
-      <div className={`${WORDED} @4xl:[&_button]:after:content-['Reminders']`}><RemindersFloat badge={badges} tick={tick} refresh={refresh} /></div>
+      <div className={`${WORDED} ${SAY().notesWord}`}><NotesFloat badge={badges.notes} /></div>
+      <div className={`${WORDED} ${SAY().remindersWord}`}><RemindersFloat badge={badges} tick={tick} refresh={refresh} /></div>
       {panel && !phone && (
-        <IconButton id={PANEL_TOGGLE_ID} label={FILES_NAME} kbd={FILES_KEY} pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle} className="@4xl:w-auto @4xl:gap-1.5 @4xl:px-2.5 @4xl:text-sm">
-          <PanelRight aria-hidden className="size-4" /><span aria-hidden className="hidden @4xl:inline">{FILES_NAME}</span>
+        <IconButton id={PANEL_TOGGLE_ID} label={filesName()} kbd={FILES_KEY} pressed={panel.open} aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle} className="@4xl:w-auto @4xl:gap-1.5 @4xl:px-2.5 @4xl:text-sm">
+          <PanelRight aria-hidden className="size-4" /><span aria-hidden className="hidden @4xl:inline">{filesName()}</span>
         </IconButton>
       )}
       {/* Messages and Jobs keep their panel and shortcut; their buttons are entries in More now. */}
@@ -202,8 +223,8 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
       </div>
       <MoreMenu {...menu} facts={{ live, presence: who.text, busy: who.live, badges, asleep, companionAway, phone }} />
       {/* The app hides its top bar here, so the working menu (and its shortcut) lives in this header. */}
-      <UnderMore id={WORKING_ID} label="Working now" attrs={{ [WORKING_TRIGGER_ATTR]: "" }}><WorkingMenu managers={managers} /></UnderMore>
-      {sleep && asleep !== null && <UnderMore id={SLEEP_ID} label="Sleep mode"><SleepPanel state={sleep} asleep={asleep} blockedBy={sleepOffReason(writable, sleep.blocker)} /></UnderMore>}
+      <UnderMore id={WORKING_ID} label={SAY().working} attrs={{ [WORKING_TRIGGER_ATTR]: "" }}><WorkingMenu managers={managers} /></UnderMore>
+      {sleep && asleep !== null && <UnderMore id={SLEEP_ID} label={SAY().sleep}><SleepPanel state={sleep} asleep={asleep} blockedBy={sleepOffReason(writable, sleep.blocker)} /></UnderMore>}
     </div>
   );
 }

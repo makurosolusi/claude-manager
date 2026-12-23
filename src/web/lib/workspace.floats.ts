@@ -3,6 +3,8 @@
 import type { JobRun, JobView } from "./jobs.client.ts";
 import type { Reminder } from "./reminders.client.ts";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
+import { words } from "../../lang/lang.ts";
+import { fmtInt } from "./format.ts";
 
 export type FloatName = "chat" | "notes" | "reminders" | "jobs";
 /** Window event: panel `detail.name` opened or closed; on an open the others close, since they share one place on screen (and one dock). */
@@ -13,10 +15,27 @@ export const FLOAT_TOGGLE_EVENT = "cm:float-toggle";
 export const FLOAT_AWAY_EVENT = "cm:float-away";
 export interface FloatDetail { name: FloatName }
 export interface FloatState extends FloatDetail { open: boolean }
-/** Each panel's name, as its header writes it. */
-export const FLOAT_LABEL: Record<FloatName, string> = { chat: "Messages", notes: "Notes", reminders: "Reminders", jobs: "Schedule" };
+const SAY = words(
+  {
+    chat: "Messages", notes: "Notes", reminders: "Reminders", jobs: "Schedule", putAway: (name: string) => `${name} is put away. Nothing is lost.`,
+    unread: (n: number) => (n > 0 ? `${n} unread` : "nothing new"), changed: (n: number) => (n > 0 ? `${n} new or changed` : "nothing new"),
+    open: (open: number, due: number) => `${open > 0 ? `${open} open` : "none open"}${due > 0 ? `, ${due} due` : ""}`,
+    running: (n: number, failed: boolean) => `${n > 0 ? `${n} running` : "none running"}${failed ? ", last run failed" : ""}`,
+  },
+  {
+    chat: "Pesan", notes: "Catatan", reminders: "Pengingat", jobs: "Jadwal", putAway: (name) => `${name} disimpan dulu. Tidak ada yang hilang.`,
+    unread: (n) => (n > 0 ? `${fmtInt(n)} belum dibaca` : "tidak ada yang baru"), changed: (n) => (n > 0 ? `${fmtInt(n)} baru atau berubah` : "tidak ada yang baru"),
+    open: (open, due) => `${open > 0 ? `${fmtInt(open)} terbuka` : "tidak ada yang terbuka"}${due > 0 ? `, ${fmtInt(due)} jatuh tempo` : ""}`,
+    running: (n, failed) => `${n > 0 ? `${fmtInt(n)} berjalan` : "tidak ada yang berjalan"}${failed ? ", yang terakhir gagal" : ""}`,
+  },
+);
+
+/** Each panel's name, as its header writes it, in the language of the page at the time it is read. */
+export const FLOAT_LABEL: Readonly<Record<FloatName, string>> = {
+  get chat() { return SAY().chat; }, get notes() { return SAY().notes; }, get reminders() { return SAY().reminders; }, get jobs() { return SAY().jobs; },
+};
 /** Said in the new panel. */
-export const putAwayText = (name: FloatName): string => `${FLOAT_LABEL[name]} is put away. Nothing is lost.`;
+export const putAwayText = (name: FloatName): string => SAY().putAway(FLOAT_LABEL[name]);
 
 /** The badges are read again this often while the Workspace is open. */
 export const BADGE_POLL_MS = 30_000;
@@ -47,10 +66,10 @@ export const jobsMark = (j: { running: number; failed: boolean }): BadgeMark =>
   j.running > 0 ? { text: badgeText(j.running), tone: "neutral" } : j.failed ? { text: "!", tone: "danger" } : null;
 
 /** The triggers' names and tooltips: the totals in words. */
-export const chatWords = (unread: number): string => `${FLOAT_LABEL.chat}: ${unread > 0 ? `${unread} unread` : "nothing new"}`;
-export const notesWords = (changed: number): string => `Notes: ${changed > 0 ? `${changed} new or changed` : "nothing new"}`;
-export const remindersWords = (r: { open: number; due: number }): string => `Reminders: ${r.open > 0 ? `${r.open} open` : "none open"}${r.due > 0 ? `, ${r.due} due` : ""}`;
-export const jobsWords = (j: { running: number; failed: boolean }): string => `${FLOAT_LABEL.jobs}: ${j.running > 0 ? `${j.running} running` : "none running"}${j.failed ? ", last run failed" : ""}`;
+export const chatWords = (unread: number): string => `${FLOAT_LABEL.chat}: ${SAY().unread(unread)}`;
+export const notesWords = (changed: number): string => `${FLOAT_LABEL.notes}: ${SAY().changed(changed)}`;
+export const remindersWords = (r: { open: number; due: number }): string => `${FLOAT_LABEL.reminders}: ${SAY().open(r.open, r.due)}`;
+export const jobsWords = (j: { running: number; failed: boolean }): string => `${FLOAT_LABEL.jobs}: ${SAY().running(j.running, j.failed)}`;
 
 /** When the owner last looked at a panel (ms); on first use it starts now, so old items are not all "new". */
 export function readSeen(key: string, now: number, store?: Pick<Storage, "getItem" | "setItem">): number {

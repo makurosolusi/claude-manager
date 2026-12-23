@@ -4,9 +4,13 @@ import { Button } from "@/components/ui/button.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { describeChange, REMINDER_HISTORY_PATH, whoLabel, type HistoryLine, type ReminderHistory } from "@/lib/reminders.client.ts";
 
-export const NO_REMINDER_HISTORY = "No reminder changes yet.";
+const SAY = words(
+  { none: "No reminder changes yet.", by: "by", older: "load older changes", load: "load the history", loading: "Loading…", more: "Load more", of: (id: string) => `History of ${id}`, history: "History", close: "Close", couldnt: (what: string, why: string) => couldnt(what, why) },
+  { none: "Belum ada perubahan pengingat.", by: "oleh", older: "memuat perubahan lama", load: "memuat riwayat", loading: "Memuat…", more: "Muat lagi", of: (id) => `Riwayat ${id}`, history: "Riwayat", close: "Tutup", couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.` },
+);
 
 /** One reminder change: what happened, to which reminder, when and by whom. */
 export function ReminderChangeItem({ h, footer }: { h: HistoryLine; footer?: ReactNode }) {
@@ -17,7 +21,7 @@ export function ReminderChangeItem({ h, footer }: { h: HistoryLine; footer?: Rea
         <span className="font-medium">{title}</span>
         <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{h.id}{h.after ? `: ${h.after.text}` : ""}</span>
       </div>
-      <div className="text-xs text-muted-foreground"><time dateTime={h.at}>{fmtTime(h.at)}</time> by {whoLabel(h.by)}</div>
+      <div className="text-xs text-muted-foreground"><time dateTime={h.at}>{fmtTime(h.at)}</time> {SAY().by} {whoLabel(h.by)}</div>
       {changes.map((c) => <div key={c} className="break-words text-xs">{c}</div>)}
       {footer}
     </li>
@@ -41,22 +45,23 @@ export function ReminderHistoryList({ id, tick = 0 }: { id?: string; tick?: numb
       const page = await getJson<ReminderHistory>(REMINDER_HISTORY_PATH, { id, before: next });
       setMore({ id, items: [...(extra?.items ?? []), ...page.items], next: page.next });
     } catch (e) {
-      setError(couldnt("load older changes", (e as Error).message));
+      setError(SAY().couldnt(SAY().older, (e as Error).message));
     } finally {
       setBusy(false);
     }
   };
 
-  if (first.error && !first.data) return <p role="alert" className="text-sm text-muted-foreground">{couldnt("load the history", first.error.message)}</p>;
-  if (!first.data) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (!items.length) return <p className="text-sm text-muted-foreground">{NO_REMINDER_HISTORY}</p>;
+  const t = SAY();
+  if (first.error && !first.data) return <p role="alert" className="text-sm text-muted-foreground">{t.couldnt(t.load, first.error.message)}</p>;
+  if (!first.data) return <p className="text-sm text-muted-foreground">{t.loading}</p>;
+  if (!items.length) return <p className="text-sm text-muted-foreground">{t.none}</p>;
   return (
     <div className="flex flex-col gap-3">
       <ol className="flex flex-col divide-y">
         {items.map((h, i) => <ReminderChangeItem key={`${h.at}-${h.id}-${i}`} h={h} />)}
       </ol>
       {error && <p role="alert" className="text-sm text-muted-foreground">{error}</p>}
-      {next !== undefined && <div><Button size="sm" variant="outline" disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button></div>}
+      {next !== undefined && <div><Button size="sm" variant="outline" disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.more}</Button></div>}
     </div>
   );
 }
@@ -64,9 +69,9 @@ export function ReminderHistoryList({ id, tick = 0 }: { id?: string; tick?: numb
 /** The history of one reminder in a dialog; `id` null = closed. */
 export function ReminderHistoryDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   return (
-    <ReminderModal open={id !== null} title={id ? `History of ${id}` : "History"} onClose={onClose} wide>
+    <ReminderModal open={id !== null} title={id ? SAY().of(id) : SAY().history} onClose={onClose} wide>
       <div className="mt-2">{id && <ReminderHistoryList id={id} />}</div>
-      <div className="mt-4 flex justify-end"><Button type="button" variant="outline" onClick={onClose}>Close</Button></div>
+      <div className="mt-4 flex justify-end"><Button type="button" variant="outline" onClick={onClose}>{SAY().close}</Button></div>
     </ReminderModal>
   );
 }

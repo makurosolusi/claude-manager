@@ -12,14 +12,39 @@ import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { announcement, type TurnSignal } from "@/lib/workspace.turn.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    connectingTo: "Connecting to your chat", connecting: "Connecting…", reconnecting: "Reconnecting… your chat is safe and will catch up.", down: "Claude is not running",
+    capped: "It could not be started. Wait a minute, then try again.", stopped: "You stopped it, so it stays off until you start it.", off: "The background service that runs it is off.",
+    starting: "Starting…", retry: "Try again", start: "Start Claude", reload: "Reload", terminal: "Start it from a terminal with", details: "Details",
+    signedOut: "Claude is not signed in", signedOutBody: "Claude needs your Claude account before it can answer. Sign in, then try again.",
+    missing: "Claude Code not found", missingBody: "Install Claude Code on this computer, or set its location below, then try again.", other: "Something went wrong",
+    signIn: "Sign in", resume: "Resume chat", crashed: "Claude stopped unexpectedly. Your conversation is saved.", cap: (max: number) => `You have ${max} chats running`,
+    capBody: "Stop one to start another. A stopped chat keeps its conversation and can be reopened from Recents.", chat: "Chat", stopOne: (name?: string | null) => `Stop ${name ?? "chat"}`, stopping: "Stopping…", stop: "Stop",
+    gone: "This chat is not available", goneBody: "It may have been removed, or it is open outside the dashboard.", fresh: "Start a new chat",
+  },
+  {
+    connectingTo: "Menyambung ke chat Anda", connecting: "Menyambung…", reconnecting: "Menyambung lagi… chat Anda aman dan akan menyusul.", down: "Claude tidak berjalan",
+    capped: "Tidak bisa dijalankan. Tunggu sebentar, lalu coba lagi.", stopped: "Anda menghentikannya, jadi tetap mati sampai Anda menjalankannya.", off: "Layanan latar yang menjalankannya sedang mati.",
+    starting: "Memulai…", retry: "Coba lagi", start: "Jalankan Claude", reload: "Muat ulang", terminal: "Jalankan dari terminal dengan", details: "Rincian",
+    signedOut: "Claude belum masuk", signedOutBody: "Claude perlu akun Claude Anda sebelum bisa menjawab. Masuk, lalu coba lagi.",
+    missing: "Claude Code tidak ditemukan", missingBody: "Pasang Claude Code di komputer ini, atau isi lokasinya di bawah, lalu coba lagi.", other: "Ada yang salah",
+    signIn: "Masuk", resume: "Lanjutkan chat", crashed: "Claude berhenti mendadak. Percakapan Anda tersimpan.", cap: (max) => `Ada ${fmtInt(max)} chat yang berjalan`,
+    capBody: "Hentikan satu untuk memulai yang lain. Chat yang dihentikan tetap menyimpan percakapannya dan bisa dibuka lagi dari Terakhir.", chat: "Chat", stopOne: (name) => `Hentikan ${name ?? "chat"}`, stopping: "Menghentikan…", stop: "Hentikan",
+    gone: "Chat ini tidak tersedia", goneBody: "Mungkin sudah dihapus, atau sedang dibuka di luar dasbor.", fresh: "Mulai chat baru",
+  },
+);
 
 /** Placeholder shaped like a chat while it connects. */
 export function ConnectingSkeleton() {
   return (
-    <div role="status" aria-busy aria-label="Connecting to your chat" className={`flex flex-col gap-5 py-6 ${CHAT_COLUMN}`}>
+    <div role="status" aria-busy aria-label={SAY().connectingTo} className={`flex flex-col gap-5 py-6 ${CHAT_COLUMN}`}>
       <div className="ml-auto h-10 w-2/3 animate-pulse rounded-2xl bg-muted" />
       <div className="flex flex-col gap-2"><div className="h-4 w-full animate-pulse rounded bg-muted" /><div className="h-4 w-11/12 animate-pulse rounded bg-muted" /><div className="h-4 w-2/3 animate-pulse rounded bg-muted" /></div>
-      <span className="sr-only">Connecting…</span>
+      <span className="sr-only">{SAY().connecting}</span>
     </div>
   );
 }
@@ -37,7 +62,7 @@ export function Strip({ tone, icon: Icon, children, action, role = "status" }: {
 
 /** The connection dropped; the socket reconnects by itself. */
 export const ReconnectingStrip = () => (
-  <Strip tone="warning" icon={LoaderCircle}>Reconnecting… your chat is safe and will catch up.</Strip>
+  <Strip tone="warning" icon={LoaderCircle}>{SAY().reconnecting}</Strip>
 );
 
 /** Account usage is close to (or at) its limit. */
@@ -60,21 +85,22 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
   const { busy, failure, start } = useStartHost(onStarted);
   // The host's own text (a socket path, times, exit codes) stays under Details; `capped`: it gave up after several starts.
   const capped = [failure, stoppedByOwner ? null : cause].find((t) => t && isStartCap(t)) ?? null;
+  const t = SAY();
   return (
     <div className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <WifiOff aria-hidden className="size-8 text-muted-foreground" />
-      <h2 className="text-lg font-medium">Claude is not running</h2>
-      <p className="text-sm text-muted-foreground">{capped ? "It could not be started. Wait a minute, then try again." : stoppedByOwner ? "You stopped it, so it stays off until you start it." : "The background service that runs it is off."}</p>
+      <h2 className="text-lg font-medium">{t.down}</h2>
+      <p className="text-sm text-muted-foreground">{capped ? t.capped : stoppedByOwner ? t.stopped : t.off}</p>
       {canStart && (
         <div className="flex flex-wrap justify-center gap-2">
-          <Button disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : capped ? "Try again" : "Start Claude"}</Button>
-          <Button variant="outline" onClick={() => location.reload()}>Reload</Button>
+          <Button disabled={busy} onClick={() => void start()}>{busy ? t.starting : capped ? t.retry : t.start}</Button>
+          <Button variant="outline" onClick={() => location.reload()}>{t.reload}</Button>
         </div>
       )}
-      {!canStart && <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
+      {!canStart && <p className="text-xs text-muted-foreground">{t.terminal} <code className="font-mono">claude-manager run</code>.</p>}
       {(capped || !stoppedByOwner) && (
         <details className="max-w-full text-xs text-muted-foreground">
-          <summary className="mx-auto w-fit cursor-pointer max-sm:py-3.5">Details</summary>
+          <summary className="mx-auto w-fit cursor-pointer max-sm:py-3.5">{t.details}</summary>
           <p className="mt-1 [overflow-wrap:anywhere]">{capped ?? cause}</p>
         </details>
       )}
@@ -86,15 +112,18 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
 }
 
 /** Title and body of each problem; the sign-in sheet reuses the `missing` install guidance. */
-export const PROBLEM_COPY: Record<Problem, { icon: typeof KeyRound; title: string; body: string }> = {
-  "signed-out": { icon: KeyRound, title: "Claude is not signed in", body: "Claude needs your Claude account before it can answer. Sign in, then try again." },
-  missing: { icon: CircleAlert, title: "Claude Code not found", body: "Install Claude Code on this computer, or set its location below, then try again." },
-  other: { icon: TriangleAlert, title: "Something went wrong", body: "" },
+export const problemCopy = (problem: Problem): { icon: typeof KeyRound; title: string; body: string } => {
+  const t = SAY();
+  return {
+    "signed-out": { icon: KeyRound, title: t.signedOut, body: t.signedOutBody },
+    missing: { icon: CircleAlert, title: t.missing, body: t.missingBody },
+    other: { icon: TriangleAlert, title: t.other, body: "" },
+  }[problem];
 };
 
 /** Why a chat could not start or send, in plain words, with Try again; signed out also offers Sign in when `onSignIn` is set. */
 export function ProblemCard({ problem, detail, onRetry, onSignIn, readOnly = false }: { problem: Problem; detail: string; onRetry: () => void; onSignIn?: () => void; readOnly?: boolean }) {
-  const c = PROBLEM_COPY[problem];
+  const c = problemCopy(problem);
   const signIn = problem === "signed-out" && onSignIn;
   return (
     <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 rounded-2xl border bg-card p-6 text-center">
@@ -102,8 +131,8 @@ export function ProblemCard({ problem, detail, onRetry, onSignIn, readOnly = fal
       <h2 className="text-base font-medium">{c.title}</h2>
       <p className="text-sm break-words text-muted-foreground">{c.body || detail}</p>
       <div className="flex flex-wrap justify-center gap-2">
-        {signIn && <Button onClick={signIn}>Sign in</Button>}
-        <Button variant="outline" onClick={onRetry}>Try again</Button>
+        {signIn && <Button onClick={signIn}>{SAY().signIn}</Button>}
+        <Button variant="outline" onClick={onRetry}>{SAY().retry}</Button>
       </div>
       {problem === "missing" && <ClaudeLocation compact readOnly={readOnly} onFound={onRetry} />}
     </div>
@@ -113,8 +142,8 @@ export function ProblemCard({ problem, detail, onRetry, onSignIn, readOnly = fal
 /** The process stopped unexpectedly; Resume continues the same conversation. */
 export function CrashedStrip({ onResume, busy, readOnly }: { onResume: () => void; busy: boolean; readOnly: boolean }) {
   return (
-    <Strip tone="danger" icon={CircleAlert} role="alert" action={readOnly ? undefined : <Button size="sm" variant="outline" disabled={busy} onClick={onResume}>Resume chat</Button>}>
-      Claude stopped unexpectedly. Your conversation is saved.
+    <Strip tone="danger" icon={CircleAlert} role="alert" action={readOnly ? undefined : <Button size="sm" variant="outline" disabled={busy} onClick={onResume}>{SAY().resume}</Button>}>
+      {SAY().crashed}
     </Strip>
   );
 }
@@ -127,7 +156,8 @@ export function LiveAnnouncer({ name, signal }: { name: string; signal: TurnSign
   useEffect(() => {
     if (signal.live && !before.current.live) waited.current = false;
     const said = announcement(name, before.current, signal, waited.current);
-    if (said) { if (said.startsWith("Waiting")) waited.current = true; setText(said); }
+    // Said while the turn runs on, it was the wait (workspace.turn.ts); told apart by the signals, not by the words.
+    if (said) { if (signal.live && before.current.live) waited.current = true; setText(said); }
     before.current = signal;
   }, [signal.live, signal.waiting, signal.outcome]);
   return <p role="status" aria-live="polite" className="sr-only">{text}</p>;
@@ -148,15 +178,16 @@ export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) 
     setFailure(null);
     try { await stop(m.id); setRunning((l) => l?.filter((x) => x.id !== m.id) ?? null); onRetry(); } catch (e) { setFailure((e as Error).message); } finally { setBusy(null); }
   };
+  const t = SAY();
   return (
     <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl border bg-card p-6">
-      <h2 className="text-base font-medium">You have {max} chats running</h2>
-      <p className="text-sm text-muted-foreground">Stop one to start another. A stopped chat keeps its conversation and can be reopened from Recents.</p>
+      <h2 className="text-base font-medium">{t.cap(max)}</h2>
+      <p className="text-sm text-muted-foreground">{t.capBody}</p>
       <ul className="flex flex-col gap-1.5">
         {running?.map((m) => (
           <li key={m.id} className="flex items-center gap-2 text-sm">
-            <span className="min-w-0 flex-1 truncate">{m.name ?? "Chat"}</span>
-            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void stopOne(m)} aria-label={`Stop ${m.name ?? "chat"}`}>{busy === m.id ? "Stopping…" : "Stop"}</Button>
+            <span className="min-w-0 flex-1 truncate">{m.name ?? t.chat}</span>
+            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void stopOne(m)} aria-label={t.stopOne(m.name)}>{busy === m.id ? t.stopping : t.stop}</Button>
           </li>
         ))}
       </ul>
@@ -169,9 +200,9 @@ export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) 
 export function Gone({ root }: { root: WorkspaceRoot | undefined }) {
   return (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
-      <h2 className="text-lg font-medium">This chat is not available</h2>
-      <p className="text-sm text-muted-foreground">It may have been removed, or it is open outside the dashboard.</p>
-      <a href={workspaceHref(root?.id)} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">Start a new chat</a>
+      <h2 className="text-lg font-medium">{SAY().gone}</h2>
+      <p className="text-sm text-muted-foreground">{SAY().goneBody}</p>
+      <a href={workspaceHref(root?.id)} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">{SAY().fresh}</a>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import type { WorkerView } from "../../host/workers.types.ts";
 import { parsePeer, type PeerMessage } from "../../managers/peer.message.ts";
-import { fmtTokens, plural } from "./format.ts";
+import { fmtInt, fmtTokens, plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
 import { fmtSpan } from "./workspace.turn.ts";
 
 // Messages Claude Code injects as a "user" turn: `<task-notification>` (a background worker reports in) and
@@ -36,6 +37,17 @@ export function parseNotification(text: string): TaskNote | null {
 /** A user turn that only the machine wrote: a notification, a reminder, or a worker's or another session's message. */
 export const isInjected = (text: string): boolean => NOTIFY.test(text) || INJECTED.test(text) || parsePeer(text) !== null;
 
+const SAY = words(
+  {
+    session: "Another session", wrote: (who: string) => `${who} wrote to the manager`, waiting: "waiting on its own work", reported: "reported",
+    tokens: (n: string) => `${n} tokens`, tools: (n: number) => plural(n, "tool"),
+  },
+  {
+    session: "Sesi lain", wrote: (who) => `${who} mengirim pesan ke manager`, waiting: "menunggu pekerjaannya sendiri", reported: "melapor",
+    tokens: (n) => `${n} token`, tools: (n) => `${fmtInt(n)} alat`,
+  },
+);
+
 /** "coder" → "Coder"; an id or an address is not a name to read. */
 const plainName = (s: string | null | undefined): string | null =>
   s && /^[\w][\w -]{0,39}$/.test(s) && !/^[0-9a-f-]{8,}$/i.test(s) ? s[0]!.toUpperCase() + s.slice(1).replaceAll("-", " ") : null;
@@ -43,8 +55,9 @@ const plainName = (s: string | null | undefined): string | null =>
 /** "Coder wrote to the manager": the sender's role (its own name, else its card's), never an id. */
 export function peerLine(p: PeerMessage, workers: readonly WorkerView[] | null): string {
   const card = (workers ?? []).find((w) => w.agentId === p.from || w.taskId === p.from);
-  const who = p.cross ? (p.name ?? (plainName(p.from) ? p.from : "Another session")) : (plainName(p.name ?? card?.type) ?? "A worker");
-  return `${who} wrote to the manager`;
+  const t = SAY();
+  const who = p.cross ? (p.name ?? (plainName(p.from) ? p.from : t.session)) : (plainName(p.name ?? card?.type) ?? "A worker"); // English until the word "worker" here becomes "helper": a word table refuses it
+  return t.wrote(who);
 }
 
 /** The card state a note implies: done once completed, waiting while its own workers run; null = the worker's own state stands. */
@@ -59,8 +72,9 @@ export const noteWho = (n: TaskNote): string => (n.summary && /Agent\s+"?([\w.-]
 
 /** "wkr-x · waiting on its own work · 55m 00s · 129.8k tokens · 53 tools". */
 export function noteLine(n: TaskNote, who: string): string {
-  const what = noteState(n) === "waiting" ? "waiting on its own work" : n.status ?? "reported";
-  return [who, what, n.ms !== null ? fmtSpan(n.ms) : null, n.tokens !== null ? `${fmtTokens(n.tokens)} tokens` : null, n.tools !== null ? plural(n.tools, "tool") : null].filter(Boolean).join(" · ");
+  const t = SAY();
+  const what = noteState(n) === "waiting" ? t.waiting : n.status ?? t.reported;
+  return [who, what, n.ms !== null ? fmtSpan(n.ms) : null, n.tokens !== null ? t.tokens(fmtTokens(n.tokens)) : null, n.tools !== null ? t.tools(n.tools) : null].filter(Boolean).join(" · ");
 }
 
 /**

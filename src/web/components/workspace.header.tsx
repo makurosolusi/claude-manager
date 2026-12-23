@@ -2,6 +2,7 @@ import { createContext, useRef } from "react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 
 export const FOCUS = "focus-ring";
 /** An icon button of the shared `size-hit` (32 px, larger where a row sets `--spacing-hit`; 44 px on phones) with hover and pressed states. */
@@ -32,6 +33,11 @@ export const closeMenu = (e: { currentTarget: Element }, then: () => void) => {
   then();
 };
 
+const SAY = words(
+  { name: "Chat name", rename: (title: string) => `Rename chat: ${title}` },
+  { name: "Nama chat", rename: (title) => `Ganti nama chat: ${title}` },
+);
+
 /** Click-to-rename title: a button that turns into a text box (Enter or leaving saves, Esc cancels). */
 export function EditableTitle({ title, onRename, editing, setEditing, className }: { title: string; onRename?: (name: string) => void; editing: boolean; setEditing: (on: boolean) => void; className?: string }) {
   /** Esc out of the box: the title button takes the focus back once it is drawn again. */
@@ -47,7 +53,7 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
     return (
       <input
         autoFocus
-        aria-label="Chat name"
+        aria-label={SAY().name}
         defaultValue={title}
         maxLength={TITLE_MAX}
         onFocus={(e) => e.currentTarget.select()}
@@ -59,7 +65,7 @@ export function EditableTitle({ title, onRename, editing, setEditing, className 
   }
   return (
     <h1 className={cn("min-w-0", className)}>
-      <Tooltip side="bottom" content={title} className="max-w-full"><button type="button" ref={(b) => { if (b && back.current) { back.current = false; b.focus(); } }} aria-label={`Rename chat: ${title}`} onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button></Tooltip>
+      <Tooltip side="bottom" content={title} className="max-w-full"><button type="button" ref={(b) => { if (b && back.current) { back.current = false; b.focus(); } }} aria-label={SAY().rename(title)} onClick={() => setEditing(true)} className={`block h-8 max-w-full truncate rounded-md px-1.5 text-left text-sm font-medium hover:bg-accent max-sm:min-h-11 ${FOCUS}`}><MentionText text={title} /></button></Tooltip>
     </h1>
   );
 }

@@ -1,17 +1,23 @@
 import { BookOpen, Bug, FlaskConical, LayoutList, Lightbulb, Sparkles, Target } from "lucide-react";
 import { CENTRAL_STARTERS } from "@/lib/central.ts";
 import { greeting, STARTERS } from "@/lib/workspace.model.ts";
+import { words } from "../../lang/lang.ts";
 
 /** One icon per starter, in STARTERS order; Central's in CENTRAL_STARTERS order. */
 const STARTER_ICONS = [BookOpen, Bug, FlaskConical] as const;
 const CENTRAL_ICONS = [LayoutList, Target, Lightbulb] as const;
+
+const SAY = words(
+  { ask: (hello: string) => `${hello}. What can I help with?`, ways: "Ways to start" },
+  { ask: (hello) => `${hello}. Ada yang bisa dibantu?`, ways: "Cara memulai" },
+);
 
 /** Hello and the question that starts a chat. */
 export function Greeting() {
   return (
     <h1 className="flex items-center justify-center gap-2.5 text-center font-serif text-2xl font-normal tracking-tight text-balance sm:text-[28px]">
       <Sparkles aria-hidden className="size-6 shrink-0 text-primary max-sm:hidden" />
-      <span>{greeting(new Date().getHours())}. What can I help with?</span>
+      <span>{SAY().ask(greeting(new Date().getHours()))}</span>
     </h1>
   );
 }
@@ -21,7 +27,7 @@ export function Starters({ onPick, central = false }: { onPick: (prompt: string)
   const items = central ? CENTRAL_STARTERS : STARTERS;
   const icons = central ? CENTRAL_ICONS : STARTER_ICONS;
   return (
-    <div role="group" aria-label="Ways to start" className="flex flex-wrap justify-center gap-2">
+    <div role="group" aria-label={SAY().ways} className="flex flex-wrap justify-center gap-2">
       {items.map((s, i) => {
         const Icon = icons[i] ?? Sparkles;
         return (

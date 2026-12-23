@@ -9,6 +9,7 @@ import { escClosesTasks, OVERLAY_OPEN } from "@/lib/tasks.route.ts";
 import { focusFirstField, touchScreen } from "@/lib/first.field.ts";
 import { putAwayText, type BadgeMark, type FloatName } from "@/lib/workspace.floats.ts";
 import { holdBack, toggleFloat, usePutAway } from "@/lib/workspace.floats.use.ts";
+import { words } from "../../lang/lang.ts";
 
 // The frame the Reminders and Jobs panels share with Notes: the same place on screen (floating, docked, or a sheet on phones),
 // drag and resize, Esc to close, and a link to the full page.
@@ -17,6 +18,10 @@ import { holdBack, toggleFloat, usePutAway } from "@/lib/workspace.floats.use.ts
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']";
 const overlayOpen = (): boolean => !!document.querySelector("dialog[open]") || (CSS.supports?.("selector(:popover-open)") === true && !!document.querySelector(OVERLAY_OPEN));
 const GRIP = "cursor-grab touch-none select-none data-[active]:cursor-grabbing";
+const SAY = words(
+  { again: "Show it again", dismiss: "Dismiss", full: "Open full page", float: "Float", dock: "Dock right", close: "Close", resize: (label: string) => `Resize ${label}` },
+  { again: "Tampilkan lagi", dismiss: "Sembunyikan", full: "Buka halaman penuh", float: "Lepas jadi jendela", dock: "Tempel di kanan", close: "Tutup", resize: (label) => `Ubah ukuran ${label}` },
+);
 
 /** Badge colors by tone: a plain count, amber when something is due, red for a failed run. */
 export const BADGE_TONE: Record<NonNullable<BadgeMark>["tone"], string> = {
@@ -36,8 +41,8 @@ export function PutAwayNote({ name, onReopen, onClose }: { name: FloatName; onRe
   return (
     <div role="status" className="flex flex-none items-center gap-2 border-t bg-muted/40 py-1 pr-6 pl-3 text-xs text-muted-foreground">
       <span className="min-w-0 flex-1">{putAwayText(name)}</span>
-      <button type="button" onClick={onReopen} className="focus-ring min-h-8 rounded px-1.5 font-medium text-foreground underline underline-offset-2 max-sm:min-h-touch">Show it again</button>
-      <IconButton label="Dismiss" onClick={onClose}><X aria-hidden className="size-3.5" /></IconButton>
+      <button type="button" onClick={onReopen} className="focus-ring min-h-8 rounded px-1.5 font-medium text-foreground underline underline-offset-2 max-sm:min-h-touch">{SAY().again}</button>
+      <IconButton label={SAY().dismiss} onClick={onClose}><X aria-hidden className="size-3.5" /></IconButton>
     </div>
   );
 }
@@ -91,14 +96,14 @@ export function FloatPanel({ id, label, fullHref, close, back, title, bare, curs
         className={cn("flex h-11 flex-none items-center gap-1 border-b bg-muted/40 px-2", !sheet && !docked && GRIP)}>
         {back && <IconButton label={back.label} onClick={back.onClick}><ArrowLeft aria-hidden className="size-4" /></IconButton>}
         <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title ?? label}</h2>
-        <a href={fullHref} className="focus-ring inline-flex h-8 items-center gap-1 rounded-md px-2 text-meta text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch"><ExternalLink aria-hidden className="size-3.5" />Open full page</a>
-        {!sheet && <IconButton label={docked ? "Float" : "Dock right"} pressed={docked} onClick={toggleDock}>{docked ? <PictureInPicture2 aria-hidden className="size-4" /> : <PanelRight aria-hidden className="size-4" />}</IconButton>}
-        <IconButton label="Close" kbd="Esc" onClick={close}><X aria-hidden className="size-4" /></IconButton>
+        <a href={fullHref} className="focus-ring inline-flex h-8 items-center gap-1 rounded-md px-2 text-meta text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch"><ExternalLink aria-hidden className="size-3.5" />{SAY().full}</a>
+        {!sheet && <IconButton label={docked ? SAY().float : SAY().dock} pressed={docked} onClick={toggleDock}>{docked ? <PictureInPicture2 aria-hidden className="size-4" /> : <PanelRight aria-hidden className="size-4" />}</IconButton>}
+        <IconButton label={SAY().close} kbd="Esc" onClick={close}><X aria-hidden className="size-4" /></IconButton>
       </header>
       {bare ? children : <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">{children}</div>}
       {away && <PutAwayNote name={away} onReopen={() => toggleFloat(away)} onClose={clear} />}
-      {!sheet && !docked && <div role="separator" aria-label={`Resize ${label}`} onPointerDown={(e) => begin(e, "resize")} className="absolute right-0 bottom-0 size-5 cursor-nwse-resize touch-none after:absolute after:right-1 after:bottom-1 after:size-2.5 after:rounded-br-sm after:border-r-2 after:border-b-2 after:border-muted-foreground/60" />}
-      {!sheet && docked && <div role="separator" aria-orientation="vertical" aria-label={`Resize ${label}`} onPointerDown={(e) => begin(e, "resize")} className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize touch-none hover:bg-primary/30" />}
+      {!sheet && !docked && <div role="separator" aria-label={SAY().resize(label)} onPointerDown={(e) => begin(e, "resize")} className="absolute right-0 bottom-0 size-5 cursor-nwse-resize touch-none after:absolute after:right-1 after:bottom-1 after:size-2.5 after:rounded-br-sm after:border-r-2 after:border-b-2 after:border-muted-foreground/60" />}
+      {!sheet && docked && <div role="separator" aria-orientation="vertical" aria-label={SAY().resize(label)} onPointerDown={(e) => begin(e, "resize")} className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize touch-none hover:bg-primary/30" />}
     </section>
   );
 }

@@ -6,8 +6,13 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { Reminder } from "@/lib/reminders.client.ts";
 import { dueChip, projectName, type Author } from "@/lib/reminders.view.ts";
+import { words } from "../../lang/lang.ts";
 
-const CHIP = "inline-flex h-6 max-w-full min-w-0 items-center overflow-hidden gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap";
+const SAY = words(
+  { everywhere: "Shows in every project", global: "Global", fromChat: "from chat", ownerOnly: "Only you can change this. Managers can read it, but not complete, snooze, edit or delete it.", initial: "Y" },
+  { everywhere: "Tampil di semua proyek", global: "Global", fromChat: "dari chat", ownerOnly: "Hanya Anda yang bisa mengubahnya. Manager bisa membacanya, tetapi tidak bisa menyelesaikan, menunda, mengedit, atau menghapus.", initial: "A" },
+);
+const CHIP ="inline-flex h-6 max-w-full min-w-0 items-center overflow-hidden gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap";
 const PLAIN = "border-border text-muted-foreground";
 
 /** Due as a coloured chip (red overdue, amber today), with the exact time on hover or focus. */
@@ -30,16 +35,16 @@ export function DueChip({ r, now }: { r: Pick<Reminder, "due" | "status">; now: 
 export function ScopeChip({ r }: { r: Pick<Reminder, "scope" | "project"> }) {
   const global = r.scope === "global";
   return (
-    <span title={global ? "Shows in every project" : r.project} className={cn(CHIP, PLAIN, "max-w-48")}>
+    <span title={global ? SAY().everywhere : r.project} className={cn(CHIP, PLAIN, "max-w-48")}>
       {global ? <Globe aria-hidden className="size-3.5 shrink-0" /> : <Folder aria-hidden className="size-3.5 shrink-0" />}
-      <span className="truncate">{global ? "Global" : projectName(r.project)}</span>
+      <span className="truncate">{global ? SAY().global : projectName(r.project)}</span>
     </span>
   );
 }
 
 /** The owner's own face: a round initial, so "You" reads like a person next to the managers' bots. */
 function OwnerFace() {
-  return <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">Y</span>;
+  return <span aria-hidden className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">{SAY().initial}</span>;
 }
 
 /** A face plus a plain name; a manager's reminder links to its chat in the Workspace. */
@@ -52,7 +57,7 @@ export function AuthorChip({ a }: { a: Author }) {
       {a.session && (
         <a href={hashHref("/workspace", { chat: a.session })} onClick={(e) => e.stopPropagation()}
           className="rounded-sm underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
-          from chat
+          {SAY().fromChat}
         </a>
       )}
     </span>
@@ -71,4 +76,4 @@ export function LockTip({ text, label }: { text: string; label?: string }) {
 }
 
 /** Lock text on a reminder the owner wrote. */
-export const OWNER_ONLY = "Only you can change this. Managers can read it, but not complete, snooze, edit or delete it.";
+export const ownerOnly = (): string => SAY().ownerOnly;

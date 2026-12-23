@@ -1,5 +1,6 @@
 import type { ShellInfo } from "../../host/shells.types.ts";
 import type { WireEvent } from "./managers.model.ts";
+import { words } from "../../lang/lang.ts";
 
 // Background commands of a chat (a full `bun test` started with run_in_background): the host's `task` events name them, so the chat can say
 // what is running instead of showing a spinner with no reason. Pure; the session view keeps the list.
@@ -14,8 +15,12 @@ export const SHELL_LABEL_MAX = 60;
 export function shellLabel(description: string | undefined): string {
   const text = (description ?? "").replace(/\s+/g, " ").trim();
   const cut = text.length > SHELL_LABEL_MAX ? `${text.slice(0, SHELL_LABEL_MAX - 1)}…` : text;
-  return cut ? `running ${cut}` : "running a command";
+  return cut ? SAY().running(cut) : SAY().some;
 }
+const SAY = words(
+  { running: (what: string) => `running ${what}`, some: "running a command" },
+  { running: (what) => `menjalankan ${what}`, some: "menjalankan perintah" },
+);
 
 /** One `task` event applied: a started shell joins, an ended one leaves; Agent tasks (no `kind`, or `local_agent`) are never shells. */
 export function reduceShells(list: readonly ShellRun[], ev: WireEvent): readonly ShellRun[] {

@@ -10,16 +10,34 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
-import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
+import { fmtInt, fmtModel, fmtUsd, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { cardOf } from "@/lib/workspace.workers.ts";
 import { taskText, workingFirst, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
-/** Tone and plain word of each bot state; colour is never the only cue. */
+const SAY = words(
+  {
+    idle: "Idle", working: "Working", paused: "Paused", done: "Done", stopped: "Stopped", failed: "Failed",
+    liveLabel: (who: string) => `${who}, working. Open its live view`, actions: (who: string, state: string) => `${who}, ${state}. Actions`,
+    last: (task: string) => `Last: ${task}`, noSpend: "no spend yet", page: "Open bot page", recent: "Recent work in this chat", lastRun: "Open its last run",
+    team: (name: string) => `${name} team`, bots: (n: number) => plural(n, "bot"), busy: (n: number) => (n ? `${n} working now` : "all quiet"),
+    noBots: "This team has no bots yet. Add some on the Divisions page.", list: "Bots", helpers: (n: number) => `Helpers in this chat (${n})`,
+  },
+  {
+    idle: "Menganggur", working: "Bekerja", paused: "Dijeda", done: "Selesai", stopped: "Dihentikan", failed: "Gagal",
+    liveLabel: (who) => `${who}, sedang bekerja. Buka tampilan langsungnya`, actions: (who, state) => `${who}, ${state}. Tindakan`,
+    last: (task) => `Terakhir: ${task}`, noSpend: "belum ada biaya", page: "Buka halaman bot", recent: "Pekerjaan terakhir di chat ini", lastRun: "Buka hasil terakhirnya",
+    team: (name) => `Tim ${name}`, bots: (n) => `${fmtInt(n)} bot`, busy: (n) => (n ? `${fmtInt(n)} sedang bekerja` : "semua tenang"),
+    noBots: "Tim ini belum punya bot. Tambahkan di halaman Divisions.", list: "Daftar bot", helpers: (n) => `Pembantu di chat ini (${fmtInt(n)})`,
+  },
+);
+/** Tone and plain word of each bot state; colour is never the only cue. The word is in the language of the page when it is read. */
 export const STATE_TONE: Record<BotState, { tone: ToneKey; label: string }> = {
-  idle: { tone: "neutral", label: "Idle" }, working: { tone: "info", label: "Working" }, paused: { tone: "warning", label: "Paused" },
-  done: { tone: "success", label: "Done" }, stopped: { tone: "neutral", label: "Stopped" }, failed: { tone: "danger", label: "Failed" },
+  idle: { tone: "neutral", get label() { return SAY().idle; } }, working: { tone: "info", get label() { return SAY().working; } },
+  paused: { tone: "warning", get label() { return SAY().paused; } }, done: { tone: "success", get label() { return SAY().done; } },
+  stopped: { tone: "neutral", get label() { return SAY().stopped; } }, failed: { tone: "danger", get label() { return SAY().failed; } },
 };
 /** A face with a soft pulsing ring while its bot works (still under reduced motion). */
 export function Face({ role, size, working, className }: { role: string; size: number; working?: boolean; className?: string }) {
@@ -53,7 +71,7 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
   const open = b.state === "working" && w && act.onOpenWorker ? () => act.onOpenWorker!(w.taskId) : () => setMenu((x) => !x);
   return (
     <li className="flex min-w-0 flex-col">
-      <button type="button" onClick={open} aria-expanded={b.state === "working" ? undefined : menu} aria-label={b.state === "working" ? `${label}, working. Open its live view` : `${label}, ${s.label}. Actions`}
+      <button type="button" onClick={open} aria-expanded={b.state === "working" ? undefined : menu} aria-label={b.state === "working" ? SAY().liveLabel(label) : SAY().actions(label, s.label)}
         className={`flex min-w-0 items-start gap-3 px-3 py-2.5 text-left hover:bg-accent/60 ${FOCUS}`}>
         <Face role={b.name} size={32} working={b.state === "working"} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -63,15 +81,15 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
           </span>
           {b.job && <Truncate className="text-xs text-muted-foreground">{b.job}</Truncate>}
           {b.state === "working" && task && <span className="text-xs break-words">{task} · <Elapsed since={b.worker!.startedAt} /></span>}
-          {b.state !== "working" && b.state !== "idle" && task && <span className="line-clamp-1 text-xs text-muted-foreground">Last: {task}</span>}
-          <span className="text-xs text-muted-foreground tabular-nums">{fmtModel(b.model)} · {b.spendUsd === undefined ? "no spend yet" : fmtUsd(b.spendUsd)}</span>
+          {b.state !== "working" && b.state !== "idle" && task && <span className="line-clamp-1 text-xs text-muted-foreground">{SAY().last(task)}</span>}
+          <span className="text-xs text-muted-foreground tabular-nums">{fmtModel(b.model)} · {b.spendUsd === undefined ? SAY().noSpend : fmtUsd(b.spendUsd)}</span>
         </div>
       </button>
       {menu && (
         <div className="flex flex-col gap-0.5 px-3 pb-2 pl-14">
-          <a href={`#/agents/${encodeURIComponent(b.name)}`} className={MENU_ITEM}>Open bot page</a>
-          {card && act.onJump && <button type="button" onClick={() => act.onJump!(card)} className={MENU_ITEM}>Recent work in this chat</button>}
-          {w && act.onOpenWorker && <button type="button" onClick={() => act.onOpenWorker!(w.taskId)} className={MENU_ITEM}>Open its last run</button>}
+          <a href={`#/agents/${encodeURIComponent(b.name)}`} className={MENU_ITEM}>{SAY().page}</a>
+          {card && act.onJump && <button type="button" onClick={() => act.onJump!(card)} className={MENU_ITEM}>{SAY().recent}</button>}
+          {w && act.onOpenWorker && <button type="button" onClick={() => act.onOpenWorker!(w.taskId)} className={MENU_ITEM}>{SAY().lastRun}</button>}
         </div>
       )}
     </li>
@@ -97,21 +115,22 @@ export interface TeamProps {
 export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, className = "w-[min(420px,calc(100vw-1rem))]" }: TeamProps) {
   const Icon = iconOf(team);
   const busy = bots.filter((b) => b.state === "working").length;
+  const t = SAY();
   return (
-    <section aria-label={`${team.name} team`} className={cn("flex flex-col", className)}>
+    <section aria-label={t.team(team.name)} className={cn("flex flex-col", className)}>
       <header className="flex items-start gap-3 border-b p-3">
         <span aria-hidden className={cn("flex size-10 flex-none items-center justify-center rounded-xl", colorOf(team))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-sm font-semibold"><a href={divisionHref(team.id)} className={`inline-flex rounded-sm underline-offset-2 hover:underline max-sm:min-h-11 max-sm:items-center ${FOCUS}`}>{team.name}</a></h2>
           {team.purpose && <p className="line-clamp-2 text-xs text-muted-foreground">{team.purpose}</p>}
-          <p className="text-xs text-muted-foreground">{plural(bots.length, "bot")} · {busy ? `${busy} working now` : "all quiet"}</p>
+          <p className="text-xs text-muted-foreground">{t.bots(bots.length)} · {t.busy(busy)}</p>
         </div>
       </header>
-      {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">This team has no bots yet. Add some on the Divisions page.</p>
-        : <ul aria-label="Bots" className="flex flex-col divide-y">{workingFirst(bots).map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
+      {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t.noBots}</p>
+        : <ul aria-label={t.list} className="flex flex-col divide-y">{workingFirst(bots).map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
       {workers && workers.length > 0 && (
         <details className="border-t">
-          <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>Helpers in this chat ({workers.length})</summary>
+          <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{t.helpers(workers.length)}</summary>
           <LiveWorkers managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} />
         </details>
       )}

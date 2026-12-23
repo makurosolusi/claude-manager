@@ -1,14 +1,21 @@
 import { useState, type ReactNode } from "react";
 import { hashHref } from "@/lib/hash.route.ts";
 import { openFolder, type OpenFolderReply } from "@/lib/native.bridge.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Where a finished Open Folder goes: the Workspace selects the folder by its `openedAt` (see `rootForOpened`). */
 export const openedHref = (openedAt: string): string => hashHref("/workspace", { opened: openedAt });
 
+const SAY = words(
+  { refused: "That folder can't be opened", failed: "Could not open the folder", silent: "the app did not say why" },
+  { refused: "Folder itu tidak bisa dibuka", failed: "Folder tidak bisa dibuka", silent: "aplikasi tidak memberi tahu sebabnya" },
+);
+
 /** The words for a reply the owner should hear about; null for success and for a cancelled panel. */
 export function openFolderFailure(r: OpenFolderReply): string | null {
   if (r.ok || r.reason === "cancelled") return null;
-  return `${r.reason === "refused" ? "That folder can't be opened" : "Could not open the folder"}: ${r.message ?? "the app did not say why"}`;
+  const t = SAY();
+  return `${r.reason === "refused" ? t.refused : t.failed}: ${r.message ?? t.silent}`;
 }
 
 /** "Open Folder…": the macOS app's folder panel. Render it only when `hasNativeBridge()`; a refusal or failure shows under it. */

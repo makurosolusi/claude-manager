@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
+import { words } from "../../lang/lang.ts";
 
 // The Terminal tab's shell list: REST for the list, create and close; the socket for output, exit and hints.
 // Wire shapes follow PLAN/plan.workspace-phase4.md (Data shapes).
@@ -52,9 +53,22 @@ export function reduceShells(s: ShellsState, a: ShellsAction): ShellsState {
   }
 }
 
+const SAY = words(
+  {
+    exited: (code: number | null | undefined, signal: string | null | undefined) => `exited${code != null ? ` with code ${code}` : signal ? ` by ${signal}` : ""}`, unseen: "new output", running: "running",
+    ask: (command: string) => `${command || "A command"} is still running. End it?`,
+    load: (why: string) => `Couldn't load terminals. ${why}`, start: (why: string) => `Couldn't start a terminal. ${why}`, close: (why: string) => `Couldn't close the terminal. ${why}`, dismiss: (why: string) => `Couldn't dismiss the suggestion. ${why}`,
+  },
+  {
+    exited: (code, signal) => `sudah berhenti${code != null ? ` dengan kode ${code}` : signal ? ` oleh ${signal}` : ""}`, unseen: "ada keluaran baru", running: "berjalan",
+    ask: (command) => `${command || "Sebuah perintah"} masih berjalan. Akhiri?`,
+    load: (why) => `Daftar terminal tidak bisa dimuat. ${why}`, start: (why) => `Terminal tidak bisa dimulai. ${why}`, close: (why) => `Terminal tidak bisa ditutup. ${why}`, dismiss: (why) => `Saran tidak bisa disingkirkan. ${why}`,
+  },
+);
+
 /** A short line for a tab's tooltip and screen readers: what the markers mean. */
 export const shellStatus = (i: ShellInfo, unseen: boolean): string =>
-  i.state === "exited" ? `exited${i.exit?.code != null ? ` with code ${i.exit.code}` : i.exit?.signal ? ` by ${i.exit.signal}` : ""}` : unseen ? "new output" : "running";
+  i.state === "exited" ? SAY().exited(i.exit?.code, i.exit?.signal) : unseen ? SAY().unseen : SAY().running;
 
 const BASE = "/api/workspace/shells";
 const q = (root: string) => `root=${encodeURIComponent(root)}`;
@@ -70,7 +84,7 @@ export async function closeShell(root: string, id: string, end: boolean): Promis
   }
 }
 /** The question before a running command is ended. */
-export const endTitle = (command: string): string => `${command || "A command"} is still running. End it?`;
+export const endTitle = (command: string): string => SAY().ask(command);
 
 /** The shells of one project. Idle (no fetch, no subscriptions) until `enabled`; `visible` says the Terminal tab is on screen. */
 export function useShells(socket: ManagersSocket, root: string, enabled: boolean, visible: boolean) {
@@ -82,7 +96,7 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
     try {
       dispatch({ type: "list", items: (await apiJson<{ items: ShellInfo[] }>("GET", `${BASE}?${q(root)}`)).items });
       setError(null);
-    } catch (e) { setError(`Couldn't load terminals. ${whyFailed(e)}`); }
+    } catch (e) { setError(SAY().load(whyFailed(e))); }
   }, [root]);
 
   useEffect(() => {
@@ -117,12 +131,12 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
       await reload();
       dispatch({ type: "select", id: made.id });
       return made.id;
-    } catch (e) { setError(`Couldn't start a terminal. ${whyFailed(e)}`); return null; }
+    } catch (e) { setError(SAY().start(whyFailed(e))); return null; }
   };
   /** Ends a shell (or removes an exited one) from the list; resolves as `closeShell` does. */
   const close = async (id: string, end = false): Promise<string | null> => {
     try { const running = await closeShell(root, id, end); if (running === null) await reload(); return running; }
-    catch (e) { setError(`Couldn't close the terminal. ${whyFailed(e)}`); return null; }
+    catch (e) { setError(SAY().close(whyFailed(e))); return null; }
   };
   /** Gives a shell a new name (1-40 characters, unique in the project); resolves to the reason when refused, else null. */
   const rename = async (id: string, title: string): Promise<string | null> => {
@@ -132,7 +146,7 @@ export function useShells(socket: ManagersSocket, root: string, enabled: boolean
   /** Takes a suggestion's chip away (the owner ran or dismissed it). */
   const dismissSuggestion = async (id: string, suggestionId: string) => {
     try { await apiJson("PATCH", `${BASE}?${q(root)}&id=${encodeURIComponent(id)}`, { json: { dismiss: suggestionId } }); await reload(); }
-    catch (e) { setError(`Couldn't dismiss the suggestion. ${whyFailed(e)}`); }
+    catch (e) { setError(SAY().dismiss(whyFailed(e))); }
   };
   return { state, error, create, close, rename, dismissSuggestion, select: (id: string) => dispatch({ type: "select", id }) };
 }

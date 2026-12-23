@@ -17,8 +17,19 @@ import { REMINDERS_PATH, writeReminder, type ReminderList } from "@/lib/reminder
 import { useTelegram } from "@/lib/telegram.client.ts";
 import { altShiftLabel, remindersInOrder, remindersMark, remindersWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen } from "@/lib/workspace.floats.use.ts";
+import { words } from "../../lang/lang.ts";
 
-const TRIGGER_ID = "reminders-float-toggle";
+const SAY = words(
+  {
+    addIt: "add the reminder", setUp: "set up the repeating reminder", title: "Reminders", load: "load the reminders", loading: "Loading reminders…", all: "See all reminders", undo: "Undo",
+    couldnt: (what: string, why: string) => couldnt(what, why),
+  },
+  {
+    addIt: "menambah pengingat", setUp: "membuat pengingat berulang", title: "Pengingat", load: "memuat pengingat", loading: "Memuat pengingat…", all: "Lihat semua pengingat", undo: "Batalkan",
+    couldnt: (what, why) => `Tidak bisa ${what}. ${why.replace(/[.!\s]+$/, "")}. Coba lagi.`,
+  },
+);
+const TRIGGER_ID ="reminders-float-toggle";
 const PANEL_ID = "reminders-float";
 export const REMINDERS_SHORTCUT = altShiftLabel("R", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));
 
@@ -58,25 +69,26 @@ function RemindersPanel({ tick, changed, close }: { tick: number; changed: () =>
       changed();
       return true;
     } catch (e) {
-      setAddError(couldnt(repeat === "once" ? "add the reminder" : "set up the repeating reminder", e instanceof Error ? e.message : String(e)));
+      setAddError(SAY().couldnt(repeat === "once" ? SAY().addIt : SAY().setUp, e instanceof Error ? e.message : String(e)));
       return false;
     } finally { setAdding(false); }
   };
+  const t = SAY();
   return (
-    <FloatPanel id={PANEL_ID} label="Reminders" fullHref={hashHref("/reminders")} close={close}>
+    <FloatPanel id={PANEL_ID} label={t.title}fullHref={hashHref("/reminders")} close={close}>
       <ReminderAddForm key={seed.key} initial={seed.key ? seed : undefined} onAdd={add} busy={adding} linked={linked} repeatable={!!rep.project} kept={typed} />
       {addError && <p role="alert" className="text-sm break-words text-tone-danger-fg">{addError}</p>}
       {acts.problem && <p role="alert" className="text-sm break-words text-tone-danger-fg">{acts.problem}</p>}
       {list.error && !list.data
-        ? <p role="alert" className="text-sm break-words text-tone-danger-fg">{couldnt("load the reminders", list.error.message)}</p>
+        ? <p role="alert" className="text-sm break-words text-tone-danger-fg">{t.couldnt(t.load, list.error.message)}</p>
         : list.loading && !list.data
-          ? <p className="px-1 text-sm text-muted-foreground">Loading reminders…</p>
+          ? <p className="px-1 text-sm text-muted-foreground">{t.loading}</p>
           : <RemindersFloatList due={due} upcoming={upcoming} now={now} busy={acts.busy} onDone={(r) => void acts.complete([r])} onSnooze={(r, at, label) => void acts.snooze([r], at, label)}
               onExample={(text, when) => setSeed((s) => ({ key: s.key + 1, text, when }))} />}
       <EarlierToday tick={tick} />
-      {list.data?.next !== undefined && <a href={hashHref("/reminders")} className="px-1 text-sm text-muted-foreground underline">See all reminders</a>}
+      {list.data?.next !== undefined && <a href={hashHref("/reminders")} className="px-1 text-sm text-muted-foreground underline">{t.all}</a>}
       {note && <Toast tone="success" onClose={() => setNote(null)}>{note}</Toast>}
-      {acts.toast && <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: "Undo", onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
+      {acts.toast && <Toast tone="success" onClose={acts.closeToast} action={acts.toast.undo ? { label: t.undo, onClick: acts.toast.undo } : undefined}>{acts.toast.text}</Toast>}
     </FloatPanel>
   );
 }

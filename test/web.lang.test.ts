@@ -40,6 +40,22 @@ const DONE: readonly string[] = [
   "components/presence.menu.tsx",
   "components/read.error.tsx",
   "components/readonly.chip.tsx",
+  "components/reminder.bars.tsx",
+  "components/reminder.chips.tsx",
+  "components/reminder.empty.tsx",
+  "components/reminder.filters.tsx",
+  "components/reminder.history.tsx",
+  "components/reminder.item.tsx",
+  "components/reminder.line.tsx",
+  "components/reminder.list.tsx",
+  "components/reminder.modal.tsx",
+  "components/reminder.quick.add.tsx",
+  "components/reminder.sheet.tsx",
+  "components/reminder.snooze.menu.tsx",
+  "components/reminders.badge.tsx",
+  "components/reminders.float.list.tsx",
+  "components/reminders.float.tsx",
+  "components/reminders.recent.tsx",
   "components/requests.columns.tsx",
   "components/requests.grouped.tsx",
   "components/requests.table.tsx",
@@ -69,6 +85,7 @@ const DONE: readonly string[] = [
   "components/workspace.board.tsx",
   "components/workspace.browser.agent.tsx",
   "components/workspace.browser.tsx",
+  "components/workspace.budget.strip.tsx",
   "components/workspace.central.row.tsx",
   "components/workspace.changes.diff.tsx",
   "components/workspace.changes.pill.tsx",
@@ -80,24 +97,43 @@ const DONE: readonly string[] = [
   "components/workspace.chats.list.tsx",
   "components/workspace.cleanup.tsx",
   "components/workspace.context.menu.tsx",
+  "components/workspace.dock.browser.tsx",
   "components/workspace.dock.cards.tsx",
   "components/workspace.dock.coming.tsx",
   "components/workspace.dock.contacts.tsx",
   "components/workspace.dock.customize.tsx",
   "components/workspace.dock.elsewhere.tsx",
+  "components/workspace.dock.images.tsx",
   "components/workspace.dock.learning.tsx",
   "components/workspace.dock.notes.tsx",
   "components/workspace.dock.now.tsx",
   "components/workspace.dock.people.tsx",
   "components/workspace.dock.rules.tsx",
+  "components/workspace.dock.session.tsx",
+  "components/workspace.dock.since.tsx",
+  "components/workspace.dock.suggestion.tsx",
   "components/workspace.dock.telegram.tsx",
+  "components/workspace.dock.tsx",
   "components/workspace.dock.work.tabs.ts",
   "components/workspace.dock.work.tsx",
   "components/workspace.editor.conflict.tsx",
   "components/workspace.editor.tsx",
+  "components/workspace.empty.tsx",
+  "components/workspace.feedback.menu.tsx",
+  "components/workspace.file.icon.tsx",
+  "components/workspace.folder.browser.tsx",
+  "components/workspace.folder.dialogs.tsx",
+  "components/workspace.frame.tsx",
+  "components/workspace.header.more.tsx",
+  "components/workspace.header.tsx",
+  "components/workspace.host.bar.tsx",
+  "components/workspace.new.tsx",
+  "components/workspace.next.chat.tsx",
+  "components/workspace.open.folder.tsx",
   "components/workspace.panel.tabbar.tsx",
   "components/workspace.panel.tsx",
   "components/workspace.panel.ui.tsx",
+  "components/workspace.phone.tsx",
   "components/workspace.preview.tsx",
   "components/workspace.projects.dialogs.tsx",
   "components/workspace.projects.find.tsx",
@@ -119,6 +155,14 @@ const DONE: readonly string[] = [
   "components/workspace.rail.tsx",
   "components/workspace.recents.parts.tsx",
   "components/workspace.recents.tsx",
+  "components/workspace.shell.tsx",
+  "components/workspace.side.view.tsx",
+  "components/workspace.signin.tsx",
+  "components/workspace.split.tsx",
+  "components/workspace.states.tsx",
+  "components/workspace.tabs.tsx",
+  "components/workspace.team.switcher.tsx",
+  "components/workspace.team.tsx",
   "components/workspace.terminal.tsx",
   "components/workspace.tree.clip.ts",
   "components/workspace.tree.create.tsx",
@@ -127,6 +171,9 @@ const DONE: readonly string[] = [
   "components/workspace.tree.search.tsx",
   "components/workspace.tree.select.tsx",
   "components/workspace.tree.tsx",
+  "components/workspace.worker.panel.tsx",
+  "components/workspace.worker.relay.tsx",
+  "components/workspace.worker.tree.tsx",
   "lib/approval.always.ts",
   "lib/approval.keys.ts",
   "lib/approval.rules.ts",
@@ -142,6 +189,10 @@ const DONE: readonly string[] = [
   "lib/managers.reason.ts",
   "lib/needs.group.ts",
   "lib/needs.store.ts",
+  "lib/reminders.actions.ts",
+  "lib/reminders.client.ts",
+  "lib/reminders.recent.ts",
+  "lib/reminders.view.ts",
   "lib/requests.facets.ts",
   "lib/tasks.activity.ts",
   "lib/tasks.analytics.ts",
@@ -149,7 +200,10 @@ const DONE: readonly string[] = [
   "lib/tasks.inbox.ts",
   "lib/tasks.signals.ts",
   "lib/tasks.view.ts",
+  "lib/workspace.agent.ts",
   "lib/workspace.autosave.ts",
+  "lib/workspace.background.ts",
+  "lib/workspace.badges.ts",
   "lib/workspace.board.ts",
   "lib/workspace.browser.ts",
   "lib/workspace.changes.ts",
@@ -167,6 +221,7 @@ const DONE: readonly string[] = [
   "lib/workspace.files.search.ts",
   "lib/workspace.files.ts",
   "lib/workspace.files.view.ts",
+  "lib/workspace.floats.ts",
   "lib/workspace.fs.ts",
   "lib/workspace.layout.ts",
   "lib/workspace.monaco.load.ts",
@@ -177,6 +232,7 @@ const DONE: readonly string[] = [
   "lib/workspace.preview.ts",
   "lib/workspace.rail.width.ts",
   "lib/workspace.recents.ts",
+  "lib/workspace.shells.ts",
   "lib/workspace.sidebar.forget.ts",
   "lib/workspace.sidebar.keys.ts",
   "lib/workspace.sidebar.last.ts",
@@ -192,9 +248,9 @@ const DONE: readonly string[] = [
   "lib/workspace.tree.ts",
   "lib/workspace.worktree.ts",
 ];
-/** Shown the same in both languages: names of products and keys. */
+/** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
-  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "claude-manager run", "claude auth login"]);
 const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));
@@ -267,6 +323,15 @@ describe("translated files", () => {
     expect(found(`const h = { "Content-Type": type, ...{ "X-CM-Token": token } }; const s = on ? "Read-Only" : "Can Edit";`)).toEqual(["Can Edit", "Read-Only"]);
     expect(found(`export const get = <T>(path: string): Promise<T> => apiJson<T>("GET", path); const why = "Could not read it";`)).toEqual(["Could not read it"]);
     expect(() => shownStrings("const = <<")).toThrow();
+  });
+  test("a quote inside a regular expression after an arrow or a block is not the start of a string", () => {
+    expect(untranslated(`const q = (w: string) => /["')\\]]*$/.test(w) ? 1 : 0; if (q("a")) {} /'/.test("b"); const s = "Seen after it";`)).toEqual(["Seen after it"]);
+  });
+  test("a source read wrongly throws instead of hanging or passing", () => {
+    // \`+\` before a regular expression is not one of the places the reader knows, so its quote opens a string.
+    expect(() => shownStrings(`const n = 1 + /"/.source.length;`)).toThrow("string never closed");
+    expect(() => shownStrings("const n = 1 + /`/.source.length;")).toThrow("template never closed");
+    expect(() => shownStrings("const n = {} / 2;")).toThrow("regular expression never closed");
   });
   test("the list is sorted and names each file once", () => expect(DONE).toEqual([...new Set(DONE)].sort()));
   test("every file on the list shows only words from a table", async () => {

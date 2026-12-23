@@ -15,6 +15,7 @@ import { takeEscape } from "@/lib/escape.ts";
 import { isFilesKey, isNewChatKey } from "@/lib/shortcuts.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import { Z } from "@/lib/layers.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Full screen below 1024 px; from there the whole canvas beside the dashboard's icon sidebar. */
 // `--notes-dock` is the width of the docked Notes panel (set by notes.float.use), so the chat shrinks beside it instead of sitting under it.
@@ -30,6 +31,11 @@ function useRailPref(): [boolean, () => void] {
   });
   return [shown, toggle];
 }
+
+const SAY = words(
+  { skip: "Skip to chat", closeChats: "Close chats", dialog: "Projects and chats", region: "Chat", hide: "Hide chats", show: "Show chats", chats: "Chats" },
+  { skip: "Lompat ke chat", closeChats: "Tutup daftar chat", dialog: "Proyek dan chat", region: "Chat", hide: "Sembunyikan daftar chat", show: "Tampilkan daftar chat", chats: "Daftar chat" },
+);
 
 interface Props {
   rail: (close: () => void) => ReactNode;
@@ -84,28 +90,29 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
     return () => document.removeEventListener("keydown", onKey);
   }, [toggle, newChatHref]);
   const close = () => setOpen(false);
+  const t = SAY();
   return (
     <div className={FRAME} data-night-surface="">
-      <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-(--z-toast) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
+      <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-(--z-toast) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>{t.skip}</button>
       {/* With the panel open below 1280 px the chat needs the room: the rail steps aside until the panel closes. */}
       {wide && railShown && !(panel?.open && panel.max) && <ResizableRail className={panel?.open || tasks ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
       {shown && (
         <div className={`fixed inset-0 ${Z.overlay}`}>
-          <button type="button" aria-label="Close chats" tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
-          <aside ref={drawer} role="dialog" aria-modal="true" aria-label="Projects and chats" className="relative h-full w-80 max-w-[85vw] border-r bg-background shadow-lg">
+          <button type="button" aria-label={t.closeChats} tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
+          <aside ref={drawer} role="dialog" aria-modal="true" aria-label={t.dialog} className="relative h-full w-80 max-w-[85vw] border-r bg-background shadow-lg">
             {rail(close)}
-            <button type="button" aria-label="Close chats" onClick={() => { close(); button.current?.focus(); }} className={`absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><X aria-hidden className="size-4" /></button>
+            <button type="button" aria-label={t.closeChats} onClick={() => { close(); button.current?.focus(); }} className={`absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><X aria-hidden className="size-4" /></button>
           </aside>
         </div>
       )}
-      <div id={CHAT_COLUMN_ID} role="region" aria-label="Chat" className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:pt-[env(safe-area-inset-top)]">
+      <div id={CHAT_COLUMN_ID} role="region" aria-label={t.region}className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:pt-[env(safe-area-inset-top)]">
         {/* Two zones that never overlap: the title takes all the room the few buttons beside it leave (truncated, clipped); those are always
             whole. On a phone the same bar stands at the bottom, where a thumb reaches it: one bar, so it takes no height from the chat. */}
         <header className="@container flex h-12 flex-none items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)] max-sm:order-last max-sm:border-t max-sm:border-b-0 max-sm:pt-0 sm:px-3">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
             {wide
-              ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
-              : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" />{/* A phone has the number on its bell. */}<NeedsBadge className="absolute top-0.5 right-0.5 max-sm:hidden" /></button>}
+              ? <IconButton label={railShown ? t.hide : t.show} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
+              : <button ref={button} type="button" aria-label={t.chats} aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" />{/* A phone has the number on its bell. */}<NeedsBadge className="absolute top-0.5 right-0.5 max-sm:hidden" /></button>}
             <div className="flex min-w-0 items-center gap-1 px-1 overflow-hidden">
               {project && <span className="hidden max-w-48 flex-none truncate text-sm text-muted-foreground lg:inline">{project}</span>}
               {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}

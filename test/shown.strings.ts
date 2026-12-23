@@ -12,6 +12,7 @@ const NOT_SHOWN = /(?:\b(?:className|id|key|href|htmlFor|name|type|role|kind|val
 const isCode = (text: string, before: string, after: string): boolean =>
   (/^(?:GET|PUT|POST|PATCH|DELETE)$/.test(text) && before.endsWith("(") && after === ",") ||
   (/^[A-Z][A-Za-z]*(?:-[A-Z][A-Za-z]*)+$/.test(text) && after === ":") ||
+  /^calc\([\d\s.%+*/pxrem-]+\)$/.test(text) ||
   /^\([a-z-]+: [\w.%-]+\)(?: and \([a-z-]+: [\w.%-]+\))*$/.test(text) ||
   (/^[A-Z]+$/.test(text) && /\[(?:"[A-Z]+", )+$/.test(before));
 /** Words, not a value of the code: two of them, a capital first, or a sentence mark. */
@@ -36,6 +37,8 @@ export function shownStrings(tsx: string, outsideTables = false): string[] {
     const before = js.slice(Math.max(0, from - 60), from);
     if (text && (isWords(text) || /\bplural\([^()]*, $/.test(before)) && !NOT_SHOWN.test(before) && !isCode(text, before, js[i + 1] ?? "")) out.push(text);
   };
+  /** A quote or slash this reader never saw closed: it read something wrongly, so what it found cannot be trusted. */
+  const unclosed = (what: string, from: number): Error => new Error(`shownStrings: ${what} never closed, at: ${js.slice(from, from + 60)}`);
   /** Reads code up to the brace that ends a `${`, or to the end. */
   const code = (inTemplate: boolean): void => {
     for (let depth = 0; i < js.length; i++) {
@@ -49,21 +52,25 @@ export function shownStrings(tsx: string, outsideTables = false): string[] {
         if (--open === table) table = null;
       } else if (c === '"' || c === "'") {
         const from = i++;
-        while (js[i] !== c) i += js[i] === "\\" ? 2 : 1;
+        while (i < js.length && js[i] !== c) i += js[i] === "\\" ? 2 : 1;
+        if (i >= js.length) throw unclosed("string", from);
         add(from, js.slice(from + 1, i));
       } else if (c === "`") template();
-      else if (c === "/" && /(?:[(=,:!&|?{;[]|return)\s*$/.test(js.slice(Math.max(0, i - 10), i))) {
+      else if (c === "/" && /(?:[(=,:!&|?{};[]|=>|return)\s*$/.test(js.slice(Math.max(0, i - 10), i))) {
+        const from = i;
         for (let set = false; ++i < js.length && (set || js[i] !== "/"); ) { if (js[i] === "\\") i++; else if (js[i] === "[") set = true; else if (js[i] === "]") set = false; }
+        if (i >= js.length) throw unclosed("regular expression", from);
       }
     }
   };
   const template = (): void => {
     const start = i++;
     let words = "";
-    for (; js[i] !== "`"; i++) {
+    for (; i < js.length && js[i] !== "`"; i++) {
       if (js[i] === "\\") words += js[++i];
       else if (js[i] === "$" && js[i + 1] === "{") { i += 2; code(true); words += "9"; } else words += js[i];
     }
+    if (i >= js.length) throw unclosed("template", start);
     add(start, words);
   };
   code(false);

@@ -21,6 +21,7 @@ import { EMPTY_META } from "@/lib/workspace.meta.ts";
 import type { DraftImage } from "@/lib/chat.draft.ts";
 import { heroOf, pendingReason, placeholderFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
 import { useHeroData } from "@/lib/workspace.hero.use.ts";
+import { words } from "../../lang/lang.ts";
 
 /** The composer this page had is replaced by the opened chat's: focus the new one as soon as it exists (a chat loads in well under 3 s). */
 function handFocusOver(): void {
@@ -30,13 +31,19 @@ function handFocusOver(): void {
 }
 /** After a team failed to start: the owner may send this one message to plain Claude instead, by choice; the pick is not saved. */
 function PlainInstead({ name, onPick }: { name: string; onPick: () => void }) {
+  const t = SAY();
   return (
     <p className="text-sm text-muted-foreground">
-      {name} could not start, so nothing was sent. Retry above, or{" "}
-      <button type="button" onClick={onPick} className="rounded-sm font-medium text-foreground underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">send this message to plain Claude instead</button> (your team stays the default here).
+      {t.failed(name)}{" "}
+      <button type="button" onClick={onPick} className="rounded-sm font-medium text-foreground underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{t.plain}</button> {t.stays}
     </p>
   );
 }
+
+const SAY = words(
+  { failed: (name: string) => `${name} could not start, so nothing was sent. Retry above, or`, plain: "send this message to plain Claude instead", stays: "(your team stays the default here).", readOnly: "This dashboard is read-only, so chats cannot be started here." },
+  { failed: (name) => `${name} tidak bisa dimulai, jadi tidak ada yang terkirim. Coba lagi di atas, atau`, plain: "kirim pesan ini ke Claude biasa", stays: "(tim Anda tetap jadi pilihan utama di sini).", readOnly: "Dasbor ini hanya bisa dibaca, jadi chat tidak bisa dimulai di sini." },
+);
 
 const HANDOVER_MS = 3000;
 const HANDOVER_STEP_MS = 50;
@@ -124,7 +131,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           placeholder={placeholderFor(hero, root.name)}
           onBrowse={onBrowse}
           onDraft={(t) => { typing.type(t); carry?.typed(withoutMarks(t)); }} // the pictures stay in this folder's own draft
-          blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
+          blockedReason={readOnly ? SAY().readOnly :hero.pending === "unknown" ? pendingReason(hero) : undefined}
           options={<ChatOptions role={agent && { value: agent, cwd: root.id, confirm: false, onPick: onAgent }} agent={agent === "claude" ? agent : hero.agent ?? null} cwd={root.id}
             model={{ picked: model, busy: false, onPick: (m) => { setModel(m ?? undefined); rememberModel(root.id, m); } }}
             mode={{ changed: mode, running: null, picked: undefined, live: false, onPick: (m) => { setTaskOnly(false); setMode(m); }, task: { on: taskOnly, back: mode ?? undefined, onPick: () => setTaskOnly(true) } }} />}
