@@ -1,4 +1,5 @@
 // What the Notes page shows, as plain functions: the list order, the dates, the tag counts, the templates and the action items of a body.
+import { currentLang, words } from "../../lang/lang.ts";
 import { defaultTitle } from "../../notes/notes.templates.ts";
 import type { RecBrief } from "../../notes/notes.rec.types.ts";
 import { GLOBAL_PROJECT, NOTE_AUTHOR_KINDS, NOTE_KINDS, type NoteAuthorKind, type NoteFacets, type NoteHeard, type NoteKind, type NoteMeta, type NoteTemplate } from "../../notes/notes.types.ts";
@@ -7,13 +8,42 @@ import { fmtRecTime } from "./rec.cut.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
 
 export interface TemplateChoice { id: NoteTemplate; label: string; hint: string }
+/** What the list shows for a note with neither a title nor any text. */
+export const EMPTY_NOTE = "Empty note";
+
+const SAY = words(
+  {
+    none: "Blank note", noneHint: "Start from nothing", meeting: "Meeting", meetingHint: "Attendees, agenda, decisions, action items",
+    idea: "Idea", ideaHint: "The idea, why it matters, next step", daily: "Daily", dailyHint: "Plan for today, done, notes",
+    justNow: "Just now", minsAgo: (n: number) => `${n} min ago`, hoursAgo: (n: number) => `${n} h ago`, yesterday: "Yesterday", today: "Today",
+    empty: EMPTY_NOTE, updated: (at: string) => `Updated ${at}`, created: (at: string) => `Created ${at}`,
+    kind: { recording: "Recordings", voice: "Voice", text: "Text" } satisfies Record<NoteKind, string>,
+    global: "Global", pinned: "Pinned", noDate: "No date", thisWeek: "This week", noTag: "No tag",
+    recording: "Recording now", paused: "Recording paused", writing: "Writing the text…", summarising: "Writing the summary…", held: "Text not written yet", waiting: "Waiting to write the text",
+  },
+  {
+    none: "Catatan kosong", noneHint: "Mulai dari nol", meeting: "Rapat", meetingHint: "Peserta, agenda, keputusan, tindak lanjut",
+    idea: "Ide", ideaHint: "Idenya, mengapa penting, langkah berikutnya", daily: "Harian", dailyHint: "Rencana hari ini, yang selesai, catatan",
+    justNow: "Baru saja", minsAgo: (n) => `${n} mnt lalu`, hoursAgo: (n) => `${n} jam lalu`, yesterday: "Kemarin", today: "Hari ini",
+    empty: "Catatan kosong", updated: (at) => `Diubah ${at}`, created: (at) => `Dibuat ${at}`,
+    kind: { recording: "Rekaman", voice: "Suara", text: "Teks" },
+    global: "Umum", pinned: "Disematkan", noDate: "Tanpa tanggal", thisWeek: "Minggu ini", noTag: "Tanpa tag",
+    recording: "Sedang merekam", paused: "Rekaman dijeda", writing: "Menulis teks…", summarising: "Menulis ringkasan…", held: "Teks belum ditulis", waiting: "Menunggu menulis teks",
+  },
+);
+/** The locale of a date: Indonesian, else what the English page always used. */
+const localeOf = (english?: string): string | undefined => (currentLang() === "id" ? "id-ID" : english);
+
 /** The ways to start a note, in menu order. */
-export const TEMPLATE_CHOICES: readonly TemplateChoice[] = [
-  { id: "none", label: "Blank note", hint: "Start from nothing" },
-  { id: "meeting", label: "Meeting", hint: "Attendees, agenda, decisions, action items" },
-  { id: "idea", label: "Idea", hint: "The idea, why it matters, next step" },
-  { id: "daily", label: "Daily", hint: "Plan for today, done, notes" },
-];
+export const templateChoices = (): readonly TemplateChoice[] => {
+  const t = SAY();
+  return [
+    { id: "none", label: t.none, hint: t.noneHint },
+    { id: "meeting", label: t.meeting, hint: t.meetingHint },
+    { id: "idea", label: t.idea, hint: t.ideaHint },
+    { id: "daily", label: t.daily, hint: t.dailyHint },
+  ];
+};
 
 /** Where the list looks: every project's notes, the global ones, or one project (a workspace root id). */
 export type Scope = { kind: "all" } | { kind: "global" } | { kind: "project"; id: string };
@@ -38,15 +68,16 @@ export function ago(iso: string, now: number): string {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "";
   const d = now - t;
-  if (d < MINUTE) return "Just now";
-  if (d < HOUR) return `${Math.floor(d / MINUTE)} min ago`;
-  if (d < DAY) return `${Math.floor(d / HOUR)} h ago`;
-  if (d < 2 * DAY) return "Yesterday";
-  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  const say = SAY();
+  if (d < MINUTE) return say.justNow;
+  if (d < HOUR) return say.minsAgo(Math.floor(d / MINUTE));
+  if (d < DAY) return say.hoursAgo(Math.floor(d / HOUR));
+  if (d < 2 * DAY) return say.yesterday;
+  return new Date(t).toLocaleDateString(localeOf(),{ day: "numeric", month: "short", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
 }
 
 /** A full date and time for a tooltip. */
-export const stamp = (iso: string): string => (Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toLocaleString());
+export const stamp = (iso: string): string => (Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toLocaleString(localeOf()));
 
 /** Every tag of the notes with how many notes carry it, most used first. */
 export function tagCounts(items: readonly Pick<NoteMeta, "tags">[]): { tag: string; count: number }[] {
@@ -63,9 +94,6 @@ export const actionItems = (body: string): ChecklistItem[] => parseChecklist(bod
 
 /** The title a blank note is created with: shown as no title, so the first line of the body names it instead. */
 const UNTITLED = defaultTitle("none", "");
-/** What the list shows for a note with neither a title nor any text. */
-export const EMPTY_NOTE = "Empty note";
-
 /** One markdown line as plain text: no heading marks, bullets, checkboxes, quotes, emphasis, code ticks or link targets. */
 const plain = (line: string): string => line
   .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s*)?|\d+[.)]\s+)/, "")
@@ -88,7 +116,7 @@ function lines(excerpt: string | undefined): { text: string; heading: boolean }[
 const ownTitle = (n: Pick<NoteMeta, "title">): boolean => !!n.title.trim() && n.title.trim() !== UNTITLED;
 
 /** What the list shows as a note's name: its title, else the first line of its text, else "Empty note". */
-export const titleOf = (n: Pick<NoteMeta, "title" | "excerpt">): string => (ownTitle(n) ? n.title.trim() : lines(n.excerpt)[0]?.text ?? EMPTY_NOTE);
+export const titleOf = (n: Pick<NoteMeta, "title" | "excerpt">): string => (ownTitle(n) ? n.title.trim() : lines(n.excerpt)[0]?.text ?? SAY().empty);
 
 /** The row preview: the text lines (headings left out, and the line already used as the title), joined; "" when nothing is left. */
 export function previewOf(n: Pick<NoteMeta, "title" | "excerpt">): string {
@@ -133,12 +161,12 @@ export function atOf(params: URLSearchParams): string | undefined {
 export interface NoteAt { line: string }
 
 /** The tooltip of a row's time: when it changed and when it was written, in full. */
-export const timesTitle = (n: Pick<NoteMeta, "created" | "updated">): string => `Updated ${stamp(n.updated)}\nCreated ${stamp(n.created)}`;
+export const timesTitle = (n: Pick<NoteMeta, "created" | "updated">): string => `${SAY().updated(stamp(n.updated))}\n${SAY().created(stamp(n.created))}`;
 
 /** What a note is; a host from before kinds only says which notes have a recording. */
 export const kindOf = (n: Pick<NoteMeta, "kind" | "recording">): NoteKind => n.kind ?? (n.recording ? "recording" : "text");
 /** The name of a kind as a filter and as a group. */
-export const KIND_LABEL: Readonly<Record<NoteKind, string>> = { recording: "Recordings", voice: "Voice", text: "Text" };
+export const kindLabel = (k: NoteKind): string => SAY().kind[k];
 
 // ---- Projects: a note carries the project's key, the page knows folders (paths, or `~/…` in privacy mode).
 
@@ -147,7 +175,7 @@ export const projectSlug = (idOrKey: string): string => idOrKey.replace(/^~\//, 
 /** Names a note's project after its folder; a folder the page doesn't know is named by its key, without the home folder. */
 export function projectNamer(roots: readonly Pick<WorkspaceRoot, "id" | "name">[]): (project: string) => string {
   const names = new Map(roots.map((r) => [projectSlug(r.id), r.name]));
-  return (project) => (project === GLOBAL_PROJECT ? "Global" : names.get(projectSlug(project)) ?? projectSlug(project));
+  return (project) => (project === GLOBAL_PROJECT ? SAY().global :names.get(projectSlug(project)) ?? projectSlug(project));
 }
 
 export interface ProjectOption { id: string; name: string; count?: number }
@@ -200,14 +228,15 @@ const daysBefore = (now: number, days: number): number => { const d = new Date(n
 const two = (n: number) => String(n).padStart(2, "0");
 
 function dateGroup(n: Pick<NoteMeta, "pinned" | "updated">, now: number): { key: string; title: string } {
-  if (n.pinned) return { key: "pinned", title: "Pinned" };
+  const say = SAY();
+  if (n.pinned) return { key: "pinned", title: say.pinned };
   const t = Date.parse(n.updated);
-  if (Number.isNaN(t)) return { key: "undated", title: "No date" };
-  if (t >= daysBefore(now, 0)) return { key: "today", title: "Today" };
-  if (t >= daysBefore(now, 1)) return { key: "yesterday", title: "Yesterday" };
-  if (t >= daysBefore(now, 6)) return { key: "week", title: "This week" };
+  if (Number.isNaN(t)) return { key: "undated", title: say.noDate };
+  if (t >= daysBefore(now, 0)) return { key: "today", title: say.today };
+  if (t >= daysBefore(now, 1)) return { key: "yesterday", title: say.yesterday };
+  if (t >= daysBefore(now, 6)) return { key: "week", title: say.thisWeek };
   const d = new Date(t);
-  return { key: `${d.getFullYear()}-${two(d.getMonth() + 1)}`, title: d.toLocaleDateString("en-US", { month: "long", year: "numeric" }) };
+  return { key: `${d.getFullYear()}-${two(d.getMonth() + 1)}`, title: d.toLocaleDateString(localeOf("en-US"),{ month: "long", year: "numeric" }) };
 }
 
 /**
@@ -216,8 +245,8 @@ function dateGroup(n: Pick<NoteMeta, "pinned" | "updated">, now: number): { key:
  */
 export function groupNotes<T extends Grouped>(items: readonly T[], now: number, by: GroupBy = "date", nameOf: (project: string) => string = projectNamer([])): NoteGroup<T>[] {
   const of = (n: T): { key: string; title: string } => {
-    if (by === "kind") { const k = kindOf(n); return { key: k, title: KIND_LABEL[k] }; }
-    if (by === "tag") return n.tags[0] ? { key: `#${n.tags[0]}`, title: `#${n.tags[0]}` } : { key: "", title: "No tag" };
+    if (by === "kind") { const k = kindOf(n); return { key: k, title: kindLabel(k) }; }
+    if (by === "tag") return n.tags[0] ? { key: `#${n.tags[0]}`, title: `#${n.tags[0]}` } : { key: "", title: SAY().noTag };
     if (by === "project") return { key: n.project, title: nameOf(n.project) };
     return dateGroup(n, now);
   };
@@ -255,15 +284,16 @@ export function rowTime(iso: string, now: number, underYesterday = false): strin
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "";
   if (t >= daysBefore(now, 0)) return ago(iso, now);
-  if (t >= daysBefore(now, 1)) return underYesterday ? new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "Yesterday";
-  if (t >= daysBefore(now, 6)) return new Date(t).toLocaleDateString("en-US", { weekday: "short" });
-  return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  if (t >= daysBefore(now, 1)) return underYesterday ? new Date(t).toLocaleTimeString(localeOf(), { hour: "2-digit", minute: "2-digit" }) : SAY().yesterday;
+  if (t >= daysBefore(now, 6)) return new Date(t).toLocaleDateString(localeOf("en-US"), { weekday: "short" });
+  return new Date(t).toLocaleDateString(localeOf(),{ day: "numeric", month: "short", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
 }
 
 /** What a row says of its recording: the length, or what is happening to it now. */
 export function recordingWords(r: RecBrief): string {
-  const words: Partial<Record<RecBrief["state"], string>> = {
-    recording: "Recording now", paused: "Recording paused", writing: "Writing the text…", summarising: "Writing the summary…", held: "Text not written yet", waiting: "Waiting to write the text",
+  const say = SAY();
+  const now: Partial<Record<RecBrief["state"], string>> = {
+    recording: say.recording, paused: say.paused, writing: say.writing, summarising: say.summarising, held: say.held, waiting: say.waiting,
   };
-  return words[r.state] ?? fmtRecTime(r.seconds * 1000);
+  return now[r.state] ?? fmtRecTime(r.seconds * 1000);
 }

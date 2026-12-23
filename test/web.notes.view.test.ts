@@ -4,7 +4,7 @@ import { templateBody } from "../src/notes/notes.templates.ts";
 import { listError, readGroups, toggleGroup, writeGroups } from "../src/web/lib/notes.list.use.ts";
 import {
   actionItems, ago, atOf, cutGroups, EMPTY_NOTE, filterOf, groupNotes, heardParts, isFiltered, lineOf, NO_FILTER, parseTags, previewOf, projectNamer, projectOf, projectOptions, projectSlug, recordingWords, rowTime, scopeOf, sortNotes, tagCounts,
-  TEMPLATE_CHOICES, timesTitle, titleOf, type NoteFilter,
+  templateChoices, timesTitle, titleOf, type NoteFilter,
 } from "../src/web/lib/notes.view.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import { cwdFor, filterHref, isHere, notesHref, openPatch } from "../src/web/pages/notes.page.tsx";
@@ -213,8 +213,8 @@ describe("a read that failed", () => {
 
 describe("templates", () => {
   test("the menu offers blank, Meeting, Idea and Daily, matching the host's templates", () => {
-    expect(TEMPLATE_CHOICES.map((t) => t.id)).toEqual(["none", "meeting", "idea", "daily"]);
-    expect([...NOTE_TEMPLATES].sort()).toEqual(TEMPLATE_CHOICES.map((t) => t.id).sort());
+    expect(templateChoices().map((t) => t.id)).toEqual(["none", "meeting", "idea", "daily"]);
+    expect([...NOTE_TEMPLATES].sort()).toEqual(templateChoices().map((t) => t.id).sort());
   });
   test("a Meeting note starts with decisions and action items, Daily with a plan", () => {
     expect(templateBody("meeting")).toContain("## Decisions");
