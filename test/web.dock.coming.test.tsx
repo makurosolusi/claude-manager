@@ -7,7 +7,7 @@ import { Elsewhere, elsewhereLine, elsewhereOf } from "../src/web/components/wor
 import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import { ComingView, comingMeta, comingOf, failReason, hasComing, JobRow, nextWords } from "../src/web/components/workspace.dock.coming.tsx";
-import { QuietLine, ServerGone } from "../src/web/components/workspace.dock.tsx";
+import { ServerGone } from "../src/web/components/workspace.dock.tsx";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
 import type { Reminder } from "../src/web/lib/reminders.client.ts";
 import { failOf } from "../src/web/lib/workspace.dock.read.ts";
@@ -140,10 +140,9 @@ describe("Working now: other projects (W19)", () => {
 });
 
 describe("the rule of the column", () => {
-  test("content or an error of its own shows the card; only a line, or a card he kept, is one line; else nothing", () => {
+  test("content or an error of its own shows the card; an empty one stays as one line, unless its line stands elsewhere", () => {
     expect(placeOf({ content: true }, false)).toBe("card");
     expect(placeOf({ content: false, fail: { offline: false, message: "500" } }, false)).toBe("card");
-    expect(placeOf({ content: false, line: "18:00" }, false)).toBe("line");
     expect(placeOf({ content: false }, true)).toBe("line");
     expect(placeOf({ content: false }, false)).toBe("none");
   });
@@ -165,9 +164,6 @@ describe("the rule of the column", () => {
     expect(settle(["work"], ["work", "notes"], ["notes"], true)).toEqual({ shown: ["work", "notes"], waiting: [] });
     expect(settle(["work", "coming"], ["work", "now"], [], false)).toEqual({ shown: ["work", "now"], waiting: [] });
     expect(settle([], ["now"], [], true)).toEqual({ shown: ["now"], waiting: [] }); // nothing there to push away
-  });
-  test("nothing at all: one calm line with what comes next", () => {
-    expect(text(renderToStaticMarkup(createElement(QuietLine, { next: { at: at(18), text: "news summary", href: "#/jobs/j1" }, now: NOW })))).toBe("All quiet here. Next: 18:00, news summary");
   });
   test("a move is said aloud, counted among the cards he sees", () => {
     expect(movedText("files", ["work", "files", "notes", "now"], ["work", "files", "now"])).toBe("Results moved to position 2 of 3");

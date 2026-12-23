@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as customize from "../src/web/components/workspace.dock.customize.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
-import { DOCK_KEPT_KEY } from "../src/web/lib/workspace.dock.order.ts";
 import { widgetState } from "../src/web/lib/workspace.dock.rule.ts";
 import { DOCK_CARD_IDS } from "../src/web/lib/workspace.layout.ts";
 
@@ -20,9 +19,8 @@ const before = g.localStorage;
 afterEach(() => { g.localStorage = before; });
 
 /** The column with its Customize panel open, both fed by the same render. */
-function column(data: DockData, kept: readonly string[] = []) {
-  const store = new Map([[DOCK_KEPT_KEY, kept.join(",")]]);
-  g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: noop, removeItem: noop };
+function column(data: DockData) {
+  g.localStorage = { getItem: () => null, setItem: noop, removeItem: noop };
   const header = spyOn(customize, "OverviewHeader").mockImplementation((p) => createElement(customize.CustomizePanel, { ...p, id: "c", onClose: noop }));
   try {
     const out = renderToStaticMarkup(createElement(ChatDock, { docked: true, ...data }));
@@ -34,29 +32,22 @@ function column(data: DockData, kept: readonly string[] = []) {
 const rows = (out: string, word: string) => out.split(`>${word}</span>`).length - 1;
 
 describe("the line on top of Customize widgets equals the cards drawn", () => {
-  test("all empty", () => {
+  test("all empty: each stays as a line", () => {
     const c = column(quiet);
-    expect([c.shown, c.drawn]).toEqual([0, 0]);
+    expect([c.shown, c.off]).toEqual([0, 0]);
+    expect(c.drawn).toBe(DOCK_CARD_IDS.length - 2); // no Results without a chat's files, and Needs you has its own calm line
     expect(c.empty).toBeGreaterThan(0);
     expect(rows(c.out, "empty now")).toBe(c.empty);
-    expect(c.off).toBe(1); // Learning, until he turns it on
   });
   test("some", () => {
     const c = column(busy);
-    expect([c.shown, c.drawn]).toEqual([1, 1]);
+    expect(c.shown).toBe(1);
     expect(rows(c.out, "shown")).toBe(1);
-  });
-  test("all", () => {
-    const kept = DOCK_CARD_IDS.filter((id) => id !== "files" && id !== "learning");
-    const c = column(quiet, kept);
-    expect(c.drawn).toBe(kept.length);
-    expect([c.shown, c.empty]).toEqual([c.drawn, 0]);
-    expect(rows(c.out, "always shown")).toBe(c.drawn);
   });
   test("the chat's line is marked as no widget, and the explanation is one sentence", () => {
     const c = column(quiet);
     expect(c.out).toMatch(/\/>This chat<span[^>]*>line above</);
-    expect(c.out).toContain(">Empty ones hide, unless you turned them on or moved them.</p>");
+    expect(c.out).toContain(">Empty ones stay as one line.</p>");
   });
   test("a card that waits to join is shown soon, not empty; one still being read says nothing", () => {
     expect(widgetState(false, true, false)).toBe("soon");

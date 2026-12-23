@@ -74,7 +74,7 @@ describe("the Notes widget", () => {
     expect(out).toContain("max-sm:min-h-11");
     expect(out.match(/<li /g)?.length).toBe(NOTES_SHOWN);
     expect(NOTES_SHOWN).toBe(5);
-    expect(text(out)).toContain(`Show more (${items.length - NOTES_SHOWN} left)`);
+    expect(text(out)).toContain(`1–${NOTES_SHOWN} of ${items.length}`);
     expect(out).toMatch(/<a href="#\/notes"[^>]*>See all<\/a>/);
   });
 });

@@ -32,7 +32,7 @@ const SAY = words(
   {
     one: "thing due or running", many: "things due or running", due: "due", running: "running", nothing: "Empty", markDone: (text: string) => `Mark done: ${text}`,
     done: "Done", snoozeOf: (text: string) => `Snooze: ${text}`, snooze: "Snooze", tookLong: "Took too long", failed: "Failed", live: "Live:", runAgainOf: (text: string) => `Run again: ${text}`,
-    runAgain: "Run again", next: (what: string) => `Next: ${what}`, overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Coming up",
+    runAgain: "Run again", overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Coming up",
     empty: "No reminders and no scheduled jobs.", start: "start the job", takeBack: "take it back", undo: "Undo", stale: "reminders and jobs",
     nextList: "Next up", reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No open reminders. Ask your manager to remind you, or add one.",
     openReminders: "Open Reminders", jobs: "Scheduled jobs", noJobs: "No jobs yet. A job runs an agent on a schedule, on its own.", openSchedule: "Open Schedule",
@@ -40,7 +40,7 @@ const SAY = words(
   {
     one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Kosong", markDone: (text) => `Tandai selesai: ${text}`,
     done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
-    runAgain: "Jalankan lagi", next: (what) => `Berikutnya: ${what}`, overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Berikutnya",
+    runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Berikutnya",
     empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", takeBack: "membatalkannya", undo: "Batalkan", stale: "pengingat dan jadwal",
     nextList: "Segera", reminders: "Pengingat", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
     openReminders: "Buka Pengingat", jobs: "Jadwal otomatis", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agen sendiri pada waktunya.", openSchedule: "Buka Jadwal",
@@ -127,11 +127,6 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
     </li>
   );
 }
-
-/** "Next: 18:00, news summary", one line. */
-export const NextLine = ({ next, now }: { next: NextThing; now: number }) => (
-  <a href={next.href} title={next.text} className={cn("flex min-h-7 min-w-0 items-center rounded-sm text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}><span className="truncate tabular-nums">{SAY().next(nextWords(next, now))}</span></a>
-);
 
 /** A thing to come in two lines: what, then when with the countdown, and a job's last result. */
 function UpcomingRow({ n, now }: { n: NextThing; now: number }) {
@@ -224,7 +219,7 @@ function useComing(on: boolean) {
   return {
     c, now, reload, reminders, jobs, acts,
     facts: {
-      content: hasComing(c),
+      content: hasComing(c), still: c.due.length + c.running.length === 0,
       loading: on && (list.loading || jobs.loading), fail: error ? failOf(error) : null, okAt: times.length === 2 ? Math.min(...times) : null,
     },
     busy: acts.busy || starting,
@@ -247,14 +242,14 @@ const Problems = ({ s }: { s: ComingState }) => (
 );
 
 /**
- * The Coming up card: what is due or running, the next things to come, and "Remind me…". `next`: the nearest of them, for the
- * column's calm line. `remind`: the quiet "+ Remind me" for a column without this card; it never makes the card appear.
+ * The Coming up card: what is due or running, the next things to come, and "Remind me…". `remind`: the quiet "+ Remind me" that
+ * stands in the column while this card is an empty line.
  */
-export function useComingCard(on: boolean): CardView & { next: NextThing | null; now: number; remind: ReactNode } {
+export function useComingCard(on: boolean): CardView & { remind: ReactNode } {
   const s = useComing(on);
   const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);
   return {
-    facts: s.facts, count, meta: comingMeta(s.c, s.now, count), toast: s.toast, next: s.c.next, now: s.now,
+    facts: s.facts, count, meta: comingMeta(s.c, s.now, count), toast: s.toast,
     remind: s.onAdded && <RemindLine quiet onAdded={s.onAdded} />,
     body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
   };

@@ -129,9 +129,9 @@ describe("Browser widget", () => {
   test("the card shows 5 browsers a page with Previous and Next, the large view 20 then Show more", () => {
     const out = card({ list: { sessions: Array.from({ length: 8 }, (_, i) => owned(`o${i}`)), seen: [] } });
     expect(out.match(/aria-label="Watch /g)?.length).toBe(5);
-    expect(out).toContain("Page 1 of 2");
-    expect(out).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Previous page"|<button[^>]*aria-label="Previous page"[^>]*disabled=""/);
-    expect(out).toContain('aria-label="Next page"');
+    expect(out).toContain("1–5 of 8"); // the pager every other list has
+    expect(out).toMatch(/<button[^>]*aria-disabled="true"[^>]*title="Previous page"/);
+    expect(out).toContain('title="Next page"');
     expect(out).not.toContain("Show more");
     expect(card({ list: { sessions: [owned("a")], seen: [] } })).not.toContain("Next page");
     const large = panel({ list: { sessions: [], seen: Array.from({ length: 22 }, (_, i) => seen({ id: `b-${i}`, kind: "chrome-debug-pipe" })) } });

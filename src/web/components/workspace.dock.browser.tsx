@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Ellipsis, Globe, Square } from "lucide-react";
+import { Ellipsis, Globe, Square } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -12,10 +12,10 @@ import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/comp
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { cardPlace, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { ReadError } from "@/components/read.error.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
 import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
@@ -32,7 +32,6 @@ const SAY = words(
   {
     notOurs: "Not started here, so it is never closed automatically.",
     yours: "Your browser", whose: (name: string) => `${name}'s browser`, attached: (name: string) => `${name} attached`,
-    prev: "Previous page", next: "Next page", pageOf: (page: number, last: number) => `Page ${page} of ${last}`,
     one:"browser", many: "browsers", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), open: "open", none: "None open",
     live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting…", blank: "Blank",
     stopping: (name: string) => `stop ${name}`, ask: (name: string) => `Stop ${name}?`, retry: "Try again", stop: "Stop", cancel: "Cancel", stopOf: (name: string) => `Stop ${name}`,
@@ -47,7 +46,6 @@ const SAY = words(
   {
     notOurs: "Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.",
     yours: "Browser Anda", whose: (name) => `Browser ${name}`, attached: (name) => `dipakai ${name}`,
-    prev: "Halaman sebelumnya", next: "Halaman berikutnya", pageOf: (page, last) => `Halaman ${fmtInt(page)} dari ${fmtInt(last)}`,
     one:"browser", many: "browser", waits: () => "menunggu Anda", open: "terbuka", none: "Tidak ada yang terbuka",
     live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu…", blank: "Kosong",
     stopping: (name) => `menghentikan ${name}`, ask: (name) => `Hentikan ${name}?`, retry: "Coba lagi", stop: "Hentikan", cancel: "Tidak jadi", stopOf: (name) => `Hentikan ${name}`,
@@ -312,28 +310,14 @@ export function useBrowserList(on = true) {
 }
 export type BrowserListState = ReturnType<typeof useBrowserList>;
 
-/** Previous and Next under a list of more than one page. */
-function Pager({ page, last, onPage }: { page: number; last: number; onPage: (page: number) => void }) {
-  const t = SAY();
-  return (
-    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <Button size="icon-sm" variant="outline" className={TOUCH_ICON} aria-label={t.prev} disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft aria-hidden /></Button>
-      <span role="status" className="tabular-nums">{t.pageOf(page, last)}</span>
-      <Button size="icon-sm" variant="outline" className={TOUCH_ICON} aria-label={t.next} disabled={page >= last} onClick={() => onPage(page + 1)}><ChevronRight aria-hidden /></Button>
-    </div>
-  );
-}
-
 /** Browsers as rows: the ones we started, then the ones we detected; `size` at a time, as pages (`paged`) or with Show more. */
 function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, size, paged = false }: { label: string; list: BrowserList; state: BrowserListState; nameOf: ManagerNameOf; size: number; paged?: boolean }) {
   const now = useNow(SECOND_TICK_MS);
   const again = () => void reload();
   const rows = [...list.sessions.map((owned) => ({ owned })), ...list.seen.map((seen) => ({ seen }))];
   const grown = useShowMore(rows, { initial: size });
-  const [page, setPage] = useState(1);
-  const last = Math.max(1, Math.ceil(rows.length / size));
-  const at = Math.min(page, last); // browsers closed under the open page
-  const visible = paged ? rows.slice((at - 1) * size, at * size) : grown.visible;
+  const pages = usePager(rows, size);
+  const { visible } = paged ? pages : grown;
   const call =(s: BrowserSession) => { const id = liveDriverId(s); return id ? nameOf(id) : undefined; };
   return (
     <>
@@ -342,7 +326,7 @@ function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, 
           ? <OwnedRow key={r.owned.id} session={r.owned} feed={feed} connected={connected} now={now} call={call(r.owned)} onStopped={again} />
           : <SeenRow key={r.seen.id} seen={r.seen} feed={feed} connected={connected} now={now} onStopped={again} />))}
       </ul>
-      {paged ? last > 1 && <Pager page={at} last={last} onPage={setPage} /> : <ShowMore left={grown.left} onMore={grown.more} />}
+      {paged ? <Pager {...pages.pager} label={label} /> : <ShowMore left={grown.left} onMore={grown.more} />}
     </>
   );
 }

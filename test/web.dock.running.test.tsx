@@ -25,9 +25,9 @@ const team2: Partial<RunData> = { live: true, mood: "waiting", label: "Waiting o
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 describe("Working now", () => {
-  test("is gone when nothing runs, also with a team of ten free helpers", () => {
-    expect(dock()).not.toContain('id="dock-now"');
-    expect(dock({}, { team: team() })).not.toContain('id="dock-now"');
+  test("is one closed line when nothing runs and there is no team", () => {
+    expect(text(dock())).toContain("Working now Nobody is working");
+    expect(dock()).not.toContain('id="dock-now" open=""');
   });
   test("says who, on what and for how long, with one name for a helper, and its face in the head", () => {
     const out = dock(team2, { team: team() });

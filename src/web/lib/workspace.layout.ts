@@ -25,7 +25,7 @@ export const DOCK_ID = "chat-dock";
 export const WORK_BOARD_ID = "work-board";
 /**
  * The Overview's widgets (the dock's cards) in their default order, top to bottom: the registry a new widget joins. What needs the
- * owner first, what happened while he was away, then what happens now, what comes next, people, and the rest. A card shows only when it has something to say
+ * owner first, what happened while he was away, then what happens now, what comes next, people, and the rest. One with nothing to say is a closed line
  * (workspace.dock.rule.ts). A saved order wins; a widget it lacks joins at the end, but `needs` at the top with `since` after it (workspace.dock.order.ts).
  */
 export const DOCK_CARD_IDS = ["needs", "since", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"] as const;
@@ -33,8 +33,6 @@ export type DockCardId = (typeof DOCK_CARD_IDS)[number];
 /** What Customize widgets lists and can hide: the line about this chat in the column's head, then the cards. */
 export const DOCK_ITEM_IDS = ["session", ...DOCK_CARD_IDS] as const;
 export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
-/** Widgets that start hidden: the owner turns them on in Customize widgets (an install that predates one keeps it hidden). */
-export const DOCK_OPT_IN: readonly DockCardId[] = ["learning"];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
 export const dockTitles = words(
   {

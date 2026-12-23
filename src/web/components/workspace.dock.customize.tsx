@@ -11,13 +11,13 @@ const SAY = words(
   {
     overview: "Overview", news: (n: number) => `${n} new`, customize: "Customize widgets", states: { shown: "shown", soon: "shown soon", empty: "empty now" },
     counts: (shown: number, empty: number, off: number) => [shown && `${shown} shown`, empty && `${empty} empty now`, off && `${off} off`].filter(Boolean).join(", "),
-    lineAbove: "line above", always: "always shown", hint: "Empty ones hide, unless you turned them on or moved them.",
+    lineAbove: "line above", hint: "Empty ones stay as one line.",
     up: (title: string) => `Move ${title} up`, down: (title: string) => `Move ${title} down`, reset: "Reset to default", done: "Done",
   },
   {
     overview: "Ringkasan", news: (n) => `${fmtInt(n)} baru`, customize: "Atur widget", states: { shown: "tampil", soon: "segera tampil", empty: "kosong" },
     counts: (shown, empty, off) => [shown && `${shown} tampil`, empty && `${empty} kosong`, off && `${off} nonaktif`].filter(Boolean).join(", "),
-    lineAbove: "baris di atas", always: "selalu tampil", hint: "Yang kosong disembunyikan, kecuali yang Anda nyalakan atau pindahkan.",
+    lineAbove: "baris di atas", hint: "Yang kosong tetap ada sebagai satu baris.",
     up: (title) => `Naikkan ${title}`, down: (title) => `Turunkan ${title}`, reset: "Kembalikan ke bawaan", done: "Selesai",
   },
 );
@@ -27,8 +27,6 @@ export interface CustomizeProps {
   /** The line about this chat, then the cards in the saved order, hidden ones included. */
   widgets: readonly DockItemId[];
   hidden: readonly DockItemId[];
-  /** The cards the owner turned on or moved: they stay when they have nothing to say. */
-  kept: readonly DockCardId[];
   /** What each ticked card does now, as the column draws it; absent while that is not known. */
   states?: Partial<Record<DockCardId, WidgetState>>;
   onShow: (id: DockItemId, on: boolean) => void;
@@ -83,14 +81,13 @@ function widgetsLine(cards: readonly DockCardId[], hidden: readonly DockItemId[]
 }
 
 /** The open panel: what is on screen, then a Show checkbox and Up/Down per widget, Reset to default and Done. */
-export function CustomizePanel({ id, widgets, hidden, kept, states = {}, onShow, onMove, onReset, changed, onClose }: CustomizeProps & { id: string; onClose: () => void }) {
+export function CustomizePanel({ id, widgets, hidden, states = {}, onShow, onMove, onReset, changed, onClose }: CustomizeProps & { id: string; onClose: () => void }) {
   const cards = widgets.filter((w): w is DockCardId => w !== "session");
   const t = SAY();
   /** The one word after a title. */
   const word = (w: DockItemId): string | undefined => {
     if (w === "session") return t.lineAbove;
     if (hidden.includes(w)) return undefined;
-    if (kept.includes(w)) return t.always;
     return states[w] && t.states[states[w]];
   };
   return (

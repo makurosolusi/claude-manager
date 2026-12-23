@@ -31,12 +31,18 @@ afterEach(() => { store.clear(); g.localStorage = real; });
 const OLD = "work,reminders,nextup,running,browser,team,session,files,notes,jobs,learning,threads,telegram,contacts".split(",");
 const ids = (list: readonly string[]) => list.join(",");
 
-describe("the rule: a card shows only when it has something to say", () => {
-  test("nothing going on: no card at all, not eleven empty ones", () => {
-    expect(cards(dock())).toEqual([]);
+describe("the rule: a card with nothing to say is one closed line, none ever vanishes", () => {
+  /** The ids of the cards that are open. */
+  const open = (html: string) => cards([...html.matchAll(/<details id="dock-[a-z]+" open=""/g)].map((m) => m[0]).join(""));
+  const LINES = layout.DOCK_CARD_IDS.filter((id) => id !== "needs" && id !== "files"); // Needs you has its own calm line, Results needs a chat's files
+  test("nothing going on: every card as a line", () => {
+    expect(cards(dock())).toEqual(LINES);
+    expect(open(dock())).toEqual([]);
   });
-  test("a task waits: only Work", () => {
-    expect(cards(dock({ board: board([{ id: "T-1", text: "Pay", state: "review" }]) }))).toEqual(["work"]);
+  test("a task waits: only Work is open", () => {
+    const out = dock({ board: board([{ id: "T-1", text: "Pay", state: "review" }]) });
+    expect(open(out)).toEqual(["work"]);
+    expect(cards(out)).toEqual(LINES);
   });
   test("this chat is one line in the head, never a card with three rows of nothing", () => {
     const out = dock({ session: { model: "claude-opus-4-7", usedPct: 38, costUsd: 0.42, today: { usd: 3.1, at: Date.now() } } });
@@ -59,7 +65,7 @@ describe("what the owner stored keeps its meaning", () => {
   });
   test("a merged card is hidden only when all its parts were hidden", () => {
     seeded({ [order.DOCK_HIDDEN_KEY]: "running,reminders,jobs,contacts,session" });
-    expect(ids(order.readHidden())).toBe("session,coming,learning");
+    expect(ids(order.readHidden())).toBe("session,coming");
   });
   test("and collapsed only when all its parts were collapsed", () => {
     seeded({ [layout.DOCK_CARDS_KEY]: "threads,contacts,running,work" });
@@ -69,17 +75,15 @@ describe("what the owner stored keeps its meaning", () => {
     seeded({ [order.DOCK_HIDDEN_KEY]: "session" });
     expect(dock()).not.toContain("Opus 4.7");
   });
-  test("a card he placed himself stays, as one closed line; the ones he never touched go", () => {
+  test("a card he placed himself keeps its place", () => {
     seeded({ [order.DOCK_ORDER_KEY]: ids(["telegram", ...OLD.filter((x) => x !== "telegram")]) });
-    const out = dock();
-    expect(cards(out)).toEqual(["telegram"]);
-    expect(out).not.toContain('<details id="dock-telegram" open');
+    expect(cards(dock())[1]).toBe("telegram"); // under Since you left
   });
-  test("Next up turned on leaves no empty card behind; Learning stays only for an owner who moved it", () => {
+  test("Next up is gone, also where it was turned on; Learning is there unless he hid it", () => {
     seeded({ [order.DOCK_OPTIN_KEY]: "nextup" });
-    expect(cards(dock())).toEqual([]);
-    expect(ids(order.readHidden())).toBe("learning");
-    seeded({ [order.DOCK_ORDER_KEY]: ids(["learning", ...OLD.filter((x) => x !== "learning")]) });
-    expect(order.readHidden()).not.toContain("learning" as never);
+    expect(cards(dock())).not.toContain("nextup");
+    expect(cards(dock())).toContain("learning");
+    seeded({ [order.DOCK_HIDDEN_KEY]: "learning" });
+    expect(cards(dock())).not.toContain("learning");
   });
 });

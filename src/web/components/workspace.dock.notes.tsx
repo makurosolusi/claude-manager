@@ -5,7 +5,8 @@ import { actorOf, authorKind, authorName } from "../../notes/notes.author.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { NoteKindIcon } from "@/components/notes.filter.tsx";
-import { ShowMore, SHOW_MORE_WIDGET, useShowMore } from "@/components/show.more.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { ShowMore, SHOW_MORE_PANEL, SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { cardCount, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -21,7 +22,7 @@ import { COULDNT, useDockRead } from "@/lib/workspace.dock.read.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { BADGE_POLL_MS, changedSince, readSeen, SEEN_KEY } from "@/lib/workspace.floats.ts";
 
-/** Notes the widget lists before Show more (pinned first, then newest); See all opens the Notes page. */
+/** Notes the widget lists a page (pinned first, then newest); See all opens the Notes page. */
 export const NOTES_SHOWN = SHOW_MORE_WIDGET;
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -34,14 +35,14 @@ const SAY = words(
     wrote: (who: string, when: string) => `${who} wrote a note ${when}`, lastBy: (count: number | null, who: string, when: string) => `${count === null ? "" : `${count} new notes, `}the last by ${who} ${when}`,
     ago: (iso: string, now: number) => ago(iso, now), agoInSentence: (iso: string, now: number) => ago(iso, now).toLowerCase(), // "Just now" stands inside a sentence here
     emptyTitle: "No notes yet", emptyLine: "Ideas, meeting notes and decisions, yours and your managers'.", create: "New note", pinned: "Pinned", list: "Notes", seeAll: "See all",
-    start: "start a note", starting: "Starting…", stale: "the notes", loading: "Loading notes", newList: "New notes",
+    start: "start a note", starting: "Starting…", stale: "the notes", loading: "Loading notes",
   },
   {
     one: "catatan", many: "catatan", total: (n) => `${fmtInt(n)} catatan`, fresh: (n) => `${fmtInt(n)} baru`, you: "Anda",
     wrote: (who, when) => `${who} menulis catatan ${when}`, lastBy: (count, who, when) => `${count === null ? "" : `${fmtInt(count)} catatan baru, `}terakhir oleh ${who} ${when}`,
     ago: (iso, now) => agoId(iso, now), agoInSentence: (iso, now) => agoId(iso, now),
     emptyTitle: "Belum ada catatan", emptyLine: "Ide, catatan rapat, dan keputusan, dari Anda dan para manager.", create: "Catatan baru", pinned: "Disematkan", list: "Catatan", seeAll: "Lihat semua",
-    start: "membuat catatan", starting: "Membuat…", stale: "catatan", loading: "Memuat catatan", newList: "Catatan baru",
+    start: "membuat catatan", starting: "Membuat…", stale: "catatan", loading: "Memuat catatan",
   },
 );
 
@@ -79,8 +80,8 @@ const useNotesRead = (on: boolean) => useDockRead(() => listNotes({ limit: NOTES
 type NotesRead = ReturnType<typeof useNotesRead>;
 
 /** The rows: kind icon and title (2 lines, full on hover), a 1-line preview, then a recording's length, who wrote it (when known) and when; a row opens the note in the Notes panel. */
-export function NotesView({ items, now, nameOf = () => undefined, onOpen = openNotesPanel, onNew }: { items: readonly NoteMeta[]; now: number; nameOf?: ManagerNameOf; onOpen?: (id: string) => void; onNew?: () => void }) {
-  const { visible, left, more } = useShowMore(sortNotes(items), { initial: NOTES_SHOWN });
+export function NotesView({ items, now, size = NOTES_SHOWN, nameOf = () => undefined, onOpen = openNotesPanel, onNew }: { items: readonly NoteMeta[]; now: number; /** Rows a page. */ size?: number; nameOf?: ManagerNameOf; onOpen?: (id: string) => void; onNew?: () => void }) {
+  const { visible, pager } = usePager(sortNotes(items), size);
   const t = SAY();
   if (!items.length) {
     return <EmptyState size="compact" icon={NotebookPen} title={t.emptyTitle} line={t.emptyLine} action={onNew ? { label: t.create, onClick: onNew } : undefined} />;
@@ -109,13 +110,14 @@ export function NotesView({ items, now, nameOf = () => undefined, onOpen = openN
           );
         })}
       </ul>
-      <ShowMore left={left} onMore={more} seeAll={{ href: "#/notes", label: t.seeAll }} />
+      <Pager {...pager} label={t.list} />
+      <ShowMore left={0} onMore={() => {}} seeAll={{ href: "#/notes", label: t.seeAll }} />
     </div>
   );
 }
 
 /** Every note, with New note. */
-function NotesBody({ read, nameOf, onOpen = openNotesPanel }: { read: NotesRead; nameOf: ManagerNameOf; onOpen?: (id: string) => void }) {
+function NotesBody({ read, nameOf, size, onOpen = openNotesPanel }: { read: NotesRead; nameOf: ManagerNameOf; size?: number; onOpen?: (id: string) => void }) {
   const now = useNow();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -135,53 +137,28 @@ function NotesBody({ read, nameOf, onOpen = openNotesPanel }: { read: NotesRead;
       {problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{problem}</p>}
       <StaleNote what={t.stale} facts={read} onRetry={() => void read.reload()} />
       {!data && !read.fail && <Skeleton label={t.loading}className="h-10" />}
-      {data && <NotesView items={data.items} now={now} nameOf={nameOf} onOpen={onOpen} onNew={() => void create()} />}
+      {data && <NotesView items={data.items} now={now} size={size} nameOf={nameOf} onOpen={onOpen} onNew={() => void create()} />}
     </div>
   );
 }
 
-/**
- * The Notes card: only what a manager wrote here lately. An owner who turned it on (`kept`) has every note, as one line while no
- * manager wrote anything new.
- */
-export function useNotesCard(on: boolean, kept: boolean, { chat, root }: { chat?: string; root?: string }): CardView {
+/** The Notes card: the latest notes, his and the managers'; the closed line says first what a manager wrote here lately. */
+export function useNotesCard(on: boolean, { chat, root }: { chat?: string; root?: string }): CardView {
   const read = useNotesRead(on);
   const now = useNow();
   const nameOf = useManagerNames();
   const news = managerNotes(read.data?.items ?? [], { chat, root, now });
-  const fresh = kept && read.data ? changedSince(read.data.items, readSeen(SEEN_KEY.notes, now)) : 0;
-  const listed = kept ? read.data : { items: news, total: news.length };
-  const count = !read.data || read.fail || !listed ? undefined : notesCount(listed);
+  const fresh = read.data ? changedSince(read.data.items, readSeen(SEEN_KEY.notes, now)) : 0;
+  const count = !read.data || read.fail ? undefined : notesCount(read.data);
   return {
-    facts: { content: news.length > 0, loading: on && !read.data && !read.fail, fail: read.fail, okAt: read.okAt },
+    facts: { content: (read.data?.items.length ?? 0) > 0, still: news.length === 0, loading: on && !read.data && !read.fail, fail: read.fail, okAt: read.okAt },
     count,
-    meta: noteNews(news, nameOf, now, count) || (kept ? notesMeta(read.data?.total ?? 0, fresh, count) : ""),
-    body: kept ? <NotesBody read={read} nameOf={nameOf} />
-      : <><StaleNote what={SAY().stale} facts={read}onRetry={() => void read.reload()} /><NewsRows news={news} now={now} nameOf={nameOf} /></>,
+    meta: noteNews(news, nameOf, now, count) || notesMeta(read.data?.total ?? 0, fresh, count) || (read.data?.items.length === 0 ? SAY().emptyTitle : ""),
+    body: <NotesBody read={read} nameOf={nameOf} />,
   };
-}
-
-/** A manager's new notes, two lines each: the title, then who wrote it and when. A row opens the note in the Notes panel. */
-function NewsRows({ news, now, nameOf }: { news: readonly NoteMeta[]; now: number; nameOf: ManagerNameOf }) {
-  const { visible, left, more } = useShowMore(news, { initial: NOTES_SHOWN });
-  return (
-    <>
-      <ul aria-label={SAY().newList}className="-m-2 flex min-w-0 flex-col">
-        {visible.map((n) => (
-          <li key={n.id} className="min-w-0">
-            <button type="button" title={titleOf(n)} onClick={() => openNotesPanel(n.id)} className={cn("flex w-full min-w-0 flex-col rounded-md px-2 py-1 text-left hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
-              <span className="w-full truncate text-sm">{titleOf(n)}</span>
-              <span className="w-full truncate text-xs text-muted-foreground">{noteNews([n], nameOf, now)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <ShowMore left={left} onMore={more} />
-    </>
-  );
 }
 
 /** The expanded layer: every note, with its own reading; `onOpen` first closes the layer, so the Notes panel is not under a modal. */
 export function NotesPanel({ onOpen }: { onOpen?: (id: string) => void }) {
-  return <NotesBody read={useNotesRead(true)} nameOf={useManagerNames()} onOpen={onOpen} />;
+  return <NotesBody read={useNotesRead(true)} nameOf={useManagerNames()} size={SHOW_MORE_PANEL} onOpen={onOpen} />;
 }

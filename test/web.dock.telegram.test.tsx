@@ -12,7 +12,7 @@ const page = (over: Partial<TgHistoryPage> = {}): TgHistoryPage => ({ messages: 
 const view = (p: TgHistoryPage | null, error: string | null = null) => renderToStaticMarkup(createElement(TelegramWidgetView, { page: p, error, onRetry: () => {} }));
 
 describe("the Telegram widget", () => {
-  test("has something to say only when a message of the last day could not be sent", () => {
+  test("names a message of the last day that could not be sent", () => {
     const now = new Date(2026, 11, 19, 12).getTime();
     const p = page({ messages: [msg(1), msg(2), msg(4, { status: "dropped", text: "The report" }), msg(6, { status: "dropped", at: new Date(2026, 11, 17).toISOString() })] });
     const rows = unsent(p, now);
@@ -22,12 +22,12 @@ describe("the Telegram widget", () => {
     const out = renderToStaticMarkup(createElement(UnsentView, { rows }));
     expect(out).toContain("1 message could not be sent");
     expect(out).toContain("The report");
-    expect(out).toMatch(/href="#\/inbox\?c=telegram"[^>]*>Open Telegram</);
   });
 
-  test("shows the last 3 messages as small two-line bubbles, media as a label, then See all", () => {
-    const out = view(page({ messages: [msg(1), msg(2), msg(3), msg(4, { text: "", media: { type: "video", name: "", bytes: 1, file: "4.mp4" } })] }));
-    expect(TELEGRAM_WIDGET_SHOWN).toBe(3);
+  test("shows the last 5 messages as small two-line bubbles, media as a label, then the pages and See all", () => {
+    const out = view(page({ messages: [msg(1), msg(2), msg(3), msg(5), msg(7), msg(8, { text: "", media: { type: "video", name: "", bytes: 1, file: "4.mp4" } })] }));
+    expect(TELEGRAM_WIDGET_SHOWN).toBe(5);
+    expect(out).toContain("1–5 of 6");
     expect(out).not.toContain("message 1");
     expect(out).toContain("message 2");
     expect(out).toContain("message 3");

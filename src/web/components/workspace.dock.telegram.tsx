@@ -2,7 +2,8 @@ import { Send } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
 import { cardCount, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
-import { ShowMore } from "@/components/show.more.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { fmtInt } from "@/lib/format.ts";
 import { useNow } from "@/lib/now.ts";
@@ -15,9 +16,9 @@ import type { TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
 
 /** The widget reads the newest messages this often while the tab is visible. */
 export const TELEGRAM_WIDGET_POLL_MS = 30_000;
-/** Messages the widget shows. */
-export const TELEGRAM_WIDGET_SHOWN = 3;
-/** Newest messages looked at for one that could not be sent. */
+/** Messages the widget shows a page. */
+export const TELEGRAM_WIDGET_SHOWN = SHOW_MORE_WIDGET;
+/** Newest messages read: the pages, and one that could not be sent. */
 const RECENT = 30;
 /** A message that could not be sent is news for this long. */
 const UNSENT_MS = 24 * 3_600_000;
@@ -29,24 +30,26 @@ const SAY = words(
     loadFailed: "Couldn't load Telegram", load: "load the conversation", retry: "Try again", loading: "Loading Telegram", off: "The background service is off", again: "Retry",
     unlinked: "Telegram is not linked", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
     one: "message not sent", many: "messages not sent", unsent: "could not be sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
-    unsentList: "Telegram messages that could not be sent", open: "Open Telegram", stale: "Telegram", none: "No messages",
+    unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages",
   },
   {
     loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", loading: "Memuat Telegram", off: "Layanan latar belakang mati", again: "Coba lagi",
     unlinked: "Telegram belum terhubung", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
     one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsent: "tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
-    unsentList: "Pesan Telegram yang tidak terkirim", open: "Buka Telegram", stale: "Telegram", none: "Belum ada pesan",
+    unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan",
   },
 );
 
 /** The last messages as small bubbles, then See all (the Inbox's Telegram conversation), like the other widgets; Set up when not linked. */
 export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPage | null; error: string | null; onRetry: () => void }) {
   const t = SAY();
+  // The first page has the newest ones; each page reads downwards, like the conversation.
+  const { visible, pager } = usePager(page ? chatRows(page).reverse() : [], TELEGRAM_WIDGET_SHOWN);
+  const rows = visible.reverse();
   if (!page && error) return <EmptyState size="compact" title={t.loadFailed} line={COULDNT()(t.load, error)} action={{ label: t.retry, onClick: onRetry }} />;
   if (!page) return <div role="status" aria-busy className="flex flex-col gap-1.5"><span className="sr-only">{t.loading}</span><SkeletonBar className="h-6 w-2/3 rounded-xl" /><SkeletonBar className="h-6 w-1/2 self-end rounded-xl" /></div>;
   if (page.hostDown) return <EmptyState size="compact" title={t.off} action={{ label: t.again, onClick: onRetry }} />;
   if (!page.linked) return <EmptyState size="compact" icon={Send} title={t.unlinked} action={{ label: t.setUp, href: TELEGRAM_SETTINGS_HREF }} />;
-  const rows = chatRows(page).slice(-TELEGRAM_WIDGET_SHOWN);
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {rows.length ? (
@@ -54,6 +57,7 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
           {rows.map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
         </ul>
       ) : <p className="text-xs text-muted-foreground">{t.empty}</p>}
+      <Pager {...pager} label={t.latest} />
       <ShowMore left={0} onMore={NO_MORE} seeAll={{ href: inboxPartHref("/telegram"), label: t.seeAll }} />
     </div>
   );
@@ -68,7 +72,7 @@ export const telegramCount = (failed: readonly ChatMsg[]) => cardCount(failed.le
 /** "1 message could not be sent"; beside `count`, only "could not be sent". */
 export const unsentText = (n: number, count?: CardCount): string => (n === count?.n ? SAY().unsent : SAY().unsentCount(n));
 
-/** The messages that could not be sent, and the conversation one click away. */
+/** The messages that could not be sent, above the latest ones. */
 export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
@@ -76,23 +80,27 @@ export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
       <ul aria-label={SAY().unsentList}className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
         {rows.slice(0, TELEGRAM_WIDGET_SHOWN).map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
       </ul>
-      <ShowMore left={0} onMore={NO_MORE} seeAll={{ href: inboxPartHref("/telegram"), label: SAY().open }} />
     </div>
   );
 }
 
-/** The Telegram card: only when a message could not be sent. An owner who turned it on (`kept`) has the last messages. */
-export function useTelegramCard(on: boolean, kept: boolean): CardView {
+/** The Telegram card: what could not be sent, then the latest messages. */
+export function useTelegramCard(on: boolean): CardView {
   const { data: page, fail, okAt, reload } = useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS });
   const failed = unsent(page, useNow());
   const facts = { loading: on && !page && !fail, fail, okAt };
   const count = fail ? undefined : telegramCount(failed);
-  if (!kept) return { facts: { ...facts, content: failed.length > 0 }, count, meta: failed.length ? unsentText(failed.length, count) : "", body: failed.length ? <UnsentView rows={failed} /> : <StaleNote what={SAY().stale} facts={facts} onRetry={() => void reload()} /> };
   return {
-    facts: { ...facts, content: !!page?.linked && chatRows(page).length > 0 },
+    facts: { ...facts, content: !!page?.linked && chatRows(page).length > 0, still: failed.length === 0 },
     count,
     meta: failed.length ? unsentText(failed.length, count) : widgetMeta(page) || SAY().none,
-    body: <TelegramWidgetView page={page} error={fail && !fail.offline ? fail.message : null} onRetry={() => void reload()} />,
+    body: (
+      <>
+        {page && <StaleNote what={SAY().stale} facts={facts} onRetry={() => void reload()} />}
+        {failed.length > 0 && <UnsentView rows={failed} />}
+        <TelegramWidgetView page={page} error={fail && !fail.offline ? fail.message : null} onRetry={() => void reload()} />
+      </>
+    ),
   };
 }
 

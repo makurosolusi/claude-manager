@@ -107,11 +107,11 @@ function LearningBody({ data, onPage }: { data: ReturnType<typeof useLearning>; 
 
 const useLearning = (on: boolean) => useApi<LearningStats>(on ? "/api/learning" : null, {}, useNow(LEARNING_POLL_MS));
 
-/** The Learning widget, only for an owner who turned it on: "Is my manager getting smarter?" Trends of the last 14 days against the 14 before. */
+/** The Learning widget: "Is my manager getting smarter?" Trends of the last 14 days against the 14 before. */
 export function useLearningCard(on: boolean): CardView {
   const data = useLearning(on);
   return {
-    facts: { content: !!data.data, loading: data.loading, fail: data.error ? failOf(data.error) : null, okAt: data.okAt },
+    facts: { content: !!data.data, still: true, loading: data.loading, fail: data.error ? failOf(data.error) : null, okAt: data.okAt },
     meta: learningMeta(data.data), body: <LearningBody data={data} />,
   };
 }

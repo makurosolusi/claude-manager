@@ -198,7 +198,7 @@ describe("widget order and titles", () => {
   test("a task only in progress is Working now's news while somebody works, and Work's when nobody does", () => {
     const doing = board([{ id: "T-1", text: "Pay", state: "doing" }]);
     const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
-    expect(dock(true, { run, board: doing })).not.toContain('id="dock-work"');
-    expect(dock(true, { board: doing })).toContain('id="dock-work"');
+    expect(dock(true, { run, board: doing })).not.toContain('id="dock-work" open=""');
+    expect(dock(true, { board: doing })).toContain('id="dock-work" open=""');
   });
 });

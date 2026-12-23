@@ -11,6 +11,11 @@ import { DEFAULT_PREFS } from "../src/web/lib/workspace.sidebar.use.ts";
 import type { Bot } from "../src/web/lib/workspace.team.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import { ChatOptionsView } from "../src/web/components/workspace.chips.tsx";
+import { NotesView } from "../src/web/components/workspace.dock.notes.tsx";
+import { latestTalks, TalkRows } from "../src/web/components/workspace.dock.people.tsx";
+import { TelegramWidgetView } from "../src/web/components/workspace.dock.telegram.tsx";
+import { readHidden } from "../src/web/lib/workspace.dock.order.ts";
+import { DOCK_CARD_IDS } from "../src/web/lib/workspace.layout.ts";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { TeamRecap } from "../src/web/components/workspace.reply.tsx";
 import { SessionLine } from "../src/web/components/workspace.dock.session.tsx";
@@ -135,6 +140,42 @@ describe("20: the chats under every project", () => {
     expect(html.match(/>Chat w\d</g)).toHaveLength(5);
     expect(text(html)).toContain("+2 more");
     expect(html).not.toContain("Chat a");
+  });
+});
+
+describe("15: an empty Overview card stays as one calm line", () => {
+  test("every card he did not hide is on screen, closed, and says so", () => {
+    const out = dock();
+    const drawn = [...out.matchAll(/<details id="dock-([a-z]+)"( open="")?/g)].filter((m) => m[1] !== "session");
+    expect(drawn.map((m) => m[1])).toEqual(DOCK_CARD_IDS.filter((id) => id !== "needs" && id !== "files"));
+    expect(drawn.some((m) => m[2])).toBe(false);
+  });
+});
+
+describe("18: fuller cards, five rows and then pages", () => {
+  const rows = (html: string, list: string) => new RegExp(`<ul aria-label="${list}"[^>]*>([\\s\\S]*?)</ul>`).exec(html)?.[1]?.match(/<li/g)?.length ?? 0;
+  test("Notes: the latest notes, also his own", () => {
+    const items = Array.from({ length: 7 }, (_, n) => ({ id: `n${n}`, project: "_global", path: "", title: `Note ${n}`, tags: [], pinned: false, template: "none", created: ago(n), updated: ago(n), createdBy: "owner" })) as never;
+    const out = renderToStaticMarkup(createElement(NotesView, { items, now: NOW, onOpen: noop }));
+    expect(rows(out, "Notes")).toBe(5);
+    expect(text(out)).toContain("1–5 of 7");
+  });
+  test("Telegram: the latest messages, the newest page first and in reading order", () => {
+    const messages = Array.from({ length: 7 }, (_, n) => ({ id: n + 1, at: ago(7 - n), from: "owner", kind: "message", text: `message ${n + 1}`, replyTo: null, media: null, buttons: [], forwarded: false, viaDashboard: false, status: "received" }));
+    const out = renderToStaticMarkup(createElement(TelegramWidgetView, { page: { messages, more: false, queued: [], linked: true, bot: { name: "Bot", username: "bot" } } as never, error: null, onRetry: noop }));
+    expect([...out.matchAll(/message (\d)/g)].map((m) => m[1]).filter((n, i, all) => all.indexOf(n) === i)).toEqual(["3", "4", "5", "6", "7"]);
+    expect(text(out)).toContain("1–5 of 7");
+  });
+  test("People: the latest conversations, not only the unread ones", () => {
+    const talk = (n: number, over: object = {}) => ({ id: `t:${n}`, kind: "thread", title: `Talk ${n}`, detail: "", lastAt: NOW - n * 1000, unread: 0, waiting: 0, paused: false, muted: false, group: "friend", people: [], ask: null, desk: null, last: null, ...over });
+    const out = renderToStaticMarkup(createElement(TalkRows, { talks: Array.from({ length: 7 }, (_, n) => talk(n)) as never }));
+    expect(rows(out, "Conversations")).toBe(5);
+    expect(text(out)).toContain("1–5 of 7");
+    expect(latestTalks([talk(1), talk(2, { unread: 1 }), talk(0)] as never).map((c) => c.id)).toEqual(["t:2", "t:0", "t:1"]);
+  });
+  test("Learning is a card again, for everybody who did not hide it", () => {
+    expect(readHidden()).toEqual([]);
+    expect(dock()).toContain('id="dock-learning"');
   });
 });
 

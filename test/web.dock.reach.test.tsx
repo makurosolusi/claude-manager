@@ -68,9 +68,9 @@ describe("the list", () => {
   });
 });
 
-test("the card is on screen once it was read, also with nothing new; before that, and where contacts may not be read, as before", () => {
-  const place = (f: Parameters<typeof peopleFacts>[0]) => placeOf(peopleFacts(f), false);
+test("the whole card is on screen once it was read, also with nothing new; before that, and where contacts may not be read, one line", () => {
+  const place = (f: Parameters<typeof peopleFacts>[0]) => placeOf(peopleFacts(f), true);
   const none = { talks: [], contacts: [], loading: false, fail: null, okAt: NOW };
   expect(place({ ...none, peers: overview([]) })).toBe("card");
-  expect(place({ ...none, peers: null })).toBe("none");
+  expect(place({ ...none, peers: null })).toBe("line");
 });
