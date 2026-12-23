@@ -31,7 +31,7 @@ const SAY = words(
   {
     yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", accept: "Terima", takeOver: "Ambil alih", resume: "Lanjutkan",
     connections: "Buka Koneksi", budget: "Buka anggaran", again: "Jalankan lagi", close: (n) => (n > 1 ? `Tutup ${fmtInt(n)}` : "Tutup"),
-    unknown: "tidak diketahui", risk: (risk) => `risiko ${risk}`,
+    unknown: "tidak diketahui", risk: (risk) => `risiko ${({ low: "rendah", medium: "sedang", high: "tinggi" } as Record<string, string>)[risk] ?? risk}`,
     source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
     listed: (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} dan ${names.at(-1)}`),
     clear: "Semua beres. Tidak ada yang menunggu Anda.", failed: "Tidak bisa memeriksa apa yang menunggu Anda.", checking: "Memeriksa apa yang menunggu Anda…",
