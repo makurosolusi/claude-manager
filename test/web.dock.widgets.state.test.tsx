@@ -35,7 +35,7 @@ describe("the line on top of Customize widgets equals the cards drawn", () => {
   test("all empty: each stays as a line", () => {
     const c = column(quiet);
     expect([c.shown, c.off]).toEqual([0, 0]);
-    expect(c.drawn).toBe(DOCK_CARD_IDS.length - 2); // no Results without a chat's files, and Needs you has its own calm line
+    expect(c.drawn).toBe(DOCK_CARD_IDS.length - 3); // no Video while none is open, no Results without a chat's files, and Needs you has its own calm line
     expect(c.empty).toBeGreaterThan(0);
     expect(rows(c.out, "empty now")).toBe(c.empty);
   });

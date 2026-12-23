@@ -20,6 +20,8 @@ export type BrowserSession = SessionRec & {
   chat?: string | null;
   signals?: SessionSignals | null;
   anomalies?: Anomaly[];
+  /** The video of the right-hand panel (video.widget.ts): not listed or counted as a browser. */
+  video?: boolean;
 };
 
 /**
@@ -91,7 +93,9 @@ function listOf<T>(body: unknown, key: string): T[] {
   const inner = (body as Record<string, unknown> | null | undefined)?.[key];
   return Array.isArray(inner) ? (inner as T[]) : [];
 }
-export const sessionsOf = (body: unknown): BrowserSession[] => listOf<BrowserSession>(body, "sessions");
+/** The sessions that are browsers to the owner: all but the panel's video. */
+export const withoutVideo = (sessions: readonly BrowserSession[]): BrowserSession[] => sessions.filter((s) => !s.video);
+export const sessionsOf = (body: unknown): BrowserSession[] => withoutVideo(listOf<BrowserSession>(body, "sessions"));
 export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(body, "profiles");
 
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */

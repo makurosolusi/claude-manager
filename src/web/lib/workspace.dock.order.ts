@@ -15,7 +15,8 @@ export function orderCards(saved: readonly string[], all: readonly DockCardId[] 
   const known = new Set<string>(all);
   const first = [...new Set(saved.map(today))].filter((id): id is DockCardId => known.has(id));
   const rest = all.filter((id) => !first.includes(id));
-  const placed = [...rest.filter((id) => id === "needs"), ...first].flatMap((id): DockCardId[] => (id === "needs" && rest.includes("since") ? [id, "since"] : [id]));
+  // The video starts above even that: he just asked for it, and it is there only while one is open.
+  const placed = [...rest.filter((id) => id === "video"), ...rest.filter((id) => id === "needs"), ...first].flatMap((id): DockCardId[] => (id === "needs" && rest.includes("since") ? [id, "since"] : [id]));
   return [...placed, ...rest.filter((id) => !placed.includes(id))];
 }
 

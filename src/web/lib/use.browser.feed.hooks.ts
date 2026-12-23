@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
-import type { BrowserError, BrowserSession } from "./browser.view.ts";
+import { withoutVideo, type BrowserError, type BrowserSession } from "./browser.view.ts";
 import { BrowserFeed } from "./use.browser.feed.ts";
 
 /** What the page shows from the feed. */
@@ -22,7 +22,7 @@ export function useBrowserFeed(create: () => BrowserFeed = () => new BrowserFeed
   useEffect(() => {
     if (!enabled) return;
     const f = create();
-    const stops = [f.on("sessions", setSessions), f.on("connection", setConnected), f.on("error", setError)];
+    const stops = [f.on("sessions", (rows) => setSessions(withoutVideo(rows))),f.on("connection", setConnected), f.on("error", setError)];
     setFeed(f);
     return () => { stops.forEach((s) => s()); f.close(); setFeed(null); setConnected(false); setSessions(null); };
   }, [enabled]);
