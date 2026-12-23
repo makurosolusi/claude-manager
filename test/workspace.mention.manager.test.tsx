@@ -64,9 +64,9 @@ describe("manager mentions", () => {
   });
   test("text that matches nobody gets one quiet line, without options", () => {
     const menu = atMenu(overview, undefined, "Makefile");
-    expect(menu).toEqual({ groups: [], items: [], lines: ["Nobody by that name"] });
+    expect(menu).toEqual({ groups: [], items: [], lines: ["Nothing by that name"] });
     const out = renderToStaticMarkup(createElement(ManagerMenu, { listId: "l", ...menu, active: 0, onPick: () => {}, onHover: () => {} }));
-    expect(out).toContain("Nobody by that name");
+    expect(out).toContain("Nothing by that name");
     expect(out).not.toContain('role="option"');
   });
   test("a line with no options takes Esc only; Enter, Tab and arrows stay the box's", () => {
@@ -113,10 +113,11 @@ describe("manager mentions", () => {
       globalThis.fetch = real;
     }
   });
-  test("an @ that starts a word opens it; an e-mail, a word or a file path does not", () => {
+  test("an @ that starts a word opens it; a file path too; an e-mail, a full address or a word does not", () => {
     expect(atQuery("@")).toBe("");
     expect(atQuery("ask @pea")).toBe("pea");
-    for (const text of ["a@b", "sari@acme.co", "see @src/x.ts", "@pea done", "plain"]) expect(atQuery(text)).toBeNull();
+    expect(atQuery("see @src/x.ts")).toBe("src/x.ts");
+    for (const text of ["a@b", "sari@acme.co", "@peacock@tracea.office", "@pea done", "plain"]) expect(atQuery(text)).toBeNull();
   });
   test("filters by name, project and device, and a pick replaces the typed word", () => {
     const all = managerChoices(overview);

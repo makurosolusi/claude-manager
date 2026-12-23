@@ -7,7 +7,8 @@ import type { CallbackGrant, PairCandidate, TelegramCallbacks, TelegramPairing }
 import { FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
 import { voiceOnWords, type Listened } from "./telegram.listen.ts";
 import type { ProfileScreens } from "./telegram.profile.ts";
-import { allNotice, answerPressed, isYesToAll, redactShapes, type Redact } from "./telegram.questions.ts";
+import { isYesToAll } from "../tasks/questions.detect.ts";
+import { allNotice, answerPressed, redactShapes, type Redact } from "./telegram.questions.ts";
 import { clipText } from "./telegram.text.ts";
 import type { OutItem, TgApi, TgCallbackQuery, TgMessage, TgUpdate } from "./telegram.types.ts";
 export { AFK_NOTE, AFK_PHOTO_HINT, FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";

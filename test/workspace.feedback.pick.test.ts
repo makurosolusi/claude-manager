@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { FB_MAX, fbInsert, fbQuery, filterFb, withFb } from "../src/web/lib/workspace.feedback.pick.ts";
+import { FB_MAX, fbInsert, fbQuery, filterFb } from "../src/web/lib/workspace.feedback.pick.ts";
 import type { InboxRow } from "../src/web/lib/feedback.client.ts";
 
 const row = (id: number, o: Partial<InboxRow> = {}): InboxRow => ({
@@ -43,8 +43,4 @@ describe("fbInsert", () => {
     expect(out).not.toContain("\n");
     expect(out).not.toContain("`");
     expect(out.length).toBeLessThan(200);
-  });
-  test("withFb replaces only the trailing word", () => {
-    expect(withFb("fix #fb1", row(1, { title: "T" }))).toBe("fix feedback report #1 (bug: T) ");
-  });
-});
+  });});

@@ -17,7 +17,7 @@ interface Props {
 export function SlashMenu({ listId, items, active, onPick, onHover }: Props) {
   return (
     <ul id={listId} role="listbox" aria-label="Commands and skills" className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-64 overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-md">
-      {items.length === 0 && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">No matching command</li>}
+      {items.length === 0 && <li role="presentation" className="px-3 py-2 text-sm text-muted-foreground">Nothing by that name</li>}
       {items.map((it, i) => {
         const Icon = it.kind === "skill" ? Sparkles : Terminal;
         return (

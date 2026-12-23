@@ -1,6 +1,6 @@
 import { createContext, Fragment, useContext, useState, type ReactNode } from "react";
 import { splitMarks } from "../../attachments/picture.marks.ts";
-import { viewableImages } from "@/components/chat.images.tsx";
+import { UseAgain, viewableImages } from "@/components/chat.images.tsx";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { useDeletedMarks } from "@/lib/attachments.deleted.ts";
 import { NO_PICTURES, type Pictures, type PictureSource } from "@/lib/picture.trail.ts";
@@ -19,7 +19,7 @@ function PictureMark({ n, text, source }: { n: number; text: string; source: Pic
   return (
     <>
       <button type="button" aria-label={`Open image ${n}`} onClick={() => setOpen(true)} className={MARK}>{text.slice(1, -1)}</button>
-      {open && <Lightbox images={viewable} start={start} onClose={() => setOpen(false)} />}
+      {open && <Lightbox images={viewable} start={start} onClose={() => setOpen(false)} actions={(_, i) => viewable[i] && <UseAgain picture={viewable[i]} onUsed={() => setOpen(false)} />} />}
     </>
   );
 }
