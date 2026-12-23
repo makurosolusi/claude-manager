@@ -1,6 +1,6 @@
 // The Work board's shapes (workboard-spec §1, re-based on tasks by tasks-plan §12). Types and constants only, no node imports.
 
-import type { Journey } from "./journey.types.ts";
+import type { Journey, MessageFate } from "./journey.types.ts";
 import type { WorkView } from "./work.state.ts";
 
 export type StepState = "done" | "doing" | "review" | "next" | "blocked";
@@ -79,6 +79,8 @@ export interface Card {
 export interface Board {
   /** The owner's requests as journeys (host-built, `board` verb only); absent when the task system is off or there are none. Old clients ignore it. */
   journeys?: Journey[];
+  /** What became of the owner's newest messages, for those that are a request (`board` verb only); absent when there are none. */
+  fates?: MessageFate[];
   managerId: string;
   at: string;
   now: NowRow[];
