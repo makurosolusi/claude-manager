@@ -7,7 +7,11 @@ import { appendReport, readSince, type ReportInput } from "../src/nodes/nodes.ou
 import { joinRole } from "../src/nodes/nodes.role.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import { formatParts } from "../src/telegram/telegram.format.ts";
-import { markChannelReady, MILESTONE_BATCH_MS, MILESTONE_CHANNEL_FRESH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, ownerAlert, ownerText, startMilestones, type PushResult } from "../src/telegram/telegram.milestone.ts";
+import { listNews } from "../src/host/central.news.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { wireNews } from "../src/telegram/telegram.gate.wiring.ts";
+import { markChannelReady, MILESTONE_BATCH_MS, MILESTONE_CHANNEL_FRESH_MS, MILESTONE_DEDUPE_MS, MILESTONE_GAP_MS, MILESTONE_OFFER_MAX, ownerAlert, ownerText, startMilestones, type PushResult } from "../src/telegram/telegram.milestone.ts";
 import { createNotifier } from "../src/telegram/telegram.notify.ts";
 import type { OutItem } from "../src/telegram/telegram.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -233,4 +237,63 @@ test("a host alert is one Telegram message off a node, none on a node (its repor
   expect(pushed).toHaveLength(1);
   expect(pushed[0]!.text).toContain("Koneksi Claude kembali normal.");
   expect(pushed[0]!.dedupe).toStartWith("conn:");
+});
+
+/** One poll through the wired gate (#508); returns what reached the outbox. */
+function polled(managers: ManagerRecord[], at: number, refuse: (i: OutItem) => boolean = () => false): OutItem[] {
+  clock = at;
+  const out: OutItem[] = [];
+  const news = wireNews({
+    push: (i) => !refuse(i) && (out.push(i), true), sent: () => false, managers: () => managers, follow: { awaits: () => false, sent: () => undefined },
+    redact: (s) => s, linked: () => true, quiet: () => false, nameOf: (id) => id, lang: () => "en", now: () => clock, log: (l) => void logs.push(l),
+  });
+  const central = managers.some((m) => m.central);
+  startMilestones({ sendable: () => true, push: news.queue, hasCentral: () => central, now: () => clock, log: (l) => void logs.push(l), openDb: () => openNodesDb(), nodeName: () => "office", pollMs: 0 }).tick();
+  news.close();
+  return out;
+}
+const CENTRAL = { id: "c", cwd: "/w/central", central: true } as ManagerRecord;
+const stored = () => {
+  const tasks = openTasksDb();
+  try {
+    return listNews(tasks, clock, "all").map((r) => ({ state: r.state, text: r.text }));
+  } finally {
+    tasks.close();
+  }
+};
+
+test("no Central: a batch goes out after its wait as one message and nothing is kept as news", () => {
+  for (const title of ["one done", "two done"]) report({ kind: "done", title });
+  expect(polled([], T0)).toEqual([]);
+  const out = polled([], T0 + MILESTONE_BATCH_MS);
+  expect(out).toHaveLength(1);
+  expect(out[0]!.text).toContain("2 update:");
+  expect(stored()).toEqual([]);
+});
+
+test("with a Central a host alert goes out at once past older news; each report is news of its own", () => {
+  report({ kind: "done", title: "wave 3 merged" });
+  report({ kind: "done", title: "wave 4 merged" });
+  report({ kind: "alert", title: "manager alert", managerId: "pm" });
+  report({ kind: "blocker", title: "manager blocked", managerId: "pm" });
+  report({ kind: "alert", title: "Disk is full", project: "host" });
+  report({ kind: "alert", title: "All connections are out", project: "connections" });
+  const out = polled([CENTRAL], T0);
+  expect(out.map((i) => i.why)).toEqual(["emergency", "emergency"]);
+  expect(out[0]!.text).toContain("Disk is full");
+  expect(out[1]!.text).toContain("All connections are out");
+  expect(stored().map((r) => r.text).sort()).toEqual(["manager alert", "manager blocked", "wave 3 merged", "wave 4 merged"]);
+  expect(stored().every((r) => r.state === "waiting")).toBe(true);
+  expect(polled([CENTRAL], T0 + 1)).toEqual([]);
+});
+
+test(`with a Central one poll offers at most ${MILESTONE_OFFER_MAX}, asks first, and a refused one holds nothing up`, () => {
+  for (let i = 0; i < MILESTONE_OFFER_MAX; i++) report({ kind: "done", title: `step ${i}` });
+  report({ kind: "ask", title: "may I" });
+  report({ kind: "alert", title: "Disk is full", project: "host" });
+  const out = polled([CENTRAL], T0, (i) => i.why === "ask");
+  expect(out.map((i) => i.why)).toEqual(["emergency"]);
+  expect(stored()).toHaveLength(MILESTONE_OFFER_MAX - 2);
+  expect(polled([CENTRAL], T0 + 1).map((i) => i.why)).toEqual(["ask"]);
+  expect(stored()).toHaveLength(MILESTONE_OFFER_MAX);
 });

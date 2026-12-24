@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync, statSync } from "node:fs";
 import { appendHistory, HISTORY_MAX_LINES, historyPath, readHistory } from "../src/claude/connections.history.ts";
 import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
-import { announce, announceTitle, reportOnNode } from "../src/host/connection.announce.ts";
+import { announce, announceTitle, fileOnNode, reportOnNode } from "../src/host/connection.announce.ts";
+import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { joinRole, leaveRole } from "../src/nodes/nodes.role.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -28,7 +30,26 @@ describe("connection announcements", () => {
     expect(announceTitle(ev(1, { kind: "all-exhausted", to: null }))).toContain("Every Claude connection is exhausted");
   });
 
-  test("off a node there is no report; one failing step never stops the others", () => {
+  test("on a node a job or update notice is filed as done, any other host alert as alert", () => {
+    joinRole("office", { id: "p1", name: "laptop" });
+    try {
+      expect(fileOnNode("node", "Update installed", "v2", () => undefined, true)).toBe("node");
+      expect(fileOnNode("node", "Memory is full", "close an app", () => undefined)).toBe("node");
+      const db = openNodesDb();
+      try {
+        expect(db.query("SELECT kind, title, project, managerId FROM outbox ORDER BY rowid").all()).toEqual([
+          { kind: "done", title: "Update installed", project: "host", managerId: null },
+          { kind: "alert", title: "Memory is full", project: "host", managerId: null },
+        ]);
+      } finally {
+        db.close();
+      }
+    } finally {
+      leaveRole("p1");
+    }
+  });
+
+  test("off a node there is no report;one failing step never stops the others", () => {
     expect(reportOnNode(ev(1))).toBe(false);
     const seen: string[] = [];
     announce(ev(1), { notify: (t) => void seen.push(`notify ${t}`), log: (l) => void seen.push(`log ${l}`), history: () => { throw new Error("disk full"); }, report: () => (seen.push("report"), true) });
