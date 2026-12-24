@@ -21,7 +21,7 @@ const FIELDS = {
   audio: { concealedPct: 100, silentPct: 100, lost: BIG, bufferMs: 60_000 },
   net: { rttMs: 60_000 },
   tab: { gapMs: BIG, lateMs: BIG },
-  sender: { kbps: 1e6, encoded: BIG, sent: BIG, encodeMs: 60_000, w: 10_000, h: 10_000, lateMs: BIG },
+  sender: { kbps: 1e6, encoded: BIG, sent: BIG, encodeMs: 60_000, w: 10_000, h: 10_000, lateMs: BIG, soundPct: 200 },
 } as const;
 type Block = keyof typeof FIELDS;
 export type Numbers<B extends Block> = Partial<Record<keyof (typeof FIELDS)[B], number>>;
