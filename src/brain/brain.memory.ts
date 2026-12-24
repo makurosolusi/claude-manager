@@ -54,13 +54,15 @@ export function rankNotes(notes: MemoryItem[], limit: unknown, now = Date.now())
 }
 
 /**
- * Notes holding every word of `query` (case and punctuation ignored), ranked (see `rankNotes`), at most `limit`
- * (default NOTES_LIMIT, max NOTES_LIMIT_MAX); `more` = hits left out. Each live hit returned gets one use.
+ * Notes holding every word of `query` or of one of `wordings` (case and punctuation ignored), ranked (see `rankNotes`),
+ * at most `limit` (default NOTES_LIMIT, max NOTES_LIMIT_MAX); `more` = hits left out. Each live hit returned gets one use.
  */
-export async function searchPage(query: string, o: { scope?: MemoryScope; key?: string; limit?: number }, now = new Date()): Promise<{ notes: MemoryItem[]; more: number }> {
-  const words = normalizeText(query).split(" ").filter(Boolean);
-  if (!words.length) throw new CliError("search needs at least one word");
-  const page = rankNotes([...listNotes(o), ...archivedNotes(o)].filter((n) => words.every((w) => normalizeText(n.text).includes(w))), o.limit, now.getTime());
+export async function searchPage(query: string, o: { scope?: MemoryScope; key?: string; limit?: number; wordings?: readonly string[] }, now = new Date()): Promise<{ notes: MemoryItem[]; more: number }> {
+  const [words, ...others] = [query, ...(o.wordings ?? [])].map((q) => normalizeText(q).split(" ").filter(Boolean));
+  if (!words!.length) throw new CliError("search needs at least one word");
+  const asks = [words!, ...others.filter((w) => w.length)];
+  const holds = (text: string) => asks.some((ask) => ask.every((w) => text.includes(w)));
+  const page = rankNotes([...listNotes(o), ...archivedNotes(o)].filter((n) => holds(normalizeText(n.text))), o.limit, now.getTime());
   const live = page.notes.filter((n) => !n.archived);
   const g = live.filter((n) => n.scope === "global").map((n) => n.id);
   const p = live.filter((n) => n.scope === "project").map((n) => n.id);

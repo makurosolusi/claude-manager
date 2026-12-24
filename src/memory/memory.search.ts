@@ -65,7 +65,7 @@ const chatSource = (f: Found): HitSource => (f.role === "user" ? "owner" : "chat
 
 function chatLists(folders: ReadonlyMap<string, string>, asks: readonly string[][], shown: readonly string[], limit: number, wants: (s: HitSource) => boolean): Candidate[][] {
   if (!wants("owner") && !wants("chat")) return [];
-  const keep = wants("owner") && wants("chat") ? undefined : (f: Found) => wants(chatSource(f));
+  const role: Found["role"] | undefined = wants("owner") && wants("chat") ? undefined : wants("owner") ? "user" : "assistant";
   const candidate = (f: Found, words: readonly string[]): Candidate => {
     const source = chatSource(f);
     const ref = `${f.session}/${f.message}`;
@@ -79,7 +79,7 @@ function chatLists(folders: ReadonlyMap<string, string>, asks: readonly string[]
   let index: ChatIndex | null = null;
   try {
     index = ChatIndex.openExisting(chatsDbPath());
-    return index ? searchChats(index, asks, [...folders.keys()], limit, keep).map((list, i) => list.map((f) => candidate(f, asks[i]!))) : [];
+    return index ? searchChats(index, asks, [...folders.keys()], limit, role).map((list, i) => list.map((f) => candidate(f, asks[i]!))) : [];
   } catch (err) {
     console.error(`memory: the chats were not searched: ${(err as Error).message}`);
     return [];

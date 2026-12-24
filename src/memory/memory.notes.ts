@@ -6,7 +6,7 @@ import type { MemoryItem } from "../brain/brain.memory.types.ts";
 import { toNote } from "../brain/brain.notes.project.ts";
 import { archivedIn } from "../brain/brain.ops.ts";
 import { readBrain, readHistory } from "../brain/brain.store.ts";
-import { matched, rarity, tokensOf } from "./memory.words.ts";
+import { lengthWeight, matched, rarity, tokensOf } from "./memory.words.ts";
 
 export interface NoteEntry { note: MemoryItem; tokens: string[] }
 
@@ -38,13 +38,14 @@ export function noteEntries(keys: readonly string[]): NoteEntry[] {
     .map((note) => ({ note, tokens: tokensOf(note.text) }));
 }
 
-/** Notes holding every word, newest first; when they are fewer than `want`, then those holding any, rare words counting most. */
+/** Notes holding every word, newest first; when they are fewer than `want`, then those holding any, rare words counting most and long notes less. */
 export function searchNotes(entries: readonly NoteEntry[], words: readonly string[], want: number): NoteEntry[] {
   const hits = entries.map((e) => ({ e, found: matched(e.tokens, words) })).filter((h) => h.found.length);
   const times = new Map(words.map((w) => [w, hits.filter((h) => h.found.includes(w)).length]));
-  const score = (found: string[]) => found.reduce((sum, w) => sum + rarity(entries.length, times.get(w)!), 0);
+  const average = entries.reduce((sum, e) => sum + e.tokens.length, 0) / entries.length;
+  const score = ({ e, found }: (typeof hits)[number]) => found.reduce((sum, w) => sum + rarity(entries.length, times.get(w)!), 0) * lengthWeight(e.tokens.length, average);
   const ranked = hits
-    .map((h) => ({ ...h, all: h.found.length === words.length, score: score(h.found) }))
+    .map((h) => ({ ...h, all: h.found.length === words.length, score: score(h) }))
     .sort((a, b) => Number(b.all) - Number(a.all) || b.score - a.score || b.e.note.createdAt.localeCompare(a.e.note.createdAt));
   const all = ranked.filter((h) => h.all).length;
   return ranked.slice(0, all >= want ? all : ranked.length).map((h) => h.e);
