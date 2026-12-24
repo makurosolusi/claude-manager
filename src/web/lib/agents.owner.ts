@@ -9,12 +9,56 @@ import { fmtModel } from "@/lib/format.ts";
 import { BUILTIN_AGENT_INFO } from "../../roles/roles.builtins.ts";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import type { Tier } from "../../config/config.store.ts";
+import { words } from "../../lang/lang.ts";
 
-/** Tabs of the Agents page: agents on a team, agents you could add to one, and usage by role and model. */
+const SAY = words(
+  {
+    team: "My team", teamNoun: "agents on your team", teamAbout: "Agents on a team: Default or a division.",
+    available: "Available", availableNoun: "agents you can hire or add", availableAbout: "Installed but on no team, plus Claude Code built-ins and plugin or project agents. Add one to a team to hire it.",
+    usage: "Usage", usageNoun: "roles", usageAbout: "Spend and usage by agent role and model.",
+    hired: (from: string) => `Hired from ${from}`, hiredBy: (market: string, author: string) => `Hired from ${market} (${author})`, fromFile: "From a file",
+    yours: "Yours", plugin: (name: string) => `Plugin: ${name}`, project: (name: string) => `Project: ${name}`, unknownOwner: "Owner unknown",
+    noBuiltinText: "No description from Claude Code", noFileText: "No description in its file",
+    always: (model: string) => `Always ${model}`, tierModel: (model: string, tier: string) => `${model}, the model of the ${tier} tier`,
+    modelUnknown: "Not known, its file was not found", sameModel: "Same model as the session that starts it",
+    status: { Active: "Active", Off: "Off", Unknown: "Unknown" },
+    offHere: "turned off in claude-manager", offSettings: "blocked in your Claude Code settings", offMissing: "its file is not installed, run claude-manager install",
+    noPlugin: "seen in usage, but its plugin is not enabled in your user settings", noFile: "seen in usage, but no file was found",
+    answer: (yes: boolean, why: string) => `${yes ? "yes" : "no"}, because ${why}.`,
+    isBuiltin: "it is part of Claude Code", ofPlugin: (name: string) => `the plugin ${name} owns it`, ofProject: (name: string) => `it belongs to the repository ${name}`,
+    ownFile: "it is your own file, made outside claude-manager. Change the file directly", lostFile: "its file was not found", readOnly: "the dashboard is read-only",
+    editHired: "it is your hired copy. Edits mark it as edited, and an update from the market then asks Keep mine or Take update",
+    madeByYou: "you made it", editPreset: "it is a claude-manager preset and keeps your changes", keepPreset: "it ships with claude-manager. Turn it off instead", fire: "firing it removes your hired copy",
+    openPlugin: "Open in plugin", openProject: "Open in project",
+    routed: (routing: string, model: string, tier: string) => `In manager sessions, ${routing} routing runs it on ${model} (the ${tier} tier), not the session's model. Change it on the Budget page.`,
+  },
+  {
+    team: "Tim saya", teamNoun: "agent di tim Anda", teamAbout: "Agent yang ada di tim: Default atau sebuah divisi.",
+    available: "Tersedia", availableNoun: "agent yang bisa Anda rekrut atau tambahkan", availableAbout: "Terpasang tapi belum di tim mana pun, ditambah bawaan Claude Code serta agent dari plugin atau proyek. Tambahkan ke tim untuk merekrutnya.",
+    usage: "Pemakaian", usageNoun: "peran", usageAbout: "Biaya dan pemakaian per peran agent dan model.",
+    hired: (from) => `Direkrut dari ${from}`, hiredBy: (market, author) => `Direkrut dari ${market} (${author})`, fromFile: "Dari sebuah file",
+    yours: "Milik Anda", plugin: (name) => `Plugin: ${name}`, project: (name) => `Proyek: ${name}`, unknownOwner: "Pemilik tidak diketahui",
+    noBuiltinText: "Claude Code tidak memberi deskripsi", noFileText: "Filenya tidak punya deskripsi",
+    always: (model) => `Selalu ${model}`, tierModel: (model, tier) => `${model}, model tingkat ${tier}`,
+    modelUnknown: "Tidak diketahui, filenya tidak ditemukan", sameModel: "Sama dengan model sesi yang menjalankannya",
+    status: { Active: "Aktif", Off: "Mati", Unknown: "Tidak diketahui" },
+    offHere: "dimatikan di claude-manager", offSettings: "diblokir di pengaturan Claude Code Anda", offMissing: "filenya belum terpasang, jalankan claude-manager install",
+    noPlugin: "tercatat di pemakaian, tapi pluginnya tidak aktif di pengaturan pengguna Anda", noFile: "tercatat di pemakaian, tapi filenya tidak ditemukan",
+    answer: (yes, why) => `${yes ? "ya" : "tidak"}, karena ${why}.`,
+    isBuiltin: "ini bagian dari Claude Code", ofPlugin: (name) => `pemiliknya plugin ${name}`, ofProject: (name) => `ini milik repositori ${name}`,
+    ownFile: "ini file Anda sendiri, dibuat di luar claude-manager. Ubah langsung filenya", lostFile: "filenya tidak ditemukan", readOnly: "dasbor hanya bisa dibaca",
+    editHired: "ini salinan rekrutan Anda. Perubahan menandainya sudah diubah, lalu pembaruan dari market akan menanyakan Pertahankan milik saya atau Ambil pembaruan",
+    madeByYou: "Anda yang membuatnya", editPreset: "ini preset claude-manager dan perubahan Anda tetap disimpan", keepPreset: "ini bawaan claude-manager. Matikan saja", fire: "memberhentikannya menghapus salinan rekrutan Anda",
+    openPlugin: "Buka di plugin", openProject: "Buka di proyek",
+    routed: (routing, model, tier) => `Di sesi manager, routing ${routing} menjalankannya dengan ${model} (tingkat ${tier}), bukan model sesi. Ubah di halaman Budget.`,
+  },
+);
+
+/** Tabs of the Agents page: agents on a team, agents you could add to one, and usage by role and model. The texts are read while drawing. */
 export const AGENT_TABS = [
-  { id: "team", label: "My team", noun: "agents on your team", about: "Agents on a team: Default or a division." },
-  { id: "available", label: "Available", noun: "agents you can hire or add", about: "Installed but on no team, plus Claude Code built-ins and plugin or project agents. Add one to a team to hire it." },
-  { id: "usage", label: "Usage", noun: "roles", about: "Spend and usage by agent role and model." },
+  { id: "team", get label() { return SAY().team; }, get noun() { return SAY().teamNoun; }, get about() { return SAY().teamAbout; } },
+  { id: "available", get label() { return SAY().available; }, get noun() { return SAY().availableNoun; }, get about() { return SAY().availableAbout; } },
+  { id: "usage", get label() { return SAY().usage; }, get noun() { return SAY().usageNoun; }, get about() { return SAY().usageAbout; } },
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number]["id"];
 /** Tab ids of older links, now inside Available. */
@@ -65,85 +109,99 @@ const pluginOf = (r: Owned) => r.origin?.plugin ?? r.name.split(":")[0]!;
 
 /** Who the agent belongs to, as its badge says it. */
 export function ownerLabel(r: Owned): string {
+  const t = SAY();
   const hire = marketHire(r);
-  if (hire) return `Hired from ${hire.market} (${hire.author})`;
+  if (hire) return t.hiredBy(hire.market, hire.author);
   if (r.kind === "preset") return "claude-manager";
-  if (r.kind === "custom") return "Yours";
+  if (r.kind === "custom") return t.yours;
   if (r.source === "builtin") return "Claude Code";
-  if (r.source === "plugin") return `Plugin: ${pluginOf(r)}`;
-  if (r.source === "file") return r.origin?.project ? `Project: ${r.origin.project}` : "Yours";
-  return "Owner unknown";
+  if (r.source === "plugin") return t.plugin(pluginOf(r));
+  if (r.source === "file") return r.origin?.project ? t.project(r.origin.project) : t.yours;
+  return t.unknownOwner;
 }
 
 /** What the agent is for; never blank. */
 export function purposeText(r: Pick<AgentRow, "description" | "source">): string {
   if (r.description) return r.description;
-  return r.source === "builtin" || r.source === "unknown" ? "No description from Claude Code" : "No description in its file";
+  return r.source === "builtin" || r.source === "unknown" ? SAY().noBuiltinText : SAY().noFileText;
 }
 
 /** The model in plain words. */
 export function modelText(r: Pick<AgentRow, "pin" | "tier" | "alias" | "model_id" | "source" | "origin">): string {
-  if (r.pin) return `Always ${fmtModel(r.model_id ?? r.pin)}`;
-  if (r.tier) return `${r.model_id ? fmtModel(r.model_id) : r.alias}, the model of the ${r.tier} tier`;
-  if ((r.source === "plugin" || r.source === "unknown") && !r.origin) return "Not known, its file was not found";
-  return !r.alias || r.alias === "inherit" ? "Same model as the session that starts it" : `Always ${r.alias}`;
+  const t = SAY();
+  if (r.pin) return t.always(fmtModel(r.model_id ?? r.pin));
+  if (r.tier) return t.tierModel(r.model_id ? fmtModel(r.model_id) : String(r.alias), r.tier);
+  if ((r.source === "plugin" || r.source === "unknown") && !r.origin) return t.modelUnknown;
+  return !r.alias || r.alias === "inherit" ? t.sameModel : t.always(r.alias);
 }
 
+type StatusWord = "Active" | "Off" | "Unknown";
+/** The shown name of `statusText().word`, which stays English because callers compare it. */
+export const statusLabel = (word: StatusWord): string => SAY().status[word];
+
 /** Active, Off or Unknown, with why when it is not plainly active. */
-export function statusText(r: Pick<AgentRow, "kind" | "source" | "status" | "denied" | "scopes" | "origin">): { word: "Active" | "Off" | "Unknown"; why: string | null } {
-  if (r.status === "disabled") return { word: "Off", why: "turned off in claude-manager" };
-  if (r.denied) return { word: "Off", why: "blocked in your Claude Code settings" };
-  if (r.kind !== "external" && !r.scopes.some((s) => s.state !== "missing")) return { word: "Off", why: "its file is not installed, run claude-manager install" };
-  if (r.source === "plugin" && !r.origin) return { word: "Unknown", why: "seen in usage, but its plugin is not enabled in your user settings" };
-  if (r.source === "unknown") return { word: "Unknown", why: "seen in usage, but no file was found" };
+export function statusText(r: Pick<AgentRow, "kind" | "source" | "status" | "denied" | "scopes" | "origin">): { word: StatusWord; why: string | null } {
+  const t = SAY();
+  if (r.status === "disabled") return { word: "Off", why: t.offHere };
+  if (r.denied) return { word: "Off", why: t.offSettings };
+  if (r.kind !== "external" && !r.scopes.some((s) => s.state !== "missing")) return { word: "Off", why: t.offMissing };
+  if (r.source === "plugin" && !r.origin) return { word: "Unknown", why: t.noPlugin };
+  if (r.source === "unknown") return { word: "Unknown", why: t.noFile };
   return { word: "Active", why: null };
 }
 
 export interface Answer { yes: boolean; why: string }
 /** "no, because it is part of Claude Code." */
-export const answerText = (a: Answer): string => `${a.yes ? "yes" : "no"}, because ${a.why}.`;
+export const answerText = (a: Answer): string => SAY().answer(a.yes, a.why);
 /** Why an agent claude-manager does not manage can't be changed here. */
 function foreign(r: Owned): string {
-  if (r.source === "builtin") return "it is part of Claude Code";
-  if (r.source === "plugin") return `the plugin ${pluginOf(r)} owns it`;
-  if (r.source === "file") return r.origin?.project ? `it belongs to the repository ${r.origin.project}` : "it is your own file, made outside claude-manager. Change the file directly";
-  return "its file was not found";
+  const t = SAY();
+  if (r.source === "builtin") return t.isBuiltin;
+  if (r.source === "plugin") return t.ofPlugin(pluginOf(r));
+  if (r.source === "file") return r.origin?.project ? t.ofProject(r.origin.project) : t.ownFile;
+  return t.lostFile;
 }
 /** Hex digits of a sha256 shown in the UI. */
 const SHORT_SHA = 12;
-const READ_ONLY ="the dashboard is read-only";
 
 /** "Edit: yes/no, because ...". */
 export function editAnswer(r: Owned, write: boolean): Answer {
+  const t = SAY();
   if (r.kind === "external") return { yes: false, why: foreign(r) };
-  if (!write) return { yes: false, why: READ_ONLY };
-  if (marketHire(r)) return { yes: true, why: "it is your hired copy. Edits mark it as edited, and an update from the market then asks Keep mine or Take update" };
-  return { yes: true, why: r.kind === "custom" ? "you made it" : "it is a claude-manager preset and keeps your changes" };
+  if (!write) return { yes: false, why: t.readOnly };
+  if (marketHire(r)) return { yes: true, why: t.editHired };
+  return { yes: true, why: r.kind === "custom" ? t.madeByYou : t.editPreset };
 }
 
 /** "Delete: yes/no, because ...". */
 export function deleteAnswer(r: Owned, write: boolean): Answer {
+  const t = SAY();
   if (r.kind === "external") return { yes: false, why: foreign(r) };
-  if (r.kind === "preset") return { yes: false, why: "it ships with claude-manager. Turn it off instead" };
-  if (marketHire(r)) return write ? { yes: true, why: "firing it removes your hired copy" } : { yes: false, why: READ_ONLY };
-  return write ? { yes: true, why: "you made it" } : { yes: false, why: READ_ONLY };
+  if (r.kind === "preset") return { yes: false, why: t.keepPreset };
+  if (marketHire(r)) return write ? { yes: true, why: t.fire } : { yes: false, why: t.readOnly };
+  return write ? { yes: true, why: t.madeByYou } : { yes: false, why: t.readOnly };
 }
 
 /** Where to change a plugin's or project's agent; null when no page can open it. */
 export function ownerLink(r: Owned): { label: string; href: string } | null {
   if (r.kind !== "external") return null;
-  if (r.source === "plugin") return { label: "Open in plugin", href: claudeHref("plugins", undefined, pluginOf(r)) };
-  return r.source === "file" && r.origin?.project ? { label: "Open in project", href: hashHref("/projects", { q: r.origin.project }) } : null;
+  if (r.source === "plugin") return { label: SAY().openPlugin, href: claudeHref("plugins", undefined, pluginOf(r)) };
+  return r.source === "file" && r.origin?.project ? { label: SAY().openProject, href: hashHref("/projects", { q: r.origin.project }) } : null;
 }
 
-/** "Hired from acme" for a hired agent: the plugin of a `plugin:agent` ref, the file name of a file ref, the market ref; null when it was not hired. */
+/** A `.agent` file has no path or market: "agent-file:<name>" only tells claude-manager's copies apart (AGENT_FILE_REF in agents.upstream.ts, which the page cannot import). */
+const fromAgentFile = (h: NonNullable<AgentRow["hired_from"]>) => h.source === "file" && h.ref.startsWith("agent-file:");
+
+/** What a hired agent was copied from: the plugin of a `plugin:agent` ref, the file name of a file ref, the market ref. */
+export function hiredSource(h: NonNullable<AgentRow["hired_from"]>): string {
+  return h.source === "plugin" ? h.ref.split(":")[0]! : h.source === "file" ? h.ref.split("/").at(-1)!.replace(/\.md$/, "") : h.ref;
+}
+
+/** "Hired from acme" for a hired agent, "From a file" for a `.agent` file; null when it was not hired. */
 export function hiredLabel(r: Pick<AgentRow, "hired_from">): string | null {
   const h = r.hired_from;
   if (!h) return null;
-  // A `.agent` file has no path or market: "agent-file:<name>" only tells claude-manager's copies apart (AGENT_FILE_REF in agents.upstream.ts, which the page cannot import).
-  if (h.source === "file" && h.ref.startsWith("agent-file:")) return "From a file";
-  const from = h.source === "plugin" ? h.ref.split(":")[0]! : h.source === "file" ? h.ref.split("/").at(-1)!.replace(/\.md$/, "") : h.ref;
-  return `Hired from ${from}`;
+  return fromAgentFile(h) ? SAY().fromFile : SAY().hired(hiredSource(h));
 }
 
 /** "Hired from acme · v1.2.0 · sha256 1a2b3c4d5e6f" for the detail page: source, pinned version (market) and the short hash of what was copied; null when not hired. */
@@ -186,5 +244,5 @@ export function usesByAgent(items: readonly AgentUseRow[]): Map<string, AgentUse
 export function routedText(r: Pick<AgentRow, "name" | "source" | "kind">, routing: SmartSettings["routing"] | undefined, tiers: Record<Tier, string> | undefined): string | null {
   const tier = r.kind === "external" && r.source === "builtin" ? BUILTIN_AGENT_INFO[r.name]?.managerRoute : undefined;
   if (!tier || !routing || routing === "off" || !tiers?.[tier]) return null;
-  return `In manager sessions, ${routing} routing runs it on ${fmtModel(tiers[tier])} (the ${tier} tier), not the session's model. Change it on the Budget page.`;
+  return SAY().routed(routing, fmtModel(tiers[tier]), tier);
 }
