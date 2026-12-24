@@ -9,7 +9,7 @@ import type { WorkerView } from "../src/host/workers.types.ts";
 import type { NeedItem } from "../src/needs/needs.types.ts";
 import { addReminder } from "../src/reminders/reminder.store.ts";
 import { sidebarPath } from "../src/server/workspace.sidebar.store.ts";
-import { AWAY_MS } from "../src/since/since.away.ts";
+import { AWAY_MS, KEEP_LAST_MS, sinceState } from "../src/since/since.away.ts";
 import { CLASH_EVERY_MS, startSince } from "../src/since/since.host.ts";
 import type { NowHints, SinceView } from "../src/since/since.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -114,7 +114,7 @@ describe("Since you left", () => {
     expect(await r.get()).toBeNull();
   });
 
-  test("one absence for a phone and a desktop: the same span on both, gone on both once seen on one, and never again", async () => {
+  test("one absence for a phone and a desktop: the same span on both, seen on both once seen on one, also after a restart", async () => {
     const r = rig();
     const from = clock;
     await away(r, HOUR, () => task("A", { status: "done" }));
@@ -125,10 +125,11 @@ describe("Since you left", () => {
     expect((await r.get())!.span).toEqual({ from, to: back });
     expect(await r.seen(from)).toEqual({ closed: true });
     expect(r.changed).toBe(1);
-    expect(await r.get()).toBeNull();
+    const kept = { span: { from, to: back }, finished: { count: 1 }, newNeeds: 0, seen: true };
+    expect(await r.get()).toMatchObject(kept);
     expect(await r.seen(from)).toEqual({ closed: false });
     r.restart();
-    expect(await r.get()).toBeNull();
+    expect(await r.get()).toMatchObject(kept);
   });
 
   test("an open page nobody touches is not him, and shows him the card as soon as he walks up", async () => {
@@ -140,7 +141,7 @@ describe("Since you left", () => {
     clock += MIN;
     expect(await r.seen(from)).toEqual({ closed: true }); // seen before any click: he is here
     clock += MIN;
-    expect(await r.get()).toBeNull();
+    expect(await r.get()).toMatchObject({ span: { from }, seen: true });
   });
 
   test("a restart of the host keeps the absence, and he was last here before it", async () => {
@@ -156,7 +157,63 @@ describe("Since you left", () => {
     expect((await r.get())!.span).toEqual({ from, to: clock });
   });
 
-  test("an absence nobody looked at is added to the next one, and is old news after half a day", async () => {
+  test("an absence without news never replaces the kept one; the next with news does", async () => {
+    const r = rig();
+    const from = clock;
+    r.needs = [need("question", from + MIN)];
+    await away(r, HOUR, () => task("A", { status: "done" }));
+    await r.ping();
+    const to = clock;
+    expect(await r.get()).toMatchObject({ newNeeds: 1 });
+    await r.seen(from);
+    await away(r, HOUR); // nothing happens: under way, then open
+    expect(await r.get()).toMatchObject({ span: { from, to }, newNeeds: 0, seen: true });
+    await r.ping();
+    const empty = clock;
+    expect(await r.seen(to)).toEqual({ closed: true });
+    expect(await r.get()).toMatchObject({ span: { from, to }, seen: true });
+    await away(r, HOUR, () => task("B", { status: "done" }));
+    await r.ping();
+    const next = (await r.get())!;
+    expect(next.span).toEqual({ from: empty, to: clock });
+    expect(next.seen).toBeUndefined();
+  });
+
+  test("the kept one goes after 7 days", async () => {
+    const r = rig();
+    const from = clock;
+    await away(r, HOUR, () => task("A", { status: "done" }));
+    await r.ping();
+    await r.seen(from);
+    const back = clock;
+    clock = back + KEEP_LAST_MS - 1;
+    expect(await r.get()).toMatchObject({ seen: true });
+    clock += 1;
+    expect(await r.get()).toBeNull();
+  });
+
+  test("one he left unseen within half a day is still new when he stays away longer", async () => {
+    const r = rig();
+    const from = clock;
+    await away(r, HOUR, () => task("A", { status: "done" }));
+    await r.ping();
+    clock += 13 * HOUR;
+    const v = (await r.get())!;
+    expect(v.span).toEqual({ from, to: clock });
+    expect(v.seen).toBeUndefined();
+  });
+
+  test("a mark kept by an older version has no last absence, and still works", async () => {
+    sinceState(db).set("mark", JSON.stringify({ here: clock - 2 * HOUR, open: null }));
+    task("A", { status: "done", when: clock - HOUR });
+    const r = rig();
+    const from = clock - 2 * HOUR;
+    expect(await r.get()).toMatchObject({ span: { from }, finished: { count: 1 } });
+    expect(await r.seen(from)).toEqual({ closed: true });
+    expect(await r.get()).toMatchObject({ span: { from }, seen: true });
+  });
+
+  test("an absence nobody looked at is added to the next one, and is kept as seen after half a day", async () => {
     const r = rig();
     const from = clock;
     await away(r, HOUR, () => task("A", { status: "done" }));
@@ -164,8 +221,9 @@ describe("Since you left", () => {
     await away(r, HOUR, () => task("B", { status: "done" }));
     await r.ping();
     expect(await r.get()).toMatchObject({ span: { from, to: clock }, finished: { count: 2 } });
+    const to = clock;
     for (let i = 0; i < 13 * 6; i++) { clock += 10 * MIN; await r.ping(); }
-    expect(await r.get()).toBeNull();
+    expect(await r.get()).toMatchObject({ span: { from, to }, finished: { count: 2 }, seen: true });
   });
 
   test("before the first mark, the newest look at a chat in the sidebar says when he was here", async () => {

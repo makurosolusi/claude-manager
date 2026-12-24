@@ -13,7 +13,7 @@ export interface SinceList { count: number; items: SinceItem[] }
 /** Recorded prices. `about`: a part has no price yet, or work still runs. */
 export interface SinceCost { usd: number; about: boolean; items: { project: string; usd: number }[] }
 
-/** What the card shows; null when he was not away or there is nothing to say. */
+/** What the card shows; null when no absence with news is kept. */
 export interface SinceView {
   span: Span;
   finished: SinceList;
@@ -21,6 +21,8 @@ export interface SinceView {
   /** Things in the "Needs you" list that came up in the span; they are only counted here. */
   newNeeds: number;
   cost: SinceCost | null;
+  /** He saw it, or nobody looked in time: kept to be read again, and no news. */
+  seen?: true;
 }
 
 /** Two or more running helpers of one chat that changed the same file a moment ago. */

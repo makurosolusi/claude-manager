@@ -28,14 +28,16 @@ const SAY = words(
     finished: "finished", stuck: "stuck or failed", spent: (about: boolean, usd: string) => `${about ? "About " : ""}${usd} spent`, needs: (n: number) => `${n} new in Needs you`,
     more: (n: number) => `${n} more on the Tasks page`, finishedHead: (n: number) => `${n} finished`, stuckHead: (n: number) => `${n} stuck or failed`, usage: "Open Usage",
     written: (cost: string) => `Written by Claude from the titles above. Cost ${cost}.`, busy: "Summarising…", ask: "Summarise in two sentences", price: "One small Claude call",
-    got: "Got it", nothing: "Nothing new", what: "what happened since you left", quiet: "Nothing new since you were last here.",
+    got: "Got it", what: "what happened since you left", last: "Last", lastAway: "Last time you were away", never: "Fills in when you are away",
+    about: "When you are away for 30 minutes or more, this shows what finished, what got stuck and what it cost.",
   },
   {
     locale: "id-ID", yesterday: "Kemarin ", span: (from, to) => `${from} sampai ${to}`, one: "tugas selesai atau macet", many: "tugas selesai atau macet",
     finished: "selesai", stuck: "macet atau gagal", spent: (about, usd) => `${about ? "Sekitar " : ""}${usd} terpakai`, needs: (n) => `${fmtInt(n)} baru di Menunggu Anda`,
     more: (n) => `${fmtInt(n)} lagi di halaman Tugas`, finishedHead: (n) => `${fmtInt(n)} selesai`, stuckHead: (n) => `${fmtInt(n)} macet atau gagal`, usage: "Buka Usage",
     written: (cost) => `Ditulis Claude dari judul di atas. Biaya ${cost}.`, busy: "Meringkas…", ask: "Ringkas dalam dua kalimat", price: "Satu panggilan kecil ke Claude",
-    got: "Mengerti", nothing: "Tak ada baru", what: "apa yang terjadi sejak Anda pergi", quiet: "Tidak ada yang baru sejak Anda terakhir di sini.",
+    got: "Mengerti", what: "apa yang terjadi sejak Anda pergi", last: "Terakhir", lastAway: "Terakhir Anda pergi", never: "Terisi saat Anda pergi",
+    about: "Saat Anda pergi 30 menit atau lebih, di sini muncul apa yang selesai, apa yang macet, dan biayanya.",
   },
 );
 
@@ -96,6 +98,7 @@ const namesOf = (l: SinceList) => l.items.map((i) => i.title).join(", ");
 export function SinceLines({ view: v, now, onOpen }: { view: SinceView; now: number; onOpen: (line: string, open: boolean) => void }) {
   return (
     <div className="flex min-w-0 flex-col">
+      {v.seen && <p className="text-xs font-medium text-muted-foreground">{SAY().lastAway}</p>}
       <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${SAY().needs(v.newNeeds)}`}</p>
       {v.finished.count > 0 && <Line head={SAY().finishedHead(v.finished.count)} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} /></Line>}
       {v.stuck.count > 0 && <Line head={SAY().stuckHead(v.stuck.count)} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} /></Line>}
@@ -167,12 +170,12 @@ function useSeenOnScreen(onSeen: () => void) {
   return ref;
 }
 
-/** The card of one absence. `onSeen`: he has seen it. `onDone`: and he does not read it any more, so it may go. */
-function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: () => void; onDone: () => void }) {
+/** The card of one absence. `onSeen`: he has seen it. `onDone`: and he does not read it any more, so it may turn quiet. A seen one is only read. */
+export function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: () => void; onDone: () => void }) {
   const [seen, setSeen] = useState(false);
   const [open, setOpen] = useState<readonly string[]>([]);
   const [over, setOver] = useState(false);
-  const see = () => { if (!seen) { setSeen(true); onSeen(); } };
+  const see = () => { if (!seen && !view.seen) { setSeen(true); onSeen(); } };
   const ref = useSeenOnScreen(see);
   const reading = open.length > 0 || over;
   const done = useRef(onDone);
@@ -184,37 +187,40 @@ function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: () => vo
       <SinceLines view={view} now={Date.now()} onOpen={toggle} />
       {/* Asked for, it is read: the card then stays until Got it. */}
       {offersSummary(view.span) && <Summary from={view.span.from} onAsk={() => toggle("summary", true)} />}
-      <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>{SAY().got}</Button>
+      {!view.seen && <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>{SAY().got}</Button>}
     </div>
   );
 }
 
 const readSince = () => getJson<{ view?: SinceView | null }>(SINCE_PATH).then((r) => r.view ?? null);
 
-/** What happened while he was away. The host keeps one absence for all his devices, so what he saw on one is gone on the others. A page that may not write cannot say he saw it, and shows none. */
+/** What happened while he was away. The host keeps one absence for all his devices, so what he saw on one is seen on the others. A page that may not write cannot say he saw it, and shows none. */
 export function useSinceCard(on: boolean, readOnly: boolean): CardView {
   const read = useDockRead(readSince, { on: on && !readOnly, ms: SINCE_POLL_MS });
-  /** The one he has seen and still reads: the host does not give it any more. */
+  /** The one he has seen and still reads: the host gives it as a seen one now. */
   const [reading, setReading] = useState<SinceView | null>(null);
   const [done, setDone] = useState<number | null>(null);
   const shows = !!read.data;
   useEffect(() => (shows ? onWork(() => void read.reload()) : undefined), [shows, read.reload]);
-  const view = [reading ?? read.data].find((v) => v && v.span.from !== done) ?? null;
-  const facts = { content: view !== null, fail: read.fail, okAt: read.okAt };
-  const count = read.fail ? undefined : sinceCount(view);
+  const held = reading ?? read.data;
+  // Done with it before the host said so: it is the seen one already, never an empty card.
+  const view: SinceView | null = held && !held.seen && held.span.from === done ? { ...held, seen: true, newNeeds: 0 } : held;
+  const facts = { content: view !== null && !view.seen, fail: read.fail, okAt: read.okAt };
+  const count = read.fail || view?.seen ? undefined : sinceCount(view);
+  const meta = !view ? SAY().never : view.seen ? `${SAY().last}: ${awayWords(view.span, Date.now())} · ${sinceMeta(view)}` : sinceMeta(view, count);
   return {
     facts,
     count,
-    meta: view ? sinceMeta(view, count) : SAY().nothing,
+    meta,
     body: (
       <>
         <StaleNote what={SAY().what} facts={facts} onRetry={() => void read.reload()} />
         {view ? (
-          <SinceBody key={view.span.from} view={view} onDone={() => { setDone(view.span.from); setReading(null); }} onSeen={() => {
+          <SinceBody key={`${view.span.from} ${view.seen ?? false}`} view={view} onDone={() => { setDone(view.span.from); setReading(null); }} onSeen={() => {
             setReading(view);
             call("POST", `${SINCE_PATH}/seen`, { from: view.span.from }).then(() => read.reload(), () => { setReading(null); setDone(null); }); // not told: it stays, and is told again
           }} />
-        ) : <NothingNow>{SAY().quiet}</NothingNow>}
+        ) : <NothingNow>{SAY().about}</NothingNow>}
       </>
     ),
   };

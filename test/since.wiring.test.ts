@@ -18,7 +18,7 @@ const boot = async () => { daemon = await startManagerHost({ settings: { ...MANA
 const get = () => hostCall<SinceView | null>({ verb: "since.get", args: {} });
 const HOUR = 3_600_000;
 
-test("a click on any page ends the absence at that moment, a heartbeat does not; seen once, it is over after a restart too", async () => {
+test("a click on any page ends the absence at that moment, a heartbeat does not; seen once, it stays seen after a restart", async () => {
   const from = Date.now() - 2 * HOUR;
   const db = openTasksDb();
   sinceState(db).set("mark", JSON.stringify({ here: from, open: null }));
@@ -41,5 +41,5 @@ test("a click on any page ends the absence at that moment, a heartbeat does not;
   expect(await hostCall<{ closed: boolean }>({ verb: "since.seen", args: { from } })).toEqual({ closed: true });
   await daemon!.shutdown("test");
   await boot();
-  expect(await get()).toBeNull();
+  expect(await get()).toMatchObject({ span: back.span, seen: true });
 }, 60_000);

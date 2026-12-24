@@ -16,11 +16,11 @@ import { listReminders, MAX_LIMIT as REMINDERS_MAX } from "../reminders/reminder
 import { loadSidebar } from "../server/workspace.sidebar.store.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import type { MorningGate } from "../telegram/telegram.notify.ts";
-import { arrive, closeSpan, NO_MARK, sinceState, spanOf, type Mark, type SinceState } from "./since.away.ts";
+import { arrive, closeSpan, lastOf, NO_MARK, settle, sinceState, spanOf, type Mark, type SinceState } from "./since.away.ts";
 import { factsIn, openNeeds, plainTitle, type FactsDeps } from "./since.facts.ts";
 import { dayOf, endOfDay, morningDue, morningText, overnight, type Morning } from "./since.morning.ts";
 import { clashesOf, slowOf } from "./since.now.ts";
-import type { Clash, NowHints, SinceVerbs, SinceView } from "./since.types.ts";
+import type { Clash, NowHints, SinceVerbs, SinceView, Span } from "./since.types.ts";
 
 // The host side of "Since you left", the morning summary and the hints of Working now. All of it reads records the app keeps already:
 // no model call, and nothing here starts a turn. A note to a manager waits for its next turn (`recordExit`).
@@ -74,7 +74,8 @@ function lastSeen(): number | null {
   return times.length ? Math.max(...times) : null;
 }
 
-const parseMark = (text: string | null): Mark => (text ? (JSON.parse(text) as Mark) : { ...NO_MARK, here: lastSeen() });
+/** A mark kept by an older version has no `last`. */
+const parseMark = (text: string | null): Mark => (text ? { ...NO_MARK, ...(JSON.parse(text) as Partial<Mark>) } : { ...NO_MARK, here: lastSeen() });
 
 /** What the manager reads at the start of its next turn. */
 export const clashNote = (c: Clash, names: readonly string[]): string =>
@@ -101,12 +102,17 @@ export function startSince(d: SinceDeps): Since {
     if (!logged.has(text)) d.log(text);
     logged.add(text);
   };
-  const markNow = (): Mark => (mark ??= parseMark(state!.get(MARK_KEY)));
   const save = (m: Mark, always: boolean) => {
     mark = m;
     if (!always && now() - markSaved < MARK_EVERY_MS) return;
     markSaved = now();
     state!.set(MARK_KEY, JSON.stringify(m));
+  };
+  const markNow = (): Mark => {
+    const was = (mark ??= parseMark(state!.get(MARK_KEY)));
+    const next = settle(was, now(), hasNews);
+    if (next !== was) save(next, true);
+    return next;
   };
 
   /** He clicked or typed on some device. */
@@ -140,6 +146,12 @@ export function startSince(d: SinceDeps): Since {
       }
     },
   });
+  /** What happened in the span; null when nothing finished and nothing got stuck. */
+  const newsIn = (s: Span) => {
+    const said = factsIn(facts(), s);
+    return said.finished.count || said.stuck.count ? said : null;
+  };
+  const hasNews = (s: Span) => newsIn(s) !== null;
   const needsNow = async () => {
     const cwds = new Map(d.reg.list().map((m) => [m.id, m.cwd]));
     return openNeeds({ db: db!, isPrivate }, (await d.needs()).items, (id) => cwds.get(id));
@@ -147,20 +159,22 @@ export function startSince(d: SinceDeps): Since {
 
   async function get(): Promise<SinceView | null> {
     if (!state) return null;
-    const span = spanOf(markNow(), now());
-    if (!span) return null;
-    const said = factsIn(facts(), span);
-    if (!said.finished.count && !said.stuck.count) return null;
-    return { span, ...said, newNeeds: (await needsNow()).filter((i) => i.at > span.from && i.at <= span.to).length };
+    const m = markNow();
+    const span = spanOf(m, now());
+    const said = span && newsIn(span);
+    if (span && said) return { span, ...said, newNeeds: (await needsNow()).filter((i) => i.at > span.from && i.at <= span.to).length };
+    const last = lastOf(m, now());
+    const kept = last && newsIn(last);
+    return last && kept ? { span: last, ...kept, newNeeds: 0, seen: true } : null;
   }
 
   async function seen(a: SinceVerbs["since.seen"]["args"]): Promise<{ closed: boolean }> {
     if (typeof a?.from !== "number" || !Number.isFinite(a.from)) throw new CliError("from must be a time in milliseconds");
     if (!state) return { closed: false };
-    const next = closeSpan(markNow(), a.from, now());
+    const next = closeSpan(markNow(), a.from, now(), hasNews);
     if (!next) return { closed: false };
     save(next, true);
-    d.changed(); // the card goes away on his other devices too
+    d.changed(); // the card turns quiet on his other devices too
     return { closed: true };
   }
 
