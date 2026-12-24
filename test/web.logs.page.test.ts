@@ -45,7 +45,7 @@ test("the tab names are in the owner's language", () => {
   for (const label of ["Log source", ">All<", ">Work<", ">What happened<", ">Manager decisions<", ">Your answers<", ">Reminders<"]) expect(render()).toContain(label);
   setCurrentLang("id");
   try {
-    for (const label of ["Sumber catatan", ">Semua<", ">Kerja<", ">Yang terjadi<", ">Keputusan manajer<", ">Jawaban Anda<", ">Pengingat<"]) expect(render()).toContain(label);
+    for (const label of ["Sumber catatan", ">Semua<", ">Kerja<", ">Yang terjadi<", ">Keputusan manager<", ">Jawaban Anda<", ">Pengingat<"]) expect(render()).toContain(label);
   } finally {
     setCurrentLang("en");
   }

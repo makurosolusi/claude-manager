@@ -1,6 +1,7 @@
 import type { AuditResponse } from "../../server/policy.types.ts";
 import type { Query } from "@/lib/api.client.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { DEFAULT_RANGE, type Range } from "@/lib/range.ts";
 import { tableParams, type TableSpec, type TableState } from "@/lib/table.query.ts";
@@ -31,7 +32,12 @@ export function auditFacet(data: AuditResponse | undefined, id: (typeof AUDIT_FA
   return (data?.facets[id === "cap" ? "capability" : id] ?? []).map((f) => ({ value: f.value, count: f.count }));
 }
 
+const SAY = words(
+  { loading: "Loading…", notices: (n: number) => plural(n, "notice") },
+  { loading: "Memuat…", notices: (n) => `${fmtInt(n)} kejadian` },
+);
+
 /** Subtitle count; "—" on error so a stale total is never shown. */
 export function auditCountLabel(total: number | undefined, failed: boolean): string {
-  return failed ? "—" : total === undefined ? "Loading…" : plural(total, "notice");
+  return failed ? "—" : total === undefined ? SAY().loading : SAY().notices(total);
 }

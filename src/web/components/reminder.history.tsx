@@ -61,7 +61,7 @@ export function ReminderHistoryList({ id, tick = 0 }: { id?: string; tick?: numb
         {items.map((h, i) => <ReminderChangeItem key={`${h.at}-${h.id}-${i}`} h={h} />)}
       </ol>
       {error && <p role="alert" className="text-sm text-muted-foreground">{error}</p>}
-      {next !== undefined && <div><Button size="sm" variant="outline" disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.more}</Button></div>}
+      {next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.more}</Button></div>}
     </div>
   );
 }

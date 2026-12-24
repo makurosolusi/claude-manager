@@ -5,7 +5,7 @@ import type { RequestView } from "../../server/policy.requests.api.ts";
 import { decidedByManager, summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
 import { fmtProject, fmtTime } from "@/lib/format.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
-import { NOT_RECORDED, UNKNOWN_AGENT } from "@/lib/notice.detail.ts";
+import { notRecorded as notRecordedText, unknownAgent } from "@/lib/notice.detail.ts";
 import { agentLabel, CAP_VERB, DECISION_LABEL } from "@/lib/protection.text.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 
@@ -26,8 +26,8 @@ const verbOf = (c: Capability): string => (currentLang() === "id" ? SAY().verb[c
 const SAY = words(
   {
     verb: CAP_VERB,
-decision: DECISION_LABEL, session: agentLabel("main"), otherAgent: agentLabel("unknown"), unrecognised: "an unrecognised agent",
-    unknownAgent: UNKNOWN_AGENT, notRecorded: NOT_RECORDED,
+decision: DECISION_LABEL, session: agentLabel("main", "en"), otherAgent: agentLabel("unknown", "en"), unrecognised: "an unrecognised agent",
+    unknownAgent: unknownAgent("en"), notRecorded: notRecordedText("en"),
     allow: (who: string, verb: string) => `Let ${who} ${verb}`, stop: (who: string, verb: string) => `Stop ${who} from being able to ${verb}`,
     ask: (who: string, verb: string) => `Ask you before ${who} may ${verb}`, back: (who: string, verb: string) => `Go back to the default for ${who}: ${verb}`,
     notKnown: (worker: string) => `Not recognised: ${worker} is not one of your agents, so the rule for any other agent applies`,
