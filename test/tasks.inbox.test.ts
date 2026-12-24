@@ -49,6 +49,12 @@ describe("tasks.rename by a manager", () => {
     expect(titleOf(d, own)).toBe("Add dark mode to settings");
   });
 
+  test("a title a manager filed through `app change` is not taken as typed by the owner", () => {
+    const d = db();
+    const id = make(d, { by: `owner:${MANAGER}` });
+    expect(rename(d, id).task.title).toBe("Tambah mode gelap di pengaturan");
+  });
+
   test("never overwrites a title the owner typed, when adding it or by renaming", () => {
     const d = db();
     const added = make(d, { by: "owner:loopback" });

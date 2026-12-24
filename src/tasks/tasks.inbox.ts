@@ -134,7 +134,8 @@ export function renameVerb(d: { db: Database; host: Pick<TasksHost, "list">; now
     if (t && t.project !== m.projectKey) throw conflict(`${taskRef(t.id)} belongs to another project; nothing was renamed`);
     const titledBy = t && d.db.query<{ by: string }, [number]>(`SELECT by FROM task_history WHERE task_id = ?
       AND (kind = 'created' OR (kind = 'field' AND field = 'title')) ORDER BY id DESC LIMIT 1`).get(t.id)?.by;
-    if (t && titledBy?.startsWith("owner:")) throw conflict(`the owner typed the title of ${taskRef(t.id)} himself, so it stays as it is`);
+    // `owner:manager:<id>` is a manager that filed through `app change tasks.file`, not the owner.
+    if (t && titledBy?.startsWith("owner:") && !titledBy.startsWith("owner:manager:")) throw conflict(`the owner typed the title of ${taskRef(t.id)} himself, so it stays as it is`);
   }
   return renameRequest(d.db, a, d.now());
 }
