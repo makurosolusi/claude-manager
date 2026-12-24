@@ -26,6 +26,8 @@ export interface ChatMessage {
   at?: number;
   /** The compaction summary a `compact` row carries (capped by the host); unset for other messages. */
   summary?: string;
+  /** Which compaction a `compact` row is (the boundary's uuid); unset for other messages and from an older host. */
+  tidy?: string;
   /** The model that really answered this message; unset when the host sent none. */
   model?: string;
   /** Images the owner attached (a user message); unset when none. */
@@ -105,9 +107,21 @@ export function messagesById(messages: readonly ChatMessage[]): ReadonlyMap<stri
   return map;
 }
 
-/** True when this event was already applied (same event id, a replayed message/user/tool result, or a replayed turn end). */
+/**
+ * What tells an event from its repeat: its id, or for a note row (which nothing else would recognise) the host's time stamp and what
+ * it says. The page merges the same ring again on every load and reconnect.
+ */
+function repeatKey(ev: WireEvent): string | null {
+  if (ev.id !== undefined) return `id:${ev.id}`;
+  if (ev.at === undefined || (ev.type !== "system" && ev.type !== "notice" && ev.type !== "denied")) return null;
+  const x = ev as { kind?: string; text?: string; tool?: string; carried?: number; summary?: string };
+  return `at:${ev.at}:${ev.type}:${x.kind ?? ""}:${x.carried ?? ""}:${x.summary ? 1 : 0}:${x.tool ?? x.text ?? ""}`;
+}
+
+/** True when this event was already applied (same event id or note, a replayed message/user/tool result, or a replayed turn end). */
 function isDuplicate(s: ChatState, ev: WireEvent): boolean {
-  if (ev.id !== undefined && s.seen.includes(`id:${ev.id}`)) return true;
+  const key = repeatKey(ev);
+  if (key !== null && s.seen.includes(key)) return true;
   switch (ev.type) {
     case "user": return s.messages.some((m) => m.id === ev.uuid);
     case "tool_result": return s.tools[ev.toolUseId]?.status !== "running";
@@ -192,25 +206,28 @@ const withoutCompacting = (s: ChatState): ChatState => (s.messages.some((m) => m
 
 /**
  * A host `system` event (`restored`, `restarted`, `host-restart`) becomes a centered notice row tagged with its kind.
- * ponytail: the host's UiEvent union has no `system` member yet, so it is read loosely; replays are only dropped when the event has an `id`.
  */
 function applySystem(s: ChatState, ev: WireEvent): ChatState {
-  const sys = ev as unknown as { type: string; kind?: string; text?: string; summary?: string; carried?: number };
+  const sys = ev as unknown as { type: string; kind?: string; text?: string; summary?: string; carried?: number; tidy?: string };
   if (sys.type === "system" && sys.kind === "compact-failed") return withoutCompacting(s);
   const text = sys.text || SYSTEM_FALLBACK[sys.kind ?? ""];
   if (sys.type !== "system" || !text) return s;
   // `/compact` sends the boundary and then the summary line, both `compact`: one row, which keeps the summary (the second event carries it)
   // and how many open things came along (the host's own event). It takes the place of the "running" row.
+  // With an id the row is found wherever it stands; an older host's events only ever join the row right before them.
   const last = s.messages.at(-1);
-  if (sys.kind === "compact" && last?.system === "compact") {
-    if ((!sys.summary || last.summary) && !sys.carried) return s;
-    return { ...s, messages: [...s.messages.slice(0, -1), { ...last, ...(sys.carried ? { text: `${text} · ${sys.carried}` } : {}), ...(sys.summary && !last.summary ? { summary: sys.summary } : {}) }] };
+  const row = sys.kind !== "compact" ? undefined : sys.tidy ? s.messages.find((m) => m.tidy === sys.tidy) : last?.system === "compact" ? last : undefined;
+  if (row) {
+    s = withoutCompacting(s);
+    if ((!sys.summary || row.summary) && !sys.carried) return s;
+    const done = { ...row, ...(sys.carried ? { text: `${text} · ${sys.carried}` } : {}), ...(sys.summary && !row.summary ? { summary: sys.summary } : {}) };
+    return { ...s, messages: s.messages.map((m) => (m === row ? done : m)) };
   }
   if (sys.kind === "compacting" && s.messages.some((m) => m.system === "compacting")) return s;
   if (sys.kind === "compact") s = withoutCompacting(s);
   // A restore or restart means the child that owned the open turns is gone; the new one says so when it starts a turn.
   if (sys.kind === "restored" || sys.kind === "restarted" || sys.kind === "host-restart") s = endTurn(s);
-  return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system", ...atOf(ev.at), ...(sys.summary ? { summary: sys.summary } : {}) }] });
+  return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system", ...atOf(ev.at), ...(sys.summary ? { summary: sys.summary } : {}), ...(sys.tidy ? { tidy: sys.tidy } : {}) }] });
 }
 
 /** Start of the notice a `denied` event becomes: the Protection matrix refused a tool without asking (its hook denies before any approval exists). */
@@ -236,7 +253,7 @@ export function blockedReason(chat: Pick<ChatState, "messages" | "tools">, at: n
 export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
   if (isDuplicate(state, ev)) return state;
   const mark = (s: ChatState, key: string | null): ChatState => (key === null ? s : { ...s, seen: [...s.seen, key] });
-  const s = mark(state, ev.id === undefined ? null : `id:${ev.id}`);
+  const s = mark(state, repeatKey(ev));
   switch (ev.type) {
     case "delta": return cap(addDelta(s, ev));
     case "message": return cap(applyMessage(s, ev));

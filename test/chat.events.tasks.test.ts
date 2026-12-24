@@ -106,8 +106,8 @@ describe("mapLine: /compact (real 2.1.332 capture, PLAN/13 §2.4)", () => {
     const compact = evs.filter((e) => e.type === "system");
     expect(compact).toEqual([
       { type: "system", kind: "compacting", text: "Compacting" },
-      { type: "system", kind: "compact", text: COMPACT_TEXT },
-      { type: "system", kind: "compact", text: COMPACT_TEXT, summary: expect.stringContaining("This session is being continued") },
+      { type: "system", kind: "compact", text: COMPACT_TEXT, tidy: "00000000-0000-4000-8000-000000000917" },
+      { type: "system", kind: "compact", text: COMPACT_TEXT, tidy: "00000000-0000-4000-8000-000000000917", summary: expect.stringContaining("This session is being continued") },
     ]);
     expect(evs.filter((e) => e.type === "notice")).toEqual([]);
     expect(evs.filter((e) => e.type === "user").map((e) => e.type === "user" && e.text)).toEqual(["Reply with only: ok", "/compact"]);

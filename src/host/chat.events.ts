@@ -81,8 +81,9 @@ export type UiEvent =
    * restart, a checkpoint that changed the brain: "Brain updated · N changes", `switched` a division switch); `compact` maps `system/compact_boundary`
    * and the synthetic summary line after it, which also carries a capped `summary` preview; a third one is the host's own, with how many
    * open things the chat `carried` along (host.condense.ts). `compacting` maps the `system/status` line at its start, `compact-failed` its failure.
+   * All `compact` events of one compaction share `tidy`, the boundary's uuid (absent from an older host).
    */
-  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compacting" | "compact" | "compact-failed" | "switched"; text: string; summary?: string; carried?: number }
+  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compacting" | "compact" | "compact-failed" | "switched"; text: string; summary?: string; carried?: number; tidy?: string }
   | {
       type: "turn_end";
       subtype: string;
@@ -117,7 +118,7 @@ export interface MapState {
   held?: string | null;
   unknown: number;
   model?: string;
-  compact?: { postTokens?: number };
+  compact?: { postTokens?: number; tidy?: string };
   /** Usage of the turn's last main-thread API call (its last `assistant` line): the result's context fill (T-877). */
   lastCall?: Json;
   /** Non-JSON stdout lines since the last result (chat.process.ts counts them); reported on the next result or exit. */
