@@ -46,7 +46,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
         <span className="flex max-w-full min-w-0 flex-col @[40rem]:flex-1">
           <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
           {result && <span className="line-clamp-1 max-w-full text-xs break-all text-muted-foreground">{t.resultLine(taskText(result, ctx.hidePaths))}</span>}
-          {turnShown && <span title={turnShown} className={cn("max-w-full text-xs", row.next!.who === "owner" ? "line-clamp-2 font-medium break-words text-foreground" : "line-clamp-1 break-all text-muted-foreground")}>{turnShown}</span>}
+          {turnShown && <span title={turnShown} className={cn("max-w-full text-xs", row.next!.who === "owner" ? "line-clamp-5 font-medium break-words text-foreground" : "line-clamp-2 break-words text-muted-foreground")}>{turnShown}</span>}
         </span>
         <span className="flex max-w-full min-w-0 flex-col items-start gap-1 @[40rem]:w-3/5 @[40rem]:flex-row @[40rem]:items-center @[40rem]:justify-end @[40rem]:gap-3">
           {filed && (

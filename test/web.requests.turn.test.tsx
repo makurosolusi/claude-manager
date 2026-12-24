@@ -80,7 +80,7 @@ describe("what the row says", () => {
   });
   test("an open row shows its turn and keeps the progress and last event", () => {
     const html = view(row({ next: { who: "owner", what: "try it" } }));
-    expect(html).toMatch(/<span title="Your turn: try it" class="[^"]*line-clamp-2[^"]*">Your turn: try it<\/span>/);
+    expect(html).toMatch(/<span title="Your turn: try it" class="[^"]*line-clamp-5[^"]*">Your turn: try it<\/span>/);
     expect(html).toContain("3 of 4");
     expect(html).toContain("Step done: Form");
   });
