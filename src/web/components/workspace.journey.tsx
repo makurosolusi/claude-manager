@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Circle, CircleCheck, CirclePause, ScanSearch, X, type LucideIcon } from "lucide-react";
+import { flushSync } from "react-dom";
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CirclePause, ScanSearch, X, type LucideIcon } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
@@ -13,7 +14,7 @@ import { taskWhy } from "@/lib/host.words.ts";
 import { requestCostText } from "@/lib/message.fate.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { focusTopic, toggleTopic, useTopicFocus } from "@/lib/topic.focus.ts";
-import { isDismissed, JOURNEY_TONE, journeyWord, orderJourneys, progressOf, readDismissed, saveDismissed, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
+import { isDismissed, JOURNEY_TONE, journeyWord, orderJourneys, progressOf, readDismissed, readFolded, saveDismissed, saveFolded, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -22,11 +23,13 @@ const SAY = words(
     region: "Your request", hide: "Hide for this chat", hideTip: "Hide for this chat (back when a new request starts)", cost: "Estimated from token prices, helpers included. Not your bill.",
     asked: "You asked:", waiting: "Waiting on you", answer: "Answer below", steps: "Steps", more: "More below",
     details: (name: string) => `Details of ${name}`, moreRows: (n: number) => `${n} more`, fewer: "Show fewer",
+    minimise: "Minimise to one line", expand: "Show the running requests",
   },
   {
     region: "Permintaan Anda", hide: "Sembunyikan di chat ini", hideTip: "Sembunyikan di chat ini (muncul lagi saat permintaan baru dimulai)", cost: "Perkiraan dari harga token, termasuk pembantu. Bukan tagihan Anda.",
     asked: "Anda meminta:", waiting: "Menunggu Anda", answer: "Jawab di bawah", steps: "Langkah", more: "Masih ada di bawah",
     details: (name) => `Rincian ${name}`, moreRows: (n) => `${n} lagi`, fewer: "Tampilkan lebih sedikit",
+    minimise: "Kecilkan jadi satu baris", expand: "Tampilkan lagi permintaan yang berjalan",
   },
 );
 
@@ -91,12 +94,12 @@ function RowText({ j, topic, word, hidePaths }: { j: Journey; topic: Topic | und
  * A row click chooses that request (`lib/topic.focus.ts`, again to clear); its chevron opens the details: full title, steps, the
  * measured time left and what waits on him. × hides the card for this chat until a new request starts there (`chatId`). Text is
  * masked in privacy mode (the host does not). Nothing live, nothing drawn.
- * `folded` (he scrolled up to read): one thin line, until the pointer, the keyboard focus or a tap brings the card back.
+ * Only his click minimises it to one line or opens it again (remembered in this browser): its size never follows scroll or pointer.
  * `team` (phones): how many work, in place of the state word, and the team under the steps; `onShown` says whether the card is there to hold it.
  */
-export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, defaultOpen = false, folded = false, team, onShown }: {
+export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, defaultOpen = false, team, onShown }: {
   journeys: readonly Journey[] | undefined; topics?: readonly Topic[]; hidePaths: boolean | undefined; onAnswer?: () => void; chatId?: string;
-  defaultOpen?: boolean; folded?: boolean; team?: { word: string; node: ReactNode }; onShown?: (shown: boolean) => void;
+  defaultOpen?: boolean; team?: { word: string; node: ReactNode }; onShown?: (shown: boolean) => void;
 }) {
   const list = orderJourneys(journeys);
   const [open, setOpen] = useState(defaultOpen);
@@ -111,17 +114,9 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
   const [more, setMore] = useState(false);
   const j = list.find((x) => x.requestId === pick) ?? list[0];
   const checkMore = () => { const el = body.current; setMore(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > END_SLACK_PX); };
-  const box = useRef<HTMLElement>(null);
-  const [peek, setPeek] = useState(false);
-  const thin = folded && !peek;
-  useEffect(checkMore, [open, thin, j, allEvents, allRows]);
-  // A tap opens the folded card and has no "leave": the next press anywhere else ends the look.
-  useEffect(() => {
-    if (!peek) return;
-    const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setPeek(false); };
-    document.addEventListener("pointerdown", off);
-    return () => document.removeEventListener("pointerdown", off);
-  }, [peek]);
+  const [folded, setFolded] = useState(readFolded);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useEffect(checkMore, [open, folded, j, allEvents, allRows]);
   const shown = !!j && !isDismissed(list, dismissedAt);
   useEffect(() => { onShown?.(shown); return () => onShown?.(false); }, [onShown, shown]);
   if (!j || !shown) return null;
@@ -129,9 +124,27 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
   const mask = (t: string) => taskText(t, hidePaths);
   const eta = timeText(j);
   const topicOf = (o: Journey) => topics?.find((t) => t.id === o.requestId);
-  // The folded line keeps the first row's button, so the keyboard focus stays on it while the card comes back.
-  const rows = thin ? list.slice(0, 1) : allRows ? list : list.slice(0, MAX_ROWS);
-  const detailsShown = open && !thin;
+  // The button he pressed is gone after the change: the keyboard focus moves to the one that undoes it.
+  const fold = (next: boolean) => {
+    flushSync(() => setFolded(next));
+    saveFolded(next);
+    toggle.current?.focus();
+  };
+  if (folded) {
+    const first = list[0]!;
+    return (
+      <section aria-label={tx.region} className="flex min-w-0 flex-col rounded-lg border bg-card">
+        <button ref={toggle} type="button" aria-expanded={false} aria-label={tx.expand} title={tx.expand} onClick={() => fold(false)}
+          className={cn("flex min-w-0 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", THIN, FOCUS, "focus-visible:-outline-offset-2")}>
+          <StateMark j={first} />
+          <TopicTag topic={topicOf(first) ?? { name: first.title }} hidePaths={hidePaths} className="flex-1 text-xs text-muted-foreground" />
+          {list.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">+{list.length - 1}</span>}
+          <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        </button>
+      </section>
+    );
+  }
+  const rows = allRows ? list : list.slice(0, MAX_ROWS);
   const dismiss = () => {
     if (!chatId) return;
     const newest = Math.max(...list.map((x) => x.requestId));
@@ -146,36 +159,28 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
   };
   const teamBeside = team && list.length > 1;
   return (
-    <section ref={box} aria-label={tx.region} data-folded={thin || undefined} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", thin && "max-sm:overflow-visible", (open || allRows) && !thin && MAX_H)}
-      onPointerEnter={(e) => { if (e.pointerType === "mouse") setPeek(true); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setPeek(false); }}
-      onFocus={(e) => { if (e.target.matches(":focus-visible")) setPeek(true); }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPeek(false); }}>
-      <div ref={body} onScroll={checkMore} className={cn(!thin && "min-h-0 flex-1 overflow-y-auto")}>
+    <section aria-label={tx.region} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", (open || allRows) && MAX_H)}>
+      <div ref={body} onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
         <ul className="flex flex-col">
           {rows.map((o, i) => (
             <li key={o.requestId} className={cn("flex min-w-0 items-center", i > 0 && "border-t")}>
-              <button type="button" aria-pressed={thin ? undefined : focus === o.requestId} aria-expanded={thin ? false : undefined} aria-controls={thin ? bodyId : undefined}
-                onClick={() => (thin ? setPeek(true) : toggleTopic(chatId ?? "", o.requestId))}
-                className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", thin ? THIN : "min-h-11 py-1", !thin && focus === o.requestId && "bg-accent", FOCUS, "focus-visible:-outline-offset-2")}>
-                {thin ? (
-                  <>
-                    <StateMark j={o} />
-                    <TopicTag topic={topicOf(o) ?? { name: o.title }} hidePaths={hidePaths} className="flex-1 text-xs text-muted-foreground" />
-                    {list.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">+{list.length - 1}</span>}
-                  </>
-                ) : <RowText j={o} topic={topicOf(o)} hidePaths={hidePaths} word={team && list.length === 1 && o.state === "working" ? team.word : undefined} />}
+              <button type="button" aria-pressed={focus === o.requestId} onClick={() => toggleTopic(chatId ?? "", o.requestId)}
+                className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 min-h-11 text-left hover:bg-surface-hover", focus === o.requestId && "bg-accent", FOCUS, "focus-visible:-outline-offset-2")}>
+                <RowText j={o} topic={topicOf(o)} hidePaths={hidePaths} word={team && list.length === 1 && o.state === "working" ? team.word : undefined} />
               </button>
-              {!thin && (
-                <button type="button" aria-expanded={open && o === j} aria-controls={bodyId} aria-label={tx.details(mask(topicOf(o)?.name ?? o.title))} onClick={() => toggleDetails(o)} className={SIDE_BUTTON}>
-                  <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", open && o === j && "rotate-90")} />
-                </button>
-              )}
-              {!thin && chatId && (i === 0
+              <button type="button" aria-expanded={open && o === j} aria-controls={bodyId} aria-label={tx.details(mask(topicOf(o)?.name ?? o.title))} onClick={() => toggleDetails(o)} className={SIDE_BUTTON}>
+                <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", open && o === j && "rotate-90")} />
+              </button>
+              {i === 0
+                ? <button ref={toggle} type="button" aria-expanded aria-label={tx.minimise} title={tx.minimise} onClick={() => fold(true)} className={SIDE_BUTTON}><ChevronsDownUp aria-hidden className="size-4" /></button>
+                : <span aria-hidden className={SIDE} />}
+              {chatId && (i === 0
                 ? <button type="button" aria-label={tx.hide} title={tx.hideTip} onClick={dismiss} className={SIDE_BUTTON}><X aria-hidden className="size-4" /></button>
                 : <span aria-hidden className={SIDE} />)}
             </li>
           ))}
         </ul>
-        {!thin && (list.length > MAX_ROWS || teamBeside) && (
+        {(list.length > MAX_ROWS || teamBeside) && (
           <div className="flex items-center justify-between gap-2 border-t px-3 text-xs text-muted-foreground">
             {list.length > MAX_ROWS ? (
               <button type="button" aria-expanded={allRows} onClick={() => setAllRows((a) => !a)} className={cn("min-h-8 cursor-pointer hover:text-foreground max-sm:min-h-11", FOCUS)}>
@@ -185,7 +190,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
             {teamBeside && <span className="py-1">{team.word}</span>}
           </div>
         )}
-        <div id={bodyId} hidden={!detailsShown} aria-live="polite" className="border-t">
+        <div id={bodyId} hidden={!open} aria-live="polite" className="border-t">
           <div className="flex flex-col gap-3 px-3 py-3">
             <p className="text-sm font-medium break-words">{mask(j.title)}</p>
             <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
@@ -224,7 +229,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
             <JourneyTimeline events={j.events} now={now} hidePaths={hidePaths} all={allEvents} onToggleAll={() => setAllEvents((a) => !a)} />
           </div>
         </div>
-        {more && !thin && (
+        {more && (
           <div aria-hidden className="pointer-events-none sticky bottom-0 -mt-8 flex h-8 items-end justify-center bg-linear-to-t from-card to-transparent pb-1 text-[11px] text-muted-foreground">
             {tx.more}
           </div>

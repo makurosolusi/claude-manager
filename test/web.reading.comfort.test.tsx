@@ -1,4 +1,4 @@
-// C2, C9, C10, H7: line length, wide code and tables, and the request card that steps aside while he reads.
+// C2, C9, C10, H7: line length, wide code and tables, and the request card he can keep on one line while he reads.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey } from "../src/board/journey.types.ts";
@@ -50,26 +50,27 @@ describe("wide code and tables", () => {
 });
 
 describe("the request card", () => {
-  test("folds to one thin line while he reads: the title stays, badge, steps and x step aside", () => {
-    const html = card({ folded: true });
-    expect(html).toContain('data-folded="true"');
+  /** The card as it draws once he has minimised it. */
+  const minimised = () => {
+    const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => (k === "cm-journey-folded" ? "1" : null) } });
+    try { return card({ defaultOpen: true }); } finally {
+      if (real) Object.defineProperty(globalThis, "localStorage", real); else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
+  };
+  test("minimised it is one thin line: the title stays, badge, steps and x step aside", () => {
+    const html = minimised();
     expect(html).toContain("Add a login page");
     expect(html).toContain("min-h-6");
     expect(html).not.toContain("Hide for this chat");
     expect(html).not.toContain("tabular-nums"); // the step count
     expect(card()).toContain("tabular-nums");
-    expect(card()).not.toContain("data-folded");
   });
-  test("folded on a phone it takes a 44 px touch (24 px line, 10 px more above and below) without growing", () => {
-    const folded = card({ folded: true });
-    for (const c of ["min-h-6", "max-sm:after:absolute", "max-sm:after:-inset-y-2.5"]) expect(folded).toContain(c);
-    expect(folded).toMatch(/<section[^>]*max-sm:overflow-visible/);
+  test("minimised on a phone it takes a 44 px touch (24 px line, 10 px more above and below) without growing", () => {
+    const html = minimised();
+    for (const c of ["min-h-6", "max-sm:after:absolute", "max-sm:after:-inset-y-2.5"]) expect(html).toContain(c);
+    expect(html).not.toMatch(/<section[^>]*overflow-hidden/); // which would cut the touch area off
     expect(card()).not.toContain("max-sm:after:");
-  });
-  test("an open card folds too, and its steps are hidden, not lost", () => {
-    const html = card({ folded: true, defaultOpen: true });
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).toMatch(/hidden=""[^>]*aria-live="polite"/);
   });
   test("on a phone it says how many work, and its body holds the team", () => {
     const html = card({ team: { word: "2 working", node: <p>the team</p> }, defaultOpen: true });
