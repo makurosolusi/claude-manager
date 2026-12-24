@@ -238,7 +238,24 @@ export interface CentralProject {
   /** Brain headlines: pinned notes first, then the newest. */
   notes: string[];
 }
-export interface CentralOverview { projects: CentralProject[]; /** Projects left out by the cap. */ more: number }
+/** #490 one piece of work Central handed out (central.handoffs.ts). */
+export interface CentralHandoff {
+  id: number; at: number; project: string; managerId: string;
+  /** Masked, at most 140 characters: the owner's words, else Central's brief. */
+  text: string;
+  delivered: "turn" | "note" | "held";
+  /** The tasks its owner requests were filed as. */
+  tasks: { id: number; status: string }[];
+  /** The manager's last report since, when this is its latest handoff. */
+  report: { kind: string; title: string; at: number } | null;
+}
+export interface CentralOverview {
+  projects: CentralProject[];
+  /** Projects left out by the cap. */
+  more: number;
+  /** Newest first; only in the owner's answer (no `managerId`). */
+  handoffs?: CentralHandoff[];
+}
 
 /** T-854 Central: the owner's cross-project agent (central.ts). `managerId` is the caller; Central-only verbs refuse anyone else with 409. */
 export interface CentralVerbs {

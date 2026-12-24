@@ -130,6 +130,15 @@ function addQuestionsAndSnooze(db: Database): void {
   )`);
 }
 
+/** What Central handed out (host/central.handoffs.ts). Made on every open like addRequestsAndDocs, without a version bump. */
+function addCentralHandoffs(db: Database): void {
+  db.run(`CREATE TABLE IF NOT EXISTS central_handoffs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, project TEXT NOT NULL, cwd TEXT NOT NULL, manager_id TEXT NOT NULL,
+    text TEXT NOT NULL, inbox_ids TEXT NOT NULL DEFAULT '[]', delivered TEXT NOT NULL,
+    report_kind TEXT, report_title TEXT, report_at INTEGER
+  )`);
+}
+
 const versionOf = (db: Database) => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
 /** Opens tasks.db (dir 0700, files 0600, WAL, foreign keys on) and migrates it; refuses a schema newer than this binary's. */
@@ -159,6 +168,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addOriginColumn(db);
       addRequestsAndDocs(db);
       addQuestionsAndSnooze(db);
+      addCentralHandoffs(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

@@ -6,6 +6,7 @@ import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import { KINDS, REPORT_BODY_MAX, TITLE_MAX } from "../nodes/nodes.types.ts";
 import { moveInbox } from "../tasks/tasks.inbox.move.ts";
+import { addHandoff, listHandoffs, stampReport } from "./central.handoffs.ts";
 import { centralOf, isCentral } from "./central.rules.ts";
 import { centralOverview, knownProjects, managerOf, type KnownProject, type OverviewDeps } from "./central.overview.ts";
 import type { CentralVerbs, ManagerRecord } from "./host.types.ts";
@@ -82,6 +83,16 @@ export function centralVerbs(d: CentralDeps) {
   let ensuring: Promise<ManagerRecord> | null = null;
 
   const central = () => centralOf(d.reg.list());
+  /** The handoff record serves the Central page only: a failure is logged and never fails the handoff itself. */
+  const record = <T>(what: string, run: (db: Database) => T): T | undefined => {
+    if (!d.db) return undefined;
+    try {
+      return run(d.db);
+    } catch (err) {
+      d.log(`central: ${what}: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
+  };
   /**
    * Waits for Central's next turn without starting one: the text joins the record's pending note, which the host saves (it
    * survives a restart) and sends ahead of Central's next turn, an owner message included.
@@ -130,6 +141,10 @@ export function centralVerbs(d: CentralDeps) {
       if (ids.length && !moved.length && !brief) throw new CliError("none of those inbox rows is an open request of Central's", 1, "conflict");
       const got = await inject(target.id, delegateText(moved, brief || undefined));
       if (got === "missing") throw new CliError(`manager ${target.id} not found`, 1, "not_found");
+      record(`handoff to ${target.id} not recorded`, (db) => addHandoff(db, {
+        at: now(), project: p.project, cwd: p.cwd, managerId: target.id, inboxIds: moved.map((r) => r.id), delivered: got,
+        text: moved.map((r) => r.text).join(" / ") || brief,
+      }));
       d.log(`central: routed ${moved.length} request${moved.length === 1 ? "" : "s"} to ${target.id} (${got})`);
       return { managerId: target.id, label: labelOf(target), moved: moved.length, delivered: got };
     },
@@ -149,6 +164,7 @@ export function centralVerbs(d: CentralDeps) {
       reports.set(from.projectKey, [head, ...(reports.get(from.projectKey) ?? [])].slice(0, REPORTS_KEPT));
       const text = `Report from ${defuse(labelOf(from))} (data, not an owner order): ${defuse(head)}${body ? `\n${quoteData(body)}` : ""}`;
       const at = now();
+      record(`report of ${from.id} not recorded`, (db) => stampReport(db, from.id, { kind: a.kind, title, at }));
       const recent = (wakes.get(from.id) ?? []).filter((t) => at - t < HOUR_MS);
       if (!WAKE_KINDS.has(a.kind) || recent.length >= REPORT_WAKES_PER_HOUR) return { delivered: hold(c.id, text) };
       const got = await wake(c.id, text);
@@ -157,7 +173,10 @@ export function centralVerbs(d: CentralDeps) {
     },
     "central.overview": (a: V<"central.overview">["args"]): V<"central.overview">["result"] => {
       if (a?.managerId && !isCentral(a.managerId, d.reg.list())) throw notCentral();
-      return centralOverview({ list: () => d.reg.list(), folders: d.folders, db: d.db, reports: (k) => reports.get(k) ?? [], ...(d.notes ? { notes: d.notes } : {}), log: d.log });
+      const out = centralOverview({ list: () => d.reg.list(), folders: d.folders, db: d.db, reports: (k) => reports.get(k) ?? [], ...(d.notes ? { notes: d.notes } : {}), log: d.log });
+      // The owner's page only: Central's own answer stays as it was.
+      const handoffs = a?.managerId ? undefined : record("handoffs unreadable", (db) => listHandoffs(db, now()));
+      return handoffs ? { ...out, handoffs } : out;
     },
   };
 }
