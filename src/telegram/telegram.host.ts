@@ -1,4 +1,11 @@
+import { hostname } from "node:os";
 import { CliError } from "../cli.error.ts";
+import { privacyOn } from "../host/apps.alert.ts";
+import { auditQuit } from "../machine/apps.quit.audit.ts";
+import { quitApp } from "../machine/apps.quit.ts";
+import { resetAppsCache, scanApps } from "../machine/apps.scan.ts";
+import { readRole } from "../nodes/nodes.role.ts";
+import { createTelegramApps } from "./telegram.apps.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { Card } from "../board/board.types.ts";
 import type { NeedsYouNote } from "../browser/browser.attention.ts";
@@ -129,6 +136,8 @@ export interface TelegramHost extends VoiceHost {
   /** A friend's message waits for review (peers.thread.ts `onReviewArrival`). */
   onMessageWaiting(m: MessageNotice): void;
   ownerAlert(title: string, body: string): ReturnType<typeof ownerAlert>; // host alert to the owner; "node": its report is the alert
+  /** This machine's own bot would send that alert and `/apps` there can close an app (the alert then names it). */
+  closesApps(): boolean;
   /** A telegram job's text, as written (masked), once per `dedupe`; "off" when the owner channel is not paired here. */
   ownerText(text: string, dedupe: string): PushResult | "off";
   /** A voice note he asked a manager for (`VoiceTelegram.speakNote`); null when sent, else why not. */
@@ -163,7 +172,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", closesApps: () => false, ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -262,8 +271,15 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
   const hear = hostTranscriber(d.log);
   const profile = createProfile({ push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), ready: () => looping && !!owner(), now, log: d.log });
+  // The real quit audits the attempt and its outcome itself; `audit` covers what is refused before it.
+  const apps = createTelegramApps({
+    enabled: () => settings().closeApps, scan: () => scanApps(), resetScan: resetAppsCache, quit: (target, who) => quitApp(target, { who }),
+    audit: (who, mode, bundleId, pid, outcome) => { const warn = auditQuit(who, mode, bundleId, pid, outcome); if (warn) d.log(`telegram: ${warn}`); },
+    privacy: privacyOn, platform: process.platform, machine: () => readRole()?.nodeName ?? hostname().replace(/\.local$/, ""),
+    callbacks: svc.callbacks, api: () => api, push: (i) => void push({ ...i, managerId: ROUTER_SENDER }), log: d.log,
+  });
   inbound = createInbound({
-    profile, history: svc.history, pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
+    apps, profile, history: svc.history, pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
     sessionOf: (id) => d.reg.list().find((m) => m.id === id)?.sessionId ?? id,
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
@@ -324,6 +340,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   return {
     handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers, ...historyVerbs({ svc, dashKey, push }) },
     ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
+    closesApps: () => channel.sendable() && !readRole() && settings().closeApps,
     ownerText: (text, dedupe) => (channel.sendable() ? channel.push(redact(text), dedupe, APP_SENDER) : "off"),
     speakNote: async (text) => (channel.sendable() ? voiceSend.speak(redact(text)) : "Telegram is not connected"),
     morning: { state: () => (channel.sendable() ? notifier.morning.state() : "off"), send: (text, day) => svc.store.sent(morningKey(day)) !== null || (channel.sendable() && notifier.morning.send(text, day)) },

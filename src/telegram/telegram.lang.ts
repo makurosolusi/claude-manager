@@ -53,6 +53,32 @@ export interface AckInfo { doing: string | null; elapsedMs: number | null }
 export function t(l: OwnerLang) {
   const id = l === "id";
   return {
+    /** `/apps` and its buttons (telegram.apps.ts). */
+    apps: {
+      head: () => (id ? "Aplikasi yang lama tidak dipakai:" : "Apps not used for a while:"),
+      line: (name: string, gb: string, idle: string | null) => `${name} · ${gb} GB${idle ? (id ? ` · tidak dipakai ${idle}` : ` · idle ${idle}`) : ""}`,
+      close: (name: string) => (id ? `Tutup ${name}…` : `Close ${name}…`),
+      question: (name: string, machine: string) => (id ? `Tutup ${name} di ${machine}? Pekerjaan yang belum disimpan di aplikasi itu bisa hilang.` : `Close ${name} on ${machine}? Unsaved work in it may be lost.`),
+      closeIt: () => (id ? "Tutup" : "Close it"),
+      keep: () => (id ? "Biarkan terbuka" : "Keep it open"),
+      kept: () => (id ? "Dibiarkan terbuka." : "Left open."),
+      closing: (name: string) => (id ? `Sedang menutup ${name}…` : `Closing ${name}…`),
+      closed: (name: string, gb: string) => (id ? `${name} sudah ditutup, sekitar ${gb} GB kosong.` : `${name} closed, about ${gb} GB free.`),
+      ignored: (name: string) => (id ? `${name} tidak tertutup; mungkin ia menanyakan apakah perlu disimpan. Tidak ada yang dipaksa.` : `${name} did not close; it may be asking to save. Nothing was forced.`),
+      unchecked: (name: string) => (id ? `${name} sudah diminta menutup, tetapi hasilnya tidak bisa dipastikan.` : `${name} was asked to close, but that could not be checked.`),
+      gone: (name: string) => (id ? `${name} sudah tertutup lebih dulu.` : `${name} had already closed.`),
+      refused: (name: string) => (id ? `${name} tidak ditutup: keadaannya berubah atau aplikasi itu dilindungi.` : `${name} was not closed: it changed or is protected.`),
+      changed: () => (id ? "Tidak ada yang ditutup: aplikasi itu sedang dipakai lagi, sudah dimulai ulang, atau sekarang dilindungi." : "Nothing was closed: that app is in use again, was restarted or is now protected."),
+      busy: () => (id ? "Aplikasi lain sedang ditutup. Kirim /apps lagi sebentar lagi." : "Another app is being closed. Send /apps again in a moment."),
+      off: () => (id ? "Fitur ini sedang dimatikan." : "This is switched off."),
+      howToTurnOn: () => (id ? "Menutup dari sini sedang dimatikan (pengaturan Telegram di dashboard)." : "Closing from here is switched off (Telegram settings in the dashboard)."),
+      none: () => (id ? "Tidak ada aplikasi menganggur yang aman untuk disarankan ditutup." : "No idle app is safe to suggest closing."),
+      unread: () => (id ? "Pemakaian aplikasi tidak bisa dibaca, jadi tidak ada saran." : "Could not read what apps use, so nothing is suggested."),
+      privacy: () => (id ? "Mode privasi aktif: nama aplikasi tidak dikirim ke sini." : "Privacy mode is on: app names are not sent here."),
+      notHere: () => (id ? "/apps tidak tersedia di komputer ini." : "/apps is not available on this computer."),
+      askFailed: () => (id ? "Pertanyaannya tidak terkirim; tidak ada yang ditutup. Kirim /apps lagi." : "The question could not be shown; nothing was closed. Send /apps again."),
+      failed: () => (id ? "Terjadi kesalahan; periksa di dashboard apakah aplikasinya masih terbuka." : "Something went wrong; check in the dashboard whether the app is still open."),
+    },
     /** His quoted reply goes to the manager who wrote that message, not the usual one. */
     rerouted: (name: string) => (id ? `Balasan Anda diteruskan ke ${name}.` : `Your reply goes to ${name}.`),
     /** A sent voice note, as the history names it. */

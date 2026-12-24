@@ -132,6 +132,16 @@ describe("settings and privacy", () => {
     expect(alertBody(12, view(), true)).not.toContain("Xcode");
   });
 
+  test("/apps is named only when this bot can close apps, and never in privacy mode", async () => {
+    held();
+    running(1, T0 + 11 * MIN);
+    const r = rig({ telegramClose: () => true });
+    await r.tick();
+    expect(r.sent[0]![1]).toContain("Send /apps here to close it.");
+    expect(alertBody(12, view())).not.toContain("/apps");
+    expect(alertBody(12, view(), true, true)).not.toContain("/apps");
+  });
+
   test("marking an episode alerted re-reads the marker: a newer hold is kept, a cleared one stays cleared", () => {
     held();
     const stale = readHeld(MID)!;

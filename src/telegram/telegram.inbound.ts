@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import type { TelegramApps } from "./telegram.apps.ts";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../host/host.types.ts";
 import { chatSafe } from "../nodes/nodes.text.ts";
 import { detectOrder, detectRevoke } from "../policy/policy.orders.detect.ts";
@@ -58,6 +59,7 @@ export const HELP_TEXT = [
   "/status  short summary", "/tasks  open tasks", "/stop  interrupt the manager (asks first)",
   "/pause  pause its workers", "/continue  resume its workers", "/afk on|off  send everything here while away",
   "/more  the rest of a long reply", "/memory  your notes for every project (forget, edit, confirm)",
+  "/apps  idle apps on this computer, to close",
 ].join("\n");
 
 export interface InboundDeps {
@@ -108,6 +110,8 @@ export interface InboundDeps {
   photoAnswer?: (g: CallbackGrant, by: string) => Promise<string>;
   /** The owner's global notes (`/memory`, Approve / Reject of a proposal); absent until the host wires them. */
   profile?: Pick<ProfileScreens, "command" | "answer">;
+  /** `/apps` and its buttons (telegram.apps.ts); absent until the host wires them. */
+  apps?: TelegramApps;
   /** The AFK line added under the label (AFK_NOTE, plus AFK_PHOTO_HINT when screenshots are on); null when not AFK. */
   afkNote?: () => string | null;
   /** Keeps an owner message in the conversation history (masked there). */
@@ -137,6 +141,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
   /** His last typed words: the language of a note when no owner language is set. */
   let lastText = "";
   const say = (text: string) => push(reply(text));
+  const lang = () => pickLang(configuredLanguage(d.log), lastText);
   const button = (text: string, action: CallbackGrant["action"], target: string, ttl: number) => ({ text, callback_data: d.callbacks.issue(action, target, ttl) });
 
   /** True when one more inbound fits the per-minute limit; past it, one notice per minute. */
@@ -284,6 +289,8 @@ export function createInbound(d: InboundDeps): TelegramInbound {
         if (!["on", "off"].includes(arg.toLowerCase())) return say("Use /afk on or /afk off.");
         d.setAfk(arg.toLowerCase() === "on");
         return say(arg.toLowerCase() === "on" ? "AFK on: updates come here even while the dashboard is open." : "AFK off.");
+      case "apps":
+        return d.apps ? push(await d.apps.list(lang())) : say("Closing apps is not available on this host.");
       case "memory":
         return say(d.profile ? await d.profile.command(arg) : "Owner notes are not available on this host.");
       default:
@@ -358,6 +365,10 @@ export function createInbound(d: InboundDeps): TelegramInbound {
         return answerPressed(g, by, d.call);
       case "voice.listen": // handled by `voice.press` before the button is spent
         return "Voice notes are not available on this host.";
+      case "apps.close": // `onCallback` hands these to `apps.press`; here only when the host has no apps
+      case "apps.quit":
+      case "apps.keep":
+        return "Closing apps is not available on this host.";
     }
   }
 
@@ -393,6 +404,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     if (d.voice?.press(q, owner.userId)) return;
     const g = d.callbacks.redeem(q, owner.userId);
     if (!g) return answerButton(q, "This button expired or was already used.", null);
+    if (d.apps && (g.action === "apps.close" || g.action === "apps.quit" || g.action === "apps.keep")) return d.apps.press(q, g, `telegram:${owner.userId}`, lang());
     let text: string;
     try {
       text = await act(g, `telegram:${owner.userId}`);
