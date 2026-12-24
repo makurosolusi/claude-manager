@@ -1,3 +1,4 @@
+import { isLoopbackUrl } from "../feedback/feedback.config.ts";
 import { call, synthesize, TtsError, type TtsConfig, type TtsErrorCode, type TtsOptions } from "../voice/voice.tts.ts";
 import { accessPrint, savedBase } from "./speech.address.ts";
 import { canDo, SPEECH_PROVIDERS } from "./speech.catalog.ts";
@@ -15,6 +16,11 @@ import type { ModelPrice, SpeechFail, SpeechProviderId, UsageRow } from "./speec
 
 /** How long OpenRouter's voice pick (or "none") is kept. */
 export const VOICE_CACHE_MS = 24 * 3_600_000;
+/**
+ * What the monthly cap counts a paid call of unknown price at: tts-1-hd, the dearest per-character price known (30 USD per 1M).
+ * gpt-4o-mini-tts, priced per audio token, comes to about 17 USD per 1M characters.
+ */
+export const COUNTED_USD_PER_MCHAR = 30;
 /** Language names a model list may use instead of a code. */
 const LANG_WORD: Readonly<Record<string, string>> = { id: "indonesian", en: "english" };
 const LANG_NAMES = new Intl.DisplayNames(["en"], { type: "language" });
@@ -35,6 +41,8 @@ export interface SpeakDeps {
   pick?: (id: SpeechProviderId, lang: string, key: string) => Promise<SpeakPick | null>;
   /** The machine's own voice (speech.mac.ts), used when no provider with a key can speak; costs nothing, no usage row. */
   builtIn?: MacVoice | null;
+  /** speech.customOpen: the speech server needs no key, so it is free and never counts toward the cap (nor does a loopback one). */
+  customOpen?: () => boolean;
 }
 
 /** What a speaking provider uses: model, voice, and when known its format, length limit and price. */
@@ -195,7 +203,10 @@ export function speakChain(d: SpeakDeps): SpeakChain {
           const started = now();
           const audio = await synthesize(cfg, input, o);
           health.ok(id);
-          await record({ id, ok: true, chars: input.length, usd: priceUsd(price, { chars: input.length }), print: print(id) ?? "", ...fallback, ms: now() - started, model: cfg.model });
+          const usd = priceUsd(price, { chars: input.length });
+          const free = id === "server" && (d.customOpen?.() === true || isLoopbackUrl(bases.get(id)!));
+          const counted = usd === null && !free ? { countedUsd: (input.length / 1_000_000) * COUNTED_USD_PER_MCHAR } : {};
+          await record({ id, ok: true, chars: input.length, usd, ...counted, print: print(id) ?? "", ...fallback, ms: now() - started, model: cfg.model });
           note = id === first ? null : fellBack(first!, nameOf(id), print(first!));
           return audio;
         } catch (err) {

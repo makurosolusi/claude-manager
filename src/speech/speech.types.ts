@@ -36,6 +36,8 @@ export interface UsageRow {
   seconds?: number;
   chars?: number;
   usd: number | null;
+  /** Not a cost and never shown: what speech.monthlyCapUsd counts a paid call of unknown price at, a safe upper bound. */
+  countedUsd?: number;
   /** ISO time the provider cools down until, when this failure started a cooldown. */
   until?: string;
   /** Fingerprint of the key and address (`accessPrint`) of a listening or speaking call: health and the automatic order count only the ones in use now. Older rows have it only on refusals and cooldowns; without it a row counts for costs alone. */

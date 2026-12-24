@@ -149,7 +149,7 @@ function sender(o: Partial<VoiceSendDeps> = {}) {
   const pushed: OutItem[] = [];
   const api = createTgApi(fake.token, fake.url);
   const voice = createVoiceSend({
-    api: () => api, chatId: () => OWNER.chatId, callbacks, push: (i) => void pushed.push(i), redact: (t) => t.replaceAll(SECRET, "***"), quiet: () => false,
+    api: () => api, chatId: () => OWNER.chatId, callbacks, push: (i) => void pushed.push(i), redact: (t) => t.replaceAll(SECRET, "***"), secrets: async () => [], quiet: () => false,
     language: () => "en", now: Date.now, log: () => undefined, makeAudio: async () => ({ audio: MP3 }), ...o,
   });
   const button = () => {
@@ -206,6 +206,21 @@ describe("createVoiceSend", () => {
     fail = true;
     expect(await s.voice.speak("Again.")).toBe("no voice today");
     expect(fake.callsTo("sendVoice")).toHaveLength(1);
+  });
+
+  test("a secret stored after Telegram started is masked before cleaning changes it: reply, Listen and asked-for", async () => {
+    const later = "newer_secret_value*9"; // test-only: cleaning would turn _ and * into spaces
+    const texts: string[] = [];
+    const s = sender({ secrets: async () => [later], makeAudio: async (text) => (texts.push(text), { audio: MP3 }) });
+    const answer = `The key is ${later} now. `.repeat(20);
+    const carried = s.voice.answer(answer, true);
+    s.voice.sent({ kind: "other", text: answer, urgent: true, ...carried }, [1]);
+    const nonce = carried.buttons![0]![0]!.callback_data;
+    s.callbacks.bind([nonce], OWNER.chatId, 7);
+    s.voice.press(press(nonce, 7), OWNER.userId);
+    await s.voice.speak(`Read ${later} aloud.`);
+    await until(() => texts.length === 3, "three notes");
+    for (const text of texts) expect(text).not.toContain("secret");
   });
 
   test("quiet hours send the note silently, one note at a time in order", async () => {

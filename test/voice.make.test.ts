@@ -65,6 +65,17 @@ describe("makeAudio", () => {
     expect(r.inputs).toEqual([]);
   });
 
+  test("a language he set is the one spoken; none or auto keeps the text's", async () => {
+    for (const [set, want] of [["ja-JP", "ja"], ["English", "en"], [null, "id"], ["auto", "id"], ["en-US", "en"]] as const) {
+      const langs: string[] = [];
+      const builtIn: MacVoice = { speak: async (_input, lang) => (langs.push(lang), OWN_AUDIO), lacks: async () => false };
+      const { host } = rig({ monthCapReached: async () => true, speech: { order: () => ["server"], key: async () => null, builtIn } }, { lang: set });
+      await host.makeAudio("Halo.", "id");
+      expect([set, langs]).toEqual([set, [want]]);
+      host.dispose();
+    }
+  });
+
   test("never throws: no key and a failing server give a plain why", async () => {
     expect(await rig({ token: async () => null }, {}, false).host.makeAudio("Halo.", "id")).toEqual({ why: expect.stringContaining("speech key") });
     host?.dispose();

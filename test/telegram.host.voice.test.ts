@@ -133,7 +133,7 @@ describe("the host wiring of the voice (T-696 step C)", () => {
     const w = wire();
     await host.ready;
     const d = w.bind();
-    expect(Object.keys(d.telegram)).toEqual(["ownerActiveAt"]);
+    expect(Object.keys(d.telegram).sort()).toEqual(["ownerActiveAt", "speakNote"]);
     expect(d.telegram.ownerActiveAt()).toBeNull();
     fake.pushText({ id: OWNER.userId, first_name: "Owner" }, "hello");
     await until(() => d.telegram.ownerActiveAt() !== null, "the owner's message");
