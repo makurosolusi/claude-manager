@@ -12,7 +12,7 @@ export type TgStateKey =
   | "botId" | "botUsername" | "botName" | "offset" | "afk" | "tokenState" | "lastPollAt" | "testAt"
   /** JSON `{ [node]: { at: number; fp: "<botId>:<chatId>" } }`: the remotes given the send-only link. */
   | "nodeLinks"
-  /** "on" while the owner lets a chat close idle apps, absent = off; written by the dashboard-only verb, cleared with the owner. */
+  /** "on" or "off": whether a chat may close idle apps, absent = on; written by the dashboard-only verb, kept across unpair and pairing. */
   | "closeApps"
   /** JSON `{ sent: { "<chatRef>:<hash>": at }, last: { [managerId]: at } }`: the follow-up gate (telegram.followup.gate.ts). */
   | "followUps"

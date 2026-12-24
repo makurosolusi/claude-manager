@@ -19,6 +19,9 @@ export const APPS_CONFIRM_TTL_MS = 2 * 60_000;
 const MODE = "quit";
 const GIB = 1024 ** 3;
 
+/** The owner's switch from its stored value: on unless he chose otherwise, and off for any value not understood. */
+export const closeAppsAllowed = (value: string | null): boolean => value === null || value === "on";
+
 export type AppsAction = Extract<CallbackAction, `apps.${string}`>;
 type Identity = Pick<AppQuitTarget, "asn" | "pid" | "startedAt" | "bundleId">;
 

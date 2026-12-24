@@ -13,6 +13,7 @@ import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { checkAccess, markActor } from "../src/server/access.guard.ts";
 import { makeTelegramModule } from "../src/server/telegram.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
+import { closeAppsAllowed } from "../src/telegram/telegram.apps.ts";
 import { openTelegramDb } from "../src/telegram/telegram.db.ts";
 import { telegramSettings } from "../src/telegram/telegram.config.ts";
 import { telegramVerbs, type VerbContext } from "../src/telegram/telegram.host.verbs.ts";
@@ -71,21 +72,36 @@ function request(body: unknown, o: Via): Request {
 }
 const write = (h: ReturnType<typeof host>, on: boolean, o: Via = {}) =>
   makeTelegramModule(h.call, async () => DASH_KEY).write(request({ on }, o), db, "/api/telegram/close-apps", RW, PORT);
-const isOn = (h: ReturnType<typeof host>) => h.store.get("closeApps") === "on";
+const stored = (h: ReturnType<typeof host>) => h.store.get("closeApps");
+const shown = async (h: ReturnType<typeof host>) => ((await h.call({ verb: "telegram.status", args: {} } as HostCall)) as { closeApps: boolean }).closeApps;
 
 describe("the close-apps switch", () => {
   test("an edit of config.json changes nothing, and no setting of that name exists", async () => {
     const h = host();
     mkdirSync(dirname(configPath()), { recursive: true });
-    writeFileSync(configPath(), JSON.stringify({ telegram: { closeApps: true } }));
+    writeFileSync(configPath(), JSON.stringify({ telegram: { closeApps: false } }));
     expect(telegramSettings(await loadConfig())).not.toHaveProperty("closeApps");
-    expect(await h.call({ verb: "telegram.status", args: {} } as HostCall)).toMatchObject({ closeApps: false });
-    await expect(changeSetting("telegram.closeApps", { value: true }, { db, caller: callerOf({}), dryRun: false })).rejects.toThrow("telegram.closeApps");
+    expect(await shown(h)).toBe(true);
+    await expect(changeSetting("telegram.closeApps", { value: false }, { db, caller: callerOf({}), dryRun: false })).rejects.toThrow("telegram.closeApps");
+  });
+
+  test.each([
+    [null, true],
+    ["on", true],
+    ["off", false],
+    ["", false],
+    ["1", false],
+    ["ON", false],
+  ] as const)("the stored value %p means on: %p", async (value, on) => {
+    const h = host();
+    h.store.set("closeApps", value);
+    expect(closeAppsAllowed(value)).toBe(on);
+    expect(await shown(h)).toBe(on);
   });
 
   test("the host verb without the dashboard key is 403 and changes nothing", () => {
     const h = host();
-    for (const args of [{ on: true }, { on: true, key: "x".repeat(64) }]) {
+    for (const args of [{ on: false }, { on: false, key: "x".repeat(64) }]) {
       let caught: unknown;
       try {
         (h.verbs["telegram.closeApps.set"] as (a: unknown) => unknown)(args);
@@ -95,19 +111,19 @@ describe("the close-apps switch", () => {
       expect(caught).toMatchObject({ exitCode: expect.any(Number) });
       expect((caught as Error).message).toContain("dashboard");
     }
-    expect(isOn(h)).toBe(false);
+    expect(stored(h)).toBeNull();
   });
 
-  test("the page on this computer turns it on and off, and both are audited", async () => {
+  test("the page on this computer turns it off and on, and both are audited", async () => {
     const h = host();
     const from = audit().length;
-    for (const on of [true, false]) {
+    for (const on of [false, true]) {
       const res = await write(h, on);
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ closeApps: on });
-      expect(isOn(h)).toBe(on);
+      expect(stored(h)).toBe(on ? "on" : "off");
     }
-    expect(auditSince(from)).toEqual([["dashboard", "changed:telegram.closeApps=on", "allow"], ["dashboard", "changed:telegram.closeApps=off", "allow"]]);
+    expect(auditSince(from)).toEqual([["dashboard", "changed:telegram.closeApps=off", "allow"], ["dashboard", "changed:telegram.closeApps=on", "allow"]]);
   });
 
   test.each([
@@ -124,19 +140,23 @@ describe("the close-apps switch", () => {
     } finally {
       access.hosts.pop();
     }
-    expect(isOn(h)).toBe(false);
+    expect(stored(h)).toBeNull();
     expect(audit().slice(from).map((l) => [l.rule, l.decision])).toEqual(Array(2).fill(["refused-change:telegram.closeApps", "error"]));
   });
 
-  test("unpairing or pairing another owner turns it off", () => {
+  test("an off the owner chose stays off through unpairing and pairing, also with another account", async () => {
     const h = host();
     h.pair(1);
-    h.store.set("closeApps", "on");
-    h.pair(2);
-    expect(isOn(h)).toBe(false);
-    h.store.set("closeApps", "on");
+    await write(h, false);
     h.pairing.unpair();
-    expect(isOn(h)).toBe(false);
+    expect(await shown(h)).toBe(false);
+    h.pair(1);
+    expect(await shown(h)).toBe(false);
+    h.pair(2);
+    expect(await shown(h)).toBe(false);
+    h.pairing.reset();
+    h.pair(3);
+    expect(await shown(h)).toBe(false);
   });
 
   test("a manager driving the dashboard may not click the switch", () => {

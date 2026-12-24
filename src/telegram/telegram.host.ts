@@ -5,7 +5,7 @@ import { auditQuit } from "../machine/apps.quit.audit.ts";
 import { quitApp } from "../machine/apps.quit.ts";
 import { resetAppsCache, scanApps } from "../machine/apps.scan.ts";
 import { readRole } from "../nodes/nodes.role.ts";
-import { createTelegramApps } from "./telegram.apps.ts";
+import { closeAppsAllowed, createTelegramApps } from "./telegram.apps.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { Card } from "../board/board.types.ts";
 import type { NeedsYouNote } from "../browser/browser.attention.ts";
@@ -281,7 +281,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
   const hear = hostTranscriber(d.log);
   const profile = createProfile({ push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), ready: () => looping && !!owner(), now, log: d.log });
-  const closeAppsOn = () => svc.store.get("closeApps") === "on";
+  const closeAppsOn = () => closeAppsAllowed(svc.store.get("closeApps"));
   // The real quit audits the attempt and its outcome itself; `audit` covers what is refused before it.
   const apps = createTelegramApps({
     enabled: closeAppsOn, scan: () => scanApps(), resetScan: resetAppsCache, quit: (target, who) => quitApp(target, { who }),
