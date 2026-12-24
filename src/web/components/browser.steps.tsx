@@ -5,6 +5,20 @@ import { clock, Thumb, thumbUrl } from "@/components/browser.history.timeline.ts
 import { placeLabel, stepLabel } from "@/lib/browser.labels.ts";
 import { cn } from "@/lib/cn.ts";
 import { stillsOf } from "@/lib/use.browser.steps.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    requests: (n: number) => `${n} failed ${n === 1 ? "request" : "requests"}`, errors: (n: number) => `${n} page ${n === 1 ? "error" : "errors"}`,
+    secs: (s: string) => `${s} s`, agentSteps: "Agent steps", pictures: "Pictures", openAfter: (verb: string, _label: string) => `Open the page after ${verb}`,
+    loading: "Loading steps…", none: "No steps yet. They appear here as the agent works.", steps: "Steps", showAt: "Show the page at this step", on: (place: string) => `on ${place}`,
+  },
+  {
+    requests: (n) => `${n} permintaan gagal`, errors: (n) => `${n} error halaman`,
+    secs: (s) => `${s.replace(".", ",")} dtk`, agentSteps: "Langkah agen", pictures: "Gambar", openAfter: (_verb, label) => `Buka halaman setelah: ${label}`,
+    loading: "Memuat langkah…", none: "Belum ada langkah. Langkah muncul di sini selagi agen bekerja.", steps: "Langkah", showAt: "Tampilkan halaman pada langkah ini", on: (place) => `di ${place}`,
+  },
+);
 
 /** Pictures in the strip above the list (the lightbox steps through all of them). */
 const STRIP_MAX = 8;
@@ -27,8 +41,8 @@ const TINT = { error: "bg-tone-danger-bg/60", denied: "bg-tone-warning-bg/60", o
 
 /** What a step took and what it saw, in a few words: "420 ms · 2 failed requests · 1 page error". */
 export function stepFacts(r: Pick<StepRow, "ms" | "net" | "pageErr" | "reason">): string {
-  const n = (v: number | undefined, one: string, many: string) => (v ? `${v} ${v === 1 ? one : many}` : null);
-  return [r.reason ?? null, r.ms === undefined ? null : r.ms >= 1000 ? `${(r.ms / 1000).toFixed(1)} s` : `${r.ms} ms`, n(r.net, "failed request", "failed requests"), n(r.pageErr, "page error", "page errors")].filter(Boolean).join(" · ");
+  const t = SAY();
+  return [r.reason ?? null, r.ms === undefined ? null : r.ms >= 1000 ? t.secs((r.ms / 1000).toFixed(1)) : `${r.ms} ms`, r.net ? t.requests(r.net) : null, r.pageErr ? t.errors(r.pageErr) : null].filter(Boolean).join(" · ");
 }
 
 export interface BrowserStepsProps {
@@ -47,26 +61,27 @@ export function BrowserSteps({ rows, loading, error, onPin, pinned }: BrowserSte
   const stills = stillsOf(rows);
   const groups = collapseRows(rows).reverse();
   const show = (r: StepRow) => { const i = stills.findIndex((s) => s.n === r.n); if (i >= 0) setOpen(i); };
+  const t = SAY();
   return (
-    <section aria-label="Agent steps" className="flex min-h-0 flex-col">
+    <section aria-label={t.agentSteps} className="flex min-h-0 flex-col">
       {stills.length > 0 && (
-        <ul aria-label="Pictures" className="flex flex-none gap-1.5 overflow-x-auto border-b px-2 py-1.5">
+        <ul aria-label={t.pictures} className="flex flex-none gap-1.5 overflow-x-auto border-b px-2 py-1.5">
           {stills.slice(-STRIP_MAX).map((r) => (
-            <li key={r.n} className="flex-none"><button type="button" onClick={() => show(r)} aria-label={`Open the page after ${r.verb}`} className="focus-ring rounded"><Thumb url={thumbUrl(r.session, r.thumb!)} alt="" /></button></li>
+            <li key={r.n} className="flex-none"><button type="button" onClick={() => show(r)} aria-label={t.openAfter(r.verb, stepLabel(r))} className="focus-ring rounded"><Thumb url={thumbUrl(r.session, r.thumb!)} alt="" /></button></li>
           ))}
         </ul>
       )}
       {error && <p role="alert" className="px-3 py-2 text-xs text-tone-danger-fg">{error}</p>}
-      {rows.length === 0 && !error && <p className="px-3 py-2 text-xs text-muted-foreground">{loading ? "Loading steps…" : "No steps yet. They appear here as the agent works."}</p>}
-      <ol aria-label="Steps" className="min-h-0 flex-1 overflow-y-auto">
+      {rows.length === 0 && !error && <p className="px-3 py-2 text-xs text-muted-foreground">{loading ? t.loading : t.none}</p>}
+      <ol aria-label={t.steps} className="min-h-0 flex-1 overflow-y-auto">
         {groups.map(({ row, count }) => {
           const place = placeLabel(row.to || row.target);
           return (
             <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 border-b px-3 py-1 text-xs", TINT[row.result], pinned === row.n && "ring-2 ring-inset ring-ring")}>
               <time dateTime={new Date(row.ts).toISOString()} className="flex-none font-mono text-muted-foreground">{clock(row.ts)}</time>
-              <button type="button" disabled={!onPin && !row.thumb} aria-pressed={onPin ? pinned === row.n : undefined} title={onPin ? "Show the page at this step" : undefined} onClick={() => (onPin ? onPin(row) : show(row))} className="focus-ring min-w-0 shrink truncate rounded text-left font-medium enabled:underline">{stepLabel(row)}</button>
+              <button type="button" disabled={!onPin && !row.thumb} aria-pressed={onPin ? pinned === row.n : undefined} title={onPin ? t.showAt : undefined} onClick={() => (onPin ? onPin(row) : show(row))} className="focus-ring min-w-0 shrink truncate rounded text-left font-medium enabled:underline">{stepLabel(row)}</button>
               {count > 1 && <span className="flex-none rounded bg-muted px-1 tabular-nums">×{count}</span>}
-              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={place}>{place && `on ${place}`}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground" title={place}>{place && t.on(place)}</span>
               <span className="flex-none text-muted-foreground">{stepFacts({ ms: row.ms, net: row.net, pageErr: row.pageErr })}</span>
             </li>
           );

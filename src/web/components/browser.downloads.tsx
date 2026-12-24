@@ -4,6 +4,20 @@ import { Button } from "@/components/ui/button.tsx";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { BrowserDownload } from "@/lib/browser.view.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    unreachable: (why: string) => `Could not reach the server (${why}).`, failed: (status: number) => `The download failed (${status}).`,
+    kb: (n: string) => `${n} KB`, mb: (n: string) => `${n} MB`, time: (ms: number) => new Date(ms).toLocaleTimeString(),
+    list: "Downloaded files", button: (count: number) => `Downloads (${count})`,
+  },
+  {
+    unreachable: (why) => `Server tidak bisa dihubungi (${why}).`, failed: (status) => `Unduhan gagal (${status}).`,
+    kb: (n) => `${n.replace(".", ",")} KB`, mb: (n) => `${n.replace(".", ",")} MB`, time: (ms) => new Date(ms).toLocaleTimeString("en-GB"),
+    list: "File yang diunduh", button: (count) => `Unduhan (${count})`,
+  },
+);
 
 const KB = 1024;
 
@@ -14,8 +28,8 @@ export const downloadsPath = (id: string, name?: string): string =>
 /** A size in plain units: "12 B", "3.4 KB", "1.2 MB". */
 export function sizeText(bytes: number): string {
   if (bytes < KB) return `${bytes} B`;
-  if (bytes < KB * KB) return `${(bytes / KB).toFixed(1)} KB`;
-  return `${(bytes / KB / KB).toFixed(1)} MB`;
+  if (bytes < KB * KB) return SAY().kb((bytes / KB).toFixed(1));
+  return SAY().mb((bytes / KB / KB).toFixed(1));
 }
 
 /** GETs an owner route with the dashboard token; throws a plain message when it did not work. */
@@ -25,11 +39,11 @@ async function authedGet(path: string, doFetch: typeof fetch): Promise<Response>
   try {
     res = await doFetch(path, { headers: token ? { "X-CM-Token": token } : {} });
   } catch (err) {
-    throw new Error(`Could not reach the server (${(err as Error).message}).`, { cause: err });
+    throw new Error(SAY().unreachable((err as Error).message), { cause: err });
   }
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(body?.error || `The download failed (${res.status}).`);
+    throw new Error(body?.error || SAY().failed(res.status));
   }
   return res;
 }
@@ -65,12 +79,12 @@ export function DownloadsView({ id, files, onSave, error }: DownloadsViewProps) 
   return (
     <div className="absolute right-0 top-full z-10 mt-1 flex max-h-72 w-80 flex-col gap-1 overflow-auto rounded-lg border border-white/20 bg-neutral-900 p-2 text-xs text-white">
       {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}
-      <ul aria-label="Downloaded files" className="flex flex-col gap-1">
+      <ul aria-label={SAY().list} className="flex flex-col gap-1">
         {files.map((f) => (
           <li key={f.name} className="flex items-center justify-between gap-2">
             {/* The route needs the dashboard token, so the click fetches and saves; the href is for the right-click copy of the address only. */}
             <a href={downloadsPath(id, f.name)} download={f.name} className="min-w-0 truncate underline" onClick={(e) => { e.preventDefault(); onSave?.(f.name); }}>{f.name}</a>
-            <span className="shrink-0 text-white/70">{sizeText(f.size)} · {new Date(f.mtime).toLocaleTimeString()}</span>
+            <span className="shrink-0 text-white/70">{sizeText(f.size)} · {SAY().time(f.mtime)}</span>
           </li>
         ))}
       </ul>
@@ -106,7 +120,7 @@ export function DownloadsButton({ feed, id, enabled, load = fetchDownloadList, s
   return (
     <div className="relative">
       <Button size="sm" variant="outline" aria-expanded={open} className="bg-transparent text-white hover:bg-white/10" onClick={() => { const next = !open; setOpen(next); if (next) void refresh(); }}>
-        <Download aria-hidden />Downloads ({count})
+        <Download aria-hidden />{SAY().button(count)}
       </Button>
       {open && <DownloadsView id={id} files={files} error={error} onSave={(name) => save(id, name).then(() => setError(null), (err: Error) => setError(err.message))} />}
     </div>

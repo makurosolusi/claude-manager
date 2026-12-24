@@ -3,6 +3,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import type { Query } from "./api.client.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { homeFromCwds, projectLabel } from "./managers.list.ts";
+import { words } from "../../lang/lang.ts";
 
 // Pure view logic of the Browser page's History tab: the filters and the request they make, the day groups of the
 // list and the colour of each outcome.
@@ -52,14 +53,22 @@ export interface DayGroup<S> { key: string; label: string; sessions: S[] }
 const dayKey = (ts: number) => { const d = new Date(ts); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 const dateFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
 const dateYearFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+const dateFmtId = new Intl.DateTimeFormat("id-ID", { weekday: "short", month: "short", day: "numeric" });
+const dateYearFmtId = new Intl.DateTimeFormat("id-ID", { month: "short", day: "numeric", year: "numeric" });
+
+const SAY = words(
+  { today: "Today", yesterday: "Yesterday", date: (ts: number) => dateFmt.format(ts), dateYear: (ts: number) => dateYearFmt.format(ts) },
+  { today: "Hari ini", yesterday: "Kemarin", date: (ts) => dateFmtId.format(ts), dateYear: (ts) => dateYearFmtId.format(ts) },
+);
 
 /** "Today", "Yesterday", "Mon, Jan 12", or with the year when it is not this one. */
 export function dayLabel(ts: number, now: number): string {
-  if (dayKey(ts) === dayKey(now)) return "Today";
+  const t = SAY();
+  if (dayKey(ts) === dayKey(now)) return t.today;
   const y = new Date(now);
   y.setDate(y.getDate() - 1);
-  if (dayKey(ts) === dayKey(y.getTime())) return "Yesterday";
-  return new Date(ts).getFullYear() === new Date(now).getFullYear() ? dateFmt.format(ts) : dateYearFmt.format(ts);
+  if (dayKey(ts) === dayKey(y.getTime())) return t.yesterday;
+  return new Date(ts).getFullYear() === new Date(now).getFullYear() ? t.date(ts) : t.dateYear(ts);
 }
 
 /** Sessions (newest activity first, as listed) in day groups by their last activity, in the same order. */
