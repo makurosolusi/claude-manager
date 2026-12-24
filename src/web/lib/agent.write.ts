@@ -51,6 +51,8 @@ export function useWriteStatus(): { status: WriteStatus; retry: () => void } {
   const [status, setStatus] = useState<WriteStatus>(writeStatusOf(getSession()));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    const cached = getSession();
+    if (cached) return setStatus(writeStatusOf(cached));
     loadSession().then((s) => setStatus(writeStatusOf(s)), (e: unknown) => { console.warn("session load failed", e); setStatus("error"); });
   }, [attempt]);
   return { status, retry: () => { setStatus("loading"); setAttempt((n) => n + 1); } };

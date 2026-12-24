@@ -28,6 +28,9 @@ export const FOCUS_REFRESH_MS = 15_000;
 
 /** The copies of the document on this page (the projects pane's, the header menu's): a save by one shows in the others. */
 const copies = new Set<SidebarSync>();
+/** The last document and project facts read: what a page shows while it reads them again. */
+let lastDoc: SidebarDoc | undefined;
+let lastFacts: ProjectFacts = { git: {}, cost: {}, lastActive: {}, known: false };
 
 /**
  * The sidebar document (queue and etag logic: workspace.sidebar.sync.ts). `apply` shows an edit at once, then saves it;
@@ -36,7 +39,13 @@ const copies = new Set<SidebarSync>();
  * list, so whoever holds the project list must read it again. Changes made in another tab are only seen at the next such read.
  */
 export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; loaded: boolean; error: string | null; apply: (edit: Edit) => void; reload: () => void; clearError: () => void } {
-  const [doc, setDoc] = useState<SidebarDoc>(emptySidebar);
+  const [doc, setDoc] = useState<SidebarDoc>(() => lastDoc ?? emptySidebar());
+  // A document shown from memory is not edited before its own read answered: an edit made earlier waits for it.
+  const [first] = useState(() => {
+    let open = () => {};
+    const answered = new Promise<void>((resolve) => { open = resolve; });
+    return { answered, open, waiting: lastDoc !== undefined, read: false };
+  });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const changed = useRef(onRemovedChange);
@@ -46,8 +55,13 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
     return own;
   });
   useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
-  useEffect(() => { sync.load().then(() => setLoaded(true), (e: unknown) => { setLoaded(true); setError(SAY().noLoad(whyFailed(e))); }); }, [sync]);
-  return { doc, loaded, error, apply: sync.apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError: useCallback(() => setError(null), []) };
+  useEffect(() => {
+    const answer = () => { first.waiting = false; first.open(); setLoaded(true); };
+    sync.load().then(() => { first.read = true; answer(); }, (e: unknown) => { answer(); setError(SAY().noLoad(whyFailed(e))); });
+  }, [sync]);
+  useEffect(() => { if (first.read) lastDoc = doc; }, [doc, loaded]);
+  const apply = useCallback((edit: Edit) => { if (first.waiting) void first.answered.then(() => sync.apply(edit)); else sync.apply(edit); }, [sync]);
+  return { doc, loaded, error, apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError: useCallback(() => setError(null), []) };
 }
 
 /** Per-project facts, read on mount and whenever the page regains focus (never on a timer per row). */
@@ -56,7 +70,8 @@ export interface ProjectFacts { git: Record<string, GitChip | null>; cost: Recor
 const byProject = <T,>(r: ProjectsResponse, pick: (row: ProjectsResponse["items"][number]) => T) => Object.fromEntries(r.items.map((row) => [row.project, pick(row)]));
 
 export function useProjectFacts(): ProjectFacts {
-  const [facts, setFacts] = useState<ProjectFacts>({ git: {}, cost: {}, lastActive: {}, known: false });
+  const [facts, setFacts] = useState<ProjectFacts>(() => lastFacts);
+  useEffect(() => { lastFacts = facts; }, [facts]);
   useEffect(() => {
     let alive = true;
     const read = (fresh: boolean) => {

@@ -25,7 +25,14 @@ const TAP = "max-sm:min-h-11";
 /** Models a provider shows before "Show all n". */
 const TOP_MODELS = 3;
 
-/** "This month $0.03 · 42 min" / "$0.01 · 3,100 characters"; "" while the view has no per-role month. */
+/** A field that starts from the saved value and follows it until it is changed; a changed draft stays. */
+export function useDraft(saved: string): [string, (next: string) => void] {
+  const [typed, setTyped] = useState<string | null>(null);
+  if (typed === saved) setTyped(null);
+  return [typed ?? saved, setTyped];
+}
+
+/** "This month $0.03 · 42 min" /"$0.01 · 3,100 characters"; "" while the view has no per-role month. */
 export function monthLine(view: SpeechView, role: SpeechRole): string {
   const m = view.monthByRole;
   if (!m) return "";
@@ -134,7 +141,7 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
 }) {
   const name = useId();
   const [all, setAll] = useState(false);
-  const [typed, setTyped] = useState(view.choice?.listen.models.server ?? "");
+  const [typed, setTyped] = useDraft(view.choice?.listen.models.server ?? "");
   const { p, list } = g;
   const lang = a.lang;
   const fit = (m: SpeechModel) => fitsLang(m, lang);

@@ -83,25 +83,27 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const bare = !rootId && !chat && place === "off" && !requestsTab;
   const recents = useRecents(root?.id);
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
-  const restoring = !!lastChat && !recents.loaded;
+  // A list from memory can show a chat, not say that one is gone: that waits for this visit's read (`fresh`).
+  const lastKnown = !!lastChat && recents.live.some((m) => m.id === lastChat && !isCentralRow(m));
+  const restoring = !!lastChat && !lastKnown && !recents.fresh;
   // Central has its own page: a link to its chat goes there, and it is never remembered as a project's chat.
   const managers = recents.all ?? recents.live;
   const central = isCentralChat(chat, managers);
   // Until the list is read, a link that jumps to a message waits: the chat would use the jump up before the page changes.
-  const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !recents.loaded);
+  const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !recents.fresh);
   // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
   const linkOnly = !!chat && !central && !!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
-  const finding = linkOnly && (!recents.loaded || !!ownRoot);
+  const finding = linkOnly && (!!ownRoot || !recents.fresh);
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
     if (!root || !roots || finding) return;
     if (!bare) { rememberRoot(root.id); rememberChat(root.id, central ? null : chat ?? null); return; }
-    if (!lastChat || !recents.loaded) return;
+    if (!lastChat) return;
     // A chat that was deleted since is forgotten instead of opened, and so is Central's.
-    if (recents.live.some((m) => m.id === lastChat && !isCentralRow(m))) location.replace(workspaceHref(root.id, lastChat));
-    else rememberChat(root.id, null);
-  }, [root?.id, roots, bare, chat, central, lastChat, recents.loaded, finding]);
+    if (lastKnown) location.replace(workspaceHref(root.id, lastChat));
+    else if (recents.fresh) rememberChat(root.id, null);
+  }, [root?.id, roots, bare, chat, central, lastChat, lastKnown, recents.fresh, finding]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
@@ -189,7 +191,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     viewHref={(extra) => workspaceHref(params.get("root") ?? undefined, chat, { view: "requests", ...extra })} />;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
-  else if (chat && wantsReopen(params) && recents.loaded && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
+  else if (chat && wantsReopen(params) && recents.fresh && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
   else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">

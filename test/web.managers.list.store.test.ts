@@ -33,7 +33,7 @@ test("two subscribers share one fetch and one timer; the last unsubscribe stops 
   off2();
   expect(t.frames.length).toBe(0);
   expect(t.timers.size).toBe(0);
-  expect(getManagerRows()).toBeNull();
+  expect(getManagerRows()?.map((r) => r.id)).toEqual(["a"]); // kept for the next page
 });
 
 test("a status frame patches its row, and a waiting one refetches at once", async () => {
@@ -57,7 +57,7 @@ test("a response in flight when the last subscriber leaves does not publish stal
   off();
   release([row("stale")]);
   await settle();
-  expect(getManagerRows()).toBeNull();
+  expect(getManagerRows()?.map((r) => r.id)).not.toContain("stale");
 });
 
 test("an older response does not overwrite a newer status patch; a connection-up frame refetches", async () => {

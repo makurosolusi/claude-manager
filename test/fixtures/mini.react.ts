@@ -4,7 +4,9 @@ import { mock } from "bun:test";
 
 type Cell = { v: unknown; q: ((x: unknown) => unknown)[] };
 const cells: Cell[] = [], refs: { current: unknown }[] = [], deps: (unknown[] | undefined)[] = [], memo: { fn: unknown; d: unknown[] }[] = [];
-let i = 0, r = 0, e = 0, c = 0, pending: (() => void)[] = [], dirty = false;
+type Subscribe = (changed: () => void) => () => void;
+const stores: { subscribe: Subscribe; off: () => void; seen: unknown }[] = [];
+let i = 0, r = 0, e = 0, c = 0, s = 0, pending: (() => void)[] = [], dirty = false;
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
 
 mock.module("react", () => ({
@@ -25,6 +27,20 @@ mock.module("react", () => ({
     deps[k] = d;
     pending.push(fn);
   },
+  // Subscribes after the render, like an effect, and again only for a new `subscribe`; a changed snapshot renders again.
+  useSyncExternalStore: (subscribe: Subscribe, snapshot: () => unknown) => {
+    const k = s++, value = snapshot(), held = stores[k];
+    if (held) held.seen = value;
+    if (held?.subscribe !== subscribe) pending.push(() => {
+      stores[k]?.off();
+      const next = { subscribe, off: () => {}, seen: value };
+      const changed = () => { dirty ||= !Object.is(next.seen, snapshot()); };
+      stores[k] = next;
+      next.off = subscribe(changed);
+      changed(); // it may have moved between the render and here
+    });
+    return value;
+  },
 }));
 
 /** He leaves the page: the next `render` is a new mount. */
@@ -36,7 +52,7 @@ export function unmount(): void {
 export function render<T>(hook: () => T): T {
   let out: T;
   do {
-    dirty = false; i = r = e = c = 0;
+    dirty = false; i = r = e = c = s = 0;
     out = hook();
     for (const fn of pending.splice(0)) fn();
   } while (dirty);

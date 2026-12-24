@@ -1,11 +1,12 @@
 import { fallbackTitle } from "../../control/chat.title.fallback.ts";
 import { titleText } from "../../control/message.mark.ts";
-import { useCallback, useEffect, useState } from "react";
-import type { ManagerRow } from "../../server/managers.types.ts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ManagerRow, ManagersList } from "../../server/managers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
+import { useApi } from "./api.client.ts";
 import { nextPollMs, pollManagers, readManagers } from "./managers.list.shared.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
-import { listHistory, listRoots, type HistoryItem, type WorkspaceRoot } from "./workspace.client.ts";
+import { listHistory, type HistoryItem, type WorkspaceRoot } from "./workspace.client.ts";
 import { rowTitle } from "./workspace.title.ts";
 
 /** Width from which the rail sits beside the chat (below it, a drawer). */
@@ -17,15 +18,13 @@ export const rootsFailure = (roots: readonly unknown[] | undefined, failure: Err
 
 /** Known project folders: `undefined` while loading; `error` when the first read failed, `refreshError` when a later read did (the old list stays). */
 export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error | undefined; refreshError: Error | undefined; reload: () => void } {
-  const [roots, setRoots] = useState<WorkspaceRoot[]>();
-  const [failure, setError] = useState<Error>();
   const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    listRoots().then((r) => { if (alive) { setRoots(r); setError(undefined); } }, (e: unknown) => { if (alive) setError(e instanceof Error ? e : new Error(String(e))); });
-    return () => { alive = false; };
-  }, [tick]);
-  return { roots, ...rootsFailure(roots, failure), reload: useCallback(() => { setError(undefined); setTick((n) => n + 1); }, []) };
+  const [retried, setRetried] = useState<Error>(); // a failure a retry was asked for is no longer shown
+  const { data, error } = useApi<{ roots: WorkspaceRoot[] }>("/api/workspace/roots", {}, tick);
+  const failed = useRef(error);
+  failed.current = error;
+  const reload = useCallback(() => { setRetried(failed.current); setTick((n) => n + 1); }, []);
+  return { roots: data?.roots, ...rootsFailure(data?.roots, error === retried ? undefined : error), reload };
 }
 
 const within = (cwd: string | null | undefined, root: string | undefined) => !root || (!!cwd && (cwd === root || cwd.startsWith(`${root}/`)));
@@ -46,31 +45,48 @@ export const chatTitle = (m: Pick<ManagerRow, "name" | "title" | "cwd" | "create
 
 const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"], workspace: true });
 
+type HistoryPage = { items: HistoryItem[]; next: string | null };
+
+/** The last live list read: what a page shows while it reads the list again. */
+let lastLive: ManagersList | undefined;
+
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
-export function useRecents(root: string | undefined): Recents & { reload: () => void } {
-  const [all, setAll] = useState<ManagerRow[]>([]);
-  const [terminal, setTerminal] = useState<OutsideSession[]>([]);
-  const [hist, setHist] = useState<{ items: HistoryItem[]; next: string | null }>({ items: [], next: null });
-  const [loaded, setLoaded] = useState(false);
+export function useRecents(root: string | undefined): Recents & { reload: () => void; /** The live list was read since this mount: only then does a chat that is not in it not exist. */ fresh: boolean } {
+  const [all, setAll] = useState<ManagerRow[]>(lastLive?.managers ?? []);
+  const [terminal, setTerminal] = useState<OutsideSession[]>(lastLive?.others ?? []);
+  const [liveRead, setLiveRead] = useState(lastLive !== undefined);
+  const [fresh, setFresh] = useState(false);
+  const [tick, setTick] = useState(0);
+  const first = useApi<HistoryPage>(root ? "/api/workspace/history" : null, { root }, tick);
+  const page = first.stale ? undefined : first.data; // never another project's chats
+  // Later pages belong to the first page they were asked after.
+  const [older, setOlder] = useState<HistoryPage & { after: HistoryPage }>();
+  const later = older && older.after === page ? older : undefined;
+  const next = later ? later.next : page?.next;
   const loadLive = useCallback((read: typeof readManagers = readManagers) => read().then(
-    (r) => { setAll(r.managers); setTerminal(r.others ?? []); },
+    (r) => { lastLive = r; setAll(r.managers); setTerminal(r.others ?? []); },
     (e: unknown) => console.warn(`recents unavailable: ${(e as Error).message}`),
   ), [root]);
-  const loadHistory = useCallback((before?: string) => (root ? listHistory(root, before) : Promise.resolve({ items: [], next: null })).then(
-    (p) => setHist((h) => ({ items: before ? [...h.items, ...p.items] : p.items, next: p.next })),
-    (e: unknown) => console.warn(`history unavailable: ${(e as Error).message}`),
-  ), [root]);
   useEffect(() => {
-    setHist({ items: [], next: null });
-    void Promise.all([loadLive(), loadHistory()]).then(() => setLoaded(true));
+    void loadLive().then(() => { setLiveRead(true); setFresh(true); });
     return startVisiblePoll(() => loadLive(pollManagers), nextPollMs);
-  }, [loadLive, loadHistory]);
+  }, [loadLive]);
+  useEffect(() => { if (first.error) console.warn(`history unavailable: ${first.error.message}`); }, [first.error]);
+  const settled = useRef(false); // once true it stays: a change of project does not put the page back to loading
+  settled.current ||= liveRead && (!root || !!page || (!first.stale && !!first.error));
+  const loadMore = () => {
+    if (!root || !page || !next) return;
+    void listHistory(root, next).then(
+      (p) => setOlder((o) => ({ after: page, items: [...(o?.after === page ? o.items : []), ...p.items], next: p.next })),
+      (e: unknown) => console.warn(`history unavailable: ${(e as Error).message}`),
+    );
+  };
   const open = all.filter((m) => !m.closing); // archived a moment ago: out of every list, but still held, so it is no past chat either
   const live = open.filter((m) => within(m.cwd, root));
   const held = new Set(all.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
-    live, all: open, terminal, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
-    loadMore: () => hist.next && void loadHistory(hist.next), reload: () => void Promise.all([loadLive(), loadHistory()]),
+    live, all: open, terminal, past: [...(page?.items ?? []), ...(later?.items ?? [])].filter((h) => !held.has(h.sessionId)).map(asPast), loaded: settled.current, fresh, more: !!next,
+    loadMore, reload: () => { setOlder(undefined); setTick((n) => n + 1); void loadLive(); },
   };
 }
 
