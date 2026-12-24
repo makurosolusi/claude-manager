@@ -3,6 +3,9 @@ import { basename } from "node:path";
 import { managerSessions, type SpendSession } from "../budget/budget.sessions.ts";
 import { agentInfo, type CallRow, dayOf, dayWindow, newestRequest, sessionInfo, stepRows, type WorkGroup, workGroups } from "../db/work.repository.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
+import { loadState } from "../host/host.state.ts";
+import { callNameOf } from "../web/lib/manager.callname.ts";
+import type { WorkRowItem } from "../web/lib/work.client.ts";
 import { type AuditDetail, type LogDetail, readLogDetail } from "../policy/audit.detail.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { TASKS_PAGE_MAX, type TaskPage, taskRef } from "../tasks/tasks.types.ts";
@@ -23,8 +26,11 @@ export const STEPS_PAGE = 50;
 /** Session ids only bind to a query, so their length is all that is checked. */
 const MAX_ID = 128;
 
-export interface WorkDeps { call: TasksHostCaller; sessions: () => SpendSession[]; log: () => LoggedItem[]; level: () => LogDetail }
-const DEFAULTS: WorkDeps = { call: defaultTasksCall, sessions: () => managerSessions(), log: () => readWork(), level: () => readLogDetail() };
+type NamedManager = Pick<ReturnType<typeof loadState>["managers"][number], "id" | "callName" | "agent" | "central">;
+export interface WorkDeps { call: TasksHostCaller; sessions: () => SpendSession[]; managers: () => readonly NamedManager[]; log: () => LoggedItem[]; level: () => LogDetail }
+const DEFAULTS: WorkDeps = {
+  call: defaultTasksCall, sessions: () => managerSessions(), managers: () => loadState().managers, log: () => readWork(), level: () => readLogDetail(),
+};
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 /** Newest first, by time then id: the order of the list and of its cursor. */
@@ -53,7 +59,9 @@ async function taskRefs(call: TasksHostCaller): Promise<Map<string, string>> {
   }
 }
 
-function describe(db: Database, groups: readonly WorkGroup[], refs: Map<string, string>): (WorkItem & { kind: "work" })[] {
+function describe(db: Database, groups: readonly WorkGroup[], refs: Map<string, string>, managers: readonly NamedManager[]): WorkRowItem[] {
+  // Empty when the manager has no name of its own: the row then keeps the role's.
+  const names = new Map(managers.map((m) => [m.id, callNameOf(m, "")]));
   const sessions = sessionInfo(db, [...new Set(groups.map((g) => g.sessionId))]);
   const agents = agentInfo(db, groups.flatMap((g) => (g.agentId ? [g.agentId] : [])));
   return groups.map((g) => {
@@ -61,10 +69,11 @@ function describe(db: Database, groups: readonly WorkGroup[], refs: Map<string, 
     const a = g.agentId ? agents.get(g.agentId) : undefined;
     const task = g.agentId ? refs.get(g.agentId) : undefined;
     const cwd = s?.project_cwd;
+    const callName = !g.agentId && g.managerId ? names.get(g.managerId) : undefined;
     return {
       kind: "work", id: `${g.key}:${g.day}`, at: g.at, firstAt: g.firstAt, day: g.day, sessionId: g.sessionId,
       ...(g.agentId ? { agentId: g.agentId } : {}), ...(g.managerId ? { managerId: g.managerId } : {}),
-      who: g.agentId ? (a?.agent_type ?? "helper") : (s?.main_agent ?? (g.managerId ? "manager" : "main")),
+      who: g.agentId ? (a?.agent_type ?? "helper") : (s?.main_agent ?? (g.managerId ? "manager" : "main")), ...(callName ? { callName } : {}),
       title: text((g.agentId ? a?.description : s?.title) ?? ""), ...(task ? { task } : {}),
       project: cwd ? basename(privatePath(cwd)) : "", counts: g.counts, ...(g.failed ? { failed: g.failed } : {}), costUsd: g.costUsd,
     };
@@ -103,7 +112,7 @@ async function list(db: Database, url: URL, deps: WorkDeps): Promise<Response> {
   const page = [...groups, ...logged].sort(order).slice(0, limit);
   const shownGroups = page.filter((i): i is WorkGroup & { id: string } => "key" in i);
   const refs = shownGroups.some((g) => g.agentId) ? await taskRefs(deps.call) : new Map<string, string>();
-  const described = new Map(describe(db, shownGroups, refs).map((i) => [i.id, i]));
+  const described = new Map(describe(db, shownGroups, refs, deps.managers()).map((i) => [i.id, i]));
   const items = page.map((i): WorkItem => ("key" in i ? described.get(i.id)! : i));
   const last = page.at(-1);
   const body: WorkResponse = { items, ...(groups.length + logged.length > limit && last ? { next: `${last.at}|${last.id}` } : {}) };

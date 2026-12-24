@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FeedChips } from "../src/web/components/activity.all.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { FeedChips }from "../src/web/components/activity.all.tsx";
 import { FEED_SOURCES, type FeedSource } from "../src/web/lib/activity.feed.ts";
 import { AUDIT_SPEC, auditHref } from "../src/web/lib/policy.audit.query.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
@@ -37,6 +38,17 @@ test("source switch links: All has no source, the range is kept only for notices
   expect(html.indexOf(">All<")).toBeLessThan(html.indexOf(">Work<"));
   expect(html.indexOf(">Work<")).toBeLessThan(html.indexOf("What happened"));
   expect(auditHref(parseTableQuery(new URLSearchParams(), AUDIT_SPEC), "30d", "/logs", { source: "notices" })).toBe("#/logs?source=notices");
+});
+
+test("the tab names are in the owner's language", () => {
+  const render = () => renderToStaticMarkup(createElement(LogSources, { source: "all", range: "7d" }));
+  for (const label of ["Log source", ">All<", ">Work<", ">What happened<", ">Manager decisions<", ">Your answers<", ">Reminders<"]) expect(render()).toContain(label);
+  setCurrentLang("id");
+  try {
+    for (const label of ["Sumber catatan", ">Semua<", ">Kerja<", ">Yang terjadi<", ">Keputusan manajer<", ">Jawaban Anda<", ">Pengingat<"]) expect(render()).toContain(label);
+  } finally {
+    setCurrentLang("en");
+  }
 });
 
 test("the source chips are pressed buttons with 44 px targets below sm", () => {

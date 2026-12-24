@@ -41,7 +41,7 @@ function seed(days = 1, columns = true) {
 }
 
 const deps = (over: Partial<WorkDeps> = {}): Partial<WorkDeps> => ({
-  call: async () => ({ items: [{ id: 7, agentIds: ["h1"] }] }), sessions: () => [{ id: "s1", manager: "m1" }], log: () => [], level: () => "full", ...over,
+  call: async () => ({ items: [{ id: 7, agentIds: ["h1"] }] }), sessions: () => [{ id: "s1", manager: "m1" }], managers: () => [], log: () => [], level: () => "full", ...over,
 });
 const get = async <T>(db: ReturnType<typeof seed>, path: string, over?: Partial<WorkDeps>) => {
   const res = await makeWorkModule(deps(over)).read(db, new URL(`http://x${path}`))!;
@@ -56,6 +56,18 @@ test("lists a helper's day with its title, task and cost; with the host down the
   expect(down.status).toBe(200);
   expect(down.body.items[0]).toMatchObject({ title: "Fix the cart" });
   expect(down.body.items[0]).not.toHaveProperty("task");
+});
+
+test("a manager's own row carries its call name; a helper's row and an unknown manager's do not", async () => {
+  const db = seed();
+  db.run("INSERT INTO requests (message_id, session_id, ts, model, input, cache_5m, cache_1h, cache_read, output, thinking, web_search, cost_usd, pricing_version, is_sidechain) VALUES ('own', 's1', ?, 'm', 0,0,0,0,0,0,0, 1, '1', 0)", [at(20, 11)]);
+  db.run("INSERT INTO tool_calls (tool_use_id, message_id, session_id, ts, name) VALUES ('own-t', 'own', 's1', ?, 'Read')", [at(20, 11)]);
+  const rows = async (managers: WorkDeps["managers"]) => (await get<WorkResponse>(db, "/api/work", { managers })).body.items;
+  const [mine, helper] = await rows(() => [{ id: "m1", callName: "parrot", agent: "manager" }]);
+  expect(mine).toMatchObject({ who: "manager", managerId: "m1", callName: "parrot" });
+  expect(helper).toMatchObject({ who: "coder" });
+  expect(helper).not.toHaveProperty("callName");
+  expect((await rows(() => []))[0]).not.toHaveProperty("callName");
 });
 
 test("pages by cursor without repeating or losing a row, and merges the log in by time", async () => {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { mapLine, newMapState } from "../src/host/chat.events.ts";
+import { COMPACT_FAILED, mapLine, newMapState } from "../src/host/chat.events.ts";
 import { GO_ON, QUIET_MS } from "../src/host/host.condense.ts";
 import { CACHE_WARM_MS, Condenser, LEFT_OUT_HEAD } from "../src/host/host.condenser.ts";
 import { carryPath, renderCarry, type Carry } from "../src/policy/carry.ts";
@@ -343,6 +343,12 @@ describe("the check after a condensing", () => {
     await s.later(20);
     await s.rest();
     expect(rows().map((r) => r[0])).toEqual(["compacting", "compact-failed", "compact-failed"]); // Claude Code's own line and the host's
+    // Each line carries a time, the same in the replay and in the push; the shared constant stays bare.
+    const failures = (events: readonly object[]) => events.filter((e) => "kind" in e && e.kind === "compact-failed");
+    const stamped = { ...COMPACT_FAILED, at: expect.any(Number) };
+    expect(failures(s.evs())).toEqual([stamped, stamped]);
+    expect(failures(s.children[0]!.ring.snapshot())).toEqual(failures(s.evs()));
+    expect(COMPACT_FAILED).not.toHaveProperty("at");
     await s.later(20);
     await s.rest();
     expect(rows().slice(3)).toEqual([["compacting", undefined], ["compact", undefined], ["compact", 2], ["compact", undefined]]);

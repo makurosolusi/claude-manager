@@ -1,3 +1,4 @@
+import { logAiCall } from "../claude/claude.oneshot.ts";
 import { authHeaders, type Tier } from "../gateway/gateway.models.ts";
 import { capKey, mappedModel, readCaps, staticVision, type CapRecord, type CapsStore } from "./connection.caps.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
@@ -50,10 +51,15 @@ export async function metadataVision(baseUrl: string, token: string, model: stri
   }
 }
 
-/** One tiny image probe to `{base}/v1/messages`: "red"/"merah" = vision, a 400 = none, network/429/5xx = unknown (null). */
+/**
+ * One tiny image probe to `{base}/v1/messages`: "red"/"merah" = vision, a 400 = none, network/429/5xx = unknown (null).
+ * It is a model call, so it goes on the work log: any answer is "ok", only network/429/5xx are failures.
+ */
 export async function probeVision(baseUrl: string, token: string, model: string, f: typeof fetch, signal?: AbortSignal): Promise<boolean | null> {
+  const ended = logAiCall("vision_check", model, CAPS_PROBE_TIMEOUT_MS);
+  let res: Response;
   try {
-    const res = await f(`${root(baseUrl)}/v1/messages`, {
+    res = await f(`${root(baseUrl)}/v1/messages`, {
       method: "POST",
       headers: { ...authHeaders(token), "content-type": "application/json" },
       body: JSON.stringify({
@@ -63,8 +69,14 @@ export async function probeVision(baseUrl: string, token: string, model: string,
       }),
       signal,
     });
+  } catch {
+    ended({ why: signal?.aborted ? "timeout" : "other", costUsd: null }); // the category only: the error can quote the URL
+    return null;
+  }
+  ended({ why: res.status === 429 ? "limit" : res.status >= 500 ? "other" : null, costUsd: null });
+  try {
     if (res.status === 400) return false;
-    if (res.status === 429 || res.status >= 500 || !res.ok) return null;
+    if (!res.ok) return null;
     const body = (await res.json()) as { content?: { text?: string }[] };
     const text = body.content?.map((c) => c.text ?? "").join(" ") ?? "";
     return /red|merah/i.test(text);

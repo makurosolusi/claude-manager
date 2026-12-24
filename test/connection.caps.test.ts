@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { avoidWithoutVision, capKey, entryFacts, fileCapsStore, mappedModel, staticVision, visionFor, type CapsState, type CapsStore } from "../src/host/connection.caps.ts";
 import { CAPS_RETRY_MS, metadataVision, probeVision, refreshCaps } from "../src/host/connection.caps.probe.ts";
+import { readWork } from "../src/work/work.log.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
 
 // test-only: an in-memory caps store, and a fake fetch that answers the models list and the messages probe.
@@ -97,6 +98,22 @@ describe("the tiny image probe", () => {
     expect(await probeVision("https://p.test", "k", "m", ask({}, 429))).toBeNull();
     expect(await probeVision("https://p.test", "k", "m", ask({}, 503))).toBeNull();
     expect(await probeVision("https://p.test", "k", "m", (() => { throw new Error("net"); }) as unknown as typeof fetch)).toBeNull();
+  });
+
+  test("each probe is on the work log: any answer is ok, network, 429 and 5xx fail by category only", async () => {
+    const logged = async (answer: () => Response) => {
+      const before = new Set(readWork().map((i) => i.id));
+      await probeVision("https://secret.test", "sk-secret", "m", (async () => answer()) as unknown as typeof fetch);
+      const added = readWork().filter((i) => !before.has(i.id));
+      expect(added).toHaveLength(1);
+      expect(JSON.stringify(added)).not.toContain("secret");
+      return added[0];
+    };
+    const base = { kind: "model", purpose: "vision_check", model: "m", costUsd: null };
+    for (const status of [200, 400]) expect(await logged(() => Response.json({}, { status }))).toMatchObject({ ...base, state: "ok" });
+    expect(await logged(() => Response.json({}, { status: 429 }))).toMatchObject({ ...base, state: "failed", why: "limit" });
+    expect(await logged(() => Response.json({}, { status: 503 }))).toMatchObject({ state: "failed", why: "other" });
+    expect(await logged(() => { throw new Error("https://secret.test sk-secret"); })).toMatchObject({ state: "failed", why: "other" });
   });
 
   test("the probe is one tiny image, max_tokens 5, to the entry's /v1/messages", async () => {
