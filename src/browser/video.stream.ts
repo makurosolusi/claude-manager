@@ -9,7 +9,7 @@
  * or it cannot be captured). holes are the site's own controls and texts over it, where the live picture must show.
  * `video` in it counts the videos shown so far. Never titles, addresses or texts. It accepts {sound: true|false} for the
  * shown video and the next ones. At most once every STATS_MS it also sends {stats: {reason, kbps, encoded, sent,
- * encodeMs, w, h, lateMs}}: how the sending side is doing (web/lib/video.stats.ts).
+ * encodeMs, w, h, lateMs, soundPct}}: how the sending side is doing (web/lib/video.stats.ts).
  * A navigation ends the script; the receiver then asks for a new stream. Everything sent comes from the site's page, so
  * the receiver treats it as untrusted.
  */
@@ -151,10 +151,19 @@ export const senderScript = (key: string): string => `(async () => {
     }
     return joinBoxes(boxes, ${HOLE_JOIN}, max).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, ${HOLES_MAX}).map((b) => [b.x, b.y, b.w, b.h]);
   };
+  // A new source adds its tracks to the element's capture, and the earlier ones stay "live" but give nothing: only the
+  // newest of a kind is sent, or the sender goes back and forth between them on every tick.
+  const capture = (video) => {
+    const stream = video.captureStream(), newest = {};
+    const keep = (track) => (newest[track.kind] = track);
+    stream.getTracks().forEach(keep);
+    stream.addEventListener("addtrack", (e) => keep(e.track));
+    return newest;
+  };
   const send = async (video) => {
     try {
-      if (!streams.has(video)) streams.set(video, video.captureStream());
-      for (const track of streams.get(video).getTracks()) {
+      if (!streams.has(video)) streams.set(video, capture(video));
+      for (const track of Object.values(streams.get(video))) {
         if (track.readyState !== "live" || sent[track.kind] === track) continue;
         if (track.kind === "video") track.contentHint = "motion";
         await senders[track.kind].replaceTrack(track);
@@ -194,22 +203,27 @@ export const senderScript = (key: string): string => `(async () => {
     if (typeof wanted === "boolean") sound = wanted;
   };
   // How late this page's timer runs shows a busy thread; the rest is what the encoder did since the last report.
-  let ticked = performance.now(), reported = ticked, late = 0, before = {};
+  let ticked = performance.now(), reported = ticked, late = 0, before = {}, heardBefore = {};
   const report = async () => {
     const lateMs = Math.round(late);
     late = 0;
     try {
-      let out = {}, pair = {};
+      let out = {}, heard = {}, pair = {};
       (await pc.getStats()).forEach((s) => {
         if (s.type === "outbound-rtp" && s.kind === "video") out = s;
+        if (s.type === "outbound-rtp" && s.kind === "audio") heard = s;
         if (s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pair = s;
       });
       const grown = (name) => (out[name] || 0) - (before[name] || 0);
       const encoded = grown("framesEncoded");
+      // Seconds of sound sent per 100 s: 50 packets of 20 ms are one second.
+      const seconds = (heard.timestamp - heardBefore.timestamp) / 1000;
+      const soundPct = seconds > 0 ? ((heard.packetsSent - heardBefore.packetsSent) * 2) / seconds : undefined;
+      heardBefore = heard;
       const stats = {
         reason: out.qualityLimitationReason, kbps: (out.targetBitrate || pair.availableOutgoingBitrate || 0) / 1000,
         encoded, sent: grown("framesSent"), encodeMs: encoded > 0 ? (grown("totalEncodeTime") * 1000) / encoded : 0,
-        w: out.frameWidth, h: out.frameHeight, lateMs,
+        w: out.frameWidth, h: out.frameHeight, lateMs, soundPct,
       };
       before = out;
       if (channel.readyState === "open") channel.send(JSON.stringify({ stats }));
