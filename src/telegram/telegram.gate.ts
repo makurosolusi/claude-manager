@@ -5,6 +5,7 @@ import { centralOf } from "../host/central.rules.ts";
 import type { CentralNews, CentralNewsReason, CentralNewsState } from "../host/host.types.ts";
 import { machineName } from "../host/manager.label.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
+import type { News } from "../nodes/nodes.news.ts";
 import type { QueuedItem } from "./telegram.contracts.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
 import type { PushResult } from "./telegram.milestone.ts";
@@ -14,7 +15,8 @@ import { APP_SENDER, ROUTER_SENDER, type OutItem } from "./telegram.types.ts";
 
 // #508 The one gate in front of the outbox (docs/plans/telegram-one-voice.md): with a Central, only his decisions,
 // emergencies and answers to him go straight to Telegram; other news is kept for the bundle (telegram.bundle.ts). With no
-// Central everything passes untouched. A store failure sends directly: a message is never lost.
+// Central everything passes untouched. A store failure sends directly: a message is never lost. A linked computer whose
+// principal's Central speaks for it (docs/plans/telegram-one-voice-nodes.md) judges the same way and hands its news over.
 
 /** How the app names itself on a direct message no manager sent. */
 export const APP_NAME = "claude-manager";
@@ -50,6 +52,8 @@ export interface GateDeps {
   managers: () => readonly GateManager[];
   follow: Pick<TelegramFollow, "awaits" | "sent">;
   store: Pick<NewsStore, "add" | "asked" | "giveUp">;
+  /** The Central of a principal above this host: `on` while it speaks for this node, `add` hands it one piece of news. */
+  relay?: { on(): boolean; add(n: News): void };
   /** Masks vault values before a text is stored (the store masks known shapes itself). */
   redact?: (text: string) => string;
   machine?: () => string;
@@ -79,6 +83,8 @@ interface Verdict {
   from?: GateManager;
   /** Passed because he waits on this manager: counts as its exchange. */
   awaited?: boolean;
+  /** Judged for a Central above: news is handed over and nothing is recorded here. */
+  relayed?: boolean;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -87,13 +93,21 @@ const unmarked = (text: string) => (text.startsWith(MD_MARK) ? text.slice(MD_MAR
 export function createGate(d: GateDeps): TelegramGate {
   const machine = d.machine ?? machineName;
 
-  /** Null: passes untouched (no Central, or the router's own echo). */
+  /** Null: passes untouched (no Central here or above, or the router's own echo). */
   function decide(item: OutItem): Verdict | null {
     const list = d.managers();
     const central = centralOf(list);
-    if (!central || item.managerId === ROUTER_SENDER) return null;
+    if (item.managerId === ROUTER_SENDER) return null;
+    // What is held (a kind that is off, his own action) is not news for the Central above: it stays as without one.
+    const relayed = !central && !item.held && !!d.relay?.on();
+    if (!central && !relayed) return null;
+    const v = judge(item, list, central);
+    return relayed ? { ...v, relayed } : v;
+  }
+
+  function judge(item: OutItem, list: readonly GateManager[], central: GateManager | null | undefined): Verdict {
     const from = list.find((m) => m.id === item.managerId);
-    if (from && from.id === central.id) return { state: "direct", reason: null, from };
+    if (central && from?.id === central.id) return { state: "direct", reason: null, from };
     if (item.held) return { state: "held", reason: item.held, from };
     if (item.why) return { state: "direct", reason: item.why, from };
     if (from && d.follow.awaits(from.id)) return { state: "direct", reason: "answer", from, awaited: true };
@@ -144,11 +158,20 @@ export function createGate(d: GateDeps): TelegramGate {
     });
   }
 
+  /** Files a node's news for the Central above; its notifier names this machine, so only the project and the words go. */
+  function handOver(item: QueuedItem, v: Verdict): void {
+    const head = unmarked(item.text).split("\n", 1)[0]!;
+    const named = head.split(item.project ? `${item.project.split(" · ")[0]} · ` : `${machine()} · `)[1]?.replace(/\*+$/, "");
+    const managerId = item.managerId === APP_SENDER ? undefined : item.managerId;
+    const dedupe = item.dedupe ?? item.newsKey;
+    d.relay!.add({ text: words(item), project: v.from?.cwd ?? (named || APP_NAME), ...(managerId ? { managerId } : {}), ...(dedupe ? { dedupe } : {}) });
+  }
+
   /** A direct item that went out: Central's copy, and the exchange of a manager he waits on. Never fails the send. */
   function recordDirect(item: QueuedItem, v: Verdict): void {
     if (!v.reason) return;
     try {
-      record(item, v);
+      if (!v.relayed) record(item, v);
       if (v.awaited && v.from) {
         const text = words(item);
         d.follow.sent(v.from.id, [text], text);
@@ -161,7 +184,8 @@ export function createGate(d: GateDeps): TelegramGate {
   /** Keeps a news item; false when the store failed and it must go out now. */
   function keep(item: OutItem, v: Verdict): boolean {
     try {
-      record(item, v);
+      if (v.relayed) handOver(item, v);
+      else record(item, v);
       return true;
     } catch (err) {
       d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, ${item.held === "off" ? "dropped as its kind is off" : "sent directly"}: ${msg(err)}`);
@@ -176,7 +200,7 @@ export function createGate(d: GateDeps): TelegramGate {
       if (item.held === "off") return "refused"; // he switched this kind off: a store failure must not send it
     }
     const out = v ? named(item, v.from) : item;
-    const key = v?.state === "direct" && v.reason && !item.dedupe ? { newsKey: `news:${randomUUID()}` } : {};
+    const key = v?.state === "direct" && v.reason && !v.relayed && !item.dedupe ? { newsKey: `news:${randomUUID()}` } : {};
     if (!d.push({ ...out, ...key })) return item.dedupe && d.sent?.(item.dedupe) ? "duplicate" : "refused";
     if (v?.state === "direct") recordDirect({ ...item, ...key }, v);
     return "queued";

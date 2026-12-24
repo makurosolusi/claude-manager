@@ -101,7 +101,7 @@ Run `bun test <files>` and `bunx tsc --noEmit` per part.
 **Undo:** revert C and sending is as before; the table stays unused. No setting or data changes.
 
 ## Open risks
-1. **A node with its own bot but no Central still speaks for itself.** Silencing it safely needs the principal to confirm it has a Central and a linked Telegram. I suggest a follow-up; until then the rule is not complete on such nodes.
+1. **Closed: a node with its own bot but no Central.** It now hands its news to the principal's Central once the principal confirms it speaks (telegram-one-voice-nodes.md); with no such confirmation it still speaks for itself.
 2. `host.wiring.ts` line numbers shifted between two of my searches, so someone may be editing it. Settle that before C.
 3. Not verified: that `speakNote` runs only when he asked, and that a plain `crash` always restarts by itself. B checks the crash path (if not, crash is an emergency); C checks `speakNote`.
 4. Messages flagged as questions are not captured (`tasks.inbox.ts:42`), so "bisa kirim ke Telegram?" may be bundled instead of sent at once.

@@ -27,7 +27,7 @@ export function bundleDue(rows: readonly Pick<CentralNews, "at">[], lastAt: numb
 }
 
 /** One message: up to BUNDLE_LINES lines grouped by project under its manager's name, then how many more wait on the page. */
-export function bundleText(rows: readonly CentralNews[], nameOf: (managerId: string) => string, lang: OwnerLang): string {
+export function bundleText(rows: readonly Pick<CentralNews, "projectKey" | "project" | "managerId" | "text">[], nameOf: (managerId: string) => string, lang: OwnerLang): string {
   const id = lang === "id";
   const out = [id ? "Kabar dari proyek Anda:" : "News from your projects:"];
   let shown = 0;

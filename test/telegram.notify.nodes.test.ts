@@ -47,6 +47,24 @@ describe("node report relay limit", () => {
     expect(pushed.at(-1)).toMatchObject({ text: expect.stringContaining("2 more report(s)"), why: "ask" }); // what is left out needs him: never bundled
   });
 
+  test("news a node handed over is ordinary news here; with no Central it is left to the node", () => {
+    const row = item("n", { kind: "progress", tg: "central", title: "wave 3 merged", body: "x".repeat(900) });
+    const pushed: OutItem[] = [];
+    let central = false;
+    const n = createNotifier({
+      push: (i) => (pushed.push(i), true), keeps: () => true, hasCentral: () => central, issue: () => "n", settings: () => TELEGRAM_DEFAULTS, afk: () => false,
+      watching: () => false, nameOf: (id) => id, inQuiet: () => false, now: () => Date.parse("2026-12-14T10:00:00Z"),
+    });
+    n.onNodeReports("box", [row]);
+    expect(pushed).toEqual([]);
+    central = true;
+    n.onNodeReports("box", [row]);
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0]).toMatchObject({ kind: "done", urgent: false, dedupe: "node:box:n" });
+    expect(pushed[0]!.why).toBeUndefined();
+    expect(pushed[0]!.text).toBe(`[box · shop, unverified] node box\nwave 3 merged\n${"x".repeat(900)}`);
+  });
+
   test("the limit is per node", () => {
     const { n, pushed } = notifier();
     n.onNodeReports("box", batch("a", NODE_REPORTS_PER_HOUR));
