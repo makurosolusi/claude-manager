@@ -74,7 +74,7 @@ export const REQUEST_WORDS = words(
       merged: "Sudah masuk ke aplikasi", checked: "Selesai, sudah diperiksa", answered: "Pertanyaan Anda sudah dijawab", finished: "Selesai, tanpa catatan hasil",
       dropped: "Dihentikan", closed_by_you: "Anda menutupnya", dropped_by_you: "Anda menghentikannya",
     },
-    rename: "Ganti judul", save: "Simpan", cancel: "Batalkan",
+    rename: "Ganti judul", save: "Simpan", cancel: "Tidak jadi",
     refused: { length: "Pakai 12 sampai 120 karakter dalam satu baris.", words: "Pakai paling sedikit 3 kata.", alone: "Sebut nama halnya, jangan hanya “itu” atau “ini”." },
     say: {
       done: (what) => `Selesai: ${what}`, checking: (what) => `Selesai, sedang diperiksa: ${what}`,
