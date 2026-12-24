@@ -181,7 +181,7 @@ describe("tasks.requests", () => {
     const s = setup();
     s.ask("shown in the open", NOW);
     const secret = fileRows({ db: s.db, now: () => NOW }, {
-      ids: [capture(s.db, { managerId: LIVE, project: "-hidden", cwd: "/hidden", uuid: "h1", text: "keep away", channel: "web" }, NOW).id!], action: "task", title: "keep this away",force: true, by: "manager:test",
+      ids: [capture(s.db, { managerId: LIVE, project: "-hidden", cwd: "/hidden", uuid: "h1", text: "keep away", channel: "web" }, NOW).id!], action: "task", title: "keep this away", force: true, by: "manager:test",
     }).task!;
     capture(s.db, { managerId: LIVE, project: "-hidden", cwd: "/hidden", uuid: "h2", text: "not yet filed", channel: "web" }, NOW);
     s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [secret.id]);
