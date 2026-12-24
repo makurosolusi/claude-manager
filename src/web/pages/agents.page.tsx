@@ -21,7 +21,7 @@ import { AgentsCompare } from "@/components/agents.compare.tsx";
 import { AgentsInsight } from "@/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "@/components/agents.list.tsx";
 import { AgentsTeamHeader, TeamEmpty } from "@/components/agents.team.header.tsx";
-import { AgentsMoreMenu, AgentsTabs, tabAbout } from "@/components/agents.tabs.tsx";
+import { AgentsMoreMenu, AgentsTabs } from "@/components/agents.tabs.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { SleepBannerBar } from "@/components/sleep.banner.tsx";
@@ -32,7 +32,7 @@ import { AGENTS_CHANGED_EVENT } from "@/lib/agentfile.drop.ts";
 import { useLiveBots } from "@/lib/agents.live.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
-import { hiredAsMap, routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
+import { AGENT_TABS, hiredAsMap,routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -147,7 +147,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
     <div className="flex min-w-0 flex-col gap-4">
       {creating
         ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel={say.agents} title={say.newAgent} />
-        : <PageHeader title={say.agents} icon={NAV_ICON.agents} description={tabAbout(tab)}
+        : <PageHeader title={say.agents} icon={NAV_ICON.agents} description={AGENT_TABS.find((x) => x.id === tab)!.about}
             actions={<>
               <a href="#/market" className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><NAV_ICON.market aria-hidden />{say.market}</a>
               <a href={hireHref} className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><Puzzle aria-hidden />{say.hire}</a>

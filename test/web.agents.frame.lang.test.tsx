@@ -6,7 +6,14 @@ import { AgentsCompare } from "../src/web/components/agents.compare.tsx";
 import { AgentsHierarchy } from "../src/web/components/agents.hierarchy.tsx";
 import { AgentsInsight } from "../src/web/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "../src/web/components/agents.list.tsx";
-import { AgentsMoreMenu, AgentsTabs, tabAbout } from "../src/web/components/agents.tabs.tsx";
+import { AgentsMoreMenu, AgentsTabs } from "../src/web/components/agents.tabs.tsx";
+import { rosterText } from "../src/web/components/agent.ops.tsx";
+import { installLabel } from "../src/web/components/division.choice.tsx";
+import { costNote } from "../src/web/components/cost.cell.tsx";
+import { appliedText, readOnlyReason } from "../src/web/lib/agent.write.ts";
+import { exportNotice } from "../src/web/lib/agentfile.client.ts";
+import { AGENT_TABS } from "../src/web/lib/agents.owner.ts";
+import { rerouteColumnNote, rerouteHint } from "../src/web/lib/reroute.ts";
 import { AgentsTeamHeader, TeamEmpty } from "../src/web/components/agents.team.header.tsx";
 import { DETAIL_TABS, sourceBadge } from "../src/web/lib/agents.facets.ts";
 import { affectedBy } from "../src/web/lib/agents.hierarchy.ts";
@@ -61,13 +68,24 @@ describe("the frame of the Agents page in Indonesian", () => {
   test("the words the helpers build follow the language", () => {
     expect(NAV_GROUPS[1]!.items[0]!.tabs!.map((t) => t.label)).toEqual(["Manager", "Agent", "Divisi"]);
     expect(NAV_GROUPS[1]!.items[0]!.action!.label).toBe("Rekrut");
-    expect(tabAbout("usage")).toStartWith("Biaya");
+    expect(AGENT_TABS[2].about).toStartWith("Biaya");
     expect(DETAIL_TABS[0].label).toBe("Ringkasan");
     expect(sourceBadge(builtin)).toBe("Bawaan");
     expect(levelLabel("main")).toBe("Agent utama");
     expect(toolsLabel({ name: "a", source: "file", tools: null, disallowed_tools: null })).toBe("Semua alat");
-    expect(liveLine("manager", { presence: "idle", manager: "manager", managerId: "1", project: "p/q" })).toBe("Diam di p/q");
+    expect(liveLine("manager", { presence: "idle", manager: "manager", managerId: "1", project: "p/q" })).toBe("Menganggur di p/q");
     expect(affectedBy("basic", []).at(-1)!.label).toStartWith("Semua sesi");
     expect(builtinInsight([builtin])!.text).toContain("dalam 30 hari");
+  });
+
+  test("shared reasons, the hire button and the page's own notices follow the language", () => {
+    expect(readOnlyReason()).toStartWith("Dijalankan dengan --read-only");
+    expect(rerouteHint()).toContain("Jalankan `claude-manager doctor`");
+    expect(rerouteColumnNote()).toStartWith("Porsi permintaan");
+    expect([installLabel([]), installLabel(["default"])]).toEqual(["Pasang", "Pasang dan tambahkan ke tim"]);
+    expect(costNote()).toStartWith("Biaya · ");
+    expect(appliedText("Prompt Anda dipertahankan untuk", "coder", 2)).toBe("Prompt Anda dipertahankan untuk coder · diterapkan ke 2 pemasangan.");
+    expect(rosterText([{ id: "web", assign: ["coder"], unassign: [] }], [{ id: "web", name: "Web" }])).toBe("coder ditambahkan ke Web.");
+    expect(exportNotice("shot", { where: { downloaded: true } }, noop)!.text).toBe("shot.agent diunduh ke folder Downloads browser Anda.");
   });
 });

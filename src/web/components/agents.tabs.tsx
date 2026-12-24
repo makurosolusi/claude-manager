@@ -11,22 +11,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     sections: "Agent sections", more: "More ways to add agents", market: "Browse market", hire: "Hire from a plugin",
-    team: "My team", available: "Available", usage: "Usage",
-    aboutTeam: "Agents on a team: Default or a division.",
-    aboutAvailable: "Installed but on no team, plus Claude Code built-ins and plugin or project agents. Add one to a team to hire it.",
-    aboutUsage: "Spend and usage by agent role and model.",
   },
   {
     sections: "Bagian agent", more: "Cara lain menambah agent", market: "Lihat market", hire: "Rekrut dari plugin",
-    team: "Tim saya", available: "Tersedia", usage: "Pemakaian",
-    aboutTeam: "Agent yang ada di tim: Default atau sebuah divisi.",
-    aboutAvailable: "Terpasang tetapi belum di tim mana pun, ditambah bawaan Claude Code serta agent dari plugin atau proyek. Tambahkan ke tim untuk merekrutnya.",
-    aboutUsage: "Biaya dan pemakaian per peran agent dan model.",
   },
 );
-
-/** The line under the page title, for the open tab. */
-export const tabAbout = (tab: AgentTab): string => SAY()[({ team: "aboutTeam", available: "aboutAvailable", usage: "aboutUsage" } as const)[tab]];
 
 interface Props {
   tab: AgentTab;
@@ -49,7 +38,7 @@ export function AgentsTabs({ tab, params, counts }: Props) {
             t.id === tab ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
           )}
         >
-          {say[t.id]}{counts?.[t.id] !== undefined && <span className="ml-1.5 text-xs tabular-nums">{fmtInt(counts[t.id]!)}</span>}
+          {t.label}{counts?.[t.id] !== undefined && <span className="ml-1.5 text-xs tabular-nums">{fmtInt(counts[t.id]!)}</span>}
         </a>
       ))}
     </nav>

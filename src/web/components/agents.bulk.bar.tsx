@@ -12,7 +12,7 @@ const SAY = words(
   },
   {
     region: "Agent terpilih", selected: (n) => `${fmtInt(n)} agent dipilih`, selectAll: (n) => `Pilih semua ${n}`,
-    add: "Tambah ke divisi…", disable: "Nonaktifkan…", remove: "Hapus…", clear: "Kosongkan pilihan",
+    add: "Tambah ke divisi…", disable: "Matikan…", remove: "Hapus…", clear: "Kosongkan pilihan",
   },
 );
 
@@ -32,14 +32,14 @@ export function AgentsBulkBar({ rows, shown, ops, onSelect }: Props) {
   const all = shown.length > 0 && shown.every((r) => names.includes(r.name));
   const t = SAY();
   return (
-    <div role="region" aria-label={t.region}className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-card/95 p-2 pl-3 shadow-md backdrop-blur">
+    <div role="region" aria-label={t.region} className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-card/95 p-2 pl-3 shadow-md backdrop-blur">
       <span className="text-sm font-medium" aria-live="polite">{t.selected(rows.length)}</span>
       {!all && <Button size="sm" variant="link" className="px-1" onClick={() => onSelect(shown.map((r) => r.name))}>{t.selectAll(shown.length)}</Button>}
       <div className="flex flex-wrap gap-2 sm:ml-auto">
         <Button size="sm" variant="outline" onClick={() => ops.askDivisions(names)}><Network aria-hidden />{t.add}</Button>
         <Button size="sm" variant="outline" onClick={() => ops.askDisable(rows)}><Power aria-hidden />{t.disable}</Button>
         <Button size="sm" variant="outline" className="text-tone-danger-fg" onClick={() => ops.askRemove(rows)}><Trash2 aria-hidden />{t.remove}</Button>
-        <Button size="sm" variant="ghost" aria-label={t.clear}onClick={() => onSelect([])}><X aria-hidden /></Button>
+        <Button size="sm" variant="ghost" aria-label={t.clear} onClick={() => onSelect([])}><X aria-hidden /></Button>
       </div>
     </div>
   );

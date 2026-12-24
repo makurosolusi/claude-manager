@@ -53,11 +53,11 @@ export function AgentsInsight({ insight, write, onNotice }: { insight: Insight |
     setAsking(false);
   };
   return (
-    <aside aria-label={SAY().region}className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card p-4 text-sm">
+    <aside aria-label={SAY().region} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card p-4 text-sm">
       <Info aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <p className="min-w-0 flex-1 basis-64 break-words">{insight.text}</p>
       {write && insight.preferCoder && <Button size="sm" variant="outline" onClick={() => setAsking(true)}>{SAY().prefer}</Button>}
-      <ConfirmDialog open={asking} busy={busy} title={SAY().preferTitle} confirmLabel={SAY().confirm}onCancel={() => setAsking(false)} onConfirm={add}
+      <ConfirmDialog open={asking} busy={busy} title={SAY().preferTitle} confirmLabel={SAY().confirm} onCancel={() => setAsking(false)} onConfirm={add}
         body={SAY().body(PREFER_CODER_NOTE)} />
     </aside>
   );

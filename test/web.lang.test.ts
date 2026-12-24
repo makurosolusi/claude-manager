@@ -23,12 +23,16 @@ const DONE: readonly string[] = [
   "components/activity.team.compact.tsx",
   "components/activity.team.tsx",
   "components/agent.banner.tsx",
+  "components/agent.card.tsx",
   "components/agent.cells.tsx",
   "components/agent.copy.tsx",
+  "components/agent.default.banner.tsx",
+  "components/agent.division.dialog.tsx",
   "components/agent.hire.dialog.tsx",
   "components/agent.menu.tsx",
   "components/agent.name.cell.tsx",
   "components/agent.notice.tsx",
+  "components/agent.ops.tsx",
   "components/agent.peek.tsx",
   "components/agent.permissions.tsx",
   "components/agent.readonly.tsx",
@@ -72,6 +76,7 @@ const DONE: readonly string[] = [
   "components/companion.subtitle.tsx",
   "components/confirm.dialog.tsx",
   "components/conversation.button.tsx",
+  "components/cost.cell.tsx",
   "components/dock.expand.tsx",
   "components/dock.expanded.body.tsx",
   "components/dock.resize.tsx",
@@ -359,6 +364,7 @@ const DONE: readonly string[] = [
   "lib/agents.hierarchy.ts",
   "lib/agents.insight.ts",
   "lib/agents.live.ts",
+  "lib/agents.owner.ts",
   "lib/agents.table.ts",
   "lib/approval.always.ts",
   "lib/approval.keys.ts",
@@ -367,6 +373,7 @@ const DONE: readonly string[] = [
   "lib/approval.shell.ts",
   "lib/approval.summary.ts",
   "lib/brain.model.ts",
+  "lib/browser.labels.ts",
   "lib/chat.draft.saver.ts",
   "lib/chat.draft.use.ts",
   "lib/chat.keys.ts",
@@ -423,6 +430,7 @@ const DONE: readonly string[] = [
   "lib/request.similar.ts",
   "lib/request.usual.ts",
   "lib/requests.facets.ts",
+  "lib/reroute.ts",
   "lib/sessions.day.ts",
   "lib/shells.view.ts",
   "lib/stand.still.ts",
@@ -505,7 +513,16 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
   "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite",
   // The brain note managers read: saved as it is, so shown as it is (lib/agents.insight.ts).
   "For coding work, prefer the coder agent over general-purpose."]);
-const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
+/** Strings allowed in one file only: code values, never a sentence. */
+const ALLOWED: Record<string, readonly string[]> = {
+  // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
+  "components/agent.ops.tsx": ["remove 9"],
+  // Status words the code compares (shown through `status` in the table), and the name of the hash.
+  "lib/agents.owner.ts": ["Active", "Off", "Unknown", "sha256 9"],
+  // "port" is the Indonesian word too.
+  "lib/browser.labels.ts": ["(port 9)"],
+};
+const ONE_WORD_CLASSES = "grayscale|flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));
 
@@ -590,7 +607,7 @@ describe("translated files", () => {
   test("the list is sorted and names each file once", () => expect(DONE).toEqual([...new Set(DONE)].sort()));
   test("every file on the list shows only words from a table", async () => {
     const hits: string[] = [];
-    for (const f of DONE) hits.push(...untranslated(await Bun.file(join(SRC, "web", f)).text()).map((s) => `${f}: "${s}"`));
+    for (const f of DONE) hits.push(...untranslated(await Bun.file(join(SRC, "web", f)).text()).filter((s) => !ALLOWED[f]?.includes(s)).map((s) => `${f}: "${s}"`));
     expect(hits).toEqual([]);
   });
 });

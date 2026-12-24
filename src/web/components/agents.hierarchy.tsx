@@ -148,7 +148,7 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
           );
         })}
       </div>
-      {h.pinned.length > 0 && <Lane title={say.pinned}agents={h.pinned} />}
+      {h.pinned.length > 0 && <Lane title={say.pinned} agents={h.pinned} />}
       {h.unmanaged.length > 0 && <Unmanaged agents={h.unmanaged} />}
     </section>
   );
