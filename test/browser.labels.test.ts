@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { LedgerRow } from "../src/browser/browser.ledger.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
-import { failureText, outcomeLabel, placeLabel, PLACE_PATH_MAX, stepLabel } from "../src/web/lib/browser.labels.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { browserStepSentence, failureText, outcomeLabel, placeLabel, PLACE_PATH_MAX, stepLabel } from "../src/web/lib/browser.labels.ts";
 import { driverOf } from "../src/web/lib/browser.who.ts";
 
 const step = (over: Partial<LedgerRow>): LedgerRow =>
@@ -84,6 +85,54 @@ describe("stepLabel", () => {
 
   test("outcomeLabel", () => {
     expect([outcomeLabel("done"), outcomeLabel("failed"), outcomeLabel("stopped"), outcomeLabel("open")]).toEqual(["Completed", "Failed", "Stopped", "Open now"]);
+  });
+});
+
+const audit = (verb: string, command: string | undefined, over: { decision?: string; target?: string } = {}) => ({
+  rule: `browser:${verb}`, decision: over.decision ?? "allow", detail: { agent: "manager", target: over.target ?? "127.0.0.1:47973", command },
+});
+
+/** The sentence in English and in Indonesian; the language is put back to English. */
+function both(row: Parameters<typeof browserStepSentence>[0]): (string | null)[] {
+  try {
+    return (["en", "id"] as const).map((lang) => (setCurrentLang(lang), browserStepSentence(row)));
+  } finally {
+    setCurrentLang("en");
+  }
+}
+
+describe("browserStepSentence", () => {
+  test("an audit row says what was done and where, in both languages", () => {
+    expect(both(audit("screenshot", "screenshot admin b-aaaa-1"))).toEqual(["Took a screenshot on This computer (port 47973)", "Mengambil gambar layar di Komputer ini (port 47973)"]);
+    expect(both(audit("open", "open admin b-aaaa-1", { target: "example.com" }))).toEqual(["Opened example.com", "Membuka example.com"]);
+    expect(both(audit("close", "close admin b-aaaa-1 idle", { target: "example.com" }))).toEqual(["Closed after sitting idle on example.com", "Ditutup karena lama tidak dipakai di example.com"]);
+  });
+
+  test("a denied or failed row reads as denied or failed", () => {
+    expect(both(audit("click", "click admin b-aaaa-1 paused denied", { decision: "deny" }))).toEqual([
+      "Clicked on This computer (port 47973) — held: you had control", "Mengeklik di Komputer ini (port 47973) — ditahan: Anda sedang memegang kendali",
+    ]);
+    expect(both(audit("click", "click not-allowed denied", { decision: "deny", target: "" }))).toEqual(["Clicked — refused", "Mengeklik — ditolak"]);
+    expect(both(audit("press", "press admin b-aaaa-1 timeout error", { target: "example.com" }))).toEqual(["Pressed a key on example.com — timed out", "Menekan tombol di example.com — waktu habis"]);
+    expect(browserStepSentence(audit("fill", undefined, { decision: "deny" }))).toBe("Typed into a field on This computer (port 47973) — refused");
+  });
+
+  test("a verb without its own words is still named, with the place", () => {
+    expect(both(audit("dblclick", "dblclick admin b-aaaa-1", { target: "example.com" }))).toEqual(["Dblclick on example.com", "Langkah \"dblclick\" di example.com"]);
+  });
+
+  test("not a browser step, or an allowed row that kept no command, is null", () => {
+    expect(browserStepSentence({ rule: "push", decision: "deny", detail: null })).toBeNull();
+    expect(browserStepSentence({ rule: "browser:click", decision: "allow", detail: null })).toBeNull();
+  });
+
+  test("the words follow the language at call time, not at load", () => {
+    try {
+      setCurrentLang("id");
+      expect([placeLabel("localhost"), stepLabel(step({ verb: "wait", arg: "2000" })), outcomeLabel("done")]).toEqual(["Komputer ini", "Menunggu 2 dtk", "Selesai"]);
+    } finally {
+      setCurrentLang("en");
+    }
   });
 });
 

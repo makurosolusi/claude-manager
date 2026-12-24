@@ -8,6 +8,7 @@ import { ACTING_MS, activityStatus, lastStepText } from "../src/web/lib/browser.
 import { defaultProfile, LAST_PROFILE_KEY, readLastProfile, readRecentUrls, RECENT_MAX, RECENT_URLS_KEY, recentForm, rememberStart, withRecent } from "../src/web/lib/browser.recent.ts";
 import { statusOf } from "../src/web/lib/browser.view.ts";
 import { emptySignals } from "../src/browser/browser.signals.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { ownerSession, session } from "./web.browser.view.test.ts";
 
 // test-only values
@@ -38,10 +39,15 @@ describe("one status for a session (B04)", () => {
   });
 
   test("Last: shows the action and how long ago", () => {
-    expect(lastStepText({ lastAction: "snapshot", ...withStep(2_000) }, NOW)).toBe("snapshot · just now");
-    expect(lastStepText({ lastAction: "snapshot", ...withStep(12_000) }, NOW)).toBe("snapshot · 12s ago");
-    expect(lastStepText({ lastAction: "snapshot", ...withStep(5 * 60_000) }, NOW)).toBe("snapshot · 5m ago");
-    expect(lastStepText({ lastAction: "click" }, NOW)).toBe("click");
+    expect(lastStepText({ lastAction: "snapshot", ...withStep(2_000) }, NOW)).toBe("Read the page · just now");
+    expect(lastStepText({ lastAction: "snapshot", ...withStep(5 * 60_000) }, NOW)).toBe("Read the page · 5m ago");
+    expect(lastStepText({ lastAction: "click" }, NOW)).toBe("Clicked");
+    try {
+      setCurrentLang("id");
+      expect(lastStepText({ lastAction: "press", ...withStep(5 * 60_000) }, NOW)).toBe("Menekan tombol · 5 mnt lalu");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 });
 

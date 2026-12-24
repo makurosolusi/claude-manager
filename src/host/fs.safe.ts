@@ -129,7 +129,9 @@ function onExit(h: Subprocess): void {
   dropHelper();
   if (Date.now() - startedAt < HELPER_MIN_LIFE_MS) backOff();
   else respawnDelay = 0;
-  console.warn(`fs.safe: helper exited (code ${h.exitCode}, signal ${h.signalCode}); ${lost.length} call(s) retried once`);
+  // Ended from outside with nothing waiting is a normal stop (the host shutting down), not something to tell anyone about.
+  const stopped = (h.signalCode === "SIGTERM" || h.signalCode === "SIGINT") && lost.length === 0;
+  if (!stopped) console.warn(`fs.safe: helper exited (code ${h.exitCode}, signal ${h.signalCode}); ${lost.length} call(s) retried once`);
   // The call it was working on (the head) goes last: if that call crashed it, the others are answered first.
   for (const r of [...lost.slice(1), ...lost.slice(0, 1)]) {
     if (r.retried) r.done(HELPER_DOWN);

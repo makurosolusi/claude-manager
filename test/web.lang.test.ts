@@ -501,8 +501,8 @@ async function allPairs(): Promise<Pair[]> {
   }
   return TABLES.flatMap(({ en, id }, i) => pairs(en, id, `table ${i} (${Object.keys(en as object).slice(0, 3).join(", ")})`));
 }
-/** English words the guard stops only because of the letters in them ("repair" has "pair"); their Indonesian names are ordinary. */
-const BY_ACCIDENT = /repair/gi;
+/** English words the guard stops by accident ("repair" has "pair"; a pressed keyboard key is no secret key); their Indonesian names are ordinary. */
+const BY_ACCIDENT = /repair|pressed a key/gi;
 const guards = { "the dashboard's guard": RISKY_NAME, "the browser's held clicks": RISKY_RE };
 const looser = ({ en, id }: Pick<Pair, "en" | "id">): string[] => Object.entries(guards).flatMap(([who, re]) => (re.test(en.replace(BY_ACCIDENT, "")) && !re.test(id) ? [who] : []));
 

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,6 +129,36 @@ test("calls lost to a helper crash are retried once; the crashing call answers u
   const [crashed, queued] = await Promise.all([safeStat(join(dir, "crash")), safeStat(dir)]);
   expect(queued).toMatchObject({ ok: true, value: { kind: "dir" } });
   expect(crashed).toEqual(HELPER_DOWN);
+});
+
+/** How long to wait for a helper that ends itself to be gone and reported. */
+const EXIT_WAIT_MS = 500;
+
+async function warningsOf(run: () => Promise<void>): Promise<string[]> {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await run();
+    return warn.mock.calls.map((c) => String(c[0]));
+  } finally {
+    warn.mockRestore();
+  }
+}
+
+test.each(["SIGTERM", "SIGINT"])("a helper stopped by %s with nothing waiting is a normal stop: no warning", async (signal) => {
+  resetFsSafe({ source: `process.on("message", (m) => process.send({ id: m.id, ok: true, value: null }, () => setTimeout(() => process.kill(process.pid, "${signal}"), 20)));` });
+  const warnings = await warningsOf(async () => {
+    expect((await safeStat(dir)).ok).toBe(true);
+    await Bun.sleep(EXIT_WAIT_MS);
+  });
+  expect(warnings).toEqual([]);
+});
+
+test("a helper stopped by SIGTERM while a call waits is still warned about", async () => {
+  resetFsSafe({ source: `process.on("message", () => process.kill(process.pid, "SIGTERM"));` });
+  const warnings = await warningsOf(async () => {
+    expect(await safeStat(dir)).toEqual(HELPER_DOWN);
+  });
+  expect(warnings).toContain("fs.safe: helper exited (code null, signal SIGTERM); 1 call(s) retried once");
 });
 
 test("a helper that dies at start is restarted only after a wait; calls meanwhile answer unavailable at once", async () => {

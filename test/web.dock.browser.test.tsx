@@ -155,7 +155,7 @@ describe("Browser widget", () => {
     const out = renderToStaticMarkup(createElement(OwnedRow, { session: s, feed: null, connected: false, now: 604_000, onStopped: () => {} }));
     expect(out).toContain(">claude-manager · This computer (port 5981)<");
     expect(out).toContain(">manager&#x27;s browser · QC batch 7 · 10:04 open<");
-    expect(out).toContain(">Last: eval<");
+    expect(out).toContain(">Last: Ran a script<");
     expect(out).not.toContain("Open for");
     expect(out).not.toContain("Started by");
     // Watch is the primary small button; Take over secondary; Stop an icon with its name; 44 px only on touch.

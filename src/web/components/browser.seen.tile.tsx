@@ -60,13 +60,8 @@ export function CloseThere({ seen: b }: { seen: Pick<SeenView, "canStop"> }) {
   return b.canStop === false ? <p className="min-w-0 break-words text-xs text-muted-foreground">{SAY().closeThere}</p> : null;
 }
 
-/** Where a card's page is, in plain words: placeLabel, with this machine as "This computer (port 5981)/login" instead of "local app :5981/login". */
-export function cardPlace(url: string | null | undefined): string {
-  const label = placeLabel(url);
-  const local = /^local app(?: :(\d+))?(.*)$/.exec(label);
-  if (!local) return label;
-  return `This computer${local[1] ? ` (port ${local[1]})` : ""}${local[2]}`;
-}
+/** Where a card's page is, in plain words, this machine as "This computer (port 5981)/login". */
+export const cardPlace = (url: string | null | undefined): string => placeLabel(url);
 
 /** The page a detected browser shows, from the live view's page state; empty until it arrives. */
 export interface SeenPage { title: string; url: string; /** No picture can be had: it runs outside this chat, so nothing here acts on it. */ outside?: boolean }
