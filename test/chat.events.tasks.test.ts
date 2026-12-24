@@ -81,7 +81,7 @@ describe("mapLine: worker events", () => {
         type: "worker", parentToolUseId: ONE.toolUseId, kind: "assistant", agentId: ONE.taskId,
         toolUses: [{ id: "toolu_01GBeViu3s1qZVSLdRzYUC2E", name: "Bash", input: { command: "sleep 45", description: "Sleep for 45 seconds" } }],
       },
-      { type: "worker", parentToolUseId: ONE.toolUseId, kind: "user", agentId: ONE.taskId, toolResults: ["toolu_01GBeViu3s1qZVSLdRzYUC2E"] },
+      { type: "worker", parentToolUseId: ONE.toolUseId, kind: "user", agentId: ONE.taskId, toolResults: ["toolu_01GBeViu3s1qZVSLdRzYUC2E"], toolErrors: ["toolu_01GBeViu3s1qZVSLdRzYUC2E"] },
       { type: "worker", parentToolUseId: ONE.toolUseId, kind: "user", agentId: ONE.taskId }, // "[Request interrupted by user]" after the stop
     ]);
     // The revived run's reply keeps the first Agent call as its parent; only its task_started names the SendMessage call.

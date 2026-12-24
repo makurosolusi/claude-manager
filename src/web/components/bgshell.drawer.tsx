@@ -22,6 +22,7 @@ const SAY = words(
     folder: "Folder", startedBy: "Started by", manager: "The manager", helper: "A helper", task: "Task", call: "Show the call in the chat",
     started: "Started", expected: "Expected", output: "Output", failed: (why: string) => `Could not read the output: ${why}`,
     tail: "Output tail", empty: "(no output yet)", loading: "Loading…",
+    noOutput: "Live output isn't available for this helper's command.", endsWith: "It shows as ended when the helper finishes.",
   },
   {
     ok: "Sedang berjalan", late: "Berjalan lebih lama", veryLate: "Berjalan jauh lebih lama", ended: "Berakhir",
@@ -31,6 +32,7 @@ const SAY = words(
     folder: "Folder", startedBy: "Dijalankan oleh", manager: "Manager", helper: "Pembantu", task: "Tugas", call: "Lihat panggilannya di chat",
     started: "Mulai", expected: "Perkiraan", output: "Keluaran", failed: (why) => `Keluaran tidak bisa dibaca: ${why}`,
     tail: "Akhir keluaran", empty: "(belum ada keluaran)", loading: "Memuat…",
+    noOutput: "Keluaran langsung tidak tersedia untuk perintah pembantu ini.", endsWith: "Ditandai berakhir saat pembantunya selesai.",
   },
 );
 const STATE_WORD = { ok: "ok", late: "late", "very-late": "veryLate" } as const;
@@ -98,7 +100,11 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
   if (live) last.current = live;
   const info = live ?? (last.current?.taskId === taskId ? last.current : null);
   const running = !!live;
-  const { tail, error } = useShellTail(managerId, taskId, taskId !== null && running);
+  const byHelper = info?.startedBy === "worker";
+  const noOutput = byHelper && !info.outputFile;
+  // A helper's row under its call id has no task the CLI would stop.
+  const stoppable = !!info && !(byHelper && info.taskId === info.toolUseId);
+  const { tail, error } = useShellTail(managerId, taskId, taskId !== null && running && !noOutput);
   const out = useRef<HTMLPreElement>(null);
   useEffect(() => { out.current?.scrollTo({ top: out.current.scrollHeight }); }, [tail?.text]);
   const [copied, setCopied] = useState(false);
@@ -117,17 +123,18 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
               <Button variant="outline" size="sm" onClick={copy} className="mt-1 max-sm:min-h-11"><Copy aria-hidden className="size-3.5" />{copied ? t.copied : t.copy}</Button>
             </Row>
             <Row label={t.folder}><code className="text-xs break-all">{info.cwd}</code></Row>
-            <Row label={t.startedBy}>{info.startedBy === "manager" ? t.manager : t.helper}{info.why ? ` · ${info.why}` : ""}</Row>
+            <Row label={t.startedBy}>{byHelper ? t.helper : t.manager}{info.helper ? ` · ${info.helper}` : ""}{info.why ? ` · ${info.why}` : ""}</Row>
             {info.task && <Row label={t.task}><a href={taskHref(info.task.ref)} className="inline-flex min-h-8 items-center text-primary underline-offset-2 hover:underline max-sm:min-h-11"><span className="mr-1 font-mono text-xs">{info.task.ref}</span>{info.task.title}</a></Row>}
-            {info.toolUseId && <Button variant="outline" size="sm" onClick={() => { onClose(); setTimeout(() => void jumpToTool(info.toolUseId!), 50); }} className="self-start max-sm:min-h-11">{t.call}</Button>}
+            {info.toolUseId && !byHelper && <Button variant="outline" size="sm" onClick={() => { onClose(); setTimeout(() => void jumpToTool(info.toolUseId!), 50); }} className="self-start max-sm:min-h-11">{t.call}</Button>}
             <Row label={t.started}><time dateTime={new Date(info.startedAt).toISOString()}>{fmtTime(new Date(info.startedAt).toISOString())}</time></Row>
             {expected && <Row label={t.expected}>{expected}</Row>}
             <ShellProgressBar info={info} />
             <Row label={t.output}>
               {error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(error)}</p>}
-              <pre ref={out} aria-label={t.tail} className="max-h-72 min-h-24 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs break-all whitespace-pre-wrap">{tail ? tail.text || t.empty : t.loading}</pre>
+              {noOutput ? <p className="text-muted-foreground">{t.noOutput}{running && info.endedAt === undefined ? ` ${t.endsWith}` : ""}</p>
+                : <pre ref={out} aria-label={t.tail} className="max-h-72 min-h-24 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs break-all whitespace-pre-wrap">{tail ? tail.text || t.empty : t.loading}</pre>}
             </Row>
-            {!readOnly && running && <StopControl managerId={managerId} taskId={info.taskId} />}
+            {!readOnly && running && stoppable && <StopControl managerId={managerId} taskId={info.taskId} />}
           </>
         )}
       </div>

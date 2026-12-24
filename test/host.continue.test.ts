@@ -204,7 +204,7 @@ describe("system events", () => {
     const m = await s.reg.start({ cwd: project() });
     await s.reg.stop(m.id);
     await s.reg.resume(m.id);
-    expect(s.system()).toEqual([{ type: "system", kind: "restored", text: "Restored from vault" }]);
+    expect(s.system() as object[]).toEqual([{ type: "system", kind: "restored", text: "Restored from vault", at: expect.any(Number) }]);
     expect(s.reg.status(m.id).events).toEqual(s.system());
   });
 
@@ -215,12 +215,12 @@ describe("system events", () => {
     const at = new Date().toISOString();
     s.reg.recordExit(m.id, { exit: { code: 1, signal: null, at, reason: "crash" }, restarts: [at, at], status: "suspended" });
     await s.reg.resume(m.id);
-    expect(s.system()).toEqual([{ type: "system", kind: "restarted", text: "Restarted after crash · 2/3" }]);
+    expect(s.system() as object[]).toEqual([{ type: "system", kind: "restarted", text: "Restarted after crash · 2/3", at: expect.any(Number) }]);
     expect(s.reg.status(m.id).crashMax).toBe(3);
     await s.reg.stop(m.id);
     s.reg.recordExit(m.id, { exit: { code: null, signal: null, at, reason: "host-restart" }, status: "suspended" });
     await s.reg.resume(m.id);
-    expect(s.system().at(-1)).toEqual({ type: "system", kind: "host-restart", text: "Host restarted" });
+    expect(s.system().at(-1) as object).toEqual({ type: "system", kind: "host-restart", text: "Host restarted", at: expect.any(Number) });
   });
 
   test("an owner stop resumes silently; resumeNotes stacks a restore with the crash", () => {

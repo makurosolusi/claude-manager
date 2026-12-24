@@ -68,7 +68,9 @@ describe("ManagerRegistry.switchAgent", () => {
     expect(argv[argv.indexOf("--resume") + 1]).toBe(m.id);
     expect(argv[argv.indexOf("--agent") + 1]).toBe("backend-manager");
     expect(one(s.reg, m.id).agent).toBe("backend-manager");
-    expect(s.evs().some((e) => e.type === "system" && e.kind === "switched" && e.text === "Switched to Backend (5 agents)")).toBe(true);
+    const note = s.evs().find((e) => e.type === "system" && e.kind === "switched" && e.text === "Switched to Backend (5 agents)");
+    expect(note).toMatchObject({ at: expect.any(Number) });
+    expect(s.reg.status(m.id).events).toContainEqual(note!); // the ring's copy carries the same stamp
     expect(s.events.some((e) => e.type === "status" && e.manager.agent === "backend-manager")).toBe(true);
   });
 

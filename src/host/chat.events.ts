@@ -62,9 +62,10 @@ export type UiEvent =
   /**
    * A subagent line (it carries `parent_tool_use_id`). `toolUses` keep their inputs for the host worker registry only:
    * the host never fans inputs out to clients, and `publicEvent` drops them. `toolResults` = ids of the calls it answered.
-   * `apiStatus` = the HTTP status of the API failure this line reports.
+   * `apiStatus` = the HTTP status of the API failure this line reports. `toolErrors` = the answered calls that failed.
+   * `shellLaunches` = the launch messages of background shells, host-only like the inputs.
    */
-  | { type: "worker"; parentToolUseId: string; kind: string; agentId?: string; toolUses?: WorkerToolUse[]; toolResults?: string[]; apiStatus?: number }
+  | { type: "worker"; parentToolUseId: string; kind: string; agentId?: string; toolUses?: WorkerToolUse[]; toolResults?: string[]; toolErrors?: string[]; shellLaunches?: { toolUseId: string; preview: string }[]; apiStatus?: number }
   /**
    * `system/task_*` (real shape, PLAN/13 §2.3): a background task the CLI tracks, such as a background Agent.
    * `taskId` is the agentId; `runId` changes when SendMessage revives a stopped task under the same `taskId`.
@@ -171,11 +172,12 @@ export const COMPACT_FAILED: Extract<UiEvent, { type: "system" }> = { type: "sys
 
 export const newMapState =(): MapState => ({ msgId: "", unknown: 0 });
 
-/** The event as clients may see it: a worker's tool inputs and the base64 of images are dropped. Pure. */
+/** The event as clients may see it: a worker's tool inputs and shell launch messages and the base64 of images are dropped. Pure. */
 export function publicEvent(ev: UiEvent): UiEvent {
   if ((ev.type === "user" || ev.type === "tool_result") && ev.images) return { ...ev, images: ev.images.map(({ data: _host, ...ref }) => ref) };
-  if (ev.type !== "worker" || !ev.toolUses) return ev;
-  return { ...ev, toolUses: ev.toolUses.map(({ id, name }) => ({ id, name })) };
+  if (ev.type !== "worker" || !(ev.toolUses || ev.shellLaunches)) return ev;
+  const { shellLaunches: _host, toolUses, ...rest } = ev;
+  return { ...rest, ...(toolUses ? { toolUses: toolUses.map(({ id, name }) => ({ id, name })) } : {}) };
 }
 
 /** Caps of an error result's text and of its `errors` list (a turn_end rides the ring and every client). */
