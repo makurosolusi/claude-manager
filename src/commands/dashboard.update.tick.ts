@@ -11,7 +11,8 @@ import { realPath } from "../storage/path.real.ts";
 import { type AutoDecision, type AutoFacts, type AutoMarker, type AutoWait, decideAutoUpdate, readMarker, writeMarker } from "../update/update.auto.ts";
 import { prepareRelease } from "../update/update.prepared.ts";
 import { probeUrlFor, realRunDeps, startUpdateRun, updateInstallable } from "../update/update.run.ts";
-import { assetName, fetchLatestRelease, type LatestRelease } from "../update/update.service.ts";
+import { assetName, compareVersions, fetchLatestRelease, type LatestRelease } from "../update/update.service.ts";
+import { probeVersion } from "../install/live.binary.ts";
 
 /** First check 10 minutes after start, then every 30. */
 export const UPDATE_FIRST_MS = 10 * 60_000;
@@ -28,6 +29,8 @@ export interface UpdateTickDeps {
   start: () => Promise<number>;
   /** Downloads a newer release ahead of its install (update.prepared.ts). */
   prepare: (tag: string) => Promise<void>;
+  /** The version of the binary on disk when an install waits for a restart, else null. */
+  installed: () => Promise<string | null>;
   readMarker: () => AutoMarker;
   writeMarker: (m: AutoMarker) => void;
   now: () => number;
@@ -75,7 +78,10 @@ export async function updateTick(d: UpdateTickDeps): Promise<AutoDecision | null
       d.log(`auto-update: installing v${decision.version} (from v${d.current})`);
     } else {
       if (JSON.stringify(next) !== JSON.stringify(marker)) d.writeMarker(next);
-      if (facts.latestTag !== null && PREPARE_WHILE.includes(decision.why)) await d.prepare(facts.latestTag);
+      if (facts.latestTag !== null && PREPARE_WHILE.includes(decision.why)) {
+        const installed = await d.installed();
+        if (installed === null || compareVersions(installed, facts.latestTag) < 0) await d.prepare(facts.latestTag);
+      }
     }
     return decision;
   } catch (err) {
@@ -148,6 +154,7 @@ export function startUpdateLoop(readOnly: boolean, supervised: boolean, bind: st
     openTerminals: () => shells.openCount(),
     start: async () => (await startUpdateRun(probeUrlFor(bind, port), realRunDeps(supervised))).pid,
     prepare: (tag) => prepareRelease(tag, assetName(), realPath(process.execPath), undefined, (line) => console.log(line)),
+    installed: async () => (pendingDashboardUpdate() ? probeVersion(realPath(process.execPath)) : null),
     readMarker: () => readMarker(),
     writeMarker: (m) => writeMarker(m),
     now: Date.now,

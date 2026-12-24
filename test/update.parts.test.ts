@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -280,6 +281,35 @@ describe("anything wrong on the small way ends in the full download", () => {
     expect(readFileSync(target)).toEqual(OLD);
     expect(existsSync(out)).toBe(false);
     expect(readdirSync(dir)).toEqual(["claude-manager"]);
+  });
+});
+
+describe("a disk that takes less than asked", () => {
+  const real = fs.writeSync as (fd: number, bytes: Uint8Array, offset?: number, length?: number) => number;
+  async function withShortWrites(most: number, run: () => Promise<void>) {
+    const short = (fd: number, bytes: Uint8Array, offset?: number, length?: number) =>
+      most === 0 ? 0 : real(fd, bytes, offset ?? 0, Math.min(length ?? bytes.byteLength, most));
+    const spy = spyOn(fs, "writeSync").mockImplementation(short as typeof fs.writeSync);
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  test("short writes are completed, on the small way and the full one", async () => {
+    publish(NEW, PARTS);
+    for (const installed of [target, undefined]) {
+      await withShortWrites(1000, () => downloadVerified(TAG, ASSET, out, src, undefined, installed));
+      expect(readFileSync(out).equals(NEW)).toBe(true);
+    }
+  });
+
+  test("a write that takes nothing fails instead of passing the checksum", async () => {
+    publish(NEW, undefined);
+    await withShortWrites(0, async () => {
+      await expect(downloadVerified(TAG, ASSET, out, src)).rejects.toThrow("the disk took no more data");
+    });
   });
 });
 

@@ -1,6 +1,7 @@
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, openSync, readFileSync, rmSync } from "node:fs";
 import { baseIndex, dataStart, openPiece, plan, readIndex } from "./parts.format.ts";
 import { mb, type UpdateProgress } from "./update.progress.ts";
+import { writeAll } from "./write.all.ts";
 
 // Rebuilds a release binary from its `.parts` asset and the installed file, by range requests. Any failure throws one
 // plain reason; the caller then downloads the full file. Nothing here proves the result: the caller checks its sha256.
@@ -12,7 +13,7 @@ const PARALLEL = 4;
 export type RangeGet = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>;
 
 /** Bytes `start`..`end` (inclusive, clipped to the file's end) and the file's size; anything but that exact answer throws. */
-async function range(get: RangeGet, url: string, start: number, end: number, signal: AbortSignal): Promise<{ bytes: Buffer; size: number }> {
+async function range(get: RangeGet, url: string, start: number, end: number, signal: AbortSignal, onBytes?: (n: number) => void): Promise<{ bytes: Buffer; size: number }> {
   const res = await get(url, { headers: { range: `bytes=${start}-${end}` }, signal });
   const m = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
   const size = Number(m?.[3]);
@@ -27,6 +28,7 @@ async function range(get: RangeGet, url: string, start: number, end: number, sig
     if (done + chunk.byteLength > bytes.length) throw new Error("the server sent more than the range asked for");
     bytes.set(chunk, done);
     done += chunk.byteLength;
+    onBytes?.(chunk.byteLength); // per chunk: a long range on a slow line must not look stalled
   }
   if (done !== bytes.length) throw new Error("the server sent a short range");
   return { bytes, size };
@@ -55,8 +57,7 @@ export async function rebuildFromParts(url: string, base: string | undefined, pa
 
     let fetched = 0;
     const fetchRange = async (i: number) => {
-      const { bytes } = await range(get, url, ranges[i]!.start, ranges[i]!.end, abort.signal);
-      ui?.download((fetched += bytes.length), wanted);
+      const { bytes } = await range(get, url, ranges[i]!.start, ranges[i]!.end, abort.signal, (n) => ui?.download((fetched += n), wanted));
       return bytes;
     };
     const window: Promise<Buffer>[] = [];
@@ -90,7 +91,7 @@ export async function rebuildFromParts(url: string, base: string | undefined, pa
           fill();
         }
       }
-      writeSync(fd, bytes);
+      writeAll(fd, bytes);
       hasher.update(bytes);
     }
     return hasher.digest("hex");
