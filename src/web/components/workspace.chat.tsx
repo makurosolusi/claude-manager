@@ -1,5 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { QueuedLine } from "@/components/workspace.queue.tsx";
+import { PendingBubbles } from "@/components/workspace.chat.pending.tsx";
+import { ReplyButton, type Source } from "@/components/workspace.reply.to.tsx";
+import { gist, takeReply } from "@/lib/chat.reply.ts";
 import { useKeptRows } from "@/lib/draw.kept.ts";
 import { retryNote } from "@/lib/claude.retry.ts";
 import { words } from "../../lang/lang.ts";
@@ -36,12 +38,10 @@ import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
 import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
-import { splitPointing } from "@/lib/companion.focus.ts";
 import { pictureTrail } from "@/lib/picture.trail.ts";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { NowLine } from "@/components/act.mark.tsx";
 import { nowOf } from "@/lib/act.ts";
-import { titleText } from "../../control/message.mark.ts";
 import { MESSAGE_ATTR } from "@/lib/chat.keys.ts";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { QuietNote } from "@/components/chat.quiet.note.tsx";
@@ -55,23 +55,17 @@ import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
 
-const PENDING_ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
-
 /** Enough of his message to know it by in a screen reader's list of headings. */
 const HEAD_CHARS = 60;
 const SAY = words(
   {
     you: "You", youSaid: (text: string) => `You: ${text}`, conversation: "Conversation", loading: "Loading…", earlier: "Load earlier messages", noPrompt: "(prompt text not stored)",
-    withImages: (n: number) => `With ${n === 1 ? "1 image" : `${n} images`}`, unconfirmed: "Not confirmed", notSent: "Not sent",
-    retry: "Try again", edit: "Edit", dismiss: "Dismiss", unsent: (n: number) => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`,
   },
   {
     you: "Anda", youSaid: (text) => `Anda: ${text}`, conversation: "Percakapan", loading: "Memuat…", earlier: "Muat pesan lebih lama", noPrompt: "(teks prompt tidak disimpan)",
-    withImages: (n) => `Dengan ${n} gambar`, unconfirmed: "Belum pasti terkirim", notSent: "Belum terkirim",
-    retry: "Coba lagi", edit: "Ubah", dismiss: "Tutup", unsent: (n) => `${n} gambar tidak terkirim.`,
   },
 );
-const yourWords = (text: string): string => { const t = titleText(splitPointing(text).text).replace(/(^|\s)@(?=\S)/g, "$1").replace(/\s+/g, " ").trim(); return t ? SAY().youSaid(t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t) : SAY().you; };
+const yourWords = (text: string): string => { const t = gist(text); return t ? SAY().youSaid(t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t) : SAY().you; };
 /** The heading of a message, for a screen reader only: it jumps from one to the next. Left out of what he selects and copies. */
 const MessageHead = ({ words }: { words: string }) => <h2 className="sr-only select-none">{words}</h2>;
 
@@ -156,11 +150,13 @@ interface Props {
   only?: number;
   /** Restart rows of the manager's record, each drawn at its own time. */
   restarts?: readonly { key: string; text: string; at: string }[];
+  /** The chat he can reply in: each message then has a Reply button. */
+  chatId?: string;
 }
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt, topics, only, restarts = [] }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt, topics, only, restarts = [], chatId }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   // While an answer streams only `chat.streaming` changes: what is read from the messages is kept, and so are the rows drawn from it.
@@ -243,6 +239,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf];
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
+  const replyTo = (m: Source, mine: boolean) => chatId && <ReplyButton chat={chatId} message={m} mine={mine} />;
   /** The row of message `id`; `head`: it starts a message, which has a heading. `last`: the end of the last reply. */
   const row = (key: string, id: string, head: string | false, body: ReactNode, last?: boolean) => (
     <Fragment key={key}>
@@ -254,7 +251,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
     </Fragment>
   );
   /** What he wrote, and what became of it. */
-  const his = (m: { id: string; images?: readonly AttachmentRef[] }, text: string) => <div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text}>{words}</SentText></UserBubble>{fate(m.id)}</div>;
+  const his = (m: Source & { images?: readonly AttachmentRef[] }, text: string) => <><div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text}>{words}</SentText></UserBubble>{fate(m.id)}</div>{replyTo(m, true)}</>;
   return (
     <ol className="flex flex-col gap-6" aria-label={t.conversation} data-select-source="chat">
       {hasTranscript && earlier.before !== null && (
@@ -280,7 +277,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const starts = olderStarts.has(m.id);
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const from = [m, voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />));
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false)}</>));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
@@ -331,17 +328,18 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
               <StoppedLine by={cutBy} />
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
-            ) : m.role === "user" ? his(m, m.text) : (
+            ) : m.role === "user" ? his(m, m.text) : (<>
               <AnswerBody crew={ctx} groups={view.workers} answer={{
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
                 voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
-                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill! : onRetry!)(again) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
+                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again) : again) : onRetry!(again)) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
                 },
               }} />
-            )
+              {m.text && replyTo(m, false)}
+            </>)
           ), end !== undefined && end === lastReply);
         });
       }).map((node, i) => <Fragment key={chat.messages[i]!.id}>{restartRows(chat.messages[i]!.id)}{node}</Fragment>)}
@@ -353,28 +351,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {doing && <li><NowLine {...doing} /></li>}
       {chat.retry && <li><SystemRow text={retryNote(chat.retry, connection)} /></li>}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
-      {shownPending.map((p) => (
-        <li key={p.key}>
-          <UserBubble images={p.images}><PictureText text={p.text}>{(t) => <MentionText text={t} known={crew.known} />}</PictureText></UserBubble>
-          {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
-          <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
-            {p.error ? (
-              <span className="text-tone-danger-fg">
-                {p.unconfirmed ? t.unconfirmed : t.notSent}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}
-                {onRetryPending && !p.bare && <button type="button" className={PENDING_ACT} onClick={() => onRetryPending(p.key)}>{t.retry}</button>}
-                {onEditPending && !p.unconfirmed && <button type="button" className={PENDING_ACT} onClick={() => onEditPending(p.key)}>{t.edit}</button>}
-                <button type="button" className={PENDING_ACT} onClick={() => onDismissPending(p.key)}>{t.dismiss}</button>
-              </span>
-            ) : <QueuedLine message={p} running={running} name={speakerName(crew.speaker)} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
-          </p>
-        </li>
-      ))}
+      <PendingBubbles pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} />
     </ol>
   );
 }
-
-/** What a failed send says about its images (Try again sends them, Edit puts them back in the message box). */
-export const unsentImages = (n: number): string => SAY().unsent(n);
 
 /** True when nothing was said yet and nothing is on its way (the empty-state greeting shows). */
 export function isEmptyChat(view: ChatView, earlier: Earlier, hasTranscript: boolean, pendingCount: number): boolean {

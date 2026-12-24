@@ -1,0 +1,70 @@
+import type { KeyboardEvent } from "react";
+import { Reply, X } from "lucide-react";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { focusComposer } from "@/components/workspace.composer.tsx";
+import { ACTION } from "@/components/workspace.message.tsx";
+import { canReplyTo, gist, setReply, useReply } from "@/lib/chat.reply.ts";
+import { words } from "../../lang/lang.ts";
+
+// Replying to one message: the button on it, and the strip over the message box while the reply waits to be sent.
+
+/** Enough of a message to know it by in the button's name. */
+const NAMED_CHARS = 60;
+
+const SAY = words(
+  {
+    reply: "Reply", replyTo: (start: string) => `Reply to: ${start}`, strip: "Replying to", yours: "your message",
+    never: "Never mind",
+  },
+  {
+    reply: "Balas", replyTo: (start) => `Balas: ${start}`, strip: "Membalas", yours: "pesan Anda",
+    never: "Tidak jadi",
+  },
+);
+
+export interface Source { id: string; mid?: string; text: string; ts?: string | null; at?: number }
+
+/** `mine`: the message is the owner's own. Nothing for a message whose id cannot be referred to. */
+export function ReplyButton({ chat, message: m, mine }: { chat: string; message: Source; mine: boolean }) {
+  const id = m.mid ?? m.id;
+  if (!canReplyTo(id)) return null;
+  const t = SAY();
+  const start = gist(m.text);
+  const pick = () => {
+    setReply(chat, { id, mine, at: m.ts ?? (m.at ? new Date(m.at).toISOString() : null), text: m.text });
+    focusComposer();
+  };
+  return (
+    <Tooltip side="bottom" content={t.reply}>
+      <button type="button" onClick={pick} aria-label={start ? t.replyTo(start.slice(0, NAMED_CHARS)) : t.reply} className={`${ACTION} -mt-1 ${mine ? "self-end" : "self-start"}`}>
+        <Reply aria-hidden className="size-4" />
+      </button>
+    </Tooltip>
+  );
+}
+
+export function ReplyStrip({ chat, name }: { chat: string; name: string }) {
+  const ref = useReply(chat);
+  if (!ref) return null;
+  const t = SAY();
+  const drop = () => { setReply(chat, null); focusComposer(); };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    drop();
+  };
+  const to = ref.mine ? t.yours : name;
+  return (
+    <div role="group" aria-label={`${t.strip} ${to}`} onKeyDown={onKey} className="flex min-w-0 items-center gap-1">
+      <p className="min-w-0 flex-1 truncate border-l-2 pl-2.5 text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">{t.strip} {to}:</span> {gist(ref.part ?? ref.text)}
+      </p>
+      <Tooltip side="top" content={t.never}>
+        <button type="button" onClick={drop} aria-label={t.never} className="inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+          <X aria-hidden className="size-4" />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}

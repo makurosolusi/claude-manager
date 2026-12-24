@@ -15,6 +15,8 @@ import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { SideQuestion } from "@/components/workspace.side.question.tsx";
 import { SilentLine } from "@/components/workspace.silent.tsx";
+import { ReplyStrip } from "@/components/workspace.reply.to.tsx";
+import { sendWithReply } from "@/lib/chat.reply.ts";
 import { planMessageId } from "@/lib/approval.summary.ts";
 import { wentOnLine } from "@/lib/budget.stop.ts";
 import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.ts";
@@ -68,15 +70,16 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
         <NextStepLine chat={id} draft={draft} board={d.board.board} live={live} overview={d.overviewShown} quiet={!f.canSend || f.empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { f.ask(text); focusComposer(); }} />
         <PastWork draft={draft} project={root?.id} />
         {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
+        <ReplyStrip chat={id} name={speakerName(f.speaker)} />
         <ComposerFold fold={d.fold}><WorkspaceComposer
           onDraft={draft.type}
           outside={box}
           managerId={id}
           draftKey={chatDraftKey(id)}
           allowQuestion
-          onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, false, question, dictated, landed, uuidFor(unsent, t)); }}
+          onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t))); }}
           onAside={readOnly || side.running ? undefined : side.ask}
-          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return out.send(t, images, true, question, dictated, landed); }}
+          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed)); }}
           working={f.working}
           waiting={waiting > 0}
           onStop={() => { setStopped(true); act.actions.interrupt(); }}

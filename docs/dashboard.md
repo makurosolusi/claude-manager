@@ -94,6 +94,10 @@ Page state lives in the URL hash, so a reload or a shared link keeps the same vi
 
 API: `GET /api/reminders?status=open|done|all&limit=&before=` (returns `items`, `next`, `due` and `counts`), `GET /api/reminders/history?id=&limit=&before=`, `POST /api/reminders` (`text`, `at` or `nextSession`, `global`, `project`), `PATCH /api/reminders/:id` (`text`, `at`, `status: done|open`), `POST /api/reminders/:id/snooze` (`at`) and `DELETE /api/reminders/:id`. `at` is an ISO time or a human form such as `in 2h`, `tomorrow 9am` or `next-session`; a bad one is a 400 that lists the accepted forms.
 
+## Replying in a chat
+
+Every message in a chat, yours and the manager's, has a **Reply** button (always shown on touch, on hover or keyboard focus otherwise). What you reply to stands over the message box until you send; **Never mind** (or Escape while the strip has focus) drops it. The sent message carries a short quote of the original, which the manager reads with your words. A command starting with `/` goes without it and the reply stays pending. Editing a message that did not arrive, or is still waiting, keeps its reply.
+
 ## Workspace panel
 
 When the app saves tokens by itself after a jump in use, the Overview beside the chat says so in one line with **Undo** (ends the saving of that project for the day) and a close button (only hides the line); tap the line to see the cause.
