@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { loopbackPortOf, picksOwnPort, readSeen, userDataDirOf, type SeenBrowser } from "../browser/browser.seen.ts";
+import { debugPortOf, localOnly, readSeen, userDataDirOf, type SeenBrowser } from "../browser/browser.seen.ts";
 import { processCommandOf } from "../system/proc.info.ts";
 import { CDP_MAX_MESSAGE_BYTES } from "./browser.cdp.ts";
 import type { StreamTab, Upstream, UpstreamEvents } from "./browser.frames.ts";
@@ -32,7 +32,7 @@ const LSOF_MS = 3000;
 export interface SeenViewDeps {
   readSeen(): SeenBrowser[];
   commandOf(pid: number): string | null;
-  /** True when process `pid` itself listens on 127.0.0.1:`port`. */
+  /** True when process `pid` itself listens on 127.0.0.1:`port`, or on every address at `port`. */
   listensOn(pid: number, port: number): Promise<boolean>;
   fetch(url: string, init: { signal: AbortSignal }): Promise<Response>;
 }
@@ -42,7 +42,7 @@ async function listensOn(pid: number, port: number): Promise<boolean> {
     const proc = Bun.spawn(["lsof", "-nP", "-a", "-p", String(pid), `-iTCP:${port}`, "-sTCP:LISTEN", "-Fn"], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "ignore", timeout: LSOF_MS });
     const out = await new Response(proc.stdout).text();
     await proc.exited; // lsof exits 1 when nothing matches: the output says it
-    return out.split("\n").includes(`n${LOOPBACK}:${port}`);
+    return out.split("\n").some((line) => line === `n${LOOPBACK}:${port}` || line === `n*:${port}`);
   } catch (err) {
     throw new Error(`cannot check which process listens on port ${port} (pid ${pid}): ${(err as Error).message}`);
   }
@@ -74,25 +74,30 @@ export function seenCdpMessage(id: number, method: string, params: object = {}, 
 }
 
 /**
- * The loopback port of detected browser `id`, checked now: it must be a Chrome with a debugging port on this machine,
- * and the recorded pid must still run the recorded command with that same port. When Chrome picked the port itself it is
- * read from the profile folder, and believed only if that pid is the one listening on it. Throws the reason otherwise.
+ * The port of detected browser `id` to reach on 127.0.0.1, checked now: it must be a Chrome with a debugging port,
+ * and the recorded pid must still run the recorded command with that same port. When Chrome picked the port itself (read
+ * from the profile folder) or opened it beyond this machine, it is believed only if that pid is the one listening on it.
+ * Throws the reason otherwise.
  */
 export async function seenPort(id: string, deps: Pick<SeenViewDeps, "readSeen" | "commandOf" | "listensOn"> = realSeenViewDeps): Promise<number> {
   const rec = deps.readSeen().find((s) => s.id === id);
   if (!rec) throw new Error(`no detected browser ${id}`);
   if (rec.kind !== "chrome-debug-port") throw new Error(`live view isn't possible for ${id}: it was started without a debugging port`);
-  const own = picksOwnPort(rec.command);
-  const fixed = loopbackPortOf(rec.command);
-  if (!own && (fixed === null || fixed !== rec.port)) throw new Error(`live view isn't possible for ${id}: its debugging port is not on this machine only`);
+  const named = debugPortOf(rec.command);
+  if (named === null || (named !== 0 && named !== rec.port)) throw new Error(`live view isn't possible for ${id}: it names no usable debugging port`);
   const now = deps.commandOf(rec.pid);
-  if (now === null || !now.startsWith(rec.command) || (own ? !picksOwnPort(now) : loopbackPortOf(now) !== fixed)) throw new Error(`${id} is no longer the browser that was detected`);
-  if (!own) return fixed!;
-  const dir = userDataDirOf(now);
-  if (!dir || !isAbsolute(dir)) throw new Error(`live view isn't possible for ${id}: it names no profile folder to read its port from`);
-  const port = await activePortOf(dir);
+  if (now === null || !now.startsWith(rec.command) || debugPortOf(now) !== named) throw new Error(`${id} is no longer the browser that was detected`);
+  if (named !== 0 && localOnly(now)) return named;
+  const port = named || (await ownPortOf(id, now));
   if (!(await deps.listensOn(rec.pid, port))) throw new Error(`live view of ${id} refused: pid ${rec.pid} is not the one listening on port ${port}`);
   return port;
+}
+
+/** The port a browser that picked its own wrote into the profile folder its command names. */
+async function ownPortOf(id: string, command: string): Promise<number> {
+  const dir = userDataDirOf(command);
+  if (!dir || !isAbsolute(dir)) throw new Error(`live view isn't possible for ${id}: it names no profile folder to read its port from`);
+  return activePortOf(dir);
 }
 
 interface JsonTarget { id?: unknown; type?: unknown; title?: unknown; url?: unknown }

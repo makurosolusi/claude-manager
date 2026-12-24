@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
-import { cardPlace, NoPicture, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
+import { cardPlace, CloseThere, NoPicture, SeenPicture,seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { ReadError } from "@/components/read.error.tsx";
@@ -235,12 +235,13 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped }: 
 }
 
 /** Meta line of a detected row: "Started outside claude-manager · seen 1:00". */
-export const seenMeta = (b: Pick<SeenView, "starter" | "firstSeen">, now: number): string => SAY().seen(seenStartedText(b), elapsedText(now - b.firstSeen));
+export const seenMeta = (b: Pick<SeenView, "starter" | "copy" | "firstSeen">, now: number): string => SAY().seen(seenStartedText(b), elapsedText(now - b.firstSeen));
 
 /**
  * A browser we only detected, laid out like OwnedRow: a read-only live thumbnail (page-shaped, height-capped) when it has a
  * debugging port, else a sentence saying why there is none; "title · place", "starter · seen time" (why it is never closed
- * on hover); then Take over (disabled) and a Stop icon in one row. Stop may be refused.
+ * on hover); then Take over (disabled, only beside a picture) and a Stop icon in one row, or a line saying it can only be
+ * closed where it was opened. Stop may still be refused.
  */
 export function SeenRow({ seen: b, now, onStopped, feed = null, connected = false }: { seen: SeenView; now: number; onStopped: () => void; feed?: BrowserFeed | null; connected?: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
@@ -256,15 +257,16 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
       <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
         {watchable && <div style={{ aspectRatio: ratio }} className={page.outside ? "hidden" : THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative size-full" /></div>}
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
-          <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : t.fallback}</Truncate>
-          <p className="min-w-0 truncate text-muted-foreground tabular-nums" title={`${meta}. ${t.notOurs}`}>{meta}<span className="sr-only">. {t.notOurs}</span></p>
+          <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : (b.program ?? t.fallback)}</Truncate>
+          <p className="line-clamp-3 min-w-0 break-words text-muted-foreground tabular-nums" title={`${meta}. ${t.notOurs}`}>{meta}<span className="sr-only">. {t.notOurs}</span></p>
           <NoPicture seen={b} page={page} />
-          {page.outside ? null : asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
+          {asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
-              <Button size="sm" variant="secondary" className={TOUCH} disabled title={t.noTakeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>
-              <StopIcon name={name} onClick={() => setAsking(true)} />
+              {!page.outside && <Button size="sm" variant="secondary" className={TOUCH} disabled title={t.noTakeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>}
+              {b.canStop !== false && <StopIcon name={name} onClick={() => setAsking(true)} />}
             </div>
           )}
+          <CloseThere seen={b} />
         </div>
       </div>
     </li>

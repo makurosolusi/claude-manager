@@ -17,7 +17,8 @@ import { Button } from "@/components/ui/button.tsx";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
-import { browserName, profilesOf, sessionsOf, stageMode, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
+import { isDetectedId } from "@/components/browser.seen.tile.tsx";
+import { browserName, profilesOf, sessionsOf, stageMode, type BrowserError, type BrowserSession,type OpenRequest } from "@/lib/browser.view.ts";
 import { liveCallName } from "@/lib/browser.who.ts";
 import { usePoll } from "@/lib/machine.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
@@ -35,6 +36,11 @@ const MANAGERS_POLL_MS = 30_000;
 /** Hash param naming the session whose stage opens (browser.attention.ts `browserLink`). */
 const SESSION_PARAM = "session";
 const POP_PARAM = "pop";
+/** A refusal gets the page banner, unless the open stage, a session just ended or a detected browser's card covers it. */
+export function showsBanner(error: BrowserError | null, staged: boolean, endedId: string | null): error is BrowserError {
+  return !!error && !staged && error.id !== endedId && !isDetectedId(error.id ?? "");
+}
+
 const linkedNow =() => (typeof location === "undefined" ? null : parseHash(location.hash).params.get(SESSION_PARAM));
 
 /** The `session` param of the hash, kept current on hashchange; null where there is no location (server render). */
@@ -165,7 +171,7 @@ export function BrowserPage() {
       {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory managers={managers} now={now} /></div>}
       {tab === "live" && <div id="browser-panel-live" role="tabpanel" aria-labelledby="browser-tab-live" className="flex flex-col gap-4">
       {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.retry ? { label: "Retry", onClick: notice.retry } : undefined}>{notice.text}</Toast>}
-      {error && !staged && error.id !== endedId && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
+      {showsBanner(error, staged !== null, endedId) && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
       {fetched.error && pushed === null && <LoadError what="browser sessions" message={fetched.error.message} onRetry={reload} />}
       {!(fetched.error && pushed === null) && <BrowserGrid sessions={shownSessions} seen={shownSeen} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
       <ShowMore left={left} onMore={more} />

@@ -5,6 +5,7 @@ import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserGrid, BrowserTile, livePageSummary } from "../src/web/components/browser.tile.tsx";
 import { ShowMore, showMoreSlice, SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
+import { showsBanner } from "../src/web/pages/browser.page.tsx";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { NewBrowserDialog } from "../src/web/components/browser.new.tsx";
 import { ownerSession, session } from "./web.browser.view.test.ts";
@@ -67,8 +68,8 @@ describe("grid", () => {
     expect(html).toContain("Started outside claude-manager");
     expect(html).toContain("Started by claude · site");
     expect(html.match(/Watch only\./g)).toHaveLength(2);
-    expect(html).toContain("Live view isn&#x27;t possible for this browser");
-    expect(html).toContain("min-w-0 truncate text-sm"); // a long starter line cannot overflow the tile
+    expect(html).toContain("This browser runs without a way to watch it");
+    expect(html).toContain("line-clamp-3 min-w-0 break-words text-sm"); // a long starter line cannot overflow the tile
     expect(livePageSummary([session()], 2, 1)).toBe("3 live · 2 started outside · 1 profile");
     expect(livePageSummary([], 1, 0)).toBe("1 live · 1 started outside · no profiles");
     expect(livePageSummary([], 0, 0)).toBe("none live · no profiles");
@@ -165,6 +166,17 @@ describe("profiles panel", () => {
     expect(html).toContain("No profiles yet");
     expect(html).not.toContain("claude-manager");
     expect(html).not.toContain("`");
+  });
+});
+
+describe("page banner", () => {
+  test("a detected browser's failure never becomes the banner; other refusals still do", () => {
+    const fail = (id: string) => ({ id, error: "live view isn't possible", status: 409 });
+    expect(showsBanner(fail("b-seen-249"), false, null)).toBe(false);
+    expect(showsBanner(fail("b-ab12cd34-1"), false, null)).toBe(true);
+    expect(showsBanner(fail("b-ab12cd34-1"), true, null)).toBe(false);
+    expect(showsBanner(fail("b-ab12cd34-1"), false, "b-ab12cd34-1")).toBe(false);
+    expect(showsBanner(null, false, null)).toBe(false);
   });
 });
 

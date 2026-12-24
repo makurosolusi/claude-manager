@@ -12,18 +12,22 @@ import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 const SAY = words(
   {
-    noPort: "Live view isn't possible for this browser (it was started without a debugging port)",
-    noPicture: "No live picture of this browser right now.",
+    noPort: "This browser runs without a way to watch it, so only its details can be shown.",
+    noPicture: "This browser can't be watched right now, so only its details are shown.",
     outside: "outside claude-manager", agent: "Agent", started: (who: string, known: boolean) => `Started ${known ? "by " : ""}${who}`,
-    live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting for a picture…", waitingPage: "Waiting for the page…", browser: "Browser",
+    copy: (name: string) => `Opened by a test copy of claude-manager (${name})`,
+    closeThere: "It can only be closed where it was opened.",
+    live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting for a picture…", browser: "Browser",
     tile: (title: string) => `Browser started outside claude-manager: ${title}`,
     watchOnly: "Watch only. Not started here, so it is never closed automatically.", seenFor: (age: string) => `Seen for ${age}`,
   },
   {
-    noPort: "Browser ini tidak bisa ditonton (dijalankan tanpa port debug)",
-    noPicture: "Gambar langsung browser ini belum bisa ditampilkan.",
+    noPort: "Browser ini berjalan tanpa jalur untuk ditonton, jadi hanya keterangannya yang bisa ditampilkan.",
+    noPicture: "Browser ini belum bisa ditonton, jadi hanya keterangannya yang ditampilkan.",
     outside: "di luar claude-manager", agent: "Agen", started: (who, known) => `Dimulai ${known ? "oleh " : ""}${who}`,
-    live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu gambar…", waitingPage: "Menunggu halaman…", browser: "Browser",
+    copy: (name) => `Dibuka oleh salinan uji claude-manager (${name})`,
+    closeThere: "Hanya bisa ditutup di tempat ia dibuka.",
+    live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu gambar…", browser: "Browser",
     tile: (title) => `Browser yang dimulai di luar claude-manager: ${title}`,
     watchOnly: "Hanya bisa ditonton. Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.", seenFor: (age) => `Terlihat selama ${age}`,
   },
@@ -42,8 +46,19 @@ export function seenStarterText(s: Pick<SeenView, "starter">): string {
   return [s.starter.agentType ?? SAY().agent, dir].filter(Boolean).join(" · ");
 }
 
-/** "Started by claude · site" or "Started outside claude-manager". */
-export const seenStartedText = (s: Pick<SeenView, "starter">): string => SAY().started(seenStarterText(s), !!s.starter);
+/** "Started by claude · site", else the test copy that opened it, else "Started outside claude-manager". */
+export function seenStartedText(s: Pick<SeenView, "starter" | "copy">): string {
+  const known = s.starter?.agentType || s.starter?.cwd;
+  return !known && s.copy ? SAY().copy(s.copy) : SAY().started(seenStarterText(s), !!s.starter);
+}
+
+/** True for a detected browser's id (b-seen-N): its own card says what is wrong with it, so no banner does. */
+export const isDetectedId = (id: string): boolean => /^b-seen-\d+$/.test(id);
+
+/** Why a detected browser has no Stop button; nothing when it has one (or an older server did not say). */
+export function CloseThere({ seen: b }: { seen: Pick<SeenView, "canStop"> }) {
+  return b.canStop === false ? <p className="min-w-0 break-words text-xs text-muted-foreground">{SAY().closeThere}</p> : null;
+}
 
 /** Where a card's page is, in plain words: placeLabel, with this machine as "This computer (port 5981)/login" instead of "local app :5981/login". */
 export function cardPlace(url: string | null | undefined): string {
@@ -145,7 +160,7 @@ export function SeenTile({ seen: b, feed, connected, now }: { seen: SeenView; fe
   const ref = useRef<HTMLElement>(null);
   const page = useSeenWatch(feed, b, ref);
   const t = SAY();
-  const title = page.title || (seenCanWatch(b) && !page.outside ? t.waitingPage : t.browser);
+  const title = page.title || b.program || t.browser;
   return (
     <article ref={ref} aria-label={t.tile(title)} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
       <SeenPicture seen={b} feed={feed} connected={connected} page={page} />
@@ -153,8 +168,9 @@ export function SeenTile({ seen: b, feed, connected, now }: { seen: SeenView; fe
         <p className="truncate text-sm font-semibold text-foreground" title={page.title || undefined}>{title}</p>
         {page.url && <p className="truncate text-xs text-muted-foreground" title={page.url}>{cardPlace(page.url) || page.url}</p>}
       </div>
-      <p className="min-w-0 truncate text-sm" title={seenStartedText(b)}>{seenStartedText(b)}</p>
+      <p className="line-clamp-3 min-w-0 break-words text-sm" title={seenStartedText(b)}>{seenStartedText(b)}</p>
       <p className="min-w-0 break-words text-xs text-muted-foreground">{t.watchOnly}</p>
+      <CloseThere seen={b} />
       <p className="text-xs text-muted-foreground tabular-nums">{t.seenFor(elapsedText(now - b.firstSeen))}</p>
     </article>
   );

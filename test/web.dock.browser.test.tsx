@@ -72,7 +72,7 @@ describe("Browser widget", () => {
   test("a detected browser with a 200-character folder keeps its text rows bounded", () => {
     const long = "d".repeat(200);
     const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ starter: { agentType: "claude", cwd: `/work/${long}` } }), now: 61_000, onStopped: () => {} }));
-    expect(out).toMatch(/<p class="min-w-0 truncate text-muted-foreground tabular-nums" title="Started by claude · d+ · seen 1:00\. Not started here, so it is never closed automatically\.">Started by claude · d+ · seen 1:00</);
+    expect(out).toMatch(/<p class="line-clamp-3 min-w-0 break-words text-muted-foreground tabular-nums" title="Started by claude · d+ · seen 1:00\. Not started here, so it is never closed automatically\.">Started by claude · d+ · seen 1:00</);
   });
   test("a detected row matches the compact layout: bounded page-shaped thumbnail, two text lines, Take over and a Stop icon in one row", () => {
     expect(seenMeta(seen(), 61_000)).toBe("Started outside claude-manager · seen 1:00");
@@ -177,7 +177,9 @@ describe("Browser widget", () => {
     expect(live).not.toContain(NO_LIVE_VIEW);
     for (const kind of ["chrome-debug-pipe", "firefox-juggler", "webkit-inspector"] as const) {
       const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ kind }), now: 61_000, onStopped: () => {} }));
-      expect(out).toContain("Live view isn&#x27;t possible for this browser (it was started without a debugging port)");
+      expect(out).toContain("This browser runs without a way to watch it, so only its details can be shown.");
+      expect(out).not.toContain("debugging port");
+      expect(out).toContain('aria-label="Stop detected browser');
       expect(out).not.toContain("Live view of");
       expect(out).not.toContain(">Detected<");
     }
@@ -187,12 +189,36 @@ describe("Browser widget", () => {
     const row = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), feed, now: 61_000, onStopped: () => {} }));
     const tile = renderToStaticMarkup(createElement(SeenTile, { seen: seen(), feed, connected: true, now: 61_000 }));
     for (const out of [row, tile]) {
-      expect(out.split("No live picture of this browser right now.").length).toBe(out === row ? 3 : 2); // the row's second copy is inside the hidden box
+      expect(out.split("This browser can&#x27;t be watched right now, so only its details are shown.").length).toBe(out === row ? 3 : 2); // the row's second copy is inside the hidden box
       expect(out).toContain('class="hidden"');
       expect(out).not.toContain("max-h-40"); // neither the row's thumbnail box
       expect(out).not.toContain("aspect-video"); // nor the tile's
       expect(out).not.toContain("Waiting for the page");
     }
+    // Stop stays when there is no picture; Take over (which needs one) goes.
+    expect(row).toContain('aria-label="Stop detected browser');
+    expect(row).not.toContain(">Take over<");
+  });
+  test("cards name the program and the test copy, and without canStop say where to close instead of a Stop button", () => {
+    const b = seen({ starter: { agentType: null, cwd: null }, program: "Chrome", copy: "cm", canStop: false });
+    const row = renderToStaticMarkup(createElement(SeenRow, { seen: b, now: 61_000, onStopped: () => {} }));
+    const tile = renderToStaticMarkup(createElement(SeenTile, { seen: b, feed: null, connected: true, now: 61_000 }));
+    for (const out of [row, tile]) {
+      expect(out).toContain(">Chrome<");
+      expect(out).toContain("Opened by a test copy of claude-manager (cm)");
+      expect(out).toContain("It can only be closed where it was opened.");
+      expect(out).not.toContain('aria-label="Stop ');
+    }
+    expect(seenMeta(b, 61_000)).toBe("Opened by a test copy of claude-manager (cm) · seen 1:00");
+    expect(seenMeta({ ...b, starter: { agentType: "claude", cwd: "/work/site" } }, 61_000)).toBe("Started by claude · site · seen 1:00");
+    const can = renderToStaticMarkup(createElement(SeenRow, { seen: { ...b, canStop: true }, now: 61_000, onStopped: () => {} }));
+    expect(can).toContain('aria-label="Stop detected browser');
+    expect(can).not.toContain("It can only be closed");
+    // A row from an older server has none of the new fields.
+    const old = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
+    expect(old).toContain(">Browser<");
+    expect(old).toContain('aria-label="Stop detected browser');
+    expect(old).not.toContain("It can only be closed");
   });
   test("a view that ended is asked for again by itself, and not while it is live", async () => {
     let stream = "ended";
@@ -216,7 +242,8 @@ describe("Browser widget", () => {
       expect(viewStatusLabel("ended", "b-seen-1")).toBe("Berjalan di luar obrolan ini");
       expect(viewStatusLabel("connecting", "b-1")).toBe("Menyambung");
       const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ kind: "chrome-debug-pipe" }), now: 61_000, onStopped: () => {} }));
-      expect(out).toContain("Browser ini tidak bisa ditonton");
+      expect(out).toContain("Browser ini berjalan tanpa jalur untuk ditonton, jadi hanya keterangannya yang bisa ditampilkan.");
+      expect(seenMeta(seen({ copy: "cm" }), 61_000)).toBe("Dibuka oleh salinan uji claude-manager (cm) · terlihat 1:00");
     } finally {
       setCurrentLang("en");
     }
