@@ -72,7 +72,7 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
       </div>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-muted/40 p-2">
         <BotIdentity name="manager" manager presence={live?.get(d.agent)?.presence ?? (live ? "offline" : undefined)} line={leadLine(d, live)} href={leadHref(d)} className="relative z-10" />
-        <FaceStack bots={bots} label={`${d.name} team`} max={FACES} size={28} live={bots.some((b) => b.presence === "working")} className="relative z-10" />
+        <FaceStack bots={bots} label={`${d.name} team`} max={FACES} size={28} className="relative z-10" />
       </div>
       <p className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span>{agentsText(d.roster.length)}{d.roster.length > limits.warn && <span className="text-tone-warning-fg">, over {limits.warn} recommended</span>}</span>

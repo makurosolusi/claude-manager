@@ -44,10 +44,10 @@ const LIVE: readonly WorkerView["status"][] = ["running", "stopping", "paused"];
 /** Workers of a row that still run. */
 export const liveWorkers = (list: readonly WorkerView[] | undefined): WorkerView[] => (list ?? []).filter((w) => LIVE.includes(w.status));
 
-/** Faces of the workers running for a row (pulsing), the count when only that is known, "—" when none. */
+/** Faces of the workers running for a row (each with its activity), the count when only that is known, "—" when none. */
 export function WorkersCell({ r, workers }: { r: UnifiedRow; workers?: readonly WorkerView[] }) {
   const live = liveWorkers(workers as WorkerView[] | undefined);
-  if (live.length) return <FaceStack bots={live.map((w) => ({ name: w.type, presence: w.status === "running" ? "working" as const : "waiting" as const }))} label={`Working for ${r.name}`} live={live.some((w) => w.status === "running")} size={24} />;
+  if (live.length) return <FaceStack bots={live.map((w) => ({ name: w.type, presence: w.status === "running" ? "working" as const : "waiting" as const, act: w.status === "paused" ? "paused" as const : undefined }))} label={`Working for ${r.name}`} size={24} />;
   return <span className="text-muted-foreground">{r.workers ? r.workersText : "—"}</span>;
 }
 

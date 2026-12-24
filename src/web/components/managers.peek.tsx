@@ -8,6 +8,7 @@ import { managerFace, projectOf } from "@/components/managers.persona.ts";
 import { SourceBadge, StatusDot, TeamChip } from "@/components/managers.unified.cells.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
+import { actOfStatus } from "@/components/status.pill.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { presenceOf } from "@/lib/bot.persona.ts";
@@ -44,7 +45,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
     <SidePanel open title={who} description={f.line} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-6">
         <div className="flex flex-col gap-3">
-          <BotIdentity name={f.role} manager size="lg" label={who} line={r.status.reason} presence={presenceOf(r.status.key)} />
+          <BotIdentity name={f.role} manager size="lg" label={who} line={r.status.reason} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
           <span className="flex flex-wrap items-center gap-2"><StatusDot r={r} /><TeamChip name={r.division} team={f.team} /><SourceBadge source={r.source} /></span>
         </div>
         <section aria-labelledby="peek-now" className="flex flex-col gap-2">
@@ -52,7 +53,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
           {live.length === 0
             ? <p className="text-sm text-muted-foreground">{r.workers ? r.workersText : `No helpers right now. ${who} hands work out when you ask for something.`}</p>
             : <ul className="flex flex-col gap-3">
-                {live.map((w) => <li key={w.taskId}><BotIdentity name={w.type} line={w.description || w.status} presence={w.status === "running" ? "working" : "waiting"} /></li>)}
+                {live.map((w) => <li key={w.taskId}><BotIdentity name={w.type} line={w.description || w.status} presence={w.status === "running" ? "working" : "waiting"} act={w.status === "paused" ? "paused" : undefined} /></li>)}
               </ul>}
         </section>
         {roster.length > 0 && (

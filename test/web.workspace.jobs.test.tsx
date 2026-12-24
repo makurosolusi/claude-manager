@@ -92,11 +92,11 @@ describe("jobs panel rows", () => {
     expect(write).toContain(">New job</button>");
     expect(write).toContain("max-sm:min-h-touch");
   });
-  test("a running job: live dot (still under reduced motion) and how long it has run; the next run counts down", () => {
+  test("a running job: the working picture and how long it has run; the next run counts down", () => {
     const a = job("j2", "active", "2026-12-19T11:20:00Z");
     const html = renderToStaticMarkup(<JobsFloatList jobs={[a]} lastRun={() => run("j2", "running")} now={NOW} busy={null} onAct={() => {}} />);
     expect(html).toContain("Working now · 1h");
-    expect(html).toContain("motion-safe:animate-ping motion-reduce:hidden");
+    expect(html).toContain('data-act="think"');
     expect(html).toContain("in 1h 20m");
     expect(countdown("2026-12-19T09:00:00Z", NOW)).toBe("due now");
     expect(countdown(undefined, NOW)).toBe("—");

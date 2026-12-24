@@ -4,7 +4,7 @@ import { Timer } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { JobSheet } from "@/components/job.form.tsx";
 import { JobsFloatList, JobsLoadError, JobsLoading, type FloatAction, type StartJob } from "@/components/jobs.float.list.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { FloatPanel, HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
@@ -34,7 +34,7 @@ export function JobsFloat({ badge, data, refresh }: { badge: FloatBadges["jobs"]
   return (
     <>
       <IconButton id={TRIGGER_ID} label={jobsWords(badge)} kbd={JOBS_SHORTCUT} pressed={open} aria-expanded={open} aria-controls={PANEL_ID} onClick={toggle} className="relative max-sm:hidden">
-        <Timer aria-hidden className="size-4" />{badge.running > 0 && <LiveDot label="" className="absolute top-1 left-1" />}<HeaderBadge mark={jobsMark(badge)} />
+        <Timer aria-hidden className="size-4" />{badge.running > 0 && <ActMark act="think" size={12} className="absolute top-0 left-0" />}<HeaderBadge mark={jobsMark(badge)} />
       </IconButton>
       {open && createPortal(<JobsPanel data={data} changed={refresh} close={close} onStart={canWrite ? start : undefined} />, document.body)}
       {sheet && <JobSheet open initial={sheet} usedProjects={data.jobs.map((j) => j.project)} onDone={() => { setSheet(null); refresh(); }} onClose={() => setSheet(null)} />}

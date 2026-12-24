@@ -35,7 +35,7 @@ export function AgentPeek({ open, onClose, row, write, live, divisions, routed, 
     <SidePanel open={open} title={p.nickname} description={row.kind === "preset" ? p.title : row.name} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-6">
         <BotIdentity name={row.name} icon={row.icon} from={row.kind} size="lg" presence={live?.presence} line={row.kind === "preset" ? p.tagline : purposeText(row)} />
-        {line && live && <p className="flex flex-wrap items-center gap-2 text-sm"><StatusPill status={live.presence} />{line}{live.task && <span className="w-full text-muted-foreground">“{live.task}”</span>}</p>}
+        {line && live && <p className="flex flex-wrap items-center gap-2 text-sm"><StatusPill status={live.presence} mark={live.presence === "offline"} />{line}{live.task && <span className="w-full text-muted-foreground">“{live.task}”</span>}</p>}
         {p.goodFor.length > 0 && row.kind === "preset" && (
           <section aria-label="Good for" className="flex flex-col gap-1.5 text-sm">
             <h3 className="text-xs font-medium text-muted-foreground">Good for</h3>

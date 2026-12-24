@@ -103,7 +103,7 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct, onMessage }:
   return (
     <li className="flex min-w-0 flex-col gap-1 px-4 py-3">
       <span className="flex items-center gap-2 text-sm font-medium">
-        <BotIdentity name={w.type} line={nick === w.type ? undefined : w.type} presence={w.status === "running" ? "working" : w.status === "paused" ? "waiting" : undefined} />
+        <BotIdentity name={w.type} line={nick === w.type ? undefined : w.type} presence={w.status === "running" ? "working" : w.status === "paused" ? "waiting" : undefined} act={w.status === "paused" ? "paused" : undefined} />
         <span className="ml-auto flex shrink-0 gap-1">
           {w.unsafe && live && <ToneBadge tone="warning" icon={GitBranch}>{SAY().gitOp}</ToneBadge>}
           {/* An ended worker (stopped, completed, failed) is history: plain text, no badge. */}

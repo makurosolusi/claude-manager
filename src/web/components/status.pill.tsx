@@ -1,3 +1,5 @@
+import { ActMark } from "@/components/act.mark.tsx";
+import { actOfPresence, type Act } from "@/lib/act.ts";
 import { PRESENCE, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -9,17 +11,34 @@ export interface StatusPillProps {
   status: RowStatus | Presence;
   /** Replaces the label while an action runs ("Stopping…"). */
   pending?: string;
-  /** `dot` = dot and label only (dense rows, same look as StatusDot); `pill` (default) adds the tinted capsule. */
+  /** `dot` = mark and label only (dense rows, same look as StatusDot); `pill` (default) adds the tinted capsule. */
   variant?: "pill" | "dot";
+  /** `false` where the face beside it already carries the activity. */
+  mark?: boolean;
   className?: string;
 }
 
-/** Status in one vocabulary: a coloured dot (pulsing while working) and the label; the label carries the meaning, colour repeats it. */
-export function StatusPill({ status, pending, variant = "pill", className }: StatusPillProps) {
-  const s = typeof status === "string" ? { ...PRESENCE[status], working: status === "working" } : { label: status.label, tone: status.tone, working: status.key === "working" };
+/** The activity a status stands for. */
+export function actOfStatus(status: RowStatus | Presence): Act {
+  if (typeof status === "string") return actOfPresence(status);
+  if (status.tone === "danger") return "failed";
+  if (status.key === "working" || status.key === "starting") return "think";
+  if (status.key === "needs_you" || status.key === "stuck") return "you";
+  if (status.key === "paused" || status.key === "stopped") return "paused";
+  // An idle manager toned "info" still waits for something: its helpers or a timer.
+  return status.key === "idle" && status.tone === "info" ? "helpers" : "asleep";
+}
+
+/** Status in one vocabulary: the activity picture and the label; the label carries the meaning, picture and colour repeat it. */
+export function StatusPill({ status, pending, variant = "pill", mark = true, className }: StatusPillProps) {
+  const s = typeof status === "string" ? PRESENCE[status] : status;
+  // `act: null`: not a robot's activity (the owner's own browser, the engine), so a plain dot.
+  const own = typeof status === "string" ? undefined : status.act;
   return (
     <span className={cn("inline-flex w-fit items-center gap-1.5 text-sm font-medium whitespace-nowrap", variant === "pill" && cn("h-6 rounded-full border px-2 text-xs", TONE_CLASSES[s.tone].badge), className)}>
-      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[s.tone].dot, s.working && "motion-safe:animate-pulse")} />
+      {mark && (own === null
+        ? <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[s.tone].dot)} />
+        : <ActMark act={own ?? actOfStatus(status)} size={12} />)}
       {pending ?? s.label}
     </span>
   );

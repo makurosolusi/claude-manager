@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, CheckCheck, Clock, MoreVertical } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ChatBubble } from "@/components/chat.bubble.tsx";
 import { ChatLog } from "@/components/chat.log.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -180,7 +181,7 @@ export function ThreadBody(p: ThreadBodyProps) {
       {line && (
         <div className={cn(CHAT_COLUMN, "text-xs max-sm:px-2")}>
           <div className="flex flex-wrap items-center gap-x-2 py-1">
-            <p role="status" className={cn("[overflow-wrap:anywhere]", line.tone === "danger" ? "text-tone-danger-fg" : line.tone === "warning" ? "text-tone-warning-fg" : "text-muted-foreground", line.live && "animate-pulse motion-reduce:animate-none")}>{line.text}</p>
+            <p role="status" className={cn("[overflow-wrap:anywhere]", line.tone === "danger" ? "text-tone-danger-fg" : line.tone === "warning" ? "text-tone-warning-fg" : "text-muted-foreground")}>{line.live && <ActMark act="think" size={12} className="mr-1 align-middle" />}{line.text}</p>
             {line.act && (p.phone ? <span className="text-muted-foreground">{PHONE_LINE_HINT}</span>
               : <Button type="button" size="sm" variant="link" className="min-h-11 px-0 text-xs underline sm:h-6" disabled={p.busy !== null} onClick={() => p.onLine(line.act!.kind, message)}>{line.act.label}</Button>)}
           </div>

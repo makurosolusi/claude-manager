@@ -54,7 +54,7 @@ export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: Age
               <li key={d.id} className={cn("flex min-w-0 items-center gap-3 rounded-lg border py-2 pr-3 pl-2.5")}>
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", accentDot(d))} />
                 <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={LINK}>{d.name}</a>
-                <FaceStack bots={bots} label={`${d.name} team`} max={TEAM_FACES} size={24} live={bots.some((b) => b.presence === "working")} />
+                <FaceStack bots={bots} label={`${d.name} team`} max={TEAM_FACES} size={24} />
               </li>
             );
           })}

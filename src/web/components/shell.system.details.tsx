@@ -81,7 +81,7 @@ export function SystemDetails({ status, host, meta, now, engine, busy, onAction 
     <div className="flex w-76 max-w-full flex-col text-[13px]">
       <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
         <span className="font-medium">{t.system}</span>
-        <StatusPill status={{ key: status.live ? "working" : "idle", label: status.label, tone: status.tone }} />
+        <StatusPill status={{ key: status.live ? "working" : "idle", label: status.label, tone: status.tone, act: null }} />
       </div>
       <dl className="border-b px-3 py-2">
         <div className="pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{t.engine}</div>

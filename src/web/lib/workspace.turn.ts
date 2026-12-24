@@ -17,7 +17,7 @@ const SAY = words(
   {
     delegated: (who: string, to: string) => `${who} delegated to ${to}`, direct: (who: string) => `${who} answered directly`,
     working: (name: string) => `${name} is working`, stopped: (name: string) => `${name} stopped`, problem: (name: string) => `${name} ran into a problem`, finished: (name: string) => `${name} finished`,
-    waiting: (n: number) => `Waiting on ${plural(n, "bot")}`, starting: "Getting started", using: (tool: string) => `Using ${tool}`,
+    waiting: (n: number) => `Waiting on ${plural(n, "helper")}`, starting: "Getting started", using: (tool: string) => `Using ${tool}`,
     reading: "Reading files", editing: "Editing files", running: "Running commands", searching: "Searching the project", online: "Looking things up online", planning: "Updating its plan", handing: "Handing off a task",
     done: "Done", checking: "Checking results", planningNow: "Planning…", bots: (n: number) => plural(n, "bot"), directly: "Answered directly",
     followUp: (bot: string) => `Ask the ${bot} agent to follow up on your last answer: `,
@@ -25,7 +25,7 @@ const SAY = words(
   {
     delegated: (who, to) => `${who} menyerahkan ke ${to}`, direct: (who) => `${who} menjawab langsung`,
     working: (name) => `${name} sedang bekerja`, stopped: (name) => `${name} berhenti`, problem: (name) => `${name} menemui masalah`, finished: (name) => `${name} selesai`,
-    waiting: (n) => `Menunggu ${fmtInt(n)} bot`, starting: "Mulai bekerja", using: (tool) => `Memakai ${tool}`,
+    waiting: (n) => `Menunggu ${fmtInt(n)} pembantu`, starting: "Mulai bekerja", using: (tool) => `Memakai ${tool}`,
     reading: "Membaca file", editing: "Mengubah file", running: "Menjalankan perintah", searching: "Mencari di proyek", online: "Mencari di internet", planning: "Memperbarui rencananya", handing: "Menyerahkan tugas",
     done: "Selesai", checking: "Memeriksa hasil", planningNow: "Merencanakan…", bots: (n) => `${fmtInt(n)} bot`, directly: "Dijawab langsung",
     followUp: (bot) => `Minta agen ${bot} menindaklanjuti jawaban terakhir Anda: `,
@@ -77,7 +77,7 @@ export function outcomeOf(t: { ms?: number; isError?: boolean }, stopped: boolea
   return t.ms === undefined ? null : "done";
 }
 
-/** What the screen reader hears: the turn starting, the first "Waiting on N bots" of it, and how it ended; null for nothing. */
+/** What the screen reader hears: the turn starting, the first "Waiting on N helpers" of it, and how it ended; null for nothing. */
 export interface TurnSignal { live: boolean; waiting: number; outcome: Outcome | null }
 export function announcement(name: string, prev: TurnSignal, next: TurnSignal, waited: boolean): string | null {
   const t = SAY();

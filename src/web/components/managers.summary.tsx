@@ -80,7 +80,7 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
       </Cell>
       <Cell title="Working now" icon={Users}>
         {working.length
-          ? <span className="flex items-center gap-2"><FaceStack bots={working} label="Working now" live size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
+          ? <span className="flex items-center gap-2"><FaceStack bots={working} label="Working now" size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
           : <span className="text-sm text-muted-foreground">No bots working</span>}
       </Cell>
       <Cell title="Needs attention" icon={CircleCheck}>

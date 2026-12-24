@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { ArrowUpCircle, Ban, CircleCheck, CircleHelp, GitPullRequestArrow, PanelRightOpen, Plus, ShieldAlert } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
+import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { actOfPresence } from "@/lib/act.ts";
 import { AgentMenu, inPool, type MenuProps } from "@/components/agent.menu.tsx";
 import { AgentPeek } from "@/components/agent.peek.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -90,20 +92,19 @@ export interface AgentCardProps extends Omit<MenuProps, "here"> {
 }
 
 const CHIP = "relative z-10 inline-flex h-7 items-center gap-1 rounded-full border bg-card px-2.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11";
-const RING = { idle: "ring-tone-success", working: "ring-tone-info", waiting: "ring-tone-warning", offline: "ring-transparent" } as const;
 const ICON_BTN = "relative z-10 inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
 
 /** Presence line of a card: live work first ("Working for Max on shop-web"), else Off/Unknown when it can't run, else when it last worked. */
 function StateLine({ row, live }: { row: AgentRow; live?: LiveBot }) {
   const s = statusText(row);
   const line = liveLine(row.name, live);
-  if (line && live) return <p className="flex min-w-0 items-center gap-2 text-[13px]"><StatusPill status={live.presence} /><Truncate className="min-w-0 text-muted-foreground">{line}</Truncate></p>;
+  if (line && live) return <p className="flex min-w-0 items-center gap-2 text-[13px]"><StatusPill status={live.presence} mark={live.presence === "offline"} /><Truncate className="min-w-0 text-muted-foreground">{line}</Truncate></p>;
   if (s.word !== "Active") return <p className="flex min-w-0 items-center gap-2 text-[13px]"><AgentStatus row={row} /><Truncate className="min-w-0 text-muted-foreground">{s.why ?? ""}</Truncate></p>;
   return <p className="text-[13px] text-muted-foreground">{row.usage.last_ts ? <>Last worked <RelativeTime iso={row.usage.last_ts} /></> : "Ready, not used in 30 days"}</p>;
 }
 
 /**
- * One agent as a bot: face with a presence ring, nickname, role, tagline, what it is doing now and its division chips. Model, cost
+ * One agent as a bot: face with its activity badge, nickname, role, tagline, what it is doing now and its division chips. Model, cost
  * and permissions live in the peek panel. The name's link covers the card; the checkbox, chips, peek, "⋯" and the action sit above it.
  */
 export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action, live }: AgentCardProps) {
@@ -113,15 +114,16 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
   const href = hashHref(`/agents/${encodeURIComponent(row.name)}`);
   const u = row.usage;
   const hired = sourceKey(row) === "market" || sourceKey(row) === "plugin";
-  const ring = live && live.presence !== "offline" ? cn("ring-2 ring-offset-2 ring-offset-card", RING[live.presence]) : "";
+  const act = live && live.presence !== "offline" ? actOfPresence(live.presence) : undefined;
   return (
     <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined} data-live={live?.presence}
       className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/50 focus-within:border-ring/60", selected && "border-ring ring-2 ring-ring/30")}>
       <header className="flex items-start gap-3">
-        <span className={cn("relative flex shrink-0 rounded-full bg-muted p-1", ring, off && "opacity-70 grayscale")}>
-          <span className="max-sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={72} decorative /></span>
-          <span className="sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={56} decorative /></span>
-          {live?.presence === "working" && <span aria-hidden className="absolute -inset-1.5 rounded-full ring-2 ring-tone-info/40 motion-safe:animate-pulse motion-reduce:hidden" />}
+        <span className={cn("relative flex shrink-0 rounded-full bg-muted p-1", off && "opacity-70 grayscale")}>
+          <ActFace act={act} size={64}>
+            <span className="max-sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={72} decorative /></span>
+            <span className="sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={56} decorative /></span>
+          </ActFace>
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-snug font-semibold break-words">

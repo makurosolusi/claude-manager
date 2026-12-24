@@ -29,12 +29,11 @@ describe("sidebar live counts", () => {
     expect(navLive({ managers: [], now: NOW, browser: 0 })).toEqual({});
   });
 
-  test("the badge says its count in words after the label and pulses only without reduced motion", () => {
+  test("the badge says its count in words after the label and shows working, else waiting for you", () => {
     const html = renderToStaticMarkup(createElement(NavLiveBadge, { live: { count: 2, word: "working", pulse: true } }));
     expect(html).toContain(", 2 working");
-    expect(html).toContain("motion-safe:animate-pulse");
-    expect(html).not.toContain(" animate-pulse");
-    expect(renderToStaticMarkup(createElement(NavLiveBadge, { live: { count: 2, word: "active", pulse: false } }))).not.toContain("animate-pulse");
+    expect(html).toContain('data-act="think"');
+    expect(renderToStaticMarkup(createElement(NavLiveBadge, { live: { count: 2, word: "active", pulse: false } }))).toContain('data-act="you"');
   });
 });
 

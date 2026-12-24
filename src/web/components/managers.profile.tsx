@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { managerFace, projectOf } from "@/components/managers.persona.ts";
 import { TeamChip } from "@/components/managers.unified.cells.tsx";
 import { Panel } from "@/components/panel.tsx";
-import { StatusPill } from "@/components/status.pill.tsx";
+import { actOfStatus, StatusPill } from "@/components/status.pill.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { botName, personaFor, presenceOf } from "@/lib/bot.persona.ts";
@@ -63,8 +63,8 @@ export function ManagerProfile({ team, teams, tick }: Props) {
                   const s = managerStatus(m, now, m.workers ?? 0);
                   return (
                     <li key={m.id} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-                      <BotIdentity name={f.role} manager size="md" label={callNameOf(m, f.nickname)} line={m.name ?? projectOf(m.cwd) ?? PRIVACY_HIDDEN} presence={presenceOf(s.key)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
-                      <StatusPill status={s} />
+                      <BotIdentity name={f.role} manager size="md" label={callNameOf(m, f.nickname)} line={m.name ?? projectOf(m.cwd) ?? PRIVACY_HIDDEN} presence={presenceOf(s.key)} act={actOfStatus(s)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
+                      <StatusPill status={s} mark={false} />
                     </li>
                   );
                 })}

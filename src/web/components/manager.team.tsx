@@ -1,12 +1,13 @@
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
+import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { WorkersList } from "@/components/manager.session.workers.tsx";
 import { managerFace, projectOf, useTeams } from "@/components/managers.persona.ts";
-import { StatusPill } from "@/components/status.pill.tsx";
+import { actOfStatus, StatusPill } from "@/components/status.pill.tsx";
 import { botName, presenceOf } from "@/lib/bot.persona.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -39,7 +40,7 @@ interface Props {
   onPrefill?: (text: string) => void;
 }
 
-/** The roster as an org chart: everyone this manager can hand work to, lit up (pulsing ring, "×2") while they work for it. */
+/** The roster as an org chart: everyone this manager can hand work to, lit up (activity badge, "×2") while they work for it. */
 function Roster({ roster, busy, lead }: { roster: readonly string[]; busy: Record<string, number>; lead: string }) {
   if (roster.length === 0) return null;
   return (
@@ -50,10 +51,9 @@ function Roster({ roster, busy, lead }: { roster: readonly string[]; busy: Recor
           const n = busy[r] ?? 0;
           return (
             <li key={r} className={cn("relative flex min-w-0 items-center gap-2 rounded-lg border p-2", n ? "border-tone-info-border bg-tone-info-bg/40" : "opacity-70")}>
-              <span className="relative inline-flex shrink-0">
-                <AgentAvatar role={r} size={36} decorative className={cn("rounded-full", n && "ring-2 ring-tone-info ring-offset-1 ring-offset-background")} />
-                {n > 0 && <span aria-hidden className="absolute -inset-1 rounded-full ring-2 ring-tone-info/50 motion-safe:animate-pulse motion-reduce:hidden" />}
-              </span>
+              <ActFace act={n ? "think" : undefined} size={36}>
+                <AgentAvatar role={r} size={36} decorative className="rounded-full" />
+              </ActFace>
               <span className="flex min-w-0 flex-col leading-tight">
                 <Truncate className="text-sm font-medium">{botName(r)}</Truncate>
                 <Truncate className="text-xs text-muted-foreground">{n ? `Working${n > 1 ? ` ×${n}` : ""}` : botName(r) === r ? "Idle" : `${r} · idle`}</Truncate>
@@ -74,8 +74,8 @@ export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, 
   return (
     <div aria-label="Team" role="group" className="flex flex-col">
       <div className={cn("sticky top-0 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-4", Z.sticky)}>
-        <BotIdentity name={f.role} manager size="lg" label={callNameOf(m, f.nickname)} line={f.line} presence={presenceOf(status.key)} />
-        <StatusPill status={status} />
+        <BotIdentity name={f.role} manager size="lg" label={callNameOf(m, f.nickname)} line={f.line} presence={presenceOf(status.key)} act={actOfStatus(status)} />
+        <StatusPill status={status} mark={false} />
       </div>
       <Roster roster={f.team?.roster ?? []} busy={busyByRole(workerViews)} lead={callNameOf(m, f.nickname)} />
       <section aria-label="Helpers"className="flex flex-col">

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Crown, Radio } from "lucide-react";
 import type { SessionsSummary } from "../../server/dashboard.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { KpiCard, type KpiDelta } from "@/components/kpi.card.tsx";
 import { ProjectTag } from "@/components/session.row.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -35,7 +36,7 @@ export function SessionsSummaryStrip({ data, periodLabel, openHref }: Props) {
       <Cell><KpiCard icon={KPI_ICON.sessions} label="Sessions" value={fmtInt(c.sessions)} delta={delta(c.sessions, p?.sessions, DELTA_MIN_BASELINE.sessions, fmtInt)} /></Cell>
       <Cell><KpiCard icon={KPI_ICON.cost} label="Spend (est.)" value={fmtUsd(c.cost_usd)} delta={delta(c.cost_usd, p?.cost_usd, DELTA_MIN_BASELINE.cost, fmtUsd)} /></Cell>
       <Cell><KpiCard icon={KPI_ICON.requests} label="Requests" value={fmtInt(c.requests)} delta={delta(c.requests, p?.requests, DELTA_MIN_BASELINE.requests, fmtInt)} /></Cell>
-      <Cell><KpiCard icon={Radio} label="Live now" value={<span className="inline-flex items-center gap-2">{c.live > 0 && <span aria-hidden className={cn("size-2.5 rounded-full motion-safe:animate-pulse", TONE_CLASSES.success.dot)} />}{fmtInt(c.live)}</span>} hint={c.live ? "Active in the last 5 minutes" : "Nothing running right now"} /></Cell>
+      <Cell><KpiCard icon={Radio} label="Live now" value={<span className="inline-flex items-center gap-2">{c.live > 0 && <ActMark act="think" />}{fmtInt(c.live)}</span>} hint={c.live ? "Active in the last 5 minutes" : "Nothing running right now"} /></Cell>
       <section className={cn("flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-4 order-first w-72 shrink-0 snap-start sm:order-none sm:w-auto sm:col-span-2 lg:col-span-1", outlier && "border-tone-warning-border")}>
         <h2 className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground"><Crown aria-hidden className="size-4" />Biggest session</h2>
         {b ? (

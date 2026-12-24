@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Ban, CircleCheck } from "lucide-react";
+import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { actOfPresence } from "@/lib/act.ts";
 import type { Column } from "@/components/data.table.tsx";
 import { DivisionMenu, type MenuItem } from "@/components/division.controls.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -24,7 +26,7 @@ export const ModelChip = ({ m }: { m: Member }) => <span className="text-xs whit
 
 /** What a member is doing: live work (pill and task), Off when it can't run, else nothing (an idle bot needs no badge). */
 export function MemberNow({ m, live }: { m: Member; live?: LiveBot }) {
-  if (live && live.presence !== "offline") return <span className="flex min-w-0 flex-col items-center gap-1"><StatusPill status={live.presence} />{live.task && <span className="line-clamp-1 text-xs text-muted-foreground" title={live.task}>{live.task}</span>}</span>;
+  if (live && live.presence !== "offline") return <span className="flex min-w-0 flex-col items-center gap-1"><StatusPill status={live.presence} mark={false} />{live.task && <span className="line-clamp-1 text-xs text-muted-foreground" title={live.task}>{live.task}</span>}</span>;
   return m.on ? null : <MemberState on={false} />;
 }
 
@@ -54,9 +56,10 @@ export function MemberCard({ m, live, selected, onSelect, onRemove }: CardProps)
         <TapBox className="absolute top-3 left-3 z-10 max-sm:top-1 max-sm:left-1"><input type="checkbox" aria-label={`Select ${m.name}`} checked={!!selected} onChange={onSelect} className={CHECK} /></TapBox>
       )}
       <div className="absolute top-2 right-2 z-10"><DivisionMenu name={m.name} items={memberMenu(m, onRemove)} /></div>
-      <span className={cn("relative rounded-full bg-muted p-2", !m.on && "grayscale", live?.presence === "working" && "ring-2 ring-tone-info ring-offset-2 ring-offset-card")}>
-        <AgentAvatar role={m.name} size={72} decorative />
-        {live?.presence === "working" && <span aria-hidden className="absolute -inset-1.5 rounded-full ring-2 ring-tone-info/40 motion-safe:animate-pulse motion-reduce:hidden" />}
+      <span className={cn("relative rounded-full bg-muted p-2", !m.on && "grayscale")}>
+        <ActFace act={live && live.presence !== "offline" ? actOfPresence(live.presence) : undefined} size={72}>
+          <AgentAvatar role={m.name} size={72} decorative />
+        </ActFace>
       </span>
       <h3 className="flex max-w-full flex-col items-center text-base font-semibold">
         {/* The stretched link makes the whole card clickable; the checkbox and menu sit above it. */}

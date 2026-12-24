@@ -52,14 +52,14 @@ describe("BotIdentity", () => {
     expect(md).toContain('aria-hidden="true"'); // the face is decorative next to the name
     expect(html(<BotIdentity name="coder" line="x-line" size="sm" />)).not.toContain("x-line");
   });
-  test("presence: a ring and a spoken label; only working pulses", () => {
-    const working = html(<BotIdentity name="coder" presence="working" />);
-    expect(working).toContain("ring-tone-info");
-    expect(working).toContain("animate-pulse");
-    expect(working).toContain('<span class="sr-only">, Working</span>');
-    const idle = html(<BotIdentity name="coder" presence="idle" />);
-    expect(idle).toContain("ring-tone-success");
-    expect(idle).not.toContain("animate-pulse");
+  test("presence: the activity mark and a spoken label, no ring", () => {
+    for (const [presence, act, manager] of [["working", "think", false], ["waiting", "you", true], ["idle", "asleep", true]] as const) {
+      const out = html(<BotIdentity name="coder" manager={manager} presence={presence} />);
+      expect(out).toContain(`data-act="${act}"`);
+      expect(out).not.toContain("ring-tone");
+      expect(out).not.toContain("animate-pulse");
+    }
+    expect(html(<BotIdentity name="coder" presence="working" />)).toContain('<span class="sr-only">, Working</span>');
   });
   test("main running as a manager is Max, never 'main'; href makes the name a link", () => {
     expect(html(<BotIdentity name="main" manager />)).toContain(">Max<");
@@ -76,12 +76,12 @@ describe("FaceStack", () => {
     expect(out).toContain('aria-label="Show all 6"');
     expect(out).toContain('popover="auto"');
   });
-  test("no +N when everyone fits, a pulse only when live, nothing for an empty list", () => {
+  test("no +N when everyone fits, a mark only for working or waiting, nothing for an empty list", () => {
     const out = html(<FaceStack bots={bots.slice(0, 2)} label="Working now" />);
     expect(out).toContain('aria-label="Working now: Max and Cody"');
     expect(out).not.toContain("Show all");
-    expect(out).not.toContain("animate-pulse");
-    expect(html(<FaceStack bots={bots.slice(0, 2)} label="Working now" live />)).toContain("animate-pulse");
+    expect(out).not.toContain("data-act");
+    expect(html(<FaceStack bots={[{ name: "coder", presence: "working" }]} label="Working now" />)).toContain('data-act="think"');
     expect(html(<FaceStack bots={[]} label="Nobody" />)).toBe("");
   });
   test("from keeps a custom agent named like a preset under its own name", () => {
@@ -96,8 +96,8 @@ describe("StatusPill", () => {
     expect(html(<StatusPill status={managerStatus(rec("needs_you"), NOW)} />)).toContain("Needs you");
     expect(html(<StatusPill status="waiting" />)).toContain("Needs you");
   });
-  test("working pulses, pending replaces the label, dot variant has no capsule", () => {
-    expect(html(<StatusPill status={managerStatus(rec("working"), NOW)} />)).toContain("animate-pulse");
+  test("working shows the think mark, pending replaces the label, dot variant has no capsule", () => {
+    expect(html(<StatusPill status={managerStatus(rec("working"), NOW)} />)).toContain('data-act="think"');
     expect(html(<StatusPill status="offline" pending="Stopping…" />)).toContain("Stopping…");
     expect(html(<StatusPill status="idle" variant="dot" />)).not.toContain("rounded-full border");
   });
