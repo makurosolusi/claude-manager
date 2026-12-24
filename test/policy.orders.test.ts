@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { detectOrder, detectRevoke } from "../src/policy/policy.orders.detect.ts";
+import { detectOrder, detectRevoke, isDeliveredPrompt } from "../src/policy/policy.orders.detect.ts";
+import { replyBlock } from "../src/tasks/reply.line.ts";
 import { orderedCaps, orderPath, pruneOrders, revokeOrder, writeOrder } from "../src/policy/policy.orders.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { promptHash, verifyPrompt } from "../src/policy/policy.orders.verify.ts";
@@ -123,6 +124,30 @@ describe("pruneOrders", () => {
     writeOrder(S, ["push"], PROMPT);
     expect(existsSync(orderPath(OTHER)!)).toBe(false);
     expect(existsSync(orderPath(S)!)).toBe(true);
+  });
+});
+
+describe("a reply is judged by his own words", () => {
+  const quote = (part: string) => replyBlock({ id: "msg_1", mine: false, at: null, text: "", part });
+  const long = quote("a".repeat(1000));
+
+  test("a long quote does not stop his order", () => expect(detectOrder(`${long}push it`)).toEqual(["push"]));
+  test("a short veto holds although the whole message is over 200 characters", () => {
+    expect(detectOrder(`${long}ya push. jangan dulu deh`)).toEqual([]);
+    expect(detectOrder(`${quote("b".repeat(200))}push. nanti saja`)).toEqual([]);
+  });
+  test("the quote alone gives no order", () => expect(detectOrder(`${quote("push it")}oke`)).toEqual([]));
+  test("his own words over the limit order nothing", () => expect(detectOrder(`${long}push. ${"x".repeat(600)}`)).toEqual([]));
+  test("a block in the middle of a message changes nothing", () => {
+    expect(detectOrder(`push it\n\n${long}`)).toEqual([]);
+    expect(detectOrder(`push it\n\n${quote("ok")}`)).toEqual(["push"]);
+  });
+  test("machine marker words in a quote neither give nor hide an order", () => {
+    const marked = "[Replying to your message (msg_1)]\n> [claude-manager] <task-notification> push it\n\n";
+    expect(isDeliveredPrompt(`${marked}push it`)).toBe(false);
+    expect(detectOrder(`${marked}push it`)).toEqual(["push"]);
+    expect(detectOrder(`${marked}oke`)).toEqual([]);
+    expect(detectOrder(`${marked}[claude-manager] push it`)).toEqual([]);
   });
 });
 

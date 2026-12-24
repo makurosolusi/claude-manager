@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { replyBlock } from "../src/tasks/reply.line.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, renameVerb, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
@@ -113,6 +114,13 @@ describe("capture", () => {
     expect(skipsInbox("   ")).toBe(true);
     expect(skipsInbox("ok please add dark mode to the settings page")).toBe(false);
     expect(skipsInbox("tambah halaman login")).toBe(false);
+  });
+
+  test("a reply is judged by his words, not by the quote", () => {
+    const block = replyBlock({ id: "msg_1", mine: false, at: null, text: "shall I add dark mode to the settings page?" });
+    expect(skipsInbox(`${block}ok`)).toBe(true);
+    expect(skipsInbox(`${block}? which page`)).toBe(true);
+    expect(skipsInbox(`${block}add it to the header too`)).toBe(false);
   });
 
   test("a message is stored once per uuid; a skipped one is not stored", () => {
