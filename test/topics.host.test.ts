@@ -1,0 +1,41 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { buildTopics, TOPICS_LIMIT, TOPICS_MAX } from "../src/board/topics.host.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { setLabel, upsertTask } from "../src/tasks/tasks.store.ts";
+import type { TaskStatus } from "../src/tasks/tasks.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+const home = useTempHome();
+const MANAGER = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
+
+function setup() {
+  const db = openTasksDb(join(home.app, "tasks", "tasks.db"));
+  const ask = (title: string, status: TaskStatus) =>
+    upsertTask(db, { project: "-p", cwd: "/p", managerId: MANAGER, title, status, source: "owner", kind: "request" }, "test", 1).task.id;
+  const many = (count: number, status: TaskStatus) => Array.from({ length: count }, (_, i) => ask(`${status} ${i}`, status));
+  return { db, ask, many };
+}
+
+describe("buildTopics", () => {
+  test("an old open request keeps its label and colour behind 60 newer ones, an old done one does not", () => {
+    const s = setup();
+    const done = s.ask("old done", "done");
+    const open = s.ask("old open", "blocked");
+    setLabel(s.db, open, "Old open");
+    const newer = s.many(60, "done");
+    const topics = buildTopics(s.db, MANAGER);
+    expect(topics.map((t) => t.id)).toEqual([...newer.slice(-TOPICS_MAX).reverse(), open]);
+    expect(topics.at(-1)).toMatchObject({ name: "Old open", hue: 1 });
+    expect(topics.some((t) => t.id === done)).toBe(false);
+  });
+
+  test("names at most the limit: the newest ones stay and the newest open ones fill the rest", () => {
+    const s = setup();
+    const open = s.many(60, "todo");
+    const newer = s.many(TOPICS_MAX, "done");
+    const ids = buildTopics(s.db, MANAGER).map((t) => t.id);
+    expect(ids).toHaveLength(TOPICS_LIMIT);
+    expect(ids).toEqual([...newer.reverse(), ...open.slice(-(TOPICS_LIMIT - TOPICS_MAX)).reverse()]);
+  });
+});
