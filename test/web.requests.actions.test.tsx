@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
 import type { TaskHistory } from "../src/tasks/tasks.types.ts";
-import { actionsFor, once, runAct, type Notice } from "../src/web/components/requests.actions.tsx";
+import { actionsFor, nextNotice, once,runAct, type Notice } from "../src/web/components/requests.actions.tsx";
 import { Decisions } from "../src/web/components/requests.details.tsx";
 import { historyText } from "../src/web/components/tasks.drawer.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
@@ -57,7 +57,7 @@ const settle = () => new Promise((r) => setTimeout(r, 10));
 
 describe("which buttons", () => {
   test("two that fit the state, only what the server takes in the rest", () => {
-    expect(actionsFor(row())).toEqual({ main: ["first", "later"], more: ["continue", "keep", "drop"] });
+    expect(actionsFor(row())).toEqual({ main: ["first", "later"], more: ["continue", "later", "keep", "drop"] });
     expect(actionsFor(row({ state: "next", status: "todo" })).main).toEqual(["first", "later"]);
     expect(actionsFor(row({ state: "checking", status: "review" })).main).toEqual(["reopen"]);
     expect(actionsFor(row({ state: "done", status: "done" }))).toEqual({ main: ["reopen"], more: [] });
@@ -65,6 +65,23 @@ describe("which buttons", () => {
     expect(actionsFor(row({ state: "kept", status: "backlog" }))).toEqual({ main: ["continue"], more: ["first", "later", "drop"] });
     expect(actionsFor(row({ state: "cancelled", status: "cancelled" }))).toEqual({ main: ["continue"], more: [] });
     expect(actionsFor(row({ status: null }))).toEqual({ main: [], more: [] });
+  });
+  test("a narrow list keeps one line: the second button hides and the menu holds it, also when it is the only extra", () => {
+    expect(actionsFor(row({ state: "waiting", status: "review" })).more).toContain("keep");
+    expect(actionsFor(row({ state: "waiting", status: "todo" }))).toMatchObject({ main: ["later", "keep"], more: expect.arrayContaining(["keep"]) });
+    load(row());
+    const html = view();
+    const button = (name: string) => new RegExp(`<button[^>]*aria-label="${name}: Add login"[^>]*>|<button[^>]*class="[^"]*"[^>]*aria-label="${name}: Add login"`).exec(html)![0];
+    expect(button("Put off")).toContain("@[17rem]:inline-flex");
+    expect(button("Do first")).not.toContain("@[17rem]");
+    expect(html).not.toContain("flex-wrap items-center justify-end");
+    expect(/aria-label="More"[\s\S]*?<\/div>/.exec(html)![0]).toContain("Put off");
+  });
+  test("a dropped request reads Dropped, apart from Undo", () => {
+    load(row({ state: "cancelled", status: "cancelled" }));
+    expect(view()).toContain(">Dropped<");
+    setCurrentLang("id");
+    expect(view()).toContain(">Dihentikan<");
   });
   test("named for the request, beside the row's toggle and never inside it; none when read-only", () => {
     load(row());
@@ -130,6 +147,22 @@ describe("a decision", () => {
     once({ detail: 1 }, () => runs++);
     once({ detail: 2 }, () => runs++);
     expect(runs).toBe(1);
+  });
+  test("Continue only claims the manager was asked; Not right yet asks for what is missing when the box points at it", async () => {
+    serve();
+    load(row({ state: "kept", status: "backlog" }));
+    expect((await click("continue"))[0]!.text).toBe("The manager has been asked to go on.");
+    await settle();
+    load(row({ state: "done", status: "done" }));
+    expect((await click("reopen"))[0]!.text).toBe("Opened again.");
+    await settle();
+    load(row({ state: "done", status: "done" }));
+    expect((await click("reopen", undefined, () => {}))[0]!.text).toBe("Opened again. Write what is missing.");
+  });
+  test("the same words twice are two notices", () => {
+    const said: Notice = { tone: "success", text: "Kept for later." };
+    const first = nextNotice(null, said);
+    expect(nextNotice(first, said).n).not.toBe(first.n);
   });
   test("Drop says how many helpers still finish", async () => {
     serve({ finishing: 2 });

@@ -39,6 +39,8 @@ export interface Journey {
   asked: string;
   askedAt: number;
   state: JourneyState;
+  /** He put it off (`until`: when it comes back) or kept it (`until` null); the page words it in place of the state. */
+  held?: { until: number | null };
   /** What is going on and why (`requestState`); absent from an older host. */
   work?: WorkView;
   /** Its own steps; a request without any that has started is its own single step. */

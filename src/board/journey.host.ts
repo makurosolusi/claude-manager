@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { holdOf } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, runsOf, subtasksOf } from "../tasks/tasks.store.ts";
 import { OPEN_STATUSES, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
 import { roleStats, STATS_WINDOW_MS } from "../workers/workers.stats.ts";
@@ -89,6 +90,8 @@ export function buildJourneys(db: Database, managerId: string, now: number, chat
     return { request, journey: buildJourney({ ...rows, now, history, times }) };
   }).filter(({ journey: j }) => j.state !== "done" && (j.waiting.length > 0 || j.total === 0 || j.done < j.total)).slice(0, JOURNEYS_OPEN_MAX).map(({ request, journey }) => {
     const costRefs = costRefsOf(db, managerId, chat.sessions ?? [managerId], request);
-    return costRefs ? { ...journey, costRefs } : journey;
+    // Only a backlog task can be held, so the others cost no query.
+    const hold = request.status === "backlog" ? holdOf(db, request.id) : null;
+    return { ...journey, ...(hold ? { held: { until: hold.until } } : {}), ...(costRefs ? { costRefs } : {}) };
   });
 }

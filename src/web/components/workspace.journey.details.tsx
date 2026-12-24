@@ -41,6 +41,7 @@ const plain = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
 
 /** What happens with a request that has no steps of its own to show. */
 function nowText(j: Journey): string {
+  if (j.held) return SAY().idle;
   const why = j.steps[0]?.why;
   if (why) return taskWhy(why);
   if (j.state === "next") return SAY().notStarted;
