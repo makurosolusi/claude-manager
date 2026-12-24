@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button.tsx";
 import { dismissShell } from "@/lib/shells.client.ts";
 import { cmdSummary, endedText } from "@/lib/shells.view.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ dismiss: "Dismiss" }, { dismiss: "Tutup" });
 
 /** A background command that finished without the chat hearing of it: its name, when it ended (a fixed time, no running clock) and, for the owner, Dismiss. */
 export function EndedShellRow({ info, managerId, readOnly, onOpen }: { info: ShellInfo; managerId: string; readOnly: boolean; onOpen?: (taskId: string) => void }) {
@@ -22,7 +25,7 @@ export function EndedShellRow({ info, managerId, readOnly, onOpen }: { info: She
         <span className="text-xs tabular-nums">{endedText(info.endedAt!)}</span>
       </button>
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
-      {!readOnly && <Button size="sm" variant="outline" onClick={() => void dismiss()} className="max-sm:min-h-11">Dismiss</Button>}
+      {!readOnly && <Button size="sm" variant="outline" onClick={() => void dismiss()} className="max-sm:min-h-11">{SAY().dismiss}</Button>}
     </div>
   );
 }

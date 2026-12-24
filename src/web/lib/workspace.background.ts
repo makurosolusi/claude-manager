@@ -49,7 +49,7 @@ export function reconcileShells(shells: readonly ShellRun[], infos: readonly She
     .filter((i) => i.startedBy === "worker" && i.endedAt === undefined && !held.has(i.taskId))
     .map((i): ShellRun => ({ taskId: i.taskId, label: shellLabel(i.why ?? i.cmd), since: i.startedAt }));
   const all = helpers.length ? [...running, ...helpers].sort((a, b) => (a.since ?? 0) - (b.since ?? 0)) : running;
-  return { running: all, ended:infos.filter((i) => i.endedAt !== undefined).sort((a, b) => b.endedAt! - a.endedAt!) };
+  return { running: all, ended: infos.filter((i) => i.endedAt !== undefined).sort((a, b) => b.endedAt! - a.endedAt!) };
 }
 
 /** A shell whose end event was never seen (the ring dropped it) stops counting after this long. */
