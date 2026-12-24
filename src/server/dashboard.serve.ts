@@ -1,6 +1,7 @@
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { CliError } from "../cli.error.ts";
 import { boundUrls, checkAccess, isLoopbackBind, type Access } from "./access.guard.ts";
+import { gzipJson } from "./api.gzip.ts";
 import { isHeadless } from "../machine/machine.headless.ts";
 import { tunnelHint } from "./dashboard.reach.ts";
 import type { ShellRoute } from "./app.shell.ts";
@@ -40,6 +41,14 @@ function bothSockets(managers: WebSocketHandler<WsData>, live: WebSocketHandler<
  */
 export const DASHBOARD_IDLE_S = 255;
 
+/** `inner` with its larger JSON answers compressed (api.gzip.ts). */
+function compressed(inner: ServeOpts["fetch"]): Fetch<Promise<Response | undefined>> {
+  return async (req, server) => {
+    const res = await inner(req, server);
+    return res && gzipJson(req, res);
+  };
+}
+
 /** Bun.serve with the dashboard's fixed options; a busy port becomes a CliError. */
 export function serveDashboard(opts: ServeOpts) {
   try {
@@ -53,7 +62,7 @@ export function serveDashboard(opts: ServeOpts) {
       reusePort: false,
       idleTimeout: DASHBOARD_IDLE_S,
       routes: opts.routes ?? {},
-      fetch: opts.fetch,
+      fetch: compressed(opts.fetch),
       websocket: opts.live ? bothSockets(opts.websocket, opts.live) : (opts.websocket as WebSocketHandler<WsData | LiveData>),
     });
   } catch (err) {
