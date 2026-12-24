@@ -132,6 +132,46 @@ describe("chat reducer on real captures (PLAN/13)", () => {
     expect(rows(applyEvent(running, { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null } as WireEvent))).toEqual([]);
   });
 
+  // One tidy as the host's ring holds it (each event stamped once; the host's own carries the boundary's time). The page merges the
+  // same ring again on every load (REST, then the socket snapshot) and on every reconnect.
+  const tidied = (tidy: string | undefined, at: number, carried?: number) => {
+    const ev = (kind: string, ms: number, o: object = {}) => ({ type: "system", kind, text: kind === "compact" ? "Context compacted" : "Compacting", at: at + ms, ...(tidy && kind === "compact" ? { tidy } : {}), ...o }) as WireEvent;
+    return [ev("compacting", 0), ev("compact", 1), ...(carried ? [ev("compact", 1, { carried })] : []), ev("compact", 2, { summary: "the summary" })];
+  };
+  const merged = (...lists: WireEvent[][]) => lists.flat().reduce(applyEvent, emptyChat()).messages.map((m) => m.text);
+  const reply = { type: "message", msgId: "after", text: "going on", toolUses: [], at: 50 } as WireEvent;
+
+  test("one tidy stays one row when the same events are merged again, also from a host that sends no id", () => {
+    for (const tidy of ["b1", undefined]) {
+      for (const carried of [undefined, 16]) {
+        const run = tidied(tidy, 10, carried);
+        const row = carried ? "Context compacted · 16" : "Context compacted";
+        expect(merged(run, run)).toEqual([row]);
+        expect(merged([...run, reply], [...run, reply])).toEqual([row, "going on"]);
+      }
+    }
+  });
+
+  test("two tidies stay two rows, also when nothing stands between them", () => {
+    const rows = ["Context compacted · 3", "Context compacted · 4"];
+    for (const ids of [["b1", "b2"], [undefined, undefined]]) {
+      const [a, b] = [tidied(ids[0], 10, 3), tidied(ids[1], 20, 4)];
+      expect(merged(a, b, a, b)).toEqual(rows);
+    }
+    expect(merged(tidied("b1", 10, 3).slice(1), tidied("b2", 20, 4).slice(1))).toEqual(rows);
+  });
+
+  test("a boundary handled again later is the same tidy by its id, wherever its row stands", () => {
+    expect(merged([...tidied("b1", 10, 16), reply], tidied("b1", 900, 17))).toEqual(["Context compacted · 17", "going on"]);
+  });
+
+  test("notes and denials are not doubled by a second merge; two at different times are two", () => {
+    const notes = (at: number) => [{ type: "notice", text: "[Request interrupted by user]", at }, { type: "denied", tool: "Bash", at: at + 1 }] as WireEvent[];
+    const rows = ["[Request interrupted by user]", "Blocked by policy: Bash"];
+    expect(merged(notes(5), notes(5))).toEqual(rows);
+    expect(merged(notes(5), notes(7), notes(5), notes(7))).toEqual([...rows, ...rows]);
+  });
+
   test("events carry their time onto messages and tool calls", () => {
     let s = applyEvent(emptyChat(), { type: "message", msgId: "m1", text: "", toolUses: [{ id: "t1", name: "Bash", input: {} }], at: 1000 } as WireEvent);
     s = applyEvent(s, { type: "tool_result", toolUseId: "t1", isError: false, preview: "ok", at: 4000 } as WireEvent);

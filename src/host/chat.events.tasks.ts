@@ -50,8 +50,10 @@ export function mapTask(m: Json, phase: TaskPhase): UiEvent | null {
 /** `system/compact_boundary`: opens a compaction (its post-compact size feeds the next result's `contextPct`). */
 export function mapCompactBoundary(m: Json, st: MapState): UiEvent {
   const post = m.compact_metadata?.post_tokens;
-  st.compact = typeof post === "number" && Number.isFinite(post) ? { postTokens: post } : {};
-  return { type: "system", kind: "compact", text: COMPACT_TEXT };
+  const tidy = str(m.uuid);
+  const id = tidy ? { tidy } : {};
+  st.compact = { ...(typeof post === "number" && Number.isFinite(post) ? { postTokens: post } : {}), ...id };
+  return { type: "system", kind: "compact", text: COMPACT_TEXT, ...id };
 }
 
 /** How every real compaction summary starts (captured in test/fixtures/stream-json/compact.jsonl); any other synthetic line is a normal message. */
@@ -68,7 +70,7 @@ const ARGS_RE = /<command-args>([^<]*)<\/command-args>/;
 export function mapCommandUser(m: Json, text: string, st: MapState): UiEvent | null | undefined {
   // The summary is told by what it says, not by where it comes: the CLI may replay a queued message (marked or not) as a synthetic line first.
   if (m.isSynthetic === true && st.compact && SUMMARY_RE.test(text)) {
-    return { type: "system", kind: "compact", text: COMPACT_TEXT, ...(text ? { summary: cap(text, COMPACT_SUMMARY_MAX) } : {}) };
+    return { type: "system", kind: "compact", text: COMPACT_TEXT, ...(st.compact.tidy ? { tidy: st.compact.tidy } : {}), ...(text ? { summary: cap(text, COMPACT_SUMMARY_MAX) } : {}) };
   }
   if (/^\s*<local-command-(stdout|stderr)>/.test(text)) return null;
   const cmd = COMMAND_RE.exec(text);
