@@ -31,6 +31,8 @@ export interface NodesHostDeps {
   withdraw: (code: string) => void;
   /** Test seam for the ssh child. */
   spawn?: SupervisorDeps["spawn"];
+  /** Told to each node so it leaves its news to this machine's Central; see SupervisorDeps. */
+  centralSpeaks?: SupervisorDeps["centralSpeaks"];
   /** Reports newly stored from a node (the Telegram relay); a throw is logged and does not stop the notice refresh. */
   onReports?: (node: string, items: OutboxItem[]) => void;
   /** The host's managers, woken about a node report or reply (nodes.wake.ts); `paused` = budget-paused. Absent = no wakes. */
@@ -137,7 +139,7 @@ export function startNodes(d: NodesHostDeps): NodesHost {
       if (peers && !wake) wake = startWake({ db, inject: peerInjector(peers.reg, peers.paused), defaultTarget: () => defaultPeerTarget(peers.reg.list()),
         known: (id) => peers.reg.list().some((m) => m.id === id), now: Date.now, log: d.log });
       if (!hasNodes(db)) return;
-      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
+      supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, centralSpeaks: d.centralSpeaks, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
     }
   }
 
