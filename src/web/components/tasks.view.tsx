@@ -9,6 +9,8 @@ import { TasksBoard } from "@/components/tasks.board.tsx";
 import { TaskDrawer } from "@/components/tasks.drawer.tsx";
 import { RemoteTasks, TasksList } from "@/components/tasks.list.tsx";
 import { TasksToolbar } from "@/components/tasks.toolbar.tsx";
+import { JourneyProjects } from "@/components/journey.timeline.projects.tsx";
+import { JourneyTimeline } from "@/components/journey.timeline.view.tsx";
 import { EmptyState, type EmptyAction } from "@/components/empty.state.tsx";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
@@ -20,8 +22,11 @@ import { pageKey } from "@/lib/tasks.board.keys.ts";
 import { useLastActivity } from "@/lib/tasks.activity.ts";
 import { useInbox, useTasks } from "@/lib/tasks.client.ts";
 import { attention } from "@/lib/tasks.signals.ts";
-import { TASKS_ROUTE, taskOf, tasksHref } from "@/lib/tasks.route.ts";
-import { distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
+import { rangeOf, rangeParams, TASKS_ROUTE, taskOf, tasksHref, tasksPlace } from "@/lib/tasks.route.ts";
+import { DEFAULT_FILTERS, distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
+import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
+import type { TimelineRow } from "../../tasks/timeline.types.ts";
 import { chatTitle, useWide, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { words } from "../../lang/lang.ts";
@@ -57,15 +62,22 @@ interface Props {
   params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean;
   /** The `#/tasks` page: every visible project, each item named, links stay on that page. */
   global?: boolean;
+  /** The known project folders: the all-projects timeline links to them. */
+  roots?: readonly WorkspaceRoot[];
 }
 
-/** The Workspace Tasks tab: view tabs, what needs the owner, what the team has to look at, Board or List, Insights (activity and analytics), the New task form and the task drawer. */
-export function TasksView({ params, root, recents, readOnly, global = false }: Props) {
+/** The Workspace Tasks tab: view tabs, what needs the owner, what the team has to look at, Board, List or Timeline, Insights (activity and analytics), the New task form and the task drawer. */
+export function TasksView({ params, root, recents, readOnly, global = false, roots }: Props) {
   const f: TaskFilters = global ? { ...filtersOf(params), thisProject: false, visibleOnly: true } : filtersOf(params);
-  const hrefOf = (extra: Record<string, string>) => tasksHref(params, extra, global ? TASKS_ROUTE : undefined);
+  const timeline = f.mode === "timeline";
+  const range = rangeOf(params);
+  const hrefOf = (extra: Record<string, string>, shown: JourneyRange = range) =>
+    tasksHref(params, extra.mode === "timeline" ? { ...extra, ...rangeParams(shown) } : extra, global ? TASKS_ROUTE : undefined);
   const taskId = taskOf(params);
   const { local } = useDashboardPlace();
-  const t = useTasks(readFilters(f), root?.id);
+  const hidePaths = usePrivacy();
+  // The timeline reads its own rows; this list then only feeds New task and the drawer, so the filters that do not act stay out of it.
+  const t = useTasks(timeline ? { ...f, manager: "", agent: "", statuses: [], q: "", allMachines: false } : readFilters(f), root?.id);
   const inbox = useInbox(f.thisProject ? root?.id : undefined, f.visibleOnly === true);
   const openTasks = useMemo(() => t.items.filter((i) => i.status !== "done" && i.status !== "cancelled" && i.kind !== "step").map((i) => ({ id: i.id, title: i.title })), [t.items]);
   const now = Date.now();
@@ -88,7 +100,7 @@ export function TasksView({ params, root, recents, readOnly, global = false }: P
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const what = pageKey(e.key, { tag: el?.tagName ?? "", editable: !!el?.isContentEditable, mod: e.ctrlKey || e.metaKey || e.altKey });
-      if (!what || (what === "new" && !canCreate) || taskId != null || creating) return;
+      if (!what || (what === "new" && !canCreate) || (what === "search" && !search.current) || taskId != null || creating) return;
       e.preventDefault();
       if (what === "search") search.current?.focus();
       else setCreating(true);
@@ -114,6 +126,16 @@ export function TasksView({ params, root, recents, readOnly, global = false }: P
   const empty = !needs && !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
   const filtered = isFiltered(f);
   const acts = emptyActions(f, go, canCreate ? () => setCreating(true) : undefined);
+  const onRange = (next: JourneyRange) => location.replace(hrefOf(paramsOf(f, taskId == null ? null : taskRef(taskId)), next));
+  // The row's Ask already pointed at the task; beside that very chat (the side panel) there is nowhere to go.
+  const askFor = ({ managerId, chatOpen }: TimelineRow) => (managerId && chatOpen
+    ? () => { if (!(tasksPlace(params) === "panel" && params.get("chat") === managerId)) location.hash = workspaceHref(undefined, managerId); }
+    : undefined);
+  const shared = { kind: "tasks", range, onRange, hidePaths, onAskFor: askFor, onOpen: (row: TimelineRow) => { location.hash = taskHref(row.id); } } as const;
+  const projectHref = (place: { root: string }) => {
+    const known = roots?.find((r) => r.path_display === place.root);
+    return known && workspaceHref(known.id, undefined, { ...paramsOf({ ...DEFAULT_FILTERS, mode: "timeline" }), ...rangeParams(range) });
+  };
   // Insights (Last activity, Analytics) is one closed line below lg, so the list comes first on small screens; open from lg.
   const wide = useWide();
   const say = SAY();
@@ -130,24 +152,27 @@ export function TasksView({ params, root, recents, readOnly, global = false }: P
           </div>
         </ScrollFade>
       )}
-      {f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
-      {f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
+      {timeline && (f.thisProject && root
+        ? <JourneyTimeline {...shared} project={root.id} />
+        : <JourneyProjects {...shared} projectHref={projectHref} />)}
+      {!timeline && f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
+      {!timeline && f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}
-      {!needs && f.tab !== "docs" && t.items.length > 0 && (
+      {!timeline && !needs && f.tab !== "docs" && t.items.length > 0 && (
         <PanelSection title={say.insights}collapsible defaultOpen={wide} className="shrink-0">
           <LastActivity rows={activity} />
           <AnalyticsStrip project={f.thisProject ? root?.id : undefined} visible={f.visibleOnly === true} now={now} rev={t.items.length}
             links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
         </PanelSection>
       )}
-      {t.error && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(t.error)} <button type="button" onClick={t.reload} className="underline">{say.retry}</button></p>}
-      {t.loading && t.items.length === 0 && <div role="status" aria-label={say.loading}className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
-      {empty && (f.tab === "docs"
+      {!timeline && t.error && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(t.error)} <button type="button" onClick={t.reload} className="underline">{say.retry}</button></p>}
+      {!timeline && t.loading && t.items.length === 0 && <div role="status" aria-label={say.loading}className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
+      {!timeline && empty && (f.tab === "docs"
         ? <EmptyState size="compact" icon={FileText} title={say.noDocs} line={say.docsLine} />
         : <EmptyState size="compact" icon={List} title={say.noTasks} line={filtered ? say.filtered : say.tasksLine}
             {...acts} />)}
-      {!needs && t.items.length > 0 && (f.mode === "board"
+      {!timeline && !needs && t.items.length > 0 && (f.mode === "board"
         ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} showProject={global} />
         : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} showProject={global} />)}
       <RemoteTasks rows={remote} now={now} />

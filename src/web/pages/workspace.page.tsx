@@ -178,14 +178,15 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
 
   const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
 
-  const tasksView = place !== "off" && <TasksView params={params} root={root} recents={recents} readOnly={readOnly} />;
+  const tasksView = place !== "off" && <TasksView params={params} root={root} recents={recents} readOnly={readOnly} roots={roots} />;
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring || finding || awaitingOpen || toCentral) body = <ConnectingSkeleton />;
   else if (tasksTab) body = <TasksPanel place="full" params={params}>{tasksView}</TasksPanel>;
-  else if (requestsTab) body = <RequestsScreen project={root?.id} readOnly={readOnly} askHref={() => closeHref(params)} backHref={closeHref(params)} />;
+  else if (requestsTab) body = <RequestsScreen project={root?.id} readOnly={readOnly} askHref={() => closeHref(params)} backHref={closeHref(params)} params={params}
+    viewHref={(extra) => workspaceHref(params.get("root") ?? undefined, chat, { view: "requests", ...extra })} />;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
   else if (chat && wantsReopen(params) && recents.loaded && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;

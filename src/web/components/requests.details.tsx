@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
+import type { TimelineState } from "../../tasks/timeline.types.ts";
 import type { Notice } from "@/components/requests.actions.tsx";
 import { RequestTitle } from "@/components/requests.title.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -54,14 +55,20 @@ export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail[
   );
 }
 
+/** What the details read of a row without the rename; a timeline row has this and no more. */
+type ShownRow = Pick<RequestRow, "id" | "title"> & { state: TimelineState } & Partial<Pick<RequestRow, "updatedAt" | "result" | "unverified" | "checked">>;
+
+type DetailsProps = { hidePaths: boolean | undefined; now: number; project: string } & ({ row: RequestRow; tell?: (n: Notice) => void } | { row: ShownRow; tell?: undefined });
+
 /** What opens under a row: loading, the error with Retry, or his messages, the steps and the journey. */
-export function RequestDetails({ row, hidePaths, now, project, tell }: { row: RequestRow; hidePaths: boolean | undefined; now: number; project: string; tell?: (n: Notice) => void }) {
+export function RequestDetails(props: DetailsProps) {
+  const { row, hidePaths, now, project } = props;
   const [allEvents, setAllEvents] = useState(false);
   const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
   const t = REQUEST_WORDS();
   const d = read.data;
-  const title = tell && <RequestTitle project={project} row={row} hidePaths={hidePaths} tell={tell} />;
-  const result = resultText(row, d?.result ?? row.result);
+  const title = props.tell && <RequestTitle project={project} row={props.row} hidePaths={hidePaths} tell={props.tell} />;
+  const result = row.state === "unknown" ? null : resultText({ state: row.state, unverified: !!row.unverified, checked: !!row.checked }, d?.result ?? row.result);
   if (!d) {
     const waiting = read.fail ? (
       <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-3 text-xs text-tone-danger-fg">
