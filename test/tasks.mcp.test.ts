@@ -25,6 +25,13 @@ describe("request_file", () => {
     expect(calls[0]).toEqual({ verb: "tasks.file", args: { ids: [3], action: "task", by: "manager:m1", title: task.title, priority: 1 } });
   });
 
+  test("passes a trimmed label and says how to start a note about the task", async () => {
+    const { calls, run } = setup(() => ({ state: "filed", task }));
+    const r = await run("request_file", { ids: [3], action: "task", title: task.title, label: "  Tautan https " });
+    expect((calls[0] as { args: { label: string } }).args.label).toBe("Tautan https");
+    expect(r.text).toEndWith("Start a note about it with `[T-7]`.");
+  });
+
   test("a question or a merge passes its fields and reports the state", async () => {
     const { calls, run } = setup((req) => (req.verb === "tasks.file" && req.args.action === "question" ? { state: "question", task: null } : { state: "merged", task }));
     expect((await run("request_file", { ids: [1, 2], action: "question" })).text).toBe("Marked question.");

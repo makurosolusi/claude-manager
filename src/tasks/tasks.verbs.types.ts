@@ -42,7 +42,7 @@ export interface TasksVerbs {
   /** What the finished requests of a project took, for the range of their kind; `costRefs` stay between host and server. Read-only. */
   "tasks.usual": { args: { project: string }; result: { samples: HostSample[] } };
   /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
-  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null } };
+  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null } };
   /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */
   "tasks.doc.new": { args: { cwd: string; kind: "research" | "plan"; title: string }; result: { path: string; task: Task } };
   /** Creates the plan file of a research card and marks the research promoted. */

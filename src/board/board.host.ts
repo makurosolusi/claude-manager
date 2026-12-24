@@ -17,6 +17,7 @@ import { readCard, saveCard } from "./board.card.ts";
 import { cachedGitDebt, gitDebt } from "./board.git.ts";
 import { buildJourneys, openAsks, type JourneyChat } from "./journey.host.ts";
 import { buildFates } from "./journey.fate.ts";
+import { buildTopics } from "./topics.host.ts";
 import { budgetHolds, chatState, type WorkView } from "./work.state.ts";
 import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
 
@@ -216,14 +217,15 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     });
   }
 
-  /** The journeys of the board's manager and the fates of the owner's messages; none (one log line) when the task system is off or the read fails: the board never fails for them. */
-  function requestsOf(rec: ManagerRecord): Pick<Board, "journeys" | "fates"> {
+  /** The journeys and topics of the board's manager and the fates of the owner's messages; none (one log line) when the task system is off or the read fails: the board never fails for them. */
+  function requestsOf(rec: ManagerRecord): Pick<Board, "journeys" | "fates" | "topics"> {
     if (!d.db) return {};
     try {
       const chat = chatNow(rec);
       const journeys = buildJourneys(d.db, rec.id, now(), chat);
       const fates = buildFates(d.db, rec.id, chat, now());
-      return { ...(journeys.length ? { journeys } : {}), ...(fates.length ? { fates } : {}) };
+      const topics = buildTopics(d.db, rec.id);
+      return { ...(journeys.length ? { journeys } : {}), ...(fates.length ? { fates } : {}), ...(topics.length ? { topics } : {}) };
     } catch (err) {
       d.log(`board: no journeys for manager ${rec.id}: ${msg(err)}`);
       return {};

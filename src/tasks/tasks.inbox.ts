@@ -3,7 +3,7 @@ import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { bestContained } from "./tasks.link.ts";
-import { addHistory, getTask, listTasks, runsOf, setOrigin, upsertTask } from "./tasks.store.ts";
+import { addHistory, getTask, listTasks, runsOf, setLabel, setOrigin, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import type { MessageTask } from "./tasks.verbs.types.ts";
 import {
@@ -92,10 +92,23 @@ export function checkTitle(raw: unknown): string {
   return t;
 }
 
+/** Longest short name of a request. */
+export const LABEL_MAX = 24;
+
+/** One line of at most LABEL_MAX characters, cut at a word (inside one only when the first is longer); "" for anything but text. */
+export function shortName(raw: unknown): string {
+  const s = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  if (s.length <= LABEL_MAX) return s;
+  const cut = s.lastIndexOf(" ", LABEL_MAX);
+  return s.slice(0, cut > 0 ? cut : LABEL_MAX);
+}
+
 export interface FileArgs {
   ids: number[];
   action: "task" | "merge" | "question" | "drop";
   title?: string;
+  /** The request's short name, for a new task or a merge into one without a name. */
+  label?: string;
   body?: string;
   into?: number;
   priority?: TaskPriority;
@@ -135,6 +148,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     return { state: a.action === "drop" ? "dropped" : "question", task: null };
   }
   const text = rows.map((r) => r.text).join("\n\n");
+  const label = shortName(a.label);
   if (a.action === "merge") {
     const into = typeof a.into === "number" ? getTask(d.db, a.into) : null;
     if (!into) throw new CliError(`no task ${typeof a.into === "number" ? taskRef(a.into) : "?"} to merge into`, 1, "not_found");
@@ -142,6 +156,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     if (!OPEN_STATUSES.includes(into.status)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`, TARGET_CLOSED);
     d.db.transaction(() => {
       addHistory(d.db, into.id, { kind: "comment", new: text.slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, a.by, now);
+      if (label) setLabel(d.db, into.id, label);
       close("merged", into.id);
     }).immediate();
     return { state: "merged", task: into };
@@ -161,6 +176,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     if (created) addHistory(d.db, task.id, { kind: "comment", new: text.slice(0, TASK_COMMENT_MAX), why: "owner request" }, a.by, now);
     const origin = first.channel === "telegram" ? d.originOf?.(first.managerId, first.at) : null;
     if (origin) setOrigin(d.db, task.id, origin);
+    if (label) setLabel(d.db, task.id, label);
     close("filed", task.id);
     return { state: "filed" as const, task };
   }).immediate();

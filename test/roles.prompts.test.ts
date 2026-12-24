@@ -171,8 +171,13 @@ describe("prompt size", () => {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1980); // was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(2008); // was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
     expect(words(WORKER_RULES)).toBeLessThan(550); // was 520 before the targeted-tests rule; was 500 before the worktree rule (+17 words)
+  });
+
+  test("the manager is told to mark its notes by request (T-1202)", () => {
+    expect(role("manager").prompt).toContain("Several requests at once: start a note with `[T-n]` (its request) when the topic changes; the app hides it.");
+    expect(role("manager").prompt).toContain("Final report: one `## [T-n] <short name>` per request: done, not yet, next.");
   });
 
   test("each worker renders no longer than on main 46251f35; the manager is pinned at its size before R2-A (already over main)", () => {
@@ -185,7 +190,8 @@ describe("prompt size", () => {
     // manager was 16100 and central 3600 before the other-device-words line (#294, +~235 and +~95)
     // central was 3670 before the line that it reads other devices' messages and does not answer them (#326, +81)
     // central (T-854) is new: its cap is its size when added
-    const caps: Record<string, number> = { manager: 16335, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 3751 };
+    // manager was 16335 before the task-marker line (T-1202, +184)
+    const caps: Record<string, number> = { manager: 16519, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 3751 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 

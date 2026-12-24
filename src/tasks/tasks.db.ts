@@ -83,13 +83,14 @@ function addOriginColumn(db: Database): void {
 }
 
 /**
- * Owner requests and research/plan docs on the board: `kind` and `doc` columns on tasks, the owner-message inbox and the doc index.
+ * Owner requests and research/plan docs on the board: `kind`, `doc` and `label` (a request's short name) columns on tasks, the
+ * owner-message inbox and the doc index.
  * Added on every open like addOriginColumn, without a version bump, so an older binary still opens the db and ignores them (the
  * `source` CHECK cannot be widened without rebuilding the table, so requests and docs reuse the existing source values).
  */
 function addRequestsAndDocs(db: Database): void {
   const cols = new Set(db.query<{ name: string }, []>("PRAGMA table_info(tasks)").all().map((c) => c.name));
-  for (const c of ["kind", "doc"]) if (!cols.has(c)) db.run(`ALTER TABLE tasks ADD COLUMN ${c} TEXT`);
+  for (const c of ["kind", "doc", "label"]) if (!cols.has(c)) db.run(`ALTER TABLE tasks ADD COLUMN ${c} TEXT`);
   db.run("CREATE INDEX IF NOT EXISTS tasks_doc ON tasks(doc) WHERE doc IS NOT NULL");
   db.run(`CREATE TABLE IF NOT EXISTS task_inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT, manager_id TEXT NOT NULL, project TEXT NOT NULL, cwd TEXT NOT NULL,
