@@ -1,0 +1,68 @@
+import { useId } from "react";
+import { ChevronRight } from "lucide-react";
+import type { RequestRow } from "../../tasks/requests.types.ts";
+import { RequestDetails } from "@/components/requests.details.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { pickTask } from "@/lib/companion.focus.ts";
+import { REQUEST_TONE, REQUEST_WORDS, sayText, stateWord } from "@/lib/requests.words.ts";
+import { agoText, rowName } from "@/lib/workspace.journey.ts";
+import { taskText } from "@/lib/workspace.team.ts";
+
+/** What every row needs from its list. `onAsk` absent (read-only): no Ask. */
+export interface RowContext {
+  hidePaths: boolean | undefined;
+  now: number;
+  onAsk?: () => void;
+  /** The one open row, as `list:key`. */
+  openRow: string | null;
+  onOpenRow: (row: string | null) => void;
+}
+
+/** One request: its name, state, progress and last event; its details open directly under it. A message not filed yet has none. */
+export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: RowContext }) {
+  const t = REQUEST_WORDS();
+  const detailsId = useId();
+  const at = `${list}:${row.key}`;
+  const filed = row.id !== null;
+  const opened = filed && ctx.openRow === at;
+  const name = taskText(rowName(row.title, row.label ?? undefined), ctx.hidePaths);
+  const body = (
+    <>
+      {filed && <ChevronRight aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", opened && "rotate-90")} />}
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
+        <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+          <span className={cn("rounded border px-1.5 text-[11px] leading-5", TONE_CLASSES[REQUEST_TONE[row.state]].badge)}>{stateWord(row)}</span>
+          {row.total > 1 && (
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+              <span aria-hidden className="h-1.5 w-16 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${Math.round((row.done / row.total) * 100)}%` }} /></span>
+              {t.stepsOf(row.done, row.total)}
+            </span>
+          )}
+        </span>
+        {row.last && <span className="line-clamp-1 max-w-full text-xs break-all text-muted-foreground">{taskText(sayText(row.last), ctx.hidePaths)} · {agoText(row.last.at, ctx.now)}</span>}
+      </span>
+    </>
+  );
+  const box = "flex min-h-11 min-w-0 flex-1 basis-44 items-start gap-2 rounded-md px-1 py-1.5 text-left";
+  return (
+    <li className="flex min-w-0 flex-col border-t first:border-t-0">
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2">
+        {filed
+          ? <button type="button" aria-expanded={opened} aria-controls={detailsId} onClick={() => ctx.onOpenRow(opened ? null : at)} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
+          : <div className={box}>{body}</div>}
+        {filed && ctx.onAsk && (
+          <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={t.askAbout(name)} onClick={() => { pickTask(row.id!, row.title); ctx.onAsk!(); }}>{t.ask}</Button>
+        )}
+      </div>
+      {filed && (
+        <div id={detailsId} hidden={!opened} className="min-w-0 rounded-md border">
+          {opened && <RequestDetails row={row} hidePaths={ctx.hidePaths} now={ctx.now} />}
+        </div>
+      )}
+    </li>
+  );
+}
