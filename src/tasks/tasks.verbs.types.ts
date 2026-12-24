@@ -1,3 +1,4 @@
+import type { RequestDetail, RequestsPage } from "./requests.types.ts";
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 import type { HostSample } from "./tasks.usual.ts";
 
@@ -18,6 +19,14 @@ export interface TasksListArgs {
 
 /** The task filed from one owner message, with the commits of its runs. */
 export interface MessageTask { uuid: string; taskId: number; status: TaskStatus; commits: string[] }
+
+/** The reads of "Your requests", served by the board (board.host.ts), which holds each chat's live state. `HostVerbs` extends this. */
+export interface RequestsVerbs {
+  /** Every request the owner gave in the project (a DB key), in whole days of `tz`; `before` is the previous page's `next`. */
+  "tasks.requests": { args: { project: string; tz: string; before?: string }; result: RequestsPage };
+  /** One owner request's journey and messages; 404 for any other task. */
+  "tasks.request": { args: { id: number }; result: RequestDetail };
+}
 
 /**
  * The task system's host verbs. `HostVerbs` extends this. Errors: 400 bad args (title ≤200, body ≤4000, comment ≤2000 after

@@ -1,0 +1,167 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { startBoard, type BoardReg } from "../src/board/board.host.ts";
+import { PAGE_ROWS_MIN } from "../src/board/requests.host.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { makeTasksModule } from "../src/server/tasks.api.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
+import { stripPointing } from "../src/tasks/pointing.line.ts";
+import type { RequestDetail, RequestsPage } from "../src/tasks/requests.types.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { capture, fileRows, pruneInbox } from "../src/tasks/tasks.inbox.ts";
+import { addHistory, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { useTempHome } from "./test.home.ts";
+
+const home = useTempHome();
+const LIVE = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
+const GONE = "bbbbbbbb-0000-4000-8000-000000000002"; // test-only
+const P = "-p";
+const DAY = 86_400_000;
+const NOW = Date.parse("2026-12-20T12:00:00Z"); // test-only
+const LINE = '[Owner is pointing at: button "Save" on /settings (ref button:Save)]';
+const at = (iso: string) => Date.parse(iso);
+
+function setup(now = NOW) {
+  const db: Database = openTasksDb(join(home.app, "tasks", "tasks.db"));
+  const reg: BoardReg = {
+    list: () => [{ id: LIVE, cwd: "/p", brainKey: "bk", projectKey: P, status: "working" } as ManagerRecord],
+    workerList: () => [], approvalsOf: () => [], workNow: () => ({ working: false, last: "", shells: [] }),
+  };
+  const board = startBoard({ reg, db, log: () => {}, now: () => now });
+  let n = 0;
+  const say = (text: string, when: number, managerId = LIVE, project = P) =>
+    capture(db, { managerId, project, cwd: "/p", uuid: `u${++n}`, text, channel: "web" }, when).id!;
+  const ask = (title: string, when: number, managerId = LIVE, project = P, text = title) =>
+    fileRows({ db, now: () => when }, { ids: [say(text, when, managerId, project)], action: "task", title, force: true, by: "manager:test" }).task!;
+  const call = <T>(verb: "tasks.requests" | "tasks.request", args: unknown): Promise<T> => board.handlers[verb]!(args as never, {} as never) as Promise<T>;
+  const page = (extra: Record<string, unknown> = {}) => call<RequestsPage>("tasks.requests", { project: P, tz: "UTC", ...extra });
+  const detail = (id: number) => call<RequestDetail>("tasks.request", { id });
+  return { db, say, ask, call, page, detail };
+}
+
+const keys = (p: RequestsPage) => p.days.flatMap((d) => d.rows.map((r) => r.key));
+
+describe("tasks.requests", () => {
+  afterEach(() => setPrivacy(false));
+
+  test("days follow the browser's time zone, also across a clock change", async () => {
+    const s = setup();
+    s.ask("late on the first day", at("2026-11-30T15:59:00Z"));
+    s.ask("just after local midnight", at("2026-11-30T16:01:00Z"));
+    expect((await s.page({ tz: "Asia/Makassar" })).days.map((d) => d.day)).toEqual(["2026-12-01", "2026-11-30"]);
+    // New York leaves summer time on 1 November 2026: 04:30Z is 00:30 that day, 05:30Z on the 2nd is still the 2nd.
+    s.ask("before the clocks change", at("2026-11-01T04:30:00Z"));
+    s.ask("after the clocks change", at("2026-11-02T05:30:00Z"));
+    expect((await s.page({ tz: "America/New_York" })).days.map((d) => d.day).slice(1)).toEqual(["2026-11-02", "2026-11-01"]);
+  });
+
+  test("pages are whole days with no gap or repeat, and the first one names what is still open earlier", async () => {
+    const s = setup();
+    for (let day = 0; day < 8; day++) for (let i = 0; i < 9; i++) s.ask(`request ${day} number ${i}`, NOW - day * DAY - i * 60_000);
+    s.db.run("UPDATE tasks SET status = 'done' WHERE title LIKE 'request 7 %' AND title NOT LIKE '%number 0'");
+    const first = await s.page();
+    expect(first.days.map((d) => d.rows.length)).toEqual([9, 9, 9, 9]);
+    expect(keys(first).length).toBeGreaterThanOrEqual(PAGE_ROWS_MIN);
+    expect(first.openEarlier).toHaveLength(28); // days 4-6 whole, one of day 7
+    const second = await s.page({ before: first.next });
+    expect(second.openEarlier).toBeUndefined();
+    expect(second.next).toBeNull();
+    const all = [...keys(first), ...keys(second)];
+    expect(all).toHaveLength(72);
+    expect(new Set(all).size).toBe(72);
+  });
+
+  test("a removed chat is shown, another project is not, and unfiled words and questions are there", async () => {
+    const s = setup();
+    const gone = s.ask("add the export button", NOW - 1000, GONE);
+    s.ask("a secret of another project", NOW, LIVE, "-other");
+    const unfiled = s.say(`please fix the header\n\n${LINE}`, NOW);
+    const question = s.say("how does the deploy work", NOW + 1);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [question], action: "question", by: "manager:test" });
+    const p = await s.page();
+    expect(keys(p)).toEqual([`M:${unfiled}`, `T:${gone.id}`]);
+    expect(p.days[0]!.rows[0]).toMatchObject({ id: null, state: "received", title: "please fix the header", status: null, chatOpen: true });
+    expect(p.days[0]!.rows[1]).toMatchObject({ managerId: GONE, chatOpen: false, state: "next", status: "todo" });
+    expect(p.days[0]!.talks).toEqual([{ id: question, managerId: LIVE, at: NOW + 1, text: "how does the deploy work" }]);
+  });
+
+  test("cancelled is not done, finished has a closing time, and the last event never carries the reason", async () => {
+    const s = setup();
+    const dropped = s.ask("drop the old page", NOW - 3000);
+    const checked = s.ask("check the new page", NOW - 2000);
+    const stuck = s.ask("ship the settings page", NOW - 1000);
+    s.db.run("UPDATE tasks SET status = 'cancelled', why = 'superseded by T-9' WHERE id = ?", [dropped.id]);
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [checked.id]);
+    s.db.run("UPDATE tasks SET status = 'blocked', why = 'SEV2 rollback jargon' WHERE id = ?", [stuck.id]);
+    addHistory(s.db, stuck.id, { kind: "status", old: "todo", new: "blocked", why: "SEV2 rollback jargon" }, "test", NOW);
+    const [b, c, a] = (await s.page()).days[0]!.rows;
+    expect(a).toMatchObject({ state: "cancelled", done: 0, total: 0, closedAt: expect.any(Number) });
+    expect(c).toMatchObject({ state: "checking", closedAt: null });
+    expect(b).toMatchObject({ state: "stuck", last: { text: "Stuck: ship the settings page", say: { key: "stuck", what: "ship the settings page" } } });
+    expect(JSON.stringify(b)).not.toContain("jargon");
+  });
+
+  test("the detail has the journey and every message, and the pointing line is never sent", async () => {
+    const s = setup();
+    const t = s.ask("make the save button blue", NOW - 5000, LIVE, P, `make it blue\n\n${LINE}`);
+    const more = s.say(`and bigger\n\n${LINE}`, NOW - 4000);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [more], action: "merge", into: t.id, by: "manager:test" });
+    upsertRun(s.db, { taskId: t.id, managerId: LIVE, runKey: "r1", role: "coder", startedAt: NOW - 3000, agentId: null, name: null, model: null, wstatus: "running", link: "explicit", rid: null });
+    const d = await s.detail(t.id);
+    expect(d.messages.map((m) => m.text)).toEqual(["make it blue", "and bigger"]);
+    expect(d.journey.asked).toBe("make it blue");
+    expect(d.journey.events[0]!.say).toEqual({ key: "started", who: "Builder", what: "make the save button blue" });
+    expect(JSON.stringify([d, await s.page()])).not.toContain("pointing at");
+    await expect(s.detail(9999)).rejects.toThrow("no request T-9999");
+  });
+
+  test("a question older than the old 30-day window survives the prune", async () => {
+    const s = setup();
+    const q = s.say("what did we decide last month", NOW - 31 * DAY);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [q], action: "question", by: "manager:test" });
+    pruneInbox(s.db, NOW);
+    expect((await s.page()).days[0]!.talks.map((x) => x.id)).toEqual([q]);
+  });
+
+  test("a bad time zone or before is a 400", async () => {
+    const s = setup();
+    for (const bad of [{ tz: "Mars/Base" }, { tz: "" }, { before: "yesterday" }]) await expect(s.page(bad)).rejects.toMatchObject({ reason: "invalid" });
+  });
+
+  test("over HTTP: the project key, a required tz, and privacy mode masks paths", async () => {
+    const s = setup();
+    const secret = "/Volumes/work/acme-secret";
+    s.ask(`read ${secret} for me`, NOW);
+    const mod = makeTasksModule(async (r) => s.call(r.verb as "tasks.requests", r.args));
+    const get = async (path: string) => (await mod.read(s.db, new URL(`http://x${path}`), new Request(`http://x${path}`, { headers: { "x-cm-token": "t" } }), { token: "t", readOnly: false } as never))!;
+    expect((await get(`/api/tasks/requests?project=${P}`)).status).toBe(400);
+    const url = `/api/tasks/requests?project=${P}&tz=UTC`;
+    expect(await (await get(url)).text()).toContain("acme-secret");
+    setPrivacy(true);
+    const masked = await (await get(url)).text();
+    expect(masked).toContain('"key":"T:1"');
+    expect(masked).not.toContain(secret);
+  });
+
+  test("a line cut by the length cap or sitting mid-text goes too", () => {
+    expect(stripPointing(`one\n\n${LINE}\n\ntwo`)).toBe("one\n\ntwo");
+    for (const cut of [8, 30, LINE.length - 3]) expect(stripPointing(`one\n\n${LINE.slice(0, cut)}`)).toBe("one");
+    expect(stripPointing("list\n\n[1]")).toBe("list\n\n[1]");
+  });
+
+  test("page one of 200 requests with 8 steps each stays under 150 ms", async () => {
+    const s = setup();
+    s.db.transaction(() => {
+      for (let i = 0; i < 200; i++) {
+        const t = s.ask(`big request number ${i}`, NOW - i * 3_600_000);
+        for (let k = 0; k < 8; k++) upsertTask(s.db, { project: P, cwd: "/p", title: `step ${k} of ${i}`, source: "manager", managerId: LIVE, parentId: t.id, status: k < 4 ? "done" : "todo" }, "test", NOW);
+      }
+    })();
+    const from = performance.now();
+    const p = await s.page();
+    const ms = performance.now() - from;
+    console.info(`requests page one: ${ms.toFixed(0)} ms, ${keys(p).length} rows, ${p.openEarlier!.length} open earlier`);
+    expect(ms).toBeLessThan(150);
+  });
+});

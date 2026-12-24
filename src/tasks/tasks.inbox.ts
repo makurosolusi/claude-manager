@@ -7,7 +7,7 @@ import { addHistory, getTask, listTasks, runsOf, setLabel, setOrigin, upsertTask
 import type { TasksHost } from "./tasks.sync.ts";
 import type { MessageTask } from "./tasks.verbs.types.ts";
 import {
-  INBOX_KEEP_MS, INBOX_TEXT_MAX, OPEN_STATUSES, REQUEST_NUDGE_MS, REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, TASK_BODY_MAX, TASK_COMMENT_MAX, taskRef,
+  INBOX_TEXT_MAX, OPEN_STATUSES, REQUEST_NUDGE_MS, REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, TASK_BODY_MAX, TASK_COMMENT_MAX, taskRef,
   type InboxChannel, type InboxItem, type InboxState, type Task, type TaskPriority,
 } from "./tasks.types.ts";
 
@@ -216,10 +216,13 @@ export async function nudgeInbox(db: Database, host: Pick<TasksHost, "workerCont
   }
 }
 
-/** Deletes inbox rows older than INBOX_KEEP_MS; an unfiled one is logged first, since it is a request nobody answered. */
+/** How long a message row is kept: "Your requests" shows it. INBOX_KEEP_MS is only the window habits reads. */
+export const INBOX_ROW_KEEP_MS = 365 * 24 * 60 * 60_000;
+
+/** Deletes inbox rows older than INBOX_ROW_KEEP_MS; an unfiled one is logged first, since it is a request nobody answered. */
 export function pruneInbox(db: Database, now: number, log: (l: string) => void = () => undefined): number {
-  const cutoff = now - INBOX_KEEP_MS;
+  const cutoff = now - INBOX_ROW_KEEP_MS;
   const open = db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM task_inbox WHERE state = 'open' AND at < ?").get(cutoff)!.n;
-  if (open) log(`tasks: pruned ${open} unfiled inbox row(s) older than ${INBOX_KEEP_MS / 86_400_000} days`);
+  if (open) log(`tasks: pruned ${open} unfiled inbox row(s) older than ${INBOX_ROW_KEEP_MS / 86_400_000} days`);
   return db.run("DELETE FROM task_inbox WHERE at < ?", [cutoff]).changes;
 }
