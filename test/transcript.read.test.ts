@@ -194,6 +194,29 @@ describe("readPage", () => {
     expect(items[1]!.text).toBe("answer");
   });
 
+  test("a message read mid-turn stands where it was read, once, under the id it was sent with", () => {
+    const waited = (uuid: string, attachment: object) => JSON.stringify({ type: "attachment", uuid, timestamp: "2026-11-28T10:00:01Z", attachment: { type: "queued_command", commandMode: "prompt", ...attachment } });
+    const path = writeTranscript([
+      user(1),
+      asst(1, "working"),
+      waited("q1", { source_uuid: "sent-1", prompt: "also check the tests" }),
+      waited("q2", { source_uuid: "sent-2", prompt: [{ type: "text", text: "and the docs" }] }),
+      waited("q3", { source_uuid: "n", prompt: "a background task ended", commandMode: "task-notification" }),
+      waited("q4", { source_uuid: "m", prompt: "meta", isMeta: true }),
+      waited("q5", { source_uuid: "h", prompt: "from a hook", origin: { kind: "hook" } }),
+      user(2, "twice"),
+      waited("q6", { source_uuid: "u2", prompt: "twice" }),
+      asst(2, "done"),
+    ]);
+    expect(pageAll(path, 50).ids).toEqual(["u1", "a1", "sent-1", "sent-2", "u2", "a2"]);
+    expect(readPage(path, { showUserText: true }).items[2]).toMatchObject({ role: "user", text: "also check the tests" });
+  });
+
+  test("an assistant row carries the API message id, the same live and from the file", () => {
+    const m = toMessage({ type: "assistant", uuid: "a1", message: { id: "msg_1", model: "m", content: [{ type: "text", text: "hi" }] } }, 0, true)!;
+    expect(m.mid).toBe("msg_1");
+  });
+
   test("empty file gives an empty page", () => {
     const path = writeTranscript([]);
     expect(readPage(path, { showUserText: true })).toEqual({ items: [], before: null, skipped: 0 });
