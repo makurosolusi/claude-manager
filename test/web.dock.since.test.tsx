@@ -1,9 +1,14 @@
-import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { afterEach, describe, expect, test } from "bun:test";
+import { createElement, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import type { SinceView } from "../src/since/since.types.ts";
+import type { CardView } from "../src/web/components/workspace.dock.cards.tsx";
 import { NowBody, type RunData } from "../src/web/components/workspace.dock.now.tsx";
-import { awayWords, SinceLines, sinceMeta } from "../src/web/components/workspace.dock.since.tsx";
+import { awayWords, SEEN_AFTER_MS, SinceBody, SinceLines, sinceMeta, useSinceCard } from "../src/web/components/workspace.dock.since.tsx";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { clashLine, slowLine } from "../src/web/lib/workspace.now.hints.ts";
@@ -43,6 +48,102 @@ describe("Since you left", () => {
     expect(orderCards(["now", "needs", "work"]).slice(0, 5)).toEqual(["video", "now", "needs", "since", "work"]);
     expect(orderCards(["needs", "now", "work"]).slice(0, 5)).toEqual(["video", "needs", "since", "now", "work"]);
     expect(orderCards(["now", "since", "needs"]).slice(0, 4)).toEqual(["video", "now", "since", "needs"]);
+  });
+});
+
+/** Draws into the tiny page with a hand-driven IntersectionObserver, and holds back the seen timer. */
+function page() {
+  const restore = installTinyDom();
+  const g = globalThis as unknown as Record<string, unknown>;
+  const old = { setTimeout: globalThis.setTimeout, fetch: globalThis.fetch, io: g.IntersectionObserver };
+  const signs = new Map<string, () => void>();
+  const seenTimers: (() => void)[] = [];
+  let intersect = (_: boolean) => {};
+  g.addEventListener = (name: string, fn: () => void) => void signs.set(name, fn);
+  g.IntersectionObserver = class {
+    constructor(cb: (es: { isIntersecting: boolean }[]) => void) { intersect = (on) => cb([{ isIntersecting: on }]); }
+    observe() {}
+    disconnect() {}
+  };
+  g.setTimeout = (fn: () => void, ms?: number) => (ms === SEEN_AFTER_MS ? seenTimers.push(fn) : old.setTimeout(fn, ms));
+  const root = createRoot(tinyBox());
+  return {
+    seenTimers,
+    draw: async (node: ReactNode) => { flushSync(() => root.render(node)); await Bun.sleep(20); },
+    touch: () => signs.get("pointermove")?.(),
+    intersect: (on: boolean) => intersect(on),
+    async close() {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20);
+      Object.assign(g, { setTimeout: old.setTimeout, fetch: old.fetch, IntersectionObserver: old.io });
+      restore();
+    },
+  };
+}
+
+describe("an absence that was seen", () => {
+  let open: ReturnType<typeof page> | undefined;
+  afterEach(async () => { await open?.close(); open = undefined; });
+  const body = (v: SinceView, onSeen: () => void) => createElement(SinceBody, { view: v, onSeen, onDone: () => {} });
+
+  test("the seen timer runs only while the body is really on screen", async () => {
+    const p = (open = page());
+    let pings = 0;
+    await p.draw(body(view(), () => { pings++; }));
+    p.touch();
+    p.intersect(false); // a closed card: its body is not rendered
+    expect(p.seenTimers).toHaveLength(0);
+    p.intersect(true);
+    expect(p.seenTimers).toHaveLength(1);
+    p.seenTimers[0]!();
+    expect(pings).toBe(1);
+  });
+
+  test("a seen one is read again: its label, no Got it, no ping", async () => {
+    const p = (open = page());
+    let pings = 0;
+    await p.draw(body(view({ seen: true, newNeeds: 0 }), () => { pings++; }));
+    p.touch();
+    p.intersect(true);
+    p.seenTimers.forEach((fn) => fn());
+    expect(pings).toBe(0);
+    const out = renderToStaticMarkup(body(view({ seen: true, newNeeds: 0 }), () => {}));
+    expect(out).toContain("Last time you were away");
+    expect(out).toContain(">2 finished</span>");
+    expect(out).not.toContain("Got it");
+    expect(renderToStaticMarkup(body(view(), () => {}))).toContain("Got it");
+  });
+
+  const cardOf = async (v: SinceView | null) => {
+    const p = (open = page());
+    globalThis.fetch = (async () => Response.json({ view: v })) as unknown as typeof fetch;
+    let card!: CardView;
+    const Probe = () => { card = useSinceCard(true, false); return card.body; };
+    await p.draw(createElement(Probe));
+    return card;
+  };
+
+  test("the card of a seen one is no news: no count, and the closed line says when and what", async () => {
+    const card = await cardOf(view({ seen: true, newNeeds: 0 }));
+    expect(card.facts.content).toBe(false);
+    expect(card.count).toBeUndefined();
+    expect(card.meta).toStartWith("Last: ");
+    expect(card.meta).toEndWith("22:10 to 07:45 · 2 finished · 1 stuck or failed");
+  });
+
+  test("never an absence with news: the card says when it fills in, in both languages", async () => {
+    let card = await cardOf(null);
+    expect(card.meta).toBe("Fills in when you are away");
+    expect(renderToStaticMarkup(card.body as never)).toContain("When you are away for 30 minutes or more, this shows what finished, what got stuck and what it cost.");
+    await open!.close();
+    setCurrentLang("id");
+    try {
+      card = await cardOf(null);
+      expect(card.meta).toBe("Terisi saat Anda pergi");
+      expect(renderToStaticMarkup(card.body as never)).toContain("Saat Anda pergi 30 menit atau lebih, di sini muncul apa yang selesai, apa yang macet, dan biayanya.");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 });
 
