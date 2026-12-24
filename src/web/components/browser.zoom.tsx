@@ -67,6 +67,9 @@ export function BrowserZoom({ feed, id, connected, title, place, label, placehol
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const t = SAY();
+  // Clicks that began on the large view: on touch, the second tap of a habitual double-tap lands here as a lone click
+  // with a dblclick, and must not close what the first tap just opened.
+  const clicks = useRef(0);
   useEffect(() => {
     const d = dialog.current;
     const back = opener.current;
@@ -85,7 +88,8 @@ export function BrowserZoom({ feed, id, connected, title, place, label, placehol
     <dialog ref={dialog} {...FULL_PICTURE} aria-label={title}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}
-      onDoubleClick={onClose}
+      onClick={() => { clicks.current += 1; }}
+      onDoubleClick={() => { if (clicks.current >= 2) onClose(); }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none select-none flex-col gap-2 overflow-hidden overscroll-contain border-0 bg-background p-3 text-foreground open:flex">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
