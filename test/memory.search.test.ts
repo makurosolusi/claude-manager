@@ -165,6 +165,49 @@ test("narrowing the kinds still fills the limit", async () => {
   expect(refs("kettle boils", { sources: ["chat"], limit: 3 }).sort()).toEqual(["a0/m1", "a1/m1", "a2/m1"]);
 });
 
+const chat = (session: string, cwd: string, messages: readonly { role: "user" | "assistant"; text: string }[], day = 1) => {
+  const index = ChatIndex.open(chatsDbPath());
+  index.add({ session, path: `${session}.jsonl`, inode: 1, cwd, from: 0 }, 1, SAID_START,
+    messages.map((m, i) => ({ ...m, id: `m${i + 1}`, near: null, ts: Date.UTC(2026, 0, day, 0, i) })));
+  index.close();
+};
+
+test("an old short owner message beats newer long ones that share only a common word", () => {
+  chat("old", project, [{ role: "user", text: "tombol simpan harus warna hijau" }]);
+  chat("new", project, Array.from({ length: 60 }, (_, i) => ({ role: "assistant" as const, text: `tombol ${i} ${"sudah saya periksa lagi ".repeat(20)}` })), 2);
+  expect(refs("tombol hijau")[0]).toBe("old/m1");
+  expect(refs("warna tombol apa", { wordings: ["button color"] })[0]).toBe("old/m1");
+});
+
+test("an old message is found behind more newer ones than are read, also when only one speaker is wanted", () => {
+  chat("old", project, [{ role: "user", text: "kettle descaling uses citric acid" }]);
+  chat("new", project, Array.from({ length: 700 }, () => ({ role: "assistant" as const, text: "kettle boils" })), 2);
+  expect(refs("kettle citric")[0]).toBe("old/m1");
+  expect(refs("kettle", { sources: ["owner"] })).toEqual(["old/m1"]);
+  expect(ask("kettle", { sources: ["chat"] }).hits.map((h) => h.source)).toEqual(Array(5).fill("chat"));
+});
+
+test("a word is also asked for by its stem", () => {
+  chat("s", project, [{ role: "user", text: "batalnya rapat besok" }]);
+  expect(refs("dibatalkan")).toEqual(["s/m1"]);
+});
+
+test("chats of another folder or a deleted chat are never scored", () => {
+  chat("mine", project, [{ role: "user", text: "the kettle here" }]);
+  chat("inside", join(project, "sub"), [{ role: "user", text: "the kettle below" }]);
+  chat("theirs", other, [{ role: "user", text: "the kettle there" }]);
+  chat("dropped", project, [{ role: "user", text: "the kettle gone" }]);
+  const index = ChatIndex.open(chatsDbPath());
+  index.drop("dropped");
+  const all = index.holding(["kettle"], [project, other]);
+  const scoped = index.holding(["kettle"], [project]);
+  expect([all.length, scoped.length, index.count([project])]).toEqual([3, 2, 2]);
+  expect(index.read([...all], [project]).map((f) => f.session).sort()).toEqual(["inside", "mine"]);
+  expect(index.holding(["kettle"], [join(root, "none")])).toHaveLength(0);
+  index.close();
+  expect(refs("kettle").sort()).toEqual(["inside/m1", "mine/m1"]);
+});
+
 test("odd text is only words", async () => {
   await note("the kettle note");
   task(project, "T-1", "kettle", "kettle");
