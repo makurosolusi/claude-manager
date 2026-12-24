@@ -57,8 +57,8 @@ export interface HostTimerDeps {
   watch: () => Promise<void>;
   vaultCopy: (managerId: string) => void;
   refreshInstalls: () => Promise<void>;
-  /** The owner's Telegram alert (a no-op result when no channel is paired). */
-  ownerAlert: (title: string, body: string) => string | undefined;
+  /** The owner's Telegram alert (a no-op result when no channel is paired). `news`: no emergency, so a Central bundles it. */
+  ownerAlert: (title: string, body: string, news?: boolean) => string | undefined;
   /** `TelegramHost.closesApps`, for the memory alert's wording. */
   telegramClose: () => boolean;
   /** A telegram job's text to the owner's paired Telegram ("off" when not paired). */
@@ -99,7 +99,8 @@ export function patientAlert(send: HostTimerDeps["ownerAlert"], now: () => numbe
 
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
 export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, telegramClose, ownerText, notice }: HostTimerDeps): ReturnType<typeof setInterval>[] {
-  const jobAlert = patientAlert(ownerAlert, Date.now, log), updateAlert = patientAlert(ownerAlert, Date.now, log);
+  const news = (title: string, body: string) => ownerAlert(title, body, true); // job and update notices
+  const jobAlert = patientAlert(news, Date.now, log), updateAlert = patientAlert(news, Date.now, log);
   const jobDeps: JobTickDeps = {
     registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
     sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,

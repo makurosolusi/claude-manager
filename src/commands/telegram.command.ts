@@ -5,7 +5,7 @@ import { callerOf, type Caller } from "../control/control.caller.ts";
 import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import type { TelegramPhotoVerbs } from "../telegram/telegram.verbs.types.ts";
-import { sendAnswer, type SendResult } from "../telegram/telegram.send.answer.ts";
+import { sendAnswer, TO_CENTRAL, type SendResult } from "../telegram/telegram.send.answer.ts";
 import type { Command } from "./command.types.ts";
 
 // `claude-manager telegram send|photo|video`: the main manager session sends the owner a text, a screenshot or a video. Everything else
@@ -56,7 +56,7 @@ export async function runTelegram(args: string[], d: TelegramCommandDeps = {}): 
   if (!path || extra.length) throw new CliError(`telegram ${verb}: give one ${verb === "video" ? "video" : "image"} path\n${USAGE}`);
   const args_ = { managerId, path: resolve(d.cwd ?? process.cwd(), path), ...(v.caption ? { caption: v.caption } : {}) };
   const r = (await call({ verb: verb === "video" ? "telegram.video" : "telegram.photo", args: args_ })) as PhotoResult;
-  out(v.json ? JSON.stringify(r) : r.status === "sent" ? `Sent to the owner as a ${r.as}.` : `The owner was asked to tap Send (valid until ${r.expiresAt}).`);
+  out(v.json ? JSON.stringify(r) : r.status === "sent" ? `Sent to the owner as a ${r.as}.` : r.status === "to-central" ? TO_CENTRAL : `The owner was asked to tap Send (valid until ${r.expiresAt}).`);
   return 0;
 }
 

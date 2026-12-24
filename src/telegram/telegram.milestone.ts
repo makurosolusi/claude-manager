@@ -42,6 +42,8 @@ const NAME_MAX = 64;
 const IDENTITY_MAX = 160;
 /** The "project" of a host-level alert (all Claude connections out): it is about the connections, not one project. */
 const HOST_ALERT_PROJECT = "connections";
+/** Labels of the alerts the app files itself (connection.announce.ts). */
+const HOST_PROJECTS: ReadonlySet<string> = new Set([HOST_ALERT_PROJECT, "host"]);
 const GATE_KEY = "tgMilestoneGate";
 /** meta key: when this host's owner channel last polled ready to send. */
 const CHANNEL_KEY = "tgMilestoneChannelAt";
@@ -56,10 +58,13 @@ const LINK_RE = /\[([^\]\n]*)\]\(([^)\s]*)\)/g;
 
 interface Gate { last: number | null; recent: Record<string, number> }
 interface Pending { rowid: number; id: string; text: string; createdAt: number; tgSentAt: number | null; project: string | null; managerId: string | null; kind: string | null }
-/** A report that waits for his decision (telegram.gate.ts sends it at once). */
-const isAsk = (r: Pick<Pending, "kind">): boolean => r.kind === "ask" || r.kind === "approval";
+/** An alert no manager filed, about the host itself: an emergency. A manager's alert or blocker is news. */
+export const isHostAlert = (r: { kind?: string | null; managerId?: string | null; project?: string | null }): boolean =>
+  r.kind === "alert" && !r.managerId && HOST_PROJECTS.has(r.project ?? "");
+/** Why a report goes to him at once even with a Central (telegram.gate.ts); undefined = news. */
+const whyOf = (r: Pending): "ask" | "emergency" | undefined => (r.kind === "ask" || r.kind === "approval" ? "ask" : isHostAlert(r) ? "emergency" : undefined);
 /** A message that may go now: its text, its Telegram dedupe key and the queue rows it carries. */
-export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string; managerId?: string; why?: "ask" }
+export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string; managerId?: string; why?: "ask" | "emergency" }
 /** What the outbox did with a message: took it, already has or had it (same dedupe), or refused it (retry later). */
 export type PushResult = "queued" | "duplicate" | "refused";
 /** One report as `appendReport` stored it (title and body masked; `telegram` masked by the caller). */
@@ -164,15 +169,15 @@ export function dueMilestones(db: Database, node: string, now: number, log?: (li
     const sender = (r: Pending): SenderInfo => ({ machine: node, project: r.project, managerId: r.managerId });
     const project = senderProjectOf(sender(fresh[0]!), log);
     const take = [fresh[0]!];
-    const ask = isAsk(fresh[0]!); // an ask never shares a message with news
-    for (const r of fresh.slice(1).filter((f) => isAsk(f) === ask && senderProjectOf(sender(f), log) === project).slice(0, ITEMS_MAX - 1)) {
+    const why = whyOf(fresh[0]!); // an ask, an emergency and news never share a message
+    for (const r of fresh.slice(1).filter((f) => whyOf(f) === why && senderProjectOf(sender(f), log) === project).slice(0, ITEMS_MAX - 1)) {
       if ([...take, r].reduce((n, t) => n + t.text.length + 4, 0) > MESSAGE_MAX) break;
       take.push(r);
     }
     const from = take[0]!.managerId;
     return {
       ...(from && take.every((r) => r.managerId === from) ? { managerId: from } : {}),
-      ...(ask ? { why: "ask" as const } : {}),
+      ...(why ? { why } : {}),
       rowids: take.map((r) => r.rowid), hashes: take.map((r) => r.hash),
       text: milestoneText(senderHeader(sender(fresh[0]!), log), take.map((r) => r.text), fresh.length - take.length),
       dedupe: `milestone:${sha256(take.map((r) => r.id).join(",")).slice(0, HASH_LEN)}`,

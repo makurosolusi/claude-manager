@@ -63,7 +63,7 @@ export interface TelegramOwnerVerbs {
 export interface TelegramPhotoVerbs {
   "telegram.photo": {
     args: { managerId: string; path: string; caption?: string };
-    result: { status: "sent"; messageId: number; as: "photo" | "document" | "video" | "animation" } | { status: "asked"; expiresAt: string };
+    result: { status: "sent"; messageId: number; as: "photo" | "document" | "video" | "animation" } | { status: "asked"; expiresAt: string } | { status: "to-central" };
   };
   /** A screen recording or animation (mp4, webm, gif, webp; 50 MB at most, the bot limit): same rules, folders and screenshots setting as the photo. */
   "telegram.video": TelegramPhotoVerbs["telegram.photo"];
@@ -76,7 +76,7 @@ export interface TelegramPhotoVerbs {
 export interface TelegramSendVerbs {
   "telegram.send": {
     args: { managerId: string; text: string; cwd?: string };
-    result: { status: "queued" | "duplicate" } | { status: "not-linked"; next: string };
+    result: { status: "queued" | "duplicate" | "to-central" } | { status: "not-linked"; next: string };
   };
 }
 

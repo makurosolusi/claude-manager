@@ -34,8 +34,8 @@ export const NOT_LINKED_NEXT = "Telegram is not linked here, so nothing was sent
 export interface SendDeps {
   /** The owner channel is set up here (token, switched on, paired). */
   sendable: () => boolean;
-  /** Queues the message in the Telegram outbox under `dedupe`. */
-  push: (text: string, dedupe: string, managerId?: string) => PushResult;
+  /** Queues the message in the Telegram outbox under `dedupe`; "central": kept for the next bundle (telegram.gate.ts). */
+  push: (text: string, dedupe: string, managerId?: string) => PushResult | "central";
   /** Masks secrets (the same masker as captions). */
   redact: (text: string) => string;
   now: Clock;
@@ -111,10 +111,11 @@ export function createTextSend(d: SendDeps): { handlers: HostHandlers } {
     // One outbox key per accepted text (its time): the rolling window above decides what is a repeat, not the outbox.
     const pushed = d.push(milestoneText(header, [text]), `send:${hash}:${now}`, sender.id);
     if (pushed === "refused") throw new CliError("the owner's Telegram settings do not take this message now; nothing was sent", 1, "conflict");
-    if (pushed === "queued") state.save(JSON.stringify({ last: { ...win.last, [hash]: now }, recent: [...win.recent, now] }));
-    d.log(`telegram: ${pushed === "queued" ? "text" : "repeated text not"} sent for manager ${managerId.slice(0, 8)} (${text.length} chars)`);
-    audit(managerId, text.length, pushed);
-    return { status: pushed };
+    const status = pushed === "central" ? "to-central" : pushed;
+    if (status !== "duplicate") state.save(JSON.stringify({ last: { ...win.last, [hash]: now }, recent: [...win.recent, now] }));
+    d.log(`telegram: ${status === "queued" ? "text sent" : status === "to-central" ? "text kept for Central" : "repeated text not sent"} for manager ${managerId.slice(0, 8)} (${text.length} chars)`);
+    audit(managerId, text.length, status);
+    return { status };
   };
 
   const handlers: { [V in keyof TelegramSendVerbs]: HostHandler<V> } = { "telegram.send": send };
