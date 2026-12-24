@@ -43,7 +43,12 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
   // Page one per state: a late answer for a state he has left never shows under the one he picked.
   const pages = useRef(new Map<string, TimelinePage>());
   const first = useDockRead(async () => {
-    const page = await readTimeline(project, kind, span, undefined, state);
+    // A narrowed answer holds no open rows: a stretch first read with a state picked reads the whole page once as well.
+    const [page, whole] = await Promise.all([
+      readTimeline(project, kind, span, undefined, state),
+      state && !pages.current.has("") ? readTimeline(project, kind, span) : null,
+    ]);
+    if (whole) pages.current.set("", whole);
     pages.current.set(key, page);
     return page;
   }, { on: true, ms: live ? TIMELINE_POLL_MS : 0, key });

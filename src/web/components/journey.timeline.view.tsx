@@ -100,11 +100,16 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
+  // The picked filter outlives a change of stretch; another project or kind starts at All.
+  const of = `${project}|${kind}`;
+  const [picked, setPicked] = useState<{ of: string; filter: RequestFilter }>({ of, filter: "all" });
+  if (picked.of !== of) setPicked({ of, filter: "all" });
   return (
     <div ref={box} className="flex min-w-0 flex-col gap-2">
       {props.bar !== false && <RangeBar range={range} onRange={onRange} />}
       {/* A new stretch is a new read: nothing of the last one stays on screen. */}
-      <Rows key={`${project}|${kind}|${span.from}|${span.to}`} {...props} span={span} now={now} narrow={narrow} />
+      <Rows key={`${of}|${span.from}|${span.to}`} {...props} span={span} now={now} narrow={narrow}
+        filter={picked.filter} onFilter={(filter) => setPicked({ of, filter })} />
     </div>
   );
 }
@@ -112,10 +117,11 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
 const match = (r: TimelineRow, filter: RequestFilter): boolean =>
   r.state === "unknown" ? filter === "all" || (filter === "open" && r.closedAt === null) : matches({ state: r.state }, filter);
 
-function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen, notes, span, now, narrow }: JourneyTimelineProps & { span: Span; now: number; narrow: boolean }) {
+type RowsProps = JourneyTimelineProps & { span: Span; now: number; narrow: boolean; filter: RequestFilter; onFilter: (filter: RequestFilter) => void };
+
+function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen, notes, span, now, narrow, filter, onFilter }: RowsProps) {
   const t = TIMELINE_WORDS();
   const words = REQUEST_WORDS();
-  const [filter, setFilter] = useState<RequestFilter>("all");
   const picked = filter === "done" || filter === "cancelled" ? filter : undefined;
   const read = useTimeline(project, kind, span, includesNow(span, now), picked);
   const [steps, setSteps] = useState<ReadonlySet<number>>(new Set());
@@ -145,7 +151,7 @@ function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {read.fail && <TimelineFailed message={read.fail.message} retry={() => void read.reload()} />}
-      {(total > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={setFilter} />}
+      {(total > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
       {!page && !read.fail && <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>}
       {page && !rows.length && <p className="text-sm text-muted-foreground">{total > 0 || filter !== "all" ? words.noMatch : t.empty}</p>}
       {rows.length > 0 && narrow && <TimelineDays rows={rows} ctx={ctx} />}

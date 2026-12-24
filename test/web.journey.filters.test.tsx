@@ -17,6 +17,9 @@ const answer = (rows: TimelineRow[], next: string | null = null, counts = { open
   ({ place: { root: "/p", name: "p" }, rows, next, knownFrom: null, counts });
 const OPEN = [row(1, "next"), row(2, "stuck")];
 
+type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null; textContent: string };
+const all = (n: Node, hit: (n: Node) => boolean): Node[] => [...(hit(n) ? [n] : []), ...n.childNodes.flatMap((c) => all(c, hit))];
+
 const realFetch = globalThis.fetch;
 let restore = () => {};
 const proto = () => Object.getPrototypeOf(tinyBox()) as { getBoundingClientRect: () => { width: number } };
@@ -95,10 +98,28 @@ describe("timeline filter chips", () => {
     expect(box.textContent).not.toContain("Nothing happened");
   });
 
+  test("the picked state stays on another stretch, and the parts of open work still count truly", async () => {
+    const asked = serve({ "": answer(OPEN), done: answer([row(9, "done")]) });
+    const timeline = (at: number | null) => createElement(JourneyTimeline, { project: "/p", kind: "tasks", range: { scale: "week", at }, onRange: () => {}, hidePaths: true });
+    const box = await mount(timeline(null));
+    await pick(box, "Done161");
+    asked.length = 0;
+    flushSync(() => root!.render(timeline(Date.now() - 7 * 86_400_000)));
+    await settle();
+    expect(asked.sort()).toEqual(["", "done"]);
+    expect(box.textContent).toContain("Stuck1");
+    expect(box.textContent).toContain("Row 9");
+    expect(box.textContent).not.toContain("Row 1");
+    const done = all(box as unknown as Node, (n) => n.getAttribute?.("aria-pressed") === "true" && n.textContent === "Done161");
+    expect(done).toHaveLength(1);
+  });
+
   test("the legend holds the present state of the shown rows", async () => {
     serve({ "": answer([row(3, "done")]) });
     // The row has no drawn piece, so only its present state can put a word in the legend.
-    expect((await mount()).textContent).toContain("Row 3DonePast approvals");
+    const box = await mount();
+    const legend = all(box as unknown as Node, (n) => n.getAttribute?.("aria-label") === "Colours and icons");
+    expect(legend.map((n) => n.textContent)).toEqual(["Done"]);
   });
 
   test("all projects say what is not recorded once, with one legend of every state", async () => {
