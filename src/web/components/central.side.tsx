@@ -1,4 +1,5 @@
 import { CentralHandoffs } from "@/components/central.handoffs.tsx";
+import { CentralNewsList } from "@/components/central.news.tsx";
 import { CentralProjects } from "@/components/central.projects.tsx";
 import { NeedsSection } from "@/components/needs.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -10,7 +11,7 @@ import type { NeedItem } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { words } from "../../lang/lang.ts";
 
-// The overview beside Central's chat (#490, docs/plans/central-page.md): what waits for him, the projects, the work handed out.
+// The overview beside Central's chat (#490, docs/plans/central-page.md): what waits for him, the projects, the work handed out, the news.
 
 const SAY = words(
   {
@@ -49,6 +50,7 @@ export function CentralOverviewView({ state, onRetry, rows, needs, now, onNaviga
         <>
           <CentralProjects projects={data.projects} more={data.more} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
           <CentralHandoffs handoffs={data.handoffs ?? []} now={now} onNavigate={onNavigate} />
+          <CentralNewsList news={data.news ?? []} rows={rows} projects={data.projects} now={now} />
         </>
       )}
     </>
