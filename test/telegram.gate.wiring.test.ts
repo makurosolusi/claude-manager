@@ -149,7 +149,7 @@ function node(central = true) {
 function outbox() {
   const db = openNodesDb();
   try {
-    return readSince(db, { since: 0, limit: 100 }).items;
+    return readSince(db, { since: 0, limit: 100, reader: "p1" }).items;
   } finally {
     db.close();
   }

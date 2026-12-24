@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { AUTH_RETRY_MS, CONNECT_DEADLINE_MS, SILENCE_MS, startSupervisor, STABLE_MS, TICK_MS, WAKE_GAP_MS, type StreamChild } from "../src/nodes/nodes.supervisor.ts";
-import type { Envelope } from "../src/nodes/nodes.types.ts";
+import { TOOK_REPEAT_MS, type Envelope } from "../src/nodes/nodes.types.ts";
 
 class Fake implements StreamChild {
   written: string[] = [];
@@ -81,7 +81,7 @@ test("spawns the follow stream with cursor, instance and principal", async () =>
 test("first valid envelope streams, ingests, then acks the cursor", async () => {
   const seen: number[] = [];
   sup.dispose();
-  sup = startSupervisor({ db, nodes: () => nodeList, now: () => clock, onIngest: (_n, r) => seen.push(r.cursor), spawn: (a) => { const k = new Fake(a); kids.push(k); return k; }, setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; } });
+  sup = startSupervisor({ db, nodes: () => nodeList, now: () => clock, onIngest: (_n, r) => void seen.push(r.cursor), spawn: (a) => { const k = new Fake(a); kids.push(k); return k; }, setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; } });
   const k = last();
   k.line(env({ items: [item(1), item(2)] as never }));
   await flush();
@@ -90,6 +90,45 @@ test("first valid envelope streams, ingests, then acks the cursor", async () => 
   expect(db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM inbox").get()!.n).toBe(2);
   expect(k.written).toEqual(['{"ack":2}\n']);
   expect(dbRow()).toMatchObject({ state: "streaming", cursor: 2, lastError: null });
+});
+
+/** Replaces the supervisor with one whose news list is `onIngest`. */
+function withIngest(onIngest: (ids: string[]) => string[] | void) {
+  sup.dispose();
+  sup = startSupervisor({ db, nodes: () => nodeList, now: () => clock, log: (l) => logs.push(l), onIngest: (_n, r) => onIngest(r.items.map((i) => i.id)), spawn: (a) => { const k = new Fake(a); kids.push(k); return k; }, setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; } });
+}
+/** The connection ends and the next one gets its first envelope. */
+async function reconnect() {
+  last().exit(0);
+  await flush();
+  await advance(10_000);
+  last().line(env());
+  await flush();
+}
+
+test("filed news is receipted before the ack and again on the next connection, for 3 h", async () => {
+  withIngest((ids) => ids.slice(0, 1));
+  last().line(env({ items: [item(1), item(2)] as never }));
+  await flush();
+  expect(last().written).toEqual(['{"took":["id-1"]}\n', '{"ack":2}\n']);
+  await reconnect();
+  expect(last().written).toEqual(['{"took":["id-1"]}\n', '{"ack":2}\n']);
+  clock += TOOK_REPEAT_MS;
+  await reconnect();
+  expect(last().written).toEqual(['{"ack":2}\n']);
+});
+
+test("news nothing filed, or whose filing threw, is acked and never receipted", async () => {
+  for (const hook of [() => [], () => undefined, () => { throw new Error("not started"); }]) {
+    withIngest(hook);
+    last().line(env({ items: [item(1)] as never }));
+    await flush();
+    expect(last().written).toEqual(['{"ack":1}\n']);
+    await reconnect();
+    expect(last().written).toEqual(['{"ack":1}\n']);
+    db.run("DELETE FROM inbox");
+    db.run("UPDATE nodes SET cursor = 0");
+  }
 });
 
 test("a reconnect resumes from the stored cursor and instance", async () => {

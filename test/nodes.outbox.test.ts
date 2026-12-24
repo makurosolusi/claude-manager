@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
-import { handOver } from "../src/nodes/nodes.news.ts";
+import { handOver, setCentral } from "../src/nodes/nodes.news.ts";
 import { appendReport, bodyCutNote, listedAck, readSince, recordSeen } from "../src/nodes/nodes.outbox.ts";
 import { BODY_MAX, OUTBOX_ROW_CAP, PROGRESS_GAP_MS, REFS_MAX, REF_MAX, REPORT_BODY_MAX, REPORT_REPEAT_MS, RETENTION_DAYS, TITLE_MAX } from "../src/nodes/nodes.types.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";

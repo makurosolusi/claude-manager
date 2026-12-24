@@ -89,8 +89,10 @@ interface Verdict {
   relayed?: boolean;
 }
 
-/** Line 2 of the sender header: one code span that names a version ("name · id … · v1.2.3 · branch"). */
-const IDENTITY_LINE = /^`(?:[^`]* · )?v\d[^`]*`$/;
+/** A field only line 2 of the sender header has: the version ("v1.2.3"), or "id <8>" (all a node's header may have). */
+const IDENTITY_FIELD = /^(?:v\d\S*|id \S{1,8})$/;
+/** Line 2 of the sender header: one code span with such a field among its " · " ones. */
+const isIdentityLine = (line: string): boolean => /^`[^`]+`$/.test(line) && line.slice(1, -1).split(" · ").some((f) => IDENTITY_FIELD.test(f));
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const unmarked = (text: string) => (text.startsWith(MD_MARK) ? text.slice(MD_MARK.length) : text);
 
@@ -146,7 +148,7 @@ export function createGate(d: GateDeps): TelegramGate {
     if (header && lines.length > 1) {
       lines.shift();
       // The identity line is written only under a bold header (telegram.milestone.ts `milestoneText`).
-      if (lines.length > 1 && head.startsWith("**") && IDENTITY_LINE.test(lines[0]!)) lines.shift();
+      if (lines.length > 1 && head.startsWith("**") && isIdentityLine(lines[0]!)) lines.shift();
       if (head.includes("unverified")) lines[0] = `[unverified] ${lines[0]}`;
     }
     const text = lines.join("\n");
@@ -193,7 +195,7 @@ export function createGate(d: GateDeps): TelegramGate {
       else record(item, v);
       return true;
     } catch (err) {
-      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, ${otherwise}:${msg(err)}`);
+      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, ${otherwise}: ${msg(err)}`);
       return false;
     }
   }

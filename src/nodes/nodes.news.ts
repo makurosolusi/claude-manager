@@ -44,7 +44,7 @@ export function takeNews(db: Database, principalId: string, ids: readonly unknow
   db.run("UPDATE outbox SET tg = 'taken' WHERE tg = 'central' AND tgTo = ? AND id IN (SELECT value FROM json_each(?))", [principalId, JSON.stringify(known)]);
 }
 
-/** Every handed-over row still unfiled and unsent,once the oldest of them is `maxAge` old; else none. */
+/** Every handed-over row still unfiled and unsent, once the oldest of them is `maxAge` old; else none. */
 export function overdueNews(db: Database, now: number, maxAge: number): OutboxItem[] {
   const rows = db.query<Row, []>("SELECT * FROM outbox WHERE tg = 'central' AND tgSentAt IS NULL ORDER BY rowid").all();
   return rows.some((r) => now - r.createdAt >= maxAge) ? rows.map(toItem) : [];
