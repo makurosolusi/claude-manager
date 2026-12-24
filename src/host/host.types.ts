@@ -252,7 +252,7 @@ export interface CentralHandoff {
 /** #508 What became of one news item (central.news.ts). "waiting" goes out in the next bundle. */
 export type CentralNewsState = "direct" | "waiting" | "bundled" | "held";
 /** Why it is in that state; the last four say why it went direct. */
-export type CentralNewsReason = "waiting" | "central" | "off" | "own" | "stale" | "ask" | "emergency" | "answer" | "order";
+export type CentralNewsReason = "waiting" | "central" | "off" | "own" | "stale" | "failed" | "settled" | "ask" | "emergency" | "answer" | "order";
 export interface CentralNews {
   id: number; at: number; projectKey: string; project: string; managerId: string; kind: string;
   /** Masked, at most 500 characters. */

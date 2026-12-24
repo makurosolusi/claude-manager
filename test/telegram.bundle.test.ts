@@ -111,6 +111,25 @@ describe("the news bundle", () => {
     expect(states(s.t.now)).toEqual(["bundled"]);
   });
 
+  test("a bundle the outbox gives up holds all its rows, never waits again and keeps the gap", () => {
+    add("earlier", NOW - BUNDLE_GAP_MS);
+    const store = newsStore(db);
+    const s = setup();
+    s.t.now = NOW - BUNDLE_GAP_MS + BUNDLE_WAIT_MS;
+    s.bundler.tick();
+    add("one");
+    add("two", NOW, "k2");
+    add("three");
+    s.t.now = NOW + BUNDLE_GAP_MS;
+    s.bundler.tick();
+    store.giveUp(s.sent[1]!.dedupe!, "failed");
+    expect(listNews(db, s.t.now, "all").map((r) => [r.text, r.state, r.reason]).sort()).toEqual([
+      ["earlier", "bundled", null], ["one", "held", "failed"], ["three", "held", "failed"], ["two", "held", "failed"],
+    ]);
+    expect(store.lastBundleAt()).toBe(s.t.now);
+    expect(store.waiting()).toEqual([]);
+  });
+
   test("unlinked for 24 hours: held as stale, nothing sent", () => {
     add("old");
     add("new", NOW + BUNDLE_STALE_MS - 1);

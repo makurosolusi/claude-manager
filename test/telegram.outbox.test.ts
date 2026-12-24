@@ -91,6 +91,20 @@ describe("telegram outbox", () => {
     expect(logs).toEqual([expect.stringContaining("disk full")]);
   });
 
+  test("a news key is stored as the dedupe key, and a settled row is reported with it", async () => {
+    fake = await startFakeTelegram();
+    const settled: (string | undefined)[] = [];
+    const s = setup(memStore(), { stale: async (key) => key === "news:1", onSettled: (row) => void settled.push(row.dedupe) });
+    outbox = createOutbox(s.deps, { sleep: s.sleep });
+    outbox.push({ kind: "done", text: "gone", urgent: true, newsKey: "news:1" });
+    outbox.push({ kind: "done", text: "kept", urgent: true, dedupe: "own", newsKey: "news:2" });
+    expect(s.store.rows.map((r) => r.dedupe)).toEqual(["news:1", "own"]);
+    outbox.start();
+    await until(() => s.store.size() === 0);
+    expect(settled).toEqual(["news:1"]);
+    expect(texts()).toEqual(["kept"]);
+  });
+
   test("redacts, escapes as HTML and puts buttons on the last part only", async () => {
     fake = startFakeTelegram();
     const s = setup();

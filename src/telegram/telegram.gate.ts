@@ -1,9 +1,11 @@
 import type { Database } from "bun:sqlite";
-import { addNews, lastBundleAt, markNews, ownerAsked, waitingNews, type NewNews } from "../host/central.news.ts";
+import { randomUUID } from "node:crypto";
+import { addNews, giveUpNews, lastBundleAt, markNews, ownerAsked, waitingNews, type NewNews } from "../host/central.news.ts";
 import { centralOf } from "../host/central.rules.ts";
 import type { CentralNews, CentralNewsReason, CentralNewsState } from "../host/host.types.ts";
 import { machineName } from "../host/manager.label.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
+import type { QueuedItem } from "./telegram.contracts.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
 import type { PushResult } from "./telegram.milestone.ts";
 import { senderPrefix, senderProject } from "./telegram.sender.ts";
@@ -23,6 +25,7 @@ export interface NewsStore {
   waiting(): CentralNews[];
   mark(ids: readonly number[], to: { state: CentralNewsState; reason?: CentralNewsReason | null; at: number }): void;
   lastBundleAt(): number | null;
+  giveUp(dedupe: string, reason: "failed" | "settled"): void;
 }
 
 /** The news store over tasks.db. */
@@ -32,20 +35,21 @@ export const newsStore = (db: Database): NewsStore => ({
   waiting: () => waitingNews(db),
   mark: (ids, to) => markNews(db, ids, to),
   lastBundleAt: () => lastBundleAt(db),
+  giveUp: (dedupe, reason) => giveUpNews(db, dedupe, reason),
 });
 
 export type GateManager = Pick<ManagerRecord, "id" | "central" | "projectKey" | "cwd">;
 
 export interface GateDeps {
   /** The outbox. */
-  push: (item: OutItem) => boolean;
+  push: (item: QueuedItem) => boolean;
   /** This dedupe key already reached the chat: a refused push is then a duplicate. */
   sent?: (dedupe: string) => boolean;
   now: () => number;
   /** The host's managers: whether a Central exists, and who sent the item. */
   managers: () => readonly GateManager[];
   follow: Pick<TelegramFollow, "awaits" | "sent">;
-  store: Pick<NewsStore, "add" | "asked">;
+  store: Pick<NewsStore, "add" | "asked" | "giveUp">;
   /** Masks vault values before a text is stored (the store masks known shapes itself). */
   redact?: (text: string) => string;
   machine?: () => string;
@@ -64,6 +68,8 @@ export interface TelegramGate {
   push(item: OutItem): boolean;
   /** `item` would be kept, not sent now (nothing is recorded): the notifier does not hold it for its own digest. */
   keeps(item: OutItem): boolean;
+  /** The outbox gave a queued message up, so its news row no longer says it was sent. Never throws. */
+  giveUp(dedupe: string | undefined, reason: "failed" | "settled"): void;
 }
 
 interface Verdict {
@@ -128,18 +134,18 @@ export function createGate(d: GateDeps): TelegramGate {
     return d.redact?.(text) ?? text;
   }
 
-  function record(item: OutItem, v: Verdict): void {
+  function record(item: QueuedItem, v: Verdict): void {
     d.store.add({
       at: d.now(),
       projectKey: v.from?.projectKey ?? item.project ?? APP_SENDER,
       project: v.from ? senderProject({ cwd: v.from.cwd }) : item.project ?? APP_NAME,
       managerId: item.managerId ?? APP_SENDER,
-      kind: item.kind, text: words(item), state: v.state, reason: v.reason, dedupe: item.dedupe ?? null,
+      kind: item.kind, text: words(item), state: v.state, reason: v.reason, dedupe: item.dedupe ?? item.newsKey ?? null,
     });
   }
 
   /** A direct item that went out: Central's copy, and the exchange of a manager he waits on. Never fails the send. */
-  function recordDirect(item: OutItem, v: Verdict): void {
+  function recordDirect(item: QueuedItem, v: Verdict): void {
     if (!v.reason) return;
     try {
       record(item, v);
@@ -170,8 +176,9 @@ export function createGate(d: GateDeps): TelegramGate {
       if (item.held === "off") return "refused"; // he switched this kind off: a store failure must not send it
     }
     const out = v ? named(item, v.from) : item;
-    if (!d.push(out)) return item.dedupe && d.sent?.(item.dedupe) ? "duplicate" : "refused";
-    if (v?.state === "direct") recordDirect(item, v);
+    const key = v?.state === "direct" && v.reason && !item.dedupe ? { newsKey: `news:${randomUUID()}` } : {};
+    if (!d.push({ ...out, ...key })) return item.dedupe && d.sent?.(item.dedupe) ? "duplicate" : "refused";
+    if (v?.state === "direct") recordDirect({ ...item, ...key }, v);
     return "queued";
   }
 
@@ -190,6 +197,14 @@ export function createGate(d: GateDeps): TelegramGate {
     keeps(item) {
       const v = verdictOf(item);
       return !!v && v.state !== "direct";
+    },
+    giveUp(dedupe, reason) {
+      if (!dedupe) return;
+      try {
+        d.store.giveUp(dedupe, reason);
+      } catch (err) {
+        d.log(`telegram gate: the news of ${dedupe} was not marked ${reason}: ${msg(err)}`);
+      }
     },
   };
 }

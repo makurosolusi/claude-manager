@@ -214,7 +214,8 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
         svc.history?.sent(item, ids);
         voiceSend.sent(item, ids);
       },
-      onDropped: (row) => svc.history?.dropped(row),
+      onDropped: (row) => (svc.history?.dropped(row), gate.giveUp(row.dedupe, "failed")),
+      onSettled: (row) => gate.giveUp(row.dedupe, "settled"),
     },
     poller: {
       api: () => api, now, onUpdate: (u) => inbound?.onUpdate(u),

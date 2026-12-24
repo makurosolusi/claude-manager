@@ -14,12 +14,12 @@ const SAY = words(
   {
     news: "News", none: "No news yet.",
     waiting: "Waits for the next summary", bundled: "Sent in a summary", direct: "Sent directly", unsent: "Not sent to Telegram",
-    held: { central: "Central looks at it first", off: "You turned this kind off", own: "Your own change", stale: "Telegram was not connected for 24 hours" },
+    held: { central: "Central looks at it first", off: "You turned this kind off", own: "Your own change", stale: "Telegram was not connected for 24 hours", failed: "Not delivered: Telegram refused it", settled: "Already settled before it was sent" },
   },
   {
     news: "Kabar", none: "Belum ada kabar.",
     waiting: "Menunggu rangkuman berikutnya", bundled: "Terkirim dalam rangkuman", direct: "Terkirim langsung", unsent: "Tidak dikirim ke Telegram",
-    held: { central: "Central menilai dulu", off: "Jenis kabar ini Anda matikan", own: "Perubahan Anda sendiri", stale: "Telegram tidak terhubung selama 24 jam" },
+    held: { central: "Central menilai dulu", off: "Jenis kabar ini Anda matikan", own: "Perubahan Anda sendiri", stale: "Telegram tidak terhubung selama 24 jam", failed: "Tidak sampai: ditolak Telegram", settled: "Sudah beres sebelum terkirim" },
   },
 );
 
@@ -33,7 +33,7 @@ function chipOf(n: CentralNews, ago: (at: number) => string): { label: string; t
   if (n.state === "direct") return { label: t.direct, tone: "success" };
   if (n.state === "bundled") return { label: n.sentAt === null ? t.bundled : `${t.bundled} · ${ago(n.sentAt)}`, tone: "success" };
   const r = n.reason;
-  return { label: r === "central" || r === "off" || r === "own" || r === "stale" ? t.held[r] : t.unsent, tone: "neutral" };
+  return { label: r === "central" || r === "off" || r === "own" || r === "stale" || r === "failed" || r === "settled" ? t.held[r] : t.unsent, tone: "neutral" };
 }
 
 function NewsRow({ item, who, ago }: { item: CentralNews; who: string; ago: (at: number) => string }) {

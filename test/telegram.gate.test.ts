@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Approval } from "../src/host/approvals.ts";
+import type { QueuedItem } from "../src/telegram/telegram.contracts.ts";
 import { listNews } from "../src/host/central.news.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -150,7 +151,7 @@ describe("the gate's order", () => {
   });
 
   test("a store failure sends directly once and logs", () => {
-    const g = setup({ store: { add: () => { throw new Error("disk I/O error"); }, asked: () => false } });
+    const g = setup({ store: { add: () => { throw new Error("disk I/O error"); }, asked: () => false, giveUp: () => undefined } });
     expect(g.gate.offer(news())).toBe("queued");
     expect(g.gate.offer(news({ why: "ask" }))).toBe("queued");
     expect(g.sent).toHaveLength(2);
@@ -174,6 +175,42 @@ describe("the gate's order", () => {
     expect(rows()).toEqual([]);
     room = true;
     expect(g.gate.offer(news({ dedupe: "d1" }))).toBe("queued");
+  });
+
+  test("a given up direct item is held with its reason, also one without a key; sent again it is direct", () => {
+    const g = setup();
+    g.gate.offer(news({ why: "ask", text: "keyed", dedupe: "question:1" }));
+    g.gate.offer(news({ why: "answer", text: "bare" }));
+    expect(g.sent[1]!.dedupe).toBeUndefined(); // the voice tap and the duplicate rule still see no key
+    const bare = (g.sent[1] as QueuedItem).newsKey!;
+    g.gate.giveUp("question:1", "settled");
+    g.gate.giveUp(bare, "failed");
+    expect(rows().map((r) => [r.text, r.state, r.reason]).sort()).toEqual([["bare", "held", "failed"], ["keyed", "held", "settled"]]);
+    g.gate.offer(news({ why: "ask", text: "keyed", dedupe: "question:1" }));
+    expect(rows().find((r) => r.text === "keyed")).toMatchObject({ state: "direct", reason: "ask" });
+  });
+
+  test("a direct item that took over a waiting row without a key is found by its own key", () => {
+    const g = setup();
+    g.gate.offer(news());
+    g.gate.offer(news({ why: "order", dedupe: "b" }));
+    g.gate.giveUp("b", "failed");
+    expect(rows()).toMatchObject([{ state: "held", reason: "failed" }]);
+  });
+
+  test("a waiting row that was taken over keeps its key: the same news offered again is not stored twice", () => {
+    const g = setup();
+    g.gate.offer(news({ dedupe: "a" }));
+    g.gate.offer(news({ why: "order", dedupe: "b" }));
+    g.gate.offer(news({ dedupe: "a" }));
+    expect(rows()).toMatchObject([{ state: "direct", reason: "order" }]);
+  });
+
+  test("a mark that fails is logged and never stops the send", () => {
+    const g = setup({ store: { ...newsStore(db), giveUp: () => { throw new Error("locked"); } } });
+    g.gate.giveUp("x", "failed");
+    expect(g.logs.join("\n")).toContain("news of x was not marked failed: locked");
+    expect(g.gate.offer(news({ why: "ask" }))).toBe("queued");
   });
 
   test("route (a photo, before the upload) records and says which way", () => {

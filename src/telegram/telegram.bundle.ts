@@ -1,3 +1,4 @@
+import { bundleKey } from "../host/central.news.ts";
 import type { CentralNews } from "../host/host.types.ts";
 import { machineName } from "../host/manager.label.ts";
 import { APP_NAME, type NewsStore, type TelegramGate } from "./telegram.gate.ts";
@@ -83,7 +84,7 @@ export function createBundler(d: BundleDeps): { tick(): void } {
         const body = bundleText(rows, d.nameOf, d.lang());
         // Without a Central the gate passes it untouched, so the sender line is added here.
         const text = central ? body : `${senderPrefix({ machine: machineName(), project: APP_NAME }, d.log)}\n${body}`;
-        const pushed = d.offer({ kind: "summary", urgent: false, managerId: central ?? APP_SENDER, dedupe: `bundle:${Math.max(...rows.map((r) => r.id))}`, text });
+        const pushed = d.offer({ kind: "summary", urgent: false, managerId: central ?? APP_SENDER, dedupe: bundleKey(Math.max(...rows.map((r) => r.id))), text });
         if (pushed === "queued" || pushed === "duplicate") mark(rows.map((r) => r.id));
       } catch (err) {
         d.log(`telegram: the news bundle failed, trying again: ${err instanceof Error ? err.message : String(err)}`);
