@@ -33,6 +33,10 @@ export interface MemoryItem {
   from?: string;
   /** Id of the note that replaced this one. */
   replacedBy?: string;
+  /** Replaced global notes: what bringing it back restores (`bringBackGlobal`). */
+  beforeReplaced?: { until?: string; made?: string[]; proposal?: MemoryItem };
+  /** Candidates only: waits for the owner's click; his words never activate it. */
+  byClick?: true;
   /** Set at injection time only: a ref's file changed since the note was written. */
   stale?: true;
   /** Set at injection time only: tasks this pending note names that are no longer open. */

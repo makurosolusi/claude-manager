@@ -129,7 +129,9 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     if (prev) b.sections[prev.section].splice(prev.index, 1);
     const list = b.sections[op.section];
     const item: BrainItem & { replacedBy?: string } = { ...op.item, text: checked.text };
-    delete item.replacedBy; // a note brought back from the archive holds again
+    // A note brought back from its replaced archive copy holds again: that copy's `until` is the day it was replaced.
+    if (item.replacedBy) delete item.until;
+    delete item.replacedBy;
     list.splice(Math.max(0, Math.min(op.index, list.length)), 0, item);
     b.seq = Math.max(b.seq, Number(op.item.id.slice(1)));
     run.fresh.add(op.item.id);

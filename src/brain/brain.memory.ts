@@ -5,6 +5,7 @@ import { applyOps, archivedIn } from "./brain.ops.ts";
 import { findRecord } from "../verify/verify.store.ts";
 import { approve, checkProposal, confirm, conflictsOf, expireCandidates, isOwnerRule, ownerWordsApproval, propose, type ApprovalVia, type ProposeOpts } from "./brain.profile.ts";
 import { freshLookup } from "./brain.provenance.ts";
+import { bringBackGlobal, checkFacts, factsOf, markReplaced, replaceGlobal } from "./brain.replaced.ts";
 import { projectNotes, toNote } from "./brain.notes.project.ts";
 import { buildRefs } from "./brain.refs.ts";
 import { byId, normalizeText, scoreOf } from "./brain.score.ts";
@@ -119,6 +120,10 @@ export interface AddInput {
   /** Global only: the owner's words behind a manager's proposal, and the channel of an owner's add (default "cli"). */
   evidence?: string;
   via?: ApprovalVia;
+  /** The days the note holds (YYYY-MM-DD) and where it came from (`inbox#<n>`, `T-<n>`, `chat:<session>/<message>`). */
+  since?: string;
+  until?: string;
+  from?: string;
 }
 
 /** True when verify record `rid` exists under any manager session (records are keyed by session, not by project) and has been resolved. */
@@ -142,23 +147,26 @@ const result = (item: MemoryItem, merged: boolean, rolled: { id: string }[], fre
  * once, approved via "owner-words"; what it replaces is archived and what it may contradict is listed on it, never a
  * block. Otherwise it is a candidate, which never blocks work and expires quietly.
  */
-async function proposeOrActivate(text: string, source: MemorySource, now: string, o: ProposeOpts, etag?: string): Promise<AddResult> {
+async function proposeOrActivate(text: string, source: MemorySource, now: string, o: ProposeOpts, etag?: string, facts: Pick<MemoryItem, "since" | "until" | "from"> = {}): Promise<AddResult> {
   const ref = o.evidence ? freshLookup()(o.evidence) : null; // read before the lock: the inbox and rule files are not ours
   return (await mutateGlobal((b): AddResult => {
     if (o.replaces) findIn(b.items, o.replaces);
     expireCandidates(b, new Date(now));
     if (!ref) {
+      const seq = b.seq;
       const r = propose(b, text, source, now, o);
+      for (const c of b.candidates) if (Number(c.id.slice(1)) > seq) Object.assign(c, facts);
       return { item: r.item, merged: r.merged, saved: "pending the owner's approval", ...(r.merged ? {} : { pending: true as const }) };
     }
     const evidence = checkProposal(text, o.evidence);
     const old = o.replaces ? archiveGlobal(b, [o.replaces])[0] : undefined;
     const p = addTo(b, text, source, now, old?.pinned, false);
     for (const m of b.items.filter((i) => p.made.includes(i.id))) {
-      Object.assign(m, { approval: ownerWordsApproval(ref, now), ...(evidence ? { evidence } : {}), ...(old ? { replaces: old.id } : {}) });
+      Object.assign(m, { approval: ownerWordsApproval(ref, now), ...(evidence ? { evidence } : {}), ...(old ? { replaces: old.id } : {}), ...facts });
       const hits = conflictsOf(b, m);
       if (hits.length) m.conflicts = hits;
     }
+    if (old) markReplaced(old, p.item.id, now, p.made);
     return { ...result(p.item, p.merged, p.rolled, (id) => p.made.includes(id)), ...(p.merged ? {} : { saved: `active: the evidence is the owner's own words (${ref})` }) };
   }, etag)).result;
 }
@@ -167,16 +175,19 @@ async function proposeOrActivate(text: string, source: MemorySource, now: string
 export async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<unknown> }> {
   const inp = raw.why?.trim() ? { ...raw, text: `${raw.text}: why ${raw.why.trim()}` } : raw;
   const now = (inp.now ?? new Date()).toISOString();
+  checkFacts(inp);
+  const facts = factsOf(inp);
   if (inp.scope === "global") {
     if (inp.pinned && inp.actor !== "owner") throw ownerOnly("pin a global note");
     const source = { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) };
     if (inp.actor !== "owner") {
-      const r = await proposeOrActivate(inp.text, source, now, { evidence: inp.evidence }, inp.etag);
+      const r = await proposeOrActivate(inp.text, source, now, { evidence: inp.evidence }, inp.etag, facts);
       return { ...r, undo: async () => (r.pending ? mutateGlobal((b) => void (b.candidates = b.candidates.filter((c) => c.id !== r.item.id))) : undefined) };
     }
     const p = (await mutateGlobal((b) => {
       const placed = addTo(b, inp.text, source, now, inp.pinned, true, inp.via);
       approve(b, placed.approves, inp.via ?? "cli", now);
+      for (const m of b.items) if (placed.made.includes(m.id)) Object.assign(m, facts);
       return placed;
     }, inp.etag)).result;
     return { ...result(p.item, p.merged, p.rolled, (id) => p.made.includes(id)), undo: () => mutateGlobal((b) => undoAdd(b, p)) };
@@ -193,7 +204,7 @@ export async function place(raw: AddInput): Promise<AddResult & { undo: () => Pr
     const refs = cwd ? buildRefs(cwd, text, inp.refs ?? []) : [];
     const rid = inp.rid && resolvedRecord(inp.rid) ? inp.rid : undefined; // an unknown or unresolved record checks nothing
     const checked = inp.actor === "owner" || !!rid;
-    const add: BrainOp = { op: "add", section, text, ...(inp.pinned ? { pinned: true } : {}), ...(inp.by ? { by: inp.by } : {}), ...(refs.length ? { refs } : {}), ...(checked ? { ver: true, ...(rid ? { rid } : {}) } : {}) };
+    const add: BrainOp = { op: "add", section, text, ...facts, ...(inp.pinned ? { pinned: true } : {}), ...(inp.by ? { by: inp.by } : {}), ...(refs.length ? { refs } : {}), ...(checked ? { ver: true, ...(rid ? { rid } : {}) } : {}) };
     const res = writeProject(key, [add], inp.actor, now);
     const fresh = (id: string) => Number(id.slice(1)) > view.seq;
     const item = [...res.rolled, ...res.view.sections[section]].filter((i) => fresh(i.id)).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))[0]!;
@@ -225,7 +236,10 @@ export async function editNote(scope: MemoryScope, id: string, text: string, act
       Object.assign(n, { text: pieces[0]!.text, source: { ...n.source, by: actor, editedAt: now.toISOString() } });
       if (via !== "dashboard" && n.pinnedVia) n.pinnedVia = via; // new words he did not write there are no rule
       const more = pieces.slice(1).map((p) => p.text).join(" ");
-      if (more) addTo(b, more, n.source, now.toISOString());
+      if (more) {
+        const { made } = addTo(b, more, n.source, now.toISOString());
+        for (const m of b.items) if (made.includes(m.id)) Object.assign(m, factsOf(n));
+      }
       return n;
     }, etag)).result;
   }
@@ -239,10 +253,16 @@ export async function editNote(scope: MemoryScope, id: string, text: string, act
   });
 }
 
-/** Removes a note and returns it (the dashboard's Undo re-adds it). */
-export async function removeNote(scope: MemoryScope, id: string, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
+/**
+ * Removes a note and returns it (the dashboard's Undo re-adds it). With `replacedBy` the note is archived as replaced by
+ * that note of the same layer instead (`bringBackNote` undoes it); an agent's replacement of a global note only returns
+ * a proposal for the owner.
+ */
+export async function removeNote(scope: MemoryScope, id: string, actor: Actor, key?: string, now = new Date(), etag?: string, o: { replacedBy?: string } = {}): Promise<MemoryItem> {
+  const { replacedBy } = o;
   if (scope === "global") {
     return (await mutateGlobal((b) => {
+      if (replacedBy !== undefined) return replaceGlobal(b, id, replacedBy, actor, now.toISOString());
       const at = findIn(b.items, id);
       const n = b.items[at]!;
       if (actor !== "owner") throw ownerOnly(`remove a global note (${n.id}); propose a replacement with an edit instead`);
@@ -252,8 +272,26 @@ export async function removeNote(scope: MemoryScope, id: string, actor: Actor, k
   const k = needKey(key);
   return withMemoryLock(() => {
     const { section, item } = findProject(k, id);
-    writeProject(k, [{ op: "remove", id }], actor, now.toISOString());
-    return toNote(k, section, item, {});
+    const op: BrainOp = replacedBy === undefined ? { op: "remove", id } : { op: "replace", id, by: replacedBy };
+    const { rolled } = writeProject(k, [op], actor, now.toISOString());
+    return toNote(k, section, (replacedBy !== undefined && rolled.find((i) => i.id === id)) || item, {});
+  });
+}
+
+/** Brings a replaced note back: current again, with the `until` it had before. Owner only. */
+export async function bringBackNote(scope: MemoryScope, id: string, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
+  if (actor !== "owner") throw ownerOnly("bring a replaced note back");
+  if (scope === "global") return (await mutateGlobal((b) => bringBackGlobal(b, id), etag)).result;
+  const k = needKey(key);
+  return withMemoryLock(() => {
+    const history = readHistory(k, Infinity);
+    const gone = archivedIn(history, readBrain(k)).find((i) => i.id === id && i.replacedBy);
+    if (!gone) throw new CliError(`no replaced note ${id} in project ${k}`, 1, "not_found");
+    // The replacing line's inverse holds the note exactly as it was.
+    const exact = history.flatMap((l) => l.inverse ?? []).find((op) => op.op === "restore" && op.item.id === id && !!op.replacedBy);
+    const { section, replacedBy: _, until: _replacedOn, ...item } = gone;
+    writeProject(k, [exact ?? { op: "restore", section, item, index: Infinity }], actor, now.toISOString());
+    return toNote(k, section, findProject(k, id).item, readUsage(k));
   });
 }
 
@@ -305,7 +343,7 @@ export async function moveNote(from: MemoryScope, id: string, actor: Actor, key:
   const to: MemoryScope = from === "global" ? "project" : "global";
   if (to === "global" && actor !== "owner") throw ownerOnly("move a note into the global profile");
   const pinned = to === "global" && actor === "owner" && !!note.pinned;
-  const added = await place({ scope: to, text: note.text, actor, key: k, pinned, ...(section ? { section } : {}), ...(to === "global" && etag ? { etag } : {}) });
+  const added = await place({ scope: to, text: note.text, actor, key: k, pinned, ...factsOf(note), ...(section ? { section } : {}), ...(to === "global" && etag ? { etag } : {}) });
   try {
     await removeNote(from, id, actor, k, undefined, from === "global" ? etag : undefined);
   } catch (err) {
@@ -326,6 +364,8 @@ export async function decideCandidate(id: string, promote: boolean, now = new Da
     // His yes passes a rule's pin on to the text that replaces it; it makes no rule of a note that was none.
     const placed = addTo(b, c!.text, c!.source, at, old?.pinned, true, old && isOwnerRule(old) ? via : "cli");
     approve(b, placed.approves, via, at);
+    for (const m of b.items) if (placed.made.includes(m.id)) Object.assign(m, factsOf(c!));
+    if (old) markReplaced(old, placed.item.id, at, placed.made, c);
     return placed.item;
   }, etag)).result;
 }
