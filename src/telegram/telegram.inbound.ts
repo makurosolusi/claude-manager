@@ -125,7 +125,7 @@ export interface TelegramInbound {
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const reply = (text: string): OutItem => ({ kind: "other", text, urgent: true });
 /** Where one message of his goes, and what it replies to. */
-interface Route { target: string | null; moved: boolean; quoted: SentNote | null; messageId: number }
+interface Route { target: string | null; usual: string | null; moved: boolean; quoted: SentNote | null; messageId: number }
 
 /** Creates the inbound router. */
 export function createInbound(d: InboundDeps): TelegramInbound {
@@ -168,8 +168,9 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     } catch (err) {
       d.log(`telegram: the message ${m.message_id} replies to was not read: ${msg(err)}`);
     }
-    const sender = !forwarded && d.managers().some((r) => r.id === quoted?.managerId) ? quoted!.managerId : null;
-    return { target: sender ?? usual, moved: sender !== null && sender !== usual, quoted, messageId: m.message_id };
+    // A job run is no chat to answer in, the same rule as the usual target's.
+    const sender = !forwarded && d.managers().some((r) => r.id === quoted?.managerId && !r.unattended) ? quoted!.managerId : null;
+    return { target: sender ?? usual, usual, moved: sender !== null && sender !== usual, quoted, messageId: m.message_id };
   }
 
   /** The context block for `managerId` (telegram.context.ts); a history that fails only costs the block. */
@@ -221,7 +222,8 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     if (!forwarded) {
       // A revoke wins over anything else in the message (M10): "jangan push dulu, tapi ubah policy" revokes push at once.
       const revoke = detectRevoke(text);
-      if (revoke.length) d.recordOrder(d.sessionOf(target), revokeText(revoke), by);
+      // A revoke only takes permission away: a quoted reply takes it from the usual target as well.
+      if (revoke.length) for (const id of new Set([target, from.usual ?? target])) d.recordOrder(d.sessionOf(id), revokeText(revoke), by);
       else if (detectOrder(text).includes("push")) {
         const id = crypto.randomUUID();
         orders.set(id, { route: from, managerId: target, text, at: d.now(), spoken });

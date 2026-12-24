@@ -65,15 +65,39 @@ export interface HostTimerDeps {
   notice: (code: string, message: string) => void;
 }
 
+/** After a refused alert (nothing could be filed) nothing is tried again for this long. */
+export const ALERT_RETRY_MS = 10 * 60_000;
+
+/**
+ * `ownerAlert` that backs off after a refusal: `tell` answers "refused" without trying until the time is up, for a
+ * caller with its own "told" mark; `tellOrKeep` and `retry` are for one without (job alerts), kept in memory.
+ */
+export function patientAlert(send: HostTimerDeps["ownerAlert"], now: () => number = Date.now) {
+  let until = 0;
+  const unsent = new Map<string, string>();
+  const tell = (title: string, body: string): string | undefined => {
+    if (now() < until) return "refused";
+    const result = send(title, body);
+    if (result === "refused") until = now() + ALERT_RETRY_MS;
+    return result;
+  };
+  const tellOrKeep = (title: string, body: string): void => {
+    if (tell(title, body) === "refused") unsent.set(title, body);
+    else unsent.delete(title);
+  };
+  return { tell, tellOrKeep, retry: () => unsent.forEach((body, title) => tellOrKeep(title, body)) };
+}
+
 /** Starts every recurring host timer and returns them, so `onStopping` can clear them. */
 export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, ownerAlert, ownerText, notice }: HostTimerDeps): ReturnType<typeof setInterval>[] {
+  const jobAlert = patientAlert(ownerAlert), updateAlert = patientAlert(ownerAlert);
   const jobDeps: JobTickDeps = {
     registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
     sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
     notify: (text) => void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
     announce: (title, body) => {
       notice(`job:${title}`, `${title}. ${body}`); // the dashboard's notice; Telegram and the OS notifier follow
-      ownerAlert(title, body);
+      jobAlert.tellOrKeep(title, body);
       void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
     },
     ownerText,
@@ -90,11 +114,11 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     setInterval(() => (markTick("watchdog"), lessonsTick(log, (id) => reg.list().find((m) => m.id === id)?.projectKey), void watch().catch((err: unknown) => log(`watchdog tick failed: ${msg(err)}`)),
       void scanOwnerSignals().then((r) => r.errors.forEach(log)).catch((err: unknown) => log(`owner signal scan failed: ${msg(err)}`))), WATCH_INTERVAL_MS),
     setInterval(() => (markTick("reap"), void Promise.resolve().then(() => refreshPacks(log)).catch((err: unknown) => log(`pack refresh failed: ${msg(err)}`)), reg.reconcileTick(), tidyTaskLists(reg.list().filter((m) => m.pid !== null).map((m) => m.sessionId ?? m.id), log), void condenser.tick().then(() => reg.reapTick()).catch((err: unknown) => log(`idle reap failed: ${msg(err)}`))), REAP_INTERVAL_MS), // packs: a few small files per minute
-    setInterval(() => (markTick("reminders"), conn.expiryTick(), updateNoticeTick({ readRun: () => readUpdateRun(), readMarker: () => readMarker(), writeMarker: (m) => writeMarker(m), notice, ownerAlert, log, now: Date.now }), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
+    setInterval(() => (markTick("reminders"), conn.expiryTick(), updateNoticeTick({ readRun: () => readUpdateRun(), readMarker: () => readMarker(), writeMarker: (m) => writeMarker(m), notice, ownerAlert: updateAlert.tell, log, now: Date.now }), void notifyDueReminders(notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`))), REMINDER_INTERVAL_MS),
     setInterval(() => (markTick("tokens"), tokenTick({ managers: () => reg.list(), log })), TOKEN_WATCH_MS),
     setInterval(() => (markTick("drive"), void drive.tick().catch((err: unknown) => log(`drive tick failed: ${msg(err)}`))), DRIVE_TICK_MS),
-    setInterval(() => (markTick("jobs"), void jobTick(jobDeps)), JOB_INTERVAL_MS),
+    setInterval(() => (markTick("jobs"), jobAlert.retry(), void jobTick(jobDeps)), JOB_INTERVAL_MS),
     setInterval(() => (markTick("market"), void marketRefreshTick({
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
     })), MARKET_REFRESH_INTERVAL_MS),

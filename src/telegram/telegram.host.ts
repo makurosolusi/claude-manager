@@ -250,7 +250,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     reminded: createReminded(d.log), remindAll: () => settings().reminders, chatRef, now });
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
-    push, listen: (text) => voiceSend.answer(text, false), issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
+    push, listen: (text) => voiceSend.answer(text, false), issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now, unroutable: (id) => !svc.history || !!d.reg.list().find((m) => m.id === id)?.unattended,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)), sleeping: d.sleeping, target, redact, followState, log: d.log,
     openQuestions,
   });

@@ -7,7 +7,7 @@ import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchCause, ConnSwitchEve
 import { findEntry } from "../claude/connections.use.ts";
 import { probeConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
-import { announce, reportTextOnNode } from "./connection.announce.ts";
+import { announce, fileOnNode, reportTextOnNode } from "./connection.announce.ts";
 import { entryFacts, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import { refreshCaps } from "./connection.caps.probe.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
@@ -129,7 +129,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   /** test-only: the vision caps store (default the host file). */
   capsStore?: CapsStore;
   /** The owner's Telegram for the all-out alert and the heal (host.wiring.ts: the milestone sender; nothing on a node). */
-  telegram?: (title: string, body: string) => unknown;
+  telegram?: (title: string, body: string) => string | void | undefined;
   /** One dismissable host notice per code, with an optional action (host.wiring.ts; nothing on a node). */
   notice?: (code: string, message: string, action?: PrimaryAction) => void;
   /** test-only: the model watch store, its seams (catalog refresh, tiers) and the settings re-apply. */
@@ -190,7 +190,8 @@ export function wireConnections(reg: ManagerRegistry, o: {
         o.notice?.(code, line, { label: "Open Models", verb: MODELS_PAGE_VERB, args: {} });
         o.notify(line);
         try {
-          if (o.telegram?.("Claude connections: model watch", line) === "refused") o.log("connections: model watch Telegram refused");
+          const title = "Claude connections: model watch";
+          if (fileOnNode(o.telegram?.(title, line) || undefined, title, line, o.log) === "refused") o.log("connections: model watch Telegram refused");
         } catch (err) {
           o.log(`connections: model watch Telegram failed: ${err instanceof Error ? err.message : String(err)}`);
         }

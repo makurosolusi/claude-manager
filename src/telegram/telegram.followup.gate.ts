@@ -39,7 +39,7 @@ export interface FollowUpDeps {
   /** "send" now, "wait" (quiet hours: keep it held) or "drop" (the channel or the done kind is off). */
   sendable: () => "send" | "wait" | "drop";
   /** Queues the text; false when the outbox did not take it (kept held). */
-  push: (text: string, dedupe?: string) => boolean;
+  push: (text: string, dedupe: string | undefined, managerId: string) => boolean;
   /** The manager's Telegram thread is still followed (a `window` item is dropped otherwise). */
   active: (managerId: string) => boolean;
   /** The item went out (or already had): its keys and exchange are recorded (telegram.follow.ts `sent`). */
@@ -106,7 +106,7 @@ export function createFollowUps(d: FollowUpDeps): FollowUps {
       const s = d.sendable();
       if (s === "wait") return false;
       if (s === "drop") { drop(h, ""); continue; }
-      if (!d.push(h.text, h.dedupe)) return true; // the outbox did not take it: kept for the next tick
+      if (!d.push(h.text, h.dedupe, h.managerId)) return true; // the outbox did not take it: kept for the next tick
       record(managerId, h.text);
       drop(h, "");
       d.onSent(h);

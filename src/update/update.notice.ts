@@ -50,7 +50,7 @@ export function updateNoticeTick(d: NoticeDeps): void {
         const told = d.ownerAlert(TITLE, out.text) !== "refused";
         // The failed version is kept even when he could not be told: it must not be installed again.
         const failed = out.failed && !marker.failed?.includes(marker.version) ? [...(marker.failed ?? []), marker.version] : marker.failed;
-        d.writeMarker({ ...marker, announced: told, ...(failed ? { failed } : {}) });
+        if (told || failed !== marker.failed) d.writeMarker({ ...marker, announced: told, ...(failed ? { failed } : {}) });
         return;
       }
     }
