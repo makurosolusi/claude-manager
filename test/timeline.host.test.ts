@@ -92,6 +92,16 @@ describe("tasks.timeline", () => {
     expect(p.place).toEqual({ root: "/p", name: "p" });
   });
 
+  test("chatOpen is set only while the row's chat still exists", () => {
+    const s = setup();
+    s.ask("mine");
+    s.add("nobody's");
+    const read = (chat: ChatOf) => timelinePage(s.db, chat, { project: P, ...RANGE, kind: "tasks" }, NOW).rows.map((r) => [r.managerId, r.chatOpen]);
+    const open: ChatOf = (id) => (id === LIVE ? { view: { state: "idle", reason: "ready", since: null, workers: 0, asks: 0 }, turnOpen: false, approvals: [] } : null);
+    expect(read(open)).toEqual([[null, undefined], [LIVE, true]]);
+    expect(read(chatOf)).toEqual([[null, undefined], [LIVE, undefined]]);
+  });
+
   test("tasks leaves out research, plans and steps, and requests only holds his own", () => {
     const s = setup();
     const own = s.ask("mine");
