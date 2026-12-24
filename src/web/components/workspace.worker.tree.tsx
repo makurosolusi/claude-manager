@@ -4,6 +4,7 @@ import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
+import { actOfTool } from "@/lib/act.ts";
 import { fmtTokens } from "@/lib/format.ts";
 import { personaFor } from "@/lib/workspace.persona.ts";
 import { botStateOf, taskText } from "@/lib/workspace.team.ts";
@@ -34,11 +35,12 @@ function WorkerRow({ w, ctx, depth }: { w: WorkerView; ctx: TreeContext; depth: 
   const tone = STATE_TONE[state];
   const nick = personaFor(w.type, ctx.pool).nickname;
   const live = state === "working";
-  const step = live ? stepWords(ctx.groups?.find((g) => g.parentToolUseId === w.toolUseId)?.lastTool ?? w.lastTool) : null;
+  const tool = ctx.groups?.find((g) => g.parentToolUseId === w.toolUseId)?.lastTool ?? w.lastTool;
+  const step = live ? stepWords(tool) : null;
   const label = taskText(workerLabel(w), ctx.hidePaths);
   const body = (
     <>
-      <Face role={w.type} size={20} working={live} />
+      <Face role={w.type} size={20} act={live ? actOfTool(tool) : undefined} />
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <span className="truncate"><span className="font-medium">{nick}</span><span className="text-muted-foreground"> · {w.type}{label !== w.type ? ` · ${label}` : ""}</span></span>
         {step && <span className="truncate text-tone-info-fg">{step}…</span>}

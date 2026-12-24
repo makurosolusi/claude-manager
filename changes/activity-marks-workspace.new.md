@@ -1,0 +1,1 @@
+Across the workspace (project list, Working now, helpers, plan, journey, minimized chats) each activity now has its own picture, so you see at a glance what is working, waiting for you or failed. [Open Workspace](#/workspace)

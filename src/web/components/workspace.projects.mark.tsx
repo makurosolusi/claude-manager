@@ -1,8 +1,9 @@
 import { Fragment } from "react";
-import { Loader2 } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
+import { actOfMark } from "@/lib/act.ts";
 import { botIcon } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import type { Markers } from "@/lib/workspace.sidebar.model.ts";
@@ -17,14 +18,12 @@ const SAY = words(
 // The marks of the left column. Three states get one: working, waiting on the owner, failed; a project with a chat at hand and
 // none of them has a green dot. Everything else is said in words under the title.
 
-const DOT: Record<"waiting" | "failed", string> = { waiting: "bg-tone-warning", failed: "bg-tone-danger" };
 export const MARK_TEXT: Record<Mark, string> = { working: "text-tone-info-fg", waiting: "text-tone-warning-fg", failed: "text-tone-danger-fg" };
 
 /** A mark; `alone` when no words stand beside it, so it is named for screen readers. */
 export function StateMark({ mark, alone }: { mark: Mark; alone?: boolean }) {
   const name = alone ? { role: "img", "aria-label": STATE_SAY()[mark] } : { "aria-hidden": true };
-  return mark === "working" ? <Loader2 data-mark={mark} {...name} className="size-3 flex-none text-tone-info-fg motion-safe:animate-spin" />
-    : <span data-mark={mark} {...name} className={cn("mx-0.5 size-2 flex-none rounded-full", DOT[mark])} />;
+  return <span data-mark={mark} {...name} className="inline-flex flex-none"><ActMark act={actOfMark(mark)} size={12} /></span>;
 }
 
 /** The mark a group header, a strip tile or the bell shows for many chats: the most urgent. */

@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Face, TeamView, type TeamProps } from "@/components/workspace.team.tsx";
+import { actOfTool } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { workingFirst } from "@/lib/workspace.team.ts";
@@ -30,7 +31,7 @@ export function TeamFaces(team: TeamProps) {
     <details className="group/team min-w-0">
       <summary title={SAY().show} className={cn("flex min-h-8 cursor-pointer list-none flex-col gap-1.5 rounded-md p-1 hover:bg-accent/50 max-sm:min-h-11 [&::-webkit-details-marker]:hidden", FOCUS)}>
         <span aria-hidden className="flex min-w-0 flex-wrap gap-1.5">
-          {workingFirst(team.bots).map((b) => <span key={b.name} data-face={b.name} title={b.nickname ?? b.name} className="inline-flex"><Face role={b.name} size={22} working={b.state === "working"} /></span>)}
+          {workingFirst(team.bots).map((b) => <span key={b.name} data-face={b.name} title={b.nickname ?? b.name} className="inline-flex"><Face role={b.name} size={22} act={b.state === "working" ? actOfTool(b.worker?.lastTool) : undefined} /></span>)}
         </span>
         <span className="flex items-center gap-1 text-xs text-muted-foreground">{SAY().line(freeOf(team.bots), team.bots.length)}<ChevronRight aria-hidden className="size-3 shrink-0 group-open/team:rotate-90 motion-safe:transition-transform" /></span>
       </summary>

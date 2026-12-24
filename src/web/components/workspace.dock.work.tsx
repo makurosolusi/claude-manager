@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, Ban } from "lucide-react";
 import type { Board, Step } from "../../board/board.types.ts";
-import { LiveDot } from "@/components/live.dot.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
@@ -78,7 +78,7 @@ function checkRow(s: Step, his: boolean): Row {
   return { key: s.id, step: s, reason: s.why?.startsWith(`${STUCK_WHY}:`) ? `${said}. ${s.why}.` : t.checks(said) };
 }
 
-/** One task row, a link to the Tasks tab. `live`: a pulsing dot (in progress). */
+/** One task row, a link to the Tasks tab. `live`: the working picture (in progress). */
 function WorkRow({ step, reason, tone, live = false }: Omit<Row, "key">) {
   const taskHref = useTaskHref();
   const Icon = tone && TONE_ICON[tone];
@@ -89,7 +89,7 @@ function WorkRow({ step, reason, tone, live = false }: Omit<Row, "key">) {
         <span title={title} className="line-clamp-2 min-w-0 break-words">{title}</span>
         <span className={cn("flex min-w-0 items-center gap-1 text-xs", tone ? TONE_CLASSES[tone].text : "text-muted-foreground")}>
           {Icon && <Icon aria-hidden className="size-3.5 shrink-0 self-start" />}
-          {live && <LiveDot label={SAY().live} />}
+          {live && <><ActMark act="think" size={12} /><span className="sr-only">{SAY().live}</span></>}
           <span title={reason} className={cn("min-w-0", tone ? "line-clamp-2 break-words" : "truncate")}>{reason}</span>
         </span>
       </a>

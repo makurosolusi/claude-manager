@@ -3,6 +3,7 @@ import { ENDED } from "@/components/activity.outcome.tsx";
 import { TeamStrip, type TeamStripProps } from "@/components/activity.team.tsx";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
+import { actOfTool } from "@/lib/act.ts";
 import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { plainTaskTitle } from "@/lib/worker.title.ts";
 import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
@@ -32,7 +33,7 @@ export function jumpToDelegation(toolUseId: string): void {
 }
 
 const CHIP = "flex h-7 w-48 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0";
-const CHIP_ROW = "flex min-h-8 max-sm:min-h-11 w-full min-w-0 items-center gap-2 rounded-md border bg-background py-1 pr-2 pl-1.5 text-left text-sm"; // pl-1.5: the working face's ring is drawn outside its box and must stay inside the card
+const CHIP_ROW = "flex min-h-8 max-sm:min-h-11 w-full min-w-0 items-center gap-2 rounded-md border bg-background py-1 pr-2 pl-1.5 text-left text-sm"; // pl-1.5: the face's badge is drawn outside its box and must stay inside the card
 const who = (b: ActiveBot) => `${b.nickname}${b.task ? `, ${plainTaskTitle(b.task)}` : ""}, ${b.step}`;
 const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
 /** A working bot's face, name, task (else step) and time. A strip chip folds to its face on a phone; a dock row has the width and keeps its text. */
@@ -41,7 +42,7 @@ const BotChip = ({ bot: b, row }: { bot: ActiveBot; row?: boolean }) => {
     // Line 1: "Rita (coder)" and the time (never wraps). Line 2: what it works on, two lines at most (the full text is the tooltip).
     return (
       <>
-        <Face role={b.name} size={22} working />
+        <Face role={b.name} size={22} act={actOfTool(b.tool)} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-baseline gap-1">
             <span className="min-w-0 flex-1 truncate font-medium">{b.nickname} <span className="font-normal text-muted-foreground">({b.name})</span></span>
@@ -54,7 +55,7 @@ const BotChip = ({ bot: b, row }: { bot: ActiveBot; row?: boolean }) => {
   }
   return (
     <>
-      <Face role={b.name} size={22} working />
+      <Face role={b.name} size={22} act={actOfTool(b.tool)} />
       <span className="shrink-0 font-medium max-sm:hidden">{b.nickname}</span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground max-sm:hidden">{b.task ? plainTaskTitle(b.task) : b.step}</span>
       <span className="shrink-0 text-muted-foreground max-sm:hidden"><Elapsed since={b.since} /></span>

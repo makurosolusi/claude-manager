@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { Activity, Bell, Bot, Ellipsis, MessagesSquare, MoonStar, NotebookPen, PanelRight, Timer, Users, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { BreakButton } from "@/components/break.button.tsx";
 import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/components/companion.layer.tsx";
 import { InstallEntry } from "@/components/install.app.tsx";
@@ -184,7 +185,7 @@ export function HeaderIcons({ facts, overview, messages, jobs, working, sleep }:
   const { asleep } = facts;
   return (
     <div data-header-icons="" className="contents">
-      {overview && <IconButton label={`${t.overview}: ${overview.open ? t.shown : t.hidden}`} pressed={overview.open} onClick={overview.toggle} className="relative"><Activity aria-hidden className="size-4" />{facts.live && <LiveDot label={t.chatWorks} className="absolute top-1 right-1" />}</IconButton>}
+      {overview && <IconButton label={`${t.overview}: ${overview.open ? t.shown : t.hidden}`} pressed={overview.open} onClick={overview.toggle} className="relative"><Activity aria-hidden className="size-4" />{facts.live && <><ActMark act="think" size={10} className="absolute top-0.5 right-0.5" /><span className="sr-only">{t.chatWorks}</span></>}</IconButton>}
       <span className="relative inline-flex">
         <IconButton id={WORKING_ICON_ID} label={`${t.working}: ${facts.presence}`} kbd={WORKING_KEY} aria-haspopup="dialog" onClick={() => press(WORKING_ID)} className="relative"><Users aria-hidden className="size-4" /><HeaderBadge mark={facts.atWork > 0 ? { text: badgeText(facts.atWork), tone: "neutral" } : null} /></IconButton>
         {working}

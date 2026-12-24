@@ -2,7 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { AlarmClock, Check, ChevronRight, RotateCcw } from "lucide-react";
 import { NEXT_SESSION } from "../../reminders/reminder.types.ts";
 import { countdown, runningFor } from "@/components/jobs.float.list.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
 import { ReminderRow } from "@/components/reminders.float.list.tsx";
 import { RemindLine, type Added } from "@/components/reminder.line.tsx";
 import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
@@ -120,7 +120,7 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
     <li className={ROW}>
       <a href={hashHref(`/jobs/${job.id}`)} title={job.brief} className={TITLE}><span className="truncate">{job.brief}</span></a>
       <div className={LINE}>
-        {live && <LiveDot label={t.live} />}
+        {live && <><ActMark act="think" size={12} /><span className="sr-only">{t.live}</span></>}
         <span title={why} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[live ? "info" : "danger"].text)}>{why}</span>
         {!live && onRun && <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
       </div>
