@@ -96,8 +96,11 @@ describe("tasks.requests", () => {
     s.db.run("UPDATE tasks SET status = 'blocked', why = 'SEV2 rollback jargon' WHERE id = ?", [stuck.id]);
     addHistory(s.db, stuck.id, { kind: "status", old: "todo", new: "blocked", why: "SEV2 rollback jargon" }, "test", NOW);
     const [b, c, a] = (await s.page()).days[0]!.rows;
-    expect(a).toMatchObject({ state: "cancelled", done: 0, total: 0, closedAt: expect.any(Number) });
+    expect(a).toMatchObject({ state: "cancelled", done: 0, total: 0, closedAt: expect.any(Number), result: "dropped" });
     expect(c).toMatchObject({ state: "checking", closedAt: null });
+    expect(c).not.toHaveProperty("result");
+    s.db.run("UPDATE tasks SET result = 'Halaman lama dibuang.' WHERE id = ?", [dropped.id]);
+    expect((await s.page()).days[0]!.rows[2]!.result).toBe("Halaman lama dibuang.");
     expect(b).toMatchObject({ state: "stuck", last: { text: "Stuck: ship the settings page", say: { key: "stuck", what: "ship the settings page" } } });
     expect(JSON.stringify(b)).not.toContain("jargon");
   });

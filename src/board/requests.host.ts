@@ -94,6 +94,9 @@ function reading(db: Database, chatOf: ChatOf, now: number) {
   };
 }
 
+/** What a closed request came to; one closed before results were kept reads as its code. */
+const resultOf = (t: Task): { result?: string } => (isOpen(t.status) ? {} : { result: t.result ?? (t.status === "done" ? "finished" : "dropped") });
+
 function rowsOf(db: Database, chatOf: ChatOf, now: number) {
   const read = reading(db, chatOf, now);
   return (e: Entry): RequestRow => {
@@ -111,6 +114,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       key: `T:${task.id}`, id: task.id, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
+      ...resultOf(task),
     };
   };
 }
@@ -165,10 +169,11 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
 export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: number): RequestDetail {
   const found = Number.isSafeInteger(id) ? db.query<{ id: number }, [number]>(`SELECT id FROM tasks WHERE id = ? AND ${OWNER_REQUEST}`).get(id as number) : null;
   if (!found) throw new CliError(`no request ${Number.isSafeInteger(id) ? `T-${id}` : "?"}`, 1, "not_found");
-  const { journey } = reading(db, chatOf, now)(getTask(db, found.id)!, false);
+  const task = getTask(db, found.id)!;
+  const { journey } = reading(db, chatOf, now)(task, false);
   const messages = db.query<{ managerId: string; at: number; text: string }, [number]>(
     "SELECT manager_id AS managerId, at, text FROM task_inbox WHERE task_id = ? AND state IN ('filed','merged') ORDER BY at, id",
   ).all(found.id).map((m) => ({ ...m, text: stripPointing(m.text) }));
   const decisions = decisionsOf(db, found.id);
-  return { journey, messages, ...(decisions.length ? { decisions } : {}) };
+  return { journey, messages, ...(decisions.length ? { decisions } : {}), ...resultOf(task) };
 }

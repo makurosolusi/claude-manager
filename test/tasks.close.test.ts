@@ -100,6 +100,17 @@ describe("tasks.close (host verb)", () => {
     expect(s.call("tasks.close", { managerId: MID, ids: [mine], as: "cancelled", reason: "stale" }).tasks[0]!.status).toBe("cancelled");
   });
 
+  test("the result is one masked line, never only an id, and reopening clears it", () => {
+    const s = setup();
+    const id = s.add("review");
+    const close = (result: string) => s.call("tasks.close", { managerId: MID, ids: [id], as: "done", reason: "merged", evidence: "a1b2c3d", result });
+    for (const bad of [" ", "T-12", "a1b2c3d", "#4, 9f8e7d6c5b", "x".repeat(201)]) expect(fails(() => close(bad))).toBeInstanceOf(CliError);
+    const task = close("Tombol keluar ada\ndi atas, kunci sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345").tasks[0]!;
+    expect(task.result).toStartWith("Tombol keluar ada di atas, kunci ");
+    expect(task.result).not.toContain("abcdefghijklmnop");
+    expect(s.call("tasks.status", { id, status: "todo", from: "done", by: "owner:loopback" }).task.result).toBeNull();
+  });
+
   test("reason is required; evidence is required for done", () => {
     const s = setup();
     const id = s.add("review");
@@ -168,10 +179,22 @@ describe("tasks_close MCP tool", () => {
     return { calls, run: async (a: Record<string, unknown>) => { const r = await t.handler(a); return { error: r.isError === true, text: r.content[0]!.text }; } };
   }
 
+  const answer = (source: string) => (r: HostCall) => (r.verb === "tasks.get" ? { task: { source, parentId: null } } : { tasks: [{ id: 4 }] });
+
   test("closes through the host as this manager", async () => {
-    const { calls, run } = tool(() => ({ tasks: [{ id: 4 }] }));
+    const { calls, run } = tool(answer("manager"));
     expect(await run({ ids: [4], as: "cancelled", reason: "duplicate of T-3" })).toEqual({ error: false, text: "Closed as cancelled: T-4." });
-    expect(calls).toEqual([{ verb: "tasks.close", args: { managerId: MID, ids: [4], as: "cancelled", reason: "duplicate of T-3" } }]);
+    expect(calls.at(-1)).toEqual({ verb: "tasks.close", args: { managerId: MID, ids: [4], as: "cancelled", reason: "duplicate of T-3" } });
+  });
+
+  test("an owner request is not closed without a result", async () => {
+    const { calls, run } = tool(answer("owner"));
+    const refused = await run({ ids: [4], as: "cancelled", reason: "stale" });
+    expect(refused.error).toBe(true);
+    expect(refused.text).toContain("T-4: the owner asked for this. Give `result`");
+    expect(calls.map((c) => c.verb)).toEqual(["tasks.get"]);
+    expect((await run({ ids: [4], as: "cancelled", reason: "stale", result: "Tidak jadi dibuat." })).error).toBe(false);
+    expect(calls.at(-1)!.args).toMatchObject({ result: "Tidak jadi dibuat." });
   });
 
   test("bad fields never reach the host", async () => {
