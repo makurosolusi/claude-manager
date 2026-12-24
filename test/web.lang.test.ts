@@ -22,6 +22,9 @@ const DONE: readonly string[] = [
   "components/activity.outcome.tsx",
   "components/activity.team.compact.tsx",
   "components/activity.team.tsx",
+  "components/agent.copy.tsx",
+  "components/agent.permissions.tsx",
+  "components/agents.columns.tsx",
   "components/answer.parts.tsx",
   "components/answers.log.tsx",
   "components/approval.actions.tsx",
@@ -57,6 +60,7 @@ const DONE: readonly string[] = [
   "components/dock.resize.tsx",
   "components/empty.state.tsx",
   "components/face.stack.tsx",
+  "components/facet.filter.tsx",
   "components/files.tree.cells.tsx",
   "components/job.form.advanced.tsx",
   "components/job.form.limits.tsx",
@@ -68,6 +72,7 @@ const DONE: readonly string[] = [
   "components/job.toast.tsx",
   "components/jobs.float.list.tsx",
   "components/jobs.float.tsx",
+  "components/manager.abilities.tsx",
   "components/manager.chat.composer.tsx",
   "components/manager.chat.empty.tsx",
   "components/manager.chat.list.tsx",
@@ -124,10 +129,13 @@ const DONE: readonly string[] = [
   "components/panel.section.tsx",
   "components/people.list.tsx",
   "components/people.view.tsx",
+  "components/policy.authority.scope.tsx",
   "components/policy.decisions.tsx",
   "components/policy.request.card.tsx",
   "components/presence.menu.tsx",
   "components/presence.pill.tsx",
+  "components/protection.card.tsx",
+  "components/protection.cells.tsx",
   "components/protection.notices.tsx",
   "components/read.error.tsx",
   "components/readonly.chip.tsx",
@@ -167,6 +175,7 @@ const DONE: readonly string[] = [
   "components/speech.controls.tsx",
   "components/subtitle.bar.tsx",
   "components/table.pagination.tsx",
+  "components/table.toolbar.tsx",
   "components/tasks.activity.tsx",
   "components/tasks.analytics.table.tsx",
   "components/tasks.analytics.tsx",
@@ -325,6 +334,7 @@ const DONE: readonly string[] = [
   "components/workspace.worker.panel.tsx",
   "components/workspace.worker.relay.tsx",
   "components/workspace.worker.tree.tsx",
+  "lib/abilities.text.ts",
   "lib/act.ts",
   "lib/activity.feed.ts",
   "lib/activity.strip.ts",
@@ -467,7 +477,7 @@ const DONE: readonly string[] = [
 ];
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
-  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "Meta+, Control+,", "Ctrl+,", "Ctrl+\\\\", "Ctrl K", "claude-manager run", "claude auth login", "claude --resume 9"]);
+  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "Meta+, Control+,", "Ctrl+,", "Ctrl+\\\\", "Ctrl K", "claude-manager run", "claude-manager dashboard", "claude auth login", "claude --resume 9"]);
 const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));
