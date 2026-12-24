@@ -6,6 +6,7 @@ import { botName, managerPersona, presenceOf, type Presence } from "./bot.person
 import { isRunning } from "./divisions.view.ts";
 import { fmtProject } from "./format.ts";
 import { managerStatus } from "./managers.status.ts";
+import { words } from "../../lang/lang.ts";
 
 // Who is busy right now, by agent name: the running managers themselves and the workers they launched. UI only.
 
@@ -46,12 +47,24 @@ export function workingFor(managers: readonly ManagerRow[], workers: Readonly<Re
   return [...new Set((workers[managerId] ?? []).filter((w) => ACTIVE.has(w.status)).map((w) => w.type))];
 }
 
-/** "Working for Max on proj/shop-web", "Idle on proj/shop-web" (a manager), or null when the bot is not live. */
+const SAY = words(
+  {
+    working: "Working", needs: "Needs you", idle: "Idle", on: (state: string, project: string) => `${state} on ${project}`,
+    workingFor: (who: string, project: string) => `Working for ${who} on ${project}`,
+  },
+  {
+    working: "Bekerja", needs: "Menunggu Anda", idle: "Diam", on: (state, project) => `${state} di ${project}`,
+    workingFor: (who, project) => `Bekerja untuk ${who} di ${project}`,
+  },
+);
+
+/** "Working for Max on proj/shop-web","Idle on proj/shop-web" (a manager), or null when the bot is not live. */
 export function liveLine(name: string, live: LiveBot | undefined): string | null {
   if (!live || live.presence === "offline") return null;
-  if (live.manager === name) return `${live.presence === "working" ? "Working" : live.presence === "waiting" ? "Needs you" : "Idle"} on ${live.project}`;
+  const t = SAY();
+  if (live.manager === name) return t.on(live.presence === "working" ? t.working : live.presence === "waiting" ? t.needs : t.idle, live.project);
   const who = live.manager.endsWith("manager") ? managerPersona(live.manager).nickname : botName(live.manager);
-  return `Working for ${who} on ${live.project}`;
+  return t.workingFor(who, live.project);
 }
 
 /**

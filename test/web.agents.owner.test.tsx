@@ -201,7 +201,7 @@ describe("team header and empty state", () => {
   test("manager, worker count, active count", () => {
     const manager = mk({ name: "manager", kind: "preset", tier: "think", scopes: installed });
     const html = renderToStaticMarkup(<AgentsTeamHeader rows={[manager, preset, { ...custom, status: "disabled" }]} />);
-    for (const s of ["Your manager", "Max", "2 workers", "1 active", "in 30 days"]) expect(html).toContain(s);
+    for (const s of ["Your manager", "Max", "2 helpers", "1 active", "in 30 days"]) expect(html).toContain(s);
     expect(renderToStaticMarkup(<AgentsTeamHeader rows={[preset]} />)).toContain("Not installed");
   });
   test("the empty team shows the install command with a copy button", () => {

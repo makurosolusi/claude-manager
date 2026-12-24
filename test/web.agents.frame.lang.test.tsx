@@ -1,0 +1,73 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { AgentsBulkBar } from "../src/web/components/agents.bulk.bar.tsx";
+import { AgentsCompare } from "../src/web/components/agents.compare.tsx";
+import { AgentsHierarchy } from "../src/web/components/agents.hierarchy.tsx";
+import { AgentsInsight } from "../src/web/components/agents.insight.tsx";
+import { AgentsList, useAgentsView } from "../src/web/components/agents.list.tsx";
+import { AgentsMoreMenu, AgentsTabs, tabAbout } from "../src/web/components/agents.tabs.tsx";
+import { AgentsTeamHeader, TeamEmpty } from "../src/web/components/agents.team.header.tsx";
+import { DETAIL_TABS, sourceBadge } from "../src/web/lib/agents.facets.ts";
+import { affectedBy } from "../src/web/lib/agents.hierarchy.ts";
+import { builtinInsight } from "../src/web/lib/agents.insight.ts";
+import { liveLine } from "../src/web/lib/agents.live.ts";
+import { levelLabel, toolsLabel } from "../src/web/lib/agents.table.ts";
+import { NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
+import { AgentsPage } from "../src/web/pages/agents.page.tsx";
+import { builtin, installed, mk, preset } from "./web.agents.fixture.ts";
+
+beforeAll(() => setCurrentLang("id"));
+afterAll(() => setCurrentLang("en"));
+
+const noop = () => {};
+const manager = mk({ name: "manager", kind: "preset", tier: "think", scopes: installed });
+
+function List({ layout }: { layout: "cards" | "table" }) {
+  const params = new URLSearchParams(`layout=${layout}`);
+  const view = useAgentsView(params, "team");
+  return (
+    <AgentsList tab="team" params={params} view={view} rows={[manager, preset]} data={undefined} ctx={{ market: new Map(), divisions: [] }}
+      divisions={[{ id: "default", name: "Default" }]} empty={null} summary={null} card={() => null} menu={() => null} loading={false} onRetry={noop} />
+  );
+}
+
+describe("the frame of the Agents page in Indonesian", () => {
+  test("no English original is left in what it draws", () => {
+    const html = [
+      <AgentsPage since=""range="30d" dataVersion={0} params={new URLSearchParams()} tiers={undefined} roles={[]} />,
+      <AgentsTabs tab="team" params={new URLSearchParams()} />,
+      <AgentsMoreMenu hireHref="#/agents" />,
+      <AgentsTeamHeader rows={[manager, preset]} />,
+      <TeamEmpty />,
+      <List layout="cards" />,
+      <List layout="table" />,
+      <AgentsBulkBar rows={[preset]} shown={[preset, manager]} ops={{} as never} onSelect={noop} />,
+      <AgentsCompare names={["nobody"]} items={[]} write usesOf={() => ({ rows: [] })} onRemove={noop} onClear={noop} />,
+      <AgentsInsight insight={{ text: "x", preferCoder: true }} write onNotice={noop} />,
+      <AgentsHierarchy items={[preset]} tiers={undefined} write onEdit={noop} />,
+    ].map((node) => renderToStaticMarkup(node)).join("\n");
+    for (const english of [
+      "My team", "Available", "Agent sections", "More ways to add agents", "Browse market", "Hire from a plugin", "Loading…", "Agents on a team",
+      "Your team", "Your manager", "Not installed", "No agents yet", "Copy install command", "in 30 days",
+      "Search name", "Search agents", "Recently used", ">Sort", "Layout", ">Grid<", ">List<", "Source", ">Division<","Has update", "No tier", "Main agent", "Actions",
+      "Selected agents", "selected<", "Select all", "Add to division", "Disable…", "Remove…", "Clear selection",
+      "Clear compare", "No agent with this name", "from compare", "Prefer coder for coding work", "Insight",
+      "Hierarchy", "You (owner)", "No main agent", "Loading tier models",
+    ]) expect(html.match(new RegExp(`.{0,80}${english.replace(/[()]/g, "\\$&")}.{0,40}`))?.[0]).toBeUndefined();
+    for (const indonesian of ["Tim saya", "Tim Anda", "Cari nama", "agent dipilih", "Bandingkan", "Susunan"]) expect(html).toContain(indonesian);
+  });
+
+  test("the words the helpers build follow the language", () => {
+    expect(NAV_GROUPS[1]!.items[0]!.tabs!.map((t) => t.label)).toEqual(["Manager", "Agent", "Divisi"]);
+    expect(NAV_GROUPS[1]!.items[0]!.action!.label).toBe("Rekrut");
+    expect(tabAbout("usage")).toStartWith("Biaya");
+    expect(DETAIL_TABS[0].label).toBe("Ringkasan");
+    expect(sourceBadge(builtin)).toBe("Bawaan");
+    expect(levelLabel("main")).toBe("Agent utama");
+    expect(toolsLabel({ name: "a", source: "file", tools: null, disallowed_tools: null })).toBe("Semua alat");
+    expect(liveLine("manager", { presence: "idle", manager: "manager", managerId: "1", project: "p/q" })).toBe("Diam di p/q");
+    expect(affectedBy("basic", []).at(-1)!.label).toStartWith("Semua sesi");
+    expect(builtinInsight([builtin])!.text).toContain("dalam 30 hari");
+  });
+});

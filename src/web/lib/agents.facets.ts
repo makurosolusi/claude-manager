@@ -4,11 +4,28 @@ import type { InstalledView } from "../../server/market.types.ts";
 import { AGENT_SOURCES, agentTableOptions, runCards } from "@/lib/agents.table.ts";
 import { ownerLabel } from "@/lib/agents.owner.ts";
 import { runClientTable, type ClientTableOptions, type ClientTableResult, type ClientTableState } from "@/lib/table.client.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    sources: { preset: "claude-manager preset", yours: "Yours", market: "Hired from market", plugin: "Hired from plugin", builtin: "Built-in", external: "Plugin or project only" },
+    preset: "Preset", marketBadge: (version: string | undefined, by: string) => `Market${version ? ` v${version}` : ""} by ${by}`,
+    pluginBadge: (name: string) => `Plugin ${name}`, fromFile: "Hired from a file",
+    overview: "Overview", prompt: "Prompt", tools: "Tools & permissions", model: "Model & effort", source: "Source", usage: "Usage", danger: "Danger zone",
+  },
+  {
+    sources: { preset: "Preset claude-manager", yours: "Milik Anda", market: "Direkrut dari market", plugin: "Direkrut dari plugin", builtin: "Bawaan", external: "Hanya plugin atau proyek" },
+    preset: "Preset", marketBadge: (version, by) => `Market${version ? ` v${version}` : ""} dari ${by}`,
+    pluginBadge: (name) => `Plugin ${name}`, fromFile: "Direkrut dari file",
+    overview: "Ringkasan", prompt: "Prompt", tools: "Alat & izin", model: "Model & usaha", source: "Sumber", usage: "Pemakaian", danger: "Zona bahaya",
+  },
+);
 
 /** Where an agent comes from, for the Source facet and the card's source badge. */
 export type AgentSource = (typeof AGENT_SOURCES)[number];
-export const SOURCE_LABEL: Record<AgentSource, string> = {
-  preset: "claude-manager preset", yours: "Yours", market: "Hired from market", plugin: "Hired from plugin", builtin: "Built-in", external: "Plugin or project only",
+export const SOURCE_LABEL: Readonly<Record<AgentSource, string>> = {
+  get preset() { return SAY().sources.preset; }, get yours() { return SAY().sources.yours; }, get market() { return SAY().sources.market; },
+  get plugin() { return SAY().sources.plugin; }, get builtin() { return SAY().sources.builtin; }, get external() { return SAY().sources.external; },
 };
 
 /** Source of a row: presets, hired copies (market, or plugin/file), your own, Claude Code's built-ins, or a plugin/project agent not hired yet. */
@@ -24,11 +41,12 @@ export function sourceKey(r: Pick<AgentRow, "kind" | "source" | "origin" | "hire
 export function sourceBadge(r: Pick<AgentRow, "name" | "kind" | "source" | "origin" | "hired_from">): string {
   const s = sourceKey(r);
   const h = r.hired_from;
-  if (s === "preset") return "Preset";
-  if (s === "market") return `Market${h!.version ? ` v${h!.version}` : ""} by ${h!.ref.split("/").at(-2) ?? h!.ref}`;
-  if (s === "plugin") return h!.source === "plugin" ? `Plugin ${h!.ref.split(":")[0]}` : "Hired from a file";
-  if (s === "builtin") return "Built-in";
-  return s === "yours" ? "Yours" : ownerLabel(r);
+  const t = SAY();
+  if (s === "preset") return t.preset;
+  if (s === "market") return t.marketBadge(h!.version ?? undefined, h!.ref.split("/").at(-2) ?? h!.ref);
+  if (s === "plugin") return h!.source === "plugin" ? t.pluginBadge(h!.ref.split(":")[0]!) : t.fromFile;
+  if (s === "builtin") return t.sources.builtin;
+  return s === "yours" ? t.sources.yours : ownerLabel(r);
 }
 
 /** Market state of the pool's market-hired agents, by local name. */
@@ -91,8 +109,9 @@ export function saveLayout(l: AgentsLayout): void {
 
 /** Tabs of the agent page, in order; `?tab=` picks one. */
 export const DETAIL_TABS = [
-  { id: "overview", label: "Overview" }, { id: "prompt", label: "Prompt" }, { id: "tools", label: "Tools & permissions" }, { id: "model", label: "Model & effort" },
-  { id: "source", label: "Source" }, { id: "usage", label: "Usage" }, { id: "danger", label: "Danger zone" },
+  { id: "overview", get label() { return SAY().overview; } }, { id: "prompt", get label() { return SAY().prompt; } },
+  { id: "tools", get label() { return SAY().tools; } }, { id: "model", get label() { return SAY().model; } },
+  { id: "source", get label() { return SAY().source; } }, { id: "usage", get label() { return SAY().usage; } }, { id: "danger", get label() { return SAY().danger; } },
 ] as const;
 export type DetailTab = (typeof DETAIL_TABS)[number]["id"];
 /** The open detail tab; unknown values fall back to Overview. */

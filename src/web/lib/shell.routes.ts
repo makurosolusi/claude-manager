@@ -5,8 +5,8 @@ import { words } from "../../lang/lang.ts";
 
 /** The left bar's own names, in the page's language when drawn. */
 const SAY = words(
-  { work: "Work", workspace: "Workspace", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings" },
-  { work: "Kerja", workspace: "Ruang kerja", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan" },
+  { work: "Work", workspace: "Workspace", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", hire: "Hire" },
+  { work: "Kerja", workspace: "Ruang kerja", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
 );
 
 /** Facts the shell asks once: a remote machine exists (its tab hides when false; unknown shows it), this computer reads feedback reports. */
@@ -48,10 +48,10 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: INBOX_PATH, get label() { return SAY().inbox; }, icon: NAV_ICON.messages },
   ] },
   { id: "manage", get label() { return SAY().manage; }, items: [
-    { path: "/managers", get label() { return SAY().team; }, icon: NAV_ICON.agents, badge: "needs", action: { label: "Hire", path: "/market" }, tabs: [
-      { path: "/managers", label: "Managers", also: ["/live", "/managers/needs-you", "/managers/work"] },
-      { path: "/agents", label: "Agents", also: ["/roles"] },
-      { path: "/divisions", label: "Divisions" },
+    { path: "/managers", get label() { return SAY().team; }, icon: NAV_ICON.agents, badge: "needs", action: { get label() { return SAY().hire; }, path: "/market" }, tabs: [
+      { path: "/managers", get label() { return SAY().managers; }, also: ["/live", "/managers/needs-you", "/managers/work"] },
+      { path: "/agents", get label() { return SAY().agents; }, also: ["/roles"] },
+      { path: "/divisions", get label() { return SAY().divisions; } },
     ] },
     { path: "/reminders", get label() { return SAY().schedule; }, icon: NAV_ICON.reminders, badge: "reminders", tabs: [
       { path: "/reminders", label: "Reminders" },

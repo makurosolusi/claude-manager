@@ -24,20 +24,41 @@ import { NAV_ICON, TIER_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import type { TierKey } from "@/lib/model.tier.ts";
 import { patchTable, tableParams, type TableState } from "@/lib/table.query.ts";
 import { facetOptions, useTableView, type TableView } from "@/lib/use.table.view.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Card grid: one column on phones, as many 300 px columns as fit above. */
 const GRID = "grid gap-4 grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(300px,1fr))]";
 const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-const KIND_LABEL: Record<string, string> = { preset: "claude-manager", custom: "Yours", external: "Other owner" };
+const SAY = words(
+  {
+    kinds: { preset: "claude-manager", custom: "Yours", external: "Other owner" } as Record<string, string>,
+    pinned: "Pinned", on: "On", off: "Off",
+    name: "Name", recent: "Recently used", mostRequests: "Most requests", highestCost: "Highest cost",
+    loading: "Loading agents", select: "Select", actions: "Actions", noTier: "No tier", tier: "Tier", owner: "Owner", scope: "Scope", noGrouping: "No grouping",
+    source: "Source", division: "Division", status: "Status", update: "Has update", hasUpdate: "Has an update", upToDate: "Up to date",
+    failed: (why: string) => `Couldn't load agents. ${why}`, search: "Search name, description or tool…", searchLabel: "Search agents",
+    sort: "Sort", layout: "Layout", grid: "Grid", list: "List", agents: "Agents", noun: "agents", retry: "Try again",
+  },
+  {
+    kinds: { preset: "claude-manager", custom: "Milik Anda", external: "Pemilik lain" } as Record<string, string>,
+    pinned: "Dikunci", on: "Aktif", off: "Mati",
+    name: "Nama", recent: "Terakhir dipakai", mostRequests: "Permintaan terbanyak", highestCost: "Biaya tertinggi",
+    loading: "Memuat agent", select: "Pilih", actions: "Aksi", noTier: "Tanpa tier", tier: "Tier", owner: "Pemilik", scope: "Cakupan", noGrouping: "Tanpa kelompok",
+    source: "Sumber", division: "Divisi", status: "Status", update: "Pembaruan", hasUpdate: "Ada pembaruan", upToDate: "Sudah terbaru",
+    failed: (why) => `Agent gagal dimuat. ${why}`, search: "Cari nama, deskripsi, atau alat…", searchLabel: "Cari agent",
+    sort: "Urutkan", layout: "Tampilan", grid: "Kotak", list: "Daftar", agents: "Agent", noun: "agent", retry: "Coba lagi",
+  },
+);
 const KINDS = ["preset", "custom", "external"], TIERS = ["think", "work", "basic", TIER_PINNED, TIER_NONE];
 const SCOPES = ["user", "project", "both", "none"], STATUSES = ["enabled", "disabled"];
-const opts = (vs: readonly string[]) => vs.map((value) => ({ value, label: KIND_LABEL[value] ?? (value === TIER_PINNED ? "Pinned" : value === "enabled" ? "On" : value === "disabled" ? "Off" : cap(value)), icon: Object.hasOwn(TIER_ICON, value) ? TIER_ICON[value as TierKey] : undefined }));
+const opts = (vs: readonly string[]) => vs.map((value) => ({ value, label: SAY().kinds[value] ?? (value === TIER_PINNED ? SAY().pinned : value === "enabled" ? SAY().on : value === "disabled" ? SAY().off : cap(value)), icon: Object.hasOwn(TIER_ICON, value) ? TIER_ICON[value as TierKey] : undefined }));
 /** Phones: the filter chip row scrolls sideways; its right edge fades so it is clear more chips follow. */
 const CHIPS_FADE = "max-sm:[&_.overflow-x-auto]:[mask-image:linear-gradient(to_right,#000_80%,transparent)] max-sm:[&_.overflow-x-auto]:pr-10";
 
 /** Sort choices of the grid (the list sorts from its column headers). */
 export const SORTS = [
-  { value: "name:asc", label: "Name" }, { value: "last:desc", label: "Recently used" }, { value: "requests:desc", label: "Most requests" }, { value: "cost:desc", label: "Highest cost" },
+  { value: "name:asc", get label() { return SAY().name; } }, { value: "last:desc", get label() { return SAY().recent; } },
+  { value: "requests:desc", get label() { return SAY().mostRequests; } }, { value: "cost:desc", get label() { return SAY().highestCost; } },
 ] as const;
 
 /** Table (List) when the URL says `layout=table` or names a group (old links), Grid when it says `layout=cards`, else the saved choice. */
@@ -79,7 +100,7 @@ interface Props {
 
 function Skeleton() {
   return (
-    <div role="status" aria-busy="true" aria-label="Loading agents" className={GRID}>
+    <div role="status" aria-busy="true" aria-label={SAY().loading}className={GRID}>
       {[0, 1, 2, 3].map((i) => (
         <div key={i} className="flex h-64 flex-col gap-3 rounded-xl border p-4">
           <div className="flex gap-3"><div className="size-16 shrink-0 rounded-full bg-muted motion-safe:animate-pulse sm:size-24" /><div className="flex flex-1 flex-col gap-2"><div className="h-5 w-1/2 rounded bg-muted motion-safe:animate-pulse" /><div className="h-4 w-3/4 rounded bg-muted motion-safe:animate-pulse" /></div></div>
@@ -94,6 +115,7 @@ function Skeleton() {
 /** One tab's agents with search, facets and sort, as a card grid or as a list (table). */
 export function AgentsList({ tab, params, view, rows, data, ctx, divisions, roles, policy, empty, summary, card, select, menu, loading, stale, error, onRetry }: Props) {
   const { state } = view;
+  const say = SAY();
   const [saved, setSaved] = useState<AgentsLayout>(loadLayout);
   const table = isTableLayout(params, saved);
   const result = useMemo(() => {
@@ -103,13 +125,13 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
   }, [rows, table, JSON.stringify(state), ctx]);
   const rerouted = !!rows?.some((r) => (r.usage.rerouted_pct ?? 0) > 0);
   const columns = useMemo((): Column<AgentRow>[] => [
-    ...(select ? [{ id: "select", header: <span className="sr-only">Select</span>, width: "w-10", cell: select }] : []),
+    ...(select ? [{ id: "select", header: <span className="sr-only">{say.select}</span>, width: "w-10", cell: select }] : []),
     ...agentColumns(roles, data?.tiers, rerouted, state.group !== "tier", policy),
-    { id: "menu", header: <span className="sr-only">Actions</span>, align: "right" as const, width: "w-12", cell: menu },
+    { id: "menu", header: <span className="sr-only">{say.actions}</span>, align: "right" as const, width: "w-12", cell: menu },
   ], [roles, data?.tiers, rerouted, state.group, policy, select, menu]);
-  const label = (key: string) => (state.group !== "tier" ? KIND_LABEL[key] ?? cap(key) : key === TIER_NONE ? "No tier" : levelLabel(key, data?.tiers));
+  const label = (key: string) => (state.group !== "tier" ? say.kinds[key] ?? cap(key) : key === TIER_NONE ? say.noTier :levelLabel(key, data?.tiers));
   const grouping: ClientGrouping<AgentRow> = {
-    options: [{ value: "tier", label: "Tier" }, { value: "kind", label: "Owner" }, { value: "scope", label: "Scope" }, { value: "none", label: "No grouping" }],
+    options: [{ value: "tier", label: say.tier }, { value: "kind", label: say.owner }, { value: "scope", label: say.scope }, { value: "none", label: say.noGrouping }],
     of: (r) => { const key = agentGroupKey(state.group, r); return { key, label: label(key) }; },
     totals: (rs) => ({ requests: fmtInt(rs.reduce((a, r) => a + r.usage.requests, 0)), cost: <CostCell usd={rs.reduce((a, r) => a + r.usage.cost_usd, 0)} /> }),
   };
@@ -119,19 +141,19 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
   });
   const sources = AGENT_SOURCES.filter((s) => (tab === "team") === !["builtin", "external"].includes(s)).map((value) => ({ value, label: SOURCE_LABEL[value] }));
   const offered = [
-    facet("source", "Source", PackageOpen, sources),
+    facet("source", say.source, PackageOpen, sources),
     ...(tab === "team" ? [
-      facet("division", "Division", Network, divisions.map((d) => ({ value: d.id, label: d.name }))),
-      facet("tier", "Tier", UI_ICON.tier, opts(TIERS)),
-      facet("status", "Status", UI_ICON.check, opts(STATUSES)),
-      facet("update", "Has update", ArrowUpCircle, [{ value: "yes", label: "Has an update" }, { value: "no", label: "Up to date" }]),
+      facet("division", say.division, Network, divisions.map((d) => ({ value: d.id, label: d.name }))),
+      facet("tier", say.tier, UI_ICON.tier, opts(TIERS)),
+      facet("status", say.status, UI_ICON.check, opts(STATUSES)),
+      facet("update", say.update, ArrowUpCircle, [{ value: "yes", label: say.hasUpdate }, { value: "no", label: say.upToDate }]),
     ] : []),
   ];
   // A filter from an old link stays visible even where it is not offered, so the owner can clear it.
-  const legacy = [facet("kind", "Owner", NAV_ICON.roles, opts(KINDS)), facet("scope", "Scope", UI_ICON.project, opts(SCOPES))].filter((f) => f.selected.length);
+  const legacy = [facet("kind", say.owner, NAV_ICON.roles, opts(KINDS)), facet("scope", say.scope, UI_ICON.project, opts(SCOPES))].filter((f) => f.selected.length);
   const facets = [...offered, ...legacy];
-  const failure = error && new Error(`Couldn't load agents. ${error.message}`);
-  const search = "Search name, description or tool…";
+  const failure = error && new Error(say.failed(error.message));
+  const search = say.search;
   const layout = (to: AgentsLayout) => {
     saveLayout(to);
     setSaved(to);
@@ -141,19 +163,19 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
   const controls = (
     <div className="flex flex-wrap items-center gap-2">
       {!table && (
-        <ChoiceMenu label="Sort" showLabel icon={ArrowDownUp} value={SORTS.some((s) => s.value === sortValue) ? sortValue : "name:asc"} options={SORTS}
+        <ChoiceMenu label={say.sort} showLabel icon={ArrowDownUp} value={SORTS.some((s) => s.value === sortValue) ? sortValue : "name:asc"} options={SORTS}
           onChange={(v) => { const [sort, dir] = v.split(":") as [string, "asc" | "desc"]; view.go({ sort, dir }); }} />
       )}
-      <div role="group" aria-label="Layout" className="flex rounded-md border p-0.5">
-        <Button size="sm" className={cn("h-7 max-sm:min-h-11", !table && SELECTED_BUTTON)} variant="ghost" aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />Grid</Button>
-        <Button size="sm" className={cn("h-7 max-sm:min-h-11", table && SELECTED_BUTTON)} variant="ghost" aria-pressed={table} onClick={() => layout("list")}><List aria-hidden />List</Button>
+      <div role="group" aria-label={say.layout}className="flex rounded-md border p-0.5">
+        <Button size="sm" className={cn("h-7 max-sm:min-h-11", !table && SELECTED_BUTTON)} variant="ghost" aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />{say.grid}</Button>
+        <Button size="sm" className={cn("h-7 max-sm:min-h-11", table && SELECTED_BUTTON)} variant="ghost" aria-pressed={table} onClick={() => layout("list")}><List aria-hidden />{say.list}</Button>
       </div>
     </div>
   );
   if (table) return (
     <>
       <div className="flex justify-end">{controls}</div>
-      <ClientTable label="Agents" noun="agents" empty={empty} view={view} columns={columns} facets={facets} searchPlaceholder={search} grouping={grouping} result={result} summary={error ? undefined : summary}
+      <ClientTable label={say.agents} noun={say.noun}empty={empty} view={view} columns={columns} facets={facets} searchPlaceholder={search} grouping={grouping} result={result} summary={error ? undefined : summary}
         rowKey={(r) => r.name} rowHref={(r) => hashHref(`${AGENTS_PATH}/${encodeURIComponent(r.name)}`)} loading={loading} stale={stale} error={failure} onRetry={onRetry} />
     </>
   );
@@ -161,14 +183,14 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
   return (
     <>
       <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
-        <div className={cn("min-w-0 flex-1", CHIPS_FADE)}><TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: search, label: "Search agents" }} facets={facets} onReset={view.reset} summary={error ? undefined : summary} /></div>
+        <div className={cn("min-w-0 flex-1", CHIPS_FADE)}><TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: search, label: say.searchLabel }} facets={facets} onReset={view.reset} summary={error ? undefined : summary} /></div>
         {controls}
       </div>
-      {failure && !result ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm"><AgentAvatar role="error" size={64} decorative />{failure.message}<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button></div>
+      {failure && !result ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm"><AgentAvatar role="error" size={64} decorative />{failure.message}<Button size="sm" variant="outline" onClick={onRetry}>{say.retry}</Button></div>
         : !result ? <Skeleton />
-        : !result.total ? <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{filtering ? <NoMatchState noun="agents" onReset={view.reset} /> : empty}</div>
-        : <section aria-label="Agents" className={cn(GRID, "items-stretch")}>{result.page.map((r) => <div key={r.name} className="grid min-w-0">{card(r)}</div>)}</section>}
-      {result && result.total > 0 && <TablePagination label="Agents" noun="agents" page={state.page} pageSize={state.size} total={result.total} onPage={(page) => view.go({ page })} onPageSize={(size) => view.go({ size })} />}
+        : !result.total ? <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{filtering ? <NoMatchState noun={say.noun} onReset={view.reset} /> : empty}</div>
+        : <section aria-label={say.agents}className={cn(GRID, "items-stretch")}>{result.page.map((r) => <div key={r.name} className="grid min-w-0">{card(r)}</div>)}</section>}
+      {result && result.total > 0 && <TablePagination label={say.agents} noun={say.noun}page={state.page} pageSize={state.size} total={result.total} onPage={(page) => view.go({ page })} onPageSize={(size) => view.go({ size })} />}
     </>
   );
 }

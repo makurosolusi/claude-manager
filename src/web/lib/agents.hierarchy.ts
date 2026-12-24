@@ -2,6 +2,7 @@ import type { AgentRow } from "../../server/agents.types.ts";
 import { TIER_ALIAS_MAP } from "../../roles/model.ids.ts";
 import { BUILTIN_AGENT_INFO } from "../../roles/roles.builtins.ts";
 import type { Tier } from "./model.tier.ts";
+import { words } from "../../lang/lang.ts";
 
 export interface Hierarchy {
   mains: AgentRow[];
@@ -16,7 +17,18 @@ export const TIER_LIST: readonly Tier[] = ["think", "work", "basic"];
 /** Tier → model alias (shared with config.store via roles/model.ids). */
 export const TIER_ALIAS: Record<Tier, "opus" | "sonnet" | "haiku"> = TIER_ALIAS_MAP;
 
-const BACKGROUND_TEXT = "Claude Code background tasks (haiku alias)";
+const SAY = words(
+  {
+    background: "Claude Code background tasks (haiku alias)",
+    routed: (name: string) => `${name} in manager sessions (auto routing; otherwise it inherits the session's model)`,
+    started: (alias: string) => `Any session started with /model ${alias} or --model ${alias}`,
+  },
+  {
+    background: "Tugas latar belakang Claude Code (alias haiku)",
+    routed: (name) => `${name} di sesi manager (pengalihan otomatis; selain itu mengikuti model sesi)`,
+    started: (alias) => `Semua sesi yang dimulai dengan /model ${alias} atau --model ${alias}`,
+  },
+);
 
 /**
  * Tier an alias pin (`opus`, `sonnet`, `haiku`) still routes through, or null for a full-id pin or `fable`
@@ -55,12 +67,12 @@ export function affectedBy(tier: Tier, items: AgentRow[]): AffectedItem[] {
   for (const [name, info] of Object.entries(BUILTIN_AGENT_INFO)) if (info.model === alias) out.push({ kind: "builtin", label: name });
   // "inherit" built-ins follow the session's model; only the cm-smart routing in manager sessions ties them to a tier.
   for (const [name, info] of Object.entries(BUILTIN_AGENT_INFO)) {
-    if (info.managerRoute === tier) out.push({ kind: "text", label: `${name} in manager sessions (auto routing; otherwise it inherits the session's model)` });
+    if (info.managerRoute === tier) out.push({ kind: "text", label: SAY().routed(name) });
   }
   for (const a of items) {
     if (!managed(a) && a.alias === alias && !Object.hasOwn(BUILTIN_AGENT_INFO, a.name)) out.push({ kind: "external", label: a.name });
   }
-  if (tier === "basic") out.push({ kind: "text", label: BACKGROUND_TEXT });
-  out.push({ kind: "text", label: `Any session started with /model ${alias} or --model ${alias}` });
+  if (tier === "basic") out.push({ kind: "text", label: SAY().background });
+  out.push({ kind: "text", label: SAY().started(alias) });
   return out;
 }

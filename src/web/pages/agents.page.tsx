@@ -21,7 +21,7 @@ import { AgentsCompare } from "@/components/agents.compare.tsx";
 import { AgentsInsight } from "@/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "@/components/agents.list.tsx";
 import { AgentsTeamHeader, TeamEmpty } from "@/components/agents.team.header.tsx";
-import { AgentsMoreMenu, AgentsTabs } from "@/components/agents.tabs.tsx";
+import { AgentsMoreMenu, AgentsTabs, tabAbout } from "@/components/agents.tabs.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { SleepBannerBar } from "@/components/sleep.banner.tsx";
@@ -32,12 +32,13 @@ import { AGENTS_CHANGED_EVENT } from "@/lib/agentfile.drop.ts";
 import { useLiveBots } from "@/lib/agents.live.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
-import { AGENT_TABS, hiredAsMap, routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
+import { hiredAsMap, routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
@@ -47,13 +48,32 @@ import { RolesPage } from "@/pages/roles.page.tsx";
 
 const NO_MARKET: InstalledResponse = { items: [], etag: "" };
 
+const SAY = words(
+  {
+    tierModels: (line: string) => `Tier models: ${line} — `, modelsLink: "Settings › Models",
+    noCreate: (why: string) => `Creating agents is unavailable. ${why}`,
+    agentCount: (n: number) => plural(n, "agent"), requestCount: (n: number) => plural(n, "request"),
+    est: "est.", inTab: "in this tab, last 30 days", truncated: " · list truncated",
+    nothingNew: "Nothing new to hire here. Install a plugin that has agents, add one to a project's", folder: "folder, or", browse: "browse the market",
+    select: (name: string) => `Select ${name}`, agents: "Agents", newAgent: "New agent", market: "Browse market", hire: "Hire from a plugin", loading: "Loading…",
+  },
+  {
+    tierModels: (line) => `Model per tier: ${line} — `, modelsLink: "Pengaturan › Model",
+    noCreate: (why) => `Membuat agent sedang tidak bisa. ${why}`,
+    agentCount: (n) => `${fmtInt(n)} agent`, requestCount: (n) => `${fmtInt(n)} permintaan`,
+    est: "perkiraan", inTab: "di tab ini, 30 hari terakhir", truncated: " · daftar dipotong",
+    nothingNew: "Belum ada yang baru untuk direkrut di sini. Pasang plugin yang punya agent, tambahkan agent ke folder", folder: "milik proyek, atau", browse: "lihat market",
+    select: (name) => `Pilih ${name}`, agents: "Agent", newAgent: "Agent baru", market: "Lihat market", hire: "Rekrut dari plugin", loading: "Memuat…",
+  },
+);
+
 /** One line under the team: the model behind each tier, linking to Settings › Models where they change. */
 export function TierModelsLink({ tiers }: { tiers: TiersResponse | undefined }) {
   const line = TIER_LIST.map((t) => `${t[0]!.toUpperCase()}${t.slice(1)} ${tiers?.tiers.find((s) => s.tier === t)?.model ?? "…"}`).join(" · ");
   return (
     <p className="text-sm text-muted-foreground">
-      {`Tier models: ${line} — `}
-      <a href="#/settings/models" className="inline-flex min-h-11 items-center underline underline-offset-2 sm:min-h-0">Settings › Models</a>
+      {SAY().tierModels(line)}
+      <a href="#/settings/models" className="inline-flex min-h-11 items-center underline underline-offset-2 sm:min-h-0">{SAY().modelsLink}</a>
     </p>
   );
 }
@@ -72,7 +92,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const newParam = params.get("new") === "1";
   const creating = newParam && write === true;
   const [notice, setNotice] = useNotice(AGENTS_PATH, String(params));
-  useEffect(() => { if (newParam && write === false) { holdNotice({ tone: "info", text: `Creating agents is unavailable. ${READ_ONLY_REASON}` }, AGENTS_PATH); location.replace(`#${AGENTS_PATH}`); } }, [newParam, write]);
+  useEffect(() => { if (newParam && write === false) { holdNotice({ tone: "info", text: SAY().noCreate(READ_ONLY_REASON) }, AGENTS_PATH); location.replace(`#${AGENTS_PATH}`); } }, [newParam, write]);
   const { data, error, loading, stale } = useApi<AgentsResponse>("/api/agents", {}, tick);
   const use = useApi<AgentUseResponse>("/api/agent-use", {}, tick);
   const policy = usePolicy(tick).data;
@@ -103,8 +123,9 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const compare = parseCompare(params);
   const setCompare = (names: string[]) => { location.hash = withParams({ path: AGENTS_PATH, params }, { tab, compare: names.join(",") || undefined }); };
   const totals = tabTotals(rows ?? []);
-  const summary = data && <>{plural(totals.count, "agent")} · {plural(totals.requests, "request")} · est. <CostCell usd={totals.cost} unpriced={totals.unpriced} /> in this tab, last 30 days{data.truncated ? " · list truncated" : ""}</>;
-  const empty = tab === "team" ? <TeamEmpty /> : privacy !== false ? PRIVACY_HIDDEN : <>Nothing new to hire here. Install a plugin that has agents, add one to a project's <code className="font-mono">.claude/agents</code> folder, or <a href="#/market" className="underline underline-offset-2">browse the market</a>.</>;
+  const say = SAY();
+  const summary = data && <>{say.agentCount(totals.count)} · {say.requestCount(totals.requests)} · {say.est} <CostCell usd={totals.cost} unpriced={totals.unpriced} /> {say.inTab}{data.truncated ? say.truncated : ""}</>;
+  const empty = tab === "team" ? <TeamEmpty /> : privacy !== false ? PRIVACY_HIDDEN : <>{say.nothingNew} <code className="font-mono">.claude/agents</code> {say.folder} <a href="#/market" className="underline underline-offset-2">{say.browse}</a>.</>;
   const shown = useMemo(() => (rows ? runAgents(rows, { ...view.state, page: 1, size: Number.MAX_SAFE_INTEGER }, ctx, false).filtered : []), [rows, JSON.stringify(view.state), ctx]);
   const selectable = tab === "team" && write === true;
   const pick = (name: string, on: boolean) => setSelected((s) => (on ? [...s, name] : s.filter((n) => n !== name)));
@@ -118,21 +139,21 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
         action={write === true && ref && data ? <HireButton row={r} ref_={ref} etag={data.etag} onNotice={setNotice} onReload={reload} /> : undefined} />
     );
   };
-  const select = useCallback((r: AgentRow) => <input type="checkbox" className="size-4" checked={selected.includes(r.name)} onChange={(e) => pick(r.name, e.target.checked)} aria-label={`Select ${r.name}`} />, [selected]);
+  const select = useCallback((r: AgentRow) => <input type="checkbox" className="size-4" checked={selected.includes(r.name)} onChange={(e) => pick(r.name, e.target.checked)} aria-label={SAY().select(r.name)} />, [selected]);
   const menu = (r: AgentRow) => <AgentMenu row={r} write={write === true} ops={ops} market={market} compare={compareOf(r)} />;
   const hireHref = hashHref(AGENTS_PATH, { tab: "available", source: "external" });
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {creating
-        ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel="Agents" title="New agent" />
-        : <PageHeader title="Agents" icon={NAV_ICON.agents} description={AGENT_TABS.find((t) => t.id === tab)!.about}
+        ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel={say.agents} title={say.newAgent} />
+        : <PageHeader title={say.agents} icon={NAV_ICON.agents} description={tabAbout(tab)}
             actions={<>
-              <a href="#/market" className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><NAV_ICON.market aria-hidden />Browse market</a>
-              <a href={hireHref} className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><Puzzle aria-hidden />Hire from a plugin</a>
+              <a href="#/market" className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><NAV_ICON.market aria-hidden />{say.market}</a>
+              <a href={hireHref} className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><Puzzle aria-hidden />{say.hire}</a>
               <AgentsMoreMenu hireHref={hireHref} />
               {write === true && <AgentFileButton />}
-              {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />New agent</a> : undefined}
+              {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />{say.newAgent}</a> : undefined}
             </>} />}
       {!creating && <AgentsTabs tab={tab} params={params} counts={counts} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} toast />
@@ -140,7 +161,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
       {data && <AgentBanner data={data} />}
       {creating ? (data
         ? <AgentForm tiers={data.tiers} knownTools={data.known_tools} etag={data.etag} onReload={reload} icon={params.get("icon") ?? undefined} />
-        : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)
+        : <p role="status" className="text-sm text-muted-foreground">{say.loading}</p>)
       : tab === "usage" ? <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} path={AGENTS_PATH} />
       : <>
           {data && <AgentsCompare names={compare} items={data.items} write={write === true} usesOf={usesOf} onRemove={(n) => setCompare(toggleCompare(compare, n))} onClear={() => setCompare([])} />}
