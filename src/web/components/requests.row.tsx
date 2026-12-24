@@ -8,7 +8,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
-import { heldWord, REQUEST_TONE, REQUEST_WORDS, sayText, stateWord } from "@/lib/requests.words.ts";
+import { heldWord, REQUEST_TONE, REQUEST_WORDS, resultText, sayText, stateWord } from "@/lib/requests.words.ts";
 import { agoText, rowName } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -33,6 +33,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
   const filed = row.id !== null;
   const opened = filed && ctx.openRow === at;
   const name = taskText(rowName(row.title, row.label ?? undefined), ctx.hidePaths);
+  const result = resultText(row, row.result);
   const body = (
     <>
       {filed
@@ -40,7 +41,10 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
         : <span aria-hidden className="size-4 shrink-0" />}
       {/* One column when narrow; from 40rem the name keeps the left and the rest sits at its right. */}
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1 @[40rem]:flex-row @[40rem]:items-center @[40rem]:gap-3">
-        <span className="line-clamp-2 max-w-full text-sm font-medium break-words @[40rem]:min-w-0 @[40rem]:flex-1">{name}</span>
+        <span className="flex max-w-full min-w-0 flex-col @[40rem]:flex-1">
+          <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
+          {result && <span className="line-clamp-1 max-w-full text-xs break-all text-muted-foreground">{t.resultLine(taskText(result, ctx.hidePaths))}</span>}
+        </span>
         <span className="flex max-w-full min-w-0 flex-col items-start gap-1 @[40rem]:w-3/5 @[40rem]:flex-row @[40rem]:items-center @[40rem]:justify-end @[40rem]:gap-3">
           {filed && (
             <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 @[40rem]:shrink-0">
@@ -77,7 +81,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
       </div>
       {filed && (
         <div id={detailsId} hidden={!opened} className="min-w-0 rounded-md border">
-          {opened && <RequestDetails row={row} hidePaths={ctx.hidePaths} now={ctx.now} />}
+          {opened && <RequestDetails row={row} hidePaths={ctx.hidePaths} now={ctx.now} project={ctx.project} tell={ctx.tell} />}
         </div>
       )}
     </li>

@@ -103,9 +103,9 @@ export function timeText(j: Pick<Journey, "state" | "eta" | "waiting">): string 
   return etaText(j.eta);
 }
 
-/** Live requests only: the one that needs the owner first, then stuck, then the newest. */
+/** Live requests only: the one that needs the owner first, then stuck, then the newest; put-off and kept ones last. */
 export function orderJourneys(journeys: readonly Journey[] | undefined): Journey[] {
-  const rank = (j: Journey) => (j.state === "waiting" || j.waiting.length ? 0 : j.state === "stuck" ? 1 : 2);
+  const rank = (j: Journey) => (j.held ? 3 : j.state === "waiting" || j.waiting.length ? 0 : j.state === "stuck" ? 1 : 2);
   return (journeys ?? []).filter(isLiveJourney).sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
 }
 

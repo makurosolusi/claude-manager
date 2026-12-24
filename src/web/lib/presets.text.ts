@@ -53,8 +53,8 @@ const SAY = words(
     takenName: (name) => `"${name}" sudah dipakai. Pilih nama lain.`,
     claudeDefault: "Bawaan Claude Code",
     needsBinary: "Perlu aplikasi yang terpasang: jalankan claude-manager dashboard.",
-    oneProject: "claude-manager hanya terpasang di satu proyek, sedangkan preset mengatur pengaturan pengguna Anda. Jalankan claude-manager install.",
-    notSetUp: "claude-manager belum disiapkan. Jalankan claude-manager install.",
+    oneProject: "Saat ini claude-manager hanya terpasang di satu proyek, sedangkan preset mengatur pengaturan pengguna Anda. Jalankan claude-manager install.",
+    notSetUp: "Penyiapan claude-manager belum dilakukan. Jalankan claude-manager install.",
   },
 );
 

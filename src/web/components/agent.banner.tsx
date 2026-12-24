@@ -6,7 +6,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { notInstalled: "claude-manager isn't installed in any scope. Changes are saved to config and written on `claude-manager install`." },
-  { notInstalled: "claude-manager belum terpasang di lingkup mana pun. Perubahan disimpan di konfigurasi dan ditulis saat `claude-manager install`." },
+  { notInstalled: "Saat ini claude-manager belum terpasang di lingkup mana pun. Perubahan disimpan di konfigurasi dan ditulis saat `claude-manager install`." },
 );
 
 /** Banner above the Agents table: global warnings and the not-installed note. Nothing when there is nothing to say. */

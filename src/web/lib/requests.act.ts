@@ -1,6 +1,6 @@
 // The owner's decisions on "Your requests": the row changes at once, the server has the last word, and each has its Undo.
 import type { DecisionAct, RequestRow } from "../../tasks/requests.types.ts";
-import type { Task, TaskStatus } from "../../tasks/tasks.types.ts";
+import { REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { patchRequests, readPageOne, requestsState } from "./requests.store.ts";
 import { fetchTask, setPriority, TASKS_PATH } from "./tasks.client.ts";
@@ -8,9 +8,10 @@ import { fetchTask, setPriority, TASKS_PATH } from "./tasks.client.ts";
 export type Act = DecisionAct | "first";
 
 export type Outcome =
-  | { ok: true; finishing: number; undo: () => Promise<Outcome> }
-  /** `changed`: the request moved meanwhile (409). */
-  | { ok: false; changed: boolean }
+  /** No `undo`: what was there before is something the server would not take back. */
+  | { ok: true; finishing: number; undo?: () => Promise<Outcome> }
+  /** `changed`: the request moved meanwhile (409). `refused`: the server's reason for a 400. */
+  | { ok: false; changed: boolean; refused?: string }
   /** A second click while the first is still on its way. */
   | null;
 
@@ -78,7 +79,7 @@ async function write(project: string, row: RequestRow, name: string, shown: Requ
     console.warn(`requests: ${name} on request ${row.id} failed: ${err instanceof Error ? err.message : String(err)}`);
     putRow(project, row);
     if (changed) await reload(project, row, true);
-    return { ok: false, changed };
+    return { ok: false, changed, ...(err instanceof ApiWriteError && err.status === 400 ? { refused: err.serverMessage } : {}) };
   } finally {
     patchRequests(project, { acting: requestsState(project).acting.filter((k) => k !== row.key) });
   }
@@ -97,6 +98,23 @@ export function decide(project: string, row: RequestRow, act: DecisionAct, until
       return { ok: true, finishing: 0, undo: () => decide(project, row, act, until) };
     });
     return { ok: true, finishing: res.finishing, undo };
+  });
+}
+
+/** Whether the server would take `title` again, as far as the page can tell. */
+const takes = (title: string): boolean => title.length >= REQUEST_TITLE_MIN && title.length <= REQUEST_TITLE_MAX && title.split(" ").length >= 3;
+
+/** A new title. The short name goes with it, else the old one would stay on the row. */
+export function rename(project: string, row: RequestRow, title: string): Promise<Outcome> {
+  return write(project, row, "rename", { ...row, title, label: title }, async () => {
+    const { task } = await sendJson<{ task: Task }>("POST", `${TASKS_PATH}/${row.id}/rename`, { title, label: title }, "*");
+    const done: RequestRow = { ...row, title: task.title, label: task.title };
+    putRow(project, done);
+    const undo = () => write(project, done, "undo rename", row, async () => {
+      await sendJson("POST", `${TASKS_PATH}/${row.id}/rename`, { title: row.title, label: row.label ?? row.title }, "*");
+      return { ok: true, finishing: 0 };
+    });
+    return { ok: true, finishing: 0, ...(takes(row.title) ? { undo } : {}) };
   });
 }
 
