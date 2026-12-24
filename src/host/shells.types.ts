@@ -21,8 +21,10 @@ export interface ShellInfo {
   cmd: string;
   cwd: string;
   startedBy: "manager" | "worker";
-  /** The name of the helper that started it (`startedBy: "worker"`). */
+  /** The role of the helper that started it, or the name its Agent call gave (`startedBy: "worker"`). */
   helper?: string;
+  /** What that helper was asked to do (its Agent call's description). */
+  helperJob?: string;
   managerId: string;
   task?: { ref: string; title: string };
   /** The Bash call's description. */

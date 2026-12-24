@@ -33,8 +33,8 @@ export interface ShellRow {
   startedAt: number;
 }
 
-/** The helper (worker record, by its Agent call id) that made a call. */
-export interface ShellHelper { id: string; name: string }
+/** The helper (worker record, by its Agent call id) that made a call: its role (or the name its Agent call gave) and its job. */
+export interface ShellHelper { id: string; name: string; job?: string }
 interface Call { cmd: string; why?: string; timeoutMs?: number; helper?: ShellHelper }
 /** `pid` is found in the process table (the CLI's events carry none); `endedAt` is set when that process is gone without an end event. */
 interface Shell extends Call { taskId: string; toolUseId?: string; startedAt: number; at: number; expect: Expectation | null; pid?: number; endedAt?: number }
@@ -76,7 +76,7 @@ export class ShellTracker {
     const why = text(i.description);
     const limit = monitor ? (i.persistent === true ? undefined : i.timeout_ms) : i.timeout;
     const timeoutMs = typeof limit === "number" && limit > 0 ? limit : undefined;
-    const helper = by ? { id: by.id, name: by.name } : undefined;
+    const helper = by ? { id: by.id, name: by.name, ...(by.job ? { job: by.job } : {}) } : undefined;
     const call: Call = { cmd: command, ...(why ? { why } : {}), ...(timeoutMs ? { timeoutMs } : {}), ...(helper ? { helper } : {}) };
     this.launches.add(t.id);
     if (this.launches.size > CALLS_KEEP) this.launches.delete(this.launches.values().next().value as string);
@@ -220,7 +220,7 @@ export class ShellTracker {
       const outputFile = this.outputs.get(s.taskId);
       const progress = outputFile ? this.progressOf(s.taskId, outputFile) : undefined;
       return {
-        taskId: s.taskId, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), cmd: redactSecrets(s.cmd.slice(0, SHELL_CMD_FULL_MAX)), cwd: who.cwd, startedBy: s.helper ? "worker" : "manager", ...(s.helper ? { helper: redactSecrets(s.helper.name) } : {}), managerId: who.managerId,
+        taskId: s.taskId, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), cmd: redactSecrets(s.cmd.slice(0, SHELL_CMD_FULL_MAX)), cwd: who.cwd, startedBy: s.helper ? "worker" : "manager", ...(s.helper ? { helper: redactSecrets(s.helper.name) } : {}), ...(s.helper?.job ? { helperJob: redactSecrets(s.helper.job) } : {}), managerId: who.managerId,
         ...(s.why ? { why: redactSecrets(s.why) } : {}), startedAt: s.startedAt,
         ...(s.expect ? { expectedMs: s.expect.expectedMs, expectSource: s.expect.source } : {}), ...(progress ? { progress } : {}),
         state: s.endedAt === undefined ? shellState(now - s.startedAt, s.expect?.expectedMs) : "ok", ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), ...(outputFile ? { outputFile } : {}),

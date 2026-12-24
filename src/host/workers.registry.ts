@@ -131,7 +131,7 @@ export class WorkerRegistry {
       r.refused = ev.apiStatus !== undefined && REFUSED_STATUSES.has(ev.apiStatus);
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       for (const t of ev.toolUses ?? []) {
-        this.shells.noteCall({ ...t, input: t.input ?? null }, { id: r.toolUseId, name: r.name || r.description || r.type, now: this.o.now() });
+        this.shells.noteCall({ ...t, input: t.input ?? null }, { id: r.toolUseId, name: r.name || r.type, job: r.description, now: this.o.now() });
         r.lastTool = t.name;
         trackEdit(r, t.name, t.input, this.o.now());
         if (t.name === "Bash") r.openBash = { id: t.id, name: t.name, input: t.input ?? null };

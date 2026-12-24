@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { stopShell, useShellTail } from "@/lib/shells.client.ts";
-import { chipTone, expectedText, jumpToTool } from "@/lib/shells.view.ts";
+import { chipTone, expectedText, helperName, jumpToTool } from "@/lib/shells.view.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 
@@ -112,6 +112,8 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
   const tone = chipTone(info?.state);
   const expected = info ? expectedText(info) : null;
   const t = SAY();
+  // Who, their job and why: a part that repeats another (a helper named by its job) is said once.
+  const startedBy = info && [...new Set([byHelper ? t.helper : t.manager, helperName(info), info.helperJob, info.why].filter(Boolean))].join(" · ");
   return (
     <SidePanel open={taskId !== null} title={t.title} description={info && <ToneBadge tone={running ? (tone ?? "info") : "neutral"}>{running ? t[STATE_WORD[info.state]] : t.ended}</ToneBadge>} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 text-sm sm:px-6">
@@ -123,7 +125,7 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
               <Button variant="outline" size="sm" onClick={copy} className="mt-1 max-sm:min-h-11"><Copy aria-hidden className="size-3.5" />{copied ? t.copied : t.copy}</Button>
             </Row>
             <Row label={t.folder}><code className="text-xs break-all">{info.cwd}</code></Row>
-            <Row label={t.startedBy}>{byHelper ? t.helper : t.manager}{info.helper ? ` · ${info.helper}` : ""}{info.why ? ` · ${info.why}` : ""}</Row>
+            <Row label={t.startedBy}>{startedBy}</Row>
             {info.task && <Row label={t.task}><a href={taskHref(info.task.ref)} className="inline-flex min-h-8 items-center text-primary underline-offset-2 hover:underline max-sm:min-h-11"><span className="mr-1 font-mono text-xs">{info.task.ref}</span>{info.task.title}</a></Row>}
             {info.toolUseId && !byHelper && <Button variant="outline" size="sm" onClick={() => { onClose(); setTimeout(() => void jumpToTool(info.toolUseId!), 50); }} className="self-start max-sm:min-h-11">{t.call}</Button>}
             <Row label={t.started}><time dateTime={new Date(info.startedAt).toISOString()}>{fmtTime(new Date(info.startedAt).toISOString())}</time></Row>
