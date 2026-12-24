@@ -6,6 +6,7 @@ import type { TaskStatus } from "./tasks.types.ts";
 export type RequestState = JourneyState | "received" | "checking" | "cancelled" | "later" | "kept";
 export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen";
 export interface RequestDecision { act: DecisionAct; by: "owner"|"manager"|"host"; at: number; until?: number; why?: string }
+export interface ProjectPlace { root: string; name: string } // root is masked by send()
 export interface RequestRow {
   key: string; // "T:12", or "M:34" when unfiled
   id: number|null; managerId: string|null; chatOpen: boolean;
@@ -16,6 +17,7 @@ export interface RequestRow {
   last: JourneyEvent|null; decision?: RequestDecision; // stage 2
   result?: string|null; // closed only: one sentence, or a ResultCode (tasks.types.ts) the web words
   next?: { who: "owner"|"manager"; what: string|null }; // open, filed, not held, not working: whose turn and for what
+  place?: ProjectPlace; // the all-projects read only
 }
 export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
 export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
+import { loadConfigSync } from "../config/config.store.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage, TalkRow } from "../tasks/requests.types.ts";
@@ -10,9 +11,10 @@ import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
 import { buildJourney, fateOf, plain, viewOf } from "./journey.build.ts";
 import { requestReader, type JourneyChat } from "./journey.host.ts";
 import { ASKED_MAX, type Journey } from "./journey.types.ts";
+import { projectScopes } from "./project.scope.ts";
 
-// "Your requests" (docs/plans/your-requests-build.md): every request the owner gave in one project, all its chats, the removed
-// ones too, in pages of whole days. Reads only.
+// "Your requests" (docs/plans/your-requests-build.md): every request the owner gave in one project or all of them, all chats, the
+// removed ones too, in pages of whole days. Reads only.
 
 /** A page takes whole days until it holds at least this many rows. */
 export const PAGE_ROWS_MIN = 30;
@@ -25,7 +27,10 @@ const IDLE: JourneyChat = { view: { state: "idle", reason: "ready", since: null,
 const OWNER_REQUEST = "source = 'owner' AND parent_id IS NULL AND (kind = 'request' OR kind IS NULL)";
 
 /** One thing that happened on a day: a task, an unfiled message or a question. */
-interface Entry { kind: "task" | "open" | "question"; id: number; at: number }
+interface Entry { kind: "task" | "open" | "question"; id: number; at: number; project: string }
+
+/** Matches the stored project keys, bound as one JSON array. */
+const IN_PROJECTS = "project IN (SELECT value FROM json_each(?))";
 
 /** His words as a one-line title or talk: no pointing line, no picture marks, capped. */
 const words = (text: string): string => {
@@ -43,14 +48,14 @@ function dayIn(tz: unknown): (at: number) => string {
   }
 }
 
-/** Everything of the project older than `before`, newest first. A request is as old as his first message on it, not as its filing. */
-function entries(db: Database, project: string, before: number): Entry[] {
+/** Everything of the projects older than `before`, newest first. A request is as old as his first message on it, not as its filing. */
+function entries(db: Database, projects: string, before: number): Entry[] {
   const first = new Map(db.query<{ id: number; at: number }, [string]>(
-    "SELECT task_id AS id, MIN(at) AS at FROM task_inbox WHERE project = ? AND task_id IS NOT NULL AND state IN ('filed','merged') GROUP BY task_id",
-  ).all(project).map((r) => [r.id, r.at]));
-  const tasks = db.query<{ id: number; at: number }, [string]>(`SELECT id, created_at AS at FROM tasks WHERE project = ? AND ${OWNER_REQUEST}`)
-    .all(project).map((r): Entry => ({ kind: "task", id: r.id, at: first.get(r.id) ?? r.at }));
-  const inbox = db.query<Entry, [string]>("SELECT state AS kind, id, at FROM task_inbox WHERE project = ? AND state IN ('open','question')").all(project);
+    `SELECT task_id AS id, MIN(at) AS at FROM task_inbox WHERE ${IN_PROJECTS} AND task_id IS NOT NULL AND state IN ('filed','merged') GROUP BY task_id`,
+  ).all(projects).map((r) => [r.id, r.at]));
+  const tasks = db.query<{ id: number; at: number; project: string }, [string]>(`SELECT id, created_at AS at, project FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`)
+    .all(projects).map((r): Entry => ({ kind: "task", id: r.id, at: first.get(r.id) ?? r.at, project: r.project }));
+  const inbox = db.query<Entry, [string]>(`SELECT state AS kind, id, at, project FROM task_inbox WHERE ${IN_PROJECTS} AND state IN ('open','question')`).all(projects);
   return [...tasks, ...inbox].filter((e) => e.at < before).sort((a, b) => b.at - a.at || b.id - a.id);
 }
 
@@ -64,7 +69,7 @@ function once(chatOf: ChatOf): ChatOf {
 }
 
 /** Reads of one request: each chat's reader is built once per call. */
-function reading(db: Database, chatOf: ChatOf, now: number) {
+export function reading(db: Database, chatOf: ChatOf, now: number) {
   const chats = new Map<string, { open: boolean; read: ReturnType<typeof requestReader> }>();
   const chat = (managerId: string) => {
     let hit = chats.get(managerId);
@@ -150,24 +155,32 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
 }
 
 /** The board's handlers of both reads; 404 while the task system is off. */
-export function requestHandlers(db: Database | null, chatOf: ChatOf, now: () => number): HostHandlers {
+export function requestHandlers(db: Database | null, chatOf: ChatOf, now: () => number, hidden: () => readonly string[] = () => loadConfigSync().hiddenProjects ?? []): HostHandlers {
   const open = (): Database => {
     if (!db) throw new CliError("the task system is off", 1, "not_found");
     return db;
   };
   return {
-    "tasks.requests": async (a) => requestsPage(open(), chatOf, a ?? {}, now()),
+    "tasks.requests": async (a) => requestsPage(open(), chatOf, a ?? {}, now(), a?.all ? hidden() : []),
     "tasks.request": async (a) => requestDetail(open(), chatOf, a?.id, now()),
   };
 }
 
-/** `tasks.requests`: whole days of `tz`, newest first; `before` is the `next` of the previous page. The first page also names what is still open from before it. */
-export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknown; tz?: unknown; before?: unknown }, now: number): RequestsPage {
-  if (typeof a.project !== "string" || !a.project) throw new CliError("project must be set");
+/**
+ * `tasks.requests`: whole days of `tz`, newest first; `before` is the `next` of the previous page. The first page also names what
+ * is still open from before it. Every project is read only when `all` is said and no project is named; its rows carry `place`.
+ */
+export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknown; all?: unknown; tz?: unknown; before?: unknown }, now: number, hidden: readonly string[] = []): RequestsPage {
+  const every = a.project === undefined && a.all === true;
+  if (!every && (typeof a.project !== "string" || !a.project)) throw new CliError("project must be set");
   const day = dayIn(a.tz);
   if (a.before !== undefined && !(typeof a.before === "string" && /^\d{1,16}$/.test(a.before))) throw new CliError("before must be the next value of the previous page");
-  const all = entries(db, a.project, a.before === undefined ? Number.MAX_SAFE_INTEGER : Number(a.before));
-  const row = rowsOf(db, once(chatOf), now);
+  const scopes = projectScopes(db, every ? { all: true } : { project: a.project as string }, hidden);
+  const places = new Map(scopes.flatMap((s) => s.keys.map((k) => [k, s.place] as const)));
+  const projects = JSON.stringify([...places.keys()]);
+  const all = entries(db, projects, a.before === undefined ? Number.MAX_SAFE_INTEGER : Number(a.before));
+  const read = rowsOf(db, once(chatOf), now);
+  const row = (e: Entry): RequestRow => (every ? { ...read(e), place: places.get(e.project)! } : read(e));
   const days: RequestDay[] = [];
   let count = 0;
   let taken = 0;
@@ -189,7 +202,7 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
   }
   const next = taken < all.length ? String(all[taken - 1]!.at) : null;
   if (a.before !== undefined) return { days, next };
-  const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE project = ? AND ${OWNER_REQUEST}`).all(a.project);
+  const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`).all(projects);
   const openIds = new Set(statuses.filter((t) => isOpen(t.status)).map((t) => t.id));
   const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && openIds.has(e.id))).map(row);
   const closed = { done: statuses.filter((t) => t.status === "done").length, cancelled: statuses.filter((t) => t.status === "cancelled").length };
