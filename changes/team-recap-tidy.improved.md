@@ -1,0 +1,1 @@
+**The team recap is easy to scan.** Under an answer, each helper's tasks now sit together in neat columns above the closing card, and a long list shows the first five plus every failed one. [Open Workspace](#/workspace)

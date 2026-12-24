@@ -11,7 +11,8 @@ import { DelegatedCards } from "@/components/workspace.delegation.tsx";
 import { ThoughtRow } from "@/components/workspace.message.tsx";
 import { PlanCard } from "@/components/workspace.plan.tsx";
 import { words } from "../../lang/lang.ts";
-import { ReplyFooter, TeamRecap } from "@/components/workspace.reply.tsx";
+import { TeamRecap } from "@/components/team.recap.tsx";
+import { ReplyFooter } from "@/components/workspace.reply.tsx";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import type { EvidencePart } from "@/lib/answer.evidence.ts";
 import type { RiskLine } from "@/lib/answer.risk.ts";
@@ -86,12 +87,8 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
       {ends && ends.proof.length > 0 && <EvidenceLine parts={ends.proof} />}
       {ends?.look && <LookLine reason={ends.look} />}
       {ends?.risk && <RiskFold text={ends.risk.text} list={ends.risk.list.map((c) => taskText(c, crew.hidePaths))} />}
-      {ends && (ends.recap.length > 0 || ends.card) && (
-        <div className="flex flex-wrap items-center gap-x-4">
-          {ends.card && <WorkCard fold card={ends.card} onAsk={crew.onAsk} summary={ends.summary} />}
-          {ends.recap.length > 0 && <TeamRecap items={ends.recap} onOpen={crew.onOpenWorker} />}
-        </div>
-      )}
+      {ends && ends.recap.length > 0 && <TeamRecap items={ends.recap} onOpen={crew.onOpenWorker} />}
+      {ends?.card && <div className="min-w-0"><WorkCard fold card={ends.card} onAsk={crew.onAsk} summary={ends.summary} /></div>}
       {/* One footer under a whole reply, not under each of its messages. */}
       {ends && <ReplyFooter {...ends.foot} bots={crew.roster ?? []} pool={crew.pool} onAsk={crew.onAsk} />}
     </>

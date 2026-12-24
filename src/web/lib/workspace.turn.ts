@@ -149,7 +149,7 @@ export const changesOfWorker = (w: Pick<WorkerView, "taskId">, entries: readonly
 /** How one bot's job in a reply ended: ok, failed, retried (failed, then the same bot finished the same task) or stopped. */
 export type RecapOutcome = "ok" | "failed" | "retried" | "stopped";
 /** One item of the team recap: who, what task, how it ended and how many files it wrote; `taskId` opens that worker. */
-export interface RecapItem { taskId: string; nick: string; task: string; outcome: RecapOutcome; files: number }
+export interface RecapItem { taskId: string; role: string; nick: string; task: string; outcome: RecapOutcome; files: number }
 
 const RECAP_OUTCOME = { done: "ok", failed: "failed", stopped: "stopped" } as const;
 
@@ -165,7 +165,7 @@ export function recapOf(turnWorkers: readonly WorkerView[], entries: readonly Ch
     const state = botStateOf(w.status);
     if (state !== "done" && state !== "failed" && state !== "stopped") continue;
     const key = `${w.type}\u0000${w.description}`;
-    const item: RecapItem = { taskId: w.taskId, nick: personaFor(w.type, pool).nickname, task: stripTaskId(w.description), outcome: RECAP_OUTCOME[state], files: changesOfWorker(w, entries)?.files.length ?? 0 };
+    const item: RecapItem = { taskId: w.taskId, role: w.type, nick: personaFor(w.type, pool).nickname, task: stripTaskId(w.description), outcome: RECAP_OUTCOME[state], files: changesOfWorker(w, entries)?.files.length ?? 0 };
     const failed = failedAt.get(key);
     if (state === "done" && failed !== undefined) {
       out[failed] = { ...item, outcome: "retried" };
