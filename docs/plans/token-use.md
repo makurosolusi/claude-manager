@@ -45,3 +45,19 @@ The owner, 2026-12-23: make sure it does not happen again, it could be fatal in 
 Order: 1, 2 and 3 first (they stop the known causes), then 4, then 5.
 
 Expected: the manager's part down by about 70 percent, coders by more than half. Measure on the first full day after the install, per finished request, not per day.
+
+## Result: 2026-12-24, the first full day after the install
+
+Same source (`data.db`, local days, this chat with its helpers, list prices). "Request" = an owner request closed that day.
+
+| Day | Manager | Helpers | Together | Requests closed | Per request |
+|---|---|---|---|---|---|
+| 12-19 to 12-22 | 513 | 901 | 1,414 | 109 | 13.0 |
+| 12-23 | 461 | 841 | 1,302 | 19 | 68.5 |
+| 12-24 | 122 | 110 | 232 | 25 | 9.3 |
+
+- Average context per call: manager 529k to 128k, helpers 215k to 83k. The largest helper call was 166k (687k the day before).
+- Large cache writes of the manager (over 50k tokens): 49 to 5. Its writes now use the one-hour cache (5.3M tokens, against 1.1M with five minutes).
+- Opus was 82 percent of the helpers' cost, now 9 percent. The manager still runs on it alone, and is now the larger half.
+
+One day only, and requests differ in size: against the calm days before 12-22 the gain is about a quarter to a third per request, not the 80 percent that the comparison with 12-23 shows.
