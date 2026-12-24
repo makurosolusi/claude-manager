@@ -4,6 +4,7 @@ import { openNodesDb } from "../nodes/nodes.db.ts";
 import { appendReport } from "../nodes/nodes.outbox.ts";
 import { isUnattended, readRole } from "../nodes/nodes.role.ts";
 import { asleepAt } from "../policy/policy.sleep.ts";
+import { HOST_FILER } from "../tasks/tasks.autofile.ts";
 import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import type { TurnError } from "./connection.types.ts";
 import type { ManagerRecord } from "./host.types.ts";
@@ -111,6 +112,7 @@ export function hostSuspendWatch(d: { reg: Pick<ManagerRegistry, "list" | "recor
   return new SuspendWatch({ list: () => d.reg.list(), openTasks: (id) => (d.db ? openTaskCount(d.db, id) : 0), alert: (rec, n) => alertStillSuspended(rec, n, { notify: d.notify, mark, log: d.log }) });
 }
 
-/** Open tasks (backlog to blocked) assigned to `managerId` in tasks.db. */
+/** Open tasks (backlog to blocked) assigned to `managerId` in tasks.db, without the backlog the host filed by itself. */
 export const openTaskCount = (db: Database, managerId: string): number =>
-  db.query<{ n: number }, [string]>(`SELECT COUNT(*) AS n FROM tasks WHERE manager_id = ? AND status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})`).get(managerId)?.n ?? 0;
+  db.query<{ n: number }, [string]>(`SELECT COUNT(*) AS n FROM tasks t WHERE manager_id = ? AND status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join(",")})
+    AND NOT (status = 'backlog' AND EXISTS (SELECT 1 FROM task_inbox i WHERE i.task_id = t.id AND i.state = 'filed' AND i.filed_by = '${HOST_FILER}'))`).get(managerId)?.n ?? 0;

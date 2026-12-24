@@ -2,6 +2,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { requestReader } from "../src/board/journey.host.ts";
+import { openTaskCount } from "../src/host/crash.cut.ts";
+import { drivableTasks } from "../src/host/drive.wake.ts";
 import { autofile, AUTOFILE_QUIET_MS, HOST_FILER, hostTitle, turnEnded } from "../src/tasks/tasks.autofile.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
@@ -98,6 +101,32 @@ describe("autofile", () => {
     expect(renamed).toMatchObject({ id: a.taskId!, title: "Add a sign-out button", status: "todo" });
     fileRows(deps, { ids: [b.id], action: "merge", into: renamed.id, by: BY });
     expect(getTask(s.db, b.taskId!)).toMatchObject({ status: "cancelled", result: "merged" });
+  });
+
+  test("what the host filed is no work for drive, the suspended alert or the open turn, until a manager takes it", () => {
+    const s = setup();
+    const row = say(s.db, "u1", "add a logout button to the header");
+    turnEnded(s.db, MID, ENDED);
+    s.run();
+    const chat = { view: { state: "idle" as const, reason: "ready" as const, since: null, workers: 0, asks: 0 }, turnOpen: true, approvals: [] };
+    const current = () => requestReader(s.db, MID, chat, NOW)(tasksOf(s.db)[0]!).current;
+    expect([drivableTasks(s.db, MID), openTaskCount(s.db, MID), current()]).toEqual([[], 0, false]);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [row], action: "task", title: "Add a logout button", by: BY });
+    expect([drivableTasks(s.db, MID).length, openTaskCount(s.db, MID), current()]).toEqual([1, 1, true]);
+  });
+
+  test("a database made by the older version opens and keeps its user_version", () => {
+    const s = setup();
+    const version = s.db.query("PRAGMA user_version").get();
+    s.db.run("ALTER TABLE tasks DROP COLUMN result");
+    s.db.run("DROP TABLE task_turns");
+    s.db.close();
+    const again = openTasksDb(s.path);
+    expect(again.query("PRAGMA user_version").get()).toEqual(version);
+    say(again, "u1", "add a logout button to the header");
+    turnEnded(again, MID, ENDED);
+    s.run(again);
+    expect(tasksOf(again)).toMatchObject([{ result: null }]);
   });
 
   test("the title is one line from the first sentence that says something, with secrets masked", () => {
