@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Check, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { words } from "../../lang/lang.ts";
 
 const RESET_MS = 1500;
+const SAY = words({ copy: "Copy", copied: "Copied", failed: "Copy failed" }, { copy: "Salin", copied: "Tersalin", failed: "Gagal menyalin" });
 
 /** Button that copies `text` to the clipboard and flashes a check (or a warning when the browser refuses). */
 export function CopyButton({ text, label, withLabel }: { text: string; label: string; withLabel?: boolean }) {
@@ -26,7 +28,7 @@ export function CopyButton({ text, label, withLabel }: { text: string; label: st
   return (
     <Button type="button" variant="ghost" size={withLabel ? "xs" : "icon-xs"} onClick={copy} aria-label={label} className="shrink-0 max-sm:min-h-11 max-sm:min-w-11">
       <Icon aria-hidden />
-      {withLabel && (state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy")}
+      {withLabel && SAY()[state === "idle" ? "copy" : state]}
     </Button>
   );
 }

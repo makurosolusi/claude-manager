@@ -1,11 +1,11 @@
 import type { Capability, Decision, PolicyMatrix, Protect } from "../../policy/policy.types.ts";
-import { CAPABILITIES } from "../../policy/policy.presets.ts";
+import { CAPABILITIES, DECISIONS } from "../../policy/policy.presets.ts";
 import type { AuditRow, PolicyRow } from "../../server/policy.types.ts";
 import { botName, managerPersona } from "./bot.persona.ts";
 import { type Lang, words } from "../../lang/lang.ts";
 
-/** UI words for the stored decisions; `deny` shows as "Block". */
-export const DECISION_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
+/** English UI words for the stored decisions; `deny` shows as "Block". Shown text reads `DECISION_LABEL`. */
+export const DECISION_EN: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
 /** Infinitive after "Manager let coder …". */
 export const CAP_VERB: Record<Capability, string> = {
   read: "read files", edit: "edit files", test: "run tests", shell: "run shell commands", web: "use the web", agents: "start agents", git: "use git",
@@ -20,6 +20,14 @@ const SAY = words(
       push: "Push and publish", mcp: "Use MCP tools", secrets: "Secrets (.env, keys)", control: "Change this protection", delete: "Delete folders",
     } satisfies Record<Capability, string>,
     verb: CAP_VERB,
+    decision: DECISION_EN,
+    /** Title and one sentence per protection mode. */
+    protect: {
+      off: ["Off", "Nothing is asked or blocked; you see what happened below."],
+      ask: ["Ask me", "You are asked before a push or release, a folder delete, a secret file, or a change to this protection."],
+      manager: ["Let the manager decide", "A helper needs its manager's OK for those; your own session asks you."],
+    } satisfies Record<Protect, [title: string, text: string]>,
+    saved: (title: string, undone: boolean) => `${undone ? "Undone" : "Done"} · Protection: ${title}`,
     past: { push: "pushed or published", delete: "deleted a folder", secrets: "used a secret file" },
     session: "Your session", otherAgent: "Any other agent", anAgent: "An agent", aManager: "A manager",
     /** [done, tried] per change a manager makes through claude-manager (`manager-change:<op id>`). Ops not listed read "made a change (<area>)". */
@@ -56,8 +64,15 @@ const SAY = words(
   {
     cap: {
       read: "Membaca file", edit: "Mengubah file", test: "Menjalankan tes", shell: "Menjalankan perintah shell", web: "Memakai web", agents: "Memulai agent", git: "Memakai git (lokal)",
-      push: "Push dan publish", mcp: "Memakai alat MCP", secrets: "File rahasia (.env, kunci)", control: "Mengubah perlindungan ini", delete: "Hapus folder",
+      push: "Push dan publish", mcp: "Memakai alat MCP", secrets: "File rahasia (.env, kunci)", control: "Mengubah perlindungan ini", delete: "Menghapus folder",
     },
+    decision: { allow: "Izinkan", ask: "Tanya", deny: "Blokir", default: "Bawaan" },
+    protect: {
+      off: ["Mati", "Tidak ada yang ditanyakan atau diblokir; apa yang terjadi terlihat di bawah."],
+      ask: ["Tanya saya", "Anda ditanya sebelum push atau rilis, menghapus folder, file rahasia, atau perubahan perlindungan ini."],
+      manager: ["Biarkan manager memutuskan", "Pembantu perlu persetujuan managernya untuk itu; sesi Anda sendiri bertanya kepada Anda."],
+    },
+    saved: (title, undone) => `${undone ? "Dibatalkan" : "Selesai"} · Perlindungan: ${title}`,
     verb: {
       read: "membaca file", edit: "mengubah file", test: "menjalankan tes", shell: "menjalankan perintah shell", web: "memakai web", agents: "memulai agent", git: "memakai git",
       push: "melakukan push", mcp: "memakai alat MCP", secrets: "memakai file rahasia", control: "mengubah perlindungan", delete: "menghapus folder",
@@ -96,17 +111,21 @@ const SAY = words(
   },
 );
 
-/** Plain name of each capability, read in the language of the moment. */
-export const CAP_PLAIN = Object.defineProperties({}, Object.fromEntries(CAPABILITIES.map((c) => [c, { enumerable: true, get: () => SAY().cap[c] }]))) as Record<Capability, string>;
+/** A record whose values are read in the language of the moment, not at load. */
+const live = <K extends string, V>(keys: readonly K[], get: (key: K) => V): Record<K, V> =>
+  Object.defineProperties({}, Object.fromEntries(keys.map((k) => [k, { enumerable: true, get: () => get(k) }]))) as Record<K, V>;
+
+/** Plain name of each capability. */
+export const CAP_PLAIN = live(CAPABILITIES, (c) => SAY().cap[c]);
+/** UI word of each stored decision. */
+export const DECISION_LABEL = live(DECISIONS, (d) => SAY().decision[d]);
+/** `CAP_VERB` in the language of the moment. */
+export const capVerb = (cap: Capability): string => SAY().verb[cap];
 
 export const PROTECT_MODES: readonly Protect[] = ["off", "ask", "manager"];
 /** Title and one sentence per mode. */
-export const PROTECT_TEXT: Record<Protect, [title: string, text: string]> = {
-  off: ["Off", "Nothing is asked or blocked; you see what happened below."],
-  ask: ["Ask me", "You are asked before a push or release, a folder delete, a secret file, or a change to this protection."],
-  manager: ["Let the manager decide", "A worker needs its manager's OK for those; your own session asks you."],
-};
-export const modeSaved = (mode: Protect, undone: boolean): string => `${undone ? "Undone" : "Done"} · Protection: ${PROTECT_TEXT[mode][0]}`;
+export const PROTECT_TEXT = live(PROTECT_MODES, (m) => SAY().protect[m]);
+export const modeSaved = (mode: Protect, undone: boolean): string => SAY().saved(PROTECT_TEXT[mode][0], undone);
 
 export interface HandCell { row: string; cap: Capability; decision: Decision }
 /** The cells the owner set by hand, in row and capability order. */
