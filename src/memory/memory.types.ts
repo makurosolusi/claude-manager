@@ -1,0 +1,41 @@
+// What memory.db holds: the searchable pieces of project documents and tasks.
+
+export type MemorySource = "document" | "task";
+
+/** One searchable piece; its source, project and ref come with the write. */
+export interface Piece {
+  title: string;
+  text: string;
+  /** When it was written, ms. */
+  at: number;
+  cwd: string | null;
+  state: string | null;
+  hash: string;
+}
+
+/** A document as it was last read; `path` is also the `ref` of its pieces. */
+export interface KnownFile {
+  project: string;
+  path: string;
+  mtime: number;
+  size: number;
+  hash: string;
+}
+
+export interface MemoryQuery {
+  /** Every word must start a word of the title or the text. One wording per query: each is ranked as its own list. */
+  words: readonly string[];
+  /** The only projects looked into; none means nothing is found. */
+  projects: readonly string[];
+  sources: readonly MemorySource[];
+  limit: number;
+}
+
+export interface MemoryFound extends Piece {
+  id: number;
+  source: MemorySource;
+  project: string;
+  ref: string;
+  /** Place in the results, 1 is best. */
+  rank: number;
+}

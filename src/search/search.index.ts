@@ -42,7 +42,7 @@ export interface ChatRow { n: number; session: string; path: string; inode: numb
 export interface Found { id: number; message: string; near: string | null; role: "user" | "assistant"; text: string; session: string; path: string; cwd: string | null; /** How well it matches; lower is better. */ tier: number }
 
 export const chatsDbPath = (): string => join(appDir(), "chats.db");
-const remove = (path: string): void => { for (const tail of ["", "-wal", "-shm"]) rmSync(`${path}${tail}`, { force: true }); };
+export const remove = (path: string): void => { for (const tail of ["", "-wal", "-shm"]) rmSync(`${path}${tail}`, { force: true }); };
 
 function open(path: string): Database {
   mkdirSync(dirname(path), { recursive: true });
