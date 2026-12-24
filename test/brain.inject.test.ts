@@ -105,6 +105,47 @@ describe("fragments", () => {
   });
 });
 
+describe("notes past their date", () => {
+  const now = Date.parse(owner.now); // 2026-11-28
+  const global = (n: number, text: string, over: Partial<MemoryItem> = {}): MemoryItem => ({ id: `g${n}`, text, scope: "global", pinned: false, createdAt: owner.now, source: { by: "owner" }, uses: 0, ...over });
+  const project = (...ops: BrainOp[]) => applyOps(emptyBrain(), ops, owner).brain;
+  const summary = (b: ReturnType<typeof project>, items: MemoryItem[] = []) =>
+    summaryFor(b, { source: "startup", path: PATH, global: { version: 1, seq: 99, items, candidates: [] }, usage: {}, now });
+
+  test("expired or replaced notes are skipped, those holding today or later are kept, in both layers", () => {
+    const b = project(
+      { op: "add", section: "state", text: "ended yesterday", until: "2026-11-27", pinned: true },
+      { op: "add", section: "state", text: "ends today", until: "2026-11-28" },
+      { op: "add", section: "state", text: "ends later", until: "2026-12-31" },
+    );
+    const s = summary(b, [global(1, "old global habit", { until: "2026-11-27" }), global(2, "swapped global habit", { replacedBy: "g3" }), global(3, "live global habit", { until: "2026-11-28" })]);
+    for (const text of ["ends today", "ends later", "live global habit"]) expect(s).toContain(text);
+    for (const text of ["ended yesterday", "old global habit", "swapped global habit", "more notes"]) expect(s).not.toContain(text);
+  });
+
+  test("a brain with only expired notes injects nothing", () => {
+    expect(summary(project({ op: "add", section: "state", text: "ended yesterday", until: "2026-11-27" }))).toBe("");
+  });
+
+  test("an expired note is not named as a contradiction", () => {
+    const ops = (until: string) => project(
+      { op: "add", section: "conventions", text: "The dev server listens on port 3000", until },
+      { op: "add", section: "conventions", text: "The dev server listens on port 4000" },
+    );
+    expect(summary(ops("2026-11-28"))).toContain("Notes b1 and b2 may contradict each other; if so, brain_remove the old one with replacedBy: <new id>");
+    expect(summary(ops("2026-11-27"))).not.toContain("may contradict");
+  });
+
+  test("an expired note takes no budget from the next one", () => {
+    const ops = (until?: string) => project(...Array.from({ length: 30 }, (_, i): BrainOp => ({ op: "add", section: "tasks", text: `${i} ${"z".repeat(200)}`, ...(i < 3 && until ? { until } : {}) })));
+    const layers = (until?: string) => layersFor(ops(until), null, {}, now);
+    const [full, freed] = [layers(), layers("2026-11-27")];
+    expect(freed.project).toHaveLength(full.project.length);
+    expect(freed.project.map((i) => i.id)).not.toEqual(full.project.map((i) => i.id));
+    expect(freed.archived).toBe(full.archived - 3);
+  });
+});
+
 test("a manager's edit that lands on another note never pins that note", () => {
   const b: GlobalBrain = { version: 1, seq: 0, items: [], candidates: [] };
   addTo(b, "Keep replies short", { by: "owner" }, owner.now);
