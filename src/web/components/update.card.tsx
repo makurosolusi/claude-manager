@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { UpdateRunState } from "../../update/update.progress.ts";
@@ -9,18 +9,36 @@ import { dashboardShellsText } from "@/components/shell.system.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { UPDATE_CHECK_PATH } from "@/lib/settings.client.ts";
-import { beginUpdate, dismissUpdate, finalNote, isFinal, phaseText, useUpdateStore, type UpdateStore } from "@/lib/update.client.ts";
+import { beginUpdate, dismissUpdate, finalNote, isFinal, mb, phaseText,useUpdateStore, type UpdateStore } from "@/lib/update.client.ts";
 
 const SAY = words(
   {
     updateTo: (v: string) => `Update to ${v}`, ask: (v: string) => `Update to ${v}?`,
     update: "Update", updatingTo: (v: string) => `Updating to ${v}`, updating: "Updating", progress: "Update progress", cannot: "This copy can't be updated here.",
+    fetching: (size: string) => `Downloading ${size} MB`, fetchingUnknown: "Downloading the update…", ready: "Ready: installing only restarts the app",
+    notFetched: (why: string) => `Not downloaded ahead yet: ${why}. It will be tried again; Update still works.`,
   },
   {
     updateTo: (v) => `Perbarui ke ${v}`, ask: (v) => `Perbarui ke ${v}?`,
     update: "Perbarui", updatingTo: (v) => `Memperbarui ke ${v}`, updating: "Memperbarui", progress: "Kemajuan pembaruan", cannot: "Salinan ini tidak bisa diperbarui dari sini.",
+    fetching: (size) => `Mengunduh ${size} MB`, fetchingUnknown: "Mengunduh pembaruan…", ready: "Siap: pemasangan hanya memulai ulang aplikasi",
+    notFetched: (why) => `Belum terunduh lebih dulu: ${why}. Akan dicoba lagi; tombol Perbarui tetap bisa dipakai.`,
   },
 );
+
+/** How often the check is asked again while a release is downloading, and while one waits to be installed. */
+const DOWNLOADING_POLL_MS = 3_000;
+const WAITING_POLL_MS = 60_000;
+
+/** The line about the download made ahead, when it is of the offered version. */
+function preparedText(view: UpdateAnswer): string | null {
+  const p = view.prepared;
+  if (!p || p.version !== view.latest) return null;
+  const t = SAY();
+  if (p.state === "ready") return t.ready;
+  if (p.state === "failed") return t.notFetched(p.error ?? "");
+  return p.total ? t.fetching(mb(p.total)) : t.fetchingUnknown;
+}
 
 /** Outside the table: the English says "workers", which a word table may not (workspace.words.ts), and it stays as it was. */
 const keeps = (): string => (currentLang() === "id" ? "Chat dan pembantu tetap berjalan. Halaman ini dimuat ulang dengan versi baru." : "Chats and workers keep running. This page reloads on the new version.");
@@ -80,12 +98,21 @@ export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { v
   if (store.error) return <NoticeBar tone="danger" onClose={onDismiss}>{store.error}</NoticeBar>;
   if (!view?.newer || !view.latest) return null;
   if (view.install && !view.install.ok) return showReason ? <p className="text-sm text-muted-foreground">{view.install.why ?? SAY().cannot}</p> : null;
-  return <UpdateButton latest={view.latest} openShells={store.openShells} busy={store.starting} onStart={onStart} />;
+  const ahead = preparedText(view);
+  const button = <UpdateButton latest={view.latest} openShells={store.openShells} busy={store.starting} onStart={onStart} />;
+  return ahead ? <div className="flex flex-col items-start gap-1">{button}<p role="status" className="break-words text-xs text-muted-foreground">{ahead}</p></div> : button;
 }
 
 /** The Update area wired to the check and the shared run store (sidebar footer, Settings › About). */
 export function UpdateCard({ showReason }: { showReason?: boolean }) {
   const store = useUpdateStore();
-  const view = useApi<UpdateAnswer>(UPDATE_CHECK_PATH).data;
+  const [tick, setTick] = useState(0);
+  const view = useApi<UpdateAnswer>(UPDATE_CHECK_PATH, {}, tick).data;
+  const poll = view?.prepared?.state === "downloading" ? DOWNLOADING_POLL_MS : view?.newer ? WAITING_POLL_MS : null;
+  useEffect(() => {
+    if (poll === null) return;
+    const timer = setInterval(() => setTick((n) => n + 1), poll);
+    return () => clearInterval(timer);
+  }, [poll]);
   return <UpdatePanel view={view} store={store} showReason={showReason} onStart={() => void beginUpdate()} onDismiss={dismissUpdate} />;
 }

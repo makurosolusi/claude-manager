@@ -110,16 +110,25 @@ function listedSha(sums: string, asset: string): string | undefined {
   return undefined;
 }
 
+/** The sha256 SHA256SUMS of release `tag` lists for `asset`, and that file's text; throws when it lists none. */
+async function fetchSums(tag: string, asset: string, src: ReleaseSource): Promise<{ sums: string; want: string }> {
+  const sumsUrl = assetUrl(tag, SUMS_ASSET, src);
+  const sums = await (await get(sumsUrl)).text();
+  const want = listedSha(sums, asset);
+  if (!want) throw new CliError(`${asset} is not listed in ${sumsUrl}`);
+  return { sums, want };
+}
+
+/** A fresh SHA256SUMS entry of `asset`: what a file kept from an earlier download must still match. */
+export const expectedSha = async (tag: string, asset: string, src: ReleaseSource = defaultSource()) => (await fetchSums(tag, asset, src)).want;
+
 /**
  * Downloads `asset` of release `tag` into `path` and verifies its sha256 against SHA256SUMS; throws (leaving `path`
  * behind) otherwise. With `base` (the installed binary) and a release that lists `<asset>.parts`, only the changed
  * pieces are fetched; whatever goes wrong there, the full file is downloaded instead.
  */
 export async function downloadVerified(tag: string, asset: string, path: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress, base?: string): Promise<void> {
-  const sumsUrl = assetUrl(tag, SUMS_ASSET, src);
-  const sums = await (await get(sumsUrl)).text();
-  const want = listedSha(sums, asset);
-  if (!want) throw new CliError(`${asset} is not listed in ${sumsUrl}`);
+  const { sums, want } = await fetchSums(tag, asset, src);
   const parts = `${asset}.parts`;
   if (base && listedSha(sums, parts)) {
     try {
@@ -149,8 +158,9 @@ export async function downloadVerified(tag: string, asset: string, path: string,
 export async function installRelease(tag: string, target: string, asset: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress, opts: { keepPrevious?: boolean } = {}): Promise<void> {
   // Same directory as the target so rename() stays on one filesystem and is atomic.
   const tmp = join(dirname(target), `.${basename(target)}.update-${process.pid}${exeSuffix()}`);
+  const prepared = await import("./update.prepared.ts");
   try {
-    await downloadVerified(tag, asset, tmp, src, ui, target);
+    await prepared.obtainRelease(tag, asset, tmp, src, ui, target);
     ui?.step("Installing…");
     chmodSync(tmp, EXEC_MODE);
     await (await import("../install/sign.local.ts")).signLocal(tmp); // after the checksum: macOS gets a stable signature so privacy grants survive (never fails the update)
@@ -159,6 +169,7 @@ export async function installRelease(tag: string, target: string, asset: string,
     if (compareVersions(version, tag) !== 0) throw new Error(`${asset} reports version ${version}, not ${tag}`);
     if (opts.keepPrevious) keepPrevious(target); // `<target>.prev`, for a rollback if the new version does not come up
     replaceExecutable(tmp, target);
+    prepared.dropPrepared();
   } catch (err) {
     rmSync(tmp, { force: true });
     if (err instanceof CliError) throw err;

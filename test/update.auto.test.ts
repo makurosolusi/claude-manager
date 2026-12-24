@@ -59,7 +59,9 @@ describe("updateTick", () => {
     let clock = NOW;
     const logs: string[] = [];
     const started: number[] = [];
+    const prepared: string[] = [];
     const deps: UpdateTickDeps = {
+      prepare: async (tag) => { prepared.push(tag); },
       enabled: async () => true, supervised: true, installable: async () => true,
       latest: async () => ({ tag: "v3.29.0", body: "", sizes: {}, publishedAt: NOW - SOAK_MS - 1 }),
       busyChats: async () => 0, openTerminals: () => 0,
@@ -67,7 +69,7 @@ describe("updateTick", () => {
       readMarker: () => marker, writeMarker: (m) => { marker = m; },
       now: () => clock, log: (l) => logs.push(l), current: "3.28.1", ...over,
     };
-    return { deps, started, logs, marker: () => marker, advance: (ms: number) => { clock += ms; } };
+    return { deps, started, prepared, logs, marker: () => marker, advance: (ms: number) => { clock += ms; } };
   }
 
   test("writes the marker with the helper's pid and starts one run", async () => {
@@ -99,6 +101,22 @@ describe("updateTick", () => {
     expect(await updateTick(setup({ enabled: async () => false, latest }).deps)).toEqual({ act: "wait", why: "off" });
     expect(await updateTick(setup({ supervised: false, latest }).deps)).toEqual({ act: "wait", why: "not-supervised" });
     expect(calls).toBe(0);
+  });
+  test("downloads ahead while the install waits, the 24 h included, and at every tick until it goes", async () => {
+    const soak = setup({ latest: async () => ({ tag: "v3.29.0", body: "", sizes: {}, publishedAt: NOW - 60_000 }) });
+    expect(await updateTick(soak.deps)).toEqual({ act: "wait", why: "soak" });
+    await updateTick(soak.deps);
+    expect(soak.prepared).toEqual(["v3.29.0", "v3.29.0"]);
+    expect(soak.started).toHaveLength(0);
+    const busy = setup({ busyChats: async () => 1 });
+    await updateTick(busy.deps);
+    expect(busy.prepared).toEqual(["v3.29.0"]);
+  });
+  test("downloads nothing ahead when off, not newer, not installable, or installing right now", async () => {
+    for (const t of [setup({ enabled: async () => false }), setup({ current: "3.29.0" }), setup({ installable: async () => false }), setup()]) {
+      await updateTick(t.deps);
+      expect(t.prepared).toEqual([]);
+    }
   });
   test("a failing release check or busy lookup starts nothing and does not throw", async () => {
     const a = setup({ latest: async () => { throw new Error("offline"); } });

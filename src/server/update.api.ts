@@ -1,5 +1,7 @@
 import pkg from "../../package.json" with { type: "json" };
+import { loadConfig } from "../config/config.store.ts";
 import { RELEASE_REPO } from "../update/update.config.ts";
+import { type PreparedView, preparedView } from "../update/update.prepared.ts";
 import { updateInstallable } from "../update/update.run.ts";
 import { compareVersions, fetchLatestRelease, type LatestRelease, releaseVersion } from "../update/update.service.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -16,7 +18,13 @@ const RETRY_MS = 60 * 1000;
 /** `latest`/`url` are null when the check failed (`error` says why); `latest` is the raw tag for a prerelease or odd tag, which is never `newer`. */
 export interface UpdateView { current: string; latest: string | null; newer: boolean; url: string | null; error?: string }
 /** GET /api/update: the check plus whether Update may run here (`why` in words when not). */
-export interface UpdateAnswer extends UpdateView { install: { ok: boolean; why?: string } }
+export interface UpdateAnswer extends UpdateView { install: { ok: boolean; why?: string }; /** The release downloaded ahead, if any. */ prepared?: PreparedView | null }
+
+/** A failed download is only worth saying while automatic updates are on: only then is it tried again. */
+async function shownPreparation(): Promise<PreparedView | null> {
+  const p = preparedView();
+  return p?.state === "failed" && (await loadConfig()).autoUpdate === false ? null : p;
+}
 
 let cached: { at: number; view: UpdateView } | undefined;
 let inflight: Promise<UpdateView> | undefined;
@@ -54,6 +62,6 @@ export const updateModule: ApiModule = {
   matches: (p) => trim(p) === UPDATE_PATH,
   isWrite: () => false,
   // install: whether the Update button may run here now (a source run, the app's own copy or sleep mode say why not); never cached.
-  read: async (_db, url) => Response.json({ ...(await updateView(url.searchParams.get("fresh") === "1")), install: await updateInstallable() }, { headers: { "Cache-Control": "no-store" } }),
+  read: async (_db, url) => Response.json({ ...(await updateView(url.searchParams.get("fresh") === "1")), install: await updateInstallable(), prepared: await shownPreparation() }, { headers: { "Cache-Control": "no-store" } }),
   write: async () => Response.json({ error: "method not allowed" }, { status: 405 }),
 };

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import type { UpdateAnswer } from "../src/server/update.api.ts";
 import type { UpdateRunState } from "../src/update/update.progress.ts";
 import { confirmText, percent, UpdatePanel } from "../src/web/components/update.card.tsx";
@@ -51,6 +52,27 @@ describe("UpdatePanel", () => {
 
   test("an old final run that this page did not start stays out of sight", () => {
     expect(html(view({ newer: false }), store({ watching: false, run: run({ phase: "failed", error: "old" }) }))).toBe("");
+  });
+
+  test("the download made ahead is told in the owner's language, next to the button", () => {
+    const at = (state: "downloading" | "ready" | "failed", o: { total?: number | null; error?: string; version?: string } = {}) =>
+      html(view({ prepared: { version: "3.1.0", state, total: 3.1 * 1_048_576, ...o } }), store());
+    const texts = () => [at("downloading"), at("ready"), at("failed", { error: "HTTP 500" })];
+    const [downloading, ready, failed] = texts();
+    expect(downloading).toContain("Downloading 3.1 MB");
+    expect(ready).toContain("Ready: installing only restarts the app");
+    expect(failed).toContain("Not downloaded ahead yet: HTTP 500. It will be tried again; Update still works.");
+    for (const out of texts()) expect(out).toContain("Update to 3.1.0");
+    expect(at("downloading", { total: null })).toContain("Downloading the update…");
+    expect(at("ready", { version: "3.0.5" })).not.toContain("Ready");
+    setCurrentLang("id");
+    try {
+      expect(at("downloading")).toContain("Mengunduh 3.1 MB");
+      expect(at("ready")).toContain("Siap: pemasangan hanya memulai ulang aplikasi");
+      expect(at("failed", { error: "HTTP 500" })).toContain("Belum terunduh lebih dulu: HTTP 500");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 
   test("a refused start shows its message", () => {
