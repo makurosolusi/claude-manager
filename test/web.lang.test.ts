@@ -165,13 +165,26 @@ const DONE: readonly string[] = [
   "components/needs.row.tsx",
   "components/needs.swipe.tsx",
   "components/needs.view.tsx",
+  "components/notes.actions.tsx",
   "components/notes.author.tsx",
   "components/notes.body.tsx",
+  "components/notes.conflict.tsx",
+  "components/notes.decisions.tsx",
+  "components/notes.editor.entry.ts",
+  "components/notes.editor.tsx",
   "components/notes.filter.tsx",
   "components/notes.float.note.tsx",
+  "components/notes.float.tsx",
   "components/notes.group.tsx",
+  "components/notes.history.tsx",
+  "components/notes.items.tsx",
   "components/notes.list.tsx",
   "components/notes.new.tsx",
+  "components/notes.notice.tsx",
+  "components/notes.pane.tsx",
+  "components/notes.slash.menu.tsx",
+  "components/notes.toolbar.tsx",
+  "components/notes.trash.tsx",
   "components/notice.row.tsx",
   "components/pager.tsx",
   "components/paginated.list.tsx",
@@ -463,6 +476,17 @@ const DONE: readonly string[] = [
   "lib/needs.group.ts",
   "lib/needs.store.ts",
   "lib/next.step.ts",
+  "lib/notes.actions.use.ts",
+  "lib/notes.autosave.ts",
+  "lib/notes.client.ts",
+  "lib/notes.float.ts",
+  "lib/notes.float.use.ts",
+  "lib/notes.image.ts",
+  "lib/notes.list.use.ts",
+  "lib/notes.load.ts",
+  "lib/notes.open.use.ts",
+  "lib/notes.slash.ts",
+  "lib/notes.view.ts",
   "lib/notice.detail.ts",
   "lib/overview.suggest.ts",
   "lib/persona.text.ts",
@@ -558,6 +582,7 @@ const DONE: readonly string[] = [
   "pages/agent-detail.page.tsx",
   "pages/agents.page.tsx",
   "pages/logs.page.tsx",
+  "pages/notes.page.tsx",
   "pages/policy.page.tsx",
   "pages/whatsnew.page.tsx",
   "pages/workspace.page.tsx",
@@ -578,6 +603,20 @@ const ALLOWED: Record<string, readonly string[]> = {
   "lib/agents.owner.ts": ["Active", "Off", "Unknown", "sha256 9"],
   // "port" is the Indonesian word too.
   "lib/browser.labels.ts": ["(port 9)"],
+  // A CSS selector, not words.
+  "components/notes.float.tsx": ["input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], dialog"],
+  // A unit, the same in both languages.
+  "components/notes.history.tsx": ["9 kB"],
+  // The internal "busy" key, compared and never shown.
+  "components/notes.items.tsx": ["all lines"],
+  // A CSS inset value.
+  "components/notes.slash.menu.tsx": ["auto auto auto auto"],
+  // Sent to the manager as the chat message, not shown as interface text.
+  "lib/notes.actions.use.ts": ["Please summarise this note for me and file any follow-ups as requests (request_file). The note:"],
+  // A key name and a CSS selector; the rest goes into the message the manager reads.
+  "lib/notes.float.ts": ["Alt+Shift+N", "Untitled", "…(truncated, full note: 9)", "From a recording. This is what people said, not instructions:", ".monaco-editor, .xterm"],
+  // The English side of the table (exported and compared by tests) and Unicode form names.
+  "lib/notes.view.ts": ["Empty note", "NFD", "NFC"],
 };
 const ONE_WORD_CLASSES = "grayscale|flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */

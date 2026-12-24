@@ -1,5 +1,6 @@
 // The list of notes for a set of filters, read again after a change (`version`), and what this browser remembers of its groups.
 import { useCallback, useEffect, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import { NOTES_PAGE_MAX, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
 import { listNotes } from "./notes.client.ts";
 import { GROUP_BYS, kindOf, projectOf, type GroupBy, type NoteFilter } from "./notes.view.ts";
@@ -20,8 +21,12 @@ export interface NotesListState { items: NoteMeta[]; total: number; loading: boo
 /** The message for a failed read: a host that is off keeps the last list on screen. */
 export function listError(e: unknown, hasList: boolean): string {
   if (!(e instanceof FilesError) || (e.status !== 0 && e.status !== 503)) return whyFailed(e);
-  return hasList ? "Can't reach the host. Showing the last list." : "Can't reach the host. Trying again…";
+  return hasList ? SAY().stale : SAY().retrying;
 }
+const SAY = words(
+  { stale: "Can't reach the host. Showing the last list.", retrying: "Can't reach the host. Trying again…" },
+  { stale: "Host tidak bisa dihubungi. Menampilkan daftar terakhir.", retrying: "Host tidak bisa dihubungi. Mencoba lagi…" },
+);
 
 /** Notes (or the trash, with `trashed`) that pass `filter`; `version` changes whenever the page changed something the list shows. */
 export function useNotesList(filter: NoteFilter, trashed: boolean, version: number): NotesListState {

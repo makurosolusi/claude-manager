@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { NotebookPen, Trash2 } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import type { NoteTemplate } from "../../notes/notes.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { NoteNoticeBar } from "@/components/notes.notice.tsx";
@@ -22,6 +23,19 @@ import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 export const NOTES_ROUTE = "/notes";
+
+const SAY = words(
+  {
+    restored: "Restored.", title: "Notes", description: "Plain markdown files kept on this computer, never in your repository.", trash: "Trash",
+    readOnly: "This dashboard is read-only: you can read notes but not change them.", list: "Note list", openNote: "Open note", deleted: "Deleted notes", none: "No note open",
+    restoreLine: "Restore a note to open it again.", pickLine: "Pick a note on the left, or start a new one.",
+  },
+  {
+    restored: "Dipulihkan.", title: "Catatan", description: "Berkas markdown biasa yang disimpan di komputer ini, tidak pernah di repositori Anda.", trash: "Sampah",
+    readOnly: "Dashboard ini hanya bisa dibaca: Anda bisa membaca catatan tetapi tidak mengubahnya.", list: "Daftar catatan", openNote: "Catatan terbuka", deleted: "Catatan terhapus", none: "Tidak ada catatan terbuka",
+    restoreLine: "Pulihkan sebuah catatan untuk membukanya lagi.", pickLine: "Pilih catatan di kiri, atau buat yang baru.",
+  },
+);
 
 type Patch = Record<string, string | undefined>;
 /** The link of the page with `patch` applied. `at` belongs to one opening of a note: a patch that names a note drops it unless it brings its own. */
@@ -84,7 +98,7 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
   };
   const restore = async (noteId: string) => {
     setBusy(true); setNotice(null);
-    try { await restoreNote(noteId); refresh(); setNotice({ tone: "success", text: "Restored." }); } catch (e) { setNotice({ tone: "danger", text: whyFailed(e) }); } finally { setBusy(false); }
+    try { await restoreNote(noteId); refresh(); setNotice({ tone: "success", text: SAY().restored }); } catch (e) { setNotice({ tone: "danger", text: whyFailed(e) }); } finally { setBusy(false); }
   };
   // Typing replaces the history entry, so Back leaves the search in one step; a chosen filter is a step of its own.
   const onFilter = (patch: Partial<NoteFilter>) => {
@@ -99,18 +113,19 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
     if (isHere(params, note, hit)) setAgain((n) => n + 1); else go(params, openPatch(note, hit));
   };
 
+  const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {/* On a phone the open note has the screen to itself; "All notes" leads back here. */}
       <div className={showPane ? "max-md:hidden" : undefined}>
-        <PageHeader title="Notes" icon={NotebookPen} description="Plain markdown files kept on this computer, never in your repository."
-          actions={<Button size="sm" variant={trash ? "secondary" : "outline"} aria-pressed={trash} onClick={() => go(params, { trash: trash ? undefined : "1", id: undefined })}><Trash2 aria-hidden />Trash</Button>} />
+        <PageHeader title={t.title} icon={NotebookPen} description={t.description}
+          actions={<Button size="sm" variant={trash ? "secondary" : "outline"} aria-pressed={trash} onClick={() => go(params, { trash: trash ? undefined : "1", id: undefined })}><Trash2 aria-hidden />{t.trash}</Button>} />
       </div>
-      {!canWrite && <p className="text-sm text-muted-foreground">This dashboard is read-only: you can read notes but not change them.</p>}
+      {!canWrite && <p className="text-sm text-muted-foreground">{t.readOnly}</p>}
       <NoteNoticeBar notice={actions.notice ?? notice} onClose={() => { actions.clear(); setNotice(null); }} />
       <div className="grid min-w-0 gap-6 md:grid-cols-[18rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
         {/* From md up the list stays beside the note and scrolls by itself; on phones the page scrolls it. */}
-        <aside className={`flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start ${showPane ? "max-md:hidden" : ""}`} aria-label="Note list">
+        <aside className={`flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start ${showPane ? "max-md:hidden" : ""}`} aria-label={t.list}>
           {/* New note and Record share a row; the templates New note opens take the full width under it. */}
           {!trash && <div className="grid flex-none grid-cols-[minmax(0,1fr)_auto] gap-2 [&>div]:contents [&_ul]:col-span-2 [&_ul]:row-start-2">
             <NewNote disabled={!canWrite} busy={busy} onCreate={(t) => void create(t)} />
@@ -120,9 +135,9 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
             : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={openNote} onNew={canWrite ? () => void create("none") : undefined} actions={canWrite ? rowActions : undefined} />}
         </aside>
-        <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label="Open note">
+        <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label={t.openNote}>
           {showPane ? <NotesPane at={at} open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
-            : <EmptyState icon={NotebookPen} title={trash ? "Deleted notes" : "No note open"} line={trash ? "Restore a note to open it again." : "Pick a note on the left, or start a new one."} />}
+            : <EmptyState icon={NotebookPen} title={trash ? t.deleted : t.none} line={trash ? t.restoreLine : t.pickLine} />}
         </section>
       </div>
       {quick.toast}

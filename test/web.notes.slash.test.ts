@@ -1,15 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { filterSlash, SLASH_ITEMS, stepSlash } from "../src/web/lib/notes.slash.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { filterSlash, slashItems, stepSlash } from "../src/web/lib/notes.slash.ts";
 import { menuPlace } from "../src/web/components/notes.slash.menu.tsx";
 
 const ids = (q: string) => filterSlash(q).map((i) => i.id);
 
 describe("slash menu items", () => {
   test("offers headings, lists, checklist, table, quote, code, divider and image", () => {
-    expect(SLASH_ITEMS.map((i) => i.id)).toEqual(["h1", "h2", "h3", "bullet", "numbered", "todo", "quote", "code", "table", "divider", "image"]);
+    expect(slashItems().map((i) => i.id)).toEqual(["h1", "h2", "h3", "bullet", "numbered", "todo", "quote", "code", "table", "divider", "image"]);
   });
   test("an empty query shows everything", () => {
-    expect(ids("")).toHaveLength(SLASH_ITEMS.length);
+    expect(ids("")).toHaveLength(slashItems().length);
+  });
+  test("in Indonesian the labels are translated, and both the new and the English words find the item", () => {
+    setCurrentLang("id");
+    try {
+      expect(slashItems()[0]).toMatchObject({ id: "h1", label: "Judul 1" });
+      expect(ids("tabel")).toEqual(["table"]);
+      expect(ids("table")).toEqual(["table"]);
+    } finally { setCurrentLang("en"); }
   });
   test("typing narrows by label first and then by keyword", () => {
     expect(ids("head")).toEqual(["h1", "h2", "h3"]);

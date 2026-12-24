@@ -6,12 +6,13 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { loadNotesEditor } from "@/lib/notes.load.ts";
 import { uploadNoteImage } from "@/lib/notes.client.ts";
-import { stepSlash } from "@/lib/notes.slash.ts";
+import { slashItems, stepSlash } from "@/lib/notes.slash.ts";
+import { imageWords } from "@/lib/notes.image.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 const SAY = words(
-  { placeholder: "Write, or press / for headings, lists, tables and images", text: "Note text", task: (text: string) => `Task item checkbox for ${text || "empty task item"}` },
-  { placeholder: "Tulis, atau tekan / untuk judul, daftar, tabel, dan gambar", text: "Isi catatan", task: (text) => `Kotak centang: ${text || "butir kosong"}` },
+  { placeholder: "Write, or press / for headings, lists, tables and images", text: "Note text", task: (text: string) => `Task item checkbox for ${text || "empty task item"}`, retry: "Try again", loading: "Loading the editor" },
+  { placeholder: "Tulis, atau tekan / untuk judul, daftar, tabel, dan gambar", text: "Isi catatan", task: (text) => `Kotak centang: ${text || "butir kosong"}`, retry: "Coba lagi", loading: "Memuat editor" },
 );
 
 interface Props {
@@ -49,7 +50,7 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem, 
     loadNotesEditor().then((m) => {
       if (!alive || !host.current) return;
       made = m.createNotesEditor({
-        element: host.current, markdown: live.current.markdown, editable, placeholder: SAY().placeholder, labels: { text: SAY().text, task: SAY().task },
+        element: host.current, markdown: live.current.markdown, editable, placeholder: SAY().placeholder, labels: { text: SAY().text, task: SAY().task, slash: slashItems(), image: imageWords() },
         onChange: (md) => live.current.onChange(md),
         onTransaction: () => live.current.onTransaction(),
         onSaid: (n) => live.current.onSaid(n),
@@ -85,10 +86,10 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem, 
       {failure && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
           <span className="min-w-0 flex-1">{failure}</span>
-          <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+          <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>{SAY().retry}</Button>
         </div>
       )}
-      {!handle && !failure && <Skeleton label="Loading the editor" className="h-40 w-full" />}
+      {!handle && !failure && <Skeleton label={SAY().loading} className="h-40 w-full" />}
       <div ref={host} className="min-w-0" data-testid="notes-editor" />
       {slash && <SlashMenu view={slash.view} index={slash.index} onHover={(i) => setSlash({ ...slash, index: i })} />}
     </div>
