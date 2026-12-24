@@ -11,14 +11,39 @@ import { CostCell } from "@/components/cost.cell.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { sourceBadge, sourceKey } from "@/lib/agents.facets.ts";
-import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, purposeText, statusText } from "@/lib/agents.owner.ts";
+import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, purposeText, statusLabel, statusText } from "@/lib/agents.owner.ts";
+import { personaText } from "@/lib/persona.text.ts";
+import { words } from "../../lang/lang.ts";
 import { chainSegments, TIER_PINNED } from "@/lib/agents.table.ts";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { liveLine, type LiveBot } from "@/lib/agents.live.ts";
 import { personaFor } from "@/lib/bot.persona.ts";
+
+const SAY = words(
+  {
+    model: "Model", status: "Status", edit: "Edit", del: "Delete", file: "File", month: "30 days", lastUsed: "Last used",
+    requests: (n: number) => plural(n, "request"), est: "est.", notUsed: "Not used", notInMonth: "Not in the last 30 days",
+    update: (version: string) => `Update v${version}`, revoked: "Revoked", editedByYou: "Edited by you", newDefault: "New default available", upstreamChanged: "Upstream changed", sourceRemoved: "Source removed",
+    pinned: (model: string) => `pinned ${model}`, lastWorked: "Last worked", ready: "Ready, not used in 30 days",
+    select: (name: string) => `Select ${name}`, mainAgent: "Main agent", hiredAs: (name: string) => `Hired as ${name}`, teamsOf: (name: string) => `Teams of ${name}`,
+    team: "Team", addTeam: "Add to a team", forName: (name: string) => `for ${name}`, inMonth: "in 30 days", unusedMonth: "Not used in 30 days", peekAt: (name: string) => `Peek at ${name}`, peek: "Peek",
+    presence: { idle: "Idle", working: "Working", waiting: "Needs you", offline: "Offline" },
+  },
+  {
+    model: "Model", status: "Status", edit: "Ubah", del: "Hapus", file: "File", month: "30 hari", lastUsed: "Terakhir dipakai",
+    requests: (n) => `${fmtInt(n)} permintaan`, est: "perkiraan", notUsed: "Belum dipakai", notInMonth: "Tidak dipakai dalam 30 hari terakhir",
+    update: (version) => `Pembaruan v${version}`, revoked: "Dicabut", editedByYou: "Anda ubah", newDefault: "Ada bawaan baru", upstreamChanged: "Sumber berubah", sourceRemoved: "Sumber dihapus",
+    pinned: (model) => `dikunci ${model}`, lastWorked: "Terakhir bekerja", ready: "Siap, belum dipakai dalam 30 hari",
+    select: (name) => `Pilih ${name}`, mainAgent: "Agent utama", hiredAs: (name) => `Direkrut sebagai ${name}`, teamsOf: (name) => `Tim ${name}`,
+    team: "Tim", addTeam: "Tambah ke tim", forName: (name) => `untuk ${name}`, inMonth: "dalam 30 hari", unusedMonth: "Belum dipakai dalam 30 hari", peekAt: (name) => `Intip ${name}`, peek: "Intip",
+    presence: { idle: "Menganggur", working: "Bekerja", waiting: "Menunggu Anda", offline: "Luring" },
+  },
+);
+/** The words of the "Working / Idle" pill. */
+export const presenceLabel = (presence: LiveBot["presence"]): string => SAY().presence[presence];
 
 /** Owner badge: whose agent this is. */
 export const OwnerBadge = ({ row }: { row: Parameters<typeof ownerLabel>[0] }) => <ToneBadge>{ownerLabel(row)}</ToneBadge>;
@@ -28,20 +53,21 @@ const STATUS = { Active: { tone: "success", icon: CircleCheck }, Off: { tone: "n
 /** Active, Off or Unknown, in words and with an icon. */
 export function AgentStatus({ row }: { row: Parameters<typeof statusText>[0] }) {
   const s = statusText(row);
-  return <ToneBadge tone={STATUS[s.word].tone} icon={STATUS[s.word].icon}>{s.word}</ToneBadge>;
+  return <ToneBadge tone={STATUS[s.word].tone} icon={STATUS[s.word].icon}>{statusLabel(s.word)}</ToneBadge>;
 }
 
 /** Name and value pairs of one agent, in plain words; shared by the compare view and the agent page. */
 export function agentFacts(row: AgentRow, write: boolean): [string, ReactNode][] {
-  const why = statusText(row).why;
+  const { word, why } = statusText(row);
+  const t = SAY();
   return [
-    ["Model", modelText(row)],
-    ...(why ? [["Status", `${statusText(row).word}, ${why}.`] as [string, ReactNode]] : []),
-    ["Edit", answerText(editAnswer(row, write))],
-    ["Delete", answerText(deleteAnswer(row, write))],
-    ...(row.origin ? [["File", <code className="font-mono text-xs break-all">{row.origin.path}</code>] as [string, ReactNode]] : []),
-    ["30 days", row.usage.requests ? <>{plural(row.usage.requests, "request")}, est. <CostCell usd={row.usage.cost_usd} unpriced={row.usage.unpriced} /></> : "Not used"],
-    ["Last used", row.usage.last_ts ? <RelativeTime iso={row.usage.last_ts} /> : "Not in the last 30 days"],
+    [t.model, modelText(row)],
+    ...(why ? [[t.status, `${statusLabel(word)}, ${why}.`] as [string, ReactNode]] : []),
+    [t.edit, answerText(editAnswer(row, write))],
+    [t.del, answerText(deleteAnswer(row, write))],
+    ...(row.origin ? [[t.file, <code className="font-mono text-xs break-all">{row.origin.path}</code>] as [string, ReactNode]] : []),
+    [t.month, row.usage.requests ? <>{t.requests(row.usage.requests)}, {t.est} <CostCell usd={row.usage.cost_usd} unpriced={row.usage.unpriced} /></> : t.notUsed],
+    [t.lastUsed, row.usage.last_ts ? <RelativeTime iso={row.usage.last_ts} /> : t.notInMonth],
   ];
 }
 
@@ -57,14 +83,15 @@ export function FactList({ facts }: { facts: [string, ReactNode][] }) {
 /** Badges for what changed: market update or revocation, your edits, upstream and default changes. */
 export function ChangeBadges({ row, market }: { row: AgentRow; market: MenuProps["market"] }) {
   const m = market.get(row.name);
+  const t = SAY();
   return (
     <>
-      {m?.update && <ToneBadge tone="info" icon={ArrowUpCircle}>Update v{m.latest}</ToneBadge>}
-      {m?.revoked && <ToneBadge tone="danger" icon={ShieldAlert}>Revoked</ToneBadge>}
-      {(m?.edited || (row.kind === "preset" && row.customized.length > 0)) && <ToneBadge>Edited by you</ToneBadge>}
-      {row.default_changed && <ToneBadge tone="info">New default available</ToneBadge>}
-      {row.upstream_changed && !row.upstream_gone && <ToneBadge tone="warning" icon={GitPullRequestArrow}>Upstream changed</ToneBadge>}
-      {row.upstream_gone && <ToneBadge>Source removed</ToneBadge>}
+      {m?.update && <ToneBadge tone="info" icon={ArrowUpCircle}>{t.update(String(m.latest))}</ToneBadge>}
+      {m?.revoked && <ToneBadge tone="danger" icon={ShieldAlert}>{t.revoked}</ToneBadge>}
+      {(m?.edited || (row.kind === "preset" && row.customized.length > 0)) && <ToneBadge>{t.editedByYou}</ToneBadge>}
+      {row.default_changed && <ToneBadge tone="info">{t.newDefault}</ToneBadge>}
+      {row.upstream_changed && !row.upstream_gone && <ToneBadge tone="warning" icon={GitPullRequestArrow}>{t.upstreamChanged}</ToneBadge>}
+      {row.upstream_gone && <ToneBadge>{t.sourceRemoved}</ToneBadge>}
     </>
   );
 }
@@ -72,7 +99,7 @@ export function ChangeBadges({ row, market }: { row: AgentRow; market: MenuProps
 /** Short model text for a badge: "work · sonnet", "pinned opus" or "inherit". */
 export const modelBadge = (r: Parameters<typeof chainSegments>[0]): string => {
   const s = chainSegments({ ...r, name: undefined });
-  return s[0] === TIER_PINNED ? `pinned ${s[1]}` : s.slice(0, 2).join(" · ");
+  return s[0] === TIER_PINNED ? SAY().pinned(String(s[1])) : s.slice(0, 2).join(" · ");
 };
 
 export interface AgentCardProps extends Omit<MenuProps, "here"> {
@@ -98,9 +125,9 @@ const ICON_BTN = "relative z-10 inline-flex size-8 items-center justify-center r
 function StateLine({ row, live }: { row: AgentRow; live?: LiveBot }) {
   const s = statusText(row);
   const line = liveLine(row.name, live);
-  if (line && live) return <p className="flex min-w-0 items-center gap-2 text-[13px]"><StatusPill status={live.presence} mark={live.presence === "offline"} /><Truncate className="min-w-0 text-muted-foreground">{line}</Truncate></p>;
+  if (line && live) return <p className="flex min-w-0 items-center gap-2 text-[13px]"><StatusPill status={live.presence} pending={presenceLabel(live.presence)} mark={live.presence === "offline"} /><Truncate className="min-w-0 text-muted-foreground">{line}</Truncate></p>;
   if (s.word !== "Active") return <p className="flex min-w-0 items-center gap-2 text-[13px]"><AgentStatus row={row} /><Truncate className="min-w-0 text-muted-foreground">{s.why ?? ""}</Truncate></p>;
-  return <p className="text-[13px] text-muted-foreground">{row.usage.last_ts ? <>Last worked <RelativeTime iso={row.usage.last_ts} /></> : "Ready, not used in 30 days"}</p>;
+  return <p className="text-[13px] text-muted-foreground">{row.usage.last_ts ? <>{SAY().lastWorked} <RelativeTime iso={row.usage.last_ts} /></> : SAY().ready}</p>;
 }
 
 /**
@@ -110,6 +137,8 @@ function StateLine({ row, live }: { row: AgentRow; live?: LiveBot }) {
 export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action, live }: AgentCardProps) {
   const [peek, setPeek] = useState(false);
   const persona = personaFor(row.name, row.kind);
+  const said = personaText(row.name, persona);
+  const t = SAY();
   const off = statusText(row).word === "Off";
   const href = hashHref(`/agents/${encodeURIComponent(row.name)}`);
   const u = row.usage;
@@ -131,15 +160,15 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
             {persona.nickname !== row.name && <code className="font-mono text-xs font-normal text-muted-foreground">{row.name}</code>}
           </h3>
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {row.kind === "preset" && persona.title && <span>{persona.title}</span>}
+            {row.kind === "preset" && said.title && <span>{said.title}</span>}
             <span className={cn("truncate rounded-sm border px-1 text-[11px]", hired && "border-tone-info-border text-tone-info-fg")}>{sourceBadge(row)}</span>
           </p>
-          <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? persona.tagline : purposeText(row)}</p>
+          <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? said.tagline : purposeText(row)}</p>
         </div>
         <div className="-mt-1 -mr-1 flex shrink-0 items-center gap-0.5">
           {onSelect && (
             <label className="relative z-10 flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11">
-              <input type="checkbox" className="size-4" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} aria-label={`Select ${row.name}`} />
+              <input type="checkbox" className="size-4" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} aria-label={t.select(row.name)} />
             </label>
           )}
           <AgentMenu row={row} write={write} ops={ops} market={market} compare={compare} />
@@ -147,25 +176,25 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
       </header>
       <StateLine row={row} live={live} />
       <div className="flex min-w-0 flex-wrap gap-1.5 empty:hidden">
-        {row.main_agent && row.kind !== "external" && <ToneBadge tone="info">Main agent</ToneBadge>}
+        {row.main_agent && row.kind !== "external" && <ToneBadge tone="info">{t.mainAgent}</ToneBadge>}
         <ChangeBadges row={row} market={market} />
-        {hiredAs && <ToneBadge tone="info">Hired as {hiredAs}</ToneBadge>}
+        {hiredAs && <ToneBadge tone="info">{t.hiredAs(hiredAs)}</ToneBadge>}
       </div>
       {inPool(row) && (divisions.length > 0 || write) && (
-        <ul aria-label={`Teams of ${persona.nickname}`} className="flex min-w-0 flex-wrap gap-1.5">
+        <ul aria-label={t.teamsOf(persona.nickname)} className="flex min-w-0 flex-wrap gap-1.5">
           {divisions.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}>{d.name}</a></li>)}
           {write && (
             <li><button type="button" className={cn(CHIP, "border-dashed text-muted-foreground")} onClick={() => ops.askDivisions([row.name])}>
-              <Plus aria-hidden className="size-3" />{divisions.length ? "Team" : "Add to a team"}<span className="sr-only"> for {row.name}</span>
+              <Plus aria-hidden className="size-3" />{divisions.length ? t.team : t.addTeam}<span className="sr-only"> {t.forName(row.name)}</span>
             </button></li>
           )}
         </ul>
       )}
       <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-        <span>{u.requests ? <>{plural(u.requests, "request")} · est. <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> in 30 days</> : "Not used in 30 days"}</span>
+        <span>{u.requests ? <>{t.requests(u.requests)} · {t.est} <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> {t.inMonth}</> : t.unusedMonth}</span>
         <span className="ml-auto flex items-center gap-1">
           {action && <span className="relative z-10">{action}</span>}
-          <button type="button" className={ICON_BTN} aria-label={`Peek at ${persona.nickname}`} title="Peek" onClick={() => setPeek(true)}><PanelRightOpen aria-hidden className="size-4" /></button>
+          <button type="button" className={ICON_BTN} aria-label={t.peekAt(persona.nickname)} title={t.peek} onClick={() => setPeek(true)}><PanelRightOpen aria-hidden className="size-4" /></button>
         </span>
       </footer>
       <AgentPeek open={peek} onClose={() => setPeek(false)} row={row} write={write} live={live} divisions={divisions} routed={routed} href={href} />

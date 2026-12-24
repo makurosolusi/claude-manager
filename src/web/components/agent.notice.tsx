@@ -5,7 +5,7 @@ import { AGENT_LIVE_NOTE } from "@/lib/agent.copy.ts";
 import type { Notice } from "@/lib/agent.write.ts";
 import { words } from "../../lang/lang.ts";
 
-const SAY = words({ undo: "Undo" }, { undo: "Urungkan" });
+const SAY = words({ undo: "Undo" }, { undo: "Batalkan" });
 
 /** Page notice after a write (or a read-only redirect), with Undo when the write can be taken back; success adds the live-pickup note. `toast` floats it at the bottom of the screen so it is seen wherever the owner acted. */
 export function AgentNotice({ notice, onClose, toast }: { notice: Notice | null; onClose: () => void; toast?: boolean }) {
