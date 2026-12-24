@@ -12,7 +12,7 @@ import { approvalOf, isOwnerRule } from "./brain.profile.ts";
 import { BRAIN_BUDGET, type BudgetUse, type GlobalBrain, type MemoryItem, type UsageMap } from "./brain.memory.types.ts";
 import { healthOf } from "./brain.health.ts";
 import { nearDuplicate, selectCore } from "./brain.score.ts";
-import { BRAIN_SECTIONS, BRAIN_TITLES, type Brain, type BrainSectionId, type BrainView } from "./brain.types.ts";
+import { BRAIN_SECTIONS, BRAIN_TITLES, isValid, type Brain, type BrainSectionId, type BrainView } from "./brain.types.ts";
 
 /** Hard cap the hook slices the summary at; the budget keeps it well under (global + project + footer lines). */
 export const INJECT_MAX_CHARS = 6000;
@@ -53,7 +53,13 @@ export const archiveLine = (n: number) => `${n} more notes in the archive: \`${a
 
 /** One line naming the first pair of notes that disagree. */
 export const contradictionLine = (pairs: [string, string][]) =>
-  `Notes ${pairs[0]![0]} and ${pairs[0]![1]} may contradict each other${pairs.length > 1 ? ` (+${pairs.length - 1} more pairs)` : ""}; check live state, and ask the owner only if you can't tell which holds.`;
+  `Notes ${pairs[0]![0]} and ${pairs[0]![1]} may contradict each other${pairs.length > 1 ? ` (+${pairs.length - 1} more pairs)` : ""}; if so, brain_remove the old one with replacedBy: <new id> (pinned or owner-written: ask the owner).`;
+
+/** The notes that still hold at `now`; the day is the one `brain.ops.ts` compares `until` with. */
+const current = <T extends { until?: string; replacedBy?: string }>(notes: T[], now: number): T[] => {
+  const today = new Date(now).toISOString().slice(0, 10);
+  return notes.filter((n) => isValid(n, today));
+};
 
 const globalOr = (opt: GlobalBrain | null | undefined): GlobalBrain | null => (opt !== undefined ? opt : globalOrNull());
 
@@ -75,8 +81,8 @@ export interface Layers {
 /** The core notes of both layers within BRAIN_BUDGET, the owner's rules first; any other global note that duplicates a project note gives way to it. */
 export function layersFor(brain: Brain, globalBrain: GlobalBrain | null, usage: UsageMap, now: number, scope: NoteScope | null = null): Layers {
   const view = { key: "", ...brain } as BrainView;
-  const all = projectNotes(view, usage);
-  const kept = (globalBrain?.items ?? []).filter((g) => isOwnerRule(g) || !all.some((p) => nearDuplicate(p.text, g.text)));
+  const all = current(projectNotes(view, usage), now);
+  const kept = current(globalBrain?.items ?? [], now).filter((g) => isOwnerRule(g) || !all.some((p) => nearDuplicate(p.text, g.text)));
   // One pass for both layers (ids can't clash: b<n> and g<n>), so git status and tasks.db are read once.
   const marked = annotate([...all, ...kept], scope);
   const project = marked.slice(0, all.length);
@@ -106,7 +112,8 @@ export function layersFor(brain: Brain, globalBrain: GlobalBrain | null, usage: 
  */
 export function summaryFor(brain: Brain & { etag?: string }, opts: SummaryOptions): string {
   if (opts.source === "resume" && opts.lastInjectedEtag && brain.etag === opts.lastInjectedEtag) return "";
-  const l = layersFor(brain, globalOr(opts.global), usageOf(brain, opts.usage), opts.now ?? Date.now(), scopeOf(brain));
+  const now = opts.now ?? Date.now();
+  const l = layersFor(brain, globalOr(opts.global), usageOf(brain, opts.usage), now, scopeOf(brain));
   if (!l.global.length && !l.project.length) return "";
   const rules = l.global.filter(isOwnerRule);
   const others = l.global.filter((i) => !isOwnerRule(i));
@@ -117,7 +124,7 @@ export function summaryFor(brain: Brain & { etag?: string }, opts: SummaryOption
     if (items.length) lines.push(`\n## ${BRAIN_TITLES[s]}`, ...items.map(bullet));
   }
   if (l.archived) lines.push("", archiveLine(l.archived));
-  const clash = contradictions(BRAIN_SECTIONS.flatMap((sec) => brain.sections[sec].map((i) => ({ ...i, section: sec }))));
+  const clash = contradictions(BRAIN_SECTIONS.flatMap((sec) => current(brain.sections[sec], now).map((i) => ({ ...i, section: sec }))));
   if (clash.length) lines.push("", contradictionLine(clash));
   return `${lines.join("\n")}\n\nFull brain: ${opts.path} (read it before big decisions)`.slice(0, INJECT_MAX_CHARS);
 }
