@@ -17,7 +17,9 @@ import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.t
 import { pickFor } from "../speech/speech.pick.ts";
 import { anySpeakKey, type SpeakPick } from "../speech/speech.speak.ts";
 import type { SpeechProviderId } from "../speech/speech.types.ts";
-import { appendUsage, readUsage } from "../speech/speech.usage.ts";
+import { liveCapUsd } from "../speech/speech.live.config.ts";
+import { capReached } from "../speech/speech.live.meter.ts";
+import { appendUsage, monthRows, readUsage } from "../speech/speech.usage.ts";
 import { pickLang } from "../telegram/telegram.lang.ts";
 import { TTS_TOKEN_SECRET, voiceSettings } from "../voice/voice.config.ts";
 import { startVoice, type BrowserClip, type VoiceDeps, type VoiceHost, type VoiceTelegram } from "../voice/voice.host.ts";
@@ -48,6 +50,7 @@ export interface StartVoiceFor {
 }
 
 export const VOICE_NOTICE_CODE = "voice";
+const MONTH_MS = 31 * 24 * 60 * 60_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** A voice that could not start: the verbs still answer, so Settings says why instead of "after the next update". */
@@ -65,6 +68,7 @@ export function stoppedVoice(reason: string): VoiceHost {
       "voice.stop": async () => ({ stopped: false }),
     },
     clip: () => null,
+    makeAudio: async () => ({ why: reason }),
     flush: async () => {},
     dispose: () => {},
   };
@@ -116,6 +120,12 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       log: (line) => o.log(`voice: ${line}`),
       claudeBin: claudeCmd(o.claudeBin),
       model: config().tiers.basic,
+      // the month's speaking, live sessions and recordings together, as the recording cap counts them plus the speaking rows
+      monthCapReached: async () => {
+        const now = Date.now();
+        const mine = monthRows(await readUsage(now - MONTH_MS), now).filter((r) => r.role === "speak" || r.role === "live" || r.rec);
+        return capReached(mine.reduce((n, r) => n + (r.usd ?? 0), 0), liveCapUsd(config()));
+      },
       volume: () => managersSettings(config()).settings.soundVolume,
       speech: {
         order: () => speechSettings(config()).speak, key: (id) => vault(SPEECH_PROVIDERS[id].keyName), usage: (row) => appendUsage(row),

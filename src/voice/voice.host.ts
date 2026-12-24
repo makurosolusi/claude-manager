@@ -9,7 +9,8 @@ import type { OutItem } from "../telegram/telegram.types.ts";
 import { ADDRESS_PROBLEM_TEXT, AUTO_MODEL, DEFAULT_MODEL, FALLBACK_VOICES, type VoiceSettings } from "./voice.config.ts";
 import { createClips } from "./voice.clips.ts";
 import { createEventDedupe } from "./voice.dedupe.ts";
-import { createExplicit, type DeliverOptions, type Explicit, type VoiceTestResult } from "./voice.explicit.ts";
+import { createRedactor } from "../telegram/telegram.redact.ts";
+import { createExplicit, NO_KEY_WHY, type DeliverOptions, type Explicit, type VoiceTestResult } from "./voice.explicit.ts";
 import { createPlayer } from "./voice.play.ts";
 import { BROWSER_READY_MS, probePresence, route, type PresenceFacts } from "./voice.presence.ts";
 import { spokenSummary, splitSentences } from "./voice.speech.ts";
@@ -78,6 +79,8 @@ export interface VoiceDeps {
   secrets?: () => Promise<readonly string[]>;
   /** Speaking providers after the speech server (speech.speak); absent = the speech server only. */
   speech?: Omit<SpeakDeps, "now" | "log">;
+  /** This month's speech cost reached speech.monthlyCapUsd: `makeAudio` then uses the machine's own voice only. */
+  monthCapReached?: () => Promise<boolean>;
 }
 export interface VoiceHost {
   offerItem(item: OutItem): void;
@@ -96,6 +99,11 @@ export interface VoiceHost {
   clip(id: string): Uint8Array | null;
   /** Speech on request (speak now, samples, spoken replies); absent on a voice that could not start. */
   explicit?: Explicit;
+  /**
+   * The audio of `text` for a voice note: nothing is played, it works with voice off and does not count towards the
+   * hourly cap. Never throws; `why` says why there is no audio.
+   */
+  makeAudio(text: string, lang: VoiceLang): Promise<{ audio: Uint8Array } | { why: string }>;
   /** Speaks what is queued now (tests, and a host that stops). */
   flush(): Promise<void>;
   dispose(): void;
@@ -270,6 +278,28 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return true;
   }
 
+  async function makeAudio(text: string, lang: VoiceLang): Promise<{ audio: Uint8Array } | { why: string }> {
+    try {
+      const secrets = await (d.secrets ?? readableVaultValues)().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
+      const input = createRedactor(() => secrets)(text);
+      // an unreadable ledger counts as reached: the machine's own voice costs nothing
+      const capped = (await d.monthCapReached?.().catch((err) => (d.log(`voice: note: speech cost not read: ${err instanceof Error ? err.message : String(err)}`), true))) ?? false;
+      if (capped) {
+        const own = d.speech?.builtIn;
+        if (!own) return { why: "this month's speech cost limit is reached and this machine has no voice of its own" };
+        return { audio: await own.speak(input, lang, ttsOptions()) };
+      }
+      const s = d.settings();
+      const token = s.addressProblem ? ((await speaker.hasFallback()) ? "" : null) : await speakToken();
+      if (token === null) return { why: s.addressProblem ? ADDRESS_PROBLEM_TEXT : NO_KEY_WHY };
+      return { audio: await tts(await ttsCfg(s, token, lang), input) };
+    } catch (err) {
+      const why = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+      d.log(`voice: note failed: ${why}`);
+      return { why };
+    }
+  }
+
   async function routeNow(s: VoiceSettings): Promise<VoiceRoute> {
     const facts: PresenceFacts = { ...(await probe()), webSeenAt, browserAt, telegramAt: d.telegram.ownerActiveAt() };
     return route(facts, s, { now: now(), quiet: d.quiet(), canPlay: canPlay() });
@@ -387,6 +417,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     },
     clip: (id) => clips.get(id),
     explicit,
+    makeAudio,
     flush: flushQueue,
     dispose() {
       disposed = true;

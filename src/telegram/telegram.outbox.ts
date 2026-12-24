@@ -216,3 +216,16 @@ export async function sendPhoto(deps: Pick<OutboxDeps, "api" | "chatId" | "redac
     return send();
   }
 }
+
+/** Sends a voice note (OGG/Opus, MP3 or M4A) without a caption, as a reply when asked; not queued. Returns the message id. */
+export async function sendNote(deps: Pick<OutboxDeps, "api" | "chatId">, file: Blob, filename: string, o: { replyTo?: number; silent?: boolean; timeoutMs?: number } = {}): Promise<number> {
+  const api = deps.api();
+  const chatId = deps.chatId();
+  if (!api || chatId === null) throw new Error("telegram sendVoice: no usable token or no paired owner");
+  const form = new FormData();
+  form.set("chat_id", String(chatId));
+  form.set("voice", file, filename);
+  if (o.replyTo !== undefined) form.set("reply_parameters", JSON.stringify({ message_id: o.replyTo, allow_sending_without_reply: true }));
+  if (o.silent) form.set("disable_notification", "true");
+  return (await api.call<TgMessage>("sendVoice", form, o.timeoutMs)).message_id;
+}
