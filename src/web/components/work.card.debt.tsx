@@ -17,8 +17,23 @@ const RAW = /\[verify\b|\br-[0-9a-f]{6,}\b/i;
 /** What an old card says when it had nothing to report; the web shows the turn summary instead. */
 const REPLY_ONLY = /^\s*reply only\s*$/i;
 
+/** The debt and card lines the host writes in English itself, each with the key of its words in SAY().host. Anything else is data. */
+const HOST_LINES = [
+  [/^no upstream: commits are not pushed anywhere$/, "noUpstream"], [/^(\d+) unpushed commits?$/, "unpushed"], [/^(\d+) unreleased changes?$/, "unreleased"],
+  [/^(\d+) TODO\/FIXME added$/, "todo"], [/^(\d+) skipped tests?$/, "skipped"], [/^(.+) was closed on an unverified report$/, "closed"], [/^(\S+) finished a task$/, "finished"],
+  [/^(".*") is contradicted by the worker's own run$/, "contradicted"], [/^(".*") has no trace in the worker's own run$/, "untraced"],
+] as const;
+/** A host line in the owner's language; any other line as it is. */
+const hostLine = (line: string): string => {
+  for (const [re, key] of HOST_LINES) { const m = re.exec(line); if (m) return SAY().host[key](m[1] ?? "", line); }
+  return line;
+};
+/** English: the host's line already says it. */
+const asWritten = (_part: string, line: string) => line;
+
 const SAY = words(
   {
+    host: { noUpstream: asWritten, unpushed: asWritten, unreleased: asWritten, todo: asWritten, skipped: asWritten, closed: asWritten, finished: asWritten, contradicted: asWritten, untraced: asWritten },
     fallback: "Unverified helper report", unchecked: "A helper's report has not been checked yet.",
     report: (who: string, model: string) => `${who} report${model}`, unverified: (name: string) => `Unverified: ${name}`, unverifiedOnly: "Unverified",
     risk: (level: "high" | "low", reasons: string) => `${level} risk${reasons}`, verified: (done: number, claims: number) => `${done} of ${plural(claims, "claim")} verified`,
@@ -30,6 +45,12 @@ const SAY = words(
     notVerified: "Not verified", onYou: "Waiting on you", alsoOpen: "Also open",
   },
   {
+    host: {
+      noUpstream: () => "belum ada tujuan kirim, jadi commit belum dikirim ke repo mana pun", unpushed: (n) => `${n} commit belum dikirim ke repo`,
+      unreleased: (n) => `${n} perubahan belum dirilis`, todo: (n) => `${n} TODO/FIXME ditambahkan`, skipped: (n) => `${n} tes dilewati`,
+      closed: (task) => `${task} ditutup dengan laporan yang belum diperiksa`, finished: (who) => `${who} menyelesaikan satu tugas`,
+      contradicted: (claim) => `${claim} bertentangan dengan catatan kerja pembantu itu sendiri`, untraced: (claim) => `${claim} tidak ada jejaknya di catatan kerja pembantu itu sendiri`,
+    },
     fallback: "Laporan pembantu belum diperiksa", unchecked: "Laporan seorang pembantu belum diperiksa.",
     report: (who, model) => `laporan ${who}${model}`, unverified: (name) => `Belum diperiksa: ${name}`, unverifiedOnly: "Belum diperiksa",
     risk: (level, reasons) => `risiko ${level === "high" ? "tinggi" : "rendah"}${reasons}`, verified: (done, claims) => `${fmtInt(done)} dari ${fmtInt(claims)} klaim terbukti`,
@@ -47,7 +68,8 @@ const REPORT_ID = /\s*\br-[0-9a-f]{6,}\b/gi;
 /** A Done or Next line for the owner: task and report ids stripped, "Reply only" dropped (null). */
 export function humanLine(text: string): string | null {
   if (REPLY_ONLY.test(text)) return null;
-  return stripTaskId(text).replace(REPORT_ID, "").replace(/\s+/g, " ").trim() || null;
+  const line = stripTaskId(text).replace(REPORT_ID, "").replace(/\s+/g, " ").trim();
+  return line ? hostLine(line) : null;
 }
 
 /** A debt line for the owner: raw verify text becomes "Unverified worker report", else as a card line. */
@@ -94,7 +116,7 @@ function VerifyDetails({ debt, open, onClose }: { debt: Debt; open: boolean; onC
       [t.reportRow, cap(reportName(f))],
       [t.riskRow, `${cap(t.level(f.risk))}${reasonsOf(f)}`],
       ...(f.task ? [[t.taskRow, stripTaskId(f.task)] as [string, string]] : []),
-      ...(f.issue ? [[t.issueRow, f.issue] as [string, string]] : []),
+      ...(f.issue ? [[t.issueRow, hostLine(f.issue)] as [string, string]] : []),
     ]
     : [[t.verdict, t.notChecked]];
   return (

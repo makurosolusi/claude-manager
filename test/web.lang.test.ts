@@ -299,6 +299,7 @@ const DONE: readonly string[] = [
   "components/whatsnew.item.tsx",
   "components/whatsnew.release.tsx",
   "components/whatsnew.toast.tsx",
+  "components/work.board.tsx",
   "components/work.card.debt.tsx",
   "components/work.card.tsx",
   "components/workspace.active.body.tsx",

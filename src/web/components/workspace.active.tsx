@@ -72,7 +72,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   };
   const sideView = panelWorker
     ? <WorkerPanel place={place} {...data.logFor(panelWorker)} worker={panelWorker} workers={workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />
-    : dock.board && <WorkBoard place={place} board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} />;
+    : dock.board && <WorkBoard place={place} board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} onAsk={readOnly ? undefined : dockData.onAsk} />;
   return (
     <div ref={dock.layoutRef} className="flex min-h-0 flex-1">
       <div {...{ [CHAT_KEYS_ATTR]: "" }} className="flex min-h-0 min-w-0 flex-1 flex-col">
