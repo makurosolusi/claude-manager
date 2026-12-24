@@ -121,11 +121,24 @@ describe("a browser's picture, large", () => {
       await p.fire("BUTTON", NAME, "onDoubleClick");
       p.log.length = 0;
       sent.length = 0;
+      if (handler === "onDoubleClick") for (let i = 0; i < 2; i++) await p.fire("DIALOG", null, "onClick");
       await p.fire(tag, named, handler, event);
       expect(p.dialogs()).toBe(0);
       expect(p.log).toEqual(["close Shop", `focus ${NAME}`]);
       expect(sent).toEqual(["sub o1 thumb"]);
     }
+  });
+
+  test("the second tap of a double-tap does not shut what the first opened; a double-click made on the large view does", async () => {
+    const { p } = await drawn();
+    await p.fire("BUTTON", NAME, "onPointerDown", { pointerType: "touch" });
+    await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
+    await p.fire("DIALOG", null, "onClick", { detail: 2 });
+    await p.fire("DIALOG", null, "onDoubleClick");
+    expect(p.dialogs()).toBe(1);
+    await p.fire("DIALOG", null, "onClick", { detail: 1 });
+    await p.fire("DIALOG", null, "onDoubleClick");
+    expect(p.dialogs()).toBe(0);
   });
 
   test("it closes by itself when the browser is closed, and the stream stops", async () => {
