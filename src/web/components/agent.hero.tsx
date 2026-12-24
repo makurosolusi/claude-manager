@@ -17,6 +17,13 @@ import { hiredDetail, purposeText } from "@/lib/agents.owner.ts";
 import { EXT_CLASSES, ROLE_CLASSES, roleColor, type RoleMeta } from "@/lib/color.tokens.ts";
 import { ROLE_ICON } from "@/lib/icon.map.ts";
 import { cn } from "@/lib/cn.ts";
+import { personaText } from "@/lib/persona.text.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { mainAgent: "Main agent", onTeams: "On teams" },
+  { mainAgent: "Agent utama", onTeams: "Ada di tim" },
+);
 
 /** Recognisable face on a tinted disc: 96 px, 56 px on phones. */
 function Face({ name, icon, roles }: { name: string; icon?: string; roles?: readonly RoleMeta[] }) {
@@ -41,6 +48,7 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
   const live = useLiveBots(useApi<ManagersList>("/api/managers").data?.managers).get(agent.name);
   const now = liveLine(agent.name, live);
   const on = divisionIdsOf(agent.name, teams).map((id) => teams.find((d) => d.id === id)!);
+  const t = SAY();
   return (
     <header className="sticky top-0 z-20 -mx-4 flex flex-col gap-3 border-b bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:flex-row sm:items-center sm:rounded-xl sm:border sm:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
@@ -50,15 +58,15 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
             {named && <><span>{p.nickname}</span><span aria-hidden className="text-muted-foreground">·</span></>}
             <span className={cn(named && "font-mono text-base font-normal text-muted-foreground sm:text-lg")}>{agent.name}</span>
           </h1>
-          <p className="line-clamp-2 max-w-prose text-sm break-words text-muted-foreground">{named ? p.tagline : purposeText(agent)}</p>
+          <p className="line-clamp-2 max-w-prose text-sm break-words text-muted-foreground">{named ? personaText(agent.name, p).tagline : purposeText(agent)}</p>
           <div className="flex flex-wrap items-center gap-1.5">
             {now && live ? <><StatusPill status={live.presence} /><span className="text-sm text-muted-foreground" title={live.task}>{now}</span></> : <AgentStatus row={agent} />}
             <ToneBadge tone={agent.hired_from ? "info" : "neutral"}>{sourceBadge(agent)}</ToneBadge>
-            {agent.main_agent && <ToneBadge tone="info" icon={ROLE_ICON.main!}>Main agent</ToneBadge>}
+            {agent.main_agent && <ToneBadge tone="info" icon={ROLE_ICON.main!}>{t.mainAgent}</ToneBadge>}
           </div>
           {on.length > 0 && (
-            <ul aria-label="On teams" className="flex flex-wrap items-center gap-1.5">
-              <li className="text-xs text-muted-foreground">On teams</li>
+            <ul aria-label={t.onTeams} className="flex flex-wrap items-center gap-1.5">
+              <li className="text-xs text-muted-foreground">{t.onTeams}</li>
               {on.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}><span aria-hidden className={cn("size-2 shrink-0 rounded-full", accentDot(d))} />{d.name}</a></li>)}
             </ul>
           )}
