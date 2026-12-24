@@ -23,7 +23,7 @@ import type { JobListResponse } from "../../server/jobs.types.ts";
 const SAY = words(
   {
     none: "No jobs. Schedule an agent here, or from its page, and it runs on its own within the limits you set.",
-    title: "Schedule", what: "Agents that run on a schedule or in a loop, each run on its own, within the limits you set.", newJob: "New job",
+    title: "Scheduled jobs", what: "Agents that run on a schedule or in a loop, each run on its own, within the limits you set.", newJob: "New job",
     count: (n: number, more: boolean) => `${plural(n, "job")}${more ? ", more available" : ""}`, loading: "Loading…", loadMore: "Load more", del: "Delete", delTitle: "Delete this job?",
     delBody: (agent: string, id: string) => `The ${agent} job ${id} stops and leaves the list. Its run history stays.`,
     couldnt: (what: "run" | "pause" | "resume" | "extend" | "more" | "load" | "delete", why: string, id: string) =>
@@ -31,7 +31,7 @@ const SAY = words(
   },
   {
     none: "Belum ada tugas terjadwal. Jadwalkan agen di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
-    title: "Jadwal", what: "Agen yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
+    title: "Tugas terjadwal", what: "Agen yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
     count: (n, more) => `${fmtInt(n)} tugas terjadwal${more ? ", masih ada lagi" : ""}`, loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
     delBody: (agent, id) => `Tugas terjadwal ${id}${agent ? ` (${agent})` : ""} berhenti dan hilang dari daftar. Riwayat jalannya tetap ada.`,
     couldnt: (what, why, id) =>

@@ -9,6 +9,7 @@ import { NAV_ICON } from "../src/web/lib/icon.map.ts";
 import { logsHrefFromActivity } from "../src/web/pages/logs.page.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { activeNav, crumbs, itemShown, NAV_GROUPS, navPlace, shownTabs, showCrumbs, showRange, showsCost, stripFor, type NavPresence } from "../src/web/lib/shell.routes.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
@@ -52,7 +53,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 test("nav has 9 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
     ["Work", [["Workspace"], ["Browser"], ["Inbox"]]],
-    ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Jobs"], ["Knowledge", "Notes", "Memory"]]],
+    ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(9);
@@ -81,7 +82,7 @@ test("hide-empty: unknown shows, empty hides, the current page and its item stay
   expect(labels("Devices", {}, "/machine")).toEqual(["Machine", "Remotes"]); // unknown
   expect(labels("Devices", { remotes: false }, "/machine")).toEqual(["Machine"]);
   expect(labels("Devices", { remotes: false }, "/remotes")).toEqual(["Machine", "Remotes"]); // current page stays
-  expect(labels("Schedule",{ remotes: false }, "/")).toEqual(["Reminders", "Jobs"]); // never hidden
+  expect(labels("Schedule",{ remotes: false }, "/")).toEqual(["Reminders", "Scheduled jobs"]); // never hidden
   const empty: NavPresence = { remotes: false, feedback: false };
   for (const label of ["Inbox", "Devices", "Activity"]) expect([label, itemShown(item(label), empty, "/")]).toEqual([label, true]);
 });
@@ -122,6 +123,19 @@ test("the cost note shows on cost pages only", () => {
   for (const p of ["/analytics", "/projects", "/sessions", "/sessions/abc", "/roles"]) expect([p, showsCost(p)]).toEqual([p, true]);
   expect(showsCost("/agents", new URLSearchParams("tab=usage"))).toBe(true);
   for (const p of ["/", "/agents", "/machine", "/logs", "/managers"]) expect([p, showsCost(p)]).toEqual([p, false]);
+});
+
+test("an Indonesian owner reads the tabs, the strip link and the crumbs in Indonesian", () => {
+  setCurrentLang("id");
+  try {
+    const items = NAV_GROUPS.flatMap((g) => g.items);
+    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Manager", "Agent", "Divisi", "Pengingat", "Tugas terjadwal", "Catatan", "Ingatan","Ringkasan", "Proyek", "Sesi", "Komputer", "Jarak jauh"]);
+    expect(items.find((i) => i.path === "/machine")!.action!.label).toBe("Hubungkan perangkat");
+    expect(crumbs("/jobs/j1")).toEqual([{ label: "Tugas terjadwal", path: "/jobs" }, { label: "j1" }]);
+    expect(crumbs("/faces")).toEqual([{ label: "Wajah bot" }]);
+  } finally {
+    setCurrentLang("en");
+  }
 });
 
 test("Reminders sits in Schedule with the bell icon, a due badge and a crumb", () => {
