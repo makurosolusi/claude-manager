@@ -138,7 +138,8 @@ async function warningsOf(run: () => Promise<void>): Promise<string[]> {
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   try {
     await run();
-    return warn.mock.calls.map((c) => String(c[0]));
+    // Other test files in the same run may warn too; only this module's lines count.
+    return warn.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith("fs.safe:"));
   } finally {
     warn.mockRestore();
   }
