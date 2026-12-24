@@ -41,6 +41,8 @@ import { rotateServiceLog } from "../service/service.manager.ts";
 import { isSupervised, RESTART_EXIT_CODE } from "../service/service.units.ts";
 import { revertOnStartFailure, watchPending } from "../server/dashboard.bind.revert.ts";
 
+import { installProblemLog } from "../work/work.problems.ts";
+
 export { finalizeSleepTick, recordSync, syncTick } from "./dashboard.sync.tick.ts";
 
 const MAX_PORT = 65535;
@@ -103,6 +105,7 @@ Options:
 
     if (isSupervised()) rotateServiceLog();
     const db = openDb();
+    installProblemLog("dashboard");
     const hub = createManagersHub(session, port, { resolveRoot: (id) => rootById(db, id) });
     console.log("Syncing transcripts (the first run can take a minute)…");
     const server = await sync(db)
