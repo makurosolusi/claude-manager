@@ -1,5 +1,6 @@
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { RateLimitEvent, ToolUse, TurnModel, UiEvent } from "../../host/chat.events.ts";
+import { takeMarks, type TopicMark } from "../../managers/topic.mark.ts";
 import { turnMessages } from "../../managers/turn.parts.ts";
 import { denialKind } from "../../policy/policy.denial.ts";
 import type { RetryInfo } from "./claude.retry.ts";
@@ -31,6 +32,8 @@ export interface ChatMessage {
   images?: AttachmentRef[];
   /** `text` is the owner's own, whatever it looks like (turn.parts.ts). */
   own?: true;
+  /** Where each task's part of `text` begins (topic.mark.ts); unset when none. */
+  marks?: TopicMark[];
 }
 export interface ToolCall {
   id: string;
@@ -135,21 +138,27 @@ function addDelta(s: ChatState, ev: Extract<UiEvent, { type: "delta" }> & { offs
 function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }> & { at?: number }): ChatState {
   const { [ev.msgId]: _done, ...streaming } = s.streaming;
   const prior = s.messages.find((m) => m.id === ev.msgId);
+  // An older host sends the markers inside the text.
+  const said = ev.marks ? { text: ev.text, marks: ev.marks } : takeMarks(ev.text);
   if (prior) {
     const newTools = ev.toolUses.filter((t) => !prior.toolIds.includes(t.id));
-    const newText = ev.text !== "" && !prior.text.includes(ev.text);
-    if (!newTools.length && !newText && !(ev.error && !prior.error)) return s;
+    const newText = said.text !== "" && !prior.text.includes(said.text);
+    // Where this line's text begins in the merged one; its marks move with it.
+    const from = prior.text ? prior.text.length + 1 : 0;
+    const newMarks = (newText || said.text === "" ? said.marks : []).map((m) => ({ ...m, at: m.at + from }))
+      .filter((m) => !prior.marks?.some((p) => p.at === m.at && p.id === m.id));
+    if (!newTools.length && !newText && !newMarks.length && !(ev.error && !prior.error)) return s;
     const tools = { ...s.tools };
     for (const t of newTools) tools[t.id] ??= openTool(t, ev.at);
-    const text = newText ? (prior.text ? `${prior.text}\n${ev.text}` : ev.text) : prior.text;
+    const text = newText ? (prior.text ? `${prior.text}\n${said.text}` : said.text) : prior.text;
     const toolAt = { ...prior.toolAt, ...Object.fromEntries(newTools.map((t) => [t.id, text.length])) };
-    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(ev.error ? { error: ev.error } : {}), ...(ev.model && !prior.model ? { model: ev.model } : {}) };
+    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(newMarks.length ? { marks: [...(prior.marks ?? []), ...newMarks] } : {}), ...(ev.error ? { error: ev.error } : {}), ...(ev.model && !prior.model ? { model: ev.model } : {}) };
     return { ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running", messages: s.messages.map((m) => (m === prior ? merged : m)) };
   }
   const tools = { ...s.tools };
   for (const t of ev.toolUses) tools[t.id] ??= openTool(t, ev.at);
-  const toolAt = Object.fromEntries(ev.toolUses.map((t) => [t.id, ev.text.length]));
-  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...atOf(ev.at), ...(ev.error ? { error: ev.error } : {}), ...(ev.model ? { model: ev.model } : {}) };
+  const toolAt = Object.fromEntries(ev.toolUses.map((t) => [t.id, said.text.length]));
+  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: said.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...(said.marks.length ? { marks: said.marks } : {}), ...atOf(ev.at),...(ev.error ? { error: ev.error } : {}), ...(ev.model ? { model: ev.model } : {}) };
   return { ...s, streaming, servedModel: ev.model ?? s.servedModel, tools, retry: null, turn: "running", messages: [...s.messages, msg] };
 }
 
@@ -170,7 +179,10 @@ export function endTurn(s: ChatState): ChatState {
   if (s.turn === "idle" && !s.pending.length && !s.retry && !Object.keys(s.streaming).length && !open.length) return s;
   return {
     ...s, turn: "idle", pending: [], retry: null, streaming: {},
-    messages: [...s.messages, ...cut.map(([id, x]): ChatMessage => ({ id, role: "assistant", text: x.text, toolIds: [] }))],
+    messages: [...s.messages, ...cut.map(([id, x]): ChatMessage => {
+      const { text, marks } = takeMarks(x.text);
+      return { id, role: "assistant", text, toolIds: [], ...(marks.length ? { marks } : {}) };
+    })],
     tools: open.length ? { ...s.tools, ...Object.fromEntries(open.map((t) => [t.id, { ...t, status: "error" as const, preview: "It stopped before this finished." }])) } : s.tools,
   };
 }

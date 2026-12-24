@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import { isUnattended } from "../nodes/nodes.role.ts";
+import { takeMarks } from "../managers/topic.mark.ts";
 import { readModState } from "../mod/mod.state.ts";
 import { SLEEP_UNATTENDED_DENY } from "../policy/policy.sleep.constants.ts";
 import { asleepAt, clockOf, countToday, hasMarker, localDay, sleepContext, sleepCovers, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
@@ -64,7 +65,7 @@ async function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Pro
   const sessionId = typeof input.session_id === "string" && SLEEP_SESSION_RE.test(input.session_id) ? input.session_id : null;
   if (!sessionId) return null;
   const message = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
-  appendReport(sleep.since, sessionId, message);
+  appendReport(sleep.since, sessionId, takeMarks(message).text);
   const stored = readState(sleep.since, sessionId);
   const day = localDay(now);
   const state = { count: countToday(stored, now), lastHash: stored.lastHash }; // the count restarts each local day

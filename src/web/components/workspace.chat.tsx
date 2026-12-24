@@ -19,6 +19,8 @@ import type { CheckedReport } from "../../server/checked.api.ts";
 import { evidenceOf } from "@/lib/answer.evidence.ts";
 import { riskLine } from "@/lib/answer.risk.ts";
 import { answerParts, earlierParts } from "@/lib/answer.shape.ts";
+import { asks, topicsOf } from "@/lib/answer.topic.ts";
+import type { Topic } from "../../board/board.types.ts";
 import { voicesOf } from "@/lib/answer.voice.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
@@ -27,7 +29,7 @@ import { PeerLines } from "@/components/chat.peer.tsx";
 import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
-import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
+import { isHostNote, olderThanLive, placeRows, type ChatView } from "@/components/manager.session.model.tsx";
 import { isInjected, noteLine, noteWho, notesByCard } from "@/lib/workspace.notify.ts";
 import type { CardContext } from "@/components/workspace.delegation.tsx";
 import { MentionText } from "@/components/workspace.mention.chips.tsx";
@@ -51,7 +53,10 @@ import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
 
-const PENDING_ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+/** The tool that puts a question to him. */
+const ASK_TOOL = "AskUserQuestion";
+
+const PENDING_ACT ="ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 
 /** Enough of his message to know it by in a screen reader's list of headings. */
 const HEAD_CHARS = 60;
@@ -146,11 +151,17 @@ interface Props {
   fates?: readonly MessageFate[];
   /** The message "New" stands before; none when all is read. */
   newAt?: string | null;
+  /** The owner's requests (the board's), to say which one each note is about. */
+  topics?: readonly Topic[];
+  /** The one request he chose to see; his own messages, questions, approvals and errors stay. */
+  only?: number;
+  /** Restart rows of the manager's record, each drawn at its own time. */
+  restarts?: readonly { key: string; text: string; at: string }[];
 }
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt, topics, only, restarts = [] }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   // While an answer streams only `chat.streaming` changes: what is read from the messages is kept, and so are the rows drawn from it.
@@ -190,6 +201,11 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const liveRuns = useMemo(() => toolRuns(chat.messages, { lastOfReply: new Set(replies.flatMap((r) => r.ids.slice(-1))), thoughts }), [chat.messages, replies, thoughts]);
   const olderRuns = useMemo(() => toolRuns(older), [older]);
   const voices = useMemo(() => voicesOf([...older, ...chat.messages], view.footers, running), [older, chat.messages, view.footers, running]);
+  const about = useMemo(() => topicsOf([...older, ...chat.messages], topics, { tools: chat.tools, voices }), [older, chat.messages, chat.tools, topics, voices]);
+  /** Whether a reply's row has nothing for the chosen task and nothing that must stay. */
+  const offTask = (ids: readonly string[], text: string) => only !== undefined && !asks(text) && !ids.some((id) => about.get(id)?.ids.has(only));
+  const restartsAt = placeRows(restarts, [...older, ...chat.messages]);
+  const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key}><SystemRow text={r.text} /></li>);
   /** The earlier steps; the transcript keeps no result of them, so each reads as done. */
   const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: "done" as const } }] as const)), [older]);
   /** The earlier messages a reply starts in. */
@@ -260,9 +276,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt)));
         const extra = olderRuns.extra.get(m.id);
         const starts = olderStarts.has(m.id);
-        const from = [m, voices.get(m.id), m.id === newAt, starts,extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />));
-      })}
+        if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
+        const from = [m, voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts,extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />));
+      }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (isForManager(m)) return null;
         if (m.role === "user" && !m.own && isInjected(m.text)) return keep(m.id, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; });
@@ -275,6 +292,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const turnWorkers = end ? workersOf(calls, view.workerViews) : [];
         const foot = end ? totalsOf(footersOf(end.ids), end.ids) : {};
         const failedId = reply && brokeOn(reply);
+        const mine = [m.id, ...(liveRuns.extra.get(m.id) ?? [])];
+        const stays = !!m.error || !!failedId || answeredAt.has(m.id) || mine.some((id) => byId.get(id)?.toolIds.some((t) => chat.tools[t]?.name === ASK_TOOL));
+        if (m.role === "assistant" && !stays && offTask(mine, m.text)) return null;
         const isLast = reply !== undefined && reply === lastReply && !running;
         const card = isLast ? crew.card : null;
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
@@ -287,7 +307,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const blocked = m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length)) : null;
         // Everything the row below reads that can change; each line of it only for the rows it can change.
         const from = [
-          m, voices.get(m.id), m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
+          m, voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
           calls, tools, liveRuns.extra.get(m.id), failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
@@ -312,7 +332,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "user" ? his(m, m.text) : (
               <AnswerBody crew={ctx} groups={view.workers} answer={{
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
-                voices: voices.get(m.id), pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
+                voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
@@ -322,7 +342,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             )
           ), end !== undefined && end === lastReply);
         });
-      })}
+      }).map((node, i) => <Fragment key={chat.messages[i]!.id}>{restartRows(chat.messages[i]!.id)}{node}</Fragment>)}
+      {restartRows(null)}
       {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} /></li>}
       {streaming.map(([mid, s]) => s.text && (
         <li key={`s:${mid}`} className="flex flex-col gap-1.5"><PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider></li>

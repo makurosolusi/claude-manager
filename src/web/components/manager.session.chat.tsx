@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { words } from "../../lang/lang.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Composer } from "@/components/manager.chat.composer.tsx";
-import { MessageList, SystemRow } from "@/components/manager.chat.list.tsx";
+import { MessageList } from "@/components/manager.chat.list.tsx";
 import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
 import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
 import type { SessionViewProps } from "@/components/manager.session.view.tsx";
@@ -28,12 +28,8 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
   // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
   const inChat = approvalIdsInChat(view.chat.messages.map((x) => x.text));
   const cards = { approvals: p.approvals.filter((x) => !inChat.has(x.id)), requests: p.requests, deviceNames: p.deviceNames, readOnly: p.readOnly };
-  const after: ReactNode = (
-    <>
-      {systemRows(m, crashMaxOf(m), view.chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
-      <AnsweredCards {...cards} />
-    </>
-  );
+  const after: ReactNode = <AnsweredCards {...cards} />;
+  const restarts = systemRows(m, crashMaxOf(m), view.chat.messages.flatMap((x) => (x.system ? [x.system] : [])));
   const terminal = m.mode === "terminal";
   const hasPending = p.approvals.some((x) => x.status === "pending") || p.requests.some((x) => x.status === "pending");
   return (
@@ -43,7 +39,7 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
       ) : (
         <ScrollPane scroll={scroll} className="overscroll-contain">
           <div className={`${CHAT_COLUMN} py-4`}>
-            <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} hasTranscript={m.transcriptPath !== null} readOnly={p.readOnly} onPrompt={onPrompt} sys={{ approvals: p.approvals, deviceNames: p.deviceNames, readOnly: p.readOnly }} />
+            <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} restarts={restarts} hasTranscript={m.transcriptPath !== null} readOnly={p.readOnly} onPrompt={onPrompt} sys={{ approvals: p.approvals, deviceNames: p.deviceNames, readOnly: p.readOnly }} />
           </div>
         </ScrollPane>
       )}
