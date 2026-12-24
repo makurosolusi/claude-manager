@@ -24,19 +24,33 @@ import { PublishControl } from "@/components/market.publish.button.tsx";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
-import { AGENT_LIVE_NOTE } from "@/lib/agent.copy.ts";
-import { holdNotice, nextFrozen, useNotice, type Notice, useWriteStatus, READ_ONLY_REASON, type WriteStatus } from "@/lib/agent.write.ts";
-import { detailTab, marketByName, type DetailTab, type MarketByName } from "@/lib/agents.facets.ts";
+import { agentLiveNote } from "@/lib/agent.copy.ts";
+import { holdNotice, nextFrozen, useNotice, type Notice, useWriteStatus, readOnlyReason, type WriteStatus } from "@/lib/agent.write.ts";
+import { DETAIL_TABS, detailTab, marketByName, type DetailTab, type MarketByName } from "@/lib/agents.facets.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    agents: "Agents", loading: "Loading agent", notFound: (name: string) => `Agent "${name}" not found.`, back: "Back to agents",
+    failed: (why: string) => `Couldn't load this agent. ${why}`, retry: "Retry", edit: "Edit", editTitle: (name: string) => `Edit ${name}`,
+    noEdit: (why: string) => `Editing is unavailable. ${why}`, region: (tab: DetailTab, name: string) => `${tab} of ${name}`,
+  },
+  {
+    agents: "Agent", loading: "Memuat agent", notFound: (name) => `Agent "${name}" tidak ditemukan.`, back: "Kembali ke daftar agent",
+    failed: (why) => `Agent ini tidak bisa dimuat. ${why}`, retry: "Coba lagi", edit: "Ubah", editTitle: (name) => `Ubah ${name}`,
+    noEdit: (why) => `Tidak bisa diubah sekarang. ${why}`, region: (tab, name) => `${DETAIL_TABS.find((t) => t.id === tab)!.label} ${name}`,
+  },
+);
 
 const BACK = `#${AGENTS_PATH}`;
 
-const BackLink = () => <a href={BACK} className="inline-flex w-fit items-center gap-1 text-sm max-sm:min-h-11 text-muted-foreground hover:text-foreground"><UI_ICON.back aria-hidden className="size-4" />Agents</a>;
+const BackLink = () => <a href={BACK} className="inline-flex w-fit items-center gap-1 text-sm max-sm:min-h-11 text-muted-foreground hover:text-foreground"><UI_ICON.back aria-hidden className="size-4" />{SAY().agents}</a>;
 
 function Skeleton() {
   return (
-    <div aria-busy role="status" aria-label="Loading agent" className="flex flex-col gap-4">
+    <div aria-busy role="status" aria-label={SAY().loading} className="flex flex-col gap-4">
       <div className="flex items-center gap-4 rounded-xl border p-4"><div className="size-14 shrink-0 animate-pulse rounded-full bg-muted sm:size-24" /><div className="flex flex-1 flex-col gap-2"><div className="h-7 w-1/3 animate-pulse rounded-sm bg-muted" /><div className="h-4 w-1/2 animate-pulse rounded-sm bg-muted" /></div></div>
       <div className="h-11 animate-pulse rounded-sm bg-muted" />
       <div className="grid gap-4 lg:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="h-36 animate-pulse rounded-lg bg-muted" />)}</div>
@@ -45,14 +59,15 @@ function Skeleton() {
 }
 
 function Failure({ name, error, onRetry }: { name: string; error: Error; onRetry: () => void }) {
+  const t = SAY();
   if (isNotFound(error)) {
-    return <p className="p-6 text-center text-sm text-muted-foreground">Agent "{name}" not found. <a href={BACK} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Back to agents</a></p>;
+    return <p className="p-6 text-center text-sm text-muted-foreground">{t.notFound(name)} <a href={BACK} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{t.back}</a></p>;
   }
   return (
     <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
       <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
-      <span className="min-w-0 break-words">Couldn't load this agent. {error.message}</span>
-      <Button size="xs" variant="outline" onClick={onRetry}>Retry</Button>
+      <span className="min-w-0 break-words">{t.failed(error.message)}</span>
+      <Button size="xs" variant="outline" onClick={onRetry}>{t.retry}</Button>
     </div>
   );
 }
@@ -99,7 +114,7 @@ export function AgentTabBody({ tick, agent, tab, tiers, write, market, divisions
 function HeaderActions({ agent, write, onRetryWrite, market, ops }: { agent: AgentDetail; write: WriteStatus; onRetryWrite: () => void; market: MarketByName; ops: AgentOps }) {
   return (
     <>
-      {write === "write" && agent.kind !== "external" && <a href={`#${AGENTS_PATH}/${encodeURIComponent(agent.name)}?edit=1`} className={`${buttonVariants()} max-sm:flex-1`}><Pencil aria-hidden />Edit<span className="sr-only"> {agent.name}</span></a>}
+      {write === "write" && agent.kind !== "external" && <a href={`#${AGENTS_PATH}/${encodeURIComponent(agent.name)}?edit=1`} className={`${buttonVariants()} max-sm:flex-1`}><Pencil aria-hidden />{SAY().edit}<span className="sr-only"> {agent.name}</span></a>}
       {write === "read-only" && agent.kind !== "external" && <ReadOnlyBadge />}
       {write === "error" && <PermissionError onRetry={onRetryWrite} />}
       {agent.kind === "custom" && !agent.hired_from && <PublishControl target={{ kind: "agent", local: agent.name }} write={write === "write"} />}
@@ -139,7 +154,7 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
   };
   useEffect(() => {
     if (!editParam || write !== "read-only") return;
-    holdNotice({ tone: "info", text: `Editing is unavailable. ${READ_ONLY_REASON}` }, path);
+    holdNotice({ tone: "info", text: SAY().noEdit(readOnlyReason()) }, path);
     location.replace(`#${path}`);
   }, [editParam, write, path]);
   const form = editing && frozen ? (list.data
@@ -153,7 +168,7 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
   if (managerTeam) return <ManagerProfile team={managerTeam} teams={divisions.data!.items} tick={tick} />;
   return (
     <div className="flex flex-col gap-4">
-      {form ? <AgentFormHeader backHref={`#${path}`} backLabel={name} title={`Edit ${name}`} /> : <BackLink />}
+      {form ? <AgentFormHeader backHref={`#${path}`} backLabel={name} title={SAY().editTitle(name)} /> : <BackLink />}
       {!form && <SleepBanner tick={tick} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} toast={!form} />
       {!data && error && (divisions.data || divisions.error || !isNotFound(error)) ? <Failure name={name} error={error} onRetry={reload} />
@@ -163,8 +178,8 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
           <UpstreamBanner agent={data} write={write === "write"} onNotice={onNotice} onReload={reload} />
           <DefaultBanner agent={data} write={write === "write"} onNotice={onNotice} onReload={reload} />
           <AgentDetailTabs name={data.name} tab={tab} hide={hiddenTabs(data)} />
-          <div role="region" aria-label={`${tab} of ${data.name}`}><AgentTabBody tick={tick} agent={data} tab={tab} tiers={tiers} roles={roles} write={write === "write"} market={market} divisions={divisions} ops={ops} /></div>
-          {!notice?.live && <p className="text-xs text-fg-subtle">{AGENT_LIVE_NOTE}</p>}
+          <div role="region" aria-label={SAY().region(tab, data.name)}><AgentTabBody tick={tick} agent={data} tab={tab} tiers={tiers} roles={roles} write={write === "write"} market={market} divisions={divisions} ops={ops} /></div>
+          {!notice?.live && <p className="text-xs text-fg-subtle">{agentLiveNote()}</p>}
         </>}
       {dialogs}
     </div>
