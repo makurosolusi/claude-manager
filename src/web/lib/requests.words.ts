@@ -1,6 +1,7 @@
 // What "Your requests" says, in both languages. Pure.
 import type { JourneyEvent } from "../../board/journey.types.ts";
 import type { RequestDecision, RequestRow, RequestState } from "../../tasks/requests.types.ts";
+import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
 import { words } from "../../lang/lang.ts";
@@ -21,6 +22,13 @@ export const REQUEST_WORDS = words(
       received: "Received", checking: "Being checked", cancelled: "Dropped", later: "Put off", kept: "Kept for later",
     },
     checked: "done, checked", unchecked: "done, not double-checked",
+    resultLine: (what: string) => `Result: ${what}`,
+    results: {
+      merged: "It's in the app now", checked: "Done and checked", answered: "Your question was answered", finished: "Done, with no note of the result",
+      dropped: "Dropped", closed_by_you: "You closed it", dropped_by_you: "You dropped it",
+    },
+    rename: "Rename", save: "Save", cancel: "Cancel",
+    refused: { length: "Use 12 to 120 characters on one line.", words: "Use at least 3 words.", alone: "Name the thing itself, not “it” or “that”." },
     say: {
       done: (what: string) => `Done: ${what}`, checking: (what: string) => `Done, being checked: ${what}`,
       bounced: (what: string) => `Sent back to fix: ${what}`, stuck: (what: string) => `Stuck: ${what}`,
@@ -34,6 +42,7 @@ export const REQUEST_WORDS = words(
       first: "It goes first now.", later: (until: string) => `Put off until ${until}.`, keep: "Kept for later.",
       continue: "The manager has been asked to go on.", drop: "Dropped.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone: "Undone.",
       finishing: (n: number) => (n === 1 ? "1 helper is still finishing." : `${fmtInt(n)} helpers are still finishing.`),
+      renamed: "Renamed.",
     },
     changed: "It changed meanwhile; look again.", actFailed: "That didn't work, so nothing changed. Try again.",
     by: { owner: "by you", manager: "by the manager", host: "by itself, on its date" },
@@ -60,6 +69,13 @@ export const REQUEST_WORDS = words(
       received: "Diterima", checking: "Sedang diperiksa", cancelled: "Dihentikan", later: "Ditunda", kept: "Disimpan dulu",
     },
     checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang",
+    resultLine: (what) => `Hasil: ${what}`,
+    results: {
+      merged: "Sudah masuk ke aplikasi", checked: "Selesai, sudah diperiksa", answered: "Pertanyaan Anda sudah dijawab", finished: "Selesai, tanpa catatan hasil",
+      dropped: "Dihentikan", closed_by_you: "Anda menutupnya", dropped_by_you: "Anda menghentikannya",
+    },
+    rename: "Ganti judul", save: "Simpan", cancel: "Batalkan",
+    refused: { length: "Pakai 12 sampai 120 karakter dalam satu baris.", words: "Pakai paling sedikit 3 kata.", alone: "Sebut nama halnya, jangan hanya “itu” atau “ini”." },
     say: {
       done: (what) => `Selesai: ${what}`, checking: (what) => `Selesai, sedang diperiksa: ${what}`,
       bounced: (what) => `Dikembalikan untuk diperbaiki: ${what}`, stuck: (what) => `Macet: ${what}`,
@@ -73,6 +89,7 @@ export const REQUEST_WORDS = words(
       first: "Sekarang dikerjakan lebih dulu.", later: (until) => `Ditunda sampai ${until}.`, keep: "Disimpan dulu.",
       continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone: "Sudah dibatalkan.",
       finishing: (n) => `${fmtInt(n)} agent masih menyelesaikan pekerjaannya.`,
+      renamed: "Judul diganti.",
     },
     changed: "Sudah berubah sementara itu; coba lihat lagi.", actFailed: "Tidak berhasil, jadi tidak ada yang berubah. Coba lagi.",
     by: { owner: "oleh Anda", manager: "oleh manager", host: "sendiri, pada tanggalnya" },
@@ -109,6 +126,25 @@ export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked"
   if (r.state !== "done") return t.state[r.state];
   return r.unverified ? t.unchecked : r.checked ? t.checked : t.state.done;
 };
+
+/** What a closed request came to: a code in plain words, else the sentence as sent. Null when the state chip already says it. */
+export function resultText(r: Pick<RequestRow, "state" | "unverified" | "checked">, result: string | null | undefined): string | null {
+  if (!result) return null;
+  if (!(RESULT_CODES as readonly string[]).includes(result)) return result;
+  const t = REQUEST_WORDS();
+  if (result === "dropped" && r.state === "cancelled") return null;
+  if (result === "checked" && stateWord(r) === t.checked) return null;
+  return t.results[result as ResultCode];
+}
+
+/** Why a new title was refused, from the server's English reason. */
+export function renameWhy(reason: string | undefined): string {
+  const t = REQUEST_WORDS();
+  if (reason?.includes("characters")) return t.refused.length;
+  if (reason?.includes("words")) return t.refused.words;
+  if (reason?.includes("stand alone")) return t.refused.alone;
+  return t.actFailed;
+}
 
 /** An event in the page's language; the host's English sentence when it sends no key this page knows. */
 export function sayText(e: Pick<JourneyEvent, "text" | "say">): string {

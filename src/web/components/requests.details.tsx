@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
+import type { Notice } from "@/components/requests.actions.tsx";
+import { RequestTitle } from "@/components/requests.title.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
 import { readDetail } from "@/lib/requests.store.ts";
-import { decisionText, REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { decisionText, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -53,21 +55,26 @@ export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail[
 }
 
 /** What opens under a row: loading, the error with Retry, or his messages, the steps and the journey. */
-export function RequestDetails({ row, hidePaths, now }: { row: RequestRow; hidePaths: boolean | undefined; now: number }) {
+export function RequestDetails({ row, hidePaths, now, project, tell }: { row: RequestRow; hidePaths: boolean | undefined; now: number; project: string; tell?: (n: Notice) => void }) {
   const [allEvents, setAllEvents] = useState(false);
   const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
   const t = REQUEST_WORDS();
   const d = read.data;
+  const title = tell && <RequestTitle project={project} row={row} hidePaths={hidePaths} tell={tell} />;
+  const result = resultText(row, d?.result ?? row.result);
   if (!d) {
-    return read.fail ? (
+    const waiting = read.fail ? (
       <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-3 text-xs text-tone-danger-fg">
         <span>{t.detailFailed}</span>
         <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>
       </div>
     ) : <p role="status" className="px-3 py-3 text-xs text-muted-foreground">{t.loading}</p>;
+    return <>{title}{waiting}</>;
   }
   return (
     <>
+      {title}
+      {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}
       <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
       {d.decisions && <Decisions decisions={d.decisions} />}
       <JourneyDetails j={bare(d.journey)} name={undefined} hidePaths={hidePaths} now={now} ask={null} allEvents={allEvents} onToggleAll={() => setAllEvents((a) => !a)} />

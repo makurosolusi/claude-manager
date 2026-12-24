@@ -4,6 +4,7 @@ import { MoreHorizontal } from "lucide-react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
+import { inputClass } from "@/components/requests.input.ts";
 import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -51,12 +52,13 @@ interface Run {
 }
 
 /** Says what came of a click, with its Undo. */
-function report(out: Outcome, said: string, tell: Run["tell"]): void {
+export function report(out: Outcome, said: string, tell: Run["tell"]): void {
   if (!out) return;
   const t = REQUEST_WORDS();
   if (!out.ok) return tell({ tone: "danger", text: out.changed ? t.changed : t.actFailed });
   const finishing = out.finishing > 0 ? ` ${t.said.finishing(out.finishing)}` : "";
-  tell({ tone: "success", text: `${said}${finishing}`, undo: () => void out.undo().then((back) => report(back && back.ok ? { ...back, finishing: 0 } : back, t.said.undone, (n) => tell({ ...n, undo: undefined }))) });
+  const { undo } = out;
+  tell({ tone: "success", text: `${said}${finishing}`, undo: undo && (() => void undo().then((back) => report(back && back.ok ? { ...back, finishing: 0 } : back, t.said.undone, (n) => tell({ ...n, undo: undefined })))) });
 }
 
 /** One decision, from the click to the line that reports it. "Not right yet" also points the message box at the request. */
@@ -75,8 +77,6 @@ export async function runAct({ project, row, tell, onAsk }: Run, act: Act, until
 export const once = (e: Pick<MouseEvent, "detail">, run: () => void): void => {
   if (e.detail <= 1) run();
 };
-
-const inputClass = "min-h-11 rounded-md border border-input bg-transparent px-2 text-base outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-9 sm:text-sm dark:bg-input/30";
 
 /** The three times "Put off" offers, all at 09:00 local. */
 function LaterChoices({ pick, onBack }: { pick: (e: { currentTarget: Element }, until: number) => void; onBack?: () => void }) {
