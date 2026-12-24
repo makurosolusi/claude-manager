@@ -11,7 +11,7 @@ import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { startFinish } from "../src/tasks/tasks.finish.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
 import { getTask, updateFields, upsertTask } from "../src/tasks/tasks.store.ts";
-import type { SyncCtx, TasksHost } from "../src/tasks/tasks.sync.ts";
+import { syncRemoved, type SyncCtx, type TasksHost } from "../src/tasks/tasks.sync.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -84,6 +84,25 @@ describe("tasks.decide", () => {
     expect(getTask(s.db, id)!.status).toBe("todo");
     expect(s.sent).toHaveLength(1);
     expect(requestDetail(s.db, () => null, id, s.clock.now).decisions!.map((d) => [d.act, d.by])).toEqual([["later", "owner"], ["continue", "host"]]);
+  });
+
+  test("removing its chat leaves a put-off request held, and it still comes back at its date", async () => {
+    const s = setup();
+    const id = s.add("chat goes away", "in_progress");
+    const busy = s.add("still being worked on", "in_progress");
+    const run = (key: string, task: number) =>
+      s.db.run("INSERT INTO task_runs (manager_id, run_key, task_id, role, wstatus, link, started_at) VALUES (?, ?, ?, 'coder', 'running', 'explicit', 1)", [MID, key, task]);
+    run("r1", id);
+    run("r2", busy);
+    s.decide(id, "later", { until: T0 + DAY });
+    s.host.list = () => [];
+    await syncRemoved({ db: s.db, now: () => s.clock.now, log: () => {} } as unknown as SyncCtx, new Set());
+    expect([getTask(s.db, id)!.status, getTask(s.db, busy)!.status]).toEqual(["backlog", "blocked"]);
+    expect(s.row(id).state).toBe("later");
+    s.clock.now = T0 + DAY;
+    s.api.returnDue();
+    expect(getTask(s.db, id)!.status).toBe("todo");
+    expect(s.sent).toHaveLength(0);
   });
 
   test("with the budget paused the return is a note, not a wake", () => {

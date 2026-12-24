@@ -24,8 +24,8 @@ describe("tasks close", () => {
     expect(bash(snapshotFor("ask"), "coder", CLOSE).decision).toBe("ask");
   });
 
-  test("the tasks_close tool never prompts in the host's manager and asks for a worker", () => {
-    const input = { tool_name: "mcp__cm__tasks_close", tool_input: {}, session_id: SID };
+  test.each(["tasks_close", "request_decide"])("the %s tool never prompts in the host's manager and asks for a worker", (name) => {
+    const input = { tool_name: `mcp__cm__${name}`, tool_input: {}, session_id: SID };
     expect(decide(input, snapshotFor("ask"), nodePolicyFs, { CLAUDE_MANAGER_HOST_SESSION: SID }).decision).toBe("allow");
     expect(decide({ ...input, agent_id: "a" }, snapshotFor("ask"), nodePolicyFs, { CLAUDE_MANAGER_HOST_SESSION: SID }).decision).toBe("ask");
   });
