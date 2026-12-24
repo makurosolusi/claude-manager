@@ -178,6 +178,36 @@ describe("journeys", () => {
     expect(b.journeys).toBeUndefined();
     expect(s.logs.join("\n")).toContain("no journeys");
   });
+
+  test("topics name each request, closed ones too, with its steps and open runs", async () => {
+    const s = setup({ working: false });
+    expect((await s.board.handlers.board!({ managerId: MID }, undefined as never)).topics).toBeUndefined();
+    const named = request(s, "Rapikan halaman Aktivitas", { status: "done", extId: "r1" });
+    s.db.run("UPDATE tasks SET label = 'Halaman rapi' WHERE id = ?", [named.id]);
+    const plain = request(s, "Perbaiki login yang gagal terus di ponsel", { extId: "r2" });
+    const step = s.task("Satu langkah", "in_progress", { parentId: plain.id, extId: "s" });
+    request(s, "Permintaan chat lain", { managerId: "other", extId: "r3" });
+    for (const [runKey, taskId] of [["own", plain.id], ["step", step.id], ["ended", step.id]] as const) {
+      upsertRun(s.db, { managerId: MID, runKey, taskId, agentId: null, name: "coder", role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: T0 });
+    }
+    s.db.run("UPDATE task_runs SET ended_at = ? WHERE run_key = 'ended'", [T0]);
+    const { topics } = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    expect(topics!.map((t) => ({ ...t, runs: t.runs.toSorted() }))).toEqual([
+      { id: plain.id, name: "Perbaiki login yang", hue: 1, steps: [step.id], runs: ["own", "step"] },
+      { id: named.id, name: "Halaman rapi", hue: 0, steps: [], runs: [] },
+    ]);
+  });
+
+  test("topics keep the newest 50 requests, and a request keeps its colour while more come in", async () => {
+    const s = setup({ working: false });
+    const ids = Array.from({ length: 52 }, (_, i) => request(s, `Permintaan nomor ${i}`, { extId: `n${i}` }).id);
+    const read = async () => (await s.board.handlers.board!({ managerId: MID }, undefined as never)).topics!;
+    const before = await read();
+    expect(before.map((t) => t.id)).toEqual(ids.slice(2).reverse());
+    expect(before.at(-1)!.hue).toBe(2);
+    request(s, "Permintaan paling baru", { extId: "last" });
+    expect((await read()).find((t) => t.id === ids[10])!.hue).toBe(before.find((t) => t.id === ids[10])!.hue);
+  });
 });
 
 describe("summary (list)", () => {

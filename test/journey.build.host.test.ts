@@ -68,4 +68,10 @@ describe("buildJourneys picks live owner work only", () => {
     expect(js.map((j) => j.title)).toEqual(["Live work"]);
     expect(js.length).toBeLessThanOrEqual(JOURNEYS_OPEN_MAX);
   });
+
+  test("six live requests show, newest first", () => {
+    const s = setup();
+    for (let i = 1; i <= 7; i++) s.request(`Live work ${i}`, "todo");
+    expect(s.journeys().map((j) => j.title)).toEqual([7, 6, 5, 4, 3, 2].map((i) => `Live work ${i}`));
+  });
 });

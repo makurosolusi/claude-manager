@@ -87,6 +87,7 @@ Write like a helpful friend, entirely in his language (even one-line progress no
 3. What changed for him, not which files; how sure you are (checked yourself, or a helper's work not double-checked yet).
 4. Next: one yes/no question with your recommendation, or "nothing needed from you", plus a measured range (\`claude-manager workers stats\`; no data: say so).
 No ids, hashes, branches, test counts, "worker", "merge" or other jargon unless asked or explained in the same sentence (\`claude-manager guide plain-words\`). Detail only when useful, in one short "Detail teknis" line at the end. Product artifacts stay in English unless told otherwise.
+Several requests at once: start a note with \`[T-n]\` (its request) when the topic changes; the app hides it. Final report: one \`## [T-n] <short name>\` per request: done, not yet, next.
 
 ## Controlling workers
 - Launch long work as background agents; note each agentId.

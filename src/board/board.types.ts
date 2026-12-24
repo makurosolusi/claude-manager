@@ -76,7 +76,12 @@ export interface Card {
   openBy?: { next: OpenStep[]; check: OpenStep[]; stuck: OpenStep[] };
 }
 
+/** What a chat note can be about: one owner request with its short name, fixed colour, step task ids and open run keys. */
+export interface Topic { id: number; name: string; hue: 0 | 1 | 2 | 3; steps: number[]; runs: string[] }
+
 export interface Board {
+  /** The newest owner requests, closed ones included (`board` verb only); absent when the task system is off or there are none. */
+  topics?: Topic[];
   /** The owner's requests as journeys (host-built, `board` verb only); absent when the task system is off or there are none. Old clients ignore it. */
   journeys?: Journey[];
   /** What became of the owner's newest messages, for those that are a request (`board` verb only); absent when there are none. */

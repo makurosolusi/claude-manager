@@ -68,6 +68,7 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
           ids: { type: "array", items: { type: "integer" }, minItems: 1, maxItems: FILE_MAX, description: "Inbox numbers; rows that say one thing go together." },
           action: { enum: [...ACTIONS] },
           title: { type: "string", maxLength: 120, description: "For task: what is wanted, in your words, standing alone." },
+          label: { type: "string", description: "For task or merge: the request's short name, 2-3 words in the owner's language." },
           body: { type: "string", maxLength: 4000 },
           into: { type: "integer", description: "For merge: the task number (the n of T-n)." },
           priority: { type: "integer", minimum: 0, maximum: 3 },
@@ -78,11 +79,11 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
       async handler(a) {
         if (!isInts(a.ids)) return toolError(`ids must be 1-${FILE_MAX} inbox numbers.`);
         if (!ACTIONS.includes(a.action as Action)) return toolError(`action must be one of: ${ACTIONS.join(", ")}.`);
-        const args = { ids: a.ids, action: a.action as Action, by, ...(str(a.title) ? { title: str(a.title)! } : {}), ...(str(a.body) ? { body: str(a.body)! } : {}),
+        const args = { ids: a.ids, action: a.action as Action, by, ...(str(a.title) ? { title: str(a.title)! } : {}), ...(str(a.body) ? { body: str(a.body)! } : {}), ...(str(a.label) ? { label: str(a.label)! } : {}),
           ...(Number.isInteger(a.into) ? { into: a.into as number } : {}), ...(typeof a.priority === "number" ? { priority: a.priority as 0 | 1 | 2 | 3 } : {}), ...(a.force === true ? { force: true } : {}) };
         try {
           const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null };
-          return toolOk(r.task ? `Filed as ${r.state}: T-${r.task.id} "${r.task.title}". Put \`task: T-${r.task.id}\` in the brief.` : `Marked ${r.state}.`);
+          return toolOk(r.task ? `Filed as ${r.state}: T-${r.task.id} "${r.task.title}". Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.`: `Marked ${r.state}.`);
         } catch (err) {
           return failure(err);
         }

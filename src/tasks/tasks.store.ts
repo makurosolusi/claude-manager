@@ -76,6 +76,11 @@ export function setOrigin(db: Database, id: number, origin: ChannelOrigin): void
   db.run("UPDATE tasks SET origin = ? WHERE id = ? AND origin IS NULL", [JSON.stringify(origin), id]);
 }
 
+/** Names a request for the owner; a task that already has a label keeps it. */
+export function setLabel(db: Database, id: number, label: string): void {
+  db.run("UPDATE tasks SET label = ? WHERE id = ? AND label IS NULL", [label, id]);
+}
+
 /** Sets the changed fields only, one `field` history row each; returns how many changed. Unknown id: 0. */
 export function updateFields(db: Database, id: number, patch: TaskPatch, by: string, at: number, why?: string, ref?: string): number {
   return db.transaction(() => {

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
+import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { INBOX_KEEP_MS, REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
@@ -22,6 +22,39 @@ function db() {
 const cap = (d: ReturnType<typeof db>, uuid: string, text: string, at = NOW) =>
   capture(d, { managerId: MID, project: "-p", cwd: "/p", uuid, text, channel: "web" }, at);
 const fileTask = (d: ReturnType<typeof db>, ids: number[], title: string, force = false) => fileRows({ db: d, now: () => NOW }, { ids, action: "task", title, force, by: BY });
+
+describe("request label", () => {
+  const labelOf = (d: ReturnType<typeof db>, id: number) => d.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(id)!.label;
+  const file = (d: ReturnType<typeof db>, uuid: string, extra: { action: "task" | "merge"; title?: string; into?: number; label?: string }) =>
+    fileRows({ db: d, now: () => NOW }, { ids: [cap(d, uuid, `${uuid}: add dark mode to the settings page`).id!], by: BY, ...extra }).task!;
+
+  test("a database without the column opens and keeps its rows, without a version bump", () => {
+    const d = db();
+    const id = upsertTask(d, { project: "-p", cwd: "/p", title: "Old task here", source: "manager" }, BY, NOW).task.id;
+    d.run("ALTER TABLE tasks DROP COLUMN label");
+    d.close();
+    const again = openTasksDb(d.filename);
+    expect(labelOf(again, id)).toBeNull();
+    expect(again.query("PRAGMA user_version").get()).toEqual({ user_version: 2 });
+  });
+
+  test("a new request keeps its label on one line, cut at a word to 24 characters", () => {
+    const d = db();
+    const t = file(d, "u1", { action: "task", title: "Add dark mode to the settings page", label: "  Mode gelap\nhalaman pengaturan aplikasi " });
+    expect(labelOf(d, t.id)).toBe("Mode gelap halaman");
+    expect(shortName("a".repeat(30))).toBe("a".repeat(24));
+  });
+
+  test("a merge fills the label only when it is empty", () => {
+    const d = db();
+    const t = file(d, "u1", { action: "task", title: "Add dark mode to the settings page" });
+    expect(labelOf(d, t.id)).toBeNull();
+    file(d, "u2", { action: "merge", into: t.id, label: "Mode gelap" });
+    expect(labelOf(d, t.id)).toBe("Mode gelap");
+    file(d, "u3", { action: "merge", into: t.id, label: "Nama lain" });
+    expect(labelOf(d, t.id)).toBe("Mode gelap");
+  });
+});
 
 describe("capture", () => {
   test("skip rules: question flag, leading ?, slash command, short acknowledgement, empty", () => {
