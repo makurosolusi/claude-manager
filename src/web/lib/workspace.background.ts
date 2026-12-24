@@ -36,6 +36,7 @@ export const SHELL_LISTING_GRACE_MS = 30_000;
 /**
  * The host is the truth about which shells run: a shell it lists as ended, or no longer lists (finished, aged out or dismissed),
  * is not running, however long the chat's own events say so. The ended ones come back as rows to show, newest end first.
+ * A helper's shell has no `task` event in the chat, so the host's list is all that names it: its running ones are added, by start.
  */
 export function reconcileShells(shells: readonly ShellRun[], infos: readonly ShellInfo[], now: number): { running: readonly ShellRun[]; ended: readonly ShellInfo[] } {
   const known = new Map(infos.map((i) => [i.taskId, i]));
@@ -43,7 +44,12 @@ export function reconcileShells(shells: readonly ShellRun[], infos: readonly She
     const info = known.get(s.taskId);
     return info ? info.endedAt === undefined : s.since === null || now - s.since < SHELL_LISTING_GRACE_MS;
   });
-  return { running, ended: infos.filter((i) => i.endedAt !== undefined).sort((a, b) => b.endedAt! - a.endedAt!) };
+  const held = new Set(shells.map((s) => s.taskId));
+  const helpers = infos
+    .filter((i) => i.startedBy === "worker" && i.endedAt === undefined && !held.has(i.taskId))
+    .map((i): ShellRun => ({ taskId: i.taskId, label: shellLabel(i.why ?? i.cmd), since: i.startedAt }));
+  const all = helpers.length ? [...running, ...helpers].sort((a, b) => (a.since ?? 0) - (b.since ?? 0)) : running;
+  return { running: all, ended:infos.filter((i) => i.endedAt !== undefined).sort((a, b) => b.endedAt! - a.endedAt!) };
 }
 
 /** A shell whose end event was never seen (the ring dropped it) stops counting after this long. */

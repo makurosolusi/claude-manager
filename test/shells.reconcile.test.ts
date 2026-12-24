@@ -115,6 +115,37 @@ describe("the chat's status line", () => {
   });
 });
 
+describe("a helper's command, which the chat has no event for", () => {
+  const by = { id: "toolu_h", name: "Cody", now: T0 + 10 };
+  const helper = () => {
+    const t = new ShellTracker(() => new ShellHistory(null));
+    t.noteCall({ id: "toolu_1", name: "Bash", input: { command: "bun run dev", run_in_background: true } }, by);
+    return t;
+  };
+
+  test("runs under the host's name for it, once, after the manager's earlier one; the id change does not double it", () => {
+    const t = helper();
+    const run = { taskId: "sh1", label: "running x", since: T0 };
+    const before = reconcileShells([run], infoOf(t, T0 + 20), T0 + 20).running;
+    expect(before).toEqual([run, { taskId: "toolu_1", label: "running bun run dev", since: T0 + 10 }]);
+    t.noteResult({ toolUseId: "toolu_1", preview: "Command running in background with ID: bx1. Output is being written to: /tmp/claude-1/p/s/tasks/bx1.output" });
+    const infos = infoOf(t, T0 + 30);
+    expect(infos).toMatchObject([{ taskId: "bx1", toolUseId: "toolu_1", helper: "Cody" }]);
+    expect(reconcileShells([], infos, T0 + 30).running.map((s) => s.taskId)).toEqual(["bx1"]);
+    const known = { taskId: "bx1", label: "running bun run dev", since: T0 + 10 };
+    expect(reconcileShells([known], infos, T0 + 30).running).toEqual([known]);
+  });
+
+  test("an ended one leaves running; the manager's unannounced one is never added", () => {
+    const t = helper();
+    t.endHelpers(T0 + 50, () => null);
+    const { running, ended } = reconcileShells([], infoOf(t, T0 + 60), T0 + 60);
+    expect(running).toEqual([]);
+    expect(ended.map((i) => i.helper)).toEqual(["Cody"]);
+    expect(reconcileShells([], infoOf(tracker(), T0 + 60), T0 + 60).running).toEqual([]);
+  });
+});
+
 describe("a stalled worker whose process is gone", () => {
   const registry = () => {
     const w = new WorkerRegistry({ managerId: "m", now: () => T0, writeUnsafe: () => undefined });
