@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../src/host/host.types.ts";
 import type { OwnerQuestion } from "../src/needs/needs.types.ts";
 import { startQuestions, type Questions } from "../src/tasks/questions.host.ts";
+import { questionNotice } from "../src/telegram/telegram.questions.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { createCallbacks } from "../src/telegram/telegram.callbacks.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
@@ -131,6 +132,13 @@ describe("a filed question arrives on Telegram", () => {
     ask("May I rename the header file?", { recommend: "after the merge" });
     expect(labels(last())).toEqual([["Yes", "No"]]);
     expect(last().text).toEndWith("\nRecommended: after the merge");
+  });
+
+  test("where a quoted reply cannot reach the asker it names the chat to answer in", () => {
+    const q = { id: 1, managerId: "a", text: "Which name?", options: [], recommend: null } as unknown as OwnerQuestion;
+    const text = (unroutable: boolean) => questionNotice(q, { nameOf: (id) => `chat-${id}`, issue: () => "n", redact: (t) => t, target: () => "b", unroutable: () => unroutable }).text;
+    expect(text(true)).toContain("Answer it in the chat chat-a; messages here go to chat-b.");
+    expect(text(false)).toContain("Reply to this message in your own words; it goes to chat-a.");
   });
 
   test("a free-text question has no buttons and says he can just reply; asked from another chat it says where", () => {

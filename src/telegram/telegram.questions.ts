@@ -39,6 +39,8 @@ export interface QuestionNoticeDeps {
   redact: Redact;
   /** The chat his messages go to; null or absent = not known. */
   target?: () => string | null;
+  /** A quoted reply cannot reach this chat (no history, or a job run): he is sent to the chat itself. Absent = it can. */
+  unroutable?: (managerId: string) => boolean;
 }
 
 /** The outbox's key of a question's message: sent once, and the mark that he got it. */
@@ -52,7 +54,8 @@ export function questionNotice(q: OwnerQuestion, d: QuestionNoticeDeps): Omit<Ou
   const best = q.recommend === null ? null : typedAnswer({ text: q.text, options: choices, recommend: null }, q.recommend);
   const target = d.target?.() ?? q.managerId;
   const lines = [`${name} asks: ${line(q.text)}`, ...(q.recommend ? [`Recommended: ${line(q.recommend)}`] : [])];
-  if (!choices.length) lines.push(target === q.managerId ? "Just reply here in your own words." : `Reply to this message in your own words; it goes to ${name}.`);
+  const elsewhere = () => (d.unroutable?.(q.managerId) ? `Answer it in the chat ${name}; messages here go to ${line(d.nameOf(target), NAME_MAX)}.` : `Reply to this message in your own words; it goes to ${name}.`);
+  if (!choices.length) lines.push(target === q.managerId ? "Just reply here in your own words." : elsewhere());
   const buttons = choices.map((c, i): TgButton => ({
     text: `${d.redact(line(q.options.length ? c : YES_NO_LABELS[i]!))}${c === best ? " (recommended)" : ""}`,
     callback_data: d.issue("question.answer", `${q.managerId}#${q.id}#${i}`, QUESTION_TTL_MS),

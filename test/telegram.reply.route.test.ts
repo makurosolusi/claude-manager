@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { holdAlertTick } from "../src/host/apps.alert.ts";
 import { announce, fileOnNode } from "../src/host/connection.announce.ts";
+import { ALERT_RETRY_MS, patientAlert } from "../src/host/host.timers.ts";
 import type { HostArgs, HostResult, HostVerb, ManagerRecord } from "../src/host/host.types.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
@@ -36,24 +37,31 @@ const tempDir = () => {
 };
 
 /** The router over a real history; "central" is the usual target, "a" a second chat. */
-function setup(chats: string[] = ["central", "a"]) {
+function setup(chats: string[] = ["central", "a"], jobRuns: string[] = []) {
   const dir = tempDir();
   const history = createHistory({ db: openTelegramDb(join(dir, "history.db"), HISTORY_MIGRATIONS), mediaDir: join(dir, "media"), redact: (t) => t, now: () => NOW, log: () => undefined });
   const delivered: { id: string; text: string }[] = [];
   const captured: unknown[] = [];
   const orders: string[] = [];
   const said: string[] = [];
+  const recorded: string[] = [];
+  const buttons: string[] = [];
+  const issued = new Map<string, { action: "order.confirm"; target: string }>();
   const inbound = createInbound({
-    pairing: { isOwner: () => true, claim: () => null, owner: () => null } as Pick<TelegramPairing, "isOwner" | "claim" | "owner"> as TelegramPairing,
-    callbacks: { issue: (_a, t) => t, bind: () => undefined, peek: () => null, redeem: () => null },
-    api: () => ({ call: async <T,>() => true as T }), push: (i: OutItem) => void said.push(i.text), target: () => "central",
-    managers: () => chats.map((id) => ({ id, mode: "chat", status: "working" }) as ManagerRecord), nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
+    pairing: { isOwner: () => true, claim: () => null, owner: () => ({ userId: OWNER, chatId: OWNER, name: "O", username: null, pairedAt: 1 }) } as Pick<TelegramPairing, "isOwner" | "claim" | "owner"> as TelegramPairing,
+    callbacks: {
+      issue: (action, target) => { const n = `n${issued.size + 1}`; issued.set(n, { action: action as "order.confirm", target }); return n; },
+      bind: () => undefined, peek: () => null,
+      redeem: (q) => { const g = issued.get(q.data ?? ""); return g ? { nonce: q.data!, ...g, chatId: OWNER, messageId: 9 } : null; },
+    },
+    api: () => ({ call: async <T,>() => true as T }), push: (i: OutItem) => { said.push(i.text); buttons.push(...(i.buttons ?? []).flat().map((b) => b.callback_data)); }, target: () => "central",
+    managers: () => chats.map((id) => ({ id, mode: "chat", status: "working", unattended: jobRuns.includes(id) }) as ManagerRecord), nameOf: (id) => `chat-${id}`, sessionOf: (id) => `s-${id}`,
     deliver: async (id, text) => void delivered.push({ id, text }),
     call: async <V extends HostVerb>(verb: V, args: HostArgs<V>) => {
       if (verb === "tasks.capture") captured.push(args);
       return { items: [] } as unknown as HostResult<V>;
     },
-    recordOrder: (_s, text) => void orders.push(text), track: () => undefined, history,
+    recordOrder: (s, text) => { orders.push(text); recorded.push(s); }, track: () => undefined, history,
     setAfk: () => undefined, onCandidate: () => undefined, now: () => NOW, log: () => undefined, record: (m) => history.received(m),
   });
   let next = 100;
@@ -65,8 +73,80 @@ function setup(chats: string[] = ["central", "a"]) {
   const say = (text: string, p: Partial<TgMessage> = {}) =>
     inbound.onUpdate({ update_id: next, message: { message_id: next++, from: { id: OWNER, is_bot: false, first_name: "O" }, chat: { id: OWNER, type: "private" }, date: NOW / 1000, text, ...p } });
   const replyTo = (id: number): Partial<TgMessage> => ({ reply_to_message: { message_id: id } as TgMessage });
-  return { bot, say, replyTo, delivered, captured, orders, said };
+  const press = (nonce: string) => inbound.onUpdate({ update_id: next, callback_query: { id: "cq", from: { id: OWNER, is_bot: false, first_name: "O" }, data: nonce } });
+  return { bot, say, press, replyTo, history, delivered, captured, orders, recorded, said, buttons };
 }
+
+describe("telegram: a quoted reply's edges", () => {
+  test("a revoke reaches the quoted manager and the usual target", async () => {
+    const s = setup();
+    const q = s.bot("A: pushing now", "a");
+    await s.say("jangan push", s.replyTo(q));
+    expect(s.recorded).toEqual(["s-a", "s-central"]);
+  });
+
+  test("a quoted job run gets nothing: the usual target does, with the message named", async () => {
+    const s = setup(["central", "a"], ["a"]);
+    const q = s.bot("job: which branch?", "a");
+    await s.say("main", s.replyTo(q));
+    expect(s.delivered.map((d) => d.id)).toEqual(["central"]);
+    expect(s.delivered[0]!.text).toContain("job: which branch?");
+  });
+
+  test("quoting the voice note of an answer goes to its author, which is listed once", async () => {
+    const s = setup();
+    const q = s.bot("A: the tests pass", "a");
+    await s.history.media({ messageId: 900, as: "document", name: "v.ogg", bytes: 1, mime: "audio/ogg", data: new Uint8Array(1), caption: "Voice note", managerId: "router", copyOf: q });
+    await s.say("hello");
+    expect(s.delivered[0]!.text).not.toContain("Voice note");
+    await s.say("good", s.replyTo(900));
+    expect(s.delivered[1]!.id).toBe("a");
+    expect(s.delivered[1]!.text).toContain("from chat-a: A: the tests pass");
+  });
+
+  test("a confirmed push order in a quoted reply is recorded for the quoted manager only", async () => {
+    const s = setup();
+    const q = s.bot("A: ready to push?", "a");
+    await s.say("push to origin", s.replyTo(q));
+    await s.press(s.buttons[0]!);
+    expect(s.recorded).toEqual(["s-a"]);
+    expect(s.delivered.map((d) => d.id)).toEqual(["a"]);
+  });
+});
+
+test("a refused alert is not tried again until the pause is over, and a kept one is sent then", () => {
+  let clock = 0;
+  let answer = "refused";
+  const tried: string[] = [];
+  const alert = patientAlert((title) => (tried.push(title), answer), () => clock);
+  alert.tellOrKeep("job", "body");
+  alert.retry();
+  expect(tried).toEqual(["job"]);
+  answer = "queued";
+  clock = ALERT_RETRY_MS;
+  alert.retry();
+  alert.retry();
+  expect(tried).toEqual(["job", "job"]);
+});
+
+test("an alert whose sending throws is logged and kept, and never breaks the timer tick", () => {
+  let clock = 0;
+  let broken = true;
+  const sent: string[] = [], logged: string[] = [];
+  const alert = patientAlert((title) => {
+    if (broken) throw new Error("database is locked");
+    sent.push(title);
+    return "queued";
+  }, () => clock, (l) => logged.push(l));
+  alert.tellOrKeep("job", "body");
+  clock = ALERT_RETRY_MS;
+  alert.retry();
+  expect(logged).toHaveLength(2);
+  broken = false;
+  clock = 2 * ALERT_RETRY_MS;
+  alert.retry();
+  expect(sent).toEqual(["job"]);
+});
 
 describe("telegram: his message and what was sent before it", () => {
   test("an answer without quoting: the usual target gets the question, its sender, then his words last", async () => {
@@ -138,6 +218,10 @@ test("an old history.db keeps its row when it migrates, and new rows name their 
   expect(h.list({}).messages.map((m) => m.text)).toEqual(["old row", "new row"]);
   expect(h.quoted(7)).toMatchObject({ text: "old row", managerId: null });
   expect(h.quoted(8)).toMatchObject({ text: "new row", managerId: "a" });
+  // An install rolled back to before the column still opens the file at its own schema version.
+  const back = openTelegramDb(path, HISTORY_MIGRATIONS.slice(0, 1));
+  expect(back.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(1);
+  back.close();
 });
 
 const reports = () => {

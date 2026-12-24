@@ -277,6 +277,29 @@ describe("outage alerts in the wiring", () => {
     w.dispose();
   });
 
+  test("on a node the model-watch alert is filed as a report", async () => {
+    joinRole("office", { id: "p1", name: "laptop" });
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const reg = { useConnections: () => undefined, list: () => [], lastTurnUuid: () => null, noteTurn: () => undefined, workerControl: () => ({ workers: { list: () => [] } }) };
+    let state = {} as Record<string, { checkedAt: number; newTold: string[]; goneTold: string[] }>;
+    const result = { added: [{ id: "claude-opus-5-6", family: "opus" as const, display_name: null, created_at: null, lifecycle: "active", sources: ["claude-code" as const], first_seen: "x" }], latestChanged: [], ran: true };
+    const probe = async () => ({ ok: true, message: "", fp: null, latencyMs: 1, errorClass: null });
+    const w = wireConnections(reg as never, {
+      notify: () => undefined, telegram: () => "node", log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {}, probe,
+      watchStore: { read: () => state, write: (s) => void (state = s) }, reapply: async () => undefined,
+      watch: { refresh: async () => result, latest: () => ({}), tiers: async () => ({ tiers: { think: "a", work: "w", basic: "b" }, auto: {} }) },
+    });
+    w.expiryTick();
+    await Bun.sleep(20);
+    const db = openNodesDb();
+    try {
+      expect(db.query<{ n: number }, []>("SELECT count(*) AS n FROM outbox").get()!.n).toBe(1);
+    } finally {
+      db.close();
+    }
+    w.dispose();
+  });
+
   test("a corrupt caps file never throws from an alert emit and the entry is still marked dead", async () => {
     const path = join(ctx.home, "connection.caps.json");
     writeFileSync(path, "{not json");

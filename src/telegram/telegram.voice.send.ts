@@ -37,8 +37,8 @@ export interface VoiceSendDeps {
   /** The owner's quiet hours are on: the note is sent silently. */
   quiet: (now: number) => boolean;
   language: () => string | null;
-  /** Keeps a sent note in the conversation history. */
-  record?: (m: SentMedia) => void;
+  /** Keeps a sent note in the conversation history; `copyOf`: the message it reads aloud. */
+  record?: (m: SentMedia & { copyOf?: number }) => void;
   now: () => number;
   log: (line: string) => void;
   pressAnswerMs?: number;
@@ -78,7 +78,7 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
       if ("why" in out) return out.why;
       const messageId = await sendNote(d, out.file, out.filename, { replyTo, silent: d.quiet(d.now()) });
       const data = new Uint8Array(await out.file.arrayBuffer());
-      d.record?.({ messageId, as: "document", name: out.filename, bytes: data.byteLength, mime: out.file.type, data, caption: t(lang).voiceLabel() });
+      d.record?.({ messageId, as: "document", name: out.filename, bytes: data.byteLength, mime: out.file.type, data, caption: t(lang).voiceLabel(), copyOf: replyTo });
       return null;
     } catch (err) {
       return msg(err);

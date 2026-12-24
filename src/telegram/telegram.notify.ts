@@ -10,7 +10,7 @@ import type { OwnerQuestion } from "../needs/needs.types.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
 import { createFollowUps, type FollowUpDeps, type FollowUpItem } from "./telegram.followup.gate.ts";
-import { questionNotice, redactShapes, type Redact } from "./telegram.questions.ts";
+import { questionNotice, redactShapes, type QuestionNoticeDeps, type Redact } from "./telegram.questions.ts";
 import { senderHeader, senderPrefix } from "./telegram.sender.ts";
 import { MD_MARK } from "./telegram.text.ts";
 import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
@@ -46,6 +46,8 @@ export interface NotifyDeps {
   afk: () => boolean;
   /** The dashboard is open on this manager: unless AFK, the owner is there and Telegram stays quiet. */
   watching: (managerId: string) => boolean;
+  /** A quoted reply cannot reach this manager (telegram.questions.ts). */
+  unroutable?: QuestionNoticeDeps["unroutable"];
   nameOf: (managerId: string) => string;
   inQuiet: (now: number) => boolean;
   /** Owner sleep mode is on: friends' message notices wait for the digest. Default: never. */
@@ -135,10 +137,8 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   const followUps = createFollowUps({
     ...fs, now: d.now, log: d.log ?? (() => undefined),
     sendable: () => (!wanted("done", null) ? "drop" : d.inQuiet(d.now()) ? "wait" : "send"),
-    push: (text, dedupe) => d.push({ kind: "done", text, urgent: false, ...d.listen?.(text), ...(dedupe ? { dedupe } : {}), ...(senders.has(text) ? { managerId: senders.get(text)! } : {}) }),
+    push: (text, dedupe, managerId) => d.push({ kind: "done", text, urgent: false, managerId, ...d.listen?.(text), ...(dedupe ? { dedupe } : {}) }),
   });
-  /** Who offered each follow-up, by its text: the gate hands the outbox only the text. One held over a restart has none. */
-  const senders = new Map<string, string>();
 
   /** The kind is on and the owner is not at this manager's dashboard (or is AFK). */
   function wanted(kind: TgKind, managerId: string | null): boolean {
@@ -183,7 +183,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   function onQuestion(q: OwnerQuestion): void {
     if (q.source !== "tool" || !wanted("questions", q.managerId)) return; // no button nonces for nothing
     if (d.inQuiet(d.now()) || d.sleeping?.()) return void heldAsks.push(q);
-    send("questions", q.managerId, questionNotice(q, { nameOf: d.nameOf, issue: d.issue, redact: d.redact ?? redactShapes, target: d.target }));
+    send("questions", q.managerId, questionNotice(q, { nameOf: d.nameOf, issue: d.issue, redact: d.redact ?? redactShapes, target: d.target, unroutable: d.unroutable }));
   }
 
   /** Sends the held questions that are still open; those of a chat that cannot be read stay held, logged once until it can. */
@@ -269,7 +269,6 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       }
     },
     followUp(item) {
-      senders.set(item.text, item.managerId);
       followUps.offer(item);
     },
     onBrowserNeedsYou(n) {
