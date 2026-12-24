@@ -6,7 +6,7 @@ import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, endRun, upsertRun,upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
-import { TIMELINE_PAGE, TIMELINE_STEPS_MAX } from "../src/tasks/timeline.types.ts";
+import { TIMELINE_OPEN_MAX, TIMELINE_PAGE, TIMELINE_STEPS_MAX } from "../src/tasks/timeline.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 const home = useTempHome();
@@ -150,7 +150,53 @@ describe("tasks.timeline", () => {
     expect(open.every((id) => (id - 1) % 2 === 0)).toBe(true);
   });
 
+  test("counts cover every row whatever the state and cursor, and a state reads only its rows", () => {
+    const s = setup();
+    s.db.transaction(() => {
+      for (let i = 0; i < TIMELINE_PAGE + 20; i++) s.move(s.add(`done ${i}`).id, "done");
+      for (let i = 0; i < 3; i++) s.move(s.add(`dropped ${i}`).id, "cancelled");
+      for (let i = 0; i < 2; i++) s.add(`open ${i}`);
+    })();
+    const counts = { open: 2, done: TIMELINE_PAGE + 20, cancelled: 3 };
+    const first = s.page({ kind: "tasks", state: "done" });
+    expect(first.counts).toEqual(counts);
+    expect(first.rows).toHaveLength(TIMELINE_PAGE);
+    expect(first.rows.every((r) => r.status === "done")).toBe(true);
+    const rest = s.page({ kind: "tasks", state: "done", cursor: first.next! });
+    expect([rest.rows.length, rest.next, rest.counts]).toEqual([20, null, counts]);
+    expect(s.page({ kind: "tasks", state: "cancelled" }).rows.map((r) => r.status)).toEqual(["cancelled", "cancelled", "cancelled"]);
+    expect(s.page({ kind: "tasks", state: "open" }).rows.map((r) => r.status)).toEqual(["todo", "todo"]);
+    expect(s.page({ kind: "tasks" }).counts).toEqual(counts);
+  });
+
+  test("the first page holds every open row up to 500, and the cursor carries on", () => {
+    const s = setup();
+    s.db.transaction(() => {
+      for (let i = 0; i < TIMELINE_OPEN_MAX + 5; i++) s.add(`open ${i}`);
+    })();
+    const first = s.page({ kind: "tasks" });
+    expect(first.rows).toHaveLength(TIMELINE_OPEN_MAX);
+    expect(s.page({ kind: "tasks", cursor: first.next! }).rows).toHaveLength(5);
+  });
+
+  test("an open task whose history starts too late reads its real state from now on", () => {
+    const s = setup();
+    const ids = ["next", "stuck", "checking", "waiting", "working"].map((k) => s.add(`task ${k}`).id);
+    const [next, stuck, checking, waiting, working] = ids as [number, number, number, number, number];
+    // Records from before the history began: none at all for these.
+    s.db.run("DROP TRIGGER task_history_no_delete");
+    s.db.run("DELETE FROM task_history");
+    s.db.run("UPDATE tasks SET status = 'blocked' WHERE id = ?", [stuck]);
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [checking]);
+    s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [waiting]);
+    s.run(working, NOW - 500, null);
+    const rows = new Map(s.page({ kind: "tasks" }).rows.map((r) => [r.id, r]));
+    expect([next, stuck, checking, waiting, working].map((id) => rows.get(id)!.state)).toEqual(["next", "stuck", "checking", "waiting", "working"]);
+    expect(rows.get(stuck)!.pieces).toEqual([{ from: NOW - DAY, to: NOW, state: "unknown" }, { from: NOW, to: null, state: "stuck" }]);
+  });
+
   test("bad arguments are refused and an absent database is not_found", async () => {
+    expect(() => setup().page({ state: "all" })).toThrow("state must be open, done or cancelled");
     const s = setup();
     for (const bad of [{ project: "" }, { kind: "all" }, { from: NOW, to: NOW }, { from: "1" }, { to: Infinity }, { from: NOW - 95 * DAY }, { cursor: "2:1" }]) {
       expect(() => s.page(bad)).toThrow();

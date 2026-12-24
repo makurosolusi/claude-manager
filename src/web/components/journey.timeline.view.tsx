@@ -34,6 +34,23 @@ export interface JourneyTimelineProps {
   onOpen?: (row: TimelineRow) => void;
   /** False: the caller draws the `RangeBar` itself. */
   bar?: false;
+  /** False: the caller draws the legend and says what is not recorded, once for several timelines. */
+  notes?: false;
+}
+
+export function Legend({ states }: { states: readonly TimelineState[] }) {
+  return (
+    <ul aria-label={TIMELINE_WORDS().legend} className="flex min-w-0 flex-wrap gap-1">
+      {states.map((state) => {
+        const Icon = STATE_ICON[state];
+        return (
+          <li key={state} className={cn("inline-flex items-center gap-1 rounded border px-1.5 text-[11px] leading-5", state === "unknown" && "border-dashed", TONE_CLASSES[timelineTone(state)].badge)}>
+            <Icon aria-hidden className="size-3" />{timelineStateWord(state)}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" | "onRange">) {
@@ -83,11 +100,16 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
+  // The picked filter outlives a change of stretch; another project or kind starts at All.
+  const of = `${project}|${kind}`;
+  const [picked, setPicked] = useState<{ of: string; filter: RequestFilter }>({ of, filter: "all" });
+  if (picked.of !== of) setPicked({ of, filter: "all" });
   return (
     <div ref={box} className="flex min-w-0 flex-col gap-2">
       {props.bar !== false && <RangeBar range={range} onRange={onRange} />}
       {/* A new stretch is a new read: nothing of the last one stays on screen. */}
-      <Rows key={`${project}|${kind}|${span.from}|${span.to}`} {...props} span={span} now={now} narrow={narrow} />
+      <Rows key={`${of}|${span.from}|${span.to}`} {...props} span={span} now={now} narrow={narrow}
+        filter={picked.filter} onFilter={(filter) => setPicked({ of, filter })} />
     </div>
   );
 }
@@ -95,21 +117,33 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
 const match = (r: TimelineRow, filter: RequestFilter): boolean =>
   r.state === "unknown" ? filter === "all" || (filter === "open" && r.closedAt === null) : matches({ state: r.state }, filter);
 
-function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen, span, now, narrow }: JourneyTimelineProps & { span: Span; now: number; narrow: boolean }) {
+type RowsProps = JourneyTimelineProps & { span: Span; now: number; narrow: boolean; filter: RequestFilter; onFilter: (filter: RequestFilter) => void };
+
+function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen, notes, span, now, narrow, filter, onFilter }: RowsProps) {
   const t = TIMELINE_WORDS();
   const words = REQUEST_WORDS();
-  const read = useTimeline(project, kind, span, includesNow(span, now));
-  const [filter, setFilter] = useState<RequestFilter>("all");
+  const picked = filter === "done" || filter === "cancelled" ? filter : undefined;
+  const read = useTimeline(project, kind, span, includesNow(span, now), picked);
   const [steps, setSteps] = useState<ReadonlySet<number>>(new Set());
   const [details, setDetails] = useState<number | null>(null);
   const buttons = useRef(new Map<number, HTMLButtonElement>());
-  const { page } = read;
-  if (!page) return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
+  const { page, latest, unfiltered } = read;
+  if (!latest) return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
 
   const ctx: TimelineContext = { span, now, hidePaths, renderDetails, onAskFor, onOpen };
-  const counts = Object.fromEntries(FILTERS.map((f) => [f, page.rows.filter((r) => match(r, f)).length])) as Record<RequestFilter, number>;
-  const rows = page.rows.filter((r) => match(r, filter));
+  const openRows = unfiltered.filter((r) => r.closedAt === null);
+  // An older host sends no counts: then the loaded rows are all there is to count.
+  const sums = latest.counts ?? { open: openRows.length, done: unfiltered.filter((r) => r.state === "done").length, cancelled: unfiltered.filter((r) => r.state === "cancelled").length };
+  const total = sums.open + sums.done + sums.cancelled;
+  const counts = {
+    ...(Object.fromEntries(FILTERS.map((f) => [f, openRows.filter((r) => match(r, f)).length])) as Record<RequestFilter, number>),
+    ...sums, all: total,
+  };
+  const rows = page?.rows.filter((r) => match(r, filter)) ?? [];
+  // Open and its parts are filtered here, so further pages add nothing once every open row is loaded.
+  const nothingMore = filter !== "all" && !picked && openRows.length >= sums.open;
   const states = new Set<TimelineState>(rows.flatMap((r) => [r, ...(steps.has(r.id) ? r.steps : [])]).flatMap((bar) => drawn(bar, ctx).map((p) => p.state)));
+  for (const r of rows) states.add(r.state);
   const move = (from: number, by: -1 | 1) => {
     const to = rows[from + by];
     if (to) buttons.current.get(to.id)?.focus();
@@ -117,9 +151,9 @@ function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {read.fail && <TimelineFailed message={read.fail.message} retry={() => void read.reload()} />}
-      {page.rows.length > 0 && <FilterChips counts={counts} filter={filter} onPick={setFilter} />}
-      {!page.rows.length && <p className="text-sm text-muted-foreground">{t.empty}</p>}
-      {page.rows.length > 0 && !rows.length && <p className="text-sm text-muted-foreground">{words.noMatch}</p>}
+      {(total > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
+      {!page && !read.fail && <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>}
+      {page && !rows.length && <p className="text-sm text-muted-foreground">{total > 0 || filter !== "all" ? words.noMatch : t.empty}</p>}
       {rows.length > 0 && narrow && <TimelineDays rows={rows} ctx={ctx} />}
       {rows.length > 0 && !narrow && (
         <div data-timeline="bars" className="min-w-0">
@@ -139,21 +173,12 @@ function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen
           </ul>
         </div>
       )}
-      {states.size > 0 && !narrow && (
-        <ul aria-label={t.legend} className="flex min-w-0 flex-wrap gap-1">
-          {[...states].map((state) => {
-            const Icon = STATE_ICON[state];
-            return (
-              <li key={state} className={cn("inline-flex items-center gap-1 rounded border px-1.5 text-[11px] leading-5", state === "unknown" && "border-dashed", TONE_CLASSES[timelineTone(state)].badge)}>
-                <Icon aria-hidden className="size-3" />{timelineStateWord(state)}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {notes !== false && states.size > 0 && !narrow && <Legend states={[...states]} />}
       {read.moreFail && <TimelineFailed message={read.moreFail.message} retry={() => void read.more()} />}
-      {page.next && !read.moreFail && <Button type="button" size="xs" variant="outline" className="self-start max-sm:h-11" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button>}
-      <p className="text-xs text-muted-foreground">{t.notRecorded}{page.knownFrom !== null && ` ${t.since(shortDay(page.knownFrom))}`}</p>
+      {page?.next && !nothingMore && !read.moreFail && <Button type="button" size="xs" variant="outline" className="self-start max-sm:h-11" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button>}
+      {(notes !== false || latest.knownFrom !== null) && (
+        <p className="text-xs text-muted-foreground">{[notes !== false && t.notRecorded, latest.knownFrom !== null && t.since(shortDay(latest.knownFrom))].filter(Boolean).join(" ")}</p>
+      )}
     </div>
   );
 }

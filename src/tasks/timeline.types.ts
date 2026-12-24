@@ -5,6 +5,11 @@ import type { TaskStatus } from "./tasks.types.ts";
 export const TIMELINE_DAYS_MAX = 92;
 /** Rows of one page. */
 export const TIMELINE_PAGE = 100;
+/** Open rows the first page holds at most, so the parts of open work can be counted from it. */
+export const TIMELINE_OPEN_MAX = 500;
+/** The rows one read may be narrowed to. */
+export const TIMELINE_FILTERS = ["open", "done", "cancelled"] as const;
+export type TimelineFilter = (typeof TIMELINE_FILTERS)[number];
 /** Steps sent under one row; `moreSteps` says how many were left out. */
 export const TIMELINE_STEPS_MAX = 20;
 
@@ -41,6 +46,8 @@ export interface TimelinePage {
   next: string | null;
   /** When this project's history begins; before it nothing is known. */
   knownFrom: number | null;
+  /** Every row of this project, kind and range, whatever the picked state and the cursor are. */
+  counts: Record<TimelineFilter, number>;
 }
 /** One project in the all-projects view, counted over the range that was asked for; `open` is as of now. */
 export interface TimelineProject { place: ProjectPlace; asked: number; finished: number; open: number }

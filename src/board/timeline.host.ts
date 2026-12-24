@@ -5,8 +5,8 @@ import type { ProjectPlace } from "../tasks/requests.types.ts";
 import { getTask } from "../tasks/tasks.store.ts";
 import { isOpen, type TaskStatus } from "../tasks/tasks.types.ts";
 import {
-  TIMELINE_DAYS_MAX, TIMELINE_PAGE, TIMELINE_STEPS_MAX,
-  type TimelineBar, type TimelineKind, type TimelinePage, type TimelinePiece, type TimelineProject, type TimelineRow, type TimelineState,
+  TIMELINE_DAYS_MAX, TIMELINE_FILTERS, TIMELINE_OPEN_MAX, TIMELINE_PAGE, TIMELINE_STEPS_MAX,
+  type TimelineBar, type TimelineFilter, type TimelineKind, type TimelinePage, type TimelinePiece, type TimelineProject, type TimelineRow, type TimelineState,
 } from "../tasks/timeline.types.ts";
 import { plain } from "./journey.build.ts";
 import { projectScopes } from "./project.scope.ts";
@@ -24,6 +24,7 @@ const ROWS: Record<TimelineKind, string> = {
 };
 const CLOSED = "status IN ('done','cancelled')";
 const CLOSED_AT = "COALESCE(done_at, updated_at)";
+const PICKED: Record<TimelineFilter, string> = { open: `NOT ${CLOSED}`, done: "status = 'done'", cancelled: "status = 'cancelled'" };
 /** Matches a column against ids or keys bound as one JSON array. */
 const IN_LIST = "IN (SELECT value FROM json_each(?))";
 const FIRST_MESSAGES = `SELECT task_id AS id, project, MIN(at) AS at FROM task_inbox
@@ -89,7 +90,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
   const under = Map.groupBy(steps, (s) => s.parentId!);
   const read = reading(db, chatOf, now);
   const input = (t: Stored): TimelineTaskInput => ({
-    id: t.id, createdAt: t.createdAt, closedAt: isOpen(t.status) ? null : t.closedAt, assigneeName: t.assigneeName,
+    id: t.id, createdAt: t.createdAt, closedAt: isOpen(t.status) ? null : t.closedAt, assigneeName: t.assigneeName, status: t.status,
     history: history.get(t.id) ?? [], runs: runs.get(t.id) ?? [], questions: questions.get(t.id) ?? [],
   });
   return page.map((t): TimelineRow => {
@@ -111,11 +112,16 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
   });
 }
 
-/** `tasks.timeline`: the rows of one project that lived in the range, open ones first, then newest first; `cursor` is the `next` of the previous page. */
+/**
+ * `tasks.timeline`: the rows of one project that lived in the range, open ones first, then newest first; `state` narrows the rows,
+ * `cursor` is the `next` of the previous page. Without a cursor the page holds every open row, up to TIMELINE_OPEN_MAX.
+ */
 export function timelinePage(
-  db: Database, chatOf: ChatOf, a: { project?: unknown; kind?: unknown; from?: unknown; to?: unknown; cursor?: unknown }, now: number,
+  db: Database, chatOf: ChatOf, a: { project?: unknown; kind?: unknown; from?: unknown; to?: unknown; cursor?: unknown; state?: unknown }, now: number,
 ): TimelinePage {
   const { project } = a;
+  const state = TIMELINE_FILTERS.find((s) => s === a.state);
+  if (a.state !== undefined && !state) throw new CliError("state must be open, done or cancelled");
   if (typeof project !== "string" || !project) throw new CliError("project must be set");
   const { kind, from, to } = rangeOf(a);
   const cursor = a.cursor === undefined ? null : typeof a.cursor === "string" ? /^([01]):(\d{1,16})$/.exec(a.cursor) : null;
@@ -124,18 +130,26 @@ export function timelinePage(
   const place: ProjectPlace = scope?.place ?? { root: project, name: project };
   const projects = JSON.stringify(scope?.keys ?? []);
   const [after, afterId] = cursor ? [Number(cursor[1]), Number(cursor[2])] : [-1, 0];
+  const lived = `project ${IN_LIST} AND ${ROWS[kind]} AND created_at < ? AND (NOT ${CLOSED} OR ${CLOSED_AT} > ?)`;
+  const counts = db.query<TimelinePage["counts"], [string, number, number]>(
+    `SELECT COUNT(*) FILTER (WHERE ${PICKED.open}) AS open, COUNT(*) FILTER (WHERE ${PICKED.done}) AS done,
+       COUNT(*) FILTER (WHERE ${PICKED.cancelled}) AS cancelled FROM tasks WHERE ${lived}`,
+  ).get(projects, to, from)!;
+  const holdsOpen = !cursor && (!state || state === "open");
+  const limit = holdsOpen ? Math.max(TIMELINE_PAGE, Math.min(counts.open, TIMELINE_OPEN_MAX)) : TIMELINE_PAGE;
   const found = db.query<StoredRow, [string, number, number, number, number, number, number]>(
     `SELECT ${TASK_FIELDS}, (${OWNER_REQUEST}) AS owner, (${CLOSED}) AS closed FROM tasks
-      WHERE project ${IN_LIST} AND ${ROWS[kind]} AND created_at < ? AND (NOT ${CLOSED} OR ${CLOSED_AT} > ?)
+      WHERE ${lived}${state ? ` AND ${PICKED[state]}` : ""}
         AND ((${CLOSED}) > ? OR ((${CLOSED}) = ? AND id < ?))
       ORDER BY closed, id DESC LIMIT ?`,
-  ).all(projects, to, from, after, after, afterId, TIMELINE_PAGE + 1);
-  const page = found.slice(0, TIMELINE_PAGE);
+  ).all(projects, to, from, after, after, afterId, limit + 1);
+  const page = found.slice(0, limit);
   const last = page.at(-1);
   return {
     place,
     rows: rowsOf(db, chatOf, now, page, projects),
-    next: found.length > TIMELINE_PAGE && last ? `${last.closed}:${last.id}` : null,
+    next: found.length > limit && last ? `${last.closed}:${last.id}` : null,
+    counts,
     knownFrom: db.query<{ at: number | null }, [string]>(TIMELINE_SQL.knownFrom).get(projects)!.at,
   };
 }

@@ -106,10 +106,10 @@ describe("GET /api/tasks", () => {
   });
   test("timeline and timeline/projects pass their args on; a masked project is the same key as for requests", async () => {
     const { sent, mod } = fakeHost(() => ({}));
-    await get(mod, "/api/tasks/timeline?project=p&kind=tasks&from=1000&to=2000&cursor=0:7");
+    await get(mod, "/api/tasks/timeline?project=p&kind=tasks&from=1000&to=2000&cursor=0:7&state=done");
     await get(mod, "/api/tasks/timeline/projects?kind=requests&from=0&to=2000");
     expect(sent).toEqual([
-      { verb: "tasks.timeline", args: { project: "p", kind: "tasks", from: 1000, to: 2000, cursor: "0:7" } },
+      { verb: "tasks.timeline", args: { project: "p", kind: "tasks", from: 1000, to: 2000, cursor: "0:7", state: "done" } },
       { verb: "tasks.timeline.projects", args: { kind: "requests", from: 0, to: 2000 } },
     ]);
     const masked = encodeURIComponent("~/proj");
@@ -125,6 +125,7 @@ describe("GET /api/tasks", () => {
     for (const q of bad) {
       for (const path of [`/api/tasks/timeline?project=p&${q}`, `/api/tasks/timeline/projects?${q}`]) expect([path, (await get(mod, path)).status]).toEqual([path, 400]);
     }
+    expect((await get(mod, `/api/tasks/timeline?project=p&${range}&state=all`)).status).toBe(400);
     const noProject = await get(mod, `/api/tasks/timeline?${range}`);
     expect([noProject.status, await noProject.json()]).toEqual([400, { error: "project: required" }]);
     expect(sent).toEqual([]);

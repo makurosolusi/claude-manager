@@ -18,7 +18,11 @@ const row = (id: number, over: Partial<TimelineRow> = {}): TimelineRow => ({
   id, title: `Request ${id}`, state: "working", status: "in_progress", askedAt: NOW - 2 * HOUR, closedAt: null,
   pieces: [piece(2, 1, "stuck"), piece(1, null, "working")], marks: [], managerId: "m1", steps: [], moreSteps: 0, ...over,
 });
-const page = (over: Partial<TimelinePage> = {}): TimelinePage => ({ place: { root: "/p", name: "p" }, rows: [row(1), row(2)], next: null, knownFrom: null, ...over });
+const page = (over: Partial<TimelinePage> = {}): TimelinePage => {
+  const rows = over.rows ?? [row(1), row(2)];
+  const counts = { open: rows.filter((r) => r.closedAt === null).length, done: rows.filter((r) => r.state === "done").length, cancelled: rows.filter((r) => r.state === "cancelled").length };
+  return { place: { root: "/p", name: "p" }, rows, next: null, knownFrom: null, counts, ...over };
+};
 
 describe("scale", () => {
   const TZ = "Europe/Berlin"; // the clock jumps on 29 March 2026
@@ -170,7 +174,7 @@ describe("view", () => {
     const name = rowButtons(box)[0]!.getAttribute!("aria-label")!;
     expect(name).toContain(`Not recorded from ${date}`);
     expect(name).toContain(`Started ${date}`);
-    expect(byAttr(box, "aria-label", (v) => v === "Colours and icons")[0]!.textContent).toBe("Not recorded");
+    expect(byAttr(box, "aria-label", (v) => v === "Colours and icons")[0]!.textContent).toBe("Not recordedWorking");
     expect(box.textContent).toContain(`History exists since ${date}.`);
     expect(byAttr(box, "data-today").length).toBe(1);
   });
