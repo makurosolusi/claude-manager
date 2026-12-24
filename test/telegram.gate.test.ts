@@ -91,6 +91,20 @@ describe("the gate's order", () => {
     expect(g.sent.map((s) => s.text)).toEqual([`${MD_MARK}mac · my-app\ndone`, `${MD_MARK}**mac · my-app**\nx`, "mac · claude-manager\nDisk full.", "Heard: hi"]);
   });
 
+  test("a direct item without a manager is recorded under the app or its project", () => {
+    const g = setup();
+    g.gate.offer(news({ managerId: undefined, why: "emergency", text: "Disk full." }));
+    g.gate.offer(news({ managerId: undefined, why: "ask", text: "may I?", project: "vps · shop" }));
+    expect(listNews(db, now, "all").map((r) => [r.managerId, r.project, r.state]).sort()).toEqual([[APP_SENDER, "claude-manager", "direct"], [APP_SENDER, "vps · shop", "direct"]]);
+  });
+
+  test("the same text going direct takes over its waiting row", () => {
+    const g = setup();
+    g.gate.offer(news({ dedupe: "a" }));
+    g.gate.offer(news({ why: "order", dedupe: "b" }));
+    expect(rows()).toEqual([{ state: "direct", reason: "order", text: "The build is green." }]);
+  });
+
   test("Central's own message goes out without a row", () => {
     const g = setup();
     expect(g.gate.offer(news({ managerId: "c" }))).toBe("queued");
@@ -231,7 +245,10 @@ describe("the road table", () => {
     ] as never);
     expect(g.sent).toHaveLength(1);
     expect(g.sent[0]!.text).toStartWith("[vps · shop, unverified]");
-    expect(listNews(db, now, { projectKey: "vps · shop" })).toMatchObject([{ state: "waiting", project: "vps · shop", text: "[unverified] done: shipped" }]);
+    expect(listNews(db, now, { projectKey: "vps · shop" })).toMatchObject([
+      { state: "waiting", project: "vps · shop", text: "[unverified] done: shipped" },
+      { state: "direct", text: "[unverified] ask: may I" },
+    ]);
   });
 
   test("the morning and periodic summaries are his order", () => {

@@ -158,6 +158,21 @@ describe("telegram silence watchdog", () => {
     expect(logs).toEqual(["bug: owner message to m unanswered after 10 min (busy)"]);
   });
 
+  test("the watchdog's ping and alert are marked as answers to him, so the gate sends them", () => {
+    const { relay, clock } = setup();
+    const items: OutItem[] = [];
+    const watchdog = createWatchdog({
+      pending: () => relay.pending(), push: (i) => void items.push(i), nameOf: () => "manajer", lang: () => relay.lang(), doing: (id) => relay.doing(id),
+      managers: () => [{ id: "m", status: "working", exit: null }], now: () => clock.t, log: () => undefined,
+    });
+    relay.track("m", "q1", QUESTION);
+    clock.t += WATCHDOG_PING_MS;
+    watchdog.tick();
+    clock.t += WATCHDOG_ALERT_MS;
+    watchdog.tick();
+    expect(items.map((i) => i.why)).toEqual(["answer", "answer"]);
+  });
+
   test("names a suspended session or a connection problem as the cause; an answered message is left alone", () => {
     const s = dog("suspended");
     s.clock.t += WATCHDOG_ALERT_MS;

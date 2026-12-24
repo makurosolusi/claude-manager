@@ -34,6 +34,19 @@ describe("node report relay limit", () => {
     expect(pushed.slice(-2).map((p) => p.dedupe)).toEqual(["node:box:c0", "node:box:c1"]);
   });
 
+  test("with a Central, stored news is not capped and what needs him has a cap of its own", () => {
+    const pushed: OutItem[] = [];
+    const n = createNotifier({
+      push: (i) => (pushed.push(i), true), keeps: (i) => !i.why, hasCentral: () => true, issue: () => "n", settings: () => TELEGRAM_DEFAULTS, afk: () => false,
+      watching: () => false, nameOf: (id) => id, inQuiet: () => false, now: () => Date.parse("2026-12-14T10:00:00Z"),
+    });
+    n.onNodeReports("box", batch("news", NODE_REPORTS_PER_HOUR + 5));
+    n.onNodeReports("box", Array.from({ length: NODE_REPORTS_PER_HOUR + 2 }, (_, i) => item(`ask${i}`, { kind: "ask" })));
+    expect(pushed.filter((p) => !p.why && p.dedupe?.startsWith("node:"))).toHaveLength(NODE_REPORTS_PER_HOUR + 5);
+    expect(pushed.filter((p) => p.why === "ask")).toHaveLength(NODE_REPORTS_PER_HOUR);
+    expect(pushed.at(-1)!.text).toContain("2 more report(s)");
+  });
+
   test("the limit is per node", () => {
     const { n, pushed } = notifier();
     n.onNodeReports("box", batch("a", NODE_REPORTS_PER_HOUR));

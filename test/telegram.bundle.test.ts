@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addNews, listNews } from "../src/host/central.news.ts";
 import type { CentralNews } from "../src/host/host.types.ts";
+import { machineName } from "../src/host/manager.label.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { BUNDLE_GAP_MS, BUNDLE_STALE_MS, BUNDLE_WAIT_MS, bundleDue, bundleText, createBundler, type BundleDeps } from "../src/telegram/telegram.bundle.ts";
 import { newsStore } from "../src/telegram/telegram.gate.ts";
@@ -74,6 +75,14 @@ describe("the news bundle", () => {
     again.t.now += 1;
     again.bundler.tick();
     expect(again.sent).toHaveLength(1);
+  });
+
+  test("with Central removed while rows wait, the bundle still names its sender", () => {
+    add("one");
+    const s = setup({ central: () => null });
+    s.t.now = NOW + BUNDLE_WAIT_MS;
+    s.bundler.tick();
+    expect(s.sent[0]!.text).toStartWith(`${machineName()} · claude-manager\nNews from your projects:`);
   });
 
   test("a refused message leaves the rows waiting; a duplicate marks them", () => {
