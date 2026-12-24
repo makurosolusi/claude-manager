@@ -1,5 +1,5 @@
 // One request or task on the wide timeline: its name, its bar over time, and (opened) its steps and details.
-import { useId, type KeyboardEvent, type ReactNode } from "react";
+import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { AlarmClock, Archive, ArrowLeft, Ban, Check, ChevronRight, ChevronsRight, CircleHelp, Clock, Flag, Gavel, Hand, Inbox, OctagonAlert, Pause, Play, Search, Undo2, X, type LucideIcon } from "lucide-react";
 import type { TimelineBar, TimelineMark, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -17,8 +17,6 @@ export const STATE_ICON: Record<TimelineState, LucideIcon> = {
   checking: Search, cancelled: Ban, later: Clock, kept: Archive, unknown: CircleHelp,
 };
 const MARK_ICON: Record<TimelineMark["kind"], LucideIcon> = { sent_back: Undo2, put_off: AlarmClock, decision: Gavel, finished: Flag, cancelled: X };
-/** A piece at least this wide (percent of the track) has room for its word beside its icon. */
-const WORD_FROM_PERCENT = 14;
 
 export interface TimelineContext {
   span: Span;
@@ -43,32 +41,69 @@ export function drawn(bar: TimelineBar, { span, now }: Pick<TimelineContext, "sp
     .map((p) => ({ state: p.state, from: p.from, left: percent(p.from, span), width: percent(p.to ?? now, span) - percent(p.from, span) }));
 }
 
+/** How a closed bar ended. `records` tells the mark of this closing from that of an earlier one, which work followed. */
+export function closingOf(bar: TimelineBar) {
+  const { state, closedAt: at } = bar;
+  if (at === null || (state !== "done" && state !== "cancelled")) return null;
+  const kind = state === "done" ? ("finished" as const) : ("cancelled" as const);
+  const lastFrom = bar.pieces.at(-1)?.from ?? -Infinity;
+  return { state, kind, at, records: (m: TimelineMark) => m.kind === kind && m.at > lastFrom };
+}
+
+/** The state now, in words. */
+export function StateLine({ state }: { state: TimelineState }) {
+  const Icon = STATE_ICON[state];
+  return (
+    <span data-state={state} className={cn("flex max-w-full min-w-0 items-center gap-1 text-[11px] font-normal", TONE_CLASSES[timelineTone(state)].text)}>
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{timelineStateWord(state)}</span>
+    </span>
+  );
+}
+
 function Track({ bar, ctx }: { bar: TimelineBar; ctx: TimelineContext }) {
+  const nowAt = percent(ctx.now, ctx.span);
+  const openFrom = bar.pieces.find((p) => p.to === null)?.from;
+  const closing = closingOf(bar);
+  const cap = closing && closing.at >= ctx.span.from && closing.at < ctx.span.to ? closing : null;
+  const Cap = cap && STATE_ICON[cap.state];
+  // Each thing says where it starts (--at); its class keeps it inside the track and short of now (--now).
+  const at = (start: number, width?: number) => ({ "--at": `${start}%`, width: width === undefined ? undefined : `${width}%` }) as CSSProperties;
   return (
     <>
       <span aria-hidden className="flex min-w-0 items-center justify-end gap-0.5 overflow-hidden text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
         {bar.askedAt < ctx.span.from && <><ArrowLeft className="size-3 shrink-0" />{shortDay(bar.askedAt)}</>}
       </span>
-      <span aria-hidden className="relative h-6 min-w-0 rounded bg-muted/40">
+      <span aria-hidden style={{ "--now": `${nowAt}%` } as CSSProperties} className="relative h-6 min-w-0 rounded bg-muted/40">
         {drawn(bar, ctx).map((p) => {
           const Icon = STATE_ICON[p.state];
           const word = timelineStateWord(p.state);
+          // Only the stretch that runs now is widened to stay visible; it grows to the left of now.
+          const open = p.from === openFrom;
           return (
-            <span key={p.from} data-piece={p.state} title={word} style={{ left: `${p.left}%`, width: `${p.width}%` }}
-              className={cn("absolute inset-y-0 flex min-w-4 items-center justify-center gap-1 overflow-hidden rounded border text-[11px]", p.state === "unknown" && "border-dashed", TONE_CLASSES[timelineTone(p.state)].badge)}>
-              <Icon className="size-3 shrink-0" />
-              {p.width >= WORD_FROM_PERCENT && <span className="truncate">{word}</span>}
+            <span key={p.from} data-piece={p.state} title={word} style={at(p.left, p.width)}
+              className={cn("@container absolute inset-y-0 flex items-center justify-center gap-1 overflow-hidden rounded border text-[11px]",
+                open ? "left-[max(0px,min(var(--at),calc(var(--now)-1rem)))] min-w-4" : "left-[max(0px,min(var(--at),calc(var(--now)-2px)))] min-w-0.5",
+                p.state === "unknown" && "border-dashed", TONE_CLASSES[timelineTone(p.state)].badge)}>
+              <Icon className={cn("size-3 shrink-0", !open && "hidden @min-[0.75rem]:block")} />
+              <span className="hidden truncate @min-[5rem]:block">{word}</span>
             </span>
           );
         })}
-        {bar.marks.filter((m) => m.at >= ctx.span.from && m.at < ctx.span.to).map((m) => {
+        {bar.marks.filter((m) => m.at >= ctx.span.from && m.at < ctx.span.to && !cap?.records(m)).map((m) => {
           const Icon = MARK_ICON[m.kind];
           return (
-            <span key={`${m.kind}:${m.at}`} title={markText(m)} style={{ left: `${percent(m.at, ctx.span)}%` }} className="absolute -top-1 -translate-x-1/2 rounded-full border bg-background p-px text-foreground">
+            <span key={`${m.kind}:${m.at}`} title={markText(m)} style={at(percent(m.at, ctx.span))} className="absolute -top-1 left-[min(var(--at),calc(var(--now)-7px))] -translate-x-1/2 rounded-full border bg-background p-px text-foreground">
               <Icon className="size-2.5" />
             </span>
           );
         })}
+        {cap && Cap && (
+          <span data-cap={cap.state} title={markText(cap)} style={at(percent(cap.at, ctx.span))}
+            className={cn("absolute inset-y-0 left-[max(0px,calc(var(--at)-1rem))] flex w-4 items-center justify-center rounded border", TONE_CLASSES[timelineTone(cap.state)].badge)}>
+            <Cap className="size-3 shrink-0" />
+          </span>
+        )}
         {includesNow(ctx.span, ctx.now) && <span data-today title={TIMELINE_WORDS().now} style={{ left: `${percent(ctx.now, ctx.span)}%` }} className="absolute -inset-y-1 w-px bg-primary" />}
       </span>
     </>
@@ -111,7 +146,10 @@ export function TimelineRowView({ row, ctx, stepsOpen, detailsOpen, onSteps, onD
         <button type="button" ref={buttonRef} aria-label={said} aria-expanded={ctx.onOpen ? undefined : details ? detailsOpen : stepsOpen} aria-controls={ctx.onOpen ? undefined : details ? detailsId : stepsId}
           onClick={() => (ctx.onOpen ? ctx.onOpen(row) : details ? onDetails(!detailsOpen) : onSteps(!stepsOpen))} onKeyDown={keys}
           className={cn("col-span-3 grid min-h-11 min-w-0 cursor-pointer grid-cols-subgrid items-center rounded-md py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
-          <span className="line-clamp-2 min-w-0 text-sm font-medium break-words">{name}</span>
+          <span className="min-w-0">
+            <span className="line-clamp-2 text-sm font-medium break-words">{name}</span>
+            <span aria-hidden className="flex min-w-0"><StateLine state={row.state} /></span>
+          </span>
           <Track bar={row} ctx={ctx} />
         </button>
         {onAsk && <Button type="button" size="xs" variant="outline" className="min-w-0 max-sm:h-11 max-sm:min-w-11" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(row.id, row.title); onAsk(); }}>{REQUEST_WORDS().ask}</Button>}
@@ -121,7 +159,10 @@ export function TimelineRowView({ row, ctx, stepsOpen, detailsOpen, onSteps, onD
           <ul className="flex min-w-0 flex-col">
             {row.steps.map((s) => (
               <li key={s.id} className={cn(columns, "py-1")}>
-                <span aria-hidden className="col-start-2 line-clamp-2 min-w-0 pl-2 text-xs break-words text-muted-foreground">{taskText(s.title, ctx.hidePaths)}</span>
+                <span aria-hidden className="col-start-2 min-w-0 pl-2">
+                  <span className="line-clamp-2 text-xs break-words text-muted-foreground">{taskText(s.title, ctx.hidePaths)}</span>
+                  <StateLine state={s.state} />
+                </span>
                 <span className="sr-only">{barText(taskText(s.title, ctx.hidePaths), s)}</span>
                 <Track bar={s} ctx={ctx} />
               </li>

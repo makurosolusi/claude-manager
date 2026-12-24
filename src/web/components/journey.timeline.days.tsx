@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { TimelineRow } from "../../tasks/timeline.types.ts";
-import { STATE_ICON, type TimelineContext } from "@/components/journey.timeline.row.tsx";
+import { closingOf, STATE_ICON, StateLine, type TimelineContext } from "@/components/journey.timeline.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -18,7 +18,10 @@ interface Change { at: number; text: string; icon?: keyof typeof STATE_ICON }
 /** What happened to a row from `from` up to `to`, in time order. A state that only carried over is not a change. */
 function changes(row: TimelineRow, from: number, to: number): Change[] {
   const t = TIMELINE_WORDS();
+  const closing = closingOf(row);
   const all: Change[] = [
+    // A closing the history has no mark for still says when it happened.
+    ...(closing && !row.marks.some(closing.records) ? [{ at: closing.at, text: t.marks[closing.kind] }] : []),
     { at: row.askedAt, text: t.asked },
     ...row.pieces.map((p) => ({ at: p.from, text: timelineStateWord(p.state), icon: p.state })),
     ...row.marks.map((m) => ({ at: m.at, text: t.marks[m.kind] })),
@@ -41,6 +44,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
         )}
         <button type="button" aria-expanded={ctx.onOpen ? undefined : open} onClick={() => (ctx.onOpen ? ctx.onOpen(row) : setOpen(!open))} className={cn("flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
           <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
+          <StateLine state={row.state} />
           {note && <span className="text-xs text-muted-foreground">{note}</span>}
           {lines.map((c) => {
             const Icon = c.icon && STATE_ICON[c.icon];
@@ -82,7 +86,7 @@ export function TimelineDays({ rows, ctx }: { rows: readonly TimelineRow[]; ctx:
       {quiet.length > 0 && (
         <section className="min-w-0">
           <h3 className="text-xs font-semibold text-muted-foreground">{TIMELINE_WORDS().unchanged}</h3>
-          <ul>{quiet.map((row) => <Entry key={row.id} row={row} lines={[]} note={`${timelineStateWord(row.state)} · ${TIMELINE_WORDS().startedOn(shortDay(row.askedAt))}`} ctx={ctx} />)}</ul>
+          <ul>{quiet.map((row) => <Entry key={row.id} row={row} lines={[]} note={TIMELINE_WORDS().startedOn(shortDay(row.askedAt))} ctx={ctx} />)}</ul>
         </section>
       )}
       {days.map(({ day, entries }) => (

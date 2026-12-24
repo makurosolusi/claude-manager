@@ -143,6 +143,14 @@ describe("the timeline", () => {
     expect(requestsTimelineHref({ root: "~/shop", name: "shop" }, { scale: "month", at: null }, roots)).toBe("#/workspace?root=r1&view=requests&mode=timeline&scale=month");
     expect(requestsTimelineHref({ root: "~/gone", name: "gone" }, { scale: "week", at: null }, roots)).toBeUndefined();
   });
+
+  test("the server's full project path finds the project whose shown path is shortened", () => {
+    const roots = [{ id: "/Users/x/Projects/demo", name: "demo", path_display: "~/Projects/demo" }];
+    const place = { root: "/Users/x/Projects/demo", name: "demo" };
+    const project = `root=${encodeURIComponent(roots[0]!.id)}`;
+    expect(requestsTimelineHref(place, { scale: "week", at: null }, roots)).toContain(project);
+    expect(requestHref(row({ managerId: null, place }), roots)).toContain(project);
+  });
 });
 
 describe("the project's full page", () => {

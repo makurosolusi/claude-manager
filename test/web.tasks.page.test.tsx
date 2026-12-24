@@ -94,7 +94,7 @@ function timelinePage(query: string, global: boolean) {
     asked = f;
     return { items, counts: emptyCounts(), next: null, columnNext: {}, remotes: [], loading: false, error: "host is down", reload() {}, loadMore() {}, loadMoreColumn() {} };
   });
-  const roots = [{ id: "r1", name: "shop", path_display: "/work/shop" }];
+  const roots = [{ id: "r1", name: "shop", path_display: "/work/shop" }, { id: "/Users/x/Projects/demo", name: "demo", path_display: "~/Projects/demo" }];
   const html = renderToStaticMarkup(createElement(TasksView, { params: new URLSearchParams(query), root: global ? undefined : root, recents, readOnly: false, global, roots }));
   const shown = { one: one.mock.calls.at(-1)?.[0], every: every.mock.calls.at(-1)?.[0] };
   one.mockRestore();
@@ -136,6 +136,7 @@ test("Timeline of all projects links each known project to its own", () => {
     expect(one).toBeUndefined();
     expect(every!.projectHref!({ root: "/work/shop", name: "shop" })).toBe("#/workspace?root=r1&view=tasks&mode=timeline&scale=day");
     expect(every!.projectHref!({ root: "/gone", name: "gone" })).toBeUndefined();
+    expect(every!.projectHref!({ root: "/Users/x/Projects/demo", name: "demo" })).toContain(`root=${encodeURIComponent("/Users/x/Projects/demo")}&view=tasks`);
   }
 });
 
