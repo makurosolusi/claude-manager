@@ -301,3 +301,53 @@ test("dispose TERMs and KILLs every child at once, and stops all retries", async
   expect(kids).toHaveLength(2);
   expect(sup.states()).toEqual([]);
 });
+
+/** Restarts the supervisor with a centralSpeaks the test controls. */
+function speaking(say: () => boolean | null) {
+  sup.dispose();
+  sup = startSupervisor({ db, nodes: () => nodeList, now: () => clock, centralSpeaks: say, log: (l) => logs.push(l), spawn: (a) => { const k = new Fake(a); kids.push(k); return k; }, setTimer: (fn, ms) => { const t = { at: clock + ms, fn, dead: false }; timers.push(t); return () => { t.dead = true; }; } });
+}
+
+test("central goes before the first ack, then only on change, also on heartbeats, and again after a reconnect", async () => {
+  let say: boolean | null = null;
+  speaking(() => say);
+  const k = last();
+  k.line(env({ items: [item(1)] as never }));
+  await flush();
+  expect(k.written).toEqual(['{"central":null}\n', '{"ack":1}\n']);
+  k.line(env());
+  await flush();
+  expect(k.written).toHaveLength(2);
+  say = true;
+  k.line(env());
+  await flush();
+  expect(k.written.slice(2)).toEqual(['{"central":true}\n']);
+  say = false;
+  k.line(env({ items: [item(2)] as never }));
+  await flush();
+  expect(k.written.slice(3)).toEqual(['{"central":false}\n', '{"ack":2}\n']);
+  k.exit(0);
+  await flush();
+  await advance(10_000);
+  expect(last()).not.toBe(k);
+  last().line(env({ items: [item(3)] as never }));
+  await flush();
+  expect(last().written).toEqual(['{"central":false}\n', '{"ack":3}\n']);
+});
+
+test("without centralSpeaks only acks are written, none on a heartbeat", async () => {
+  const k = last();
+  k.line(env({ items: [item(1)] as never }));
+  k.line(env());
+  k.line(env({ items: [item(2)] as never }));
+  await flush();
+  expect(k.written).toEqual(['{"ack":1}\n', '{"ack":2}\n']);
+});
+
+test("a failing centralSpeaks is logged and the ack still goes", async () => {
+  speaking(() => { throw new Error("boom"); });
+  last().line(env({ items: [item(1)] as never }));
+  await flush();
+  expect(last().written).toEqual(['{"ack":1}\n']);
+  expect(logs.join("\n")).toContain("boom");
+});

@@ -37,9 +37,11 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
   let lastTouch = io.now();
   if (principalId) recordSeen(db, principalId, 0, lastTouch);
 
-  // What the principal has confirmed on this stream (nothing after a reset), and whether it ever said `central`.
+  // What the principal has confirmed on this stream (nothing after a reset), whether it ever said `central`, and its last boolean:
+  // only a Central that speaks bundles, so only then are confirmed rows taken.
   let acked = o.since;
   let saidCentral = false;
+  let speaks = false;
   const reader = (async () => {
     for await (const raw of io.stdin) {
       if (done) break;
@@ -52,13 +54,13 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
       }
       if (principalId && (typeof central === "boolean" || central === null)) {
         saidCentral = true;
-        if (central !== null) setCentral(db, principalId, central); // null: still starting, the last word stands
-        takeNews(db, acked); // covers an ack that was lost with the previous stream
+        if (central !== null) setCentral(db, principalId, (speaks = central)); // null: still starting, the last word stands
+        if (speaks) takeNews(db, acked); // covers earlier acks, also one lost with the previous stream
       }
       if (principalId && Number.isInteger(ack) && (ack as number) >= 0) {
         acked = ack as number;
-        if (saidCentral) takeNews(db, acked);
-        else setCentral(db, principalId, false); // an older principal: it never speaks for this node
+        if (speaks) takeNews(db, acked);
+        else if (!saidCentral) setCentral(db, principalId, false); // an older principal: it never speaks for this node
         const t = io.now();
         const touch = t - lastTouch >= TOUCH_MS;
         recordSeen(db, principalId, ack as number, t, touch);
