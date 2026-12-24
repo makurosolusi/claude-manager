@@ -53,7 +53,7 @@ export async function metadataVision(baseUrl: string, token: string, model: stri
 
 /**
  * One tiny image probe to `{base}/v1/messages`: "red"/"merah" = vision, a 400 = none, network/429/5xx = unknown (null).
- * It is a model call, so it goes on the work log: any answer is "ok", only network/429/5xx are failures.
+ * It is a model call, so it goes on the work log: a 2xx and a 400 are "ok" (both answer the question), everything else is a failure.
  */
 export async function probeVision(baseUrl: string, token: string, model: string, f: typeof fetch, signal?: AbortSignal): Promise<boolean | null> {
   const ended = logAiCall("vision_check", model, CAPS_PROBE_TIMEOUT_MS);
@@ -73,7 +73,8 @@ export async function probeVision(baseUrl: string, token: string, model: string,
     ended({ why: signal?.aborted ? "timeout" : "other", costUsd: null }); // the category only: the error can quote the URL
     return null;
   }
-  ended({ why: res.status === 429 ? "limit" : res.status >= 500 ? "other" : null, costUsd: null });
+  const why = res.ok || res.status === 400 ? null : res.status === 429 ? "limit" : res.status === 401 || res.status === 403 ? "signin" : "other";
+  ended({ why, costUsd: null });
   try {
     if (res.status === 400) return false;
     if (!res.ok) return null;

@@ -100,7 +100,7 @@ describe("the tiny image probe", () => {
     expect(await probeVision("https://p.test", "k", "m", (() => { throw new Error("net"); }) as unknown as typeof fetch)).toBeNull();
   });
 
-  test("each probe is on the work log: any answer is ok, network, 429 and 5xx fail by category only", async () => {
+  test("each probe is on the work log: 2xx and 400 are ok, everything else fails by category only", async () => {
     const logged = async (answer: () => Response) => {
       const before = new Set(readWork().map((i) => i.id));
       await probeVision("https://secret.test", "sk-secret", "m", (async () => answer()) as unknown as typeof fetch);
@@ -112,7 +112,8 @@ describe("the tiny image probe", () => {
     const base = { kind: "model", purpose: "vision_check", model: "m", costUsd: null };
     for (const status of [200, 400]) expect(await logged(() => Response.json({}, { status }))).toMatchObject({ ...base, state: "ok" });
     expect(await logged(() => Response.json({}, { status: 429 }))).toMatchObject({ ...base, state: "failed", why: "limit" });
-    expect(await logged(() => Response.json({}, { status: 503 }))).toMatchObject({ state: "failed", why: "other" });
+    for (const status of [401, 403]) expect(await logged(() => Response.json({}, { status }))).toMatchObject({ state: "failed", why: "signin" });
+    for (const status of [404, 503]) expect(await logged(() => Response.json({}, { status }))).toMatchObject({ state: "failed", why: "other" });
     expect(await logged(() => { throw new Error("https://secret.test sk-secret"); })).toMatchObject({ state: "failed", why: "other" });
   });
 
