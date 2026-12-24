@@ -111,7 +111,7 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       token: o.token ?? (() => readVaultValue(TTS_TOKEN_SECRET)),
       lang: () => pickLang(managersSettings(config()).settings.ownerLanguage, ""),
       quiet: () => o.sleeping() || o.recording?.() === true || inQuietHours(telegramSettings(config()), new Date()),
-      telegram: { ownerActiveAt: () => o.telegram()?.ownerActiveAt() ?? null },
+      telegram: { ownerActiveAt: () => o.telegram()?.ownerActiveAt() ?? null, speakNote: async (text) => o.telegram()?.speakNote?.(text) ?? "Telegram is not running" },
       toBrowser: o.toBrowser,
       nameOf,
       isChat: (id) => o.list().some((r) => r.id === id && r.mode === "chat"),

@@ -371,6 +371,7 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     return p;
   };
   const explicit = createExplicit({
+    speakNote: async (text) => (d.telegram.speakNote ? d.telegram.speakNote(text) : "Telegram is not running"),
     settings: d.settings, token: speakToken, langOf, textLang, ttsCfg, voicesOf, guarded, serial, tabReady, canPlay, probe, quiet: d.quiet, perHour, clips, ttsOptions, now, synth: tts, timings,
     problem: () => ({ error: lastError, kind: lastKind }),
     refuse: (error) => void ((lastError = error), (lastKind = null)),

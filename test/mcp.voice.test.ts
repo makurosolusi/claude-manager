@@ -25,10 +25,15 @@ describe("voice tools", () => {
     expect(s.sent).toEqual([{ verb: "voice.speak", args: { managerId: "m1", text: "Tes selesai" } }]);
   });
 
+  test("speak in a Telegram conversation says it went as a voice note", async () => {
+    const s = setup(() => ({ spoken: true, where: "telegram" }));
+    expect(await s.call("speak", { text: "Halo" })).toEqual({ error: false, text: "Spoken on Telegram as a voice note." });
+  });
+
   test("speak replies on switches voice replies as the manager, then speaks text in the same call", async () => {
     const s = setup((req) => (req.verb === "voice.replies" ? STATE : { spoken: false, where: null, why: "no open dashboard tab" }));
     const r = await s.call("speak", { replies: "on", text: "Oke" });
-    expect(r).toEqual({ error: false, text: "Voice replies: dashboard on (Telegram stays text).\nNot spoken: no open dashboard tab." });
+    expect(r).toEqual({ error: false, text: "Voice replies: dashboard on (in Telegram a voice note gets a spoken answer).\nNot spoken: no open dashboard tab." });
     expect(s.sent.map((x) => x.verb)).toEqual(["voice.replies", "voice.speak"]);
     expect(s.sent[0]!.args).toEqual({ managerId: "m1", on: true, by: "manager" });
   });

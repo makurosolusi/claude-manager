@@ -140,7 +140,7 @@ export function abilitiesOf(view: SpeechView, voice: VoiceView | undefined, c: A
     // Without a key that speaks, that is the reason it stays quiet; the service line would hide it.
     { id: "updates", title: "Spoken updates", hint: "A short spoken note while you're away.", badge: !s ? NEEDS_SPEAK : voice ? null : { tone: "info", text: "Checking…" },
       ...(s && c.updatesLine ? { note: c.updatesLine } : {}) },
-    { id: "telegram", title: "Telegram voice notes", hint: "Send a voice note; it's read as text.",
+    { id: "telegram", title: "Telegram voice notes", hint: "Send a voice note; the answer comes as text and voice.",
       ...(!c.telegramOn ? { badge: { tone: "neutral", text: "Telegram is off" }, fix: SET_UP_TELEGRAM }
         : c.telegramSetUp === false ? { badge: { tone: "neutral", text: "Telegram isn't set up" }, fix: SET_UP_TELEGRAM, note: "Connect a bot in Settings › Notifications › Telegram first." }
         : c.telegramSetUp === undefined && l ? { badge: { tone: "neutral", text: "Can't check Telegram right now" } }

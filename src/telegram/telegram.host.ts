@@ -131,6 +131,8 @@ export interface TelegramHost extends VoiceHost {
   ownerAlert(title: string, body: string): ReturnType<typeof ownerAlert>; // host alert to the owner; "node": its report is the alert
   /** A telegram job's text, as written (masked), once per `dedupe`; "off" when the owner channel is not paired here. */
   ownerText(text: string, dedupe: string): PushResult | "off";
+  /** A voice note he asked a manager for (`VoiceTelegram.speakNote`); null when sent, else why not. */
+  speakNote(text: string): Promise<string | null>;
   /** The morning summary; "off" as well while no chat is paired here. */
   morning: MorningGate;
   /** Whether the message of the filed question `id` reached the paired chat (telegram.store.ts keeps that for 7 days, as long as its buttons work). */
@@ -161,7 +163,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ownerText: () => "off", morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -248,7 +250,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     reminded: createReminded(d.log), remindAll: () => settings().reminders, chatRef, now });
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
-    push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
+    push, listen: (text) => voiceSend.answer(text, false), issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)), sleeping: d.sleeping, target, redact, followState, log: d.log,
     openQuestions,
   });
@@ -323,6 +325,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers, ...historyVerbs({ svc, dashKey, push }) },
     ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
     ownerText: (text, dedupe) => (channel.sendable() ? channel.push(redact(text), dedupe) : "off"),
+    speakNote: async (text) => (channel.sendable() ? voiceSend.speak(redact(text)) : "Telegram is not connected"),
     morning: { state: () => (channel.sendable() ? notifier.morning.state() : "off"), send: (text, day) => svc.store.sent(morningKey(day)) !== null || (channel.sendable() && notifier.morning.send(text, day)) },
     onEvent(e) {
       try {

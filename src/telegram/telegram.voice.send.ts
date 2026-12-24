@@ -46,6 +46,8 @@ export interface VoiceSend {
   answer(text: string, spoken: boolean): Pick<OutItem, "buttons" | "dedupe">;
   /** The outbox sent `item`: a spoken answer gets its note now, as a reply to it. */
   sent(item: OutItem, ids: number[]): void;
+  /** A note he asked for (`speak`), not a reply to a message; null when Telegram took it, else why not. */
+  speak(text: string): Promise<string | null>;
   /** Handles a press on a Listen button; false for any other button. */
   press(q: TgCallbackQuery, ownerUserId: number): boolean;
 }
@@ -58,7 +60,7 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
   let queue: Promise<unknown> = Promise.resolve();
 
   /** Makes and uploads one note; null when Telegram took it, else why not. */
-  async function make(text: string, lang: PlainLang, replyTo: number): Promise<string | null> {
+  async function make(text: string, lang: PlainLang, replyTo?: number): Promise<string | null> {
     const recording = () => {
       const chatId = d.chatId();
       void d.api()?.call("sendChatAction", { chat_id: chatId, action: "record_voice" }).catch((err: unknown) => d.log(`telegram: showing "recording voice" failed: ${msg(err)}`));
@@ -83,12 +85,13 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
   }
 
   /** One note at a time, in the order asked. */
-  function note(text: string, lang: PlainLang, replyTo: number): Promise<string | null> {
+  function note(text: string, lang: PlainLang, replyTo?: number): Promise<string | null> {
+    const what = replyTo === undefined ? "asked for" : `for message ${replyTo}`;
     const job = queue.then(() => make(text, lang, replyTo)).then((why) => {
-      if (why !== null) d.log(`telegram: voice note for message ${replyTo} not sent: ${why}`);
+      if (why !== null) d.log(`telegram: voice note ${what} not sent: ${why}`);
       return why;
     });
-    queue = job.catch((err: unknown) => d.log(`telegram: voice note for message ${replyTo} failed: ${msg(err)}`));
+    queue = job.catch((err: unknown) => d.log(`telegram: voice note ${what} failed: ${msg(err)}`));
     return job;
   }
 
@@ -138,6 +141,7 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
       pending.delete(item.dedupe!);
       void note(waiting.text, waiting.lang, ids[ids.length - 1]!);
     },
+    speak: (text) => note(text, plainLang(text)),
     press(q, ownerUserId) {
       const g = d.callbacks.peek(q, ownerUserId);
       if (g?.action !== "voice.listen") return false;

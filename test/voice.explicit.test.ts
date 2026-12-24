@@ -19,6 +19,8 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     frames: [] as BrowserClip[],
     ttsStatus: 200,
     modelRuns: 0,
+    notes: [] as string[],
+    noteWhy: null as string | null,
     voices: [{ id: "F1", gender: "female" }, "F2", "M1", { id: "X9", gender: "male", description: "deep" }] as unknown[],
     /** Speech calls running now, the most at once, and an optional hold: the status a call answers once it settles. */
     inFlight: 0,
@@ -43,7 +45,7 @@ function rig(settings: Partial<VoiceSettings> = {}) {
     token: async () => r.token,
     lang: () => "id",
     quiet: () => true, // speech on request ignores quiet hours
-    telegram: { ownerActiveAt: () => null },
+    telegram: { ownerActiveAt: () => null, speakNote: async (text) => (r.notes.push(text), r.noteWhy) },
     toBrowser: (c) => void (r.clips.push(c.text), r.clipOwners.push(c.managerId), r.frames.push(c)),
     nameOf: () => "Mgr",
     isChat: () => true,
@@ -93,11 +95,28 @@ describe("speak", () => {
     expect(r.why).toContain("can play sound");
   });
 
-  test("telegram: never spoken (no voice notes), even with a tab and this Mac ready; nothing is synthesized", async () => {
+  test("telegram: one masked voice note, without the dashboard's key check; nothing plays here", async () => {
     const h = rig();
+    h.token = null;
     await h.host.handlers["voice.seen"]({ visible: true, audio: true });
-    expect(await h.x.speak("Sudah selesai.", "telegram")).toEqual({ spoken: false, where: null, why: NO_TELEGRAM_WHY });
-    expect((await h.x.samples("telegram")).where).toBeNull();
+    expect(await h.x.speak(`Tokennya **${SECRET}** sudah diganti.`, "telegram")).toEqual({ spoken: true, where: "telegram" });
+    expect(h.notes).toHaveLength(1);
+    expect(h.notes[0]).not.toContain(SECRET);
+    expect(h.notes[0]).not.toContain("*");
+    expect(h.clips).toHaveLength(0);
+    expect(h.played).toBe(0);
+  });
+
+  test("telegram: a note that is not sent says why", async () => {
+    const h = rig();
+    h.noteWhy = "no voice today";
+    expect(await h.x.speak("Halo.", "telegram")).toEqual({ spoken: false, where: null, why: "no voice today" });
+  });
+
+  test("telegram: samples stay refused there", async () => {
+    const h = rig();
+    expect(await h.x.samples("telegram")).toEqual({ samples: [], where: null, why: NO_TELEGRAM_WHY });
+    expect(h.notes).toHaveLength(0);
     expect(h.speech).toHaveLength(0);
     expect(h.clips).toHaveLength(0);
     expect(h.played).toBe(0);
@@ -206,7 +225,7 @@ describe("openReply (streamed spoken replies)", () => {
     expect(h.speech.length).toBeLessThan(13);
   });
 
-  test("Telegram is never spoken, and the computer route plays without an end frame", async () => {
+  test("a Telegram reply is not streamed, and the computer route plays without an end frame", async () => {
     const h = rig();
     const tg = h.x.openReply("telegram", "m1");
     tg.say("Halo.");

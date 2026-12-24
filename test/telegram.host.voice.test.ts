@@ -16,7 +16,7 @@ import { startFakeTelegram, type FakeTelegram } from "./telegram.fake.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The voice hooks of the Telegram host (T-696 step B), against the fake Bot API. The host only taps items and reports
-// when the owner wrote; it sends no voice notes.
+// when the owner wrote; voice notes have their own file (telegram.voice.send.test.ts).
 
 const OWNER: PairedOwner = { userId: 42, chatId: 42, name: "Owner", username: null, pairedAt: 1 }; // test-only
 const SECRET = "hunter2-very-secret"; // test-only

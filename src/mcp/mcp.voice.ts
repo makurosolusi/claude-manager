@@ -12,7 +12,7 @@ export interface VoiceToolDeps {
 }
 
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const PLACE: Record<NonNullable<SpeakResult["where"]>, string> = { browser: "his dashboard tab", computer: "this computer" };
+const PLACE: Record<NonNullable<SpeakResult["where"]>, string> = { browser: "his dashboard tab", computer: "this computer", telegram: "Telegram as a voice note" };
 
 /** One line for a `voice.speak` answer. */
 export const speakLine = (r: SpeakResult): string => (r.spoken ? `Spoken on ${PLACE[r.where!]}.` : `Not spoken: ${r.why ?? "it did not play"}.`);
@@ -20,7 +20,7 @@ export const speakLine = (r: SpeakResult): string => (r.spoken ? `Spoken on ${PL
 /** One line for a `voice.replies` answer, as seen from `managerId`. */
 export function repliesLine(s: RepliesState, managerId: string): string {
   const onOff = (on: boolean) => (on ? "on" : "off");
-  const line = `Voice replies: dashboard ${onOff(!!s.web[managerId]?.on)} (Telegram stays text).`;
+  const line = `Voice replies: dashboard ${onOff(!!s.web[managerId]?.on)} (in Telegram a voice note gets a spoken answer).`;
   return s.ready ? line : `${line} Not ready: ${s.why ?? "the speech server is not set up"}.`;
 }
 
@@ -45,8 +45,9 @@ function speakTool(d: VoiceToolDeps): McpTool {
   return {
     name: "speak",
     description:
-      "Only when the owner asks you to say something aloud or to answer by voice. text is read aloud now where he talks to you (dashboard or Telegram). " +
-      "replies on|off switches spoken replies for this conversation (use it when he asks in words the app did not catch). Works only while he wrote to you in the last 15 minutes; at most one speak every 5 s, 1000 characters.",
+      "Only when the owner asks you to say something aloud or to answer by voice. text is read aloud now where he talks to you (in Telegram it is sent as a voice note). " +
+      "When he sent a voice note himself, your answer is already spoken: don't also call speak. " +
+      "replies on|off switches spoken replies for this dashboard conversation (use it when he asks in words the app did not catch). Works only while he wrote to you in the last 15 minutes; at most one speak every 5 s, 1000 characters.",
     inputSchema: {
       type: "object",
       properties: {

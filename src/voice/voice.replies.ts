@@ -5,14 +5,15 @@ import { FORWARDED_LABEL, TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 import { turnReply } from "../telegram/telegram.relay.ts";
 import { ADDRESS_PROBLEM_TEXT, type VoiceSettings } from "./voice.config.ts";
 import { createChunker, type Chunker } from "./voice.chunks.ts";
-import { NO_KEY_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyStream } from "./voice.explicit.ts";
+import { NO_KEY_WHY, NO_TELEGRAM_WHY, SPEAK_MAX_CHARS, type Explicit, type ReplyStream } from "./voice.explicit.ts";
 import { plainLang } from "./voice.plain.ts";
 import type { RepliesState, ReplyMode, SamplesResult, SpeakResult, VoiceLang, VoiceModeEvent, VoiceScope } from "./voice.types.ts";
 import type { VoiceVerbs } from "./voice.verbs.types.ts";
 import { voiceSwitch } from "./voice.words.ts";
 
 // Voice replies: the owner asks a manager to answer aloud ("bacakan", "voice mode") and to stop ("pakai teks"). Kept per
-// manager's dashboard chat, saved to disk, switched off after a quiet stretch. The Telegram chat stays text: nothing is spoken there.
+// manager's dashboard chat, saved to disk, switched off after a quiet stretch. The Telegram chat has no such mode: its voice notes
+// answer his own voice note, a Listen press or `speak` (telegram.voice.send.ts).
 // Every request a manager makes works only while the owner wrote to it in the last FRESH_MS.
 
 /** The owner wrote to that manager this recently: speech on request may run. */
@@ -122,7 +123,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     return ready;
   }
   void refreshReady();
-  /** The Telegram chat never has voice replies: it stays text. */
+  /** The Telegram chat never has the voice replies mode. */
   const modeIn = (scope: VoiceScope, id: string | null) => (scope === "web" && id ? (web.get(id) ?? null) : null);
   const fresh = (id: string | undefined) => {
     const o = id ? owner.get(id) : undefined;
@@ -228,7 +229,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
       const id = a.managerId ?? null;
       const scope: VoiceScope = a.scope ?? (id ? (owner.get(id)?.scope ?? "web") : "web");
       if (scope === "telegram") {
-        if (a.on) throw new Error("voice replies play only in a dashboard tab or on this computer; the Telegram chat stays text");
+        if (a.on) throw new Error(NO_TELEGRAM_WHY);
         return state();
       }
       if (!id) throw new Error("voice.replies: a managerId is needed for a dashboard conversation");
@@ -257,7 +258,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
   return {
     ownerText(managerId, text, scope) {
       owner.set(managerId, { at: now(), scope });
-      if (scope === "telegram") return { flip: null, line: null }; // Telegram stays text: his words there switch nothing
+      if (scope === "telegram") return { flip: null, line: null }; // no replies mode there: his words switch nothing
       const current = modeIn(scope, managerId);
       if (current) current.at = now(); // he is still here: the idle switch-off counts from now
       void refreshReady();
