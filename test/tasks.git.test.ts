@@ -109,6 +109,19 @@ describe("gitCheck.cleanInBase and branch", () => {
     expect(await g.branch(d)).toBe("main");
   });
 
+  test("a commit origin does not have yet counts; an origin/HEAD that points nowhere vouches for nothing", async () => {
+    const d = repo();
+    const started = Date.now() - 60_000;
+    git(d, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(d, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    commit(d, "f.txt", "x\n", "f");
+    expect(await gitCheck(() => undefined).allInBase(d, [join(d, "f.txt")], started)).toBe(true);
+    git(d, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone");
+    git(d, "checkout", "-q", "-b", "other");
+    commit(d, "g.txt", "y\n", "g");
+    expect(await gitCheck(() => undefined).allInBase(d, [join(d, "g.txt")], started)).toBe(false);
+  });
+
   test("another commit touching fewer than half of the run's files, or made before the run ended, is no squash merge", async () => {
     const d = repo();
     const g = gitCheck(() => undefined);

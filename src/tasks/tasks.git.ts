@@ -112,7 +112,8 @@ export function gitCheck(log: (line: string) => void, timeoutMs = TASKS_GIT_TIME
     if (!st || st.code !== 0 || st.out) return null;
     const base = await baseOf(root);
     if (!base) return null;
-    const lg = await run(root, [...NAMES, "log", "--name-only", "--format=", `--since=${new Date(sinceMs).toISOString()}`, base, "--", ...files]);
+    // Local merges too: origin lags until somebody pushes. The one of the two that does not exist is skipped.
+    const lg = await run(root, [...NAMES, "log", "--ignore-missing", "--name-only", "--format=", `--since=${new Date(sinceMs).toISOString()}`, ...candidates(base), "--", ...files]);
     return lg && lg.code === 0 ? among(files, lg.out.split("\n").filter(Boolean)).length : null;
   };
   return {

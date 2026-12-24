@@ -127,6 +127,9 @@ export async function fire(s: SyncCtx, taskId: number, ev: TaskEvent, by: string
     r.history = r.history.filter((h) => h.kind !== "held" || h.why !== lastHeld(s.db, t.id));
     if (!r.history.length) return false;
   }
+  // A close by the Review check after a hold says so.
+  const was = r && ev.kind === "complete" ? lastHeld(s.db, t.id) : null;
+  if (r && was) r.history = r.history.map((h) => (h.kind === "status" ? { ...h, why: `closed by itself: was held as "${was}", the check passes now` } : h));
   if (!r || !applyStep(s.db, t, r, by, at)) return false;
   if (r.status !== "done" || t.status === "done") return r.status !== t.status;
   settleOutcomes(s.db, t.id);
@@ -284,7 +287,8 @@ export async function syncReview(s: SyncCtx): Promise<void> {
       continue;
     }
     let runs: GuardRun[] = [];
-    if (isOwnerRequest(t)) runs = await guardRuns(s, t, true);
+    // A step parked on the owner is his to close.
+    if (isOwnerRequest(t) || t.assigneeName === "owner") runs = await guardRuns(s, t, true);
     else if (await fire(s, t.id, { kind: "complete" }, "host", (r) => (runs = r))) continue;
     if (key !== null) (s.reviewSeen ??= new Map()).set(t.id, { key, at: now, runs });
     flagStuck(s, t, runs, now);
@@ -297,7 +301,7 @@ async function reviewKey(s: SyncCtx, t: Task): Promise<string | null> {
   if (tip === null) return null;
   const runs = runsOf(s.db, t.id).map((r) => [r.runKey, r.endedAt, r.outcome, r.evidence,
     projectFiles(t.cwd, r.evidence?.files ?? []).map((f) => treeOf(t.cwd, f)).map((d) => d && existsSync(d))]);
-  return JSON.stringify([tip, t.branch, runs]);
+  return JSON.stringify([tip, t.branch, t.assigneeName, runs]);
 }
 
 /** A Review task that did not close REVIEW_STUCK_MS after it last changed says why on its card ("Not closed: merge not detected"). */

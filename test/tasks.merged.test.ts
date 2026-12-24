@@ -70,6 +70,68 @@ describe("merged work leaves Review", () => {
     expect((await r.review()).status).toBe("done");
   });
 
+  describe("merged on this computer, origin not pushed yet", () => {
+    /** origin/HEAD stays where main was before the work, as in a repo nobody pushed. */
+    const unpushed = (o: Parameters<typeof setup>[0] = {}) => {
+      const r = setup(o);
+      r.repo.git("update-ref", "refs/remotes/origin/main", "main");
+      r.repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+      return r;
+    };
+    /** The manager marked it completed while the work was not in main yet; later it merged and removed the folder. */
+    const heldThenMerged = async (o: Parameters<typeof setup>[0] = {}) => {
+      const r = unpushed(o);
+      await fire(r.s, r.id, { kind: "completed" }, "host");
+      expect(r.held()).toEqual(["uncommitted"]);
+      r.merge();
+      r.remove();
+      return r;
+    };
+
+    test("the held step closes by itself and its history says so", async () => {
+      const r = await heldThenMerged();
+      expect((await r.review()).status).toBe("done");
+      expect(listHistory(r.s.db, r.id).items.find((h) => h.kind === "status" && h.new === "done")?.why).toBe(`closed by itself: was held as "uncommitted", the check passes now`);
+    });
+
+    test("never while a run of it is running", async () => {
+      const r = await heldThenMerged();
+      upsertRun(r.s.db, { managerId: MID, runKey: "r2", taskId: r.id, agentId: "a2", name: null, role: "qc", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: Date.now() });
+      expect((await r.review()).status).toBe("review");
+    });
+
+    test.each(["blocked", "in_progress"] as const)("never after it moved to %s", async (status) => {
+      const r = await heldThenMerged();
+      r.s.db.run("UPDATE tasks SET status = ? WHERE id = ?", [status, r.id]);
+      expect((await r.review()).status).toBe(status);
+    });
+
+    test("never an unverified one", async () => {
+      const r = await heldThenMerged();
+      r.s.db.run("UPDATE task_runs SET evidence = json_set(evidence, '$.need', 'verify') WHERE task_id = ?", [r.id]);
+      expect((await r.review()).status).toBe("review");
+    });
+
+    test("never one parked on the owner", async () => {
+      const r = await heldThenMerged();
+      r.s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [r.id]);
+      expect((await r.review()).status).toBe("review");
+    });
+
+    test("never while the file has uncommitted changes, so git cannot vouch for it", async () => {
+      const r = await heldThenMerged();
+      writeFileSync(join(r.repo.dir, "page.txt"), "half done\n");
+      expect((await r.review()).status).toBe("review");
+    });
+
+    test("never when the work was not merged", async () => {
+      const r = unpushed();
+      await fire(r.s, r.id, { kind: "completed" }, "host");
+      r.remove();
+      expect((await r.review()).status).toBe("review");
+    });
+  });
+
   test("not merged and the folder gone → held", async () => {
     const r = setup();
     r.remove();
