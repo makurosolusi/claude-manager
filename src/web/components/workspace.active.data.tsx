@@ -129,7 +129,7 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   // The worker whose live panel is open (task id), from a card, tree row, strip chip or team row.
   const [openWorker, setOpenWorker] = useState<string | null>(null);
   // The background command whose drawer is open (task id), from a shell chip or a board row.
-  const [openShell, setOpenShell] = useState<string | null>(null);
+  const [pickedShell, setOpenShell] = useState<string | null>(null);
   // The dock sits beside the chat when the chat area is wide (remembered), else it is a drawer; `?board=1` opens the overlay Work board.
   // The board reads on mount, at every turn end and when a worker changes (the closing card and the dock's Work card need it).
   const dock = useChatDock();
@@ -143,8 +143,11 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const board = useBoard(id, { turns: s.view.footers.length, workers: (s.view.workerViews ?? []).map((w) => `${w.taskId}:${w.status}`).join() });
   const ended = (s.view.workerViews ?? []).filter((w) => w.endedAt).length;
   const checked = useCheckedReports(id, ended > 0, `${s.view.footers.length}:${ended}`);
-  // What the host knows of the running shells (progress, expected time); read only while a shell runs, the board is open or a drawer is.
-  const shellInfos = useShells(id, s.view.shells.length > 0 || dock.open || dock.board || openShell !== null);
+  // What the host knows of the running shells (progress, expected time); read only while a shell runs, the chat has had a helper
+  // (only this list names a helper's command, which may outlive it), the board is open or a drawer is.
+  const shellInfos = useShells(id, s.view.shells.length > 0 || !!s.view.workerViews?.length || dock.open || dock.board || pickedShell !== null);
+  // A helper's row goes by its call id until the host learns the task id: an open drawer follows it there.
+  const openShell = shellInfos.find((i) => i.toolUseId === pickedShell)?.taskId ?? pickedShell;
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
   useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);

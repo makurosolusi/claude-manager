@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ShellChip } from "../src/web/components/shell.chip.tsx";
+import { EndedShellRow } from "../src/web/components/shell.ended.tsx";
 import { NowItem } from "../src/web/components/work.board.tsx";
 import { chipText, chipTone, cmdSummary, groupHolds, jumpToTool, REVEAL_TOOL_EVENT, shellOfRow, toolAnchor } from "../src/web/lib/shells.view.ts";
 import type { ShellInfo } from "../src/host/shells.types.ts";
@@ -139,6 +140,17 @@ test("the chip names the shell by summary, then task, then progress; the full co
   expect(html).toContain('title="cd /work/app &amp;&amp; git push origin main"');
   expect(html.indexOf("git push")).toBeLessThan(html.indexOf("Ship login"));
   expect(html.indexOf("Ship login")).toBeLessThan(html.indexOf("~20m"));
+});
+
+test("a helper's command names the helper on the chip, the row, the accessible name and the ended row", () => {
+  const info = shell({ cmd: "bun run dev", startedBy: "worker", helper: "Cody" });
+  for (const layout of ["chip", "row"] as const) {
+    const html = renderToStaticMarkup(<ShellChip shell={run} info={info} onOpen={() => {}} layout={layout} />);
+    expect(html).toContain("bun run · Cody");
+    expect(html).toContain('aria-label="Background command of Cody: bun run dev. Open details"');
+  }
+  const ended = renderToStaticMarkup(<EndedShellRow info={{ ...info, endedAt: T0 + MIN }} managerId="m1" readOnly />);
+  expect(ended).toContain("bun run · Cody");
 });
 
 test("the row layout is full width, two lines, and still one button that opens the drawer", () => {

@@ -7,6 +7,18 @@ import { useNow } from "@/lib/now.ts";
 import { chipText, chipTone, cmdSummary } from "@/lib/shells.view.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    late: ", running late", veryLate: ", very late",
+    label: (helper: string | undefined, state: string, full: string) => `Background command${helper ? ` of ${helper}` : ""}${state}: ${full}. Open details`,
+  },
+  {
+    late: ", berjalan lebih lama", veryLate: ", berjalan jauh lebih lama",
+    label: (helper, state, full) => `Perintah latar belakang${helper ? ` milik ${helper}` : ""}${state}: ${full}. Buka rinciannya`,
+  },
+);
 
 /** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. Same shape and hover as a worker chip: a fixed 256px so a strip never squeezes it. */
 const SHELL_CHIP = "flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11";
@@ -30,7 +42,7 @@ const Meta = ({ info, since, className }: { info?: ShellInfo; since: number | nu
 const nameOf = (s: ShellRun, info?: ShellInfo) => (info && cmdSummary(info.cmd)) || s.label;
 
 /**
- * A background command still running: its command summary, the task it serves and its progress or time against the expected time, amber when late and red when very late.
+ * A background command still running: its command summary, the helper that started it, the task it serves and its progress or time against the expected time, amber when late and red when very late.
  * `layout="row"` is the dock's full-width form: summary and task on top, progress below.
  * With `onOpen` the whole chip is one button (Enter and Space work as on any button) that opens the shell's drawer.
  */
@@ -45,7 +57,7 @@ export function ShellChip({ shell: s, info, onOpen, layout = "chip" }: { shell: 
       {icon}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2 text-sm">
-          <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">{nameOf(s, info)}</span>
+          <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">{nameOf(s, info)}{info?.helper && ` · ${info.helper}`}</span>
           {title && <span className="min-w-0 truncate text-foreground">{title}</span>}
         </span>
         <Meta info={info} since={s.since} className="text-xs text-muted-foreground" />
@@ -54,12 +66,13 @@ export function ShellChip({ shell: s, info, onOpen, layout = "chip" }: { shell: 
   ) : (
     <>
       {icon}
-      <span className="min-w-0 flex-1 truncate text-sm"><span className="font-medium">{nameOf(s, info)}</span>{title && <span className="text-muted-foreground"> · {title}</span>}</span>
+      <span className="min-w-0 flex-1 truncate text-sm"><span className="font-medium">{nameOf(s, info)}{info?.helper && ` · ${info.helper}`}</span>{title && <span className="text-muted-foreground"> · {title}</span>}</span>
       <Meta info={info} since={s.since} className="shrink-0 text-xs" />
     </>
   );
   const full = cut(info?.cmd ?? s.label);
   if (!onOpen) return <span className={cls} title={full}>{body}</span>;
-  const state = info?.state === "very-late" ? ", very late" : info?.state === "late" ? ", running late" : "";
-  return <button type="button" onClick={() => onOpen(s.taskId)} aria-label={`Background command${state}: ${full}. Open details`} title={full} className={cls}>{body}</button>;
+  const t = SAY();
+  const state = info?.state === "very-late" ? t.veryLate : info?.state === "late" ? t.late : "";
+  return <button type="button" onClick={() => onOpen(s.taskId)} aria-label={t.label(info?.helper, state, full)} title={full} className={cls}>{body}</button>;
 }
