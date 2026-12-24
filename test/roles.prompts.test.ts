@@ -161,7 +161,7 @@ describe("central (T-854)", () => {
   });
 
   test("the manager stays in its project and reports up while a Central exists", () => {
-    expect(role("manager").prompt).toContain("With Central (`central_report`): stay in your project; other projects via kind ask; end routed work with kind done.");
+    expect(role("manager").prompt).toContain("With Central (`central_report`): stay in your project; news goes there, `telegram_send` only when he asks; other projects via kind ask; end routed work with kind done.");
   });
 });
 
@@ -192,7 +192,8 @@ describe("prompt size", () => {
     // central (T-854) is new: its cap is its size when added
     // manager was 16335 before the task-marker line (T-1202, +184)
     // manager was 16519 and central 3751 before talking by moment and the neutral form of address (T-1212)
-    const caps: Record<string, number> = { manager: 17173, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 4033 };
+    // central was 4033 before it became the only voice for news on Telegram (#508, +232)
+    const caps: Record<string, number> = { manager: 17173, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 4265 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 
