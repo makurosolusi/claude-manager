@@ -17,6 +17,8 @@ export interface RowContext {
   hidePaths: boolean | undefined;
   now: number;
   onAsk?: () => void;
+  /** Where Ask leads differs per row (the all-projects page); replaces `onAsk`. Undefined for a row: no Ask on it. */
+  askFor?: (row: RequestRow) => (() => void) | undefined;
   project: string;
   /** Shows the line after a decision; absent (read-only): no decisions. */
   tell?: (n: Notice) => void;
@@ -36,6 +38,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
   const result = resultText(row, row.result);
   const turn = turnText(row);
   const turnShown = turn && taskText(turn, ctx.hidePaths);
+  const onAsk = ctx.askFor ? ctx.askFor(row) : ctx.onAsk;
   const body = (
     <>
       {filed
@@ -45,6 +48,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
       <span className="flex min-w-0 flex-1 flex-col items-start gap-1 @[40rem]:flex-row @[40rem]:items-center @[40rem]:gap-3">
         <span className="flex max-w-full min-w-0 flex-col @[40rem]:flex-1">
           <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
+          {row.place && <span className="max-w-full truncate text-xs text-muted-foreground">{row.place.name}</span>}
           {result && <span className="line-clamp-1 max-w-full text-xs break-all text-muted-foreground">{t.resultLine(taskText(result, ctx.hidePaths))}</span>}
           {turnShown && <span title={turnShown} className={cn("max-w-full text-xs", row.next!.who === "owner" ? "line-clamp-5 font-medium break-words text-foreground" : "line-clamp-2 break-words text-muted-foreground")}>{turnShown}</span>}
         </span>
@@ -75,10 +79,10 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
         {filed
           ? <button type="button" aria-expanded={opened} aria-controls={detailsId} onClick={() => ctx.onOpenRow(opened ? null : at)} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
           : <div className={box}>{body}</div>}
-        {filed && (ctx.onAsk || ctx.tell) && (
+        {filed && (onAsk || ctx.tell) && (
           <div className="flex min-w-0 items-center justify-end gap-1.5 px-1 pb-1.5 @[56rem]:w-72 @[56rem]:shrink-0 @[56rem]:pb-0">
-            {ctx.tell && <RequestActions name={name} project={ctx.project} row={row} tell={ctx.tell} onAsk={ctx.onAsk} />}
-            {ctx.onAsk && <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={t.askAbout(name)} onClick={() => { pickTask(row.id!, row.title); ctx.onAsk!(); }}>{t.ask}</Button>}
+            {ctx.tell && <RequestActions name={name} project={ctx.project} row={row} tell={ctx.tell} onAsk={onAsk} />}
+            {onAsk && <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={t.askAbout(name)} onClick={() => { pickTask(row.id!, row.title); onAsk(); }}>{t.ask}</Button>}
           </div>
         )}
       </div>

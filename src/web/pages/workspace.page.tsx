@@ -43,7 +43,9 @@ import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, reme
 import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { settle, workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
-import { chatActionsShown, tasksPlace } from "@/lib/tasks.route.ts";
+import { chatActionsShown, closeHref, tasksPlace } from "@/lib/tasks.route.ts";
+import { RequestsScreen } from "@/components/requests.screen.tsx";
+import { REQUESTS_NAME, requestsShown } from "@/components/requests.toggle.tsx";
 import { PhoneFirst } from "@/components/workspace.phone.tsx";
 import { usePhoneFirst } from "@/lib/phone.first.ts";
 import { usePhone } from "@/lib/phone.use.ts";
@@ -75,8 +77,10 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // Tasks shows beside the chat (`tasks=1`) or instead of it (`view=tasks`); either way `chat` stays, so closing returns to it.
   const place = tasksPlace(params);
   const tasksTab = place === "full";
+  // `view=requests`: the project's requests instead of the chat, which `chat` keeps for the way back.
+  const requestsTab = requestsShown(params);
   const tasksDocked = useTasksDocked();
-  const bare = !rootId && !chat && place === "off";
+  const bare = !rootId && !chat && place === "off" && !requestsTab;
   const recents = useRecents(root?.id);
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   const restoring = !!lastChat && !recents.loaded;
@@ -156,7 +160,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const tidy = useChatCleanup(tidyAct, { root: root?.id, chatId: chat, onChanged: recents.reload, fail: setHeaderFailure, leave: () => { location.hash = workspaceHref(root?.id); } });
   const { doc: sidebar, apply } = useSidebarDoc();
   const chatMenu = (): ComponentProps<typeof WorkspaceFrame>["chat"] => {
-    if (!chat || termId || !chatActionsShown(place)) return undefined;
+    if (!chat || termId || requestsTab || !chatActionsShown(place)) return undefined;
     const details = managerHash(chat);
     if (!live || !writable) return { details };
     // Clicked while it works, the host refuses and its reason shows above the chat.
@@ -181,6 +185,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring || finding || awaitingOpen || toCentral) body = <ConnectingSkeleton />;
   else if (tasksTab) body = <TasksPanel place="full" params={params}>{tasksView}</TasksPanel>;
+  else if (requestsTab) body = <RequestsScreen project={root?.id} readOnly={readOnly} askHref={() => closeHref(params)} backHref={closeHref(params)} />;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
   else if (chat && wantsReopen(params) && recents.loaded && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
@@ -201,8 +206,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   );
   else body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
-  const header = chatHeader(!tasksTab && !termId && central,
-    tasksTab ? SAY().tasks : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? SAY().chat : SAY().newChat,
+  const header = chatHeader(!tasksTab && !requestsTab && !termId && central,
+    tasksTab ? SAY().tasks : requestsTab ? REQUESTS_NAME().requests :live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? SAY().chat : SAY().newChat,
     awaitingOpen || finding ? undefined : root?.name);
   return (
     <WorkspaceFrame
@@ -211,7 +216,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       title={header.title}
       project={header.project}
       needs={first}
-      onRename={writable && chatActionsShown(place) ? renameChat : undefined}
+      onRename={writable && !requestsTab && chatActionsShown(place) ? renameChat : undefined}
       chat={chatMenu()}
       newChatHref={workspaceHref(root?.id)}
       notice={tidy.toast && <div className={`${CHAT_COLUMN} pb-2`}><UndoToast toast={tidy.toast} onUndo={tidy.toast.undo && tidy.undo} onClose={tidy.dismiss} /></div>}

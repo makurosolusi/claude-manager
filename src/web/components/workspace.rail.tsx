@@ -35,6 +35,7 @@ import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { LatestChats, latestChats } from "@/components/workspace.rail.latest.tsx";
 import { TasksToggle } from "@/components/tasks.toggle.tsx";
+import { RequestsToggle } from "@/components/requests.toggle.tsx";
 import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
 import { CompactChats, CompactToggle } from "@/components/workspace.rail.compact.tsx";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -217,6 +218,7 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
           {view.editable && <button type="button" aria-haspopup="dialog" disabled={!root} onClick={() => setOlder(true)} className={cn(ROW, FOOT, "flex-none whitespace-nowrap w-auto disabled:opacity-50")}><ClockArrowDown aria-hidden className="size-4 flex-none" />{t.older}</button>}
         </div>
         <TasksToggle onNavigate={onNavigate} />
+        <RequestsToggle onNavigate={onNavigate} />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
         <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className={cn(ROW, "text-muted-foreground lg:hidden")}><Menu aria-hidden className="size-4 flex-none" />{t.menu}</button>
       </div>
