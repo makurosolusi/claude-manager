@@ -24,6 +24,11 @@ test("a window holds what changed between two readings, and the pair by kind onl
   expect(JSON.stringify(window)).not.toMatch(/10\.1|203\.0/);
 });
 
+test("made-up sound says how much of it was silence, which cannot be heard as a pop", () => {
+  const { window } = diffWindow(FIRST, next({}, { concealedSamples: 180, silentConcealedSamples: 60 }), TAB, null);
+  expect(window.audio).toMatchObject({ concealedPct: 8, silentPct: 6 });
+});
+
 test("bad: a freeze, a long gap or concealed sound; a swipe, a pause or a hidden tab is only marked", () => {
   const state = (n: Totals, tab = TAB) => diffWindow(FIRST, n, tab, null).window.state;
   expect(state(next({ freezeCount: 2 }))).toBe("bad");

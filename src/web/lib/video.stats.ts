@@ -17,7 +17,8 @@ const BIG = 1e9;
 /** The numbers kept per block, each with its highest believable value. */
 const FIELDS = {
   video: { decoded: BIG, freezes: BIG, freezeMs: BIG, dropped: BIG, lost: BIG, nack: BIG, pli: BIG, jitterMs: 60_000, bufferMs: 60_000, w: 10_000, h: 10_000, kbps: 1e6 },
-  audio: { concealedPct: 100, lost: BIG, bufferMs: 60_000 },
+  // silentPct is the part of concealedPct that was made up as silence; only the rest can be heard as a pop.
+  audio: { concealedPct: 100, silentPct: 100, lost: BIG, bufferMs: 60_000 },
   net: { rttMs: 60_000 },
   tab: { gapMs: BIG, lateMs: BIG },
   sender: { kbps: 1e6, encoded: BIG, sent: BIG, encodeMs: 60_000, w: 10_000, h: 10_000, lateMs: BIG },
@@ -131,7 +132,11 @@ export function diffWindow(prev: Totals, next: Totals, tab: Tab, sender: Sender 
       jitterMs: num(v1.jitter) * 1000, bufferMs: bufferMs(v0, v1), w: num(v1.frameWidth), h: num(v1.frameHeight),
       kbps: per(grown(v0, v1, "bytesReceived") * 8, next.at - prev.at),
     },
-    audio: { concealedPct: per(grown(a0, a1, "concealedSamples") * 100, grown(a0, a1, "totalSamplesReceived")), lost: grown(a0, a1, "packetsLost"), bufferMs: bufferMs(a0, a1) },
+    audio: {
+      concealedPct: per(grown(a0, a1, "concealedSamples") * 100, grown(a0, a1, "totalSamplesReceived")),
+      silentPct: per(grown(a0, a1, "silentConcealedSamples") * 100, grown(a0, a1, "totalSamplesReceived")),
+      lost: grown(a0, a1, "packetsLost"), bufferMs: bufferMs(a0, a1),
+    },
     net: { rttMs: num(next.pair.currentRoundTripTime) * 1000, path: next.path },
     tab: { gapMs: tab.gapMs, lateMs: tab.lateMs, hidden: tab.hidden },
     ...(sender && { sender }),

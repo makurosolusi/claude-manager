@@ -125,6 +125,19 @@ export const unlockVideoSound = (): void => {
 };
 
 /**
+ * The answer asking for the sound as music. Unasked, Chrome sends Opus as a voice call (mono, 32 kbit/s), which adds
+ * noise and clipped peaks to loud sound. The page encodes, and this tab decodes, by what its own answer says.
+ */
+export function musicSdp(sdp: string): string {
+  const opus = /^a=rtpmap:(\d+) opus\//im.exec(sdp)?.[1];
+  if (!opus) return sdp;
+  return sdp.replace(new RegExp(`^(a=fmtp:${opus} )([^\r\n]*)`, "m"), (_, head: string, params: string) => {
+    const kept = params.split(";").filter((p) => !/^(stereo|sprop-stereo|maxaveragebitrate)=/.test(p));
+    return head + [...kept, "stereo=1", "sprop-stereo=1", "maxaveragebitrate=128000"].join(";");
+  });
+}
+
+/**
  * Connects `video` to the running session's stream and keeps it connected. `onShow` gets where to lay it, or null
  * while it must not be seen. Returns the function that closes everything.
  */
@@ -252,7 +265,8 @@ export function startVideoStream(video: HTMLVideoElement, onShow: (shown: Shown 
         else show();
       };
       await peer.setRemoteDescription(offer);
-      await peer.setLocalDescription(await peer.createAnswer());
+      const made = await peer.createAnswer();
+      await peer.setLocalDescription({ type: made.type, sdp: musicSdp(made.sdp ?? "") });
       await new Promise<void>((done) => {
         const check = () => peer.iceGatheringState === "complete" && done();
         peer.onicegatheringstatechange = check;
