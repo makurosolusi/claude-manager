@@ -23,7 +23,7 @@ Nothing to set up: no new setting, independent of `voice.enabled` (that one is a
 2. **Only his own voice note** switches a turn to voice: not forwarded audio, not typed words, not a turn the manager starts by itself.
 3. **Short.** The spoken form is the readable answer without tables, code, links, paths, ids and headings. Up to about 500 characters, cut at a sentence end; when cut it ends with "Selengkapnya ada di teksnya." / "The rest is in the text." and the text carries the Listen button. No model call is made for this.
 4. **Listen** reads the whole cleaned text, at most 4000 characters. One press, one note. When it fails he is told why in the button's answer and may press again; after success the button goes away.
-5. **Cost.** The existing speaking chain is used (his saved key, its health, its usage rows and monthly cap), and the machine's own voice when no provider can. No new provider, no new key.
+5. **Cost.** The existing speaking chain is used (his saved key, its health and its usage rows). Speaking has no cost cap of its own today, so notes add one: once this month's speech cost reached `speech.monthlyCapUsd`, only the machine's own voice makes them; and the machine's own voice when no provider can. No new provider, no new key.
 6. **Secrets.** The text is masked before it is spoken, stored in a button, or sent.
 7. **Quiet hours and sleep** don't hold back an answer to his own voice note or press; it is sent silently in quiet hours like the text.
 8. **Visible.** Telegram shows "recording voice" while a note is made; the note is in the dashboard's Telegram history.
