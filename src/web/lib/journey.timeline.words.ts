@@ -3,12 +3,18 @@ import type { TimelineBar, TimelineMark, TimelineState } from "../../tasks/timel
 import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
+import { percentOf } from "./gantt.bar.ts";
 import { REQUEST_TONE, REQUEST_WORDS, stateWord } from "./requests.words.ts";
 import { timeZone } from "./requests.store.ts";
 
 export const TIMELINE_WORDS = words(
   {
-    scale: { day: "Day", week: "Week", month: "Month" }, scaleLabel: "Time scale",
+    scale: { hour: "Hour", day: "Day", week: "Week", month: "Month" }, scaleLabel: "Time scale",
+    columns: { no: "No.", name: "Name", start: "Start", end: "End", status: "Status", who: "Who" },
+    openAll: "Open all", closeAll: "Close all", resize: "Resize table", resizeHint: "Drag to resize, double-click to reset",
+    closePane: "Close details", history: "History",
+    notStarted: "Not started", notFinished: "Not finished", startUnknown: "Start of work not recorded",
+    percentDone: (n: number) => `${fmtInt(n)}% done`, by: (who: string) => `By ${who}`,
     previous: "Earlier", next: "Later", today: "Back to today", now: "Now",
     unknown: "Not recorded",
     marks: { sent_back: "Sent back", put_off: "Put off", decision: "Decision", finished: "Finished", cancelled: "Dropped" },
@@ -29,7 +35,12 @@ export const TIMELINE_WORDS = words(
     counts: (first: string, asked: number, finished: number, open: number) => `${first} ${fmtInt(asked)} · Finished ${fmtInt(finished)} · Still open ${fmtInt(open)}`,
   },
   {
-    scale: { day: "Hari", week: "Minggu", month: "Bulan" }, scaleLabel: "Skala waktu",
+    scale: { hour: "Jam", day: "Hari", week: "Minggu", month: "Bulan" }, scaleLabel: "Skala waktu",
+    columns: { no: "No.", name: "Nama", start: "Mulai", end: "Selesai", status: "Status", who: "Siapa" },
+    openAll: "Buka semua", closeAll: "Tutup semua", resize: "Ubah lebar tabel", resizeHint: "Seret untuk mengubah ukuran, klik dua kali untuk setel ulang",
+    closePane: "Tutup rincian", history: "Riwayat",
+    notStarted: "Belum mulai", notFinished: "Belum selesai", startUnknown: "Awal pengerjaan tidak tercatat",
+    percentDone: (n) => `${fmtInt(n)}% selesai`, by: (who) => `Oleh ${who}`,
     previous: "Sebelumnya", next: "Sesudahnya", today: "Kembali ke hari ini", now: "Sekarang",
     unknown: "Tidak tercatat",
     marks: { sent_back: "Dikembalikan", put_off: "Ditunda", decision: "Keputusan", finished: "Selesai", cancelled: "Dihentikan" },
@@ -70,5 +81,7 @@ export const markText = (m: TimelineMark): string => `${TIMELINE_WORDS().marks[m
 export function barText(name: string, bar: TimelineBar): string {
   const t = TIMELINE_WORDS();
   const pieces = bar.pieces.map((p) => t.piece(timelineStateWord(p.state), dayTime(p.from), p.to === null ? t.untilNow : dayTime(p.to)));
-  return [name, barStateWord(bar), ...pieces, ...bar.marks.map(markText)].join(". ");
+  const percent = percentOf(bar);
+  const facts = [...(percent === null ? [] : [t.percentDone(percent)]), ...(bar.who ? [t.by(bar.who.role)] : [])];
+  return [name, barStateWord(bar), ...facts, ...pieces, ...bar.marks.map(markText)].join(". ");
 }

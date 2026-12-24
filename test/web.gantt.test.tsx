@@ -1,0 +1,151 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { createElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { GanttFrame } from "../src/web/components/gantt.frame.tsx";
+import { StateHistory } from "../src/web/components/gantt.history.tsx";
+import { GanttGroupRow, GanttTask, type GanttTaskProps } from "../src/web/components/gantt.row.tsx";
+import { PX_PER_DAY, windowOf } from "../src/web/lib/gantt.scale.ts";
+import { barText } from "../src/web/lib/journey.timeline.words.ts";
+import { timeZone } from "../src/web/lib/requests.store.ts";
+import type { TimelineRow } from "../src/tasks/timeline.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const NOW = Date.now();
+const FROM = NOW - 10 * DAY;
+const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
+  id: 7, title: "Build the chart", state: "working", status: "in_progress", askedAt: NOW - 3 * DAY, closedAt: null,
+  pieces: [{ from: NOW - 3 * DAY, to: NOW - 2 * DAY, state: "waiting" }, { from: NOW - 2 * DAY, to: null, state: "working" }],
+  marks: [], managerId: "m1", steps: [], moreSteps: 0, progress: { done: 2, total: 3 }, who: { role: "coder" }, ...over,
+});
+const draw = (over: Partial<GanttTaskProps> = {}) => renderToStaticMarkup(createElement(GanttTask, {
+  row: row(), open: false, now: NOW, from: FROM, unit: "day", hidePaths: true, onToggle: () => {}, ...over,
+}));
+/** The `style` of the first element carrying `attribute`. */
+const styleOf = (html: string, attribute: string) => new RegExp(`<span ${attribute}[^>]*?style="([^"]*)"`).exec(html)?.[1];
+
+afterAll(() => setCurrentLang("en"));
+
+describe("row", () => {
+  test("shows the name, percent, split bar, who and an open end", () => {
+    const html = draw();
+    expect(html).toContain("T-7");
+    expect(html).toMatch(/data-label="true"[^>]*>Build the chart</);
+    expect(html).toContain(">66%</span>");
+    expect(html).toContain('data-block="split"');
+    expect(html).toContain('data-open="true"');
+    expect(styleOf(html, "data-done")).toBe("width:66%");
+    // Solid from the first working piece, two days of the day unit's pixels, with the waiting day as a line before it.
+    expect(styleOf(html, 'data-block="split" data-open="true"')).toBe(`left:${8 * PX_PER_DAY.day}px;width:${2 * PX_PER_DAY.day}px`);
+    expect(styleOf(html, "data-line")).toBe(`left:${7 * PX_PER_DAY.day}px;width:${PX_PER_DAY.day}px`);
+    expect(html).toContain("Not finished");
+    expect(html).toContain(">coder</span>");
+  });
+
+  test("without steps there is no number and no split", () => {
+    const html = draw({ row: row({ progress: undefined }) });
+    expect(html).toContain('data-block="solid"');
+    expect(html).not.toContain("data-done");
+    expect(html).not.toContain("%</span>");
+  });
+
+  test("a very short bar is still 8 px wide in a 24 px click area", () => {
+    const askedAt = NOW - 2 * DAY;
+    const html = draw({ row: row({ askedAt, closedAt: askedAt + 1000, state: "done", pieces: [{ from: askedAt, to: askedAt + 1000, state: "working" }] }) });
+    expect(styleOf(html, 'data-block="split"')).toEndWith("width:8px");
+    expect(styleOf(html, "data-hit")).toEndWith("width:24px");
+    expect(html).not.toContain("data-open");
+  });
+
+  test("a closed bar with no recorded work is dashed and says so", () => {
+    const html = draw({ row: row({ closedAt: NOW - DAY, state: "done", pieces: [] }) });
+    expect(html).toContain('data-block="unrecorded"');
+    expect(html).toContain("Start of work not recorded");
+    expect(html).toContain('title="Not recorded"');
+  });
+
+  test("open work never started is only a line; with an unknown past it is not called so", () => {
+    const waiting = draw({ row: row({ state: "waiting", pieces: [{ from: NOW - DAY, to: null, state: "waiting" }] }) });
+    expect(waiting).not.toContain("data-block");
+    expect(waiting).toContain("data-line");
+    expect(waiting).toContain("Not started");
+    const unknown = draw({ row: row({ pieces: [{ from: NOW - DAY, to: null, state: "unknown" }] }) });
+    expect(unknown).not.toContain("Not started");
+    expect(unknown).toContain('title="Not recorded"');
+  });
+
+  test("paths are masked everywhere, tooltips too", () => {
+    const secret = "/Users/someone/client/hero.tsx";
+    const step = { ...row(), id: 8, title: `Edit ${secret}` };
+    const html = draw({ row: row({ title: `Fix ${secret}`, steps: [step] }), open: true })
+      + renderToStaticMarkup(createElement(GanttGroupRow, { name: secret, hidePaths: true, open: true, onOpen: () => {} }));
+    expect(html).toContain("…/hero.tsx");
+    expect(html).not.toContain("someone");
+  });
+
+  test("steps are indented under their request, with the lines for what is not shown", () => {
+    const step = { ...row(), id: 8, title: "A step", steps: [] };
+    expect(draw({ row: row({ steps: [step] }) })).not.toContain("A step");
+    const html = draw({ row: row({ steps: [step], moreSteps: 4 }), open: true });
+    expect(html).toContain('data-gantt-row="8" data-step="true"');
+    expect(html).toContain("4 more steps not shown");
+    expect(draw({ open: true })).toContain("No steps recorded.");
+  });
+
+  test("speaks Indonesian", () => {
+    setCurrentLang("id");
+    const html = draw({ row: row({ state: "waiting", pieces: [] }) });
+    expect(html).toContain("Belum mulai");
+    expect(html).toContain("Belum selesai");
+    setCurrentLang("en");
+  });
+
+  test("the spoken bar says percent and who", () => {
+    expect(barText("A", row())).toStartWith("A. Working. 66% done. By coder. ");
+  });
+
+  test("500 rows render", () => {
+    const html = Array.from({ length: 500 }, (_, i) => draw({ row: row({ id: i + 1 }) })).join("");
+    expect(html.match(/data-gantt-row=/g)).toHaveLength(500);
+  });
+});
+
+describe("frame", () => {
+  const frame = (over: Partial<ComponentProps<typeof GanttFrame>> = {}) => renderToStaticMarkup(createElement(GanttFrame, {
+    label: "Timeline", unit: "day", onUnit: () => {}, view: windowOf("day", null, NOW, timeZone()), at: null, now: NOW, hidePaths: true,
+    onOpenAll: () => {}, onCloseAll: () => {}, children: null, ...over,
+  }));
+
+  test("headings, units and buttons in both languages", () => {
+    const en = frame();
+    for (const word of ["No.", "Name", "Start", "End", "Status", "Who", "Hour", "Day", "Week", "Month", "Today", "Open all", "Close all"]) expect(en).toContain(`>${word}</`);
+    expect(en).toContain("data-today");
+    expect(en).toContain("data-weekend");
+    setCurrentLang("id");
+    const id = frame();
+    for (const word of ["No.", "Nama", "Mulai", "Selesai", "Status", "Siapa", "Jam", "Hari", "Minggu", "Bulan", "Hari ini", "Buka semua", "Tutup semua"]) expect(id).toContain(`>${word}</`);
+    setCurrentLang("en");
+  });
+
+  test("draws only a few screens of a long calendar", () => {
+    const bands = frame().match(/data-band/g)!.length;
+    expect(bands).toBeGreaterThan(5);
+    expect(bands).toBeLessThan(70); // 60 days of window, drawn: at most a few screens of them
+  });
+
+  test("the docked pane names the line, masked, over its history", () => {
+    const html = frame({ pane: { bar: row({ title: "Fix /Users/someone/a.ts" }), onClose: () => {} } });
+    expect(html).toContain("data-gantt-pane");
+    expect(html).toContain("T-7 Fix …/a.ts");
+    expect(html).toContain('data-piece="waiting"');
+    expect(html).not.toContain("someone");
+  });
+});
+
+test("history lists the states and marks in words", () => {
+  const html = renderToStaticMarkup(createElement(StateHistory, { now: NOW, bar: row({ marks: [{ at: NOW - DAY, kind: "decision" }] }) }));
+  expect(html).toContain("Waiting for you");
+  expect(html).toContain("Working");
+  expect(html).toContain("Decision ");
+});
