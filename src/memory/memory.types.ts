@@ -23,8 +23,10 @@ export interface KnownFile {
 }
 
 export interface MemoryQuery {
-  /** Every word must start a word of the title or the text. One wording per query: each is ranked as its own list. */
+  /** Each word matches the start of a word of the title or the text. One wording per query: each is ranked as its own list. */
   words: readonly string[];
+  /** Whether a piece must hold every word (the default) or any of them. */
+  match?: "all" | "any";
   /** The only projects looked into; none means nothing is found. */
   projects: readonly string[];
   sources: readonly MemorySource[];

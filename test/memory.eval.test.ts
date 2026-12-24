@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runMemoryEval, type MemoryEvalResult } from "../src/eval/memory.eval.ts";
 import { todayEngine } from "../src/eval/memory.eval.today.ts";
 import { parseQuestions, type Engine } from "../src/eval/memory.eval.types.ts";
+import { MemoryIndex } from "../src/memory/memory.index.ts";
 import { ChatIndex, chatsDbPath } from "../src/search/search.index.ts";
 import { SAID_START } from "../src/search/search.said.ts";
 import { QUESTIONS_FILE, writeFixtureNotes } from "./fixtures/memory-eval/fixture.ts";
@@ -56,6 +57,35 @@ test("today's search reaches its floor on the fixture and records no use", async
   expect(result.missed).toContain("q14"); // documents are not searched today
   expect(run.out).not.toContain("tersendat");
   expect(await snapshot()).toEqual(stored);
+});
+
+/** memory.db with the committed documents, cut at headings: a stand-in for the reader that fills it in the app. */
+async function indexDocuments(): Promise<void> {
+  const index = MemoryIndex.open()!;
+  for (const path of await Array.fromAsync(new Bun.Glob("docs/**/*.md").scan({ cwd: ROOT }))) {
+    if (path.startsWith("docs/research/")) continue; // holds the private question set, not committed
+    const pieces = (await Bun.file(join(ROOT, path)).text()).split(/^(?=#{1,6} )/m).filter((p) => p.trim())
+      .map((text) => ({ title: text.split("\n")[0]!.replace(/^#+ /, ""), text, at: 1, cwd: project, state: null, hash: path }));
+    index.replaceFile({ project, path, mtime: 1, size: 1, hash: path }, pieces);
+  }
+  index.close();
+}
+
+test("the one search finds far more than today's, even asked again and again", async () => {
+  await indexDocuments();
+  const stored = (await snapshot()).filter(([f]) => !f!.startsWith("memory.db"));
+  const run = (engine: string) => {
+    const out = script("--set", QUESTIONS_FILE, "--engine", engine, "--project", project, "--home", home, "--json");
+    expect(out.err).toBe("");
+    return JSON.parse(out.out) as MemoryEvalResult;
+  };
+  const [today, tries, a] = [run("today"), run("today-tries"), run("A")];
+  for (const r of [today, tries, a]) console.log(`${r.engine}: hit@1 ${r.hitAt1}, hit@5 ${r.hitAt5}, MRR ${r.mrr.toFixed(2)}, p50 ${r.ms.p50.toFixed(1)} ms, missed ${r.missed.join(" ")}`);
+  expect(tries.hitAt5).toBeGreaterThanOrEqual(today.hitAt5);
+  expect(a.hitAt5).toBeGreaterThanOrEqual(0.85);
+  expect(a.hitAt5).toBeGreaterThanOrEqual(tries.hitAt5 + 0.1);
+  expect(a.ms.p50).toBeLessThan(50);
+  expect((await snapshot()).filter(([f]) => !f!.startsWith("memory.db"))).toEqual(stored);
 });
 
 test("today's search also finds what was said in a chat", async () => {

@@ -161,11 +161,12 @@ export class MemoryIndex {
   }
 
   /** The best matching pieces of the allowed projects, best first. */
-  find({ words, projects, sources, limit }: MemoryQuery): MemoryFound[] {
+  find({ words, projects, sources, limit, match: needs = "all" }: MemoryQuery): MemoryFound[] {
     // Only letters and digits are left, each word quoted: nothing typed is FTS5 syntax.
     const asked = searchWords(words.join(" ").normalize("NFC")).slice(0, WORDS_MAX);
     if (!asked.length || !projects.length || !sources.length || limit < 1) return [];
-    const match = asked.map((w) => `"${w}"*`).join(" AND ");
+    // With "any", bm25 counts a rare word far more than one most pieces hold.
+    const match = asked.map((w) => `"${w}"*`).join(needs === "any" ? " OR " : " AND ");
     const rows = this.db.query<Omit<MemoryFound, "rank">, [string, string, string, number]>(
       `SELECT i.id, i.source, i.project, i.cwd, i.ref, i.title, i.text, i.at, i.state, i.hash
        FROM items_fts JOIN items i ON i.id = items_fts.rowid

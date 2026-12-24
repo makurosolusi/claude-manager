@@ -4,10 +4,11 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { appDir } from "../src/app.paths.ts";
 import { runMemoryEval, type MemoryEvalResult } from "../src/eval/memory.eval.ts";
-import { todayEngine, type EngineOptions } from "../src/eval/memory.eval.today.ts";
+import { memoryEngine } from "../src/eval/memory.eval.a.ts";
+import { todayEngine, todayTriesEngine, type EngineOptions } from "../src/eval/memory.eval.today.ts";
 import { parseQuestions, type Engine } from "../src/eval/memory.eval.types.ts";
 
-const ENGINES: Record<string, (o: EngineOptions) => Engine> = { today: todayEngine };
+const ENGINES: Record<string, (o: EngineOptions) => Engine> = { today: todayEngine, "today-tries": todayTriesEngine, A: memoryEngine };
 const USAGE = `usage: bun scripts/memory.eval.ts --set <file> --engine ${Object.keys(ENGINES).join("|")} [--project <dir>] [--home <dir>] [--json]`;
 
 const share = (rate: number, of: number) => `${rate.toFixed(2)} (${Math.round(rate * of)}/${of})`;

@@ -1,0 +1,141 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { addNote } from "../src/brain/brain.memory.ts";
+import { applyOps } from "../src/brain/brain.ops.ts";
+import { readBrain, writeBrain } from "../src/brain/brain.store.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { MemoryIndex, memoryDbPath } from "../src/memory/memory.index.ts";
+import { fuse, type Candidate, type HitSource } from "../src/memory/memory.rank.ts";
+import { memorySearch, type MemorySearchRequest } from "../src/memory/memory.search.ts";
+import { ChatIndex, chatsDbPath } from "../src/search/search.index.ts";
+import { SAID_START } from "../src/search/search.said.ts";
+
+let root = "";
+let project = "";
+let other = "";
+const before = process.env.CLAUDE_MANAGER_HOME;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "memory-search-"));
+  process.env.CLAUDE_MANAGER_HOME = join(root, "home");
+  [project, other] = [join(root, "project"), join(root, "other")];
+  mkdirSync(project);
+  mkdirSync(other);
+});
+afterEach(() => {
+  if (before === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+  else process.env.CLAUDE_MANAGER_HOME = before;
+  rmSync(root, { recursive: true, force: true });
+});
+
+const note = async (text: string, o: { in?: string; global?: boolean } = {}) =>
+  (await addNote({ scope: o.global ? "global" : "project", text, actor: "owner", ...(o.global ? {} : { key: projectKeyOf(o.in ?? project) }) })).item.id;
+
+const said = (session: string, cwd: string, role: "user" | "assistant", text: string) => {
+  const index = ChatIndex.open(chatsDbPath());
+  index.add({ session, path: `${session}.jsonl`, inode: 1, cwd, from: 0 }, 1, SAID_START, [{ id: "m1", near: null, role, ts: Date.UTC(2026, 0, 1), text }]);
+  index.close();
+};
+
+const task = (cwd: string, ref: string, title: string, text: string) => {
+  const index = MemoryIndex.open()!;
+  index.replaceTask(cwd, ref, [{ title, text, at: 1, cwd, state: "open", hash: ref }]);
+  index.close();
+};
+
+const ask = (query: string, more: Partial<MemorySearchRequest> = {}) => memorySearch({ query, projects: [project], ...more });
+const refs = (query: string, more: Partial<MemorySearchRequest> = {}) => ask(query, more).hits.map((h) => h.ref);
+
+test("an Indonesian question finds an English note through a wording", async () => {
+  const id = await note("Video playback stutters when the hardware decoder is off.");
+  expect(refs("gambar tersendat")).toEqual([]);
+  expect(refs("gambar tersendat", { wordings: ["video stutters"] })).toEqual([id]);
+});
+
+test("a whole question finds the answer in notes, chats and tasks", async () => {
+  const id = await note("Kami memilih SQLite karena tidak butuh server.");
+  said("s1", project, "user", "pakai sqlite saja untuk penyimpanan");
+  task(project, "T-4", "Move storage", "sqlite replaces the JSON files");
+  const { hits } = ask("kenapa dulu kita memilih sqlite untuk proyek ini?");
+  expect(hits.map((h) => [h.source, h.ref])).toContainEqual(["owner", id]);
+  expect(hits.map((h) => [h.source, h.ref])).toContainEqual(["owner", "s1/m1"]);
+  expect(hits.map((h) => [h.source, h.ref])).toContainEqual(["task", "T-4"]);
+  expect(hits[0]!.ref).toBe(id);
+  expect(hits.find((h) => h.ref === "s1/m1")).toMatchObject({ project, link: "#/workspace?chat=s1" });
+  expect(hits.find((h) => h.ref === "T-4")).toMatchObject({ title: "Move storage", project });
+});
+
+test("only the allowed projects and the notes of all projects are answered", async () => {
+  await note("the kettle of the other project", { in: other });
+  said("s2", other, "user", "the kettle again");
+  task(other, "T-9", "kettle", "kettle");
+  const global = await note("every kettle is descaled monthly", { global: true });
+  expect(refs("kettle")).toEqual([global]);
+  expect(ask("kettle", { projects: [] })).toEqual({ hits: [] });
+  expect(refs("kettle", { projects: [other] }).sort()).toContain("T-9");
+});
+
+test("sources narrows the kinds of result", async () => {
+  await note("the kettle note");
+  task(project, "T-1", "kettle", "kettle");
+  expect(ask("kettle", { sources: ["task"] }).hits.map((h) => h.ref)).toEqual(["T-1"]);
+});
+
+test("an expired note comes after current ones and says until when it held", async () => {
+  const key = projectKeyOf(project);
+  const now = await note("release is planned for monday");
+  const view = readBrain(key);
+  const { brain } = applyOps(view,[{ op: "add", section: "state", text: "release day is friday", until: "2020-01-01" }], { source: "owner", now: new Date().toISOString() });
+  writeBrain(key, brain, view.etag);
+  const old = brain.sections.state.find((i) => i.until)!.id;
+  const { hits } = ask("release day friday");
+  expect(hits.map((h) => h.ref)).toEqual([now, old]);
+  expect(hits[1]!.until).toBe("2020-01-01");
+});
+
+test("secrets are masked and a long text is cut around the match", () => {
+  const key = `sk-ant-api03-${"aB3dE5gH7j".repeat(6)}`;
+  said("s3", project, "assistant", `${"filler words here. ".repeat(60)} the kettle token is ${key} ${"more filler. ".repeat(60)}`);
+  const [hit] = ask("kettle").hits;
+  expect(hit!.text).toContain("kettle token");
+  expect(hit!.text).not.toContain(key);
+  expect(hit!.text.length).toBeLessThanOrEqual(400);
+});
+
+test("without or with a broken document index the other sources answer and it says so", async () => {
+  const id = await note("the kettle note");
+  expect(ask("kettle")).toMatchObject({ hits: [{ ref: id }], reading: true });
+  writeFileSync(memoryDbPath(), "not a database ".repeat(500));
+  writeFileSync(chatsDbPath(), "not a database ".repeat(500));
+  expect(ask("kettle")).toMatchObject({ hits: [{ ref: id }], reading: true });
+});
+
+test("odd text is only words", async () => {
+  await note("the kettle note");
+  task(project, "T-1", "kettle", "kettle");
+  for (const q of ["", "   ", "?!", `"kettle" OR (x*`, "NEAR( AND - : ^", "kettle ".repeat(500)]) expect(() => ask(q)).not.toThrow();
+  expect(refs(`"kettle" AND (`).length).toBe(2);
+  expect(refs("?!")).toEqual([]);
+});
+
+test("searching counts no use of a note", async () => {
+  await note("the kettle note");
+  await note("a kettle everywhere", { global: true });
+  const files = async () => Promise.all(
+    (await Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: join(root, "home"), dot: true }))).sort().map(async (f) => [f, await Bun.file(join(root, "home", f)).text()]));
+  const stored = await files();
+  expect(ask("kettle").hits).toHaveLength(2);
+  expect(await files()).toEqual(stored);
+});
+
+test("fusion: listed more often wins, ties go by source, stale comes last, one item once", () => {
+  const item = (key: string, source: HitSource, stale = false): Candidate => ({ key, source, stale, at: 1, held: 1, hit: () => { throw new Error("not built"); } });
+  const [doc, owner, note_, old] = [item("d", "document"), item("o", "owner"), item("n", "note"), item("x", "owner", true)];
+  const keys = (lists: Candidate[][]) => fuse(lists, 10).map((c) => c.key);
+  expect(keys([[doc], [note_], [owner]])).toEqual(["o", "n", "d"]);
+  expect(keys([[doc], [doc], [owner]])).toEqual(["d", "o"]);
+  expect(keys([[old], [old], [doc, doc]])).toEqual(["d", "x"]);
+  expect(keys([[doc, doc, note_], [note_]])).toEqual(["n", "d"]);
+});
