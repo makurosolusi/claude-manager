@@ -17,6 +17,36 @@ import { browserName, handBackText, profileLabel, stageMode, startedByText, stat
 import type { HistoryManager } from "@/components/browser.history.list.tsx";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { liveCallName } from "@/lib/browser.who.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    handOver: "Hand over", handBack: "Hand back",
+    loginHint: (profile: string) => `Log in on the page, then press Done. The login is kept in profile ${profile}.`,
+    watching: "You are watching. Take over to click and type. Esc closes this view.",
+    drivingOwn: "You are driving. Click the page, then type or paste. Close browser ends it.",
+    driving: (hand: string) => `You are driving. Click the page, then type or paste. ${hand} or Close to leave.`,
+    pointTitle: "Click something on the page to show it to the manager (or Alt-click any time)", point: "Point",
+    handsBack: (countdown: string) => `Hands back to the agent in ${countdown}`,
+    done: "Done", closeBrowser: "Close browser", takeOver: "Take over", endSession: "End session", endTitle: "End this agent's browser session",
+    closeView: "Close this view", close: "Close",
+    needs: (why: string) => `Needs you: ${why}`, whenDone: (hand: string) => `. ${hand} when you are done; the agent waits for it.`,
+    view: (place: string) => `Live view of ${place || "the page"}`, waiting: "Waiting for a picture…", manager: "Manager",
+  },
+  {
+    handOver: "Serahkan", handBack: "Kembalikan",
+    loginHint: (profile) => `Login di halaman, lalu tekan Selesai. Login disimpan di profil ${profile}.`,
+    watching: "Anda sedang menonton. Ambil alih untuk klik dan mengetik. Esc menutup tampilan ini.",
+    drivingOwn: "Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. Tutup browser mengakhirinya.",
+    driving: (hand) => `Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. ${hand} atau Tutup untuk keluar.`,
+    pointTitle: "Klik sesuatu di halaman untuk menunjukkannya ke manager (atau Alt-klik kapan saja)", point: "Tunjuk",
+    handsBack: (countdown) => `Kembali ke agen dalam ${countdown}`,
+    done: "Selesai", closeBrowser: "Tutup browser", takeOver: "Ambil alih", endSession: "Akhiri sesi", endTitle: "Akhiri sesi browser agen ini",
+    closeView: "Tutup tampilan ini", close: "Tutup",
+    needs: (why) => `Menunggu Anda: ${why}`, whenDone: (hand) => `. ${hand} kalau sudah selesai; agen menunggunya.`,
+    view: (place) => `Tampilan langsung ${place || "halaman"}`, waiting: "Menunggu gambar…", manager: "Manager",
+  },
+);
 
 /** Esc closes the view only while watching; while driving it belongs to the page, so leave with the buttons. */
 export const escCloses = (key: string, driving: boolean): boolean => key === "Escape" && !driving;
@@ -26,13 +56,14 @@ export const inputRefused = (error: BrowserError | null): boolean => error?.stat
 
 /** The line under the picture. */
 /** The give-control verb: "Hand over" on the owner's own browser (the agent never had it), "Hand back" on an agent's. */
-export const handVerb = (s: Pick<BrowserSession, "startedBy">): string => (s.startedBy === "owner" ? "Hand over" : "Hand back");
+export const handVerb = (s: Pick<BrowserSession, "startedBy">): string => (s.startedBy === "owner" ? SAY().handOver : SAY().handBack);
 
 /** The line under the picture; `hand` is the give-control verb of this browser. */
-export function stageHint(mode: StageMode, driving: boolean, profile: string, hand = "Hand back"): string {
-  if (mode === "login") return `Log in on the page, then press Done. The login is kept in profile ${profile}.`;
-  if (!driving) return "You are watching. Take over to click and type. Esc closes this view.";
-  return mode === "own" ? "You are driving. Click the page, then type or paste. Close browser ends it." : `You are driving. Click the page, then type or paste. ${hand} or Close to leave.`;
+export function stageHint(mode: StageMode, driving: boolean, profile: string, hand = SAY().handBack): string {
+  const t = SAY();
+  if (mode === "login") return t.loginHint(profile);
+  if (!driving) return t.watching;
+  return mode === "own" ? t.drivingOwn : t.driving(hand);
 }
 
 export interface BrowserStageProps {
@@ -72,6 +103,7 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
   const [pointing, setPointing] = useState(false);
   const hands = useHands(s.id);
   const onPoint = (p: { x: number; y: number }) => (setPointing(false), hands.point(p));
+  const t = SAY();
 
   return (
     <div role="dialog" aria-modal="true" aria-label={browserName(s, call)} className={`fixed inset-0 ${Z.toast} flex flex-col gap-3 bg-background p-4 text-foreground max-sm:gap-2 max-sm:p-2`}>
@@ -81,23 +113,23 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
         <span className="text-xs text-muted-foreground max-sm:hidden">{profileLabel(s)}</span>
         <span className="text-xs text-muted-foreground max-sm:hidden">{startedByText(s, call)}</span>
         <span className="min-w-0 flex-1" />
-        {mode !== "login" && <Button size="sm" variant={pointing ? "default" : "outline"} aria-pressed={pointing} onClick={() => setPointing((v) => !v)} title="Click something on the page to show it to the manager (or Alt-click any time)" className="max-sm:min-h-11"><Crosshair aria-hidden /><span className="max-sm:sr-only">Point</span></Button>}
+        {mode !== "login" && <Button size="sm" variant={pointing ? "default" : "outline"} aria-pressed={pointing} onClick={() => setPointing((v) => !v)} title={t.pointTitle} className="max-sm:min-h-11"><Crosshair aria-hidden /><span className="max-sm:sr-only">{t.point}</span></Button>}
         {mode !== "login" && <RecordButton id={s.id} />}
         <SitePermissionsButton session={s} />
         <DownloadsButton feed={feed} id={s.id} enabled={driving} />
-        {countdown &&<span role="status" className="text-xs text-muted-foreground">Hands back to the agent in {countdown}</span>}
-        {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">Done</Button>}
-        {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">Close browser</Button>}
+        {countdown &&<span role="status" className="text-xs text-muted-foreground">{t.handsBack(countdown)}</span>}
+        {mode === "login" && <Button size="sm" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">{t.done}</Button>}
+        {mode === "own" && <Button size="sm" variant="secondary" disabled={busy} onClick={() => onEnd?.(s)} className="max-sm:min-h-11">{t.closeBrowser}</Button>}
         {mode === "shared" && (mine
           ? <Button size="sm" variant="secondary" onClick={() => feed?.control(s.id, false)} className="max-sm:min-h-11">{handVerb(s)}</Button>
-          : <Button size="sm" onClick={() => feed?.control(s.id, true)} className="max-sm:min-h-11">Take over</Button>)}
-        {mode === "shared" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onEnd?.(s)} aria-label="End session" title="End this agent's browser session" className="max-sm:min-h-11"><Power aria-hidden /><span className="max-sm:sr-only">End session</span></Button>}
-        <Button size="sm" variant="outline" onClick={onClose} aria-label="Close this view" className="max-sm:min-h-11"><X aria-hidden /><span className="max-sm:sr-only">Close</span></Button>
+          : <Button size="sm" onClick={() => feed?.control(s.id, true)} className="max-sm:min-h-11">{t.takeOver}</Button>)}
+        {mode === "shared" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onEnd?.(s)} aria-label={t.endSession} title={t.endTitle} className="max-sm:min-h-11"><Power aria-hidden /><span className="max-sm:sr-only">{t.endSession}</span></Button>}
+        <Button size="sm" variant="outline" onClick={onClose} aria-label={t.closeView} className="max-sm:min-h-11"><X aria-hidden /><span className="max-sm:sr-only">{t.close}</span></Button>
       </div>
       <TabStrip feed={feed} id={s.id} enabled={driving} />
       <AddressBar feed={feed} id={s.id} fallbackUrl={s.url} enabled={driving} inputRef={address} />
       <DeviceNote note={s.deviceNote} />
-      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">Needs you: {s.attention}{mine && !s.ask ? `. ${handVerb(s)} when you are done; the agent waits for it.` : ""}</p>}
+      {s.attention && <p role="status" className="text-xs font-medium text-tone-warning-fg">{t.needs(s.attention)}{mine && !s.ask ? t.whenDone(handVerb(s)) : ""}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error.error}</p>}
       {hands.note && <p role="status" className="text-xs text-muted-foreground">{hands.note}</p>}
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center">
@@ -112,11 +144,11 @@ export function BrowserStage({ session: s, feed, now, error, onClose, connected,
           input={driving}
           variant="stage"
           className="bg-muted"
-          label={`Live view of ${s.url || "the page"}`}
-          placeholder="Waiting for a picture…"
+          label={t.view(s.url)}
+          placeholder={t.waiting}
           onShortcut={onShortcut}
           cursor={s.cursor}
-          by={call ?? "Manager"}
+          by={call ?? t.manager}
           pointing={pointing}
           onPoint={mode === "login" ? undefined : onPoint}
         />
