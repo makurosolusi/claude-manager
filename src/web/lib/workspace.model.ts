@@ -37,7 +37,7 @@ const SAY = words(
     plan: "Rencana saja", planHint: "Membuat rencana dan tidak mengubah apa pun sampai Anda setuju", risky: "Tanya bila berisiko", riskyHint: "Claude Code memeriksa tiap langkah dan hanya bertanya untuk yang berisiko",
     allowed: "Hanya yang diizinkan", allowedHint: "Tidak pernah bertanya; yang belum diizinkan dilewati", bypass: "Tanpa bertanya", bypassHint: "Tidak pernah bertanya; menjalankan perintah dan mengubah file sendiri",
     standard: "Bawaan", options: "Opsi",
-    guardDelete: "Menghapus folder penting, dan apa pun yang Anda beri aturan tanya, tetap ditanyakan.", guardPeople: "Chat pribadi Anda dengan orang tetap tertutup bagi semua agen.",
+    guardDelete: "Menghapus folder penting, dan apa pun yang Anda beri aturan tanya, tetap ditanyakan.", guardPeople: "Chat pribadi Anda dengan orang tetap tertutup bagi semua agent.",
     guardRemote: "Saat menjawab perangkat lain, ia hanya bisa menulis pesan.", guardPush: "Push, penghapusan folder, dan file rahasia hanya ditanyakan bila Proteksi aktif. Bila mati, hanya dicatat.",
     notASandbox: "Ini bukan sandbox: Claude bisa mengubah atau menghapus apa pun yang bisa diubah akun Anda. Untuk pekerjaan yang tidak Anda percaya, pakai container atau VM yang bisa dibuang.",
     read: (n) => `Membaca ${fmtInt(n)} file`, searched: "Mencari di proyek", edited: (n) => `Mengubah ${fmtInt(n)} file`,

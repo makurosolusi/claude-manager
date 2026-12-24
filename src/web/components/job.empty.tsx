@@ -9,7 +9,7 @@ const SAY = words(
     newJob: "New job", examples: "Examples", use: "Use this example",
   },
   {
-    title: "Buat tugas terjadwal pertama", what: "Tugas terjadwal memberi agen sebuah pengarahan, lalu menjalankannya sesuai jadwal atau berulang, sendiri, dalam batas yang Anda tetapkan. Tidak pernah melakukan push atau deploy.",
+    title: "Buat tugas terjadwal pertama", what: "Tugas terjadwal memberi agent sebuah pengarahan, lalu menjalankannya sesuai jadwal atau berulang, sendiri, dalam batas yang Anda tetapkan. Tidak pernah melakukan push atau deploy.",
     newJob: "Tugas terjadwal baru", examples: "Contoh", use: "Pakai contoh ini",
   },
 );

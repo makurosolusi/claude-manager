@@ -62,7 +62,7 @@ export function CentralSide({ readOnly, onNavigate }: { readOnly: boolean; /** A
   const now = useNow();
   return (
     <div className="flex min-w-0 flex-col gap-4 p-2">
-      <NeedsSection readOnly={readOnly} onDone={retry} />
+      <div className="px-2"><NeedsSection readOnly={readOnly} onDone={retry} /></div>
       <CentralOverviewView state={{ data, problem }} onRetry={retry} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
     </div>
   );

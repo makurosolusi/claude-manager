@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn.ts";
 import type { BrowserSource } from "@/lib/workspace.browser.ts";
 import { words } from "../../lang/lang.ts";
 
-const SAY = words({ source: "Browser source", app: "My app", agent: "Agent session" }, { source: "Sumber browser", app: "Aplikasi saya", agent: "Sesi agen" });
+const SAY = words({ source: "Browser source", app: "My app", agent: "Agent session" }, { source: "Sumber browser", app: "Aplikasi saya", agent: "Sesi agent" });
 const SOURCES: readonly BrowserSource[] = ["app", "agent"];
 const PANE = "flex min-h-0 flex-1 flex-col [&[hidden]]:hidden";
 

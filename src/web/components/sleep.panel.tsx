@@ -17,8 +17,8 @@ const SAY = words(
     by: (who: string) => `Started by ${who}`, why: (r: string) => `Why: ${r}`, wake: "Wake now", until: "Until", sleep: "Sleep",
   },
   {
-    asleepUntil: (at) => `Tidur sampai ${at}`, over: "Waktu tidur sudah habis", awake: "Bangun", stillNo: "Agen masih tidak bisa bertanya sampai Anda bangunkan.",
-    keep: "Agen tetap bekerja, dan hal yang perlu ditanyakan disimpan untuk laporan pagi.", more: "Pilihan lain di Pengaturan", left: (t) => `${t} lagi`,
+    asleepUntil: (at) => `Tidur sampai ${at}`, over: "Waktu tidur sudah habis", awake: "Bangun", stillNo: "Agent masih tidak bisa bertanya sampai Anda bangunkan.",
+    keep: "Agent tetap bekerja, dan hal yang perlu ditanyakan disimpan untuk laporan pagi.", more: "Pilihan lain di Pengaturan", left: (t) => `${t} lagi`,
     by: (who) => `Dimulai oleh ${who}`, why: (r) => `Alasan: ${r}`, wake: "Bangunkan sekarang", until: "Sampai", sleep: "Tidur",
   },
 );

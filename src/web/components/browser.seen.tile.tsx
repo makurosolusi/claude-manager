@@ -25,7 +25,7 @@ const SAY = words(
   {
     noPort: "Browser ini berjalan tanpa jalur untuk ditonton, jadi hanya keterangannya yang bisa ditampilkan.",
     noPicture: "Browser ini belum bisa ditonton, jadi hanya keterangannya yang ditampilkan.",
-    outside: "di luar claude-manager", agent: "Agen", started: (who, known) => `Dimulai ${known ? "oleh " : ""}${who}`,
+    outside: "di luar claude-manager", agent: "Agent", started: (who, known) => `Dimulai ${known ? "oleh " : ""}${who}`,
     copy: (name) => `Dibuka oleh salinan uji claude-manager (${name})`,
     closeThere: "Hanya bisa ditutup di tempat ia dibuka.",
     live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu gambar…", browser: "Browser",

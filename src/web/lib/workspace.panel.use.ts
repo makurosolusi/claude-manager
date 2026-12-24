@@ -16,7 +16,7 @@ const SAY = words(
     hint: "Panel file",
     changes: "Lihat perubahan", changesKeys: "diff git review show changes",
     terminal: "Terminal baru", terminalKeys: "shell console new terminal",
-    agent: "Tonton browser agen", agentKeys: "browser session live agent web watch sesi",
+    agent: "Tonton browser agent", agentKeys: "browser session live agent web watch sesi",
   },
 );
 

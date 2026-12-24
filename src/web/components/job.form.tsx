@@ -46,7 +46,7 @@ const SAY = words(
     runTip: "Buat, lalu jalankan pertama kali pada putaran host berikutnya", createRun: "Buat dan jalankan sekarang", saving: "Menyimpan…", creating: "Membuat…", save: "Simpan perubahan", create: "Buat jadwal",
     discardChanges: "Buang perubahan Anda?", discardJob: "Buang jadwal ini?", discard: "Buang", keep: "Lanjut mengubah", stays: (id) => `Jadwal ${id} tetap seperti semula.`, lost: "Perubahan Anda pada jadwal ini akan hilang.",
     edit: (id) => `Ubah jadwal ${id}`, newJob: "Jadwal baru", editDesc: "Perubahan berlaku mulai giliran berikutnya; waktu baru memindahkan giliran berikutnya.",
-    newDesc: "Agen yang berjalan sendiri, pada waktu tertentu atau berulang, dalam batas yang Anda tetapkan; atau pesan Telegram yang dikirim pada waktu tertentu.",
+    newDesc: "Agent yang berjalan sendiri, pada waktu tertentu atau berulang, dalam batas yang Anda tetapkan; atau pesan Telegram yang dikirim pada waktu tertentu.",
   },
 );
 

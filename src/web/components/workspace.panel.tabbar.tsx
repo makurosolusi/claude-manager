@@ -26,7 +26,7 @@ const SAY = words(
     panel: "Panel",
     unsaved: "(belum disimpan)",
     previewError: "(pratinjau error)",
-    agentErrors: "(browser agen menampilkan error)",
+    agentErrors: "(browser agent menampilkan error)",
     previewRunning: "(pratinjau berjalan)",
     newOutput: "(output baru)",
     entries: "entri",

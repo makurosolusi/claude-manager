@@ -35,7 +35,7 @@ const SAY = words(
     you: "Anda", openFor: (elapsed) => `Terbuka selama ${elapsed}`, task: "Tugas: ", noTask: "Tanpa tugas",
     last: (step) => `Terakhir: ${step}`, needs: (why) => `Menunggu Anda: ${why}`, answer: "Jawab", handOver: "Serahkan", takeOver: "Ambil alih",
     profile: (profile) => `Profil ${profile}`, takeOverOf: (name) => `Ambil alih ${name}`,
-    loading: "Memuat sesi browser", none: "Tidak ada browser yang terbuka", noneLine: "Mulai sendiri, atau agen membukanya saat butuh halaman web.", newBrowser: "Browser baru",
+    loading: "Memuat sesi browser", none: "Tidak ada browser yang terbuka", noneLine: "Mulai sendiri, atau agent membukanya saat butuh halaman web.", newBrowser: "Browser baru",
   },
 );
 

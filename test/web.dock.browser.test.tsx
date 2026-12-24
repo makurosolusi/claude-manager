@@ -246,7 +246,7 @@ describe("Browser widget", () => {
     setCurrentLang("id");
     try {
       expect(seenMeta(seen(), 61_000)).toBe("Dimulai di luar claude-manager · terlihat 1:00");
-      expect(seenStarterText(seen({ starter: { agentType: null, cwd: null } }))).toBe("Agen");
+      expect(seenStarterText(seen({ starter: { agentType: null, cwd: null } }))).toBe("Agent");
       expect(viewStatusLabel("ended", "b-seen-1")).toBe("Berjalan di luar obrolan ini");
       expect(viewStatusLabel("connecting", "b-1")).toBe("Menyambung");
       const out = renderToStaticMarkup(createElement(SeenRow, { seen: seen({ kind: "chrome-debug-pipe" }), now: 61_000, onStopped: () => {} }));

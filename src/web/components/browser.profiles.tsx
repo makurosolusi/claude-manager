@@ -13,7 +13,7 @@ const SAY = words(
     logIn: "Log in", deleteOf: (name: string) => `Delete ${name}`, delete: "Delete",
   },
   {
-    title: "Profil", empty: "Belum ada profil. Mulai browser baru dengan nama profil baru, lalu masuk di sana sekali. Setelah itu agen memakai login tersebut.",
+    title: "Profil", empty: "Belum ada profil. Mulai browser baru dengan nama profil baru, lalu masuk di sana sekali. Setelah itu agent memakai login tersebut.",
     logIn: "Masuk", deleteOf: (name) => `Hapus ${name}`, delete: "Hapus",
   },
 );

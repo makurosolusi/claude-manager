@@ -15,8 +15,8 @@ const SAY = words(
   },
   {
     requests: (n) => `${n} permintaan gagal`, errors: (n) => `${n} error halaman`,
-    ms: (n) => `${n} ms`, secs: (s) => `${s.replace(".", ",")} dtk`, agentSteps: "Langkah agen", pictures: "Gambar", openAfter: (_verb, label) => `Buka halaman setelah: ${label}`,
-    loading: "Memuat langkah…", none: "Belum ada langkah. Langkah muncul di sini selagi agen bekerja.", steps: "Langkah", showAt: "Tampilkan halaman pada langkah ini", on: (place) => `di ${place}`,
+    ms: (n) => `${n} ms`, secs: (s) => `${s.replace(".", ",")} dtk`, agentSteps: "Langkah agent", pictures: "Gambar", openAfter: (_verb, label) => `Buka halaman setelah: ${label}`,
+    loading: "Memuat langkah…", none: "Belum ada langkah. Langkah muncul di sini selagi agent bekerja.", steps: "Langkah", showAt: "Tampilkan halaman pada langkah ini", on: (place) => `di ${place}`,
   },
 );
 
