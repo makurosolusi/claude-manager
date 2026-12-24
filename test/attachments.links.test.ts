@@ -8,7 +8,6 @@ import { resolvePage } from "../src/attachments/attachments.resolve.ts";
 import { attachmentsDb, attachmentsDir, blobPath, putBlob, recordRows, type AttachmentRow } from "../src/attachments/attachments.store.ts";
 import { purgeAttachments } from "../src/attachments/attachments.trash.ts";
 import { liveShas, usageBySession, usageOfSessions } from "../src/attachments/attachments.usage.ts";
-import { MISSING } from "../src/attachments/attachments.types.ts";
 import { followSession, keepEventImages } from "../src/host/chat.images.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
 import { readPage } from "../src/managers/transcript.read.ts";
@@ -75,11 +74,11 @@ describe("a live chat keeps the images of messages it shares with a deleted chat
     expect((await serve(sha256Of(OTHER))).status).toBe(200);
   });
 
-  test("once every chat showing it is trashed, the answer says why and which batch; Restore brings it back", async () => {
+  test("once every chat showing it is trashed, the file is still served; so after Restore", async () => {
     await setup([[A, [U]], [B, []]]);
     recordRows([row(A, U, PNG)]);
     const { batch } = trashSessions(db!, [A], false);
-    expect(await serve(sha256Of(PNG))).toEqual({ status: 404, body: { error: MISSING.trashed, reason: "trashed", batch, sessions: [A] } });
+    expect((await serve(sha256Of(PNG))).status).toBe(200);
     restoreTrash(db!, batch);
     expect((await serve(sha256Of(PNG))).status).toBe(200);
   });
@@ -89,7 +88,6 @@ describe("a live chat keeps the images of messages it shares with a deleted chat
     recordRows([row(A, U, PNG), row(B, U, PNG)]);
     const first = trashSessions(db!, [A], false).batch;
     const second = trashSessions(db!, [B], false).batch;
-    expect((await serve(sha256Of(PNG))).body).toMatchObject({ batch: second, sessions: [B] });
     restoreTrash(db!, first);
     expect((await serve(sha256Of(PNG))).status).toBe(200);
     restoreTrash(db!, second);
@@ -158,13 +156,13 @@ describe("a downgrade after a Delete", () => {
     expect([count("trashed_rows"), count("trashed_attachments"), oldRefs(sha256Of(PNG))]).toEqual([0, 0, 1]);
   });
 
-  test("a chat an older binary deleted gets Restore: the answer names its batch from the first trash table", async () => {
+  test("a chat an older binary deleted, known only to the first trash table, still shows its picture", async () => {
     await setup([[A, [U]]]);
     const batch = "20261201T000000000Z-aaaa0000"; // test-only: written as the older binary did, with no trashed_rows
     const r = row(A, U, PNG);
     attachmentsDb().query("INSERT INTO trashed_attachments (batch, uuid, idx, manager_id, session_id, kind, sha, mime, name, bytes, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(batch, r.uuid, r.idx, r.manager_id, r.session_id, r.kind, r.sha, r.mime, r.name, r.bytes, r.by, r.at);
-    expect((await serve(sha256Of(PNG))).body).toMatchObject({ reason: "trashed", batch, sessions: [A] });
+    expect((await serve(sha256Of(PNG))).status).toBe(200);
   });
 });
 

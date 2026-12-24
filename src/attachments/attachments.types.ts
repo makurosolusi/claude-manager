@@ -47,9 +47,8 @@ export const MISSING = {
   removed: "This image was removed from this computer.",
   tooLarge: "This image is too large to keep.",
   unreadable: "This image could not be read.",
-  trashed: "This image is in the trash: every chat that showed it was deleted.",
   deleted: "You deleted this image.",
 } as const;
 
-/** The server's answer for an image that cannot load; a trashed one says which trash batch and chats (session ids) hold it. */
-export interface ImageFailure { error: string; reason?: "trashed"; batch?: string; sessions?: string[] }
+/** The server's answer for an image that cannot load; one the owner deleted says which batch restores it. */
+export interface ImageFailure { error: string; reason?: "deleted"; batch?: string }

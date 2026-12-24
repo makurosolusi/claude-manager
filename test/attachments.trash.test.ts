@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { blobPath, listFor, putBlob, recordRows, type AttachmentRow } from "../src/attachments/attachments.store.ts";
-import { MISSING } from "../src/attachments/attachments.types.ts";
 import { sweepOrphanBlobs } from "../src/attachments/attachments.trash.ts";
 import { sha256Of } from "../src/attachments/attachments.blocks.ts";
 import { sync } from "../src/ingest/ingest.service.ts";
@@ -41,14 +40,22 @@ async function setup() {
 const serve = (sha: string) => attachmentsModule.read(undefined as never, new URL(`http://127.0.0.1/api/attachments/${sha}`), new Request("http://127.0.0.1/")) as Promise<Response>;
 
 describe("a chat's images follow it through the trash", () => {
-  test("trash hides them, restore brings them back, still served", async () => {
+  test("a stored blob no table names yet is served, not kept by the browser; a live one is kept", async () => {
+    await setup();
+    const lone = Buffer.concat([PNG, Buffer.from("echo")]); // test-only: no row names it
+    putBlob(sha256Of(lone), lone);
+    const res = await serve(sha256Of(lone));
+    expect([res.status, res.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    expect((await serve(sha256Of(PNG))).headers.get("cache-control")).toContain("immutable");
+  });
+
+  test("trash unlists them but an open page still sees them; restore brings them back", async () => {
     const d = await setup();
     const { batch, trashed } = trashSessions(d, [A], false);
     expect(trashed).toEqual([A]);
     expect(listFor(A).items).toEqual([]);
     const res = await serve(sha256Of(OTHER));
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: MISSING.trashed, reason: "trashed", batch, sessions: [A] });
+    expect([res.status, res.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
     expect((await serve(sha256Of(PNG))).status).toBe(200); // still used by B
     restoreTrash(d, batch);
     expect(listFor(A).items.map((i) => i.uuid).sort()).toEqual(["m-a1", "m-a2"]);

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MISSING } from "../src/attachments/attachments.types.ts";
 import { senderOf } from "../src/web/components/chat.attachments.list.tsx";
-import { DeletedActions, failReason, fmtBytes, ImageGrid, loadFailed, LocateLink, restoredReload,thumbUrl, TrashedActions } from "../src/web/components/chat.images.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { DeletedActions, failReason, fmtBytes, ImageGrid, loadFailed, restoredReload, thumbUrl } from "../src/web/components/chat.images.tsx";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { deletedOf, markDeleted, markRestored, resetDeleted } from "../src/web/lib/attachments.deleted.ts";
 import { ToolBlocks } from "../src/web/components/chat.tool.blocks.tsx";
@@ -75,16 +76,15 @@ describe("a failed send with images", () => {
 });
 
 
-describe("an image whose chats are all in the trash", () => {
-  const BATCH = "20261215T000000000Z-abcd1234"; // test-only trash batch
-  const SID = "4b0cf840-1111-4222-8333-44445555aaaa"; // test-only session id
+describe("why an image did not load", () => {
+  const BATCH = "20261215T000000000Z-img-abcd1234"; // test-only image batch
 
-  test("the server's answer carries the reason, the batch and the chats; anything else reads as a plain failure", async () => {
+  test("the server's answer carries the reason and the batch; anything else reads as a plain failure", async () => {
     const real = globalThis.fetch;
     const answer = (body: unknown) => { globalThis.fetch = (async () => Response.json(body, { status: 404 })) as unknown as typeof fetch; };
     try {
-      answer({ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID, 7] });
-      expect(await failReason("/api/attachments/x")).toEqual({ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID] });
+      answer({ error: MISSING.deleted, reason: "deleted", batch: BATCH });
+      expect(await failReason("/api/attachments/x")).toEqual({ error: MISSING.deleted, reason: "deleted", batch: BATCH });
       answer({ nope: 1 });
       expect(await failReason("/api/attachments/x")).toEqual({ error: loadFailed() });
     } finally {
@@ -92,19 +92,18 @@ describe("an image whose chats are all in the trash", () => {
     }
   });
 
-  test("the placeholder says why in plain words and offers Restore; no link to the deleted chat, which has no page until it is back", () => {
-    const html = renderToStaticMarkup(<TrashedActions failure={{ error: MISSING.trashed, reason: "trashed", batch: BATCH, sessions: [SID] }} onRestored={() => {}} />);
-    expect(MISSING.trashed).toBe("This image is in the trash: every chat that showed it was deleted.");
-    expect(html).toContain(">Restore</button>");
-    expect(html).not.toContain("#/sessions/");
-  });
-
-  test("after Restore, Locate opens the chat it came back with in Workspace, reopening it when it is not open", () => {
-    expect(renderToStaticMarkup(<LocateLink session={SID} />)).toBe(`<a href="#/workspace?chat=${SID}&amp;reopen=1" class="text-xs underline">Locate its chat</a>`);
-  });
-
-  test("no actions for an image that is missing for another reason", () => {
-    expect(renderToStaticMarkup(<TrashedActions failure={{ error: MISSING.removed }} onRestored={() => {}} />)).toBe("");
+  test("an Indonesian owner reads the reason in Indonesian; unknown text stays as is", () => {
+    const why = (missing: string) => renderToStaticMarkup(<ImageGrid images={[{ mime: "image/png", missing }]} />);
+    setCurrentLang("id");
+    try {
+      expect(why(MISSING.removed)).toContain("Gambar ini sudah tidak ada di komputer ini.");
+      expect(why(MISSING.tooLarge)).toContain("Gambar ini terlalu besar untuk disimpan.");
+      expect(why(MISSING.unreadable)).toContain("Gambar ini tidak bisa dibaca.");
+      expect(why(MISSING.deleted)).toContain("Gambar ini Anda hapus.");
+      expect(why("Something else.")).toContain("Something else.");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 });
 

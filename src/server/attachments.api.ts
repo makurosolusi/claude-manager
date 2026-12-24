@@ -2,7 +2,7 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { imagesOfContent } from "../attachments/attachments.blocks.ts";
 import { blobPath, listFor, parseCursor } from "../attachments/attachments.store.ts";
 import { thumbFor } from "../attachments/attachments.thumbs.ts";
-import { isLiveBlob, trashedWhere } from "../attachments/attachments.trash.ts";
+import { blobUse } from "../attachments/attachments.trash.ts";
 import { ATTACHMENTS_API, MISSING, SHA256_KEY, TRANSCRIPT_KEY } from "../attachments/attachments.types.ts";
 import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
 import { sniffImage } from "../workspace.image.ts";
@@ -17,16 +17,10 @@ export const MAX_LINE_BYTES = 64 * 1024 * 1024;
 const CHUNK = 256 * 1024;
 const NEWLINE = 0x0a;
 const HTTP = { badRequest: 400, forbidden: 403, notFound: 404, notAllowed: 405, tooLarge: 413 } as const;
-/** A blob never changes under its sha; a transcript line never changes once written, but its key is not a hash. */
-const CACHE = { blob: "private, max-age=31536000, immutable", transcript: "private, max-age=86400" } as const;
+/** A blob never changes under its sha; a transcript line never changes once written, but its key is not a hash. A blob no live message names may be purged, so it is not kept. */
+const CACHE = { blob: "private, max-age=31536000, immutable", unnamed: "private, no-store", transcript: "private, max-age=86400" } as const;
 
 const fail = (status: number, error: string, more: object = {}) => Response.json({ error, ...more }, { status, headers: { "cache-control": "no-store" } });
-
-/** A blob no live chat shows: the trash batch and chats that hold it, so the page offers Restore and Locate. */
-function trashed(sha: string): Response {
-  const where = trashedWhere(sha);
-  return fail(HTTP.notFound, MISSING.trashed, { reason: "trashed", ...(where ?? {}) });
-}
 
 function image(bytes: Uint8Array, cache: string): Response {
   const type = sniffImage(bytes);
@@ -68,9 +62,10 @@ async function serve(key: string, thumb: ThumbFor | null): Promise<Response> {
   if (SHA256_KEY.test(key)) {
     const file = Bun.file(blobPath(key));
     if (!(await file.exists())) return fail(HTTP.notFound, MISSING.removed);
-    if (!isLiveBlob(key)) return trashed(key); // every chat that showed it is in the trash (or deleted it): back on restore
-    const small = thumb ? await thumb(key) : null; // checked live first, so a trashed image never gets a thumbnail built
-    return image(new Uint8Array(await Bun.file(small ?? blobPath(key)).arrayBuffer()), CACHE.blob);
+    const use = blobUse(key);
+    if (use.deletedIn) return fail(HTTP.notFound, MISSING.deleted, { reason: "deleted", batch: use.deletedIn }); // the page offers Restore
+    const small = thumb ? await thumb(key) : null; // checked first, so a deleted picture never gets a thumbnail built
+    return image(new Uint8Array(await Bun.file(small ?? blobPath(key)).arrayBuffer()), use.live ? CACHE.blob : CACHE.unnamed);
   }
   const m = TRANSCRIPT_KEY.exec(key);
   if (!m) return fail(HTTP.badRequest, "attachment key: expected a sha256 or a transcript key");
