@@ -1,12 +1,15 @@
-// What the quick search finds beyond pages and settings: projects, chats (title and what was said), tasks, notes, reminders and the
-// files of the open project, as palette rows. Each source is asked on its own: one that fails never hides the others.
+// What the quick search finds beyond pages and settings: projects, chats (title and what was said), tasks, notes, documents, memory,
+// reminders and the files of the open project, as palette rows. Each source is asked on its own: one that fails never hides the others.
 import { useEffect, useMemo, useState } from "react";
-import { AlarmClock, File, FolderGit2, ListTodo, MessageSquare, NotebookPen } from "lucide-react";
+import { AlarmClock, Brain, File, FileText, FolderGit2, ListTodo, MessageSquare, NotebookPen } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { SessionRow } from "../../server/dashboard.types.ts";
 import { taskRef, type Task } from "../../tasks/tasks.types.ts";
-import { hitHref, useChatSearch, type ChatHit } from "./chat.search.client.ts";
+import { hitHref, readingText, useChatSearch, type ChatHit } from "./chat.search.client.ts";
 import { REOPEN_PARAM } from "./chat.reopen.ts";
+import { copyText } from "./copy.text.ts";
+import { documentHref, documentsReadingText, memoryCopyTexts, noteHint, noteHref, useMemorySearch, type MemoryHit } from "./memory.search.client.ts";
+import type { VerbToast } from "./palette.verbs.ts";
 import { hashHref, parseHash } from "./hash.route.ts";
 import { listNotes } from "./notes.client.ts";
 import { noteHeading } from "./notes.float.ts";
@@ -24,7 +27,7 @@ import { rowTitle } from "./workspace.title.ts";
 /** Shorter queries find half of everything. */
 const MIN_CHARS = 2;
 const DEBOUNCE_MS = 200;
-const MAX = { chats: 6, titles: 4, tasks: 4, notes: 3, reminders: 3, files: 4, projects: 4 } as const;
+const MAX = { chats: 6, titles: 4, tasks: 4, notes: 3, reminders: 3, files: 4, projects: 4, documents: 4, memory: 4 } as const;
 const folderOf = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 export const projectRows = (roots: readonly WorkspaceRoot[], q: string): PaletteItem[] =>
@@ -53,7 +56,25 @@ const taskRows = (tasks: readonly Pick<Task, "id" | "title" | "status" | "cwd">[
 export const reminderRows = (list: readonly Reminder[], q: string): PaletteItem[] =>
   list.filter((r) => wordHit(q, wordsOf(r.text)) === 2).slice(0, MAX.reminders).map((r) => ({ id: `r:${r.id}`, group: "Reminders", label: r.text, hint: fmtDueExact(r.due), href: hashHref("/reminders", { q: r.id }), icon: AlarmClock }));
 
-export interface PaletteFound { items: PaletteItem[]; busy: boolean; reading: boolean; failed: boolean }
+/** Documents and notes by any shared words; tasks are left to the Tasks rows, so none is listed twice. */
+export function memoryRows(hits: readonly MemoryHit[], notify: (t: VerbToast) => void, copy: (text: string) => Promise<void> = copyText): PaletteItem[] {
+  const t = memoryCopyTexts();
+  const documents = hits.filter((h) => h.source === "document").slice(0, MAX.documents).map((h): PaletteItem => {
+    const href = documentHref(h);
+    const row: PaletteItem = { id: `md:${h.project}:${h.ref}`, group: "Documents", label: h.title || folderOf(h.ref), hint: `${h.projectName} · ${h.ref}`, said: { line: h.text, marks: [] }, href, icon: FileText };
+    if (href) return row;
+    return { ...row, hint: `${h.ref} · ${t.copy}`, run: () => void copy(h.ref).then(
+      () => notify({ tone: "success", text: t.copied }),
+      (e: unknown) => notify({ tone: "danger", text: `${t.notCopied} ${h.ref}: ${e instanceof Error ? e.message : String(e)}` }),
+    ) };
+  });
+  const notes = hits.filter((h) => h.source === "owner" || h.source === "decision" || h.source === "note").slice(0, MAX.memory)
+    .map((h): PaletteItem => ({ id: `mn:${h.project}:${h.ref}`, group: "Memory", label: h.text, hint: noteHint(h), href: noteHref(h), icon: Brain }));
+  return [...documents, ...notes];
+}
+
+/** `reading`: what to say while something is still being read; "" when all is read. */
+export interface PaletteFound { items: PaletteItem[]; busy: boolean; reading: string; failed: boolean }
 
 /** Reads once while the palette is open; undefined until it is there, null when it failed. */
 function useOnce<T>(read: () => Promise<T>): T | null | undefined {
@@ -81,12 +102,13 @@ function useAsked(q: string, ask: (q: string) => Promise<PaletteItem[]>): { item
   return q ? got : { items: [], failed: false };
 }
 
-export function usePaletteFound(query: string, managers: readonly ManagerRow[], sessions: readonly SessionRow[]): PaletteFound {
+export function usePaletteFound(query: string, managers: readonly ManagerRow[], sessions: readonly SessionRow[], notify: (t: VerbToast) => void): PaletteFound {
   const trimmed = query.trim();
   const q = trimmed.length >= MIN_CHARS ? trimmed : "";
   const names = useMemo(() => readNames(), []);
   const root = useMemo(() => parseHash(location.hash).params.get("root") ?? readLastRoot(), []);
   const said = useChatSearch(q, { limit: MAX.chats });
+  const memory = useMemorySearch(q);
   const roots = useOnce(listRoots);
   const reminders = useOnce(() => fetchReminders("open").then((r) => r.items));
   const tasks = useAsked(q, (x) => fetchTasks({ q: x, docs: "hide", limit: MAX.tasks }).then((p) => taskRows(p.items)));
@@ -94,8 +116,9 @@ export function usePaletteFound(query: string, managers: readonly ManagerRow[], 
   const open = offeredFileOpener();
   const files = useProjectSearch(root ?? "", open && root ? q : "");
   const items = useMemo((): PaletteItem[] => (q ? [
-    ...projectRows(roots ?? [], q), ...titleRows(q, managers, sessions, names), ...hitRows(said.hits, q, names), ...tasks.items, ...notes.items, ...reminderRows(reminders ?? [], q),
+    ...projectRows(roots ?? [], q), ...titleRows(q, managers, sessions, names), ...hitRows(said.hits, q, names), ...tasks.items, ...notes.items, ...memoryRows(memory.hits, notify), ...reminderRows(reminders ?? [], q),
     ...files.hits.filter((f) => f.kind === "file").slice(0, MAX.files).map((f): PaletteItem => ({ id: `f:${f.path}`, group: "Files", label: folderOf(f.path), hint: f.path.split("/").slice(0, -1).join("/"), href: "", icon: File, run: () => open?.(f.path) })),
-  ] : titleRows("", managers, sessions, names)), [q, roots, managers, sessions, names, said, tasks.items, notes.items, reminders, files.hits, open]);
-  return { items, busy: said.busy, reading: said.reading, failed: said.failed || tasks.failed || notes.failed || roots === null || reminders === null || (!!q && !!files.error) };
+  ] : titleRows("", managers, sessions, names)), [q, roots, managers, sessions, names, said, tasks.items, notes.items, memory.hits, notify, reminders, files.hits, open]);
+  const reading = said.reading ? readingText() : memory.reading ? documentsReadingText() : "";
+  return { items, busy: said.busy || memory.busy, reading, failed: said.failed || memory.failed || tasks.failed || notes.failed || roots === null || reminders === null || (!!q && !!files.error) };
 }

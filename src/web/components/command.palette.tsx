@@ -8,7 +8,7 @@ import { useVerbLists, verbItems, type VerbToast } from "@/lib/palette.verbs.ts"
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { HitLine } from "@/components/chat.hit.line.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { readingText, SEARCH_EVENT } from "@/lib/chat.search.client.ts";
+import { SEARCH_EVENT } from "@/lib/chat.search.client.ts";
 import { usePaletteFound } from "@/lib/palette.found.ts";
 import { cn } from "@/lib/cn.ts";
 import { colorOf } from "@/lib/divisions.view.ts";
@@ -30,7 +30,7 @@ const SAY = words(
     move: "move", open: "open", close: "close",
     groups: {
       Actions: "Actions", Pages: "Pages", Settings: "Settings", Projects: "Projects", Chats: "Chats", Tasks: "Tasks",
-      Notes: "Notes", Reminders: "Reminders", Files: "Files", Managers: "Managers", Agents: "Agents", Divisions: "Divisions",
+      Notes: "Notes", Documents: "Documents", Memory: "Memory", Reminders: "Reminders", Files: "Files", Managers: "Managers", Agents: "Agents", Divisions: "Divisions",
     },
   },
   {
@@ -41,7 +41,7 @@ const SAY = words(
     move: "pindah", open: "buka", close: "tutup",
     groups: {
       Actions: "Aksi", Pages: "Halaman", Settings: "Pengaturan", Projects: "Proyek", Chats: "Chat", Tasks: "Tugas",
-      Notes: "Catatan", Reminders: "Pengingat", Files: "File", Managers: "Manager", Agents: "Agent", Divisions: "Divisi",
+      Notes: "Catatan", Documents: "Dokumen", Memory: "Ingatan", Reminders: "Pengingat", Files: "File", Managers: "Manager", Agents: "Agent", Divisions: "Divisi",
     },
   },
 );
@@ -81,7 +81,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
   const id = useId();
   const data = usePaletteData(state.query);
   const { managers, team } = data;
-  const found = usePaletteFound(state.query, managers, data.sessions);
+  const found = usePaletteFound(state.query, managers, data.sessions, notify);
   const failed = data.failed || found.failed;
   const t = SAY();
   const actions = useMemo(() => [...paletteActions(), shortcutsRow()], []);
@@ -109,7 +109,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
     else if (e.key === "Enter") { e.preventDefault(); if (items.length) go(active); else eager.current = found.busy; }
   };
-  const nothing = found.busy ? t.searching : found.reading ? readingText() : t.nothing;
+  const nothing = found.busy ? t.searching : found.reading || t.nothing;
   return (
     <div className="flex max-h-[min(32rem,80dvh)] flex-col">
       <input
@@ -160,7 +160,7 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
           {items.length ? t.count(items.length) : nothing}
           {failed && ` ${t.partial}`}
         </p>
-        {items.length > 0 && (found.reading || failed) && <p aria-hidden className="px-3 py-2 text-xs text-muted-foreground">{found.reading ? readingText() : t.partial}</p>}
+        {items.length > 0 && (found.reading || failed) && <p aria-hidden className="px-3 py-2 text-xs text-muted-foreground">{found.reading || t.partial}</p>}
       </div>
       <div aria-hidden className="flex shrink-0 items-center gap-4 border-t px-4 py-2 text-[11px] text-muted-foreground max-sm:hidden">
         <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> {t.move}</span>

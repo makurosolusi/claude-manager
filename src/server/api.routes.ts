@@ -66,6 +66,7 @@ import { tokenSaverModule } from "./token.saver.api.ts";
 import { notesModule } from "./notes.api.ts";
 import { recordingsModule } from "./recordings.api.ts";
 import { searchModule } from "./search.api.ts";
+import { memoryModule } from "./memory.api.ts";
 import { boardModule } from "./board.api.ts";
 import { checkedModule } from "./checked.api.ts";
 import { browserModule } from "./browser.api.ts";
@@ -151,6 +152,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   habitsModule, // /api/habits[/rules|/act]
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
   searchModule, // /api/search and /api/search/last (exact paths, read-only)
+  memoryModule, // /api/memory/search (exact path, read-only)
   recordingsModule, // /api/recordings[/active|/:note[/parts|/state|/retry|/audio[/:n]]] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
   centralModule, // /api/central (exact path; GET overview, POST open)
