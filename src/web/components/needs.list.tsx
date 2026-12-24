@@ -14,13 +14,13 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { originOf, splitByChat } from "@/lib/need.origin.ts";
 import { useNeeds, type NeedsState } from "@/lib/needs.store.ts";
 import { useNow } from "@/lib/now.ts";
 import { acceptAll, needRow, needsNote } from "@/lib/overview.suggest.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import { asOf, failOf } from "@/lib/workspace.dock.read.ts";
 import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
-import { chatTitle } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
 
 // The "Needs you" list (docs/plans/improve-backbone.md §3) as the Overview's first card, on the Tasks page and on the Needs you page: the
@@ -33,11 +33,13 @@ const SAY = words(
     putOff: "Put off", back: (at: string) => `back ${at}`, bringBack: "Bring back", bringBackNamed: (title: string) => `Bring back: ${title}`,
     hidden: (n: number) => `${n} put off; back by itself at the time you chose.`, undo: "Undo", later: (n: number) => `${n} later`, thisChat: "This chat",
     needs: "Needs you", thing: "thing waiting for you", things: "things waiting for you", also: "Also waiting", seeAll: (n: number) => `See all ${n}`,
+    elsewhere: "From elsewhere",
   },
   {
     putOff: "Ditunda", back: (at) => `kembali ${at}`, bringBack: "Munculkan lagi", bringBackNamed: (title) => `Munculkan lagi: ${title}`,
     hidden: (n) => `${fmtInt(n)} ditunda; muncul sendiri pada waktu yang Anda pilih.`, undo: "Batalkan", later: (n) => `${fmtInt(n)} ditunda`, thisChat: "Chat ini",
     needs: "Menunggu Anda", thing: "hal menunggu Anda", things: "hal menunggu Anda", also: "Juga menunggu", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
+    elsewhere: "Dari tempat lain",
   },
 );
 
@@ -89,21 +91,23 @@ interface RowsProps {
   onLeave?: () => void;
   /** A very long row is cut to a few lines, with "Show all". */
   fold?: boolean;
+  /** Names the list and its pager when it is not the whole "Needs you". */
+  label?: string;
 }
 
 /** The rows of `items`; approvals get what they are about from the pending ones. */
-function NeedRows({ items, chat, readOnly, now, actions, onLeave, fold }: RowsProps) {
+function NeedRows({ items, chat, readOnly, now, actions, onLeave, fold, label }: RowsProps) {
   const chats: readonly ManagerRow[] = useManagerRows() ?? [];
   const { approvals, requests } = useInbox();
   const taskHref = useTaskHref();
   const who = (id: string | null) => {
-    if (id && id === chat) return SAY().thisChat;
+    if (id && id === chat) return { who: SAY().thisChat };
     const m = chats.find((c) => c.id === id);
-    return m && chatTitle(m);
+    return m && { who: originOf(m), animal: m.animal };
   };
   return (
-    <ul aria-label={SAY().needs} className="flex min-w-0 flex-col divide-y">
-      {items.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} who={who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} fold={fold} chats={chats} open={chat} />)}
+    <ul aria-label={label ?? SAY().needs} className="flex min-w-0 flex-col divide-y">
+      {items.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} {...who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} fold={fold} chats={chats} open={chat} />)}
     </ul>
   );
 }
@@ -113,7 +117,24 @@ function NeedPages(p: RowsProps) {
   const box = useRef<HTMLDivElement>(null);
   const keys = useStill(p.items.map((i) => i.key), () => box.current);
   const { visible, pager } = usePager(inKeyOrder(p.items, keys, (i) => i.key), NEEDS_PAGE);
-  return <div ref={box} className="flex min-w-0 flex-col gap-2"><NeedRows {...p} items={visible} fold /><Pager {...pager} label={SAY().needs} /></div>;
+  return <div ref={box} className="flex min-w-0 flex-col gap-2"><NeedRows {...p} items={visible} fold /><Pager {...pager} label={p.label ?? SAY().needs} /></div>;
+}
+
+/** Beside a chat: its own items first, then what comes from elsewhere under a heading, each with its own pages. */
+export function NeedGroups(p: RowsProps & { chat: string }) {
+  const { own, others } = splitByChat(p.items, p.chat);
+  const t = SAY();
+  return (
+    <>
+      {own.length > 0 && <NeedPages {...p} items={own} />}
+      {others.length > 0 && (
+        <div className="flex min-w-0 flex-col gap-2">
+          <h3 className="text-sm font-semibold">{t.elsewhere} <span className="text-muted-foreground tabular-nums">{fmtInt(others.length)}</span></h3>
+          <NeedPages {...p} items={others} label={t.elsewhere} />
+        </div>
+      )}
+    </>
+  );
 }
 
 /** On a page of its own: the longer list, and more on demand. */
@@ -142,7 +163,9 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
         {actions.said}
         {line}
         {!readOnly && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
-        {count > 0 && <NeedPages items={view!.items} chat={chat} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} />}
+        {count > 0 && (chat
+          ? <NeedGroups items={view!.items} chat={chat} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} />
+          : <NeedPages items={view!.items} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} />)}
         {foot}
       </>
     ),

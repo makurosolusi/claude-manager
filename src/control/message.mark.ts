@@ -21,6 +21,9 @@ const HOST_PREFIX = "[claude-manager] ";
 const HANDOVER_RE = /^\s*You are (now |taking over as )?(the )?manager\b/i;
 const TITLE_MARK_RE = /^\[claude-manager\] Message sent with the command line by (cli|manager:[^\s:]{1,56}):\s*/;
 
+/** The sender header of another computer's manager (peer.identity.ts, which imports this file) or, at the end, one a stored title cut off. */
+const PEER_HEADER_RE = /^\s*\[From (?:manager "|principal )[^\]\n]*(?:not an owner order\]\s*|$)/;
+
 /** How the first message to a started manager opens (host.brain.inject.ts `withSummary`): who it is, then app blocks, then the message itself. */
 const FIRST_TURN_RE = /^You are [^\n]{1,200}, machine [^\n]{1,100}, project [^\n]{1,100}\.\n\n/;
 /** The paragraph each of those app blocks ends with, or is. */
@@ -38,12 +41,14 @@ export function withoutBriefing(text: string): string {
 /**
  * The text a chat or session title is made from: a command's message without its mark, a host note (approval, reminder,
  * restart…) as a short label instead of its raw text, a manager hand-over brief as "" (no topic: the caller falls back to
- * "<role> <project>"), anything else as it is. Pure, so old stored titles read clean too.
+ * "<role> <project>"), another computer's message without its sender header, anything else as it is. Pure, so old stored
+ * titles read clean too.
  */
 export function titleText(raw: string): string {
   const text = withoutBriefing(raw);
-  const own = text.replace(TITLE_MARK_RE, "");
-  if (own !== text || !text.startsWith(HOST_PREFIX)) return HANDOVER_RE.test(own) ? "" : own;
+  const unmarked = text.replace(TITLE_MARK_RE, "");
+  const own = unmarked.replace(PEER_HEADER_RE, "");
+  if (unmarked !== text || !text.startsWith(HOST_PREFIX)) return HANDOVER_RE.test(own) ? "" : own;
   const rest = text.slice(HOST_PREFIX.length);
   return NOTE_LABELS.find(([re]) => re.test(rest))?.[1] ?? "Host note";
 }

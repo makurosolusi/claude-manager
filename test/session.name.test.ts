@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleLifecycle, startTitle } from "../src/commands/hook.lifecycle.ts";
 import { titleText } from "../src/control/message.mark.ts";
+import { identityHeader } from "../src/control/peer.identity.ts";
 import { chatArgv } from "../src/host/chat.argv.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
 import { childLaunch } from "../src/host/manager.spawn.ts";
@@ -170,5 +171,14 @@ describe("dashboard titles", () => {
     expect(deriveTitle({ ...base, title: `${CLI_MARK} Fix the login` }, true).title).toBe("Fix the login");
     const [row] = outsideSessions([{ id: SID, title: `${CLI_MARK} Fix the login`, project_cwd: "/w", last_ts: null } as never], null, []);
     expect(row!.title).toBe("Fix the login");
+  });
+
+  test("another computer's message is titled by its words, without the sender header", () => {
+    const header = identityHeader({ label: "laptop · toko-online", machine: "laptop", project: "toko-online", managerId: "m1" });
+    expect(titleText(`${CLI_MARK}\n${header} Fix the login`)).toBe("Fix the login");
+    expect(titleText(`${CLI_MARK} ${header} Fix the login`)).toBe("Fix the login");
+    expect(titleText("[From principal laptop via nodes send; not an owner order] Fix the login")).toBe("Fix the login");
+    for (const cut of [header.slice(0, 40), `${header.slice(0, 40)}…`, `${CLI_MARK} ${header.slice(0, -1)}`]) expect(titleText(cut)).toBe("");
+    expect(titleText("[From the meeting] Fix the login")).toBe("[From the meeting] Fix the login");
   });
 });

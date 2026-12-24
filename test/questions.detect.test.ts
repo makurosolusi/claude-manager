@@ -79,6 +79,32 @@ describe("asksIn: no false alarm", () => {
     ["nothing at all", ""],
   ])("%s", (_, reply) => expect(asksIn(reply)).toEqual([]));
 
+  const report = "ada lima usulan pembaruan pustaka di GitHub. Empat lulus pemeriksaan, satu gagal. Saya masukkan ke laporan, tidak saya sentuh.";
+  test.each([
+    ["on the heading's line", `Menunggu Bapak: ${report}`],
+    ["as a list item", `## Menunggu Bapak\n- ${report}`],
+    ["in English", "Waiting on you: five updates are open. I have not touched them."],
+    ["what it did not do", "Menunggu Bapak:\n- Lima usulan pembaruan. Sudah saya catat di laporan."],
+  ])("a report under the heading is no question: %s", (_, reply) => expect(asksIn(reply)).toEqual([]));
+
+  test.each([
+    "Rilis 3.32.0",
+    "Izin GitHub",
+    "Buka Settings lalu izinkan mikrofon",
+    "Saya butuh token baru",
+    "Token GitHub: saya tunggu",
+    "Saya tidak bisa masuk tanpa token baru",
+    "Saya sudah siapkan rilisnya, tinggal Anda setujui",
+    "Saya sudah cek. Lanjut rilis?",
+    "Saya sudah cek dua pilihan. Saran saya: yang pertama",
+    "I need a new token",
+    "I cannot sign in without a token",
+  ])("stays a question under the heading: %s", (entry) => expect(asksIn(`Menunggu Bapak:\n- ${entry}`)).toHaveLength(1));
+
+  test("a note below a list item does not turn it into a report", () => {
+    expect(texts("Menunggu Bapak:\n- Nama domain\n  Saya sudah cek dua.")).toEqual(["Nama domain"]);
+  });
+
   test("a huge reply is read quickly", () => {
     const from = performance.now();
     asksIn(`${"[".repeat(60_000)}\n${"“".repeat(60_000)}\n${"a? ".repeat(30_000)}`);
