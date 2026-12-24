@@ -14,9 +14,10 @@ const VAULT_SERVICE = "claude-manager";
 /**
  * Folders of the state folder no agent session may open: the secret file store, people's recorded voices with their text
  * (notes.rec.store.ts), the private chat between people, and `peers` (this device's identity keys, other devices' messages and
- * files; the `peers` commands and tools read it inside their own process and never name it in a call).
+ * files; the `peers` commands and tools read it inside their own process and never name it in a call), and the owner's
+ * unsent ideas (ideas.store.ts).
  */
-const VAULT_DIRS = ["secrets", "recordings", "people-chat", "peers"];
+const VAULT_DIRS = ["secrets", "recordings", "people-chat", "peers", "ideas"];
 const STATE_DIR = ".claude-manager";
 /**
  * `security` subcommands that print or delete Keychain items, and `-i`, which runs them from stdin where this check can't

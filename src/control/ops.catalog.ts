@@ -97,7 +97,12 @@ const CONSENT = "the owner's own consent: an agent answering it would approve it
 const VOICES = "owner only, dashboard only: people's voices; the route refuses agent callers";
 const PEOPLE_CHAT = "owner only, dashboard only: private messages between people; the route refuses agent callers";
 const IMAGE_DELETE ="dashboard only: the owner deletes stored chat images; the route refuses agent callers";
+const IDEAS = "owner only, dashboard only: the ideas he has not sent yet are his alone; the route refuses agent callers";
 export const EXEMPT: readonly Exempt[] = [
+  { method: "POST", path: "/api/ideas", reason: IDEAS },
+  { method: "PATCH", path: "/api/ideas/:id", reason: IDEAS },
+  { method: "DELETE", path: "/api/ideas/:id", reason: IDEAS },
+  { method: "POST", path: "/api/ideas/:id/take", reason: IDEAS },
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
   { method: "POST", path: "/api/needs/answer", reason: CONSENT },
   { method: "POST", path: "/api/needs/undo", reason: CONSENT },
