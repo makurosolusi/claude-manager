@@ -9,7 +9,11 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, mergeFeed, shownSources, type SourceState, toggleShown } from "@/lib/activity.feed.ts";
+import { WorkPanel } from "@/components/work.panel.tsx";
+import { WorkRow } from "@/components/work.row.tsx";
+import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, mergeFeed, mergeFirstPage, shownSources, type SourceState, toggleShown } from "@/lib/activity.feed.ts";
+import { fetchWork, type WorkRowItem } from "@/lib/work.client.ts";
+import type { WorkItem } from "../../work/work.types.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
@@ -24,39 +28,52 @@ import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 const AUDIT_SIZE = 50;
 const SAY = words(
   {
-    source: { notices: "What happened", decisions: "Decisions", answers: "Answers", reminders: "Reminders" },
+    source: { work: "Work", notices: "What happened",decisions: "Decisions", answers: "Answers", reminders: "Reminders" },
     show: "Show", all: "All", decision: "Decision", openChat: "Open chat", allDecisions: "All decisions", reminder: "Reminder", openReminders: "Open reminders",
     load: (source: string) => `load ${source.toLowerCase()}`, skipped: "Skipped here.", retry: "Try again", loading: "Loading…", more: "Show more",
     quiet: "All quiet", quietLine: "What agents did, managers' decisions, your answers and reminder changes show here.",
+    workLine: "What each manager and helper did shows here.",
   },
   {
-    source: { notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
+    source: { work: "Pekerjaan", notices: "Yang terjadi",decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
     show: "Tampilkan", all: "Semua", decision: "Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka pengingat",
     load: (source) => `memuat ${source.toLowerCase()}`, skipped: "Dilewati di sini.", retry: "Coba lagi", loading: "Memuat…", more: "Tampilkan lebih banyak",
     quiet: "Sedang tenang", quietLine: "Yang dilakukan agent, keputusan manager, jawaban Anda, dan perubahan pengingat muncul di sini.",
+    workLine: "Yang dikerjakan setiap manager dan pembantu muncul di sini.",
   },
 );
 const LINK = "focus-ring-inset inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11";
 
-/** The three sources that page over the network; answers come from `useAnswerRows`. */
+/** The sources that page over the network; answers come from `useAnswerRows`. */
 type Net = Exclude<FeedSource, "answers">;
-const NET: readonly Net[] = ["notices", "decisions", "reminders"];
-interface Slot { items: unknown[]; next?: number; done: boolean; error?: string }
+const NET: readonly Net[] = ["work", "notices", "decisions", "reminders"];
+type Cursor = number | string;
+interface Slot { items: unknown[]; next?: Cursor; done: boolean; error?: string }
 type Slots = Partial<Record<Net, Slot>>;
-interface Page { items: unknown[]; next?: number }
+interface Page { items: unknown[]; next?: Cursor }
 
-/** One page of a source; `cursor` is the audit page (1-based) or the `before` offset, undefined for the first page. */
-const FETCH: Record<Net, (cursor?: number) => Promise<Page>> = {
+/** One page of a source; `cursor` is the audit page (1-based), the `before` offset or the work cursor, undefined for the first page. */
+const FETCH: Record<Net, (cursor?: Cursor) => Promise<Page>> = {
+  work: (cursor) => fetchWork(cursor as string | undefined),
   notices: async (cursor) => {
-    const page = cursor ?? 1;
+    const page = (cursor as number | undefined) ?? 1;
     const r = await getJson<AuditResponse>("/api/policy/audit", { since: sinceFor("all"), page, size: AUDIT_SIZE });
     return { items: r.items, next: page * AUDIT_SIZE < r.total ? page + 1 : undefined };
   },
-  decisions: (cursor) => fetchDecisions({}, cursor),
+  decisions: (cursor) => fetchDecisions({}, cursor as number | undefined),
   reminders: (cursor) => getJson<ReminderHistory>(REMINDER_HISTORY_PATH, { before: cursor }),
 };
 
+/** What makes a loaded row the same one after a refresh. */
+const ROW_ID: Record<Net, (row: unknown) => string> = {
+  work: (r) => (r as WorkItem).id,
+  notices: (r) => (r as AuditRow).id,
+  decisions: (r) => (r as DecisionRecord).id,
+  reminders: (r) => { const l = r as ReminderHistory["items"][number]; return `${l.at}-${l.id}-${l.op}`; },
+};
+
 const ADAPT: Record<Net, (items: unknown[]) => FeedItem[]> = {
+  work: (i) => fromWork(i as WorkItem[]),
   notices: (i) => fromAudit(i as AuditRow[]),
   decisions: (i) => fromDecisions(i as DecisionRecord[]),
   reminders: (i) => fromReminders(i as ReminderHistory["items"]),
@@ -101,8 +118,9 @@ function DecisionItem({ r }: { r: DecisionRecord }) {
   );
 }
 
-function FeedRow({ item }: { item: FeedItem }) {
+function FeedRow({ item, onOpen }: { item: FeedItem; onOpen: (row: WorkRowItem) => void }) {
   switch (item.source) {
+    case "work": return <WorkRow item={item.item} onOpen={onOpen} />;
     case "notices": return <NoticeRow group={item.group} />;
     case "answers": return <AnswerItem r={item.answer} />;
     case "decisions": return <DecisionItem r={item.record} />;
@@ -116,11 +134,15 @@ function FeedRow({ item }: { item: FeedItem }) {
   }
 }
 
-/** Logs › All: what happened, manager decisions, your answers and reminder changes in one newest-first timeline. Not tied to the time-range picker. */
-export function ActivityAll({ tick }: { tick: number }) {
+/**
+ * Logs › All: work done, what happened, manager decisions, your answers and reminder changes in one newest-first timeline.
+ * `only` shows one source without the chips (Logs › Work). Not tied to the time-range picker.
+ */
+export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource }) {
   const route = useHashRoute();
-  const shown = shownSources(route.params);
+  const shown = only ? [only] : shownSources(route.params);
   const showKey = shown.join(",");
+  const [open, setOpen] = useState<WorkRowItem>();
   const [slots, setSlots] = useState<Slots>({});
   const slotsRef = useRef<Slots>({});
   const busy = useRef(new Set<Net>());
@@ -142,20 +164,36 @@ export function ActivityAll({ tick }: { tick: number }) {
     const cur = slotsRef.current[src];
     try {
       const page = await FETCH[src](cur?.next);
-      if (g === gen.current) put(src, { items: [...(cur?.items ?? []), ...page.items], next: page.next, done: page.next === undefined });
+      // Read again: a refresh may have put newer rows on top while this page was on its way.
+      if (g === gen.current) put(src, { items: [...(slotsRef.current[src]?.items ?? []), ...page.items], next: page.next, done: page.next === undefined });
     } catch (e) {
-      if (g === gen.current) put(src, { items: cur?.items ?? [], done: true, error: COULDNT()(SAY().load(SAY().source[src]), (e as Error).message) });
+      if (g === gen.current) put(src, { items: slotsRef.current[src]?.items ?? [], done: true, error: COULDNT()(SAY().load(SAY().source[src]), (e as Error).message) });
     } finally {
       if (g === gen.current) busy.current.delete(src);
+    }
+  };
+  /** Puts a fresh first page on top of what is loaded, so the list keeps its pages and its scroll position. */
+  const refresh = async (src: Net) => {
+    const g = gen.current;
+    try {
+      const page = await FETCH[src]();
+      const cur = slotsRef.current[src];
+      if (g === gen.current && cur) put(src, { ...cur, items: mergeFirstPage(cur.items, page.items, ROW_ID[src]), error: undefined });
+    } catch (e) {
+      const cur = slotsRef.current[src];
+      if (g === gen.current && cur) put(src, { ...cur, done: true, error: COULDNT()(SAY().load(SAY().source[src]), (e as Error).message) });
     }
   };
 
   useEffect(() => {
     gen.current++;
     busy.current.clear();
-    slotsRef.current = {};
-    setSlots({});
-    for (const src of NET) if (shown.includes(src)) void loadNext(src);
+    for (const src of NET) {
+      const cur = slotsRef.current[src];
+      const keep = shown.includes(src) && cur && !cur.error;
+      if (!keep) put(src, undefined);
+      if (shown.includes(src)) void (keep ? refresh(src) : loadNext(src));
+    }
   }, [tick]);
   useEffect(() => {
     for (const src of NET) if (shown.includes(src) && !slotsRef.current[src]) void loadNext(src);
@@ -191,7 +229,7 @@ export function ActivityAll({ tick }: { tick: number }) {
   const sections = daySections(list.visible, Date.now());
   return (
     <div className="flex flex-col gap-3">
-      <FeedChips shown={shown} onToggle={toggle} onAll={() => { location.hash = hashHref(route.path, { show: undefined }); }} />
+      {!only && <FeedChips shown={shown} onToggle={toggle} onAll={() => { location.hash = hashHref(route.path, { show: undefined }); }} />}
       {errors.map((src) => (
         <div key={src} role="alert" className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-tone-danger-fg">{src === "answers" ? answers.error : slots[src as Net]?.error} {SAY().skipped}</span>
@@ -200,18 +238,19 @@ export function ActivityAll({ tick }: { tick: number }) {
       ))}
       {loading && <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>}
       {!loading && sections.length === 0 && merged.more.length === 0 && (
-        <EmptyState size="compact" bot="manager" title={SAY().quiet} line={SAY().quietLine} />
+        <EmptyState size="compact" bot="manager" title={SAY().quiet} line={only === "work" ? SAY().workLine : SAY().quietLine} />
       )}
       {sections.map((day) => (
         <section key={day.key} aria-label={day.label} className="rounded-lg border bg-card px-4 py-3">
           <h3 className="text-sm font-semibold">{day.label}</h3>
-          <ul className="flex flex-col divide-y">{day.items.map((item) => <FeedRow key={item.key} item={item} />)}</ul>
+          <ul className="flex flex-col divide-y">{day.items.map((item) => <FeedRow key={item.key} item={item} onOpen={setOpen} />)}</ul>
         </section>
       ))}
       {list.left > 0 && <ShowMore left={list.left} onMore={list.more} />}
       {list.left === 0 && merged.more.length > 0 && !loading && (
         <div><Button variant="outline" size="sm" className="max-sm:min-h-11" disabled={paging} onClick={() => void showMore()}>{paging ? SAY().loading : SAY().more}</Button></div>
       )}
+      <WorkPanel row={open} tick={tick} onClose={() => setOpen(undefined)} />
     </div>
   );
 }

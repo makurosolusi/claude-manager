@@ -10,7 +10,7 @@ import { logsHrefFromActivity, logSource, LogSources } from "../src/web/pages/lo
 const q = (s: string) => new URLSearchParams(s);
 
 test("the source lives in the hash and an unknown or missing one falls back to All", () => {
-  expect(["all", "notices", "decisions", "answers", "reminders", "x", ""].map((s) => logSource(q(`source=${s}`)))).toEqual(["all", "notices", "decisions", "answers", "reminders", "all", "all"]);
+  expect(["all", "work", "notices", "decisions", "answers", "reminders", "x", ""].map((s) => logSource(q(`source=${s}`)))).toEqual(["all", "work", "notices", "decisions", "answers", "reminders", "all", "all"]);
   expect(logSource(q(""))).toBe("all");
   expect(logSource(q("tab=answers"))).toBe("answers"); // an old ?tab=<source> link
   expect(logSource(q("tab=notices"))).toBe("notices");
@@ -33,7 +33,9 @@ test("source switch links: All has no source, the range is kept only for notices
   expect(html).not.toContain("range=");
   expect(renderToStaticMarkup(createElement(LogSources, { source: "notices", range: "7d" }))).toContain('href="#/logs?source=notices&amp;range=7d"');
   expect(renderToStaticMarkup(createElement(LogSources, { source: "all", range: "7d" }))).toContain('href="#/logs" aria-current="page"');
-  expect(html.match(/min-h-11/g)).toHaveLength(5);
+  expect(html.match(/min-h-11/g)).toHaveLength(6);
+  expect(html.indexOf(">All<")).toBeLessThan(html.indexOf(">Work<"));
+  expect(html.indexOf(">Work<")).toBeLessThan(html.indexOf("What happened"));
   expect(auditHref(parseTableQuery(new URLSearchParams(), AUDIT_SPEC), "30d", "/logs", { source: "notices" })).toBe("#/logs?source=notices");
 });
 
@@ -41,15 +43,15 @@ test("the source chips are pressed buttons with 44 px targets below sm", () => {
   const render = (shown: FeedSource[]) => renderToStaticMarkup(createElement(FeedChips, { shown, onToggle: () => {}, onAll: () => {} }));
   const html = render(["notices", "answers"]);
   expect(html).toContain('role="group" aria-label="Show"');
-  for (const label of ["All", "What happened", "Decisions", "Answers", "Reminders"]) expect(html).toContain(label);
+  for (const label of ["All", "Work", "What happened","Decisions", "Answers", "Reminders"]) expect(html).toContain(label);
   expect(html.indexOf(">All<")).toBeLessThan(html.indexOf("What happened"));
   expect(html.match(/aria-pressed="true"/g)).toHaveLength(2);
-  expect(html.match(/aria-pressed="false"/g)).toHaveLength(3);
-  expect(html.match(/min-h-11 [^"]*sm:min-h-8/g)).toHaveLength(5);
+  expect(html.match(/aria-pressed="false"/g)).toHaveLength(4);
+  expect(html.match(/min-h-11 [^"]*sm:min-h-8/g)).toHaveLength(6);
   expect(html).toContain("flex-wrap");
   // no ?show=: only All is pressed
   const none = render([...FEED_SOURCES]);
   expect(none.match(/aria-pressed="true"/g)).toHaveLength(1);
   expect(none).toMatch(/aria-pressed="true"[^>]*>[^<]*All</);
-  expect(none.match(/aria-pressed="false"/g)).toHaveLength(4);
+  expect(none.match(/aria-pressed="false"/g)).toHaveLength(5);
 });

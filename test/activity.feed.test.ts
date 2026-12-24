@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { daySections, FEED_SOURCES, type FeedItem, fromAnswers, fromReminders, mergeFeed, shownSources, type SourceState, toggleShown } from "../src/web/lib/activity.feed.ts";
+import { daySections, FEED_SOURCES, type FeedItem, fromAnswers, fromReminders, fromWork, mergeFeed, mergeFirstPage, shownSources, type SourceState, toggleShown } from "../src/web/lib/activity.feed.ts";
 import type { HistoryLine } from "../src/web/lib/reminders.client.ts";
 
 const line = (at: string, id = "r1"): HistoryLine => ({ at, by: "owner", op: "add", id });
@@ -40,6 +40,14 @@ test("only shown sources count, and duplicate keys appear once", () => {
   expect(r.items).toHaveLength(1);
 });
 
+test("work rows sort into the feed by last activity, and a refreshed first page keeps the older ones", () => {
+  const work = fromWork([{ kind: "problem", id: "p", at: T(11), where: "host", text: "x", times: 1 }]);
+  const r = mergeFeed({ work: st(work, true), decisions: st(decisions(T(12), T(8)), true) }, ["work", "decisions"]);
+  expect(keys(r.items)).toEqual([T(12), T(11), T(8)]);
+  const id = (x: { id: string; v: number }) => x.id;
+  expect(mergeFirstPage([{ id: "a", v: 1 }, { id: "b", v: 1 }], [{ id: "c", v: 2 }, { id: "a", v: 2 }], id)).toEqual([{ id: "c", v: 2 }, { id: "a", v: 2 }, { id: "b", v: 1 }]);
+});
+
 test("answers without a time are left out", () => {
   const row = { id: "a", kind: "policy", at: undefined } as never;
   expect(fromAnswers([row, { id: "b", kind: "approval", at: T(9) } as never]).map((i) => i.key)).toEqual(["a:approval:b"]);
@@ -66,5 +74,5 @@ test("a chip click from all narrows to that source, then toggles sources in and 
   expect(toggleShown(["decisions"], "answers")).toBe("decisions,answers");
   expect(toggleShown(["decisions", "answers"], "decisions")).toBe("answers");
   expect(toggleShown(["decisions"], "decisions")).toBeUndefined();
-  expect(toggleShown(["notices", "decisions", "answers"], "reminders")).toBeUndefined();
+  expect(toggleShown(["work", "notices", "decisions", "answers"], "reminders")).toBeUndefined();
 });
