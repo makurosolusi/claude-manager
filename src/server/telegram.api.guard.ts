@@ -52,7 +52,7 @@ export function auditCloseApps(caller: Caller, rule: string, decision: "allow" |
   }
   if (failure) console.error(`claude-manager: ${failure}`);
 }
-export const closeAppsLocalOnly =() => Response.json({ error: "Turn closing apps from Telegram on or off on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
+export const closeAppsLocalOnly = () => Response.json({ error: "Turn closing apps from Telegram on or off on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
 export const localOnly = () => Response.json({ error: "Set up Telegram on the computer that runs claude-manager (or through your own ssh tunnel)", code: "local-only" }, { status: FORBIDDEN });
 
 /** Host errors as HTTP; `secret` (the pasted token) is cut out of any message before it is answered. */

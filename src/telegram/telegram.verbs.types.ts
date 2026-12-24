@@ -52,7 +52,7 @@ export interface TelegramOwnerVerbs {
   /** Lets a chat close idle apps, or not. 403 without the dashboard key. */
   "telegram.closeApps.set": { args: Keyed & { on: boolean }; result: TelegramStatus };
   /** 403 without the dashboard key. */
-  "telegram.afk":{ args: Keyed & { on: boolean }; result: TelegramStatus };
+  "telegram.afk": { args: Keyed & { on: boolean }; result: TelegramStatus };
 }
 
 /**

@@ -406,7 +406,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       return;
     }
     if (!allow(d.now())) {
-      if (d.now() - limitedAuditAt >= MINUTE_MS &&d.apps?.unredeemed(q, by)) limitedAuditAt = d.now();
+      if (d.now() - limitedAuditAt >= MINUTE_MS && d.apps?.unredeemed(q, by)) limitedAuditAt = d.now();
       return;
     }
     if (d.voice?.press(q, owner.userId)) return;

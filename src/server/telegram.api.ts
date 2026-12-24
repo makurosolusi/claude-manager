@@ -10,7 +10,7 @@ import type { TelegramStatus } from "../telegram/telegram.verbs.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
-import { auditCloseApps, closeAppsLocalOnly,hostFailure, localOnly, mayWriteCloseApps, OWNER_PAGE, ownerPlace, TELEGRAM_CALL_TIMEOUT_MS } from "./telegram.api.guard.ts";
+import { auditCloseApps, closeAppsLocalOnly, hostFailure, localOnly, mayWriteCloseApps, OWNER_PAGE, ownerPlace, TELEGRAM_CALL_TIMEOUT_MS } from "./telegram.api.guard.ts";
 import { cleanTokenPaste, tokenSeenInPrompts } from "./telegram.leak.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";

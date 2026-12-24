@@ -77,7 +77,7 @@ describe("the close-apps switch", () => {
   test("an edit of config.json changes nothing, and no setting of that name exists", async () => {
     const h = host();
     mkdirSync(dirname(configPath()), { recursive: true });
-    writeFileSync(configPath(),JSON.stringify({ telegram: { closeApps: true } }));
+    writeFileSync(configPath(), JSON.stringify({ telegram: { closeApps: true } }));
     expect(telegramSettings(await loadConfig())).not.toHaveProperty("closeApps");
     expect(await h.call({ verb: "telegram.status", args: {} } as HostCall)).toMatchObject({ closeApps: false });
     await expect(changeSetting("telegram.closeApps", { value: true }, { db, caller: callerOf({}), dryRun: false })).rejects.toThrow("telegram.closeApps");

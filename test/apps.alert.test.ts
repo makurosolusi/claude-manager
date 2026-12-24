@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { configPath } from "../src/config/config.store.ts";
-import { alertBody, alertDelayMs, ALERT_TITLE, HOLD_ALERT_MS, holdAlertTick, offeredApps,type HoldAlertDeps } from "../src/host/apps.alert.ts";
+import { alertBody, alertDelayMs, ALERT_TITLE, HOLD_ALERT_MS, holdAlertTick, offeredApps, type HoldAlertDeps } from "../src/host/apps.alert.ts";
 import { clearHeld, HOLD_EPISODE_GAP_MS, heldFilePath, markAlerted, readHeld, type HeldMarker } from "../src/policy/worker.held.ts";
 import { runningFilePath } from "../src/policy/worker.governor.ts";
 import type { AppRow, AppsView } from "../src/server/machine.types.ts";

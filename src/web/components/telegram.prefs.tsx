@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { managerLabel } from "@/lib/needs.group.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
-import { managerChoices, putTelegramSetting, recoveryText, setAfk, setCloseApps,TELEGRAM_HOST_DOWN_TEXT, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
+import { managerChoices, putTelegramSetting, recoveryText, setAfk, setCloseApps, TELEGRAM_HOST_DOWN_TEXT, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
 
 // The Telegram channel once it is set up: who gets the owner's messages, which kinds go out, quiet hours, AFK, Unpair and Replace token.
 
