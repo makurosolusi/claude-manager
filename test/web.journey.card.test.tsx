@@ -117,9 +117,9 @@ describe("JourneyCard", () => {
     expect(html).toContain("min-h-11");
     expect(html).toContain("max-sm:min-h-11");
     expect(html).toContain("focus-visible:outline-ring");
-    expect(html).toContain("motion-safe:animate-spin");
+    expect(html).toContain('data-act="think"');
     expect(html).toContain('aria-live="polite"');
-    expect(html).not.toMatch(/(?<!motion-safe:)animate-spin/);
+    expect(html).not.toContain("animate-spin");
   });
   test("other requests switch via chips", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey(), journey({ requestId: 2, title: "Fix the footer", state: "stuck" })]} hidePaths={false} />);

@@ -185,7 +185,7 @@ export function HeaderIcons({ facts, overview, messages, jobs, working, sleep }:
   const { asleep } = facts;
   return (
     <div data-header-icons="" className="contents">
-      {overview && <IconButton label={`${t.overview}: ${overview.open ? t.shown : t.hidden}`} pressed={overview.open} onClick={overview.toggle} className="relative"><Activity aria-hidden className="size-4" />{facts.live && <ActMark act="think" size={10} className="absolute top-0.5 right-0.5" />}</IconButton>}
+      {overview && <IconButton label={`${t.overview}: ${overview.open ? t.shown : t.hidden}`} pressed={overview.open} onClick={overview.toggle} className="relative"><Activity aria-hidden className="size-4" />{facts.live && <><ActMark act="think" size={10} className="absolute top-0.5 right-0.5" /><span className="sr-only">{t.chatWorks}</span></>}</IconButton>}
       <span className="relative inline-flex">
         <IconButton id={WORKING_ICON_ID} label={`${t.working}: ${facts.presence}`} kbd={WORKING_KEY} aria-haspopup="dialog" onClick={() => press(WORKING_ID)} className="relative"><Users aria-hidden className="size-4" /><HeaderBadge mark={facts.atWork > 0 ? { text: badgeText(facts.atWork), tone: "neutral" } : null} /></IconButton>
         {working}
