@@ -1,11 +1,7 @@
-import { listNotes, rankNotes } from "../brain/brain.memory.ts";
-import type { MemoryItem } from "../brain/brain.memory.types.ts";
-import { toNote } from "../brain/brain.notes.project.ts";
-import { readGlobal } from "../brain/brain.global.store.ts";
-import { archivedIn } from "../brain/brain.ops.ts";
+import { rankNotes } from "../brain/brain.memory.ts";
 import { normalizeText } from "../brain/brain.score.ts";
-import { readBrain, readHistory } from "../brain/brain.store.ts";
 import { projectKeyOf } from "../host/pins.ts";
+import { allNotes } from "../memory/memory.notes.ts";
 import { ChatIndex, chatsDbPath } from "../search/search.index.ts";
 import { SEARCH_LIMIT_DEFAULT } from "../search/search.types.ts";
 import { realPath } from "../storage/path.real.ts";
@@ -19,15 +15,6 @@ export interface EngineOptions {
   cwd: string;
   /** Search only chats of this folder; all chats when left out. */
   chatFolder?: string;
-}
-
-/** As `searchPage` collects them (brain.memory.ts), which also counts a use of every hit and so can't be called here. */
-function allNotes(key: string): MemoryItem[] {
-  const archived = [
-    ...(readGlobal().brain.archived ?? []),
-    ...archivedIn(readHistory(key, Infinity), readBrain(key)).map((i) => toNote(key, i.section, i, {})),
-  ];
-  return [...listNotes({ key }), ...archived.map((n) => ({ ...n, archived: true as const }))];
 }
 
 function noteHits(query: string, key: string): EvalHit[] {
@@ -56,4 +43,19 @@ const takeTurns = (a: EvalHit[], b: EvalHit[]): EvalHit[] =>
 export function todayEngine(o: EngineOptions): Engine {
   const key = projectKeyOf(o.cwd);
   return { name: "today", search: async ({ q }) => takeTurns(noteHits(q, key), chatHits(q, o.chatFolder)) };
+}
+
+/** A patient manager: today's search asked with the question, then with each wording, the new hits of each put after. */
+export function todayTriesEngine(o: EngineOptions): Engine {
+  const today = todayEngine(o);
+  return {
+    name: "today-tries",
+    search: async (question) => {
+      const hits = new Map<string, EvalHit>();
+      for (const q of [question.q, ...question.wordings]) {
+        for (const h of await today.search({ ...question, q })) hits.set(`${h.source}:${h.ref}`, h);
+      }
+      return [...hits.values()];
+    },
+  };
 }
