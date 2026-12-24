@@ -72,12 +72,22 @@ export const lastBundleAt = (db: Database): number | null =>
 
 const NEGATED = /\b(jangan|don['’]?t|do not)\b/i;
 
+const ASKING = /\b(kirim|kirimkan|kirimi|kirimin|kabari|kabarkan|laporkan|lapor|beritahu|beri\s+tahu|bagikan|tes|coba|send|share|tell|notify|ping|post|test)\b/i;
+/** Newest mentions of Telegram read per question. */
+const ASKED_ROWS_MAX = 50;
+
 /**
- * Did the owner ask this manager to send something to Telegram? The newest of his captured messages from the follow window that
- * names Telegram decides; "jangan"/"don't" in the same clause says no.
+ * Did the owner ask this manager to send something to Telegram? A clause of his captured messages asks when it names Telegram
+ * with an asking word, and refuses when it names Telegram with "jangan"/"don't". The newest message of the follow window that
+ * does either decides; merely mentioning Telegram does neither.
  */
 export function ownerAsked(db: Database, managerId: string, now: number): boolean {
-  const row = db.query<{ text: string }, [string, number]>(`SELECT text FROM task_inbox
-    WHERE manager_id = ? AND at >= ? AND text LIKE '%telegram%' ORDER BY at DESC, id DESC LIMIT 1`).get(managerId, now - FOLLOW_WINDOW_MS);
-  return !!row && row.text.split(/[.,;!?\n]+/).some((c) => /telegram/i.test(c) && !NEGATED.test(c));
+  const rows = db.query<{ text: string }, [string, number, number]>(`SELECT text FROM task_inbox
+    WHERE manager_id = ? AND at >= ? AND text LIKE '%telegram%' ORDER BY at DESC, id DESC LIMIT ?`).all(managerId, now - FOLLOW_WINDOW_MS, ASKED_ROWS_MAX);
+  for (const { text } of rows) {
+    const clauses = text.split(/[.,;!?\n]+/).filter((c) => /telegram/i.test(c));
+    if (clauses.some((c) => ASKING.test(c) && !NEGATED.test(c))) return true;
+    if (clauses.some((c) => NEGATED.test(c))) return false;
+  }
+  return false;
 }

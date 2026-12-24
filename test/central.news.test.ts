@@ -91,6 +91,26 @@ test("ownerAsked reads his newest captured words about Telegram within 3 hours, 
   expect(ownerAsked(db, "pm", T0 + 2 * HOUR + 2)).toBe(false);
 });
 
+test("only an asking clause grants; a mere mention neither grants nor cancels", () => {
+  let u = 0;
+  const say = (text: string) => void capture(db, { managerId: "pm", project: "p", cwd: "/p", uuid: `a${u}`, text, channel: "web" }, T0 + u++);
+  const asked = () => ownerAsked(db, "pm", T0 + HOUR);
+  say("ini masalah siapa yang bisa mengirim ke telegram apakah setiap manager");
+  say("tombol di telegram rusak");
+  say("laporan yang dikirim ke telegram sudah terkirim, sending to telegram was sent");
+  expect(asked()).toBe(false);
+  say("kirim screenshotnya ke telegram");
+  expect(asked()).toBe(true);
+  say("tombol di telegram rusak");
+  expect(asked()).toBe(true);
+  say("jangan kirim ke telegram lagi");
+  expect(asked()).toBe(false);
+  say("send it to my Telegram");
+  expect(asked()).toBe(true);
+  say("Beri tahu aku lewat Telegram");
+  expect(asked()).toBe(true);
+});
+
 const shopDir = join(root, "shop");
 mkdirSync(shopDir, { recursive: true });
 const rec = (id: string, cwd: string, o: Partial<ManagerRecord> = {}): ManagerRecord => ({
