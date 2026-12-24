@@ -1,4 +1,5 @@
 import pkg from "../../package.json" with { type: "json" };
+import type { McpRelay } from "./mcp.relay.ts";
 
 // Minimal MCP server over stdio: JSON-RPC 2.0, one message per line (spec 2025-06-18, basic/transports#stdio:
 // "Messages are delimited by newlines, and MUST NOT contain embedded newlines"; stdout carries only MCP messages,
@@ -61,9 +62,10 @@ export async function handleMessage(tools: McpTool[], msg: unknown): Promise<obj
 
 /**
  * Reads NDJSON from `input`, answers each line through `write` (one line per message). Requests run concurrently, since a
- * tool call may wait a long time. Resolves after EOF once every in-flight call has answered.
+ * tool call may wait a long time. Resolves after EOF once every in-flight call has answered. `relay` (mcp.relay.ts) takes
+ * the tool requests over once an update has replaced the binary.
  */
-export async function serveStdio(tools: McpTool[], input: AsyncIterable<Uint8Array | string>, write: (line: string) => void): Promise<void> {
+export async function serveStdio(tools: McpTool[], input: AsyncIterable<Uint8Array | string>, write: (line: string) => void, relay?: McpRelay): Promise<void> {
   const send = (m: object) => write(`${JSON.stringify(m)}\n`);
   const inflight = new Set<Promise<void>>();
   const dispatch = (line: string) => {
@@ -75,7 +77,8 @@ export async function serveStdio(tools: McpTool[], input: AsyncIterable<Uint8Arr
       send(rpcError(null, RPC.parse, "parse error"));
       return;
     }
-    const p = handleMessage(tools, msg).then((out) => { if (out) send(out); }).finally(() => inflight.delete(p));
+    const answer = relay ? relay.answer(msg).then((out) => out ?? handleMessage(tools, msg)) : handleMessage(tools, msg);
+    const p: Promise<void> = answer.then((out) => { if (out) send(out); }).finally(() => inflight.delete(p));
     inflight.add(p);
   };
   const decoder = new TextDecoder();
@@ -90,4 +93,5 @@ export async function serveStdio(tools: McpTool[], input: AsyncIterable<Uint8Arr
   }
   dispatch(buf);
   await Promise.all(inflight);
+  await relay?.close();
 }
