@@ -5,9 +5,21 @@ import { words } from "../../lang/lang.ts";
 
 /** The left bar's own names, in the page's language when drawn. */
 const SAY = words(
-  { work: "Work", workspace: "Workspace", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", hire: "Hire" },
-  { work: "Kerja", workspace: "Ruang kerja", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
+  { work: "Work", workspace: "Workspace", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", hire: "Hire",
+    reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
+    connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live", roles: "Roles", market: "Market", notFound: "Not found" },
+  {
+    reminders: "Pengingat", jobs: "Tugas terjadwal", notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh",
+    connect: "Hubungkan perangkat", faces: "Wajah bot", whatsnew: "Yang baru", workOverview: "Ringkasan kerja", needsYou: "Menunggu Anda", brain: "Otak", global: "Global", live: "Langsung", roles: "Peran", market: "Pasar", notFound: "Tidak ditemukan",
+    work: "Kerja", workspace: "Ruang kerja", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
 );
+
+/** `labels` (as drawn now) in both languages, so the quick search finds a page by either name. */
+export function bothNames(...labels: string[]): string {
+  const now = SAY(), en = SAY("en"), id = SAY("id");
+  const keys = Object.keys(now) as (keyof typeof now)[];
+  return labels.flatMap((label) => keys.filter((k) => now[k] === label).flatMap((k) => [en[k], id[k]])).join(" ");
+}
 
 /** Facts the shell asks once: a remote machine exists (its tab hides when false; unknown shows it), this computer reads feedback reports. */
 export type PresenceKey = "remotes" | "feedback";
@@ -54,24 +66,24 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: "/divisions", get label() { return SAY().divisions; } },
     ] },
     { path: "/reminders", get label() { return SAY().schedule; }, icon: NAV_ICON.reminders, badge: "reminders", tabs: [
-      { path: "/reminders", label: "Reminders" },
-      { path: "/jobs", label: "Jobs" },
+      { path: "/reminders", get label() { return SAY().reminders; } },
+      { path: "/jobs", get label() { return SAY().jobs; } },
     ] },
     { path: "/notes", get label() { return SAY().knowledge; }, icon: NAV_ICON.notes, tabs: [
-      { path: "/notes", label: "Notes" },
-      { path: "/memory", label: "Memory", also: ["/managers/brain"] },
+      { path: "/notes", get label() { return SAY().notes; } },
+      { path: "/memory", get label() { return SAY().memory; }, also: ["/managers/brain"] },
     ] },
   ] },
   { id: "insight", get label() { return SAY().insight; }, items: [
     { path: "/logs", get label() { return SAY().activity; }, icon: NAV_ICON.logs },
     { path: "/analytics", get label() { return SAY().usage; }, icon: NAV_ICON.overview, tabs: [
-      { path: "/analytics", label: "Overview" },
-      { path: "/projects", label: "Projects" },
-      { path: "/sessions", label: "Sessions" },
+      { path: "/analytics", get label() { return SAY().overview; } },
+      { path: "/projects", get label() { return SAY().projects; } },
+      { path: "/sessions", get label() { return SAY().sessions; } },
     ] },
-    { path: "/machine", get label() { return SAY().devices; }, icon: NAV_ICON.machine, action: { label: "Connect a device", path: INBOX_PATH, params: { people: "1", add: "1" } }, tabs: [
-      { path: "/machine", label: "Machine" },
-      { path: "/remotes", label: "Remotes", also: ["/nodes"], hideWhenEmpty: "remotes" },
+    { path: "/machine", get label() { return SAY().devices; }, icon: NAV_ICON.machine, action: { get label() { return SAY().connect; }, path: INBOX_PATH, params: { people: "1", add: "1" } }, tabs: [
+      { path: "/machine", get label() { return SAY().machine; } },
+      { path: "/remotes", get label() { return SAY().remotes; }, also: ["/nodes"], hideWhenEmpty: "remotes" },
     ] },
   ] },
 ];
@@ -84,8 +96,8 @@ export const SETTINGS_NAV: NavItem = { path: "/settings", get label() { return S
 
 /** Routed pages kept out of the sidebar groups on purpose (reached from elsewhere and the palette); they keep their title. `hint` and `keywords` are for the palette. */
 export const OFF_NAV_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
-  { path: "/faces", label: "Bot faces", hint: "Agents" },
-  { path: "/whatsnew", label: "What's new", keywords: "changelog release notes updates" },
+  { path: "/faces", get label() { return SAY().faces; }, get hint() { return SAY().agents; }, keywords: "bot faces" },
+  { path: "/whatsnew", get label() { return SAY().whatsnew; }, keywords: "what's new changelog release notes updates" },
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
@@ -142,33 +154,34 @@ export const showRange = (path: string, params?: URLSearchParams): boolean =>
 export const showsCost = (path: string, params?: URLSearchParams): boolean =>
   ["/analytics", "/projects", "/sessions", "/roles"].some((p) => under(path, p)) || (path === "/agents" && params?.get("tab") === "usage");
 
-const MANAGERS: Crumb = { label: "Managers", path: "/managers" };
+const MANAGERS: Crumb = { get label() { return SAY().managers; }, path: "/managers" };
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
 /** Breadcrumb trail for a route: detail pages link to their parent, the last crumb is the current page. */
 export function crumbs(path: string): Crumb[] {
   const sub = (base: string) => path.startsWith(`${base}/`) ? decode(path.slice(base.length + 1)) : undefined;
   const session = sub("/sessions"), agent = sub("/agents");
-  if (session) return [{ label: "Sessions", path: "/sessions" }, { label: session }];
-  if (agent) return [{ label: "Agents", path: "/agents" }, { label: agent }];
+  const t = SAY();
+  if (session) return [{ label: t.sessions, path: "/sessions" }, { label: session }];
+  if (agent) return [{ label: t.agents, path: "/agents" }, { label: agent }];
   const division = sub("/divisions");
-  if (division) return [{ label: "Divisions", path: "/divisions" }, { label: division }];
+  if (division) return [{ label: t.divisions, path: "/divisions" }, { label: division }];
   if (sub(SETTINGS_NAV.path)) return crumbs(SETTINGS_NAV.path);
-  if (path === "/managers/work") return [MANAGERS, { label: "Work overview" }];
-  if (path === "/managers/needs-you") return [MANAGERS, { label: "Needs you" }];
-  if (path.startsWith("/managers/brain/")) return [{ label: "Memory", path: "/memory" }, { label: "Brain" }];
+  if (path === "/managers/work") return [MANAGERS, { label: t.workOverview }];
+  if (path === "/managers/needs-you") return [MANAGERS, { label: t.needsYou }];
+  if (path.startsWith("/managers/brain/")) return [{ label: t.memory, path: "/memory" }, { label: t.brain }];
   if (path === "/") return crumbs("/workspace");
   const manager = sub("/managers");
   if (manager) return [MANAGERS, { label: manager }];
-  if (path === "/live") return [MANAGERS, { label: "Live" }];
-  if (path === "/roles") return [{ label: "Agents", path: "/agents" }, { label: "Roles" }];
+  if (path === "/live") return [MANAGERS, { label: t.live }];
+  if (path === "/roles") return [{ label: t.agents, path: "/agents" }, { label: t.roles }];
   const job = sub("/jobs");
-  if (job) return [{ label: "Jobs", path: "/jobs" }, { label: job }];
+  if (job) return [{ label: t.jobs, path: "/jobs" }, { label: job }];
   const memory = sub("/memory");
-  if (memory) return [{ label: "Memory", path: "/memory" }, { label: memory === "_global" ? "Global" : "Notes" }];
+  if (memory) return [{ label: t.memory, path: "/memory" }, { label: memory === "_global" ? t.global : t.notes }];
   if (path === "/nodes") return crumbs("/remotes");
-  const item = [...NAV_PAGES, { path: "/market", label: "Market" }, SETTINGS_NAV, ...OFF_NAV_PAGES].find((i) => i.path === path);
-  return [{ label: item?.label ?? "Not found" }];
+  const item = [...NAV_PAGES, { path: "/market", label: t.market }, SETTINGS_NAV, ...OFF_NAV_PAGES].find((i) => i.path === path);
+  return [{ label: item?.label ?? t.notFound }];
 }
 
 /** True when the trail says more than the page title: detail pages, not top-level lists (whose h1 already names them). */

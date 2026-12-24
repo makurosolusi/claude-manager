@@ -10,7 +10,7 @@ import { listManagers } from "./managers.client.ts";
 import { fuzzyScore, wordHit, wordsOf } from "./palette.match.ts";
 import { bestIn, settingItems } from "./palette.settings.ts";
 import { otherWordScore, PAGE_WORDS } from "./palette.words.ts";
-import { INBOX_PARTS, INBOX_PATH, inboxPartHref, NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
+import { bothNames, INBOX_PARTS, INBOX_PATH, inboxPartHref, NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
 export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Projects", "Chats", "Tasks", "Notes", "Reminders", "Files", "Managers", "Agents", "Divisions"] as const;
@@ -59,21 +59,21 @@ const HIDDEN_PAGES: { path: string; label: string; hint?: string; keywords?: str
   { path: "/roles", label: "Roles", hint: "Team" }, ...OFF_NAV_PAGES,
   { path: "/market", label: "Hire agents", hint: "Team", keywords: "market marketplace hire" },
   // Settings, and the two pages that were sidebar rows before they moved into it.
-  { path: SETTINGS_NAV.path, label: SETTINGS_NAV.label }, { path: `${SETTINGS_NAV.path}/protection`, label: "Protection", hint: "Settings" },
+  SETTINGS_NAV, { path: `${SETTINGS_NAV.path}/protection`, label: "Protection", hint: "Settings" },
   { path: `${SETTINGS_NAV.path}/claude-code`, label: "Claude Code", hint: "Settings" },
 ];
 /** Old sidebar names and other words for a page, still found by typing them (by path: Workspace was Home, Activity was Logs, Overview was Analytics). */
 const OLD_NAMES: Record<string, string> = { "/workspace": "home", "/remotes": "nodes", "/inbox": "conversations chats people messages contacts telegram", "/logs": "logs", "/analytics": "analytics", "/jobs": "schedule" };
-/** One row per section (its tab names as keywords) and one per tab (hinting its section); hidden tabs are listed too. */
+/** One row per section (its tab names as keywords) and one per tab (hinting its section); hidden tabs are listed too. Names count in both languages. */
 const pageItems = (): PaletteItem[] => [
   ...NAV_GROUPS.flatMap((g) => g.items.flatMap((i): PaletteItem[] => [
-    { id: `p:nav:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: [g.label, ...(i.tabs ?? []).map((t) => t.label), OLD_NAMES[i.path]].filter(Boolean).join(" "), words: (i.tabs ?? [i]).map((t) => PAGE_WORDS[t.path]).join(" ") },
-    ...(i.tabs ?? []).map((t): PaletteItem => ({ id: `p:${t.path}`, group: "Pages", label: t.label, hint: i.label, href: `#${t.path}`, icon: i.icon, keywords: OLD_NAMES[t.path], words: PAGE_WORDS[t.path] })),
+    { id: `p:nav:${i.path}`, group: "Pages", label: i.label, href: `#${i.path}`, icon: i.icon, keywords: [g.label, bothNames(i.label, ...(i.tabs ?? []).map((t) => t.label)), OLD_NAMES[i.path]].filter(Boolean).join(" "), words: (i.tabs ?? [i]).map((t) => PAGE_WORDS[t.path]).join(" ") },
+    ...(i.tabs ?? []).map((t): PaletteItem => ({ id: `p:${t.path}`, group: "Pages", label: t.label, hint: i.label, href: `#${t.path}`, icon: i.icon, keywords: [bothNames(t.label), OLD_NAMES[t.path]].filter(Boolean).join(" "), words: PAGE_WORDS[t.path] })),
   ])),
   // The parts of the Inbox keep the names of the pages they were; Feedback stays out, since most computers have no reader for it.
   ...Object.entries(INBOX_PARTS).filter(([path]) => path !== "/feedback")
     .map(([path, p]): PaletteItem => ({ id: `p:${path}`, group: "Pages", label: p.label, hint: "Inbox", href: inboxPartHref(path), icon: NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path === INBOX_PATH)!.icon, keywords: p.keywords, words: PAGE_WORDS[path] })),
-  ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, keywords: p.keywords, words: PAGE_WORDS[p.path] })),
+  ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, keywords: [bothNames(p.label), p.keywords].filter(Boolean).join(" "), words: PAGE_WORDS[p.path] })),
 ];
 /** A manager by its call name ("parrot · shop-web"), or the name the owner gave it; the hint says which team and project, never a path. */
 const managerItems = (ms: ManagerRow[]): PaletteItem[] =>

@@ -2,6 +2,17 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { bindNote } from "../src/web/lib/app.bind.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+
+test("the footer says where the dashboard is reachable in Indonesian", () => {
+  setCurrentLang("id");
+  try {
+    expect(bindNote("localhost", "5755")).toBe("Hanya di komputer ini · localhost:5755");
+    expect(bindNote("192.168.1.20", "5755")).toBe("Jaringan · 192.168.1.20:5755");
+  } finally {
+    setCurrentLang("en");
+  }
+});
 import { couldnt, tryAgain } from "../src/web/lib/error.copy.ts";
 import { NotFoundPage } from "../src/web/pages/not-found.page.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";

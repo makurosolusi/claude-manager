@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
+import { setCurrentLang, type Lang } from "../src/lang/lang.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
-import { NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
+import { NAV_GROUPS, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
 
 const pages = (q: string) => mergeItems(q, [], []).filter((i) => i.group === "Pages");
 const top = (q: string) => pages(q)[0];
@@ -9,6 +10,24 @@ test("every section and every tab is found by its own name", () => {
   for (const g of NAV_GROUPS) for (const i of g.items) {
     expect(pages(i.label).some((p) => p.label === i.label && p.href === `#${i.path}`)).toBe(true);
     for (const t of i.tabs ?? []) expect(pages(t.label).some((p) => p.label === t.label && p.href === `#${t.path}`)).toBe(true);
+  }
+});
+
+test("every sidebar page is found by its English and its Indonesian name, in both languages", () => {
+  const rows = () => [...NAV_GROUPS.flatMap((g) => g.items.flatMap((i) => [i, ...(i.tabs ?? [])])), SETTINGS_NAV].map((p) => ({ name: p.label, href: `#${p.path}` }));
+  const names = (lang: Lang) => { setCurrentLang(lang); return rows(); };
+  const all = [...names("en"), ...names("id")];
+  try {
+    for (const lang of ["en", "id"] as const) {
+      const shown = names(lang);
+      const missed = all.filter(({ name }, n) => {
+        const { name: label, href } = shown[n % shown.length]!;
+        return !pages(name).some((p) => p.label === label && p.href === href);
+      });
+      expect([lang, missed]).toEqual([lang, []]);
+    }
+  } finally {
+    setCurrentLang("en");
   }
 });
 
