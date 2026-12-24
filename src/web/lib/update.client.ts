@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { currentLang, words } from "../../lang/lang.ts";
 import type { UpdatePhase, UpdateRunState } from "../../update/update.progress.ts";
 import { getJson } from "./api.client.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
@@ -25,25 +26,58 @@ export const isFinal = (run: UpdateRunState): boolean => FINAL.includes(run.phas
 /** Megabytes with one decimal (the server's `mb` lives in a file that imports node:fs, which the page can't bundle). */
 export const mb = (bytes: number): string => (bytes / MB).toFixed(1);
 
+const SAY = words(
+  {
+    newVersion: "the new version", checking: "Checking the new version…",
+    downloadingOf: (done: string, total: string) => `Downloading ${done} of ${total} MB`, downloading: (done: string) => `Downloading ${done} MB`,
+    installing: "Installing…",
+    restartingDashboard: "Restarting the dashboard; this page reloads when it is back…", updated: (to: string) => `Updated to ${to}`,
+    rollingBack: "The new version did not start; going back to the old one…",
+    rolledBack: (to: string, from: string) => `The update to ${to} did not work, so ${from} is back.`, reason: (why: string) => `Reason: ${why}`,
+    failed: "The update failed.",
+    byHand: (to: string) => `Updated to ${to}. This dashboard was started by hand: restart it from its terminal to use the new version.`,
+    notBack: (seconds: number, why: string) => `The dashboard did not come back within ${seconds} s: ${why}. Reload this page.`,
+    notStarted: (why: string) => `Couldn't start the update: ${why}`,
+  },
+  {
+    newVersion: "versi baru", checking: "Memeriksa versi baru…",
+    downloadingOf: (done, total) => `Mengunduh ${done} dari ${total} MB`, downloading: (done) => `Mengunduh ${done} MB`,
+    installing: "Memasang…",
+    restartingDashboard: "Memulai ulang dasbor; halaman ini dimuat ulang saat sudah kembali…", updated: (to) => `Diperbarui ke ${to}`,
+    rollingBack: "Versi baru tidak mau berjalan; kembali ke versi lama…",
+    rolledBack: (to, from) => `Pembaruan ke ${to} tidak berhasil, jadi ${from} dipakai lagi.`, reason: (why) => `Alasan: ${why}`,
+    failed: "Pembaruan gagal.",
+    byHand: (to) => `Diperbarui ke ${to}. Dasbor ini dijalankan sendiri: mulai ulang dari terminalnya untuk memakai versi baru.`,
+    notBack: (seconds, why) => `Dasbor tidak kembali dalam ${seconds} detik: ${why}. Muat ulang halaman ini.`,
+    notStarted: (why) => `Pembaruan tidak bisa dimulai: ${why}`,
+  },
+);
+
+/** Outside the table: the English says "workers", which a word table may not (workspace.words.ts), and it stays as it was. */
+const restartingEngine = (): string => (currentLang() === "id" ? "Memulai ulang mesin; chat dan pembantu tetap berjalan…" : "Restarting the engine; chats and workers keep running…");
+
 /** The step line under the bar, in the owner's words. */
 export function phaseText(run: UpdateRunState): string {
+  const t = SAY();
   switch (run.phase) {
-    case "starting": case "checking": return "Checking the new version…";
-    case "downloading": return run.total ? `Downloading ${mb(run.done)} of ${mb(run.total)} MB` : `Downloading ${mb(run.done)} MB`;
-    case "installing": return "Installing…";
-    case "restarting": return "Restarting the engine; chats and workers keep running…";
-    case "ready": return "Restarting the dashboard; this page reloads when it is back…";
-    case "done": return `Updated to ${run.to ?? "the new version"}`;
-    case "rolling-back": return "The new version did not start; going back to the old one…";
+    case "starting": case "checking": return t.checking;
+    case "downloading": return run.total ? t.downloadingOf(mb(run.done), mb(run.total)) : t.downloading(mb(run.done));
+    case "installing": return t.installing;
+    case "restarting": return restartingEngine();
+    case "ready": return t.restartingDashboard;
+    case "done": return t.updated(run.to ?? t.newVersion);
+    case "rolling-back": return t.rollingBack;
     default: return run.step;
   }
 }
 
 /** The closing note of a run that did not end in a reload: tone and text, or null for a run that needs none. */
 export function finalNote(run: UpdateRunState): { tone: "warning" | "danger" | "info"; text: string } | null {
-  if (run.phase === "rolled-back") return { tone: "warning", text: `The update to ${run.to ?? "the new version"} did not work, so ${run.from} is back.${run.error ? ` Reason: ${run.error}` : ""}` };
-  if (run.phase === "failed") return { tone: "danger", text: `The update failed.${run.error ? ` ${run.error}` : ""}` };
-  if (run.phase === "done-by-hand") return { tone: "info", text: `Updated to ${run.to ?? "the new version"}. This dashboard was started by hand: restart it from its terminal to use the new version.` };
+  const t = SAY();
+  const to = run.to ?? t.newVersion;
+  if (run.phase === "rolled-back") return { tone: "warning", text: `${t.rolledBack(to, run.from)}${run.error ? ` ${t.reason(run.error)}` : ""}` };
+  if (run.phase === "failed") return { tone: "danger", text: `${t.failed}${run.error ? ` ${run.error}` : ""}` };
+  if (run.phase === "done-by-hand") return { tone: "info", text: t.byHand(to) };
   return null;
 }
 
@@ -106,7 +140,7 @@ export async function pump(d: PumpDeps = PUMP_REAL): Promise<void> {
       } catch (err) {
         // The dashboard exits with 75 once the new binary is live; until the new one answers, fetches fail.
         lostSince ??= d.now();
-        if (d.now() - lostSince > WAIT_MS) { set({ error: `The dashboard did not come back within ${WAIT_MS / 1000} s: ${(err as Error).message}. Reload this page.`, watching: false }); return; }
+        if (d.now() - lostSince > WAIT_MS) { set({ error: SAY().notBack(WAIT_MS / 1000, (err as Error).message), watching: false }); return; }
       }
       const run = store.run;
       if (run && (run.phase === "ready" || run.phase === "done") && run.to) { await waitForVersion(run.to, d); return; }
@@ -125,7 +159,7 @@ export async function beginUpdate(d: PumpDeps = PUMP_REAL): Promise<void> {
     const { run } = await startUpdate();
     set({ run, watching: true, starting: false });
   } catch (err) {
-    set({ starting: false, error: err instanceof ApiWriteError ? err.serverMessage : `Couldn't start the update: ${(err as Error).message}` });
+    set({ starting: false, error: err instanceof ApiWriteError ? err.serverMessage : SAY().notStarted((err as Error).message) });
     return;
   }
   await pump(d);

@@ -1,10 +1,19 @@
+import { words } from "../../lang/lang.ts";
 import type { NoteCategory, NoteItem, Release } from "../../whatsnew/whatsnew.types.ts";
 
 // Pure rules of the What's new page: search, the category filter, grouping, pinned highlights and jump links.
 
 /** Chip order on the page and inside each release. */
 export const CATEGORIES: readonly NoteCategory[] = ["new", "improved", "fixed", "breaking"];
-export const CATEGORY_LABEL: Record<NoteCategory, string> = { new: "New", improved: "Improved", fixed: "Fixed", breaking: "Breaking" };
+export const CATEGORY_LABEL = words(
+  { new: "New", improved: "Improved", fixed: "Fixed", breaking: "Breaking" },
+  { new: "Baru", improved: "Lebih baik", fixed: "Diperbaiki", breaking: "Perlu diperhatikan" },
+);
+const ID_DAY = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" });
+const SAY = words(
+  { unreleased: "Unreleased", built: (day: string) => `built ${day}`, day: (iso: string) => iso },
+  { unreleased: "Belum dirilis", built: (day) => `dibuat ${day}`, day: (iso) => (Number.isNaN(Date.parse(iso)) ? iso : ID_DAY.format(new Date(`${iso}T00:00:00`))) },
+);
 /** Highlights pinned on top of a release. */
 export const PINNED_MAX = 3;
 
@@ -43,12 +52,14 @@ export const jumpLinks = (item: NoteItem): NoteItem["links"] => item.links.filte
 export const tryHref = (item: NoteItem): string | null => jumpLinks(item)[0]?.href ?? null;
 
 /** "Unreleased" or "v3.22.0". */
-export const releaseLabel = (r: Release): string => (r.version === null ? "Unreleased" : `v${r.version}`);
+export const releaseLabel = (r: Release): string => (r.version === null ? SAY().unreleased : `v${r.version}`);
 
 /** The date line: "built 2026-12-14" for Unreleased, the release date otherwise, "" when unknown. */
 export function releaseDate(r: Release): string {
-  const day = r.date?.slice(0, 10) ?? "";
-  return r.version === null && day ? `built ${day}` : day;
+  const iso = r.date?.slice(0, 10) ?? "";
+  if (!iso) return "";
+  const t = SAY();
+  return r.version === null ? t.built(t.day(iso)) : t.day(iso);
 }
 
 /** A stable key per release. */

@@ -17,13 +17,15 @@ export function armUpdateToast(onClose: () => void, target: Pick<Document, "addE
   return () => { clearTimeout(timer); target.removeEventListener("keydown", onKey); };
 }
 
+const SAY = words({ view: "View" }, { view: "Lihat" });
+
 /** The toast itself, without data hooks (tests render it): "Updated to <v> · N changes" and View. Esc, X or UPDATE_TOAST_MS closes it. */
 export function UpdateToast({ view, onClose }: { view: Pick<WhatsnewView, "version" | "unread">; onClose: () => void }) {
   useEffect(() => armUpdateToast(onClose, document), [onClose]);
   return (
     <Toast tone="info" autoDismissMs={0} onClose={onClose}>
       <span className="font-medium">{toastText(view)}</span>{" "}
-      <a href={hashHref(WHATSNEW_PATH)} onClick={onClose} className="font-medium underline underline-offset-2">View</a>
+      <a href={hashHref(WHATSNEW_PATH)} onClick={onClose} className="font-medium underline underline-offset-2">{SAY().view}</a>
     </Toast>
   );
 }

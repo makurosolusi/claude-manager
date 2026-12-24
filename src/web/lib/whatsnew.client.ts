@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { words } from "../../lang/lang.ts";
 import type { WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
@@ -109,6 +110,10 @@ export function toastKey(view: Pick<WhatsnewView, "version" | "releases">): stri
 export const toastDue = (view: WhatsnewView | undefined): boolean =>
   !!view && view.unread > 0 && view.seen.toastFor !== toastKey(view);
 
+const SAY = words(
+  { toast: (version: string, n: number) => `Updated to ${version} · ${n} ${n === 1 ? "change" : "changes"}` },
+  { toast: (version, n) => `Diperbarui ke ${version} · ${n} perubahan` },
+);
+
 /** The toast line: "Updated to 3.22.0 · 4 changes". */
-export const toastText = (view: Pick<WhatsnewView, "version" | "unread">): string =>
-  `Updated to ${view.version} · ${view.unread} ${view.unread === 1 ? "change" : "changes"}`;
+export const toastText = (view: Pick<WhatsnewView, "version" | "unread">): string => SAY().toast(view.version, view.unread);

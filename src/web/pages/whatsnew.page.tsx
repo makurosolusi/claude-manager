@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Gift, Search } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import { buildKey, type NoteCategory, type Release, type WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -11,6 +12,23 @@ import { cn } from "@/lib/cn.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "@/lib/table.query.ts";
 import { loadOlder, loadRest, loadWhatsnew, markAllSeen, useWhatsnew } from "@/lib/whatsnew.client.ts";
 import { CATEGORIES, CATEGORY_LABEL, filterReleases, isFiltering, openAtFirst, releaseKey, toggleCategory } from "@/lib/whatsnew.filter.ts";
+
+const SAY = words(
+  {
+    search: "Search changes", categories: "Categories", title: "What's new", installed: "Installed version",
+    unread: (n: number) => `${n} unread`, allSeen: "all seen", marking: "Marking…", markAll: "Mark all as seen",
+    noMatch: "No changes match", noNotes: "No release notes in this build", tryOther: "Try another word or clear the categories.",
+    loading: "Loading…", older: "Show older", searching: "Searching older releases", failed: (what: string, why: string) => `${what} failed: ${why}`,
+    loadingNotes: "Loading release notes…", notLoaded: "Release notes did not load", retry: "Try again",
+  },
+  {
+    search: "Cari perubahan", categories: "Kategori", title: "Yang baru", installed: "Versi terpasang",
+    unread: (n) => `${n} belum dibaca`, allSeen: "semua sudah dilihat", marking: "Menandai…", markAll: "Tandai semua sudah dilihat",
+    noMatch: "Tidak ada perubahan yang cocok", noNotes: "Versi ini tidak punya catatan rilis", tryOther: "Coba kata lain atau kosongkan kategori.",
+    loading: "Memuat…", older: "Tampilkan yang lebih lama", searching: "Mencari di rilis lama", failed: (what, why) => `${what} gagal: ${why}`,
+    loadingNotes: "Memuat catatan rilis…", notLoaded: "Catatan rilis tidak termuat", retry: "Coba lagi",
+  },
+);
 
 /** What the page body needs: the first page, older pages loaded so far, the filter and the actions. */
 export interface WhatsnewBodyProps {
@@ -29,18 +47,20 @@ export interface WhatsnewBodyProps {
 
 /** The search box and the four category chips, sticky under the top bar. */
 function FilterBar({ q, cats, onQuery, onToggle }: Pick<WhatsnewBodyProps, "q" | "cats" | "onQuery" | "onToggle">) {
+  const t = SAY();
+  const category = CATEGORY_LABEL();
   return (
     <div role="search" className="sticky top-12 z-20 -mx-4 flex flex-wrap items-center gap-2 border-b bg-background/95 px-4 py-2 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:px-3">
       <label className="relative min-w-0 flex-1 basis-48">
-        <span className="sr-only">Search changes</span>
+        <span className="sr-only">{t.search}</span>
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" value={q} maxLength={TABLE_SEARCH_MAX_CHARS} placeholder="Search changes" onChange={(e) => onQuery(e.target.value)} className="pl-8" />
+        <Input type="search" value={q} maxLength={TABLE_SEARCH_MAX_CHARS} placeholder={t.search} onChange={(e) => onQuery(e.target.value)} className="pl-8" />
       </label>
-      <div role="group" aria-label="Categories" className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label={t.categories} className="flex flex-wrap gap-1.5">
         {CATEGORIES.map((c) => (
           <Button key={c} type="button" size="sm" variant={cats.has(c) ? "default" : "outline"} aria-pressed={cats.has(c)} onClick={() => onToggle(c)}
             className={cn(c === "breaking" && !cats.has(c) && "text-tone-danger-fg")}>
-            {CATEGORY_LABEL[c]}
+            {category[c]}
           </Button>
         ))}
       </div>
@@ -55,21 +75,22 @@ export function WhatsnewBody(p: WhatsnewBodyProps) {
   const shown = filterReleases(all, p.q, p.cats);
   const more = all.length < p.view.total;
   const unread = p.view.unread;
+  const t = SAY();
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        title="What's new" icon={Gift}
-        description={<>Installed version <span className="font-mono">{p.view.version}</span> · {unread ? `${unread} unread` : "all seen"}</>}
-        actions={<Button type="button" variant="outline" size="sm" disabled={unread === 0 || p.busy === "mark"} onClick={p.onMarkAll}>{p.busy === "mark" ? "Marking…" : "Mark all as seen"}</Button>}
+        title={t.title} icon={Gift}
+        description={<>{t.installed} <span className="font-mono">{p.view.version}</span> · {unread ? t.unread(unread) : t.allSeen}</>}
+        actions={<Button type="button" variant="outline" size="sm" disabled={unread === 0 || p.busy === "mark"} onClick={p.onMarkAll}>{p.busy === "mark" ? t.marking : t.markAll}</Button>}
       />
       {p.error && <NoticeBar tone="danger" onClose={p.onCloseError}>{p.error}</NoticeBar>}
       <FilterBar q={p.q} cats={p.cats} onQuery={p.onQuery} onToggle={p.onToggle} />
       {shown.length === 0
-        ? <EmptyState icon={Gift} title={filtering ? "No changes match" : "No release notes in this build"} line={filtering ? "Try another word or clear the categories." : undefined} />
+        ? <EmptyState icon={Gift} title={filtering ? t.noMatch : t.noNotes} line={filtering ? t.tryOther : undefined} />
         : <div className="flex flex-col gap-3">{shown.map((r, i) => <WhatsnewRelease key={releaseKey(r)} release={r} open={openAtFirst(shown, i, filtering)} />)}</div>}
       {more && (
         <Button type="button" variant="outline" className="self-center" disabled={p.busy === "older"} onClick={p.onOlder}>
-          {p.busy === "older" ? "Loading…" : "Show older"}
+          {p.busy === "older" ? t.loading : t.older}
         </Button>
       )}
     </div>
@@ -91,25 +112,26 @@ export function WhatsnewPage({ dataVersion }: { dataVersion?: number }) {
   const run = (kind: "mark" | "older", what: string, job: () => Promise<void>) => {
     setBusy(kind);
     setFail(null);
-    job().catch((e: unknown) => setFail(`${what} failed: ${(e as Error).message}`)).finally(() => setBusy(null));
+    job().catch((e: unknown) => setFail(SAY().failed(what, (e as Error).message))).finally(() => setBusy(null));
   };
   const addOlder = (more: Release[]) => setLoaded((l) => ({ build, releases: [...(l.build === build ? l.releases : []), ...more] }));
   // A search or category covers every release of the build: read the ones not loaded yet, once per build when a search
   // starts (not per keystroke, so the deps are only these two).
   useEffect(() => {
     if (!searchNeedsRest || !view) return;
-    run("older", "Searching older releases", async () => addOlder(await loadRest(view.releases.length + older.length, view.total)));
+    run("older", SAY().searching,async () => addOlder(await loadRest(view.releases.length + older.length, view.total)));
   }, [searchNeedsRest, build]);
+  const t = SAY();
   if (!view) {
-    if (!error) return <p className="text-sm text-muted-foreground">Loading release notes…</p>;
-    return <EmptyState icon={Gift} title="Release notes did not load" line={error.message} action={{ label: "Try again", onClick: () => void loadWhatsnew(true) }} />;
+    if (!error) return <p className="text-sm text-muted-foreground">{t.loadingNotes}</p>;
+    return <EmptyState icon={Gift} title={t.notLoaded} line={error.message} action={{ label: t.retry, onClick: () => void loadWhatsnew(true) }} />;
   }
   return (
     <WhatsnewBody
       view={view} older={older} q={q} cats={cats} busy={busy} error={fail}
       onQuery={setQ} onToggle={(c) => setCats((s) => toggleCategory(s, c))} onCloseError={() => setFail(null)}
-      onMarkAll={() => run("mark", "Mark all as seen", markAllSeen)}
-      onOlder={() => run("older", "Show older", async () => addOlder((await loadOlder(view.releases.length + older.length)).releases))}
+      onMarkAll={() => run("mark", t.markAll, markAllSeen)}
+      onOlder={() => run("older", t.older,async () => addOlder((await loadOlder(view.releases.length + older.length)).releases))}
     />
   );
 }
