@@ -136,7 +136,7 @@ export function turnReply(msgs: readonly string[]): string {
   return main.includes(last) ? main : `${main}\n\n${last}`;
 }
 
-const reply = (text: string): OutItem => ({ kind: "other", text, urgent: true });
+const reply = (text: string, managerId: string): OutItem => ({ kind: "other", text, urgent: true, managerId });
 export const MORE_HINT = "(more: send /more)";
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 const interruptedOf = (ev: Extract<UiEvent, { type: "turn_end" }>) => ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";
@@ -151,7 +151,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   /** Managers that broke off with work done and had no good turn since: a second break did not work out. */
   const wentOn = new Set<string>();
   /** What is left of the last long answer, for the chat it went to. Dropped by a newer answer, a new turn, a failed or interrupted turn, or a changed chat (unpair). */
-  let rest: { chat: number | null; text: string } | null = null;
+  let rest: { chat: number | null; text: string; managerId: string } | null = null;
   const now = d.now ?? Date.now;
   const running = createRunning(now, (uuid) => tracks.has(uuid));
   let lastOwner = "";
@@ -160,7 +160,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   /** The one re-ask: tell the owner, send the question again quoted, and wait for the answer to that new message. */
   function askAgain(t: Track, name: string): void {
     t.asked = true;
-    d.push(reply(say().unanswered()));
+    d.push(reply(say().unanswered(), t.managerId));
     if (t.active) d.follow?.turn(t.managerId, false);
     tracks.delete(t.uuid);
     t.uuid = crypto.randomUUID();
@@ -175,9 +175,9 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   }
 
   /** The first phone-sized part of an answer (marked for Markdown), with the pointer to /more when something is left. */
-  const phone = (text: string): string => {
+  const phone = (text: string, managerId: string): string => {
     const c = phoneChunk(text);
-    rest = c.rest ? { chat: d.chatId?.() ?? null, text: c.rest } : null;
+    rest = c.rest ? { chat: d.chatId?.() ?? null, text: c.rest, managerId } : null;
     return asMarkdown(c.rest ? `${c.head}\n\n${MORE_HINT}` : c.head);
   };
   /** The reply and each message it was made of count as sent (persisted hashes), so a later restatement is a repeat. */
@@ -192,7 +192,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   };
   const finish = (t: Track, text: string, voice?: Pick<OutItem, "buttons" | "dedupe">) => {
     drop(t);
-    d.push({ ...reply(text), ...voice });
+    d.push({ ...reply(text, t.managerId), ...voice });
   };
   const ofManager = (id: string) => [...tracks.values()].filter((t) => t.managerId === id);
 
@@ -230,7 +230,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       t.events = [];
       t.tools = [];
       // The host sends the turn again once: the owner hears why now, and the retried turn's answer (or failure) later.
-      if (f.retry) return (t.retried = true, d.push(reply(say().retrying(name, f.message, f.class)))), true;
+      if (f.retry) return (t.retried = true, d.push(reply(say().retrying(name, f.message, f.class), managerId))), true;
       if (!f.message.includes(GOES_ON)) return finish(t, say().failed(name, f.message, f.class)), true;
       if (wentOn.has(managerId)) return finish(t, say().failed(name, f.message.replace(GOES_ON, WENT_ON_ONCE), f.class)), true;
       wentOn.add(managerId);
@@ -241,7 +241,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     if (t.prior && last.length <= REFUSAL_MAX_CHARS && TOO_LONG_RE.test(last)) return keep(t), true; // read back from the transcript: a refusal, not an answer
     if (!answer && !t.asked && t.question && d.resend) return askAgain(t, name), true;
     if (answer) remember(managerId, answer, t.msgs);
-    if (answer) finish(t, phone(relayText(answer, lang())), d.voice?.(relayText(answer, lang()), t.spoken === true));
+    if (answer) finish(t, phone(relayText(answer, lang()), managerId),d.voice?.(relayText(answer, lang()), t.spoken === true));
     else finish(t, say().noAnswer(name));
     return true;
   }
@@ -258,7 +258,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     const body = asMarkdown(`${relayText(text, lang())}${rest ? MORE_STILL : ""}`);
     const sent = { keys: [text, full, ...msgs], exchange: text };
     if (d.followUp) return d.followUp(managerId, body, sent);
-    d.push({ kind: "other", text: body, urgent: false });
+    d.push({ kind: "other", text: body, urgent: false, managerId });
     d.follow.sent(managerId, sent.keys, sent.exchange);
   }
 
@@ -271,7 +271,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       if (!prior) t.ack = setTimer(() => {
         if (tracks.get(t.uuid) !== t) return;
         const run = running.of(managerId);
-        d.push(reply(say().ack({ doing: run?.text ?? null, elapsedMs: run ? now() - run.at : null })));
+        d.push(reply(say().ack({ doing: run?.text ?? null, elapsedMs: run ? now() - run.at : null }), managerId));
       }, RELAY_ACK_MS);
       t.giveUp = setTimer(() => drop(t), Math.max(0, RELAY_GIVE_UP_MS - (now() - t.since)));
       tracks.set(uuid, t);
@@ -287,7 +287,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       if (e.type === "ev" && (e.ev as UiEvent).type === "turn_end" && !(e.ev as Extract<UiEvent, { type: "turn_end" }>).isError) wentOn.delete(e.managerId);
       if (!tracks.size && !followed) return;
       if (e.type === "status" && e.manager?.lastError?.class === "context" && e.manager.lastError.next === "owner") {
-        for (const t of ofManager(e.managerId)) if (t.kept === "waits") t.kept = "told", d.push(reply(say().kept(d.nameOf(t.managerId))));
+        for (const t of ofManager(e.managerId)) if (t.kept === "waits") t.kept = "told", d.push(reply(say().kept(d.nameOf(t.managerId)), t.managerId));
       }
       if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) {
         free.delete(e.managerId);
@@ -334,7 +334,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
       const left = rest;
       rest = null;
       if (!left || left.chat !== (d.chatId?.() ?? null)) return false;
-      d.push(reply(phone(left.text)));
+      d.push(reply(phone(left.text, left.managerId), left.managerId));
       return true;
     },
     size: () => tracks.size,

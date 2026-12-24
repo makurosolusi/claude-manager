@@ -8,6 +8,7 @@ import { cleanLine } from "../nodes/nodes.text.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { senderHeader, senderProjectOf, type SenderInfo } from "./telegram.sender.ts";
 import { asMarkdown } from "./telegram.text.ts";
+import { APP_SENDER } from "./telegram.types.ts";
 
 // Milestone reports to the owner's Telegram (owner order 2026-12-16), sent by the machine where the report is written.
 // While this host's paired owner channel polls (`markChannelReady`), `nodes report` / node_report queue a milestone (done,
@@ -56,7 +57,7 @@ const LINK_RE = /\[([^\]\n]*)\]\(([^)\s]*)\)/g;
 interface Gate { last: number | null; recent: Record<string, number> }
 interface Pending { rowid: number; id: string; text: string; createdAt: number; tgSentAt: number | null; project: string | null; managerId: string | null }
 /** A message that may go now: its text, its Telegram dedupe key and the queue rows it carries. */
-export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string }
+export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string; managerId?: string }
 /** What the outbox did with a message: took it, already has or had it (same dedupe), or refused it (retry later). */
 export type PushResult = "queued" | "duplicate" | "refused";
 /** One report as `appendReport` stored it (title and body masked; `telegram` masked by the caller). */
@@ -165,7 +166,9 @@ export function dueMilestones(db: Database, node: string, now: number, log?: (li
       if ([...take, r].reduce((n, t) => n + t.text.length + 4, 0) > MESSAGE_MAX) break;
       take.push(r);
     }
+    const from = take[0]!.managerId;
     return {
+      ...(from && take.every((r) => r.managerId === from) ? { managerId: from } : {}),
       rowids: take.map((r) => r.rowid), hashes: take.map((r) => r.hash),
       text: milestoneText(senderHeader(sender(fresh[0]!), log), take.map((r) => r.text), fresh.length - take.length),
       dedupe: `milestone:${sha256(take.map((r) => r.id).join(",")).slice(0, HASH_LEN)}`,
@@ -187,7 +190,7 @@ export interface MilestoneDeps {
   /** The owner channel is set up here (token, switched on, paired); false: nothing is sent and nothing is said. */
   sendable: () => boolean;
   /** Queues the message in the Telegram outbox under `dedupe`. */
-  push: (text: string, dedupe: string) => PushResult;
+  push: (text: string, dedupe: string, managerId?: string) => PushResult;
   now: () => number;
   log: (line: string) => void;
   /** This machine's nodes.db, or null when it is not a node (default). test-only override. */
@@ -215,7 +218,7 @@ export function startMilestones(d: MilestoneDeps): Milestones {
         markChannelReady(db, now);
         const b = dueMilestones(db, nodeName(), now, d.log);
         // "duplicate": this batch went out (or is queued) before and only its mark was lost, so it is marked now.
-        if (b && d.push(b.text, b.dedupe) !== "refused") markMilestonesSent(db, b, now);
+        if (b && d.push(b.text, b.dedupe, b.managerId) !== "refused") markMilestonesSent(db, b, now);
       } finally {
         db.close();
       }
@@ -231,8 +234,8 @@ export function startMilestones(d: MilestoneDeps): Milestones {
 
 /**
  * A host-level alert (all Claude connections out, back to normal) for the owner's Telegram: one message, the same 2–4 line
- * text as a milestone. "node": on a node the alert is already filed as a report (kind alert, a milestone) that this node
- * sends itself or the laptop relays, so nothing is sent here. "off": no paired channel here.
+ * text as a milestone. "node": nothing is sent here, the alert goes as a report (kind alert, a milestone) that this node
+ * sends itself or the laptop relays; connection events file their own, other callers go through `fileOnNode`. "off": no paired channel here.
  */
 export function ownerAlert(d: Pick<MilestoneDeps, "sendable" | "push" | "now"> & Partial<Pick<MilestoneDeps, "log" | "nodeName">> & { isNode?: () => boolean }, title: string, body: string): PushResult | "node" | "off" {
   if ((d.isNode ?? (() => !!readRole()))()) return "node";
@@ -240,5 +243,5 @@ export function ownerAlert(d: Pick<MilestoneDeps, "sendable" | "push" | "now"> &
   if (!text || !d.sendable()) return "off";
   // A host alert is about no one project: it names the connections it is about.
   const header = senderHeader({ machine: (d.nodeName ?? machineName)(), project: HOST_ALERT_PROJECT, host: true }, d.log);
-  return d.push(milestoneText(header, [text]),`conn:${hashOf(text)}:${Math.floor(d.now() / MILESTONE_DEDUPE_MS)}`);
+  return d.push(milestoneText(header, [text]),`conn:${hashOf(text)}:${Math.floor(d.now() / MILESTONE_DEDUPE_MS)}`, APP_SENDER);
 }

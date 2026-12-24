@@ -53,6 +53,8 @@ export interface AckInfo { doing: string | null; elapsedMs: number | null }
 export function t(l: OwnerLang) {
   const id = l === "id";
   return {
+    /** His quoted reply goes to the manager who wrote that message, not the usual one. */
+    rerouted: (name: string) => (id ? `Balasan Anda diteruskan ke ${name}.` : `Your reply goes to ${name}.`),
     /** A sent voice note, as the history names it. */
     voiceLabel: () => (id ? "Pesan suara" : "Voice note"),
     voiceFailed: (why: string) => (id ? `Suara tidak terkirim: ${why}` : `Voice note not sent: ${why}`),

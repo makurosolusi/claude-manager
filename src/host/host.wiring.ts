@@ -89,6 +89,7 @@ import { shellHandlers } from "./shells.host.ts";
 import { sleepVerbs } from "./host.sleep.ts";
 import { sleepNotifier } from "./sleep.notice.ts";
 import { fsAlertListener } from "./fs.alert.ts";
+import { fileOnNode } from "./connection.announce.ts";
 import { onUnavailable } from "./fs.safe.ts";
 import { fsVerbs } from "./host.fs.verbs.ts";
 import { Projects } from "./shadow.project.ts";
@@ -344,7 +345,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   sweepUploads(log);
   linkMovedChatsOnce(reg.list(), log);
   sweepOrphanBlobs(log, UPLOAD_TTL_MS);
-  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, ownerAlert: (title, body) => tg?.ownerAlert(title, body), ownerText: (text, dedupe) => tg?.ownerText(text, dedupe) ?? "off" });
+  const timers = hostTimers({ reg, log, notifyCommand: settings.notifyCommand, conn, budget, wake, drive, watch, vaultCopy, refreshInstalls, notice, ownerAlert: (title, body) => fileOnNode(tg?.ownerAlert(title, body), title, body, log), ownerText: (text, dedupe) => tg?.ownerText(text, dedupe) ?? "off" });
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID(), "app", [], "owner", { same: true }), onEvent, notify, log, ...o.policy });
@@ -424,7 +425,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     if (e.event.action === "on") reg.sleepStarted(); // before the notice: a waiting request is answered as he falls asleep
     void sleepNotice(e.event);
   };
-  const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => tg?.ownerAlert(title, body), log }));
+  const fs = fsVerbs(), offFsAlert = onUnavailable(fsAlertListener({ send: (title, body) => fileOnNode(tg?.ownerAlert(title, body), title, body, log), log }));
   // "Don't ask" lent for one task ends here; a task list that can't be read ends it too.
   const loanTick = () => reg.lendTick((id, working) => {
     try {

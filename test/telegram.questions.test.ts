@@ -138,7 +138,7 @@ describe("a filed question arrives on Telegram", () => {
     expect(last().buttons).toBeUndefined();
     expect(last().text).toBe("Shop asks: What name should the shop have?\nJust reply here in your own words.");
     ask("What name should the blog have?", { managerId: OTHER });
-    expect(last().text).toBe("Blog asks: What name should the blog have?\nAnswer it in the chat Blog; messages here go to Shop.");
+    expect(last().text).toBe("Blog asks: What name should the blog have?\nReply to this message in your own words; it goes to Blog.");
   });
 
   test("a question found in a reply sends nothing", () => {

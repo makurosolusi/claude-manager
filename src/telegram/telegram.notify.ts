@@ -135,8 +135,10 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   const followUps = createFollowUps({
     ...fs, now: d.now, log: d.log ?? (() => undefined),
     sendable: () => (!wanted("done", null) ? "drop" : d.inQuiet(d.now()) ? "wait" : "send"),
-    push: (text, dedupe) => d.push({ kind: "done", text, urgent: false, ...d.listen?.(text), ...(dedupe ? { dedupe } : {}) }),
+    push: (text, dedupe) => d.push({ kind: "done", text, urgent: false, ...d.listen?.(text), ...(dedupe ? { dedupe } : {}), ...(senders.has(text) ? { managerId: senders.get(text)! } : {}) }),
   });
+  /** Who offered each follow-up, by its text: the gate hands the outbox only the text. One held over a restart has none. */
+  const senders = new Map<string, string>();
 
   /** The kind is on and the owner is not at this manager's dashboard (or is AFK). */
   function wanted(kind: TgKind, managerId: string | null): boolean {
@@ -154,7 +156,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   function send(kind: TgKind, managerId: string | null, item: Omit<OutItem, "kind">): void {
     if (!wanted(kind, managerId)) return;
     if (!item.urgent && d.inQuiet(d.now())) return hold(item.text);
-    d.push({ kind, ...item });
+    d.push({ kind, ...(managerId ? { managerId } : {}), ...item });
   }
 
   function onApproval(a: Approval): void {
@@ -267,6 +269,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       }
     },
     followUp(item) {
+      senders.set(item.text, item.managerId);
       followUps.offer(item);
     },
     onBrowserNeedsYou(n) {

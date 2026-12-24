@@ -121,7 +121,7 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
       return;
     }
     if (row.dedupe && (await isStale(row.dedupe))) return deps.store.finish(row.id, null, deps.now());
-    const item: OutItem = { kind: row.kind, text: deps.redact(row.text), urgent: row.urgent, ...(row.buttons ? { buttons: row.buttons } : {}), ...(row.dedupe ? { dedupe: row.dedupe } : {}) };
+    const item: OutItem = { kind: row.kind, text: deps.redact(row.text), urgent: row.urgent, ...(row.buttons ? { buttons: row.buttons } : {}), ...(row.dedupe ? { dedupe: row.dedupe } : {}), ...(row.managerId ? { managerId: row.managerId } : {}) };
     try {
       const ids = await sendParts(api, chatId, item, pace, opts.quiet?.(deps.now()) ?? false);
       deps.store.finish(row.id, { chatId, messageId: ids[ids.length - 1]! }, deps.now());

@@ -35,7 +35,7 @@ export interface SendDeps {
   /** The owner channel is set up here (token, switched on, paired). */
   sendable: () => boolean;
   /** Queues the message in the Telegram outbox under `dedupe`. */
-  push: (text: string, dedupe: string) => PushResult;
+  push: (text: string, dedupe: string, managerId?: string) => PushResult;
   /** Masks secrets (the same masker as captions). */
   redact: (text: string) => string;
   now: Clock;
@@ -93,7 +93,8 @@ export function createTextSend(d: SendDeps): { handlers: HostHandlers } {
 
   const send: HostHandler<"telegram.send"> = (a) => {
     const managerId = typeof a?.managerId === "string" ? a.managerId : "";
-    if (!managerId || !d.managers().some((m) => m.id === managerId || m.sessionId === managerId)) {
+    const sender = d.managers().find((m) => m.id === managerId || m.sessionId === managerId);
+    if (!managerId || !sender) {
       throw new CliError("only a manager chat of this host may text the owner", FORBIDDEN, "invalid", "not-a-manager");
     }
     if (typeof a.text !== "string") throw new CliError("telegram send: text must be text", 1, "invalid");
@@ -108,7 +109,7 @@ export function createTextSend(d: SendDeps): { handlers: HostHandlers } {
     if (win.recent.length >= TEXTS_PER_HOUR) throw new CliError(`at most ${TEXTS_PER_HOUR} texts an hour to the owner; try again later`, TOO_MANY, "conflict", "rate-limited");
     const header = senderHeader({ machine: (d.machine ?? machineName)(), managerId, cwd: typeof a.cwd === "string" ? a.cwd : null }, d.log);
     // One outbox key per accepted text (its time): the rolling window above decides what is a repeat, not the outbox.
-    const pushed = d.push(milestoneText(header, [text]), `send:${hash}:${now}`);
+    const pushed = d.push(milestoneText(header, [text]), `send:${hash}:${now}`, sender.id);
     if (pushed === "refused") throw new CliError("the owner's Telegram settings do not take this message now; nothing was sent", 1, "conflict");
     if (pushed === "queued") state.save(JSON.stringify({ last: { ...win.last, [hash]: now }, recent: [...win.recent, now] }));
     d.log(`telegram: ${pushed === "queued" ? "text" : "repeated text not"} sent for manager ${managerId.slice(0, 8)} (${text.length} chars)`);
