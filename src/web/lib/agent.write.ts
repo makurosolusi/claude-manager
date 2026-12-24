@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
 import { ApiWriteError, getSession, loadSession } from "./api.write.ts";
 import { fieldForError, type FormErrors } from "./agent.form.ts";
+import { words } from "../../lang/lang.ts";
 
 export const READ_ONLY_REASON = "Started with --read-only. Restart without it to make changes.";
+const READ_ONLY = words(
+  { reason: READ_ONLY_REASON },
+  { reason: "Dijalankan dengan --read-only. Jalankan ulang tanpa itu untuk membuat perubahan." },
+);
+/** `READ_ONLY_REASON` as shown, in the interface's language. */
+export const readOnlyReason = (): string => READ_ONLY().reason;
 
 export interface Notice { tone: "success" | "danger" | "info"; text: string; /** Append the "running sessions pick this up" note. */ live?: boolean; /** Takes the write back; shown as "Undo". */ undo?: () => void; /** A second button (e.g. "Show in Finder"). */ action?: { label: string; run: () => void } }
 

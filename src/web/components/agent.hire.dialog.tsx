@@ -10,6 +10,24 @@ import { Button } from "@/components/ui/button.tsx";
 import { holdNotice, toFailure, type Notice } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    copyLead: "Installs a copy of this agent as", copyTail: (n: number) => `(${n} words of instructions). The original stays where it is.`,
+    getsTools: "Tools it gets", allTools: "All tools (the upstream names none)", tools: "Tools", notCopied: "Not copied",
+    allCopied: "Nothing: every setting in the file is carried over.", tool: "tool", unknownTool: "(unknown to Claude Code)",
+    onTeam: "It is on your team now.", noTeam: "It is under Available until you add it to a team.", dropped: (keys: string) => `Not copied: ${keys}.`,
+    installed: (from: string, as: string) => `Installed ${from} as ${as}.`, checking: "Checking…", install: "Install", title: (name: string) => `Install ${name}?`,
+  },
+  {
+    copyLead: "Memasang salinan agent ini dengan nama", copyTail: (n) => `(instruksi ${n} kata). Aslinya tetap di tempatnya.`,
+    getsTools: "Alat yang didapat", allTools: "Semua alat (sumbernya tidak menyebut satu pun)", tools: "Alat", notCopied: "Tidak disalin",
+    allCopied: "Tidak ada: semua pengaturan di file ikut disalin.", tool: "alat", unknownTool: "(tidak dikenal Claude Code)",
+    onTeam: "Sekarang ada di tim Anda.", noTeam: "Ada di Tersedia sampai Anda menambahkannya ke tim.", dropped: (keys) => `Tidak disalin: ${keys}.`,
+    installed: (from, as) => `${from} terpasang sebagai ${as}.`, checking: "Memeriksa…", install: "Pasang", title: (name) => `Pasang ${name}?`,
+  },
+);
 
 /** Ref the hire API takes for an external row: `plugin:agent` for a plugin, the file path for a project or user file; undefined = not hireable (built-ins have no file). */
 export const hireRefOf = (row: Pick<AgentRow, "kind" | "source" | "name" | "origin">): string | undefined =>
@@ -17,22 +35,23 @@ export const hireRefOf = (row: Pick<AgentRow, "kind" | "source" | "name" | "orig
 
 /** What a hire will and will not copy; red badges mark tools that can run commands, write files or reach the network. */
 export function HirePreviewBody({ preview: p }: { preview: Pick<HirePreview, "name" | "tools" | "dropped" | "droppedTools"> & { promptWords?: number } }) {
+  const s = SAY();
   return (
     <div className="flex flex-col gap-3 text-foreground">
-      {p.promptWords !== undefined && <p>Installs a copy of this agent as <strong className="font-semibold">{p.name}</strong> ({p.promptWords} words of instructions). The original stays where it is.</p>}
+      {p.promptWords !== undefined && <p>{s.copyLead} <strong className="font-semibold">{p.name}</strong> {s.copyTail(p.promptWords)}</p>}
       <div>
-        <p className="mb-1 font-medium">Tools it gets</p>
+        <p className="mb-1 font-medium">{s.getsTools}</p>
         {p.tools === null
-          ? <ToneBadge tone="danger">All tools (the upstream names none)</ToneBadge>
-          : <ul aria-label="Tools" className="flex flex-wrap gap-1.5">{p.tools.map((t) => <li key={t.name}><ToneBadge tone={t.risk === "high" ? "danger" : "neutral"}>{t.name}</ToneBadge></li>)}</ul>}
+          ? <ToneBadge tone="danger">{s.allTools}</ToneBadge>
+          : <ul aria-label={s.tools} className="flex flex-wrap gap-1.5">{p.tools.map((t) => <li key={t.name}><ToneBadge tone={t.risk === "high" ? "danger" : "neutral"}>{t.name}</ToneBadge></li>)}</ul>}
       </div>
       <div>
-        <p className="mb-1 font-medium">Not copied</p>
+        <p className="mb-1 font-medium">{s.notCopied}</p>
         {p.dropped.length + p.droppedTools.length === 0
-          ? <p className="text-muted-foreground">Nothing: every setting in the file is carried over.</p>
-          : <ul aria-label="Not copied" className="list-disc pl-5 text-muted-foreground">
+          ? <p className="text-muted-foreground">{s.allCopied}</p>
+          : <ul aria-label={s.notCopied} className="list-disc pl-5 text-muted-foreground">
               {p.dropped.map((k) => <li key={k}><code className="font-mono text-xs">{k}</code></li>)}
-              {p.droppedTools.map((t) => <li key={t}>tool <code className="font-mono text-xs">{t}</code> (unknown to Claude Code)</li>)}
+              {p.droppedTools.map((t) => <li key={t}>{s.tool} <code className="font-mono text-xs">{t}</code> {s.unknownTool}</li>)}
             </ul>}
       </div>
     </div>
@@ -65,10 +84,11 @@ export function HireButton({ row, ref_, etag, onNotice, onReload }: Props) {
     setBusy(true);
     try {
       const r = await sendJson<{ agent: { name: string }; dropped: string[] }>("POST", "/api/agents/hire", { ref: ref_, name: preview?.name, ...divisionsBody(picked) }, etag);
-      const where = picked.length ? "It is on your team now." : "It is under Available until you add it to a team.";
+      const t = SAY();
+      const where = picked.length ? t.onTeam : t.noTeam;
       close();
-      const note = r.dropped.length ? ` Not copied: ${r.dropped.join(", ")}.` : "";
-      holdNotice({ tone: "success", text: `Installed ${row.name} as ${r.agent.name}. ${where}${note}`, live: true }, "/agents");
+      const note = r.dropped.length ? ` ${t.dropped(r.dropped.join(", "))}` : "";
+      holdNotice({ tone: "success", text: `${t.installed(row.name, r.agent.name)} ${where}${note}`, live: true }, "/agents");
       location.hash = "#/agents";
       onReload();
     } catch (err) {
@@ -81,8 +101,8 @@ export function HireButton({ row, ref_, etag, onNotice, onReload }: Props) {
 
   return (
     <>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void open()}><UserPlus aria-hidden />{busy && !preview ? "Checking…" : "Install"}<span className="sr-only"> {row.name}</span></Button>
-      <ConfirmDialog open={!!preview} busy={busy} title={`Install ${row.name}?`} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => void open()}><UserPlus aria-hidden />{busy && !preview ? SAY().checking : SAY().install}<span className="sr-only"> {row.name}</span></Button>
+      <ConfirmDialog open={!!preview} busy={busy} title={SAY().title(row.name)} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
         body={preview ? (
           <div className="flex flex-col gap-4">
             <HirePreviewBody preview={preview} />
