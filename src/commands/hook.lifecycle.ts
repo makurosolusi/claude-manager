@@ -1,6 +1,7 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
 import { INJECT_MAX_CHARS, ownerAddressLine, ownerLanguageLine, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
+import { latelyFor } from "../brain/brain.lately.ts";
 import { readBrain } from "../brain/brain.store.ts";
 import { deviceMapBlock } from "../brain/brain.devicemap.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
@@ -181,7 +182,9 @@ function startBlocks(input: LifecycleInput, env: Env, manager: boolean, resuming
     const key = projectKey(input, env);
     const view = readBrain(key);
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
-    summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
+    // The carry-over already lists the open requests and questions.
+    const lately = latelyFor(cwdOf(input, env), carried ? ["requests", "questions"] : []);
+    summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key), lately }).slice(0, INJECT_MAX_CHARS);
   }
   const capsuleText = resuming ? resumeCapsule(input, env, carried) : "";
   // Reading the events marks them as told. Behind a carry-over they could be cut off, so the next prompt or tool call brings them (hook.context.ts).

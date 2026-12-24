@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ownerAddressLine, ownerLanguageLine, summaryFor } from "../brain/brain.inject.ts";
 import { upgradedGlobal } from "../brain/brain.global.store.ts";
+import { latelyFor } from "../brain/brain.lately.ts";
 import { brainFile, ensureBrainDir } from "../brain/brain.paths.ts";
 import * as store from "../brain/brain.store.ts";
 import { deviceMapBlock } from "../brain/brain.devicemap.ts";
@@ -67,7 +68,7 @@ function remindersFor(rec: ManagerRecord): string {
 export function withSummary(rec: ManagerRecord, text: string): { text: string; etag: string } | null {
   const view = store.readBrain(rec.brainKey);
   const source = rec.transcriptPath ? "resume" : "startup";
-  const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(rec.brainKey), global: upgradedGlobal() });
+  const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(rec.brainKey), global: upgradedGlobal(), lately: latelyFor(rec.cwd) });
   const reminders = remindersFor(rec);
   const language = [ownerLanguageLine(), ownerAddressLine()].filter(Boolean).join("\n\n");
   const nodes = nodesBlock();
@@ -104,7 +105,7 @@ export type TakeoverWhy = "full" | "lost";
 /** The takeover turn for a manager replacing `old` (§7.5 one-tap recovery 2); `etag` is set when it carries the summary. */
 export function takeoverTurn(old: ManagerRecord, why: TakeoverWhy): { text: string; etag: string | null } {
   const view = store.readBrain(old.brainKey);
-  const summary = summaryFor(view, { source: "startup", path: brainFile(old.brainKey), global: upgradedGlobal() });
+  const summary = summaryFor(view, { source: "startup", path: brainFile(old.brainKey), global: upgradedGlobal(), lately: latelyFor(old.cwd) });
   const tasks = view.sections.tasks.map((i) => `- ${i.text}`).join("\n") || "- none recorded";
   const last = lastMessages(old) || "(none saved)";
   const parts = [

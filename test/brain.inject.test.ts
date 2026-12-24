@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { addTo } from "../src/brain/brain.global.store.ts";
-import { BRAIN_NOTICE, layersFor, summaryFor } from "../src/brain/brain.inject.ts";
+import { BRAIN_NOTICE, LATELY_TITLE, layersFor, summaryFor } from "../src/brain/brain.inject.ts";
 import { BRAIN_BUDGET, type GlobalBrain, type MemoryItem } from "../src/brain/brain.memory.types.ts";
 import { applyOps } from "../src/brain/brain.ops.ts";
 import type { ApprovalVia } from "../src/brain/brain.profile.ts";
@@ -178,6 +178,27 @@ describe("summaryFor", () => {
 
   test("empty brain injects nothing", () => {
     expect(summaryFor(emptyBrain(), { source: "startup", path: PATH })).toBe("");
+  });
+
+  test("lately lines come after the global notes and before the project notes, also with no notes at all", () => {
+    const s = summaryFor(brain(), { source: "startup", path: PATH, global: null, now: Date.parse(owner.now), lately: ["fact one", "fact two"] });
+    expect(s).toContain(`${LATELY_TITLE}\n- fact one\n- fact two\n`);
+    expect(s.indexOf("fact one")).toBeLessThan(s.indexOf("## Goal"));
+    expect(summaryFor(emptyBrain(), { source: "startup", path: PATH, global: null, lately: ["fact one"] })).toContain("- fact one");
+  });
+
+  test("lately lines give way to the owner's rules inside the global budget", () => {
+    const rule = (n: number): MemoryItem => ({ id: `g${n}`, text: `${n} ${"rule ".repeat(36)}`, scope: "global", pinned: true, pinnedVia: "dashboard", createdAt: owner.now, source: { by: "owner" }, uses: 0 });
+    const global: GlobalBrain = { version: 1, seq: 99, items: Array.from({ length: 4 }, (_, i) => rule(i + 1)), candidates: [] };
+    const lately = ["x".repeat(90), "y".repeat(90), "z".repeat(90)];
+    const opts = { source: "startup" as const, path: PATH, global, usage: {}, now: Date.parse(owner.now) };
+    const used = layersFor(emptyBrain(), global, {}, opts.now).use.global.used;
+    const s = summaryFor(emptyBrain(), { ...opts, lately });
+    const added = s.length - summaryFor(emptyBrain(), opts).length;
+    expect(used + added).toBeLessThanOrEqual(BRAIN_BUDGET.global);
+    expect(s).not.toContain("z".repeat(90));
+    expect(s).toContain("x".repeat(90));
+    for (let i = 1; i <= 4; i++) expect(s).toContain(`- ${i} rule`);
   });
 
   test("never exceeds the project budget, keeps the footer and points at the archive", () => {
