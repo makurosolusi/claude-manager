@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserDeps } from "./browser.deps.ts";
-import { removeSession, type StoredSession } from "./browser.registry.ts";
+import { removeSession, updateSession, type StoredSession } from "./browser.registry.ts";
 
 /** What a pid's command line must contain before we signal it: it is the agent-browser daemon, not a reused pid. */
 export const DAEMON_MARK = "agent-browser";
@@ -33,6 +33,8 @@ function signal(pid: number, deps: BrowserDeps): CloseHow {
  */
 export async function closeSession(rec: StoredSession, deps: BrowserDeps): Promise<CloseHow> {
   let how: CloseHow = "closed";
+  // A viewer or watcher that reacts to the browser going away must not start it again.
+  updateSession(rec.id, (s) => void (s.closing = Date.now()));
   const r = await deps.run(["--session", rec.id, "close"]);
   if (r.code !== 0) {
     const pid = rec.daemonPid;

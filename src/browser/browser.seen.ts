@@ -120,10 +120,13 @@ function noteFor(chain: ProcInfo[], startedAt: number, notes: readonly SeenNote[
 const COPY_PROFILE_RE = /^(.+)\/browser\/profiles\/(?:\.clones\/)?[^/]+\/?$/;
 const COPY_DAEMON_RE = /^(.+?)\/browser\/bin\/agent-browser/;
 
+/** `dir` unless it is this app's own folder (`ourDir` is its browser folder): our own home is never another copy. */
+const otherThanOurs = (dir: string | null, ourDir: string | undefined): string | null => (dir && ourDir && join(dir, "browser") === ourDir ? null : dir);
+
 /** The other claude-manager folder a browser belongs to: by its profile, else by the daemon above it. */
-function copyDirOf(chain: ProcInfo[]): string | null {
+function copyDirOf(chain: ProcInfo[], ourDir: string | undefined): string | null {
   const profile = COPY_PROFILE_RE.exec(userDataDirOf(chain[0]!.command) ?? "")?.[1];
-  return profile ?? chain.slice(1).map((p) => COPY_DAEMON_RE.exec(p.command)?.[1]).find(Boolean) ?? null;
+  return otherThanOurs(profile ?? chain.slice(1).map((p) => COPY_DAEMON_RE.exec(p.command)?.[1]).find(Boolean) ?? null, ourDir);
 }
 
 /** The browsers in `rows` that we did not start, with who started them when the parent chain tells. Pure. */
@@ -143,7 +146,7 @@ export function detectSeen(rows: readonly ProcInfo[], ctx: DetectCtx): SeenHit[]
     hits.push({
       pid: r.pid, command: r.command.slice(0, COMMAND_MAX), kind: kindOf(r.command), port: Number(PORT_RE.exec(r.command)?.[1]) || null,
       starter: { claudePid: claude?.pid ?? null, agentType: note?.agentType ?? null, session: note?.session ?? null, cwd: note?.cwd ?? null },
-      copyDir: copyDirOf(chain), canStop: r.command.includes(DAEMON_MARK),
+      copyDir: copyDirOf(chain, ctx.ourDir), canStop: r.command.includes(DAEMON_MARK),
     });
   }
   return hits;
@@ -198,7 +201,7 @@ export function syncSeen(hits: readonly SeenHit[], now: number, startOf: (pid: n
   for (const h of hits) {
     const old = known.find((k) => k.pid === h.pid && k.command === h.command);
     const rec: SeenBrowser = old
-      ? { ...old, ...h, starter: old.starter.agentType ? old.starter : h.starter, copyDir: h.copyDir ?? old.copyDir, lastSeen: now } // a daemon that exited still says whose it was
+      ? { ...old, ...h, starter: old.starter.agentType ? old.starter : h.starter, copyDir: h.copyDir ?? otherThanOurs(old.copyDir ?? null, ourBrowserDir()), lastSeen: now } // a daemon that exited still says whose it was
       : { ...h, id: nextId(), startedAt: startOf(h.pid), firstSeen: now, lastSeen: now };
     writeFileSync(fileOf(rec.id), JSON.stringify(rec));
     out.push(rec);

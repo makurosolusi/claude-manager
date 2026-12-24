@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditBrowser, driverOf } from "./browser.audit.ts";
-import { closeSession, sweepLeftovers } from "./browser.close.ts";
+import { closeSession, DAEMON_MARK, sweepLeftovers } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { sweepDownloads } from "./browser.downloads.ts";
 import { purgeHistory } from "./browser.history.ts";
-import { browserDir, shotsDir } from "./browser.paths.ts";
-import { readSessions, type StoredSession } from "./browser.registry.ts";
+import { binDir, browserDir, shotsDir } from "./browser.paths.ts";
+import { hasSession, readSessions, type StoredSession } from "./browser.registry.ts";
 
 /** A session with no action for this long, and the owner not in control (or owner-started with no agent attached), is closed. */
 export const IDLE_CLOSE_MS = 15 * 60_000;
@@ -58,6 +58,35 @@ function daemonRunning(id: string, deps: BrowserDeps): boolean {
   if (!existsSync(file)) return false;
   const pid = Number.parseInt(readFileSync(file, "utf8").trim(), 10);
   return Number.isInteger(pid) && pid > 0 && deps.pidAlive(pid);
+}
+
+const PID_FILE_RE = /^(b-[a-z0-9]{1,8}-\d+)\.pid$/;
+/** What a daemon that died without a close leaves besides .lock and .target. */
+const DEAD_FILES = ["pid", "sock", "config", "version"];
+
+/**
+ * Daemons in our runtime folder with no session file. A record goes only with a close, so a live one that runs our own
+ * binary was meant to be closed: it is closed by its exact id (never signalled). A dead one has its files removed, one
+ * just started is left for a later pass. No history or audit row: it may have been the owner's private video browser.
+ */
+async function closeOrphans(deps: BrowserDeps): Promise<void> {
+  if (!existsSync(deps.abHome())) return;
+  for (const f of readdirSync(deps.abHome())) {
+    const id = PID_FILE_RE.exec(f)?.[1];
+    if (!id || /^b-(?:probe|check)-/.test(id) || hasSession(id)) continue;
+    const file = join(deps.abHome(), f);
+    const startedAt = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (startedAt === undefined) continue;
+    const pid = Number.parseInt(readFileSync(file, "utf8").trim(), 10);
+    if (!daemonRunning(id, deps)) {
+      for (const ext of DEAD_FILES) rmSync(join(deps.abHome(), `${id}.${ext}`), { force: true });
+      sweepLeftovers(id, deps);
+    } else if (deps.now() - startedAt >= LAUNCH_GRACE_MS && (await deps.psCommand(pid)).includes(join(binDir(), DAEMON_MARK))) {
+      const r = await deps.run(["--session", id, "close"]);
+      if (r.code === 0) sweepLeftovers(id, deps);
+      else console.warn(`browser: could not close ${id}, which has no record (exit ${r.code}); trying again later`);
+    }
+  }
 }
 
 /** agent-browser's .lock and .target files for sessions of ours that are no longer registered (a close leaves them). */
@@ -113,6 +142,7 @@ export async function reap(deps: BrowserDeps, o: { throttleSweeps?: boolean } = 
     }
   }
   if (o.throttleSweeps && sweptRecently(deps.now())) return { closed, failed, shots: 0, downloads: 0, history: 0 };
+  await closeOrphans(deps);
   const live = readSessions().map((s) => s.id);
   sweepOrphanFiles(new Set(live), deps);
   await deps.profiles.sweepClones(live);

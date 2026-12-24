@@ -28,6 +28,8 @@ export type StoredSession = SessionRec & {
   secrets?: SecretVault | null;
   /** When the last step was told aloud (browser.narrate.ts), so narration stays at one line per NARRATE_GAP_MS. */
   narratedAt?: number | null;
+  /** When a close began; until the record is gone, only `close` may be sent for it (browser.runner.ts). */
+  closing?: number | null;
 };
 
 const ID_RE = /^b-[a-z0-9]{1,8}-\d+$/;
@@ -89,6 +91,9 @@ export function updateSession(id: string, fn: (rec: StoredSession) => void): Sto
     return rec;
   });
 }
+
+/** True when the session has a file, readable or not. */
+export const hasSession = (id: string): boolean => existsSync(fileOf(id));
 
 /** Deletes the session file. */
 export function removeSession(id: string): void {
