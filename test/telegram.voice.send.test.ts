@@ -67,7 +67,7 @@ async function startHost(o: { spoken?: boolean } = {}) {
       token: { state: () => "ok", read: async () => fake.token, set: async () => { throw new Error("not used"); }, remove: async () => false, markDead: () => undefined },
       outbox: createOutbox({ store, ...w.outbox }, { log: w.log, quiet: () => false }),
       poller: createPoller({ store, ...w.poller }, { log: w.log }),
-      history: { sent: () => undefined, dropped: () => undefined, received: () => undefined, media: async (m) => void kept.push(m), list: () => ({ messages: [], more: false }), prune: () => undefined, close: () => undefined },
+      history: { sent: () => undefined, dropped: () => undefined, received: () => undefined, media: async (m) => void kept.push(m), recent: () => [], quoted: () => null, list: () => ({ messages: [], more: false }), prune: () => undefined, close: () => undefined },
     };
   };
   const h = startTelegram({

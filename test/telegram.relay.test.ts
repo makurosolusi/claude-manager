@@ -69,7 +69,7 @@ describe("telegram reply relay (M8)", () => {
     relay.onEvent(message("a", "final answer"));
     relay.onEvent(message("a", "   "));
     relay.onEvent(turnEnd("a", { uuid: "u1" }));
-    expect(sent).toEqual([{ kind: "other", text: "final answer", urgent: true }]);
+    expect(sent).toEqual([{ kind: "other", text: "final answer", urgent: true, managerId: "a" }]);
     expect(relay.size()).toBe(0);
   });
 

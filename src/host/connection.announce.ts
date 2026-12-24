@@ -34,15 +34,30 @@ export function reportOnNode(ev: ConnSwitchEvent): boolean {
 export const HOST_REPORT_PROJECT = "connections";
 
 /** On a node only: files one report for its principal. False off a node. */
-export function reportTextOnNode(kind: "alert" | "progress", title: string, body: string): boolean {
+export function reportTextOnNode(kind: "alert" | "progress", title: string, body: string, project = HOST_REPORT_PROJECT): boolean {
   if (!readRole()) return false;
   const db = openNodesDb();
   try {
-    // A host-level report belongs to no manager's project: the explicit label keeps its Telegram prefix "<machine> · connections".
-    appendReport(db, { kind, title, body, project: HOST_REPORT_PROJECT });
+    // A host-level report belongs to no manager's project: the explicit label keeps its Telegram prefix "<machine> · <label>".
+    appendReport(db, { kind, title, body, project });
     return true;
   } finally {
     db.close();
+  }
+}
+
+/**
+ * For host alerts that file no report of their own: when `ownerAlert` answered "node" (it sends nothing there), files one.
+ * "refused" when that failed, so a caller that marks the owner as told tries again.
+ */
+export function fileOnNode(result: string | undefined, title: string, body: string, log: (line: string) => void): string | undefined {
+  if (result !== "node") return result;
+  try {
+    reportTextOnNode("alert", title, body, "host");
+    return result;
+  } catch (err) {
+    log(`host alert "${title}" not filed as a report: ${err instanceof Error ? err.message : String(err)}`);
+    return "refused";
   }
 }
 

@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
+import type { SentNote } from "./telegram.context.ts";
 import type { SentMedia } from "./telegram.contracts.ts";
 import { requireDashboardKey } from "./telegram.dashkey.ts";
 import { openTelegramDb, telegramDir, type Migration } from "./telegram.db.ts";
@@ -11,7 +12,7 @@ import { dropFiles, keepMedia, pruneMedia, sweepOrphans } from "./telegram.histo
 import type { TelegramServices } from "./telegram.host.ts";
 import { OUTBOX_MAX } from "./telegram.outbox.ts";
 import { SEND_TEXT_MAX } from "./telegram.send.ts";
-import type { Clock, OutItem, OutRow, TgMessage } from "./telegram.types.ts";
+import { ROUTER_SENDER, type Clock, type OutItem, type OutRow, type TgMessage } from "./telegram.types.ts";
 import type { TelegramHistoryVerbs, TgHistoryItem, TgHistoryMedia } from "./telegram.verbs.types.ts";
 
 // The owner↔bot conversation for the dashboard (T-565): history.db in the telegram folder, beside telegram.db, so a
@@ -42,7 +43,13 @@ export const HISTORY_MIGRATIONS: Migration[] = [
   CREATE INDEX IF NOT EXISTS tg_messages_at ON tg_messages(at);
   CREATE INDEX IF NOT EXISTS tg_messages_tg ON tg_messages(tg_first);
   `,
+  // v2: who sent a bot message (telegram.context.ts); older rows stay null.
+  "ALTER TABLE tg_messages ADD COLUMN manager_id TEXT",
 ];
+
+/** The inbound context's limits: how far back, and how many messages. */
+export const RECENT_AGE_MS = DAY_MS;
+export const RECENT_COUNT = 3;
 
 export type HistoryArgs = TelegramHistoryVerbs["telegram.history"]["args"];
 
@@ -54,7 +61,14 @@ export interface TelegramHistory {
   /** An owner message (a photo is noted without a copy). */
   received(m: TgMessage): void;
   /** A file the bot sent; resolves once its copy is written (or skipped). */
-  media(m: SentMedia): Promise<void>;
+  media(m: SentMedia & { managerId?: string }): Promise<void>;
+  /**
+   * What the bot sent between the owner's previous message and his message `messageId`, at most RECENT_COUNT within
+   * RECENT_AGE_MS, oldest first; without what `receiver` wrote itself and the router's echoes.
+   */
+  recent(messageId: number, receiver: string): SentNote[];
+  /** The bot message that Telegram message `messageId` is (any part of a split one); null when unknown. */
+  quoted(messageId: number): SentNote | null;
   list(a: HistoryArgs): { messages: TgHistoryItem[]; more: boolean };
   /** Applies the retention caps (host tick). */
   prune(now: number): void;
@@ -65,9 +79,9 @@ export interface HistoryDeps { db: Database; redact: (text: string) => string; n
 
 interface Row {
   id: number; at: number; dir: "in" | "out"; kind: string; text: string; tg_first: number | null; tg_last: number | null; reply_to: number | null;
-  media: string | null; buttons: string | null; forwarded: number; via_dashboard: number; status: TgHistoryItem["status"];
+  media: string | null; buttons: string | null; forwarded: number; via_dashboard: number; status: TgHistoryItem["status"]; manager_id: string | null;
 }
-type NewRow = { dir: "in" | "out"; kind: string; text: string; at?: number; first?: number; last?: number; replyTo?: number; media?: Omit<TgHistoryMedia, "file">; buttons?: string[]; forwarded?: boolean; via?: boolean; status: Row["status"] };
+type NewRow = { dir: "in" | "out"; kind: string; text: string; managerId?: string; at?: number; first?: number; last?: number; replyTo?: number; media?: Omit<TgHistoryMedia, "file">; buttons?: string[]; forwarded?: boolean; via?: boolean; status: Row["status"] };
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const COMMAND_RE = /^\/[a-z_]{1,32}(?:@\w+)?(?:\s|$)/;
@@ -104,8 +118,9 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
     d.log(`telegram: stray media copies not swept: ${msg(err)}`);
   }
   const insert = db.query<unknown, (string | number | null)[]>(
-    "INSERT INTO tg_messages (at, dir, kind, text, tg_first, tg_last, reply_to, media, buttons, forwarded, via_dashboard, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO tg_messages (at, dir, kind, text, tg_first, tg_last, reply_to, media, buttons, forwarded, via_dashboard, status, manager_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
+  const note = (r: Row): SentNote => ({ id: r.id, at: r.at, text: r.text || `(${parseJson<TgHistoryMedia>(r.media)?.name ?? "a file"})`, managerId: r.manager_id });
   const quote = db.query<{ id: number; dir: Row["dir"]; text: string }, [number]>("SELECT id, dir, text FROM tg_messages WHERE ? BETWEEN tg_first AND tg_last ORDER BY id DESC LIMIT 1");
 
   /** Inserts a row (text masked and cut); a failure is logged, never thrown into the channel. */
@@ -114,7 +129,7 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
       const text = d.redact(r.text).slice(0, HISTORY_TEXT_MAX);
       const res = insert.run(r.at ?? d.now(), r.dir, r.kind, text, r.first ?? null, r.last ?? null, r.replyTo ?? null,
         r.media ? JSON.stringify({ ...r.media, name: d.redact(r.media.name), file: null }) : null, r.buttons?.length ? JSON.stringify(r.buttons) : null,
-        r.forwarded ? 1 : 0, r.via ? 1 : 0, r.status);
+        r.forwarded ? 1 : 0, r.via ? 1 : 0, r.status, r.managerId ?? null);
       return Number(res.lastInsertRowid);
     } catch (err) {
       d.log(`telegram: a ${r.dir === "in" ? "received" : "sent"} message was not kept in the history: ${msg(err)}`);
@@ -134,7 +149,7 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
 
   return {
     sent(item, ids) {
-      add({ dir: "out", kind: item.kind, text: item.text, first: ids[0], last: ids[ids.length - 1], buttons: (item.buttons ?? []).flat().map((b) => b.text), via: item.dedupe?.startsWith(NOTE_DEDUPE), status: "sent" });
+      add({ dir: "out", kind: item.kind, text: item.text, managerId: item.managerId, first: ids[0], last: ids[ids.length - 1], buttons: (item.buttons ?? []).flat().map((b) => b.text), via: item.dedupe?.startsWith(NOTE_DEDUPE), status: "sent" });
     },
     dropped(row) {
       add({ dir: "out", kind: row.kind, text: row.text, buttons: (row.buttons ?? []).flat().map((b) => b.text), via: row.dedupe?.startsWith(NOTE_DEDUPE), status: "dropped" });
@@ -147,7 +162,7 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
         replyTo: m.reply_to_message?.message_id, media: inboundMedia(m), forwarded, status: "received" });
     },
     async media(m) {
-      const id = add({ dir: "out", kind: "other", text: m.caption, first: m.messageId, last: m.messageId, media: { type: m.as, name: m.name, bytes: m.bytes }, status: "sent" });
+      const id = add({ dir: "out", kind: "other", text: m.caption, managerId: m.managerId, first: m.messageId, last: m.messageId, media: { type: m.as, name: m.name, bytes: m.bytes }, status: "sent" });
       if (id === null) return;
       try {
         const file = await keepMedia(d.mediaDir, id, m.mime, m.data);
@@ -155,6 +170,19 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
       } catch (err) {
         d.log(`telegram: no copy kept of sent file ${id}: ${msg(err)}`);
       }
+    },
+    recent(messageId, receiver) {
+      // His current message is already a row; without one (it was not kept) everything after his latest one counts.
+      const own = db.query<{ id: number }, [number]>("SELECT id FROM tg_messages WHERE dir = 'in' AND tg_first = ? ORDER BY id DESC LIMIT 1").get(messageId)?.id ?? Number.MAX_SAFE_INTEGER;
+      const prev = db.query<{ id: number | null }, [number]>("SELECT max(id) AS id FROM tg_messages WHERE dir = 'in' AND id < ?").get(own)?.id ?? 0;
+      return db.query<Row, [number, number, number, string, string, number]>(
+        "SELECT * FROM tg_messages WHERE dir = 'out' AND status = 'sent' AND id > ? AND id < ? AND at >= ? AND (manager_id IS NULL OR manager_id NOT IN (?, ?)) ORDER BY id DESC LIMIT ?",
+      ).all(prev, own, d.now() - RECENT_AGE_MS, receiver, ROUTER_SENDER, RECENT_COUNT).reverse().map(note);
+    },
+    quoted(messageId) {
+      // The narrowest range first: a file sent between the parts of a long text is its own message.
+      const r = db.query<Row, [number]>("SELECT * FROM tg_messages WHERE dir = 'out' AND ? BETWEEN tg_first AND tg_last ORDER BY tg_last - tg_first, id DESC LIMIT 1").get(messageId);
+      return r ? note(r) : null;
     },
     list(a) {
       const num = (v: unknown, name: string) => {

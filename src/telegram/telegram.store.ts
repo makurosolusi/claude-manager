@@ -6,7 +6,7 @@ export const SENT_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface OutboxRow {
   id: number; kind: string; text: string; buttons: string | null; dedupe: string | null; urgent: number;
-  attempts: number; next_at: number; created_at: number; last_error: string | null;
+  attempts: number; next_at: number; created_at: number; last_error: string | null; manager_id: string | null;
 }
 interface SentRow { dedupe: string; chat_id: number; message_id: number; kind: string; sent_at: number }
 
@@ -15,11 +15,16 @@ const toOutRow = (r: OutboxRow): OutRow => ({
   createdAt: r.created_at, lastError: r.last_error,
   ...(r.buttons ? { buttons: JSON.parse(r.buttons) as TgButton[][] } : {}),
   ...(r.dedupe ? { dedupe: r.dedupe } : {}),
+  ...(r.manager_id ? { managerId: r.manager_id } : {}),
 });
 
 /** telegram.db access over an open database (`openTelegramDb`). */
 export function createStore(deps: TelegramDbDeps): TelegramStore {
   const { db } = deps;
+  // Added without a new user_version, so an update that is rolled back still opens telegram.db.
+  db.transaction(() => {
+    if (!db.query("SELECT 1 FROM pragma_table_info('tg_outbox') WHERE name = 'manager_id'").get()) db.run("ALTER TABLE tg_outbox ADD COLUMN manager_id TEXT");
+  }).immediate();
   const getState = db.query<{ value: string }, [string]>("SELECT value FROM tg_state WHERE key = ?");
   const putState = db.query<unknown, [string, string]>("INSERT INTO tg_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const delState = db.query<unknown, [string]>("DELETE FROM tg_state WHERE key = ?");
@@ -31,8 +36,8 @@ export function createStore(deps: TelegramDbDeps): TelegramStore {
 
   const enqueue = db.transaction((item: OutItem, now: number): number | null => {
     if (item.dedupe && (sentRow.get(item.dedupe) || queued.get(item.dedupe))) return null;
-    const r = db.query("INSERT INTO tg_outbox (kind, text, buttons, dedupe, urgent, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(item.kind, item.text, item.buttons ? JSON.stringify(item.buttons) : null, item.dedupe ?? null, item.urgent ? 1 : 0, now, now);
+    const r = db.query("INSERT INTO tg_outbox (kind, text, buttons, dedupe, urgent, next_at, created_at, manager_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(item.kind, item.text, item.buttons ? JSON.stringify(item.buttons) : null, item.dedupe ?? null, item.urgent ? 1 : 0, now, now, item.managerId ?? null);
     return Number(r.lastInsertRowid);
   });
 

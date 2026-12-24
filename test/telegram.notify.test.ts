@@ -67,7 +67,7 @@ describe("telegram notifications", () => {
     const manager = { exit: { code: 1, signal: null, at: "t1", reason: "crash" } } as ManagerRecord;
     n.onEvent({ type: "status", managerId: "m1", status: "exited", manager });
     n.onEvent({ type: "status", managerId: "m1", status: "exited", manager: { exit: { code: 0, signal: null, at: "t2", reason: "owner" } } as ManagerRecord });
-    expect(sent).toEqual([{ kind: "failed", text: "Failed: chat-m1 stopped (crash).", urgent: false, dedupe: "failed:m1:t1" }]);
+    expect(sent).toEqual([{ kind: "failed", text: "Failed: chat-m1 stopped (crash).", urgent: false, dedupe: "failed:m1:t1", managerId: "m1" }]);
   });
 
   test("a manager suspended mid-work, not by the owner, is reported as failed; the owner's suspend is not", () => {
@@ -75,7 +75,7 @@ describe("telegram notifications", () => {
     const cut = { exit: { code: null, signal: "SIGINT", at: "t3", reason: "budget", problem: "interrupted" } } as ManagerRecord;
     n.onEvent({ type: "status", managerId: "m1", status: "suspended", manager: cut });
     n.onEvent({ type: "status", managerId: "m1", status: "suspended", manager: { exit: { code: 0, signal: null, at: "t4", reason: "owner" } } as ManagerRecord });
-    expect(sent).toEqual([{ kind: "failed", text: "Failed: chat-m1 stopped (budget).", urgent: false, dedupe: "failed:m1:t3" }]);
+    expect(sent).toEqual([{ kind: "failed", text: "Failed: chat-m1 stopped (budget).", urgent: false, dedupe: "failed:m1:t3", managerId: "m1" }]);
   });
 
   test("quiet hours hold non-urgent items for one digest; urgent approvals still go out", () => {

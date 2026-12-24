@@ -11,7 +11,9 @@ import type { ProfileScreens } from "./telegram.profile.ts";
 import { isYesToAll } from "../tasks/questions.detect.ts";
 import { allNotice, answerPressed, redactShapes, type Redact } from "./telegram.questions.ts";
 import { clipText } from "./telegram.text.ts";
-import type { OutItem, TgApi, TgCallbackQuery, TgMessage, TgUpdate } from "./telegram.types.ts";
+import { contextBlock, type SentNote } from "./telegram.context.ts";
+import type { TelegramHistory } from "./telegram.history.ts";
+import { ROUTER_SENDER, type OutItem, type TgApi, type TgCallbackQuery, type TgMessage, type TgUpdate } from "./telegram.types.ts";
 import type { VoiceSend } from "./telegram.voice.send.ts";
 export { AFK_NOTE, AFK_PHOTO_HINT, FORWARDED_LABEL, TELEGRAM_LABEL } from "./telegram.label.ts";
 
@@ -67,6 +69,8 @@ export interface InboundDeps {
   push: (item: OutItem) => void;
   /** The manager that receives owner messages; null when there is none. */
   target: () => string | null;
+  /** What was sent to the chat (telegram.history.ts), for the context block and quoted replies; absent = no block. */
+  history?: Pick<TelegramHistory, "recent" | "quoted">;
   managers: () => ManagerRecord[];
   nameOf: (managerId: string) => string;
   /** The live Claude session of a manager (orders are keyed by it). */
@@ -120,15 +124,19 @@ export interface TelegramInbound {
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const reply = (text: string): OutItem => ({ kind: "other", text, urgent: true });
+/** Where one message of his goes, and what it replies to. */
+interface Route { target: string | null; moved: boolean; quoted: SentNote | null; messageId: number }
 
 /** Creates the inbound router. */
 export function createInbound(d: InboundDeps): TelegramInbound {
-  const orders = new Map<string, { managerId: string; text: string; at: number; spoken: boolean }>();
+  const orders = new Map<string, { route: Route; managerId: string; text: string; at: number; spoken: boolean }>();
+  /** Everything the router itself sends is marked, so the context block leaves it out. */
+  const push = (item: OutItem) => d.push({ ...item, managerId: ROUTER_SENDER });
   let window: number[] = [];
   let limitedAt = 0;
   /** His last typed words: the language of a note when no owner language is set. */
   let lastText = "";
-  const say = (text: string) => d.push(reply(text));
+  const say = (text: string) => push(reply(text));
   const button = (text: string, action: CallbackGrant["action"], target: string, ttl: number) => ({ text, callback_data: d.callbacks.issue(action, target, ttl) });
 
   /** True when one more inbound fits the per-minute limit; past it, one notice per minute. */
@@ -147,14 +155,42 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     await d.call("tasks.capture", { managerId, uuid, text, channel: "telegram" }).catch((err: unknown) => d.log(`telegram: capturing the owner message ${uuid} for ${managerId} failed: ${msg(err)}`));
   }
 
-  async function deliver(managerId: string, text: string, forwarded: boolean, spoken: boolean): Promise<void> {
+  /**
+   * The manager for message `m`: the one whose message he replies to when it still has a chat here (never for a forwarded
+   * one), else the usual target.
+   */
+  function route(m: TgMessage, forwarded: boolean): Route {
+    const usual = d.target();
+    let quoted: SentNote | null = null;
+    try {
+      const replyTo = m.reply_to_message?.message_id;
+      if (replyTo !== undefined) quoted = d.history?.quoted(replyTo) ?? null;
+    } catch (err) {
+      d.log(`telegram: the message ${m.message_id} replies to was not read: ${msg(err)}`);
+    }
+    const sender = !forwarded && d.managers().some((r) => r.id === quoted?.managerId) ? quoted!.managerId : null;
+    return { target: sender ?? usual, moved: sender !== null && sender !== usual, quoted, messageId: m.message_id };
+  }
+
+  /** The context block for `managerId` (telegram.context.ts); a history that fails only costs the block. */
+  function context(managerId: string, r: Route): string | null {
+    if (!d.history) return null;
+    try {
+      return contextBlock(r.quoted, d.history.recent(r.messageId, managerId), d.nameOf);
+    } catch (err) {
+      d.log(`telegram: what was sent before message ${r.messageId} was left out for ${managerId}: ${msg(err)}`);
+      return null;
+    }
+  }
+
+  async function deliver(managerId: string, text: string, forwarded: boolean, spoken: boolean, from: Route): Promise<void> {
     const uuid = crypto.randomUUID();
     try {
       const note = d.afkNote?.();
       const status = await (d.statusNote?.(managerId) ?? Promise.resolve(null)).catch((err: unknown) => (d.log(`telegram: status line for ${managerId} left out: ${msg(err)}`), null));
       // Forwarded words are someone else's: they must name no file to attach, also when the relay asks again. His own stay as written.
       const body = forwarded ? chatSafe(text) : text;
-      await d.deliver(managerId, [forwarded ? FORWARDED_LABEL : TELEGRAM_LABEL, note, status, body].filter(Boolean).join("\n"), uuid);
+      await d.deliver(managerId, [forwarded ? FORWARDED_LABEL : TELEGRAM_LABEL, note, status, context(managerId, from), body].filter(Boolean).join("\n"), uuid);
       d.track(managerId, uuid, body, spoken);
       if (!forwarded && !text.trimStart().startsWith("?")) await capture(managerId, uuid, text);
     } catch (err) {
@@ -167,12 +203,12 @@ export function createInbound(d: InboundDeps): TelegramInbound {
   async function offerAll(managerId: string): Promise<boolean> {
     const open = await d.call("questions.list", { managerId }).then((r) => r.items, (err: unknown) => (d.log(`telegram: open questions of ${managerId} not read: ${msg(err)}`), []));
     if (open.length < 2) return false;
-    d.push(allNotice(managerId, open, { nameOf: d.nameOf, issue: d.callbacks.issue }, ORDER_TTL_MS));
+    push(allNotice(managerId, open, { nameOf: d.nameOf, issue: d.callbacks.issue }, ORDER_TTL_MS));
     return true;
   }
 
-  async function onText(text: string, forwarded: boolean, by: string, spoken = false): Promise<void> {
-    const target = d.target();
+  async function onText(text: string, forwarded: boolean, by: string, from: Route, spoken = false): Promise<void> {
+    const { target } = from;
     if (!target) return say("No manager chat is open on this machine. Start one in the dashboard.");
     if (!forwarded && isYesToAll(text) && (await offerAll(target))) return;
     // Only his own words switch voice replies; a forwarded message is someone else's.
@@ -180,20 +216,21 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     if (voiceLine) say(voiceLine);
     // A plain status question is answered here at once and never reaches the manager, so it is never tracked (no watchdog ping).
     const quick = forwarded ? null : await d.fastLane?.(text);
-    if (quick) return d.push({ ...reply(quick), ...d.voice?.answer(quick, spoken) });
+    if (quick) return push({ ...reply(quick), ...d.voice?.answer(quick, spoken) });
+    if (from.moved) say(t(pickLang(configuredLanguage(d.log), text)).rerouted(d.nameOf(target)));
     if (!forwarded) {
       // A revoke wins over anything else in the message (M10): "jangan push dulu, tapi ubah policy" revokes push at once.
       const revoke = detectRevoke(text);
       if (revoke.length) d.recordOrder(d.sessionOf(target), revokeText(revoke), by);
       else if (detectOrder(text).includes("push")) {
         const id = crypto.randomUUID();
-        orders.set(id, { managerId: target, text, at: d.now(), spoken });
-        d.push({ kind: "other", urgent: true, text: `This reads as a push or release order for ${d.nameOf(target)}. Confirm to send it with push allowed. Only push is confirmed here; control orders are dashboard-only.`,
+        orders.set(id, { route: from, managerId: target, text, at: d.now(), spoken });
+        push({ kind: "other", urgent: true, text: `This reads as a push or release order for ${d.nameOf(target)}. Confirm to send it with push allowed. Only push is confirmed here; control orders are dashboard-only.`,
           buttons: [[button("Confirm push", "order.confirm", id, ORDER_TTL_MS), button("Cancel", "order.cancel", id, ORDER_TTL_MS)]] });
         return;
       }
     }
-    await deliver(target, text, forwarded, spoken);
+    await deliver(target, text, forwarded, spoken, from);
   }
 
   /** A voice note: echoed as "Heard: …", then handled as typed text. Never a command; forwarded audio never flips voice replies. */
@@ -203,11 +240,12 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     d.record?.({ ...m, text: r.text });
     if (r.notice) say(r.notice);
     say(`Heard: ${r.text.length > HEARD_SHOWN ? `${r.text.slice(0, HEARD_SHOWN)}…` : r.text}`);
-    const target = forwarded ? null : d.target();
+    const from = route(m, forwarded);
+    const target = forwarded ? null : from.target;
     const line = target && (await d.voiceNote?.(target, voiceOnWords(r.text)).catch((err: unknown) => (d.log(`telegram: voice replies not switched on: ${msg(err)}`), null)));
     if (line) say(line);
     if (target) d.spoken?.(target, r.text);
-    return onText(r.text, forwarded, by, !forwarded); // only his own voice note gets a spoken answer
+    return onText(r.text, forwarded, by, from, !forwarded); // only his own voice note gets a spoken answer
   }
 
   async function command(cmd: string, arg: string, by: string): Promise<void> {
@@ -229,7 +267,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
       }
       case "stop":
         if (!target) return say("No manager chat to stop.");
-        return d.push({ kind: "other", urgent: true, text: `Interrupt ${d.nameOf(target)}'s current turn?`,
+        return push({ kind: "other", urgent: true, text: `Interrupt ${d.nameOf(target)}'s current turn?`,
           buttons: [[button("Stop it", "stop.confirm", target, ORDER_TTL_MS), button("Keep going", "stop.cancel", target, ORDER_TTL_MS)]] });
       case "pause":
       case "continue": {
@@ -272,7 +310,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     if (!text) return say("Only text messages are read here.");
     const cmd = !forwarded && /^\/([a-z_]{1,32})(?:@\w+)?(?:\s+(.*))?$/s.exec(text);
     if (cmd) return command(cmd[1]!, (cmd[2] ?? "").trim(), by); // the arg keeps its case: `/memory edit` carries the owner's text
-    return onText(text, forwarded, by);
+    return onText(text, forwarded, by, route(m, forwarded));
   }
 
   /** The grant's effect; returns the short answer shown on the button press. */
@@ -299,7 +337,7 @@ export function createInbound(d: InboundDeps): TelegramInbound {
         if (!o || d.now() - o.at > ORDER_TTL_MS) return "This order expired. Send it again.";
         if (g.action === "order.cancel") return "Cancelled; nothing was sent.";
         d.recordOrder(d.sessionOf(o.managerId), PUSH_ORDER_TEXT, by); // never the owner's text: it may also parse as control (M11)
-        await deliver(o.managerId, o.text, false, o.spoken);
+        await deliver(o.managerId, o.text, false, o.spoken, o.route);
         return "Confirmed: sent with push allowed.";
       }
       case "stop.confirm":

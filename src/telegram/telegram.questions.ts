@@ -52,7 +52,7 @@ export function questionNotice(q: OwnerQuestion, d: QuestionNoticeDeps): Omit<Ou
   const best = q.recommend === null ? null : typedAnswer({ text: q.text, options: choices, recommend: null }, q.recommend);
   const target = d.target?.() ?? q.managerId;
   const lines = [`${name} asks: ${line(q.text)}`, ...(q.recommend ? [`Recommended: ${line(q.recommend)}`] : [])];
-  if (!choices.length) lines.push(target === q.managerId ? "Just reply here in your own words." : `Answer it in the chat ${name}; messages here go to ${line(d.nameOf(target), NAME_MAX)}.`);
+  if (!choices.length) lines.push(target === q.managerId ? "Just reply here in your own words." : `Reply to this message in your own words; it goes to ${name}.`);
   const buttons = choices.map((c, i): TgButton => ({
     text: `${d.redact(line(q.options.length ? c : YES_NO_LABELS[i]!))}${c === best ? " (recommended)" : ""}`,
     callback_data: d.issue("question.answer", `${q.managerId}#${q.id}#${i}`, QUESTION_TTL_MS),

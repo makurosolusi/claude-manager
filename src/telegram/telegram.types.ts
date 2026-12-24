@@ -167,7 +167,14 @@ export interface OutItem {
   dedupe?: string;
   /** Urgent items go out during quiet hours (silently); others wait for the digest. */
   urgent: boolean;
+  /** Who it comes from, for the history (telegram.context.ts): a manager id, APP_SENDER or ROUTER_SENDER; absent = not known. */
+  managerId?: string;
 }
+
+/** The sender of host alerts and notices. */
+export const APP_SENDER = "app";
+/** The sender of the inbound router's own echoes ("Heard: …", button prompts and outcomes), never shown to a manager again. */
+export const ROUTER_SENDER = "router";
 
 /** An outbox row of telegram.db. Times in epoch ms. */
 export interface OutRow extends OutItem {

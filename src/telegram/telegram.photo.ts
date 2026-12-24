@@ -72,9 +72,10 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
   }
 
   /** Sends the file (`send`), then keeps it in the conversation history. */
-  async function deliver(f: ScreenshotFile, caption: string, video = false): Promise<{ messageId: number; as: PhotoSentAs }> {
+  async function deliver(managerId: string, f: ScreenshotFile, caption: string, video = false): Promise<{ messageId: number; as: PhotoSentAs }> {
     const sent = await send(f, caption, video);
-    d.record?.({ ...sent, name: f.name, bytes: f.size, mime: f.mime, data: f.bytes, caption });
+    const kept = { ...sent, name: f.name, bytes: f.size, mime: f.mime, data: f.bytes, caption, managerId };
+    d.record?.(kept);
     return sent;
   }
 
@@ -119,7 +120,7 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     const caption = clipText(a.caption ?? "");
     if (d.settings().screenshots === "send") {
       recent.push(now);
-      const sent = await deliver(f, caption, video);
+      const sent = await deliver(m.id, f, caption, video);
       d.log(`telegram: ${video ? "video" : "screenshot"} ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} for ${d.nameOf(m.id)}`);
       return { status: "sent", ...sent };
     }
@@ -128,7 +129,7 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     const expiresAt = now + PHOTO_ASK_TTL_MS;
     const button = (text: string, action: "photo.send" | "photo.discard") => ({ text, callback_data: d.issue(action, id, PHOTO_ASK_TTL_MS) });
     const text = `${d.nameOf(m.id)} wants to send you a ${video ? "video" : "screenshot"}: ${f.name} (${sizeText(f.size)}).${caption ? `\nCaption: ${caption}` : ""}`;
-    if (!d.push({ kind: "approvals", urgent: true, dedupe: `photo:${id}`, text, buttons: [[button("Send", "photo.send"), button("Discard", "photo.discard")]] })) {
+    if (!d.push({ kind: "approvals", managerId: m.id, urgent: true, dedupe: `photo:${id}`,text, buttons: [[button("Send", "photo.send"), button("Discard", "photo.discard")]] })) {
       throw new CliError("the owner's Telegram settings do not take approval messages, so nobody can say Send; nothing was sent", 1, "conflict");
     }
     recent.push(now);
@@ -147,7 +148,7 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
       ready();
       const f = read(ask.path, ask.video);
       if (f.dev !== ask.file.dev || f.ino !== ask.file.ino || f.size !== ask.file.size || f.mtimeMs !== ask.file.mtimeMs) return "The file changed after the request; nothing was sent.";
-      const sent = await deliver(f, ask.caption, ask.video);
+      const sent = await deliver(ask.managerId, f, ask.caption, ask.video);
       d.log(`telegram: ${ask.video ? "video" : "screenshot"} ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} after ${by} tapped Send`);
       return "Sent.";
     } catch (err) {
