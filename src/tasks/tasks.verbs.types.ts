@@ -1,4 +1,4 @@
-import type { RequestDetail, RequestsPage } from "./requests.types.ts";
+import type { DecisionAct, RequestDecision, RequestDetail, RequestsPage } from "./requests.types.ts";
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 import type { HostSample } from "./tasks.usual.ts";
 
@@ -59,4 +59,10 @@ export interface TasksVerbs {
   "tasks.doc.close": { args: { id: number; reason: string }; result: { task: Task } };
   /** A manager closes open tasks of its own project (tasks.close.ts); all or nothing, 409 naming each task it refused. */
   "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string }; result: { tasks: Task[] } };
+  /**
+   * A decision about one owner request (tasks.decide.ts). `from` is the status the caller saw: 409 when it moved since. `until`
+   * (epoch ms) only with `later`. `by` = `owner:<…>` or `manager:<id>`; a manager needs `why` and cannot override the owner.
+   * `decision` is null after undo; `finishing` counts helpers still running on it.
+   */
+  "tasks.decide": { args: { id: number; act: DecisionAct | "undo"; from: TaskStatus; until?: number; why?: string; by: string }; result: { task: Task; decision: RequestDecision | null; finishing: number } };
 }

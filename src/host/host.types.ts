@@ -291,7 +291,7 @@ export const HOST_VERBS = [
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "callname", "title", "switch", "connection.restart", "connections.usedBy", "connections.apply", "connections.use", "connections.hostEnv", "connections.importHostEnv", "connections.checked",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
   "remotes.subscribe", "remotes.kick", "remotes.state", "tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.requests", "tasks.request", "tasks.file","tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close",
+  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.requests", "tasks.request", "tasks.file","tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide",
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add", ...REC_VERBS,
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",

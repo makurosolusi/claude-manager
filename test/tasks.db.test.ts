@@ -25,7 +25,7 @@ describe("openTasksDb", () => {
     const b = openTasksDb(path);
     expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(TASKS_SCHEMA_VERSION);
     const tables = b.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'task%' ORDER BY name").all().map((r) => r.name);
-    expect(tables).toEqual(["task_brain", "task_cursors", "task_docs", "task_history", "task_inbox", "task_runs", "tasks"]);
+    expect(tables).toEqual(["task_brain", "task_cursors", "task_docs", "task_history", "task_holds", "task_inbox", "task_runs", "tasks"]);
     expect(b.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 });
     const runCols = b.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all().map((c) => c.name);
     expect(runCols).toContain("evidence");

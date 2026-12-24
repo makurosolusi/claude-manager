@@ -130,6 +130,14 @@ function addQuestionsAndSnooze(db: Database): void {
   )`);
 }
 
+/**
+ * Requests put off (`until`) or kept (null) by a decision (tasks.decide.ts). Made on every open like addRequestsAndDocs, without
+ * a version bump: an older binary ignores it, and a move it makes voids the hold.
+ */
+function addTaskHolds(db: Database): void {
+  db.run("CREATE TABLE IF NOT EXISTS task_holds (task_id INTEGER PRIMARY KEY, until INTEGER, from_status TEXT NOT NULL, by TEXT NOT NULL, why TEXT, at INTEGER NOT NULL)");
+}
+
 /** What Central handed out (host/central.handoffs.ts). Made on every open like addRequestsAndDocs, without a version bump. */
 function addCentralHandoffs(db: Database): void {
   db.run(`CREATE TABLE IF NOT EXISTS central_handoffs (
@@ -169,6 +177,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addRequestsAndDocs(db);
       addQuestionsAndSnooze(db);
       addCentralHandoffs(db);
+      addTaskHolds(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host
