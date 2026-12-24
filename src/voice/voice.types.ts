@@ -16,10 +16,12 @@ export interface VoiceItem {
 
 export type VoiceRoute = "text" | "computer" | "browser";
 
-/** What the voice reads of Telegram: only whether the owner is there (spoken updates never go to Telegram). */
+/** What the voice uses of Telegram: whether the owner is there, and a voice note he asked for (spoken updates never go to Telegram). */
 export interface VoiceTelegram {
   /** Epoch ms of the owner's last Telegram message, or null. */
   ownerActiveAt(): number | null;
+  /** Sends masked `text` to the owner as a voice note; null when Telegram took it, else why not. Absent = no notes. */
+  speakNote?(text: string): Promise<string | null>;
 }
 /** A clip made for the dashboard tabs; the host wiring broadcasts it and a tab fetches the mp3 by `id` (`voice.clip`). */
 export interface BrowserClip {
@@ -61,13 +63,13 @@ export interface VoiceStatus {
 }
 export type VoiceLang = "id" | "en";
 
-/** Where the owner talks to a manager: its dashboard chat (voice replies can be on there), or the Telegram chat (always text). */
+/** Where the owner talks to a manager: its dashboard chat (voice replies can be on there), or the Telegram chat (voice notes, no replies mode). */
 export type VoiceScope = "web" | "telegram";
 /** `at`: when it was turned on or the owner last wrote in that conversation (the idle switch-off counts from it). */
 export interface ReplyMode { on: boolean; at: number; by: "owner" | "manager" }
 /** `ready`: a speech key is stored and the address is usable; `why` says what is missing otherwise. */
 export interface RepliesState { web: Record<string, ReplyMode>; ready: boolean; why: string | null }
-export interface SpeakResult { spoken: boolean; where: "browser" | "computer" | null; why?: string }
+export interface SpeakResult { spoken: boolean; where: "browser" | "computer" | "telegram" | null; why?: string }
 export interface VoiceInfo { id: string; gender: "female" | "male" | null; description?: string }
 export interface VoiceSample extends VoiceInfo { n: number }
 export interface SamplesResult { samples: VoiceSample[]; where: SpeakResult["where"]; why?: string }

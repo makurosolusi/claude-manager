@@ -143,8 +143,8 @@ describe("the 15-minute window", () => {
   test("the Telegram chat can't turn voice replies on, even right after he wrote there", async () => {
     const h = rig();
     h.v.ownerText("m1", "halo", "telegram");
-    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", on: true })).rejects.toThrow("Telegram chat stays text");
-    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", scope: "telegram", on: true })).rejects.toThrow("Telegram chat stays text");
+    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", on: true })).rejects.toThrow("only in the dashboard");
+    await expect(h.v.handlers["voice.replies"]({ managerId: "m1", scope: "telegram", on: true })).rejects.toThrow("only in the dashboard");
     expect((await h.v.handlers["voice.replies"]({ managerId: "m1", scope: "telegram", on: false })).web).toEqual({});
   });
 

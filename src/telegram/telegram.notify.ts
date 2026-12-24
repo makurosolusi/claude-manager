@@ -39,6 +39,8 @@ const NODE_URGENT: ReadonlySet<Kind> = new Set(["approval", "ask", "blocker"]);
 
 export interface NotifyDeps {
   push: (item: OutItem) => boolean;
+  /** The Listen button of a long follow-up report (telegram.voice.send.ts `answer`). Default: none. */
+  listen?: (text: string) => Pick<OutItem, "buttons">;
   issue: (action: CallbackAction, target: string, ttlMs: number) => string;
   settings: () => TelegramSettings;
   afk: () => boolean;
@@ -133,7 +135,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   const followUps = createFollowUps({
     ...fs, now: d.now, log: d.log ?? (() => undefined),
     sendable: () => (!wanted("done", null) ? "drop" : d.inQuiet(d.now()) ? "wait" : "send"),
-    push: (text, dedupe) => d.push({ kind: "done", text, urgent: false, ...(dedupe ? { dedupe } : {}) }),
+    push: (text, dedupe) => d.push({ kind: "done", text, urgent: false, ...d.listen?.(text), ...(dedupe ? { dedupe } : {}) }),
   });
 
   /** The kind is on and the owner is not at this manager's dashboard (or is AFK). */

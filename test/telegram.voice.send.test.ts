@@ -82,7 +82,7 @@ async function startHost(o: { spoken?: boolean } = {}) {
       h.onEvent({ type: "ev", managerId: MAIN.id, ev } as Parameters<TelegramHost["onEvent"]>[0]);
     }
   };
-  return { made, kept, delivered, answer };
+  return { made, kept, delivered, answer, host: h };
 }
 
 describe("voice notes through the Telegram host", () => {
@@ -99,6 +99,26 @@ describe("voice notes through the Telegram host", () => {
     expect((fake.callsTo("sendVoice")[0]!.params.reply_parameters as { message_id: number }).message_id).toBe(h.kept[0]!.messageId - 1);
     expect(h.made).toEqual(["Yes, it is done."]);
     expect(h.kept[0]).toMatchObject({ as: "document", caption: "Voice note" });
+  });
+
+  test("a long follow-up report stays text with a Listen button; speakNote sends a masked note", async () => {
+    const h = await startHost();
+    fake.pushText({ id: OWNER.userId, first_name: "Owner" }, "please report");
+    await until(() => h.delivered.length === 1, "the delivery");
+    await Bun.sleep(20);
+    h.answer(h.delivered[0]!, "On it.");
+    // The manager's own turn (no user message): its result is a follow-up.
+    for (const ev of [{ type: "message", msgId: "b", text: `Result: ${LONG}`, toolUses: [] }, { type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 0, terminalReason: null, userMessageUuid: null }]) {
+      h.host.onEvent({ type: "ev", managerId: MAIN.id, ev } as Parameters<TelegramHost["onEvent"]>[0]);
+    }
+    await until(() => fake.callsTo("sendMessage").some((c) => c.params.reply_markup !== undefined), "the report with its button");
+    expect(buttonData(fake.callsTo("sendMessage").find((c) => c.params.reply_markup !== undefined)!.params).text).toBe("Listen");
+    expect(fake.callsTo("sendVoice")).toHaveLength(0);
+
+    expect(await h.host.speakNote(`The key is ${SECRET} now.`)).toBeNull();
+    expect(fake.callsTo("sendVoice")).toHaveLength(1);
+    expect(h.made).toHaveLength(1);
+    expect(h.made[0]).not.toContain(SECRET);
   });
 
   test("a typed question gets no note; a long answer has a button and one press sends one masked note", async () => {
@@ -175,6 +195,17 @@ describe("createVoiceSend", () => {
     await until(() => s.pushed.length === 1, "the message");
     expect(s.pushed[0]!.text).toBe("Voice note not sent: too slow");
     expect(calls).toBe(1);
+  });
+
+  test("an asked-for note is no reply to a message; a failure returns why", async () => {
+    let fail = false;
+    const s = sender({ makeAudio: async () => (fail ? { why: "no voice today" } : { audio: MP3 }) });
+    expect(await s.voice.speak("Read this.")).toBeNull();
+    expect(fake.callsTo("sendVoice")).toHaveLength(1);
+    expect(fake.callsTo("sendVoice")[0]!.params.reply_parameters).toBeUndefined();
+    fail = true;
+    expect(await s.voice.speak("Again.")).toBe("no voice today");
+    expect(fake.callsTo("sendVoice")).toHaveLength(1);
   });
 
   test("quiet hours send the note silently, one note at a time in order", async () => {

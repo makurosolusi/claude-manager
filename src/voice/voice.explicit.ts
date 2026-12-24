@@ -26,8 +26,8 @@ export const SAMPLES_MAX = 10;
 const HOUR_MS = 3_600_000;
 export const NO_KEY_WHY = "add the speech key in Settings › Voice › Manager voice";
 const NOWHERE_WHY = "no open dashboard tab or this computer can play sound right now";
-/** Speech never goes to Telegram: a conversation there stays text. */
-export const NO_TELEGRAM_WHY = "spoken replies play only in a dashboard tab or on this computer; Telegram gets text";
+/** Samples, streamed replies and the replies mode are dashboard only; a Telegram conversation gets voice notes instead. */
+export const NO_TELEGRAM_WHY = "this works only in the dashboard; in Telegram, send a voice note and the answer is spoken, or press Listen under a long answer";
 const CAP_WHY = "the hourly limit for spoken replies is reached";
 
 const TEST_SPEECH: Record<VoiceLang, string> = { id: "Ini tes suara manajer. Kalau kamu mendengar ini, suaranya berfungsi.", en: "This is a manager voice test. If you hear this, it works." };
@@ -66,6 +66,8 @@ export interface DeliverOptions {
 /** What the engine (voice.host.ts) lends this module. */
 export interface ExplicitCore {
   settings: () => VoiceSettings;
+  /** `VoiceTelegram.speakNote`; it checks key and cost cap itself (`makeAudio`). */
+  speakNote: (text: string) => Promise<string | null>;
   /** The server token; "" when only another provider has a key (speech.speak); null when nothing can speak. */
   token: () => Promise<string | null>;
   /** The language of our own sentences (test, preview, samples, bridge). */
@@ -105,7 +107,7 @@ export interface ExplicitCore {
 }
 
 export interface Explicit {
-  /** Speaks `text` now in the conversation `scope`, as written (cleaned and masked, no rewrite). */
+  /** Speaks `text` now in the conversation `scope`, as written (cleaned and masked, no rewrite); in Telegram as a voice note. */
   speak(text: string, scope: VoiceScope, o?: { managerId?: string }): Promise<SpeakResult>;
   /**
    * Starts a streamed reply for `managerId`'s dashboard chat; the readiness, cap and language are settled at the first chunk, where it
@@ -150,15 +152,30 @@ export function createExplicit(c: ExplicitCore): Explicit {
     return "why" in place ? place : { s, token, where: place.where };
   }
 
+  async function mask(text: string): Promise<string> {
+    const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
+    return createRedactor(() => secrets)(text);
+  }
+  const UNREADABLE = "nothing in the text can be read out";
+
+  async function speakInTelegram(text: string): Promise<SpeakResult> {
+    if (used() >= EXPLICIT_PER_HOUR) return no(CAP_WHY);
+    hits.push(c.now());
+    const spoken = cleanForSpeech(await mask(text), SPEAK_MAX_CHARS);
+    if (!spoken) return no(UNREADABLE);
+    const why = await c.speakNote(spoken);
+    return why === null ? { spoken: true, where: "telegram" } : no(why);
+  }
+
   async function speak(text: string, scope: VoiceScope, o: { managerId?: string } = {}): Promise<SpeakResult> {
+    if (scope === "telegram") return speakInTelegram(text);
     const r = await ready(scope);
     if ("why" in r) return no(r.why);
     hits.push(c.now());
-    const secrets = await c.secrets().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
-    const masked = createRedactor(() => secrets)(text);
+    const masked = await mask(text);
     const lang = c.textLang(r.s, masked);
     const spoken = cleanForSpeech(masked, SPEAK_MAX_CHARS);
-    if (!spoken) return no("nothing in the text can be read out");
+    if (!spoken) return no(UNREADABLE);
     const cfg = await c.ttsCfg(r.s, r.token, lang);
     const ok = await c.serial(() => c.guarded(r.where, cfg, spoken, { count: false, managerId: o.managerId }));
     return ok ? { spoken: true, where: r.where } : { spoken: false, where: r.where, why: c.problem().error ?? "it did not play" };
