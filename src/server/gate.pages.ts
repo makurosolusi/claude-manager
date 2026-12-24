@@ -1,4 +1,5 @@
 import { PAIR_API } from "./gate.contracts.ts";
+import { VIEW_DB } from "./view.boot.ts";
 
 // The two full pages a visitor sees instead of the app: "pair this device" and "this address isn't set up". Plain HTML with
 // the app's own colours (src/web/index.css); they say nothing about projects, versions, users or this computer's addresses.
@@ -44,12 +45,14 @@ const WHERE = "On the computer that runs claude-manager open <b>Settings › Sys
  * first wanted (`#/…`; browsers keep it across the redirect). Only such a hash path is ever opened, always on this origin.
  * It first asks for the session: a paired device that came from a link in another app sent no SameSite=Strict cookie with
  * that first request, so it lands here although it is paired, and goes straight on.
+ * A device that gets no session (never paired, or removed) also drops the view the app stored in this browser.
  */
 const PAIR_SCRIPT = `(()=>{const $=(id)=>document.getElementById(id),root=document.documentElement;
 const hash=location.hash,code=new URLSearchParams(hash.slice(1)).get("c")||"",want=hash.startsWith("#/")?hash:"";
 if(code)history.replaceState(null,"",location.pathname);
 const open=()=>location.replace("/"+want),show=()=>root.classList.remove("wait");
-setTimeout(show,3000);fetch("/api/session",{cache:"no-store"}).then((r)=>r.ok?open():show(),show);
+const forget=()=>{try{indexedDB.deleteDatabase("${VIEW_DB}")}catch(e){/* storage blocked: nothing was stored */}};
+setTimeout(show,3000);fetch("/api/session",{cache:"no-store"}).then((r)=>{if(r.ok)return open();forget();show()},show);
 const c=$("code"),n=$("name"),b=$("go"),err=$("err");c.value=code;n.value=(${deviceNameOf.toString()})(navigator.userAgent,navigator.maxTouchPoints||0);
 if(code)$("how").textContent="The code is already filled in. Check the name and press Connect.";
 const text=async(r)=>{const e=await r.json().catch(()=>({}));

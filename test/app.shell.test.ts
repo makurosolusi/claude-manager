@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Server } from "bun";
 import { request } from "node:http";
-import { networkInterfaces } from "node:os";
+import { hostname, networkInterfaces } from "node:os";
+import pkg from "../package.json" with { type: "json" };
+import { setPrivacy } from "../src/server/privacy.state.ts";
+import { VIEW_SCHEMA } from "../src/server/view.boot.ts";
 import { allowlists, checkPage, deviceAddresses, type Access } from "../src/server/access.guard.ts";
 import { appShell } from "../src/server/app.shell.ts";
 import { gatedFetch, serveDashboard } from "../src/server/dashboard.serve.ts";
@@ -89,6 +92,43 @@ describe("the served app", () => {
     for (let i = 0; i < 2; i++) expect(await load("/")).toMatchObject({ status: 200, html: expect.stringContaining(APP) });
   });
 
+  const bootOf = (html: string) => JSON.parse(/<script type="application\/json" id="cm-view-boot">(.*?)<\/script>/.exec(html)![1]!);
+
+  test("the page is told who it is for, with no token, name or folder in it, and the privacy switch is followed", async () => {
+    const { html } = await load("/");
+    expect(bootOf(html)).toEqual({ v: pkg.version, schema: VIEW_SCHEMA, viewer: expect.stringMatching(/^[0-9a-f]{32}$/), paired: false, privacy: false });
+    expect(html.indexOf("cm-view-boot")).toBeLessThan(html.indexOf("</head>"));
+    for (const secret of ["t".repeat(64), process.env.HOME!, hostname()]) expect(html).not.toContain(secret);
+    setPrivacy(true);
+    try {
+      expect(bootOf((await load("/")).html).privacy).toBe(true);
+    } finally {
+      setPrivacy(false);
+    }
+    expect(bootOf((await load("/")).html).privacy).toBe(false);
+  });
+
+  test("each paired device gets its own key, the same on every load; a refused visitor gets no tag", async () => {
+    const paired = async (name: string) => {
+      const r = await pair((await pairCode()).code, name, PHONE);
+      if (!r.ok) throw new Error(r.error);
+      return r.token;
+    };
+    const tokens = [await paired("one"), await paired("two")];
+    const views: { viewer: string; paired: boolean }[] = [];
+    for (const token of tokens) {
+      const first = await load("/", { cookie: `cm_device=${token}` });
+      expect(first.html).not.toContain(token);
+      views.push(bootOf(first.html));
+      expect(bootOf((await load("/", { cookie: `cm_device=${token}` })).html)).toEqual(views.at(-1));
+    }
+    expect(views.map((v) => v.paired)).toEqual([true, true]);
+    expect(new Set([...views.map((v) => v.viewer), bootOf((await load("/")).html).viewer]).size).toBe(3);
+    const refused = await load("/", { "x-forwarded-for": PHONE });
+    expect(refused.status).toBe(302);
+    expect(refused.html).not.toContain("cm-view-boot");
+  });
+
   test("no other website can show the page in a frame, and nothing else is restricted", async () => {
     const res = await fetch(`http://127.0.0.1:${server.port}/`, { headers: HTML });
     expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
@@ -114,6 +154,26 @@ describe("the served app", () => {
 });
 
 describe("the pages", () => {
+  /** Runs the pair page's own script against a stand-in browser whose session check answers `ok`; returns what it dropped and where it went. */
+  async function runPairPage(removed: boolean, ok: boolean) {
+    const script = /<script>(\(\(\)=>[\s\S]*?)<\/script>/.exec(await pairPage(removed).text())![1]!;
+    const dropped: string[] = [];
+    const went: string[] = [];
+    const element = () => ({ value: "", textContent: "", focus: () => undefined });
+    new Function("document", "location", "history", "navigator", "indexedDB", "fetch", "setTimeout", script)(
+      { getElementById: element, documentElement: { classList: { remove: () => undefined } } },
+      { hash: "", pathname: "/pair", replace: (to: string) => went.push(to) }, {}, { userAgent: "" },
+      { deleteDatabase: (name: string) => dropped.push(name) }, () => Promise.resolve({ ok }), () => undefined,
+    );
+    await Bun.sleep(0);
+    return { dropped, went };
+  }
+
+  test("an unpaired or removed device drops the stored view; a paired one passing through keeps it", async () => {
+    for (const removed of [false, true]) expect(await runPairPage(removed, false)).toEqual({ dropped: ["cm-view"], went: [] });
+    expect(await runPairPage(false, true)).toEqual({ dropped: [], went: ["/"] });
+  });
+
   test("the pair page explains the way without a terminal, keeps to this origin and names nothing of the computer", async () => {
     const html = await pairPage(false).text();
     for (const s of ["Settings › System › Other devices", "Add a device", "Type the code here", 'hash.startsWith("#/")', 'location.replace("/"+want)']) expect(html).toContain(s);
