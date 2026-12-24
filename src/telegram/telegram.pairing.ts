@@ -12,7 +12,7 @@ export const PAIR_MAX_TRIES = 5;
 const CODE_BYTES = 18;
 /** `/start <code>` (deep link) or `/pair <code>`, optionally addressed `/start@bot`. */
 const CLAIM_RE = /^\/(?:start|pair)(?:@\w+)?\s+([A-Za-z0-9_-]{1,64})\s*$/;
-const OWNER_KEYS: TgStateKey[] = ["ownerUserId", "chatId", "ownerName", "ownerUsername", "pairedAt"];
+const OWNER_KEYS: TgStateKey[] = ["ownerUserId", "chatId", "ownerName", "ownerUsername", "pairedAt", "closeApps"];
 
 /** How pairing changes are announced (H3): to the previously paired chat, and as a local OS notification. */
 export interface PairingNotify {
@@ -120,7 +120,9 @@ export function createPairing(deps: PairingDeps): PairingService {
     store.set("ownerUsername", paired.username);
     store.set("pairedAt", String(paired.pairedAt));
     clearOffer();
-    if (was && (was.userId !== paired.userId || was.chatId !== paired.chatId)) forgetQueued();
+    const moved = was !== null && (was.userId !== paired.userId || was.chatId !== paired.chatId);
+    if (was === null || moved) store.set("closeApps", null); // another owner starts with it off
+    if (moved) forgetQueued();
     return { was, now: paired };
   });
 

@@ -47,13 +47,15 @@ function rig() {
     alive: true, obeys: true, appName: "Foo", bundle: BUNDLE, resets: 0,
     /** Held by a test to keep the quit waiting. */
     wait: Promise.resolve() as Promise<void>,
+    /** Runs as the bot takes a call, so a test can change the world meanwhile. */
+    onCall: (_text: string) => {},
   };
   const calls: Call[] = [];
   const pushed: OutItem[] = [];
   const signals: [number, string][] = [];
   const delivered: string[] = [];
   const logs: string[] = [];
-  const api: TgApi = { call: async <T,>(method: string, body?: unknown) => { calls.push({ method, body: body as Record<string, unknown> }); return {} as T; } } as TgApi;
+  const api: TgApi = { call: async <T,>(method: string, body?: unknown) => { calls.push({ method, body: body as Record<string, unknown> }); state.onCall(String((body as { text?: string }).text)); return {} as T; } } as TgApi;
   const callbacks = createCallbacks({ db, now: () => clock });
   const run = async (argv: string[]) =>
     argv[1] === "front" ? `ASN:${state.front}:\n` : ` 1) "${state.appName}" ASN:${ASN}:\n    bundleID="${state.bundle}"\n    bundle path="/Applications/Foo.app"\n    executable path="${EXE}"\n    pid = ${PID} type="Foreground" flavor=3\n`;
@@ -121,7 +123,7 @@ describe("two taps", () => {
     expect(item.text).toContain("Foo · 2.0 GB · idle 3 h");
     expect(item.buttons!.map((b) => b[0]!.text)).toEqual(["Close Foo…"]);
     const { yes } = await r.question();
-    expect(r.lastText()).toBe("Close Foo on office? Unsaved work in it may be lost.");
+    expect(r.lastText()).toBe("Close Foo on office? The app may close right away without offering to save, so unsaved work can be lost.");
     expect(r.signals).toEqual([]);
     await r.tap(yes);
     await settled();
@@ -280,6 +282,64 @@ describe("refused", () => {
     expect(r.signals).toEqual([]);
     expect(r.edits()).toEqual([]);
   });
+});
+
+describe("refused late or not redeemed", () => {
+  for (const [name, change, said] of [["switched off", { enabled: false }, "This is switched off."], ["put in privacy mode", { privacy: true }, "Privacy mode"]] as const) {
+    test(`${name} while "Closing…" is shown: nothing is closed`, async () => {
+      const r = rig();
+      const { yes } = await r.question();
+      r.state.onCall = (text) => { if (text.startsWith("Closing")) Object.assign(r.state, change); };
+      const from = audit().length;
+      await r.tap(yes);
+      await settled();
+      expect(r.signals).toEqual([]);
+      expect(r.lastText()).toContain(said);
+      expect(auditSince(from)).toEqual([line("refused")]);
+    });
+  }
+
+  test("expired, replayed, moved and stranger's taps are audited; Keep it open is not", async () => {
+    const r = rig();
+    const { close } = await r.list();
+    clock += APPS_LIST_TTL_MS;
+    let from = audit().length;
+    await r.tap(close);
+    expect(auditSince(from)).toEqual([line("refused")]);
+    const { yes, no } = await r.question();
+    from = audit().length;
+    await r.tap(yes, { messageId: 51 });
+    const calls = r.calls.length;
+    await r.tap(yes, { from: 2002 });
+    expect(r.calls).toHaveLength(calls);
+    expect(auditSince(from)).toEqual([line("refused"), `telegram:2002 ${BUNDLE} pid ${PID} refused`]);
+    await r.tap(no);
+    from = audit().length;
+    await r.tap(no);
+    expect(auditSince(from)).toEqual([]);
+    await r.tap(yes);
+    expect(auditSince(from)).toEqual([line("refused")]);
+    expect(r.signals).toEqual([]);
+  });
+
+  test("presses over the rate limit add at most one line a minute", async () => {
+    const r = rig();
+    const { close } = await r.list();
+    for (let i = 0; i < 20; i++) await r.tap("x".repeat(22));
+    const from = audit().length;
+    await r.tap(close);
+    await r.tap(close);
+    expect(auditSince(from)).toEqual([line("refused")]);
+  });
+});
+
+test("the list names the computer, breaks dotted names and tells twins apart", async () => {
+  const r = rig();
+  r.state.apps = [row({ name: "evil.com" }), row({ pid: 1, name: "Twin", bundleId: "a.one" }), row({ pid: 2, name: "Twin", bundleId: "a.two" })];
+  const { item } = await r.list();
+  expect(item.text.split("\n")[0]).toBe("Apps on office not used for a while:");
+  expect(item.text).not.toMatch(/\p{L}\.\p{L}/u);
+  expect(item.buttons!.map((b) => b[0]!.text)).toEqual(["Close evil․com…", "Close Twin (a․one)…", "Close Twin (a․two)…"]);
 });
 
 describe("while a close waits", () => {

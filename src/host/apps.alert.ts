@@ -49,16 +49,30 @@ const markedManagers = (): string[] => {
   }
 };
 
+/** At most this many apps are offered by Telegram `/apps`. */
+const APPS_OFFERED = 3;
+const NAME_MAX = 40;
+
+/** The apps `/apps` offers, those that free room for a worker first; the alert picks from the same list. */
+export const offeredApps = (view: AppsView): AppsView["apps"] =>
+  view.apps.filter((a) => a.suggest).sort((a, b) => Number(b.suggest!.extraWorkers > 0) - Number(a.suggest!.extraWorkers > 0)).slice(0, APPS_OFFERED);
+
+/** An app's name is data: one short line without markup, links or commands (U+2024 stands in for a dot between letters, which would make a link). */
+export function safeName(name: string): string {
+  const line = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>[\]*_`~|\\/@#]+/gu, " ").replace(/(?<=[\p{L}\p{N}-])\.(?=\p{L})/gu, "․").replace(/\s+/g, " ").trim();
+  return (line.length > NAME_MAX ? `${line.slice(0, NAME_MAX - 1)}…` : line) || "?";
+}
+
 /** The alert text: how long, how much memory, and the best app to close if there is one. No button: closing happens on the dashboard, on this computer, or through `/apps` (`telegramClose`). */
 export function alertBody(minutes: number, view: AppsView, privacy = false, telegramClose = false): string {
   const free = `${(view.availableBytes / GIB).toFixed(1)} GB free`;
-  const best = view.apps.find((a) => a.suggest && a.suggest.extraWorkers > 0);
+  const best = offeredApps(view).find((a) => a.suggest!.extraWorkers > 0);
   const wait = `A worker has waited ${minutes} min for memory (${free}).`;
   // Privacy mode: `/apps` offers no buttons, so it is not named.
   const where = telegramClose && !privacy ? "Send /apps here to close it." : "Close it from the dashboard on this computer: Machine › Apps using memory.";
   if (!best) return `${wait} No idle app is safe to suggest closing. Free memory yourself, or wait for a worker to finish.`;
   const idle = best.idleMin === null ? "" : `idle ${fmtIdle(best.idleMin)}, `;
-  return `${wait} Closing ${privacy ? "one idle app" : best.name} (${idle}~${(best.freedBytes / GIB).toFixed(1)} GB) would allow ${best.suggest!.extraWorkers} more. ${where}`;
+  return `${wait} Closing ${privacy ? "one idle app" : safeName(best.name)} (${idle}~${(best.freedBytes / GIB).toFixed(1)} GB) would allow ${best.suggest!.extraWorkers} more. ${where}`;
 }
 
 /**

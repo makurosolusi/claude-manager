@@ -81,6 +81,7 @@ function statusOf(c: VerbContext, withPair: boolean): TelegramStatus {
     lastPollAt: iso(s.poller.lastPollAt()), conflict: s.poller.conflict(), afk: c.afk(), testAt: s.store.get("testAt"),
     target: { pinned: c.settings().managerId, resolved: c.target() },
     remoteLinks: remoteLinks(c, botId),
+    closeApps: s.store.get("closeApps") === "on",
   };
 }
 
@@ -156,6 +157,12 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
       const m = await api.call<TgMessage>("sendMessage", { chat_id: o.chatId, text: TEST_TEXT });
       svc.store.set("testAt", new Date(now()).toISOString());
       return { messageId: m.message_id };
+    },
+    "telegram.closeApps.set": (a) => {
+      requireKey(a);
+      if (typeof a?.on !== "boolean") throw new CliError("on must be true or false");
+      svc.store.set("closeApps", a.on ? "on" : null);
+      return status(true);
     },
     "telegram.afk": (a) => {
       requireKey(a);

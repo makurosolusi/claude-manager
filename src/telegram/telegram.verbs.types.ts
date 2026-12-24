@@ -17,6 +17,8 @@ export interface TelegramStatus {
   target: { pinned: string | null; resolved: string | null };
   /** Remotes given the send-only link; `current` = linked with this bot and this owner's chat. */
   remoteLinks: { node: string; linkedAt: string; current: boolean }[];
+  /** Whether the owner lets a chat close idle apps on this computer. */
+  closeApps: boolean;
   /** Where the host saves secrets now and why (only on `telegram.status`). */
   secretStore?: SecretStoreStatus;
 }
@@ -47,8 +49,10 @@ export interface TelegramOwnerVerbs {
   "telegram.unpair": { args: Keyed; result: TelegramStatus & TakenBack };
   /** 403 without the dashboard key. */
   "telegram.test": { args: Keyed; result: { messageId: number } };
+  /** Lets a chat close idle apps, or not. 403 without the dashboard key. */
+  "telegram.closeApps.set": { args: Keyed & { on: boolean }; result: TelegramStatus };
   /** 403 without the dashboard key. */
-  "telegram.afk": { args: Keyed & { on: boolean }; result: TelegramStatus };
+  "telegram.afk":{ args: Keyed & { on: boolean }; result: TelegramStatus };
 }
 
 /**
@@ -112,7 +116,7 @@ export interface TelegramVerbs extends TelegramOwnerVerbs, TelegramPhotoVerbs, T
 
 /** Every Telegram verb, for `HOST_VERBS`. */
 export const TELEGRAM_VERBS = [
-  "telegram.status", "telegram.token.set", "telegram.token.remove", "telegram.pair", "telegram.pair.confirm", "telegram.unpair", "telegram.test", "telegram.afk",
+  "telegram.status", "telegram.token.set", "telegram.token.remove", "telegram.pair", "telegram.pair.confirm", "telegram.unpair", "telegram.test", "telegram.afk", "telegram.closeApps.set",
   "telegram.photo", "telegram.video", "telegram.send", "telegram.nodes.link", "telegram.nodes.unlink",
   "telegram.history", "telegram.note",
 ] as const satisfies readonly (keyof TelegramVerbs)[];

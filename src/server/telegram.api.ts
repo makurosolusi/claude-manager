@@ -10,7 +10,7 @@ import type { TelegramStatus } from "../telegram/telegram.verbs.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
-import { closeAppsLocalOnly, hostFailure, localOnly, mayWriteCloseApps, OWNER_PAGE, ownerPlace, TELEGRAM_CALL_TIMEOUT_MS } from "./telegram.api.guard.ts";
+import { auditCloseApps, closeAppsLocalOnly,hostFailure, localOnly, mayWriteCloseApps, OWNER_PAGE, ownerPlace, TELEGRAM_CALL_TIMEOUT_MS } from "./telegram.api.guard.ts";
 import { cleanTokenPaste, tokenSeenInPrompts } from "./telegram.leak.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
@@ -22,6 +22,7 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 //   DELETE /api/telegram/token         -> { removed }
 //   POST   /api/telegram/pair | /pair/confirm { userId } | /unpair -> status;  POST /api/telegram/test -> { messageId }
 //   POST   /api/telegram/afk           { on } -> status;  PUT /api/telegram/settings { key, value } -> { settings }
+//   PUT    /api/telegram/close-apps    { on } -> status  (only the page on this very computer; every try is audited)
 
 export const TELEGRAM_PATH = "/api/telegram";
 const TOKEN_PATH = "/api/telegram/token";
@@ -31,21 +32,22 @@ const UNPAIR_PATH = "/api/telegram/unpair";
 const TEST_PATH = "/api/telegram/test";
 const AFK_PATH = "/api/telegram/afk";
 const SETTINGS_PATH = "/api/telegram/settings";
+const CLOSE_APPS_PATH = "/api/telegram/close-apps";
 /** Unpair and token changes also unlink the remotes over ssh (in parallel, one round each). */
 const UNLINKING_TIMEOUT_MS = TELEGRAM_CALL_TIMEOUT_MS + NODE_LINK_TIMEOUT_MS;
 
 /** GET /api/telegram. `status` is null while the host is down; settings come from config.json either way. */
 export interface TelegramView { status: TelegramStatus | null; hostDown?: true; settings: TelegramSettings }
 /** The `telegram.*` keys PUT /api/telegram/settings writes (without the prefix). */
-export const TELEGRAM_SETTING_KEYS = ["enabled", "kinds", "quietHours", "summaryEveryMin", "managerId", "screenshots", "screenshotDirs", "screenshotDefaults", "reminders", "morning", "closeApps"] as const satisfies readonly (keyof TelegramSettings)[];
+export const TELEGRAM_SETTING_KEYS = ["enabled", "kinds", "quietHours", "summaryEveryMin", "managerId", "screenshots", "screenshotDirs", "screenshotDefaults", "reminders", "morning"] as const satisfies readonly (keyof TelegramSettings)[];
 
 /** One host verb; injectable so tests need no socket. */
 export type TelegramHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
 
-type Route = "PUT token" | "DELETE token" | "POST pair" | "POST confirm" | "POST unpair" | "POST test" | "POST afk" | "PUT settings";
+type Route = "PUT token" | "DELETE token" | "POST pair" | "POST confirm" | "POST unpair" | "POST test" | "POST afk" | "PUT settings" | "PUT close-apps";
 const ROUTES: Record<string, Route[]> = {
   [TOKEN_PATH]: ["PUT token", "DELETE token"], [PAIR_PATH]: ["POST pair"], [PAIR_CONFIRM_PATH]: ["POST confirm"], [UNPAIR_PATH]: ["POST unpair"],
-  [TEST_PATH]: ["POST test"], [AFK_PATH]: ["POST afk"], [SETTINGS_PATH]: ["PUT settings"],
+  [TEST_PATH]: ["POST test"], [AFK_PATH]: ["POST afk"], [SETTINGS_PATH]: ["PUT settings"], [CLOSE_APPS_PATH]: ["PUT close-apps"],
 };
 const routeOf = (method: string, p: string): Route | undefined => ROUTES[trim(p)]?.find((r) => r.startsWith(`${method} `));
 const isWrite = (method: string, p: string) => routeOf(method, p) !== undefined;
@@ -89,6 +91,12 @@ export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Prom
     switch (route) {
       case "PUT token": case "DELETE token": return token(req, db, body);
       case "PUT settings": return settings(db, body);
+      case "PUT close-apps": {
+        if (typeof body.on !== "boolean") return fail(STATUS.badRequest, "on: expected true or false");
+        const status = await verb("telegram.closeApps.set", { on: body.on });
+        auditCloseApps(OWNER_PAGE, `changed:telegram.closeApps=${body.on ? "on" : "off"}`, "allow");
+        return Response.json(status);
+      }
       case "POST pair": return Response.json(await verb("telegram.pair", {}, { timeoutMs: TELEGRAM_CALL_TIMEOUT_MS }));
       case "POST confirm":
         // The candidate the owner saw: the host refuses when another one has replaced it meanwhile.
@@ -122,14 +130,17 @@ export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Prom
     async write(req, db, pathname, session, port) {
       const route = routeOf(req.method, pathname);
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: route !== undefined });
-      if (!checked.ok) return checked.res;
+      const caller = callerOfRequest(req);
+      // Every refusal of the close-apps switch is on record, whoever tried.
+      const refusedSwitch = () => auditCloseApps(caller ?? { agent: false, id: null, by: "dashboard (not this computer)" }, "refused-change:telegram.closeApps", "error");
+      if (!checked.ok) {
+        if (route === "PUT close-apps") refusedSwitch();
+        return checked.res;
+      }
       try {
         const body = checked.body ?? {};
-        const caller = callerOfRequest(req);
-        // Looked at first, so the refusal of this switch is on record whoever tried.
-        if (route === "PUT settings" && isObject(body) && body.key === "closeApps" && !mayWriteCloseApps(req, port)) {
-          const { auditRefusal } = await import("../control/config.change.ts");
-          auditRefusal(caller ?? { agent: false, id: null, by: "dashboard (not this computer)" }, "telegram.closeApps");
+        if (route === "PUT close-apps" && !mayWriteCloseApps(req, port)) {
+          refusedSwitch();
           if (!caller?.agent) return closeAppsLocalOnly();
         }
         ownerOnly(caller, "change the Telegram channel (token, pairing, settings)");

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { configPath } from "../src/config/config.store.ts";
-import { alertBody, alertDelayMs, ALERT_TITLE, HOLD_ALERT_MS, holdAlertTick, type HoldAlertDeps } from "../src/host/apps.alert.ts";
+import { alertBody, alertDelayMs, ALERT_TITLE, HOLD_ALERT_MS, holdAlertTick, offeredApps,type HoldAlertDeps } from "../src/host/apps.alert.ts";
 import { clearHeld, HOLD_EPISODE_GAP_MS, heldFilePath, markAlerted, readHeld, type HeldMarker } from "../src/policy/worker.held.ts";
 import { runningFilePath } from "../src/policy/worker.governor.ts";
 import type { AppRow, AppsView } from "../src/server/machine.types.ts";
@@ -155,6 +155,13 @@ describe("settings and privacy", () => {
 });
 
 describe("alertBody", () => {
+  test("the app it names is one /apps offers, even behind three that free no room", () => {
+    const dull = [1, 2, 3].map((n) => app({ pid: n, name: `Dull${n}`, suggest: { score: 9, extraWorkers: 0, why: "idle" } }));
+    const many = view({ apps: [...dull, app()] });
+    expect(offeredApps(many).map((a) => a.name)).toEqual(["Xcode", "Dull1", "Dull2"]);
+    expect(alertBody(12, many)).toContain("Closing Xcode");
+  });
+
   test("without a suggestion it says so and names no close button", () => {
     const body = alertBody(12, view({ apps: [app({ suggest: null })] }));
     expect(body).toBe("A worker has waited 12 min for memory (2.3 GB free). No idle app is safe to suggest closing. Free memory yourself, or wait for a worker to finish.");

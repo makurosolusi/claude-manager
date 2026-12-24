@@ -1,10 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { budgetManagerIds, budgetStateOf, hostBudgetState } from "../commands/dashboard.budget.tick.ts";
-import { appendAudit } from "../commands/hook.audit.ts";
-import { policyAuditFilePath } from "../policy/policy.paths.ts";
 import { applyConfig } from "../config/config.apply.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
@@ -96,31 +92,13 @@ function withSmart(c: Config, key: string, value: unknown): Config {
  * Plain keys whose change can loosen protection: applyConfig's owner check (policy.owner.ts assertOwnerLoosens) asks for a terminal
  * "yes" unless the caller is the plain dashboard page. The dashboard over an ssh tunnel is not, so it must not offer them.
  */
-export const LOOSENING_KEYS: ReadonlySet<string> = new Set(["marketAgentPublish", "telegram.closeApps"]);
-
-/** Audits a refused change to a protection switch, whoever made it (`auditChange` records agents only). */
-export function auditRefusal(caller: Caller, key: string): void {
-  let failure: string | null;
-  if (caller.agent) failure = auditChange(caller, `config.${key}`, false);
-  else {
-    try {
-      mkdirSync(dirname(policyAuditFilePath()), { recursive: true });
-      failure = appendAudit({ ts: new Date().toISOString(), session_id: null, agent_id: null, role: caller.by, tool: "claude-manager", cap: null, decision: "error", rule: `refused-change:config.${key}`, mode: null });
-    } catch (err) {
-      failure = `audit append failed for ${key} (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`;
-    }
-  }
-  if (failure) console.error(`claude-manager: ${failure}`);
-}
+export const LOOSENING_KEYS: ReadonlySet<string> = new Set(["marketAgentPublish"]);
 
 /** Sets (or, without `raw`, resets) one setting with the page's side effects. */
 export async function changeSetting(key: string | undefined, raw: { value: unknown } | null, o: { db: Database; caller: Caller; dryRun: boolean; /** If-Match of the dashboard: a plain key is written only while config.json still hashes to it. */ expectedEtag?: string }): Promise<ConfigChange> {
   const s = settingOf(key);
   // Before anything else, also a dry run: an agent may not choose which program the host runs.
-  if (s.ownerOnly && o.caller.agent) {
-    auditRefusal(o.caller, s.key);
-    throw new CliError(`${s.key} is owner-only: the owner sets it on ${s.ownerOnly}, or with config set in their own terminal (not an agent session)`, 1, "conflict");
-  }
+  if (s.ownerOnly && o.caller.agent) throw new CliError(`${s.key} is owner-only: the owner sets it on ${s.ownerOnly}, or with config set in their own terminal (not an agent session)`, 1, "conflict");
   const to = raw ? parseSetting(s, raw.value) : s.default;
   const config = await loadConfig();
   const from = s.get(config);
@@ -157,8 +135,6 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
   } finally {
     const failure = auditChange(o.caller, `config.${s.key}`, done);
     if (failure) console.error(`claude-manager: ${failure}`);
-    // A terminal that was not (yet) given the owner's yes: a command can clear the agent marks, so record it too.
-    if (!done && !o.caller.agent && o.caller.needs) auditRefusal(o.caller, s.key);
   }
 }
 

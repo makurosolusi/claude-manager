@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { managerLabel } from "@/lib/needs.group.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
-import { managerChoices, putTelegramSetting, recoveryText, setAfk, TELEGRAM_HOST_DOWN_TEXT, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
+import { managerChoices, putTelegramSetting, recoveryText, setAfk, setCloseApps,TELEGRAM_HOST_DOWN_TEXT, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
 
 // The Telegram channel once it is set up: who gets the owner's messages, which kinds go out, quiet hours, AFK, Unpair and Replace token.
 
@@ -82,8 +82,8 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
       </Row>
       <p id={`${ids.afk}-help`} className="pb-2 text-xs text-muted-foreground">While away, every kind you picked goes to Telegram even with the dashboard open.</p>
       <Row label="Close idle apps from Telegram" id={ids.apps}>
-        <input id={ids.apps} type="checkbox" role="switch" className="size-5 accent-primary" disabled={disabled || local !== true} checked={settings.closeApps}
-          aria-describedby={`${ids.apps}-help`} onChange={(e) => save(() => putTelegramSetting("closeApps", e.target.checked))} />
+        <input id={ids.apps} type="checkbox" role="switch" className="size-5 accent-primary" disabled={disabled || local !== true} checked={status.closeApps}
+          aria-describedby={`${ids.apps}-help`} onChange={(e) => save(() => setCloseApps(e.target.checked))} />
       </Row>
       <p id={`${ids.apps}-help`} className="pb-2 text-xs text-muted-foreground">
         Two taps in your private chat close an idle app on this computer; never forced, unsaved work may be lost.

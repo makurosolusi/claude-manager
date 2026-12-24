@@ -58,6 +58,7 @@ export function createCallbacks(deps: TelegramDbDeps): TelegramCallbacks {
       const q = db.query("UPDATE tg_callbacks SET chat_id = ?, message_id = ? WHERE nonce = ? AND message_id IS NULL");
       db.transaction(() => { for (const n of nonces) q.run(chatId, messageId, n); })();
     },
+    stored: (nonce) => db.query<Pick<NonceRow, "action" | "target">, [string]>("SELECT action, target FROM tg_callbacks WHERE nonce = ?").get(nonce),
     redeem: (q, ownerUserId) => pressed(q, ownerUserId, spend),
     peek: (q, ownerUserId) => pressed(q, ownerUserId, find),
   };

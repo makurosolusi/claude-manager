@@ -271,9 +271,10 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const afkNote = () => (afk() ? `${AFK_NOTE}${settings().screenshots === "off" ? "" : AFK_PHOTO_HINT}` : null);
   const hear = hostTranscriber(d.log);
   const profile = createProfile({ push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), ready: () => looping && !!owner(), now, log: d.log });
+  const closeAppsOn = () => svc.store.get("closeApps") === "on";
   // The real quit audits the attempt and its outcome itself; `audit` covers what is refused before it.
   const apps = createTelegramApps({
-    enabled: () => settings().closeApps, scan: () => scanApps(), resetScan: resetAppsCache, quit: (target, who) => quitApp(target, { who }),
+    enabled: closeAppsOn, scan: () => scanApps(), resetScan: resetAppsCache, quit: (target, who) => quitApp(target, { who }),
     audit: (who, mode, bundleId, pid, outcome) => { const warn = auditQuit(who, mode, bundleId, pid, outcome); if (warn) d.log(`telegram: ${warn}`); },
     privacy: privacyOn, platform: process.platform, machine: () => readRole()?.nodeName ?? hostname().replace(/\.local$/, ""),
     callbacks: svc.callbacks, api: () => api, push: (i) => void push({ ...i, managerId: ROUTER_SENDER }), log: d.log,
@@ -340,7 +341,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   return {
     handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers, ...historyVerbs({ svc, dashKey, push }) },
     ownerAlert: (title, body) => ownerAlert({ ...channel, log: d.log }, title, body),
-    closesApps: () => channel.sendable() && !readRole() && settings().closeApps,
+    closesApps: () => channel.sendable() && !readRole() && closeAppsOn(),
     ownerText: (text, dedupe) => (channel.sendable() ? channel.push(redact(text), dedupe, APP_SENDER) : "off"),
     speakNote: async (text) => (channel.sendable() ? voiceSend.speak(redact(text)) : "Telegram is not connected"),
     morning: { state: () => (channel.sendable() ? notifier.morning.state() : "off"), send: (text, day) => svc.store.sent(morningKey(day)) !== null || (channel.sendable() && notifier.morning.send(text, day)) },

@@ -62,6 +62,8 @@ export const confirmPair = (userId: number) => sendJson<TelegramStatus>("POST", 
 export const unpair = () => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/unpair`, {}, ANY);
 export const sendTest = () => sendJson<{ messageId: number }>("POST", `${TELEGRAM_API}/test`, {}, ANY);
 export const setAfk = (on: boolean) => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/afk`, { on }, ANY);
+/** Lets a chat close idle apps, or not; the server takes it only from the page on this computer. */
+export const setCloseApps = (on: boolean) => sendJson<TelegramStatus>("PUT", `${TELEGRAM_API}/close-apps`, { on }, ANY);
 /** Gives the remotes (all when `nodes` is absent) the send-only link; per-remote results. */
 export const linkRemotes = (nodes?: string[]) => sendJson<NodeLinkResult>("POST", `${TELEGRAM_API}/remotes/link`, nodes ? { nodes } : {}, ANY);
 export const unlinkRemotes = (nodes?: string[]) => sendJson<NodeLinkResult>("POST", `${TELEGRAM_API}/remotes/unlink`, nodes ? { nodes } : {}, ANY);

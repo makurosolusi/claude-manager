@@ -397,13 +397,24 @@ export function createInbound(d: InboundDeps): TelegramInbound {
     }
   }
 
+  let limitedAuditAt = -Infinity;
   async function onCallback(q: TgCallbackQuery): Promise<void> {
     const owner = d.pairing.owner();
-    if (!owner || q.from.id !== owner.userId) return; // a stranger's press: no API call
-    if (!allow(d.now())) return;
+    const by = `telegram:${q.from.id}`;
+    if (!owner || q.from.id !== owner.userId) {
+      d.apps?.unredeemed(q, by); // a stranger's press: audit only, no API call
+      return;
+    }
+    if (!allow(d.now())) {
+      if (d.now() - limitedAuditAt >= MINUTE_MS &&d.apps?.unredeemed(q, by)) limitedAuditAt = d.now();
+      return;
+    }
     if (d.voice?.press(q, owner.userId)) return;
     const g = d.callbacks.redeem(q, owner.userId);
-    if (!g) return answerButton(q, "This button expired or was already used.", null);
+    if (!g) {
+      d.apps?.unredeemed(q, by);
+      return answerButton(q, "This button expired or was already used.", null);
+    }
     if (d.apps && (g.action === "apps.close" || g.action === "apps.quit" || g.action === "apps.keep")) return d.apps.press(q, g, `telegram:${owner.userId}`, lang());
     let text: string;
     try {

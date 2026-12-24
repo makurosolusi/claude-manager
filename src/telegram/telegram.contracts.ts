@@ -12,6 +12,8 @@ export type TgStateKey =
   | "botId" | "botUsername" | "botName" | "offset" | "afk" | "tokenState" | "lastPollAt" | "testAt"
   /** JSON `{ [node]: { at: number; fp: "<botId>:<chatId>" } }`: the remotes given the send-only link. */
   | "nodeLinks"
+  /** "on" while the owner lets a chat close idle apps, absent = off; written by the dashboard-only verb, cleared with the owner. */
+  | "closeApps"
   /** JSON `{ sent: { "<chatRef>:<hash>": at }, last: { [managerId]: at } }`: the follow-up gate (telegram.followup.gate.ts). */
   | "followUps"
   /** JSON `{ [key]: PendingRecord }`: owner messages still waiting for their answer (telegram.pending.ts). */
@@ -38,7 +40,7 @@ export interface TelegramStore {
   sent(dedupe: string): SentRecord | null;
   /** Queued rows. */
   size(): number;
-  /** Drops tg_sent rows older than 7 days and expired callback nonces. */
+  /** Drops tg_sent rows older than 7 days and expired callback nonces (`apps.*` ones are kept 7 days, so a late tap can be audited). */
   prune(now: number): void;
   close(): void;
 }
@@ -109,6 +111,8 @@ export interface TelegramCallbacks {
   issue(action: CallbackAction, target: string, ttlMs: number): string;
   /** Ties issued nonces to the message that carries them, once Telegram returns its id. */
   bind(nonces: string[], chatId: number, messageId: number): void;
+  /** What a button was issued for, spent and expired ones too; for the audit of a refused press, never to act on. */
+  stored?(nonce: string): { action: string; target: string } | null;
   /** Checks owner, chat, message, expiry and single use, then marks it used; null on any mismatch (forgery, replay). */
   redeem(q: TgCallbackQuery, ownerUserId: number): CallbackGrant | null;
   /** `redeem`'s checks without spending the button. */

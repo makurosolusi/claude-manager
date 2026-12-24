@@ -1,5 +1,9 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { appendAudit } from "../commands/hook.audit.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
+import { policyAuditFilePath } from "../policy/policy.paths.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { hostDownResponse } from "./host.down.ts";
@@ -37,7 +41,18 @@ export const ownerPlace = (req: Request, port: number) => isLocal(req, new URL(r
  * (A tunnel on the same port number looks like this computer: nothing here can tell them apart.)
  */
 export const mayWriteCloseApps = (req: Request, port: number): boolean => !callerOfRequest(req) && isLocal(req, new URL(req.url), port);
-export const closeAppsLocalOnly = () => Response.json({ error: "Turn closing apps from Telegram on or off on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
+/** One audit line for the close-apps switch: a change made ("allow") or a try refused ("error"). */
+export function auditCloseApps(caller: Caller, rule: string, decision: "allow" | "error"): void {
+  let failure: string | null;
+  try {
+    mkdirSync(dirname(policyAuditFilePath()), { recursive: true });
+    failure = appendAudit({ ts: new Date().toISOString(), session_id: caller.id, agent_id: null, role: caller.by, tool: "claude-manager", cap: null, decision, rule, mode: null });
+  } catch (err) {
+    failure = `audit append failed for ${rule} (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`;
+  }
+  if (failure) console.error(`claude-manager: ${failure}`);
+}
+export const closeAppsLocalOnly =() => Response.json({ error: "Turn closing apps from Telegram on or off on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
 export const localOnly = () => Response.json({ error: "Set up Telegram on the computer that runs claude-manager (or through your own ssh tunnel)", code: "local-only" }, { status: FORBIDDEN });
 
 /** Host errors as HTTP; `secret` (the pasted token) is cut out of any message before it is answered. */

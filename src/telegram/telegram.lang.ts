@@ -55,10 +55,10 @@ export function t(l: OwnerLang) {
   return {
     /** `/apps` and its buttons (telegram.apps.ts). */
     apps: {
-      head: () => (id ? "Aplikasi yang lama tidak dipakai:" : "Apps not used for a while:"),
+      head: (machine: string) => (id ? `Aplikasi di ${machine} yang lama tidak dipakai:` : `Apps on ${machine} not used for a while:`),
       line: (name: string, gb: string, idle: string | null) => `${name} · ${gb} GB${idle ? (id ? ` · tidak dipakai ${idle}` : ` · idle ${idle}`) : ""}`,
       close: (name: string) => (id ? `Tutup ${name}…` : `Close ${name}…`),
-      question: (name: string, machine: string) => (id ? `Tutup ${name} di ${machine}? Pekerjaan yang belum disimpan di aplikasi itu bisa hilang.` : `Close ${name} on ${machine}? Unsaved work in it may be lost.`),
+      question: (name: string, machine: string) => (id ? `Tutup ${name} di ${machine}? Aplikasi itu bisa langsung tertutup tanpa menawarkan penyimpanan, jadi pekerjaan yang belum disimpan bisa hilang.` : `Close ${name} on ${machine}? The app may close right away without offering to save, so unsaved work can be lost.`),
       closeIt: () => (id ? "Tutup" : "Close it"),
       keep: () => (id ? "Biarkan terbuka" : "Keep it open"),
       kept: () => (id ? "Dibiarkan terbuka." : "Left open."),

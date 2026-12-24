@@ -12,7 +12,7 @@ import { TelegramScreenshots } from "../src/web/components/telegram.screenshots.
 
 const NOW = Date.parse("2026-12-14T10:00:00Z"); // test-only
 const base: TelegramStatus = { tokenState: "ok", bot: { id: 1, username: "b", name: "B" }, owner: { id: 42, name: "Alice", username: null }, pair: null, lastPollAt: null,
-  conflict: false, afk: false, testAt: null, target: { pinned: null, resolved: null }, remoteLinks: [] };
+  conflict: false, afk: false, testAt: null, target: { pinned: null, resolved: null }, remoteLinks: [], closeApps: false };
 const noop = () => {};
 
 describe("screenshots", () => {

@@ -21,7 +21,6 @@ export const TELEGRAM_DEFAULTS: TelegramSettings = {
   screenshotDefaults: true,
   reminders: true,
   morning: true,
-  closeApps: false,
 };
 
 /** Most screenshot folders kept; more are dropped on read. */
@@ -54,7 +53,6 @@ export function telegramSettings(c: Config): TelegramSettings {
     screenshotDefaults: typeof raw.screenshotDefaults === "boolean" ? raw.screenshotDefaults : D.screenshotDefaults,
     reminders: typeof raw.reminders === "boolean" ? raw.reminders : D.reminders,
     morning: typeof raw.morning === "boolean" ? raw.morning : D.morning,
-    closeApps: raw.closeApps === true, // anything else is off
   };
 }
 
@@ -85,5 +83,4 @@ export const TELEGRAM_SETTINGS: readonly Setting[] = [
   { key: "telegram.screenshotDefaults", type: "bool", default: TELEGRAM_DEFAULTS.screenshotDefaults, summary: "Allow screenshots from ~/.claude-manager/screenshots, the browser's shots and your project folders (off = only your own folders)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).screenshotDefaults },
   { key: "telegram.reminders", type: "bool", default: TELEGRAM_DEFAULTS.reminders, summary: "Send each reminder with a time to Telegram when it comes due (off = only reminders made in a Telegram chat)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).reminders },
   { key: "telegram.morning", type: "bool", default: TELEGRAM_DEFAULTS.morning, summary: "One Telegram message in the morning: what finished overnight, what waits for you, the cost and today's plan (only on days with something to say)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).morning },
-  { key: "telegram.closeApps", type: "bool", default: TELEGRAM_DEFAULTS.closeApps, summary: "Close an idle app on this computer with two taps in your private Telegram chat (off until you turn it on)", applies: "now", ownerOnly: OWNER, get: (c) => telegramSettings(c).closeApps },
 ];

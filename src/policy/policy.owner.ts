@@ -48,7 +48,6 @@ async function loosened(before: Config, next: Config): Promise<string[]> {
   const activeSkips = (c: Config) => c.policy?.presets?.active?.mode === SKIP;
   const skips = (activeSkips(next) && !activeSkips(before)) || custom.some((c) => c.mode === SKIP && old.find((o) => o.id === c.id)?.mode !== SKIP);
   if (before.marketAgentPublish === false && next.marketAgentPublish !== false) fresh.add("marketAgentPublish = on"); // the manager may then publish with the owner's token
-  if (before.telegram?.closeApps !== true && next.telegram?.closeApps === true) fresh.add("telegram.closeApps = on"); // a chat may then close apps on this computer
   const kept = new Set(next.privateProjects ?? []);
   for (const path of before.privateProjects ?? []) if (!kept.has(path)) fresh.add(`project made public: ${path}`); // an agent may mark a project private; only the owner undoes it
   if (skips && modeOf(await userDefaultMode()) !== SKIP) fresh.add("skip permissions");

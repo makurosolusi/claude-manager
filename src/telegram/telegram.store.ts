@@ -77,7 +77,7 @@ export function createStore(deps: TelegramDbDeps): TelegramStore {
     size: () => db.query<{ n: number }, []>("SELECT count(*) AS n FROM tg_outbox").get()!.n,
     prune(now) {
       db.query("DELETE FROM tg_sent WHERE sent_at < ?").run(now - SENT_KEEP_MS);
-      db.query("DELETE FROM tg_callbacks WHERE expires_at <= ?").run(now);
+      db.query("DELETE FROM tg_callbacks WHERE expires_at <= ? AND (action NOT LIKE 'apps.%' OR expires_at <= ?)").run(now, now - SENT_KEEP_MS);
     },
     close: () => db.close(),
   };
