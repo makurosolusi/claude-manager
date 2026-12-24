@@ -15,6 +15,7 @@ export interface RequestRow {
   checked: boolean; // done, not unverified, and a run of it or of a step ended 'verified'
   last: JourneyEvent|null; decision?: RequestDecision; // stage 2
   result?: string|null; // closed only: one sentence, or a ResultCode (tasks.types.ts) the web words
+  next?: { who: "owner"|"manager"; what: string|null }; // open, filed, not held, not working: whose turn and for what
 }
 export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
 export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz

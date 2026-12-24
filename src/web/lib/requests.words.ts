@@ -26,6 +26,10 @@ export const REQUEST_WORDS = words(
     },
     checked: "done, checked", unchecked: "done, not double-checked",
     resultLine: (what: string) => `Result: ${what}`,
+    turn: {
+      owner: (what: string) => `Your turn: ${what}`, manager: (what: string) => `The manager's turn: ${what}`,
+      check: "check the result and close it", goOn: "go on with it",
+    },
     results: {
       merged: "It's in the app now", checked: "Done and checked", answered: "Your question was answered", finished: "Done, with no note of the result",
       dropped: "Dropped", closed_by_you: "You closed it", dropped_by_you: "You dropped it",
@@ -35,7 +39,7 @@ export const REQUEST_WORDS = words(
     say: {
       done: (what: string) => `Done: ${what}`, checking: (what: string) => `Done, being checked: ${what}`,
       bounced: (what: string) => `Sent back to fix: ${what}`, stuck: (what: string) => `Stuck: ${what}`,
-      started: (who: string, what: string) => `${who} started: ${what}`,
+      started: (who: string, what: string) => `${who} started: ${what}`, stepDone: (what: string) => `Step done: ${what}`,
     },
     who: { Checker: "Checker", Builder: "Builder", Helper: "Helper" },
     act: { first: "Do first", later: "Put off", keep: "Keep", continue: "Continue", drop: "Drop", reopen: "Not right yet" },
@@ -76,6 +80,10 @@ export const REQUEST_WORDS = words(
     },
     checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang",
     resultLine: (what) => `Hasil: ${what}`,
+    turn: {
+      owner: (what) => `Giliran Anda: ${what}`, manager: (what) => `Giliran manager: ${what}`,
+      check: "memeriksa hasilnya dan menutupnya", goOn: "melanjutkannya",
+    },
     results: {
       merged: "Sudah masuk ke aplikasi", checked: "Selesai, sudah diperiksa", answered: "Pertanyaan Anda sudah dijawab", finished: "Selesai, tanpa catatan hasil",
       dropped: "Dihentikan", closed_by_you: "Anda menutupnya", dropped_by_you: "Anda menghentikannya",
@@ -85,7 +93,7 @@ export const REQUEST_WORDS = words(
     say: {
       done: (what) => `Selesai: ${what}`, checking: (what) => `Selesai, sedang diperiksa: ${what}`,
       bounced: (what) => `Dikembalikan untuk diperbaiki: ${what}`, stuck: (what) => `Macet: ${what}`,
-      started: (who, what) => `${who} mulai: ${what}`,
+      started: (who, what) => `${who} mulai: ${what}`, stepDone: (what) => `Langkah selesai: ${what}`,
     },
     who: { Checker: "Pemeriksa", Builder: "Pembangun", Helper: "Pembantu" },
     act: { first: "Dahulukan", later: "Tunda", keep: "Simpan dulu", continue: "Lanjutkan", drop: "Hentikan", reopen: "Belum beres" },
@@ -152,12 +160,20 @@ export function renameWhy(reason: string | undefined): string {
   return t.actFailed;
 }
 
-/** An event in the page's language; the host's English sentence when it sends no key this page knows. */
-export function sayText(e: Pick<JourneyEvent, "text" | "say">): string {
+/** Whose turn an open row is, in one sentence. Null once a decision shown ahead of the server has held or closed the row. */
+export function turnText(r: Pick<RequestRow, "state" | "next">): string | null {
+  if (!r.next || r.state === "later" || r.state === "kept" || r.state === "done" || r.state === "cancelled") return null;
+  const { turn } = REQUEST_WORDS();
+  return turn[r.next.who](r.next.what ?? (r.state === "checking" ? turn.check : turn.goOn));
+}
+
+/** An event in the page's language; the host's English sentence when it sends no key this page knows. On an open request "done" is one step's. */
+export function sayText(e: Pick<JourneyEvent, "text" | "say">, onOpenRequest = false): string {
   const { say, who } = REQUEST_WORDS();
   const what = e.say?.what;
   if (what === undefined) return e.text;
   const key = e.say!.key;
+  if (key === "done" && onOpenRequest) return say.stepDone(what);
   if (key === "done" || key === "checking" || key === "bounced" || key === "stuck") return say[key](what);
   if (key === "started") {
     const name = e.say!.who ?? "Helper";
