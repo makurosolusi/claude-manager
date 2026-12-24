@@ -2,8 +2,9 @@ import png192 from "./icons/app-192.png" with { type: "file" };
 import png512 from "./icons/app-512.png" with { type: "file" };
 import { APP_ICON_SVG } from "./webapp.icon.ts";
 
-// What a phone or computer needs to install the dashboard as an app: the manifest and its icons. No service worker: nothing is kept on the
-// device, so it never shows an old page, and an unpaired phone still meets the pairing page.
+// What a phone or computer needs to install the dashboard as an app: the manifest and its icons. No service worker: the page always comes
+// from the server, so an unpaired phone still meets the pairing page. The browser keeps only the last view's names and numbers
+// (web/lib/view.store.ts).
 
 export const MANIFEST_PATH = "/manifest.webmanifest";
 export const APP_ICON_PATH = "/app-icon.svg";

@@ -3,6 +3,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { PRIVACY_HINT, privacyError } from "@/lib/privacy.ts";
+import { clearView } from "@/lib/view.store.ts";
 
 /** Top-bar chip shown while privacy mode is on; icon-only on phones. */
 export function PrivacyChip({ on }: { on: boolean }) {
@@ -26,6 +27,7 @@ export function PrivacyToggle({ on }: { on: boolean }) {
     setError(null);
     try {
       await sendJson("PUT", "/api/privacy", { on: !on }, "*");
+      if (!on) await clearView();
       location.reload();
     } catch (err) {
       setError(privacyError(err));
