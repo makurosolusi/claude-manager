@@ -5,6 +5,7 @@ import type { HostHandlers } from "../host/host.socket.ts";
 import { readTrace, workTokens, type TraceEvent } from "../supervise/worker.trace.ts";
 import { readRecord } from "../verify/verify.store.ts";
 import { taskAnalytics, taskBounces } from "./tasks.analytics.ts";
+import { autofile, turnEnded } from "./tasks.autofile.ts";
 import { brainItemDone, syncBrain } from "./tasks.brain.ts";
 import { closeTasks } from "./tasks.close.ts";
 import { decisions } from "./tasks.decide.ts";
@@ -135,6 +136,7 @@ export async function tasksTick(s: SyncCtx, finish: Finish): Promise<void> {
   await step("finished requests", () => finish.tick());
   const brains = new Map(managers.map((m) => [m.brainKey, m.cwd]));
   for (const [key, cwd] of brains) await step(`brain ${key}`, () => syncBrain(s, key, cwd));
+  await step("autofile", async () => autofile(s));
   await step("inbox nudges", async () => {
     await nudgeInbox(s.db, s.host, new Set(managers.map((m) => m.id)), s.now(), s.log);
     pruneInbox(s.db, s.now(), s.log);
@@ -173,7 +175,7 @@ const UNAVAILABLE = 503;
  * could not be opened or migrated: the host still starts, one log line and one owner notice say why, and every verb is 503).
  * `finish` is what the "Needs you" list shows of finished requests.
  */
-export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void>; finish: Pick<Finish, "asks" | "closed"> } {
+export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): void; db: Database | null; tick(): Promise<void>; finish: Pick<Finish, "asks" | "closed">; turnEnded(managerId: string): void } {
   let db: Database;
   try {
     db = openTasksDb(d.dbPath);
@@ -182,7 +184,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     d.log(`tasks: the task system is off, the host runs without it (${why})`);
     d.notify?.(`Tasks are off: ${(err as Error).message}`);
     const down = () => { throw new CliError(why, UNAVAILABLE, "server"); };
-    return { handlers: Object.fromEntries([...TASK_VERBS, "tasks.finish"].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined, finish: NO_FINISH };
+    return { handlers: Object.fromEntries([...TASK_VERBS, "tasks.finish"].map((v) => [v, down])) as HostHandlers, dispose: () => undefined, db: null, tick: async () => undefined, finish: NO_FINISH, turnEnded: () => undefined };
   }
   const now = d.now ?? Date.now;
   const logged = new Set<string>();
@@ -275,5 +277,5 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     tellChanged();
     return res;
   }])) as HostHandlers;
-  return { handlers, dispose: () => clearInterval(timer), db, tick, finish };
+  return { handlers, dispose: () => clearInterval(timer), db, tick, finish, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
 }
