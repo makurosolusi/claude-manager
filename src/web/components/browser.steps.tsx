@@ -10,12 +10,12 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     requests: (n: number) => `${n} failed ${n === 1 ? "request" : "requests"}`, errors: (n: number) => `${n} page ${n === 1 ? "error" : "errors"}`,
-    secs: (s: string) => `${s} s`, agentSteps: "Agent steps", pictures: "Pictures", openAfter: (verb: string, _label: string) => `Open the page after ${verb}`,
+    ms: (n: number) => `${n} ms`, secs: (s: string) => `${s} s`, agentSteps: "Agent steps", pictures: "Pictures", openAfter: (verb: string, _label: string) => `Open the page after ${verb}`,
     loading: "Loading steps…", none: "No steps yet. They appear here as the agent works.", steps: "Steps", showAt: "Show the page at this step", on: (place: string) => `on ${place}`,
   },
   {
     requests: (n) => `${n} permintaan gagal`, errors: (n) => `${n} error halaman`,
-    secs: (s) => `${s.replace(".", ",")} dtk`, agentSteps: "Langkah agen", pictures: "Gambar", openAfter: (_verb, label) => `Buka halaman setelah: ${label}`,
+    ms: (n) => `${n} ms`, secs: (s) => `${s.replace(".", ",")} dtk`, agentSteps: "Langkah agen", pictures: "Gambar", openAfter: (_verb, label) => `Buka halaman setelah: ${label}`,
     loading: "Memuat langkah…", none: "Belum ada langkah. Langkah muncul di sini selagi agen bekerja.", steps: "Langkah", showAt: "Tampilkan halaman pada langkah ini", on: (place) => `di ${place}`,
   },
 );
@@ -42,7 +42,7 @@ const TINT = { error: "bg-tone-danger-bg/60", denied: "bg-tone-warning-bg/60", o
 /** What a step took and what it saw, in a few words: "420 ms · 2 failed requests · 1 page error". */
 export function stepFacts(r: Pick<StepRow, "ms" | "net" | "pageErr" | "reason">): string {
   const t = SAY();
-  return [r.reason ?? null, r.ms === undefined ? null : r.ms >= 1000 ? t.secs((r.ms / 1000).toFixed(1)) : `${r.ms} ms`, r.net ? t.requests(r.net) : null, r.pageErr ? t.errors(r.pageErr) : null].filter(Boolean).join(" · ");
+  return [r.reason ?? null, r.ms === undefined ? null : r.ms >= 1000 ? t.secs((r.ms / 1000).toFixed(1)) : t.ms(r.ms), r.net ? t.requests(r.net) : null, r.pageErr ? t.errors(r.pageErr) : null].filter(Boolean).join(" · ");
 }
 
 export interface BrowserStepsProps {

@@ -8,6 +8,22 @@ import { Button } from "@/components/ui/button.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { filterCount, HISTORY_PAGE, historyQuery, NO_FILTERS, type HistoryFilters } from "@/lib/browser.history.view.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    loading: "Loading the history", failed: (why: string) => `Couldn't load the history. ${why}`,
+    noMatch: "No sessions match", noMatchLine: "Try another manager, project or outcome, or clear the filters.", clear: "Clear filters",
+    emptyTitle: "No browser history yet", emptyLine: "Each session an agent uses shows here, with how it ended, every step and a picture of each page.",
+    pages: "History pages", newer: "Newer", older: "Older", page: (n: number, of: number) => `Page ${n} of ${of}`, pick: "Pick a session to see its steps.",
+  },
+  {
+    loading: "Memuat riwayat", failed: (why) => `Riwayat tidak bisa dimuat. ${why}`,
+    noMatch: "Tidak ada sesi yang cocok", noMatchLine: "Coba manager, proyek, atau hasil lain, atau hapus filternya.", clear: "Hapus filter",
+    emptyTitle: "Belum ada riwayat browser", emptyLine: "Setiap sesi yang dipakai agen muncul di sini, dengan hasil akhirnya, semua langkah, dan gambar tiap halaman.",
+    pages: "Halaman riwayat", newer: "Lebih baru", older: "Lebih lama", page: (n, of) => `Halaman ${n} dari ${of}`, pick: "Pilih sesi untuk melihat langkahnya.",
+  },
+);
 
 const HISTORY = "/api/browser/history";
 const SKELETON_ROWS = 4;
@@ -16,7 +32,7 @@ const SKELETON_ROWS = 4;
 function ListSkeleton() {
   return (
     <div role="status" aria-busy className="flex flex-col gap-2">
-      <span className="sr-only">Loading the history</span>
+      <span className="sr-only">{SAY().loading}</span>
       <SkeletonBar className="h-3 w-16" />
       {Array.from({ length: SKELETON_ROWS }, (_, i) => (
         <div key={i} className="flex flex-col gap-2 rounded-lg border p-3"><SkeletonBar className="h-4 w-1/2" /><SkeletonBar className="h-3.5 w-3/4" /><SkeletonBar className="h-3 w-1/3" /></div>
@@ -37,28 +53,29 @@ export function BrowserHistory({ managers = [], now = Date.now() }: Props) {
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / HISTORY_PAGE));
   const open = data?.sessions.find((s) => s.id === openId) ?? null;
   const filtered = filterCount(filters) > 0;
+  const t = SAY();
   return (
     <div className="flex flex-col gap-3">
       <HistoryFiltersBar value={filters} onChange={change} managers={managers} />
-      {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load the history. {error.message}</p>
+      {error && !data ? <p role="alert" className="text-sm text-tone-danger-fg">{t.failed(error.message)}</p>
         : loading || !data ? <ListSkeleton />
         : data.sessions.length === 0 ? (filtered
-          ? <EmptyState icon={History} title="No sessions match" line="Try another manager, project or outcome, or clear the filters." action={{ label: "Clear filters", onClick: () => change(NO_FILTERS) }} size="compact" />
-          : <EmptyState icon={History} title="No browser history yet" line="Each session an agent uses shows here, with how it ended, every step and a picture of each page." size="compact" />)
+          ? <EmptyState icon={History} title={t.noMatch} line={t.noMatchLine} action={{ label: t.clear, onClick: () => change(NO_FILTERS) }} size="compact" />
+          : <EmptyState icon={History} title={t.emptyTitle} line={t.emptyLine} size="compact" />)
         : (
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
             <div className="flex flex-col gap-3">
               <HistoryList sessions={data.sessions} managers={managers} openId={openId} onOpen={setOpenId} now={now} />
               {pages > 1 && (
-                <nav aria-label="History pages" className="flex items-center justify-between text-xs text-muted-foreground">
-                  <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)} className="max-sm:min-h-11">Newer</Button>
-                  <span>Page {page + 1} of {pages}</span>
-                  <Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)} className="max-sm:min-h-11">Older</Button>
+                <nav aria-label={t.pages} className="flex items-center justify-between text-xs text-muted-foreground">
+                  <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)} className="max-sm:min-h-11">{t.newer}</Button>
+                  <span>{t.page(page + 1, pages)}</span>
+                  <Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)} className="max-sm:min-h-11">{t.older}</Button>
                 </nav>
               )}
             </div>
             {open ? <HistoryDetail session={open} managers={managers} onBack={() => setOpenId(null)} />
-              : <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground max-lg:hidden"><MousePointerClick aria-hidden className="size-5" />Pick a session to see its steps.</div>}
+              : <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground max-lg:hidden"><MousePointerClick aria-hidden className="size-5" />{t.pick}</div>}
           </div>
         )}
     </div>
