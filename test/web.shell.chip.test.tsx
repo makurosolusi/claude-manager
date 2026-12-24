@@ -121,7 +121,12 @@ test("cmdSummary keeps the program and subcommand, dropping cd, env prefixes, fl
   expect(cmdSummary("bun test test/a.test.ts")).toBe("bun test");
   expect(cmdSummary("cd /work/app && git push")).toBe("git push");
   expect(cmdSummary("cd /a && cd b && NODE_ENV=test CI=1 bun test --bail")).toBe("bun test");
-  expect(cmdSummary("FOO=bar BAZ=1 npm run build")).toBe("npm run");
+  expect(cmdSummary("FOO=bar BAZ=1 npm run build")).toBe("npm run build");
+  expect(cmdSummary("bun run dev --port 4100")).toBe("bun run dev");
+  expect(cmdSummary("pnpm run build:web && echo ok")).toBe("pnpm run build:web");
+  expect(cmdSummary("yarn run --silent dev")).toBe("yarn run");
+  expect(cmdSummary("bun run src/cli.ts")).toBe("bun run");
+  expect(cmdSummary("docker run alpine")).toBe("docker run");
   expect(cmdSummary("git log --oneline | head -5")).toBe("git log");
   expect(cmdSummary("make build && make test")).toBe("make build");
   expect(cmdSummary("false || echo done")).toBe("false");
@@ -143,14 +148,20 @@ test("the chip names the shell by summary, then task, then progress; the full co
 });
 
 test("a helper's command names the helper on the chip, the row, the accessible name and the ended row", () => {
-  const info = shell({ cmd: "bun run dev", startedBy: "worker", helper: "Cody" });
+  const info = shell({ cmd: "bun run dev", startedBy: "worker", helper: "coder", helperJob: "Check the tests" });
   for (const layout of ["chip", "row"] as const) {
     const html = renderToStaticMarkup(<ShellChip shell={run} info={info} onOpen={() => {}} layout={layout} />);
-    expect(html).toContain("bun run · Cody");
+    expect(html).toContain("bun run dev · Cody");
     expect(html).toContain('aria-label="Background command of Cody: bun run dev. Open details"');
   }
   const ended = renderToStaticMarkup(<EndedShellRow info={{ ...info, endedAt: T0 + MIN }} managerId="m1" readOnly />);
-  expect(ended).toContain("bun run · Cody");
+  expect(ended).toContain("bun run dev · Cody");
+});
+
+test("the row caps the name only when a task title stands beside it", () => {
+  const row = (info: ShellInfo) => renderToStaticMarkup(<ShellChip shell={run} info={info} layout="row" />);
+  expect(row(shell({ task: { ref: "t1", title: "Ship login" } }))).toContain("max-w-[60%]");
+  expect(row(shell())).not.toContain("max-w-[60%]");
 });
 
 test("the row layout is full width, two lines, and still one button that opens the drawer", () => {

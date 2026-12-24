@@ -23,9 +23,28 @@ describe("a helper's background commands", () => {
     r.onEvent(bg());
     r.onEvent(helperCall("h2", "Monitor", { command: "tail -f log", description: "errors in the log", timeout_ms: 60_000 }));
     expect(infos(r)).toMatchObject([
-      { taskId: "h1", cmd: "bun run dev", why: "Start the server", startedBy: "worker", helper: "Check the repo", startedAt: T0, state: "ok" },
+      { taskId: "h1", cmd: "bun run dev", why: "Start the server", startedBy: "worker", helper: "Explore", helperJob: "Check the repo", startedAt: T0, state: "ok" },
       { taskId: "h2", cmd: "tail -f log", why: "errors in the log", startedBy: "worker" },
     ]);
+  });
+
+  test("a helper the Agent call named goes by that name, and a secret in its job is masked", () => {
+    const { r } = reg();
+    r.onEvent(agentCall("a1", { ...BG, name: "wkr-qa-01", description: "Use token sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345" }));
+    r.onEvent(bg());
+    expect(infos(r)[0]).toMatchObject({ helper: "wkr-qa-01" });
+    expect(infos(r)[0]!.helperJob).not.toContain("abcdefghijklmnop");
+  });
+
+  test("a row saved by the previous build (no job) still restores with its name", () => {
+    const r = withHelper();
+    r.onEvent(bg());
+    const saved = r.save();
+    for (const s of saved.shells.shells) s.helper = { id: "a1", name: "Check the repo" };
+    const next = reg().r;
+    next.restore(saved);
+    expect(infos(next)[0]).toMatchObject({ helper: "Check the repo" });
+    expect(infos(next)[0]).not.toHaveProperty("helperJob");
   });
 
   test("with no end event it ends with its helper: not busy, nothing running to hold back tidying", () => {

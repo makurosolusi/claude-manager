@@ -1,6 +1,7 @@
 // Pure view helpers of background shells: the chip's text and tone, matching a board row to a shell, and the jump to the tool row.
 import type { ShellInfo, ShellState } from "../../host/shells.types.ts";
 import { words } from "../../lang/lang.ts";
+import { botName } from "./bot.persona.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
 
@@ -41,15 +42,22 @@ export const endedText = (endedAt: number, locale?: string): string => SAY().end
 
 const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/;
 const SUBCOMMAND = /^[A-Za-z][\w:-]*$/;
-/** "git push", "bun test": the program and its subcommand, without `cd … &&`, env var prefixes, flags, paths or what follows a pipe or `&&`; "" for an empty command. */
+/** The helper that started a command, named as its worker card names it ("Cody"); undefined for the manager's own. */
+export const helperName = (info: ShellInfo | undefined): string | undefined => (info?.helper ? botName(info.helper) : undefined);
+
+const RUNNERS = new Set(["bun", "npm", "pnpm", "yarn"]);
+
+/** "git push", "bun test", "bun run dev" (a package script keeps its name): the program and its subcommand, without `cd … &&`, env var prefixes, flags, paths or what follows a pipe or `&&`; "" for an empty command. */
 export function cmdSummary(cmd: string): string {
   for (const part of cmd.split(/&&|\|\||[;|\n]/)) {
     const words = part.trim().split(/\s+/).filter(Boolean);
     while (words.length && ENV_ASSIGN.test(words[0]!)) words.shift();
     const prog = words[0];
     if (!prog || prog === "cd" || prog === "export") continue;
-    const sub = words[1];
-    return `${prog.split("/").pop()}${sub && SUBCOMMAND.test(sub) ? ` ${sub}` : ""}`;
+    const name = prog.split("/").pop()!;
+    const [sub, script] = words.slice(1);
+    if (!sub || !SUBCOMMAND.test(sub)) return name;
+    return `${name} ${sub}${sub === "run" && RUNNERS.has(name) && script && SUBCOMMAND.test(script) ? ` ${script}` : ""}`;
   }
   return "";
 }

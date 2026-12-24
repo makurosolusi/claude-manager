@@ -57,6 +57,12 @@ test("a helper's command without output says so, names the helper and offers no 
   expect(drawer([shell({ startedBy: "worker", toolUseId: "tu1", outputFile: "/x/tasks/b1.output" })])).toContain("Stop command");
 });
 
+test("the drawer names the helper as its card does, then its job and the call's why, each once", () => {
+  const by = { startedBy: "worker" as const, helper: "coder", toolUseId: "tu1" };
+  expect(drawer([shell({ ...by, helperJob: "Check the tests", why: "Start the server" })])).toContain("A helper · Cody · Check the tests · Start the server");
+  expect(drawer([shell({ ...by, helperJob: "Start the server", why: "Start the server" })])).toContain("A helper · Cody · Start the server<");
+});
+
 test("a state word and a closed drawer", () => {
   expect(drawer([shell({ state: "very-late" })])).toContain("Running very late");
   expect(drawer([shell()], { taskId: null })).not.toContain(CMD);

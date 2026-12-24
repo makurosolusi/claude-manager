@@ -4,7 +4,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { useNow } from "@/lib/now.ts";
-import { chipText, chipTone, cmdSummary } from "@/lib/shells.view.ts";
+import { chipText, chipTone, cmdSummary, helperName } from "@/lib/shells.view.ts";
 import type { ShellRun } from "@/lib/workspace.background.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { words } from "../../lang/lang.ts";
@@ -51,13 +51,14 @@ export function ShellChip({ shell: s, info, onOpen, layout = "chip" }: { shell: 
   const row = layout === "row";
   const cls = cn(row ? SHELL_ROW : SHELL_CHIP, tone && TONE_CLASSES[tone].badge, onOpen && CHIP_CLICKABLE);
   const title = info?.task?.title;
+  const helper = helperName(info);
   const icon = <SquareTerminal aria-hidden className={cn("size-4 shrink-0", !row && "mx-1", !tone && "text-tone-info-fg")} />;
   const body = row ? (
     <>
       {icon}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-2 text-sm">
-          <span className="max-w-[60%] shrink-0 truncate font-medium text-foreground">{nameOf(s, info)}{info?.helper && ` · ${info.helper}`}</span>
+          <span className={cn("truncate font-medium text-foreground", title ? "max-w-[60%] shrink-0" : "min-w-0")}>{nameOf(s, info)}{helper && ` · ${helper}`}</span>
           {title && <span className="min-w-0 truncate text-foreground">{title}</span>}
         </span>
         <Meta info={info} since={s.since} className="text-xs text-muted-foreground" />
@@ -66,7 +67,7 @@ export function ShellChip({ shell: s, info, onOpen, layout = "chip" }: { shell: 
   ) : (
     <>
       {icon}
-      <span className="min-w-0 flex-1 truncate text-sm"><span className="font-medium">{nameOf(s, info)}{info?.helper && ` · ${info.helper}`}</span>{title && <span className="text-muted-foreground"> · {title}</span>}</span>
+      <span className="min-w-0 flex-1 truncate text-sm"><span className="font-medium">{nameOf(s, info)}{helper && ` · ${helper}`}</span>{title && <span className="text-muted-foreground"> · {title}</span>}</span>
       <Meta info={info} since={s.since} className="shrink-0 text-xs" />
     </>
   );
@@ -74,5 +75,5 @@ export function ShellChip({ shell: s, info, onOpen, layout = "chip" }: { shell: 
   if (!onOpen) return <span className={cls} title={full}>{body}</span>;
   const t = SAY();
   const state = info?.state === "very-late" ? t.veryLate : info?.state === "late" ? t.late : "";
-  return <button type="button" onClick={() => onOpen(s.taskId)} aria-label={t.label(info?.helper, state, full)} title={full} className={cls}>{body}</button>;
+  return <button type="button" onClick={() => onOpen(s.taskId)} aria-label={t.label(helper, state, full)} title={full} className={cls}>{body}</button>;
 }
