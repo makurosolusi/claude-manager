@@ -74,6 +74,15 @@ describe("parseChangelog", () => {
     expect(parseItem(`**${"Word ".repeat(30)}.** b`, "new")!.title.length).toBeLessThanOrEqual(MAX_TITLE);
   });
 
+  test("a line of one long sentence is shown whole once, not cut and repeated", () => {
+    const line = "A browser an agent opens no longer plays sound on your computer, while one you open yourself still does";
+    expect(parseItem(`${line}. [Open Browser](#/browser)`, "fixed")).toMatchObject({ title: line, body: "" });
+    const linked = parseItem(`${line}, see [docs](https://example.test/a).`, "fixed")!; // test-only URL
+    expect(linked.title).toEndWith("…");
+    expect(linked.body).toContain("[docs](https://example.test/a)");
+    expect(parseItem(`${"word ".repeat(80)}end.`, "new")!.title.length).toBeLessThanOrEqual(MAX_TITLE);
+  });
+
   test("only https links stay links in the body; http, relative and mailto keep just their text", () => {
     const i = parseItem("**X.** See [docs](https://example.test/a), [old](http://example.test/b), [file](docs/x.md) and [mail](mailto:a@example.test).", "new")!; // test-only URLs
     expect(i.body).toBe("See [docs](https://example.test/a), old, file and mail.");

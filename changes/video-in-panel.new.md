@@ -1,1 +1,1 @@
-A Video button above the chat plays TikTok, Instagram, Facebook or YouTube Shorts, smooth and with sound, inside the right-hand panel. Nothing to install.
+**Watch short videos beside your chat.** The Video button above the chat plays TikTok, Instagram, Facebook or YouTube Shorts, smooth and with sound, in the right-hand panel. Nothing to install. [Open Workspace](#/workspace)

@@ -1,1 +1,1 @@
-On a Mac your managers can speak right away with the built-in voice, no key needed; [Open Voice settings](#/settings/voice) to add a key so they can hear you too.
+**Managers on a Mac can speak right away.** They use the built-in voice, with no key needed; add a key in the Voice settings so they can hear you too. [Open Voice settings](#/settings/voice)

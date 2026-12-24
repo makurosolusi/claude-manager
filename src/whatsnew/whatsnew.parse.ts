@@ -17,6 +17,8 @@ const SAFE_MEDIA = /^[\w-]+(\.[\w-]+)*$/;
 const OTHER_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 /** Longest title; a longer one is cut at a word and ends in an ellipsis (the full text then goes to the body). */
 export const MAX_TITLE = 80;
+/** Longest line of one sentence, without a link, that is shown whole as the title. */
+export const MAX_ONE_LINE = 300;
 // Sections that describe caveats, not changes: their bullets are left out of the notes.
 const SKIPPED_HEADINGS = new Set(["known", "notes", "note"]);
 
@@ -41,7 +43,8 @@ const plain = (s: string) => s.replace(/\*\*|__|`/g, "").trim();
 /**
  * Splits a bullet's text into title and body. A leading bold run is the title when it stands alone (`**Lead.** rest`,
  * `**Lead**, rest`); a bold word inside a sentence (`**⌘K** finds…`) is not. Otherwise the first sentence is the title.
- * A title over MAX_TITLE is cut with an ellipsis and the body keeps the whole text.
+ * A title over MAX_TITLE is cut with an ellipsis and the body keeps the whole text; a line that is only one sentence stays
+ * whole up to MAX_ONE_LINE, so it is not shown twice.
  */
 function titleAndBody(text: string): { title: string; body: string } {
   const bold = /^\*\*(.+?)\*\*(.*)$/s.exec(text);
@@ -52,7 +55,8 @@ function titleAndBody(text: string): { title: string; body: string } {
     const end = /[.!?](\s+|$)/.exec(text);
     split = end ? { title: plain(text.slice(0, end.index)), body: tidy(text.slice(end.index + end[0].length)) } : { title: plain(text), body: "" };
   }
-  if (split.title.length <= MAX_TITLE) return split;
+  const oneLine = !split.body && !text.includes("](");
+  if (split.title.length <= (oneLine ? MAX_ONE_LINE : MAX_TITLE)) return split;
   const cut = split.title.slice(0, MAX_TITLE - 1);
   return { title: `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length).replace(/[\s,;:]+$/, "")}…`, body: tidy(text) };
 }
