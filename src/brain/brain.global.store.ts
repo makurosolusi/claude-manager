@@ -4,6 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
 import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
+import { factsOf, markReplaced } from "./brain.replaced.ts";
 import { byId } from "./brain.score.ts";
 import { isPrivate } from "../projects/projects.private.ts";
 import { type ApprovalVia, conflictsOf, expireCandidates, isOwnerRule, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
@@ -96,7 +97,7 @@ export function archiveGlobal(b: GlobalBrain, ids: readonly string[]): MemoryIte
  * contradict. Text or evidence that holds a secret or personal data stays pending. Returns how many were activated.
  */
 export function upgradeCandidates(b: GlobalBrain, lookup: () => OwnerWordsLookup, now: string): number {
-  const open = b.candidates.filter((c) => c.evidence && !profileRefusal(c.text) && !profileRefusal(c.evidence));
+  const open = b.candidates.filter((c) => !c.byClick && c.evidence && !profileRefusal(c.text) && !profileRefusal(c.evidence));
   if (!open.length) return 0;
   const find = lookup();
   let n = 0;
@@ -107,10 +108,11 @@ export function upgradeCandidates(b: GlobalBrain, lookup: () => OwnerWordsLookup
     const old = c.replaces ? archiveGlobal(b, [c.replaces])[0] : undefined;
     const p = addTo(b, c.text, c.source, now, old?.pinned, false);
     for (const m of b.items.filter((i) => p.made.includes(i.id))) {
-      Object.assign(m, { approval: ownerWordsApproval(ref, now), evidence: c.evidence, ...(old ? { replaces: old.id } : {}) });
+      Object.assign(m, { approval: ownerWordsApproval(ref, now), evidence: c.evidence, ...(old ? { replaces: old.id } : {}), ...factsOf(c) });
       const hits = conflictsOf(b, m);
       if (hits.length) m.conflicts = hits;
     }
+    if (old) markReplaced(old, p.item.id, now, p.made);
     n++;
   }
   return n;
