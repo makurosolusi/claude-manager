@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { markMessage } from "../src/control/message.mark.ts";
+import type { HostState } from "../src/host/host.types.ts";
 import { ownerSpoke } from "../src/host/owner.words.ts";
 import { listOrders } from "../src/policy/policy.orders.ts";
 import { recordHostOrder } from "../src/host/host.orders.ts";
@@ -32,6 +33,49 @@ async function busy(env: Record<string, string> = {}) {
   const his = (n: number, text: string) => s.reg.send(m.id, text, u(n), "owner", [], "owner", HIS);
   return { ...s, id: m.id, read, his, release: () => writeFileSync(release, "") };
 }
+
+describe("his waiting messages are on the record every page reads", () => {
+  const listed = (s: Awaited<ReturnType<typeof busy>>) => one(s.reg, s.id).waiting;
+
+  test("in the order sent, his words only, never an app's or agent's turn, until read or taken back", async () => {
+    const s = await busy();
+    await s.his(2, "first");
+    await s.reg.send(s.id, "[claude-manager] a note", u(3), "app");
+    await s.reg.send(s.id, markMessage("from a manager", { agent: true, managerId: s.id } as never), u(4), "owner", [], "owner", {});
+    s.reg.recordExit(s.id, { exit: null, note: "[claude-manager] read this first" });
+    await s.his(5, "second, with a note ahead");
+    await s.his(6, "wrong words");
+    expect(await s.reg.takeBack(s.id, u(6))).toBe(true);
+    expect(listed(s)).toEqual([{ uuid: u(2), text: "first" }, { uuid: u(5), text: "second, with a note ahead" }]);
+    s.release();
+    await s.turnEnd(u(5));
+    expect(listed(s)).toBeUndefined();
+  });
+
+  test("a host restart keeps it listed until the note that carries it goes out, and listing it sends nothing", async () => {
+    let saved: HostState | null = null;
+    const save = (state: HostState) => void (saved = structuredClone(state));
+    const log = join(home.home, `${crypto.randomUUID()}.log`);
+    writeFileSync(log, "");
+    const bin = join(import.meta.dir, "fixtures", "fake-claude-queue.ts");
+    const env = { FAKE_LOG: log, CLAUDE_MANAGER_TEST_PID: String(process.pid) };
+    const read = () => readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("user "));
+    const a = setup({ bin, save });
+    Object.assign(a.env, env);
+    const m = await a.reg.start({ cwd: projectIn(home.home) });
+    await a.reg.send(m.id, "HOLD the work", u(1), "owner", [], "owner", HIS);
+    await a.until(() => (read().length ? true : undefined), "the first turn");
+    await a.reg.send(m.id, "after the restart", u(2), "owner", [], "owner", HIS);
+    await a.reg.stopAll();
+    const b = setup({ bin, save, state: structuredClone(saved!) });
+    Object.assign(b.env, env);
+    expect(one(b.reg, m.id).waiting).toEqual([{ uuid: u(2), text: "after the restart" }]);
+    expect(read()).toHaveLength(1);
+    await b.reg.send(m.id, "go on", u(3), "owner", [], "owner", HIS);
+    await b.turnEnd();
+    expect(one(b.reg, m.id).waiting).toBeUndefined();
+  });
+});
 
 describe("taking back a waiting message", () => {
   test("Claude Code dropped it: it never runs, the rest does, and the chat ends idle", async () => {

@@ -3,12 +3,15 @@ import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded, takeBack, whyOf } from "./managers.client.ts";
 import type { DraftImage } from "./chat.draft.ts";
-import { takeFocusLine } from "./companion.focus.ts";
+import { splitPointing, takeFocusLine } from "./companion.focus.ts";
 import { sendWorkspaceMessage } from "./workspace.client.ts";
 import { words } from "../../lang/lang.ts";
 
 /** In place of the server's words, which name a socket path. */
-const SAY = words({ hostOff: "Claude is not running.", notStarted: "It did not start." }, { hostOff: "Claude tidak berjalan.", notStarted: "Belum sempat dimulai." });
+const SAY = words(
+  { hostOff: "Claude is not running.", notStarted: "It did not start.", kept: "Not read yet. It goes with your next message." },
+  { hostOff: "Claude tidak berjalan.", notStarted: "Belum sempat dimulai.", kept: "Belum dibaca. Ikut bersama pesan Anda berikutnya." },
+);
 
 /** A sent image as the composer had it: its staged id and its name, enough to put it back. */
 export type SentImage = DraftImage;
@@ -17,9 +20,10 @@ export type SentImage = DraftImage;
  * Sends from this tab with "sending…" shown until the host echoes the message (same uuid). Like `useSessionActions.send`, plus
  * attachments. A failed one stays in the list: `retry` sends it again under the same uuid, `take` hands it back for editing.
  * `onHostOff`: it was not taken because the service that runs Claude is off.
- * `rec`: the chat's record; his messages waiting there for a free place (`line`) are listed too, after a reload as well.
+ * `rec`: the chat's record; his messages waiting there to be read (`waiting`) or for a free place (`line`) are listed too, so they
+ * are still there after he left the page, after a reload and on another device.
  */
-export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, rec?: Pick<ManagerRecord, "status" | "line" | "waitsBefore">) {
+export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, rec?: Pick<ManagerRecord, "status" | "line" | "waitsBefore" | "waiting" | "unread">) {
   const [pending, setPending] = useState<PendingSend[]>([]);
   const hostOff = useRef(onHostOff);
   hostOff.current = onHostOff;
@@ -27,6 +31,9 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
   const sends = useRef(new Map<string, { text: string; uuid: string; attachments?: SentImage[]; busy: boolean; go: () => Promise<boolean> }>());
   /** Messages he asked back, while the answer is out. */
   const asking = useRef(new Set<string>());
+  /** Rows made from the record, not sent from this mount (by key), and the ids it has listed as not read yet. */
+  const built = useRef(new Set<string>());
+  const unreadIds = useRef(new Set<string>());
   const patch = (key: string, p: Partial<PendingSend>) => setPending((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
   const dismiss = (key: string) => { sends.current.delete(key); setPending((l) => l.filter((x) => x.key !== key)); };
   /**
@@ -40,7 +47,8 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
   };
   /** How `key` is sent; `uuid` is kept across asks and retries: the host files one message per uuid, so it is never sent twice. */
   const entryFor = (key: string, uuid: string, text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void) => {
-    const context = takeFocusLine(text, dictated); // what the owner points at, taken once for every retry
+    // What the owner points at, taken once for every retry. A row made from the record has it in its words: what he points at now stays his.
+    const context = built.current.has(key) ? undefined : takeFocusLine(text, dictated);
     let retried = false;
     const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context)).then((r) => {
       patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) });
@@ -62,30 +70,41 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
   };
   // A message that leaves the line stays listed: the chat hides it once its echo (same uuid) is there. A chat still asleep
   // never read it (stopped, taken back elsewhere, or it could not start), so it says so and may go again under a new id.
+  // One listed as not read that leaves the list was read (the chat then has it) or taken back elsewhere: the row made for it goes.
   useEffect(() => {
-    const line = rec?.line ?? [];
-    if (!line.length && !pending.some((p) => p.before !== undefined)) return;
+    const line = rec?.line ?? [], waiting = rec?.waiting ?? [];
+    if (!line.length && !waiting.length && !pending.length) return;
     const known = new Set([...sends.current.values()].map((s) => s.uuid));
-    const fresh = line.filter((t) => !known.has(t.uuid)).map((t): PendingSend => {
+    const fresh = [...waiting, ...line].filter((t) => !known.has(t.uuid)).map((t): PendingSend => {
+      built.current.add(t.uuid);
       Object.assign(entryFor(t.uuid, t.uuid, t.text), { busy: false });
-      return { key: t.uuid, uuid: t.uuid, text: t.text, ...(t.images ? { bare: true } : {}) };
+      return { key: t.uuid, uuid: t.uuid, text: t.text, ...(t.images ? { bare: true } : {}), ...(typeof t.images === "number" ? { imageCount: t.images } : {}) };
     });
     const places = new Map(line.map((t, i) => [t.uuid, (rec?.waitsBefore ?? 0) + i]));
+    const unread = new Set(waiting.map((t) => t.uuid));
     const asleep = rec?.status === "suspended" || rec?.status === "exited";
     const changes = new Map<string, Partial<PendingSend>>();
+    const gone = new Set<string>();
     for (const p of [...pending, ...fresh]) {
       const s = sends.current.get(p.key);
       if (!s) continue;
       const before = places.get(s.uuid);
       if (before !== undefined) changes.set(p.key, { uuid: s.uuid, before });
-      else if (p.before !== undefined) {
+      else if (unread.has(s.uuid)) {
+        unreadIds.current.add(s.uuid);
+        // In the note of a chat that ended: it goes with his next message, so it is not offered to be sent again.
+        const kept = rec?.unread?.uuids.includes(s.uuid);
+        changes.set(p.key, { uuid: s.uuid, before: undefined, ...(kept ? { error: SAY().kept, unconfirmed: true, bare: true } : p.unconfirmed ? { error: undefined, unconfirmed: false } : {}) });
+      } else if (unreadIds.current.has(s.uuid)) {
+        if ((built.current.has(p.key) || p.error === SAY().kept) && (!p.back || p.back === "read")) gone.add(p.key);
+      } else if (p.before !== undefined) {
         const lost = asleep && !p.back && !p.error;
         if (lost) Object.assign(s, { uuid: crypto.randomUUID(), busy: false });
         changes.set(p.key, { before: undefined, ...(lost ? { error: SAY().notStarted } : {}) });
       }
     }
-    setPending((l) => [...l, ...fresh].map((p) => ({ ...p, ...changes.get(p.key) })));
-  }, [rec?.line, rec?.waitsBefore, rec?.status]);
+    setPending((l) => [...l, ...fresh].filter((p) => !gone.has(p.key)).map((p) => ({ ...p, ...changes.get(p.key) })));
+  }, [rec?.line, rec?.waitsBefore, rec?.status, rec?.waiting, rec?.unread]);
   const retry = (key: string) => {
     const s = sends.current.get(key);
     if (!s || s.busy) return;
@@ -98,7 +117,7 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
     const s = sends.current.get(key);
     if (!s || s.busy) return null;
     dismiss(key);
-    return { text: s.text, images: s.attachments ?? [], uuid: s.uuid };
+    return { text: built.current.has(key) ? splitPointing(s.text).text : s.text, images: s.attachments ?? [], uuid: s.uuid };
   };
   /** Asks the host for a sent message back. Resolves true once it will not run (then `take` works); else it stays in the list as it is. */
   const back = async (key: string): Promise<boolean> => {

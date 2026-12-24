@@ -27,6 +27,11 @@ mock.module("react", () => ({
   },
 }));
 
+/** He leaves the page: the next `render` is a new mount. */
+export function unmount(): void {
+  cells.length = refs.length = deps.length = memo.length = pending.length = 0;
+}
+
 /** Renders `hook` until no state change is left and returns its last value. */
 export function render<T>(hook: () => T): T {
   let out: T;
