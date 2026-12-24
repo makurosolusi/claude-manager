@@ -4,7 +4,7 @@ import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
 import { readDetail } from "@/lib/requests.store.ts";
-import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { decisionText, REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -34,6 +34,24 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
   );
 }
 
+/** What he and the manager decided, oldest first. */
+export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail["decisions"]> }) {
+  const t = REQUEST_WORDS();
+  return (
+    <section aria-label={t.decisions} className="flex flex-col gap-1.5 px-3 pt-3">
+      <h4 className="text-xs font-medium text-muted-foreground">{t.decisions}</h4>
+      <ul className="flex flex-col gap-1.5">
+        {decisions.map((d, i) => (
+          <li key={`${d.at}:${i}`} className="min-w-0 text-sm break-words">
+            {decisionText(d)}{" "}
+            <time dateTime={new Date(d.at).toISOString()} className="text-xs text-muted-foreground">{new Date(d.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** What opens under a row: loading, the error with Retry, or his messages, the steps and the journey. */
 export function RequestDetails({ row, hidePaths, now }: { row: RequestRow; hidePaths: boolean | undefined; now: number }) {
   const [allEvents, setAllEvents] = useState(false);
@@ -51,6 +69,7 @@ export function RequestDetails({ row, hidePaths, now }: { row: RequestRow; hideP
   return (
     <>
       <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
+      {d.decisions && <Decisions decisions={d.decisions} />}
       <JourneyDetails j={bare(d.journey)} name={undefined} hidePaths={hidePaths} now={now} ask={null} allEvents={allEvents} onToggleAll={() => setAllEvents((a) => !a)} />
     </>
   );

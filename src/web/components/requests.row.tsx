@@ -1,13 +1,14 @@
 import { useId } from "react";
 import { ChevronRight } from "lucide-react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
+import { RequestActions, type Notice } from "@/components/requests.actions.tsx";
 import { RequestDetails } from "@/components/requests.details.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
-import { REQUEST_TONE, REQUEST_WORDS, sayText, stateWord } from "@/lib/requests.words.ts";
+import { dateText, REQUEST_TONE, REQUEST_WORDS, sayText, stateWord } from "@/lib/requests.words.ts";
 import { agoText, rowName } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -16,6 +17,9 @@ export interface RowContext {
   hidePaths: boolean | undefined;
   now: number;
   onAsk?: () => void;
+  project: string;
+  /** Shows the line after a decision; absent (read-only): no decisions. */
+  tell?: (n: Notice) => void;
   /** The one open row, as `list:key`. */
   openRow: string | null;
   onOpenRow: (row: string | null) => void;
@@ -40,7 +44,8 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
         <span className="flex max-w-full min-w-0 flex-col items-start gap-1 @[40rem]:w-3/5 @[40rem]:flex-row @[40rem]:items-center @[40rem]:justify-end @[40rem]:gap-3">
           {filed && (
             <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 @[40rem]:shrink-0">
-              <span className={cn("rounded border px-1.5 text-[11px] leading-5", TONE_CLASSES[REQUEST_TONE[row.state]].badge)}>{stateWord(row)}</span>
+              <span className={cn("rounded border px-1.5 text-[11px] leading-5", TONE_CLASSES[REQUEST_TONE[row.state]].badge)}>{row.state === "later" && row.decision?.until ? t.untilWord(dateText(row.decision.until)) : stateWord(row)}</span>
+              {row.decision && (row.state === "later" || row.state === "kept" || row.state === "cancelled") && <span className="text-xs text-muted-foreground">{t.by[row.decision.by]}</span>}
               {row.total > 1 && (
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                   <span aria-hidden className="h-1.5 w-16 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${Math.round((row.done / row.total) * 100)}%` }} /></span>
@@ -58,12 +63,16 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
   const box = "flex min-h-11 min-w-0 flex-1 items-start gap-2 rounded-md px-1 py-1.5 text-left";
   return (
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
-      <div className="flex min-w-0 items-center gap-x-2">
+      {/* The buttons take their own line until the list is wide, so changing them never moves the name. */}
+      <div className="flex min-w-0 flex-col @[56rem]:flex-row @[56rem]:items-center @[56rem]:gap-x-2">
         {filed
           ? <button type="button" aria-expanded={opened} aria-controls={detailsId} onClick={() => ctx.onOpenRow(opened ? null : at)} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
           : <div className={box}>{body}</div>}
-        {filed && ctx.onAsk && (
-          <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={t.askAbout(name)} onClick={() => { pickTask(row.id!, row.title); ctx.onAsk!(); }}>{t.ask}</Button>
+        {filed && (ctx.onAsk || ctx.tell) && (
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 px-1 pb-1.5 @[56rem]:w-72 @[56rem]:shrink-0 @[56rem]:pb-0">
+            {ctx.tell && <RequestActions name={name} project={ctx.project} row={row} tell={ctx.tell} onAsk={ctx.onAsk} />}
+            {ctx.onAsk && <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={t.askAbout(name)} onClick={() => { pickTask(row.id!, row.title); ctx.onAsk!(); }}>{t.ask}</Button>}
+          </div>
         )}
       </div>
       {filed && (
