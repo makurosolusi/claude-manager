@@ -34,7 +34,7 @@ export function reportOnNode(ev: ConnSwitchEvent): boolean {
 export const HOST_REPORT_PROJECT = "connections";
 
 /** On a node only: files one report for its principal. False off a node. */
-export function reportTextOnNode(kind: "alert" | "progress", title: string, body: string, project = HOST_REPORT_PROJECT): boolean {
+export function reportTextOnNode(kind: "alert" | "progress" | "done", title: string, body: string, project = HOST_REPORT_PROJECT): boolean {
   if (!readRole()) return false;
   const db = openNodesDb();
   try {
@@ -48,12 +48,13 @@ export function reportTextOnNode(kind: "alert" | "progress", title: string, body
 
 /**
  * For host alerts that file no report of their own: when `ownerAlert` answered "node" (it sends nothing there), files one.
- * "refused" when that failed, so a caller that marks the owner as told tries again.
+ * "refused" when that failed, so a caller that marks the owner as told tries again. `news` is filed as done: an app alert
+ * of kind alert counts as an emergency (telegram.milestone.ts).
  */
-export function fileOnNode(result: string | undefined, title: string, body: string, log: (line: string) => void): string | undefined {
+export function fileOnNode(result: string | undefined, title: string, body: string, log: (line: string) => void, news = false): string | undefined {
   if (result !== "node") return result;
   try {
-    reportTextOnNode("alert", title, body, "host");
+    reportTextOnNode(news ? "done" : "alert", title, body, "host");
     return result;
   } catch (err) {
     log(`host alert "${title}" not filed as a report: ${err instanceof Error ? err.message : String(err)}`);

@@ -10,7 +10,8 @@ import type { OwnerQuestion } from "../needs/needs.types.ts";
 import type { Kind, OutboxItem } from "../nodes/nodes.types.ts";
 import type { CallbackAction } from "./telegram.contracts.ts";
 import { createFollowUps, type FollowUpDeps, type FollowUpItem } from "./telegram.followup.gate.ts";
-import { questionNotice, redactShapes, type QuestionNoticeDeps, type Redact } from "./telegram.questions.ts";
+import { isHostAlert } from "./telegram.milestone.ts";
+import { questionKey, questionNotice, redactShapes, type QuestionNoticeDeps, type Redact } from "./telegram.questions.ts";
 import { senderHeader, senderPrefix } from "./telegram.sender.ts";
 import { MD_MARK } from "./telegram.text.ts";
 import type { OutItem, TelegramSettings, TgButton, TgKind } from "./telegram.types.ts";
@@ -142,10 +143,26 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     push: (text, dedupe, managerId) => d.push({ kind: "done", text, urgent: false, managerId, ...d.listen?.(text), ...(dedupe ? { dedupe } : {}) }),
   });
 
-  /** The kind is on and the owner is not at this manager's dashboard (or is AFK). */
+  /** He is at this manager's dashboard (and not AFK), so he sees it there. */
+  const seen = (managerId: string | null): boolean => !!managerId && !d.afk() && d.watching(managerId);
+
+  /** The kind is on and the owner is not looking at it already. */
   function wanted(kind: TgKind, managerId: string | null): boolean {
     const s = d.settings();
-    return s.enabled && s.kinds.includes(kind) && !(managerId && !d.afk() && d.watching(managerId));
+    return s.enabled && s.kinds.includes(kind) && !seen(managerId);
+  }
+
+  /**
+   * What is not sent because its kind or all of Telegram is off: with a Central it stays on that page (a kind that is off) or
+   * waits there (news while Telegram is off); without one it is dropped. `at`: the manager whose open dashboard shows it.
+   */
+  function shelve(item: OutItem, at: string | null = item.managerId ?? null): void {
+    if (seen(at)) return;
+    const off = !d.settings().kinds.includes(item.kind);
+    if (!off && item.why) return;
+    const { buttons: _, ...rest } = item;
+    const kept: OutItem = off ? { ...rest, held: "off" } : rest;
+    if (d.keeps?.(kept)) d.push(kept);
   }
 
   /** Keeps the first line of `text` for the digest. */
@@ -156,35 +173,36 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
 
   /** Sends `item` when wanted; holds non-urgent items in quiet hours for the digest. */
   function send(kind: TgKind, managerId: string | null, item: Omit<OutItem, "kind">): void {
-    if (!wanted(kind, managerId)) return;
     const out: OutItem = { kind, ...(managerId ? { managerId } : {}), ...item };
+    if (!wanted(kind, managerId)) return shelve(out, managerId);
     if (!item.urgent && d.inQuiet(d.now()) && !d.keeps?.(out)) return hold(item.text);
     d.push(out);
   }
 
   function onApproval(a: Approval): void {
-    if (!wanted(a.kind === "question" ? "questions" : "approvals", a.managerId)) return; // no button nonces for nothing
+    const kind = a.kind === "question" ? "questions" : "approvals";
     const name = d.nameOf(a.managerId);
     const ttl = a.expiresAt ? Math.max(1, Date.parse(a.expiresAt) - d.now()) : BUTTON_TTL_MS;
     const btn = (text: string, action: CallbackAction, target = a.id): TgButton => ({ text, callback_data: d.issue(action, target, ttl) });
     const who = a.agentId ? `a worker of ${name}` : name;
-    if (a.kind === "terminal") {
-      return send("approvals", a.managerId, { text: `${who} waits for you in the terminal: ${a.tool}. Answer it there.`, urgent: true, why: "ask", dedupe: `approval:${a.id}` });
-    }
-    if (a.kind === "question") {
-      const q = singleQuestion(a.input);
-      const text = q ? `${who} asks: ${q.question}` : `${who} asks you a question. Answer it in the dashboard.`;
-      const buttons = q ? [...q.labels.map((l, i) => [btn(l, "approval.allow", `${a.id}#${i}`)]), [btn("Skip", "approval.deny")]] : [[btn("Skip", "approval.deny")]];
-      return send("questions", a.managerId, { text, buttons, urgent: true, why: "ask", dedupe: `approval:${a.id}` });
-    }
+    const q = a.kind === "question" ? singleQuestion(a.input) : null;
     const what = a.kind === "plan" ? "wants to start its plan" : `asks to use ${a.tool}`;
-    const text = `Approval needed: ${who} ${what}.${a.kind === "plan" ? "" : `\n${inputPreview(a.input)}`}`;
-    send("approvals", a.managerId, { text, buttons: [[btn("Allow once", "approval.allow"), btn("Deny", "approval.deny")]], urgent: true, why: "ask", dedupe: `approval:${a.id}` });
+    const text = a.kind === "terminal" ? `${who} waits for you in the terminal: ${a.tool}. Answer it there.`
+      : a.kind === "question" ? (q ? `${who} asks: ${q.question}` : `${who} asks you a question. Answer it in the dashboard.`)
+      : `Approval needed: ${who} ${what}.${a.kind === "plan" ? "" : `\n${inputPreview(a.input)}`}`;
+    const item = { text, urgent: true, why: "ask" as const, dedupe: `approval:${a.id}` };
+    if (!wanted(kind, a.managerId)) return shelve({ kind, managerId: a.managerId, ...item }); // no button nonces for nothing
+    if (a.kind === "terminal") return send(kind, a.managerId, item);
+    const buttons = a.kind !== "question" ? [[btn("Allow once", "approval.allow"), btn("Deny", "approval.deny")]]
+      : [...(q?.labels ?? []).map((l, i) => [btn(l, "approval.allow", `${a.id}#${i}`)]), [btn("Skip", "approval.deny")]];
+    send(kind, a.managerId, { ...item, buttons });
   }
 
   /** A question filed with `owner_question`; one found in a reply is not sent, he got that reply. */
   function onQuestion(q: OwnerQuestion): void {
-    if (q.source !== "tool" || !wanted("questions", q.managerId)) return; // no button nonces for nothing
+    if (q.source !== "tool") return;
+    // No button nonces for nothing.
+    if (!wanted("questions", q.managerId)) return shelve({ kind: "questions", managerId: q.managerId, text: `${d.nameOf(q.managerId)} asks: ${q.text}`, urgent: true, why: "ask", dedupe: questionKey(q.id) });
     if (d.inQuiet(d.now()) || d.sleeping?.()) return void heldAsks.push(q);
     send("questions", q.managerId, { ...questionNotice(q, { nameOf: d.nameOf, issue: d.issue, redact: d.redact ?? redactShapes, target: d.target, unroutable: d.unroutable }), why: "ask" });
   }
@@ -259,14 +277,15 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       let more = 0;
       for (const it of items) {
         const kind = NODE_KIND[it.kind];
-        if (!kind || it.tgSentAt !== undefined || it.tg === "node" || !wanted(kind, null)) continue;
-        if (rate.at.length >= NODE_REPORTS_PER_HOUR) { more++; continue; }
-        rate.at.push(now);
+        if (!kind || it.tgSentAt !== undefined || it.tg === "node") continue;
+        const on = wanted(kind, null);
+        if (on && rate.at.length >= NODE_REPORTS_PER_HOUR) { more++; continue; }
+        if (on) rate.at.push(now);
         const body = it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
         // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
         // The relay names the node it came from (line 2): its registry is not this host's, so only the id the report carries is shown.
         const h = senderHeader({ machine: node, project: it.project, managerId: it.managerId, remote: true }, d.log);
-        const why = it.kind === "approval" || it.kind === "ask" ? { why: "ask" as const } : {};
+        const why = it.kind === "approval" || it.kind === "ask" ? { why: "ask" as const } : isHostAlert(it) ? { why: "emergency" as const } : {};
         send(kind, null, { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), ...why, project: h.prefix, dedupe: `node:${node}:${it.id}` });
       }
       if (more && now - rate.moreAt >= HOUR_MS) {
@@ -276,6 +295,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       }
     },
     followUp(item) {
+      if (!wanted("done", null)) shelve({ kind: "done", managerId: item.managerId, text: item.text, urgent: false, ...(item.dedupe ? { dedupe: item.dedupe } : {}) }, null);
       followUps.offer(item);
     },
     onBrowserNeedsYou(n) {
@@ -285,14 +305,13 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     },
     onMessageWaiting(m) {
       // A friend's words: labelled unverified, one line, no buttons (it is answered in the Inbox); the outbox redacts it.
-      if (!wanted("questions", null)) return;
       const words = m.text.replace(/\s+/g, " ").trim();
       const chars = Array.from(words); // code points: an emoji is never cut in half
       const preview = chars.length <= MESSAGE_PREVIEW_MAX ? words : `${chars.slice(0, MESSAGE_PREVIEW_MAX - 1).join("")}…`;
       const text = `[from outside, unverified] ${m.from} → ${m.to}: ${preview}${m.kind ? MESSAGE_WHY[m.kind] : ""} Open Inbox to answer.`;
       // An answer is news; anything else needs him.
       const item = { text, urgent: false, ...(m.kind === "answer" ? {} : { why: "ask" as const }), dedupe: `peers:${m.id}${m.kind === "request" ? ":request" : ""}` }; // an answer may turn out to be a request
-      if (d.sleeping?.() && !d.keeps?.({ kind: "questions", ...item })) {
+      if (d.sleeping?.() && wanted("questions", null) && !d.keeps?.({ kind: "questions", ...item })) {
         heldAsleep = true;
         return hold(text);
       }

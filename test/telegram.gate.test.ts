@@ -165,8 +165,11 @@ describe("the gate's order", () => {
   test("route (a photo, before the upload) records and says which way", () => {
     const g = setup();
     expect(g.gate.route(news())).toEqual({ via: "central" });
-    expect(g.gate.route(news({ why: "ask", text: "look" }))).toEqual({ via: "direct", item: news({ why: "ask", text: "mac · my-app\nlook" }) });
+    const direct = g.gate.route(news({ why: "ask", text: "look" }));
+    expect(direct).toMatchObject({ via: "direct", item: news({ why: "ask", text: "mac · my-app\nlook" }) });
     expect(g.sent).toEqual([]);
+    expect(rows()).toHaveLength(1); // a direct one only once it went out
+    if (direct.via === "direct") direct.sent?.();
     expect(rows()).toHaveLength(2);
   });
 });

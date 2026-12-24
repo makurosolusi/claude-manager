@@ -53,8 +53,11 @@ export interface GateDeps {
 }
 
 export interface TelegramGate {
-  /** Decides and records; photos call it before they upload. "direct": send `item`, which names its sender. */
-  route(item: OutItem): { via: "direct"; item: OutItem } | { via: "central" };
+  /**
+   * Decides, and records what is kept; photos call it before they upload. "direct": send `item`, which names its sender,
+   * then call `sent`, so a failed upload is never recorded as sent.
+   */
+  route(item: OutItem): { via: "direct"; item: OutItem; sent?: () => void } | { via: "central" };
   /** `route` plus the outbox; a direct item is recorded only once the outbox took it, so a retry is decided the same way. */
   offer(item: OutItem): PushResult | "central";
   /** `offer` as the outbox's answer: true when queued or kept for Central. */
@@ -155,14 +158,17 @@ export function createGate(d: GateDeps): TelegramGate {
       record(item, v);
       return true;
     } catch (err) {
-      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, sent directly: ${msg(err)}`);
+      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, ${item.held === "off" ? "dropped as its kind is off" : "sent directly"}: ${msg(err)}`);
       return false;
     }
   }
 
   function offer(item: OutItem): PushResult | "central" {
     const v = verdictOf(item);
-    if (v && v.state !== "direct" && keep(item, v)) return "central";
+    if (v && v.state !== "direct") {
+      if (keep(item, v)) return "central";
+      if (item.held === "off") return "refused"; // he switched this kind off: a store failure must not send it
+    }
     const out = v ? named(item, v.from) : item;
     if (!d.push(out)) return item.dedupe && d.sent?.(item.dedupe) ? "duplicate" : "refused";
     if (v?.state === "direct") recordDirect(item, v);
@@ -174,8 +180,7 @@ export function createGate(d: GateDeps): TelegramGate {
       const v = verdictOf(item);
       if (!v) return { via: "direct", item };
       if (v.state !== "direct" && keep(item, v)) return { via: "central" };
-      if (v.state === "direct") recordDirect(item, v);
-      return { via: "direct", item: named(item, v.from) };
+      return { via: "direct", item: named(item, v.from), ...(v.state === "direct" ? { sent: () => recordDirect(item, v) } : {}) };
     },
     offer,
     push(item) {

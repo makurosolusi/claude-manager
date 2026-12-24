@@ -171,8 +171,8 @@ export interface OutItem {
   managerId?: string;
   /** Why it goes straight to him even with a Central (telegram.gate.ts); absent = news. */
   why?: "ask" | "emergency" | "answer" | "order";
-  /** Kept on the Central page and never bundled: his own change. */
-  held?: "own";
+  /** Kept on the Central page and never bundled: his own change, or a kind he switched off. */
+  held?: "own" | "off";
   /** "machine · project" of news from elsewhere (a node's report); absent = from the sender manager here. */
   project?: string;
 }

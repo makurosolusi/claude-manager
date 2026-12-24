@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { CliError } from "../cli.error.ts";
 import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
 import type { CallbackGrant, PhotoDeps, TelegramPhotos } from "./telegram.contracts.ts";
+import type { TelegramGate } from "./telegram.gate.ts";
 import { sendPhoto } from "./telegram.outbox.ts";
 import { readScreenshot, type ScreenshotFile } from "./telegram.photo.file.ts";
 import { clipText } from "./telegram.text.ts";
-import { TgApiError } from "./telegram.types.ts";
+import { TgApiError, type OutItem } from "./telegram.types.ts";
 import type { TelegramPhotoVerbs } from "./telegram.verbs.types.ts";
 
 // Screenshots to the owner (`telegram.photo`). The main manager names a file; it is checked (telegram.photo.file.ts) and,
@@ -47,7 +48,8 @@ type PhotoSentAs = Extract<PhotoResult, { status: "sent" }>["as"];
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-export function createPhotos(d: PhotoDeps): TelegramPhotos {
+/** `route`: the gate judges a picture before it is uploaded or asked about; default: everything goes out. */
+export function createPhotos(d: PhotoDeps & { route?: TelegramGate["route"] }): TelegramPhotos {
   const asks = new Map<string, Ask>();
   const recent: number[] = [];
   const read = (path: string, video: boolean) => {
@@ -118,22 +120,35 @@ export function createPhotos(d: PhotoDeps): TelegramPhotos {
     if (recent.length >= PHOTOS_PER_HOUR) throw new CliError(`at most ${PHOTOS_PER_HOUR} screenshots an hour; try again later`, TOO_MANY, "conflict", "rate-limited");
     const f = read(String(a.path ?? ""), video);
     const caption = clipText(a.caption ?? "");
-    if (d.settings().screenshots === "send") {
+    const send = d.settings().screenshots === "send";
+    if (!send && asks.size >= PHOTO_ASKS_MAX) throw new CliError(`${PHOTO_ASKS_MAX} screenshots already wait for the owner's answer`, TOO_MANY, "conflict", "rate-limited");
+    // One line, so the bundle shows the caption with the file's name.
+    const line = [f.name, caption.replace(/\s+/g, " ").trim()].filter(Boolean).join(": ");
+    const item: OutItem = { kind: "done", managerId: m.id, urgent: true, text: line };
+    const routed: ReturnType<TelegramGate["route"]> = d.route?.(item) ?? { via: "direct", item };
+    if (routed.via === "central") {
       recent.push(now);
-      const sent = await deliver(m.id, f, caption, video);
+      d.log(`telegram: ${video ? "video" : "screenshot"} ${f.name} kept for Central, not uploaded, for ${d.nameOf(m.id)}`);
+      return { status: "to-central" };
+    }
+    // What the gate put in front of the line names the sender; it goes above the caption.
+    const shown = clipText(`${routed.item.text.slice(0, routed.item.text.length - line.length)}${caption}`.trimEnd());
+    if (send) {
+      recent.push(now);
+      const sent = await deliver(m.id, f, shown, video);
+      routed.sent?.();
       d.log(`telegram: ${video ? "video" : "screenshot"} ${f.name} (${sizeText(f.size)}) sent as a ${sent.as} for ${d.nameOf(m.id)}`);
       return { status: "sent", ...sent };
     }
-    if (asks.size >= PHOTO_ASKS_MAX) throw new CliError(`${PHOTO_ASKS_MAX} screenshots already wait for the owner's answer`, TOO_MANY, "conflict", "rate-limited");
     const id = randomUUID();
     const expiresAt = now + PHOTO_ASK_TTL_MS;
     const button = (text: string, action: "photo.send" | "photo.discard") => ({ text, callback_data: d.issue(action, id, PHOTO_ASK_TTL_MS) });
     const text = `${d.nameOf(m.id)} wants to send you a ${video ? "video" : "screenshot"}: ${f.name} (${sizeText(f.size)}).${caption ? `\nCaption: ${caption}` : ""}`;
-    if (!d.push({ kind: "approvals", managerId: m.id, urgent: true, dedupe: `photo:${id}`,text, buttons: [[button("Send", "photo.send"), button("Discard", "photo.discard")]] })) {
+    if (!d.push({ kind: "approvals", managerId: m.id, urgent: true, why: "ask", dedupe: `photo:${id}`, text, buttons: [[button("Send", "photo.send"), button("Discard", "photo.discard")]] })) {
       throw new CliError("the owner's Telegram settings do not take approval messages, so nobody can say Send; nothing was sent", 1, "conflict");
     }
     recent.push(now);
-    asks.set(id, { path: f.real, file: { dev: f.dev, ino: f.ino, size: f.size, mtimeMs: f.mtimeMs, name: f.name }, caption, managerId: m.id, expiresAt, video });
+    asks.set(id, { path: f.real, file: { dev: f.dev, ino: f.ino, size: f.size, mtimeMs: f.mtimeMs, name: f.name }, caption: shown, managerId: m.id, expiresAt, video });
     return { status: "asked", expiresAt: new Date(expiresAt).toISOString() };
   };
   const photo: HostHandler<"telegram.photo"> = (a) => handle(a, false);

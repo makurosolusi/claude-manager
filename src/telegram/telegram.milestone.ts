@@ -36,12 +36,16 @@ const LINE_MAX = 200;
 /** Reports in one message, and its longest text (well under the Bot API's 4096); the rest go in the next one. */
 const ITEMS_MAX = 5;
 const MESSAGE_MAX = 3500;
+/** With a Central: how many reports one poll offers. */
+export const MILESTONE_OFFER_MAX = 20;
 const HASH_LEN = 16;
 const NAME_MAX = 64;
 /** Longest identity line (line 2 of a message): name, id, machine, version and branch. */
 const IDENTITY_MAX = 160;
 /** The "project" of a host-level alert (all Claude connections out): it is about the connections, not one project. */
 const HOST_ALERT_PROJECT = "connections";
+/** Labels of the alerts the app files itself (connection.announce.ts). */
+const HOST_PROJECTS: ReadonlySet<string> = new Set([HOST_ALERT_PROJECT, "host"]);
 const GATE_KEY = "tgMilestoneGate";
 /** meta key: when this host's owner channel last polled ready to send. */
 const CHANNEL_KEY = "tgMilestoneChannelAt";
@@ -56,10 +60,13 @@ const LINK_RE = /\[([^\]\n]*)\]\(([^)\s]*)\)/g;
 
 interface Gate { last: number | null; recent: Record<string, number> }
 interface Pending { rowid: number; id: string; text: string; createdAt: number; tgSentAt: number | null; project: string | null; managerId: string | null; kind: string | null }
-/** A report that waits for his decision (telegram.gate.ts sends it at once). */
-const isAsk = (r: Pick<Pending, "kind">): boolean => r.kind === "ask" || r.kind === "approval";
+/** An alert no manager filed, about the host itself: an emergency. A manager's alert or blocker is news. */
+export const isHostAlert = (r: { kind?: string | null; managerId?: string | null; project?: string | null }): boolean =>
+  r.kind === "alert" && !r.managerId && HOST_PROJECTS.has(r.project ?? "");
+/** Why a report goes to him at once even with a Central (telegram.gate.ts); undefined = news. */
+const whyOf = (r: Pending): "ask" | "emergency" | undefined => (r.kind === "ask" || r.kind === "approval" ? "ask" : isHostAlert(r) ? "emergency" : undefined);
 /** A message that may go now: its text, its Telegram dedupe key and the queue rows it carries. */
-export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string; managerId?: string; why?: "ask" }
+export interface MilestoneBatch { rowids: number[]; hashes: string[]; text: string; dedupe: string; managerId?: string; why?: "ask" | "emergency" }
 /** What the outbox did with a message: took it, already has or had it (same dedupe), or refused it (retry later). */
 export type PushResult = "queued" | "duplicate" | "refused";
 /** One report as `appendReport` stored it (title and body masked; `telegram` masked by the caller). */
@@ -142,41 +149,66 @@ export function milestoneText(header: { prefix: string; identity: string }, text
   return asMarkdown(`${name}\n${texts.length} update:\n${texts.map((t) => `• ${t.replace(/\n/g, "\n  ")}`).join("\n")}${tail}`);
 }
 
+type Fresh = Pending & { hash: string };
+
+/** The pending reports, oldest first; stale rows, repeats and rows the offline fallback already sent (`tgSentAt`) are ended first. */
+function freshReports(db: Database, gate: Gate, now: number): Fresh[] {
+  const fresh: Fresh[] = [];
+  const rows = db.query<Pending, []>("SELECT m.rowid AS rowid, m.id AS id, m.text AS text, m.createdAt AS createdAt, o.tgSentAt AS tgSentAt, o.project AS project, o.managerId AS managerId, o.kind AS kind FROM tgMilestones m LEFT JOIN outbox o ON o.rowid = m.rowid WHERE m.state = 'pending' ORDER BY m.rowid").all();
+  for (const r of rows) {
+    const hash = hashOf(r.text);
+    if (r.tgSentAt !== null) db.run("UPDATE tgMilestones SET state = 'sent', doneAt = ? WHERE rowid = ?", [now, r.rowid]);
+    else if (hash in gate.recent || fresh.some((f) => f.hash === hash)) finish(db, [r.rowid], "repeat", now);
+    else fresh.push({ ...r, hash });
+  }
+  return fresh;
+}
+
+const senderOf = (node: string, r: Pending): SenderInfo => ({ machine: node, project: r.project, managerId: r.managerId });
+
+/** One message of `take` (never empty); `more` reports follow later. */
+function batchOf(node: string, take: Fresh[], more: number, log?: (line: string) => void): MilestoneBatch {
+  const from = take[0]!.managerId;
+  const why = whyOf(take[0]!);
+  return {
+    ...(from && take.every((r) => r.managerId === from) ? { managerId: from } : {}),
+    ...(why ? { why } : {}),
+    rowids: take.map((r) => r.rowid), hashes: take.map((r) => r.hash),
+    text: milestoneText(senderHeader(senderOf(node, take[0]!), log), take.map((r) => r.text), more),
+    dedupe: `milestone:${sha256(take.map((r) => r.id).join(",")).slice(0, HASH_LEN)}`,
+  };
+}
+
+/** With a Central: each pending report by itself and at once (the gate bundles news), emergencies and asks first. */
+export function dueReports(db: Database, node: string, now: number, log?: (line: string) => void): MilestoneBatch[] {
+  return immediate(db, () => {
+    prune(db, now);
+    const news = (r: Fresh) => (whyOf(r) ? 0 : 1);
+    const fresh = freshReports(db, readGate(db, now), now).sort((a, b) => news(a) - news(b));
+    return fresh.slice(0, MILESTONE_OFFER_MAX).map((r) => batchOf(node, [r], 0, log));
+  });
+}
+
 /**
- * The batch that may go now, or null. Stale rows, repeats and rows the offline fallback already sent (`tgSentAt`) are
- * ended first; then the oldest pending one must have waited MILESTONE_BATCH_MS and the last message be MILESTONE_GAP_MS ago.
+ * Without a Central: the batch that may go now, or null. The oldest pending report must have waited MILESTONE_BATCH_MS
+ * and the last message be MILESTONE_GAP_MS ago.
  */
 export function dueMilestones(db: Database, node: string, now: number, log?: (line: string) => void): MilestoneBatch | null {
   return immediate(db, () => {
     prune(db, now);
     const gate = readGate(db, now);
-    const fresh: (Pending & { hash: string })[] = [];
-    const rows = db.query<Pending, []>("SELECT m.rowid AS rowid, m.id AS id, m.text AS text, m.createdAt AS createdAt, o.tgSentAt AS tgSentAt, o.project AS project, o.managerId AS managerId, o.kind AS kind FROM tgMilestones m LEFT JOIN outbox o ON o.rowid = m.rowid WHERE m.state = 'pending' ORDER BY m.rowid").all();
-    for (const r of rows) {
-      const hash = hashOf(r.text);
-      if (r.tgSentAt !== null) db.run("UPDATE tgMilestones SET state = 'sent', doneAt = ? WHERE rowid = ?", [now, r.rowid]);
-      else if (hash in gate.recent || fresh.some((f) => f.hash === hash)) finish(db, [r.rowid], "repeat", now);
-      else fresh.push({ ...r, hash });
-    }
+    const fresh = freshReports(db, gate, now);
     if (!fresh.length || now < fresh[0]!.createdAt + MILESTONE_BATCH_MS) return null;
     if (gate.last !== null && now < gate.last + MILESTONE_GAP_MS) return null;
     // One message names one project (its prefix), so a batch holds the reports of the first one's project only; the rest follow.
-    const sender = (r: Pending): SenderInfo => ({ machine: node, project: r.project, managerId: r.managerId });
-    const project = senderProjectOf(sender(fresh[0]!), log);
+    const project = senderProjectOf(senderOf(node, fresh[0]!), log);
     const take = [fresh[0]!];
-    const ask = isAsk(fresh[0]!); // an ask never shares a message with news
-    for (const r of fresh.slice(1).filter((f) => isAsk(f) === ask && senderProjectOf(sender(f), log) === project).slice(0, ITEMS_MAX - 1)) {
+    const why = whyOf(fresh[0]!); // an ask, an emergency and news never share a message
+    for (const r of fresh.slice(1).filter((f) => whyOf(f) === why && senderProjectOf(senderOf(node, f), log) === project).slice(0, ITEMS_MAX - 1)) {
       if ([...take, r].reduce((n, t) => n + t.text.length + 4, 0) > MESSAGE_MAX) break;
       take.push(r);
     }
-    const from = take[0]!.managerId;
-    return {
-      ...(from && take.every((r) => r.managerId === from) ? { managerId: from } : {}),
-      ...(ask ? { why: "ask" as const } : {}),
-      rowids: take.map((r) => r.rowid), hashes: take.map((r) => r.hash),
-      text: milestoneText(senderHeader(sender(fresh[0]!), log), take.map((r) => r.text), fresh.length - take.length),
-      dedupe: `milestone:${sha256(take.map((r) => r.id).join(",")).slice(0, HASH_LEN)}`,
-    };
+    return batchOf(node, take, fresh.length - take.length, log);
   });
 }
 
@@ -197,6 +229,8 @@ export interface MilestoneDeps {
   push: (text: string, dedupe: string, managerId?: string, why?: OutItem["why"]) => PushResult;
   now: () => number;
   log: (line: string) => void;
+  /** This host has a Central: each report is offered by itself and at once (default: no). */
+  hasCentral?: () => boolean;
   /** This machine's nodes.db, or null when it is not a node (default). test-only override. */
   openDb?: () => Database | null;
   /** Default: the node name, else the host name. */
@@ -220,9 +254,9 @@ export function startMilestones(d: MilestoneDeps): Milestones {
       try {
         const now = d.now();
         markChannelReady(db, now);
-        const b = dueMilestones(db, nodeName(), now, d.log);
+        const due = d.hasCentral?.() ? dueReports(db, nodeName(), now, d.log) : [dueMilestones(db, nodeName(), now, d.log)];
         // "duplicate": this batch went out (or is queued) before and only its mark was lost, so it is marked now.
-        if (b && d.push(b.text, b.dedupe, b.managerId, b.why) !== "refused") markMilestonesSent(db, b, now);
+        for (const b of due) if (b && d.push(b.text, b.dedupe, b.managerId, b.why) !== "refused") markMilestonesSent(db, b, now);
       } finally {
         db.close();
       }
