@@ -22,6 +22,20 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { useInstalledSkills } from "@/lib/agent.skills.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    description: "description", prompt: "system prompt", model: "model", effort: "effort", tools: "tools", blocked: "blocked tools",
+    reload: "Reload", enabled: "Enabled", resetAll: "Reset all to default", cancel: "Cancel", saving: "Saving…", save: "Save",
+    discardTitle: "Discard unsaved changes?", discardBody: "Your edits haven't been saved and will be lost.", discard: "Discard", keep: "Keep editing",
+  },
+  {
+    description: "deskripsi", prompt: "prompt sistem", model: "model", effort: "tingkat usaha", tools: "alat", blocked: "alat yang diblokir",
+    reload: "Muat ulang", enabled: "Aktif", resetAll: "Kembalikan semua ke bawaan", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan",
+    discardTitle: "Buang perubahan yang belum disimpan?", discardBody: "Perubahan Anda belum disimpan dan akan hilang.", discard: "Buang", keep: "Lanjut mengubah",
+  },
+);
 
 interface Props {
   /** Agent to edit; absent = create. */
@@ -100,40 +114,41 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
     }
   }
 
+  const t = SAY();
   return (
     <form ref={formRef} onSubmit={save} noValidate className="flex flex-col gap-4">
       {failure && (
         <div ref={banner} tabIndex={-1} role="alert" className={cn("flex flex-wrap items-start gap-2 rounded-md border p-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", TONE_CLASSES.danger.badge)}>
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
           <p className="min-w-0 flex-1 break-words">{failure.text}</p>
-          {failure.reload && <Button type="button" size="xs" variant="outline" onClick={() => { thaw(); onReload(); setFailure(null); }}>Reload</Button>}
+          {failure.reload && <Button type="button" size="xs" variant="outline" onClick={() => { thaw(); onReload(); setFailure(null); }}>{t.reload}</Button>}
         </div>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <TextFields id={id} name={agent?.name} cur={cur} set={set} touch={touch} shown={shown} descriptionMark={mark("description", "description")} promptMark={mark("prompt", "system prompt")} />
+        <TextFields id={id} name={agent?.name} cur={cur} set={set} touch={touch} shown={shown} descriptionMark={mark("description", t.description)} promptMark={mark("prompt", t.prompt)} />
         <div className="flex min-w-0 flex-col gap-4">
           <FaceField id={id} name={agent?.name ?? cur.name} icon={cur.icon} set={set} />
-          <ModelFields state={cur} set={set} tiers={tiers} isPreset={isPreset} error={shown("model")} onTouch={() => touch("model")} mark={mark("model", "model")} />
-          {!isCreate && <EffortFields state={cur} set={set} hasDefault={!!base?.effort} mark={mark("effort", "effort")} />}
+          <ModelFields state={cur} set={set} tiers={tiers} isPreset={isPreset} error={shown("model")} onTouch={() => touch("model")} mark={mark("model", t.model)} />
+          {!isCreate && <EffortFields state={cur} set={set} hasDefault={!!base?.effort} mark={mark("effort", t.effort)} />}
           <ToolFields state={cur} set={set} knownTools={knownTools} error={shown("tools") ?? shown("blocked")} mcpError={shown("mcp")} onTouch={() => { touch("tools"); touch("mcp"); touch("blocked"); }}
-            showBlocked={!isCreate} toolsMark={mark("tools", "tools")} blockedMark={mark("blocked", "blocked tools")} />
+            showBlocked={!isCreate} toolsMark={mark("tools", t.tools)} blockedMark={mark("blocked", t.blocked)} />
           {kind === "custom" && <SkillFields state={cur} set={set} installed={skills} />}
           {isCreate && <div className="text-sm"><DivisionChoice divisions={teams.error ?? (teams.data ? pickableDivisions(teams.data.items) : null)} picked={picked} onChange={setPicked} /></div>}
           {isPreset && (
             <label className="inline-flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={cur.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="accent-primary" />Enabled
+              <input type="checkbox" checked={cur.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="accent-primary" />{t.enabled}
             </label>
           )}
         </div>
       </div>
       <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-background px-1 py-3">
-        {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />Reset all to default</Button>}
-        <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">Cancel</Button>
+        {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />{t.resetAll}</Button>}
+        <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">{t.cancel}</Button>
         <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty)} className="max-sm:min-h-11">
-          {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? "Saving…" : isCreate ? installLabel(picked) : "Save"}
+          {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? t.saving : isCreate ? installLabel(picked) : t.save}
         </Button>
       </div>
-      <ConfirmDialog open={pending !== null} title="Discard unsaved changes?" body="Your edits haven't been saved and will be lost." confirmLabel="Discard" cancelLabel="Keep editing" destructive onConfirm={confirmDiscard} onCancel={keepEditing} />
+      <ConfirmDialog open={pending !== null} title={t.discardTitle} body={t.discardBody} confirmLabel={t.discard} cancelLabel={t.keep} destructive onConfirm={confirmDiscard} onCancel={keepEditing} />
     </form>
   );
 }
