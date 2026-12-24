@@ -15,6 +15,15 @@ import { taskText } from "@/lib/workspace.team.ts";
 
 interface Change { at: number; text: string; icon?: keyof typeof STATE_ICON }
 
+const LINES_SHOWN = 4;
+
+/** At most LINES_SHOWN lines: all that matter, then the newest state changes (those carry an icon), still in time order. */
+function short(lines: Change[]): Change[] {
+  const room = Math.max(0, LINES_SHOWN - lines.filter((c) => !c.icon).length);
+  const newest = new Set(room ? lines.filter((c) => c.icon).slice(-room) : []);
+  return lines.filter((c) => !c.icon || newest.has(c));
+}
+
 /** What happened to a row from `from` up to `to`, in time order. A state that only carried over is not a change. */
 function changes(row: TimelineRow, from: number, to: number): Change[] {
   const t = TIMELINE_WORDS();
@@ -32,6 +41,10 @@ function changes(row: TimelineRow, from: number, to: number): Change[] {
 function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; note?: string; ctx: TimelineContext }) {
   const t = TIMELINE_WORDS();
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const brief = short(lines);
+  const left = lines.length - brief.length;
+  const fold = all ? t.fewerChanges : t.moreChanges(left);
   const name = taskText(row.title, ctx.hidePaths);
   const onAsk = ctx.onAskFor?.(row);
   return (
@@ -46,7 +59,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
           <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
           <StateLine state={row.state} />
           {note && <span className="text-xs text-muted-foreground">{note}</span>}
-          {lines.map((c) => {
+          {(all ? lines : brief).map((c) => {
             const Icon = c.icon && STATE_ICON[c.icon];
             return (
               <span key={`${c.at}:${c.text}`} className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
@@ -58,6 +71,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
           })}
         </button>
       </div>
+      {left > 0 && <Button type="button" size="xs" variant="ghost" className={cn("h-11 self-start text-muted-foreground", ctx.onOpen && "ml-11")} aria-expanded={all} aria-label={t.changesOf(fold, name)} onClick={() => setAll(!all)}>{fold}</Button>}
       {open && (
         <div className="flex min-w-0 flex-col gap-1 px-1 pb-1.5">
           <ul className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">

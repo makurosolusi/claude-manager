@@ -75,6 +75,8 @@ function Track({ bar, ctx }: { bar: TimelineBar; ctx: TimelineContext }) {
         {bar.askedAt < ctx.span.from && <><ArrowLeft className="size-3 shrink-0" />{shortDay(bar.askedAt)}</>}
       </span>
       <span aria-hidden style={{ "--now": `${nowAt}%` } as CSSProperties} className="relative h-6 min-w-0 rounded bg-muted/40">
+        {/* A closed bar ends at its cap: a short piece's 2px minimum or a mark beside it is cut there. */}
+        <span data-bar style={cap ? ({ "--cap": `${percent(cap.at, ctx.span)}%` } as CSSProperties) : undefined} className={cn("absolute inset-0", cap && "[clip-path:inset(-0.25rem_calc(100%-max(1rem,var(--cap)))_-0.25rem_-0.5rem)]")}>
         {drawn(bar, ctx).map((p) => {
           const Icon = STATE_ICON[p.state];
           const word = timelineStateWord(p.state);
@@ -98,6 +100,7 @@ function Track({ bar, ctx }: { bar: TimelineBar; ctx: TimelineContext }) {
             </span>
           );
         })}
+        </span>
         {cap && Cap && (
           <span data-cap={cap.state} title={markText(cap)} style={at(percent(cap.at, ctx.span))}
             className={cn("absolute inset-y-0 left-[max(0px,calc(var(--at)-1rem))] flex w-4 items-center justify-center rounded border", TONE_CLASSES[timelineTone(cap.state)].badge)}>

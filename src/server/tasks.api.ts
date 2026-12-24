@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
@@ -8,7 +9,7 @@ import { callerOfRequest } from "./access.guard.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { projectKeyOf } from "../host/pins.ts";
-import { isPrivacy, maskDeep, pathFilter } from "./privacy.state.ts";
+import { isPrivacy, maskDeep, pathFilter, privatePath } from "./privacy.state.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
 import { usualRequests } from "./request.usual.ts";
 import { withTaskCost } from "./tasks.cost.ts";
@@ -51,9 +52,20 @@ export function hostFailure(err: unknown): Response {
   throw err;
 }
 
+/**
+ * `maskDeep`, except a project's `place.root`: the page sends it back as `project`, so it gets the name `projectParam`
+ * resolves instead of a bare "[path]". A root that is no path (a project key without a known folder) is masked as any text.
+ */
+function maskAnswer(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(maskAnswer);
+  if (!isObject(value)) return maskDeep(value);
+  return Object.fromEntries(Object.entries(value).map(([k, v]) =>
+    [k, k === "place" && isObject(v) && typeof v.root === "string" && isAbsolute(v.root) ? { ...(maskDeep(v) as object), root: privatePath(v.root) } : maskAnswer(v)]));
+}
+
 /** Replies; in privacy mode every path in it (cwd, branch, evidence files, titles) is masked like the other APIs do. */
 const send = (call: TasksHostCaller, verb: string, args: unknown, shape: (r: unknown) => unknown = (r) => r) =>
-  call({ verb, args }).then((r) => { const out = shape(r); return Response.json(isPrivacy() ? maskDeep(out) : out); }, hostFailure);
+  call({ verb, args }).then((r) => { const out = shape(r); return Response.json(isPrivacy() ? maskAnswer(out) : out); }, hostFailure);
 
 /**
  * The project key the DB stores (`projectKeyOf(cwd)`) for a `project` filter: the page sends the open root's id, a path or a
