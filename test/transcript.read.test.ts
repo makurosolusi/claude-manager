@@ -60,6 +60,46 @@ test("a note's task markers come off, and its calls say which task they are for"
   expect(m.steps!.map((s) => s.task)).toEqual([8, 9, undefined]);
 });
 
+describe("after a compaction", () => {
+  const SUMMARY = `This session is being continued from a previous conversation that ran out of context. ${"made up detail ".repeat(60)}`;
+  const row = (uuid: string, content: string, more: object = {}) => JSON.stringify({ type: "user", uuid, message: { role: "user", content }, ...more });
+  // The rows Claude Code writes, in its order, with made-up content.
+  const compaction = (n: number, marked = true) => [
+    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: `b${n}` }),
+    row(`s${n}`, SUMMARY, { parentUuid: `b${n}`, ...(marked ? { isCompactSummary: true, isVisibleInTranscriptOnly: true } : {}) }),
+    row(`v${n}`, "<local-command-caveat>made up</local-command-caveat>", { isMeta: true }),
+    row(`c${n}`, "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>"),
+    row(`o${n}`, "<local-command-stdout>Compacted </local-command-stdout>"),
+    row(`e${n}`, "<local-command-stderr>made up</local-command-stderr>"),
+  ];
+  const seen = (path: string, showUserText = true) => readPage(path, { showUserText }).items.map((m) => [m.role, m.text, m.tidy]);
+
+  test("the summary is one notice keyed by its boundary, never the owner's words; command rows read as the live chat has them", () => {
+    for (const marked of [true, false]) {
+      const path = writeTranscript([user(1), ...compaction(1, marked)]);
+      expect(seen(path)).toEqual([["user", "question 1", undefined], ["notice", "Context compacted", "b1"], ["user", "/compact", undefined]]);
+      const notice = readPage(path, { showUserText: true }).items[1]!;
+      expect(notice).toMatchObject({ system: "compact", summary: `${SUMMARY.slice(0, 500)}…` });
+    }
+  });
+
+  test("two compactions are two notices", () => {
+    const path = writeTranscript([...compaction(1), ...compaction(2)]);
+    expect(readPage(path, { showUserText: true }).items.filter((m) => m.role === "notice").map((m) => m.tidy)).toEqual(["b1", "b2"]);
+  });
+
+  test("a message that only quotes the summary's first sentence stays his", () => {
+    const text = 'What is "This session is being continued from a previous conversation"?';
+    expect(seen(writeTranscript([row("u1", text)]))).toEqual([["user", text, undefined]]);
+  });
+
+  test("no summary or command text when user text is not shown", () => {
+    const items = readPage(writeTranscript(compaction(1)), { showUserText: false }).items;
+    expect(items.map((m) => [m.role, m.text])).toEqual([["notice", "Context compacted"], ["user", ""]]);
+    expect(JSON.stringify(items)).not.toContain("made up");
+  });
+});
+
 describe("readPage", () => {
   test("pages across 64 KiB chunk boundaries with multi-byte text and a line larger than a chunk", () => {
     const lines: string[] = [];

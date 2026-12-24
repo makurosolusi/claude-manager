@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { loadConfigSync } from "../config/config.store.ts";
 import { peerRow } from "../managers/peer.message.ts";
-import { toMessage } from "../managers/transcript.read.ts";
+import { isSaid, toMessage } from "../managers/transcript.read.ts";
 import { outsideMessageTurns } from "../peers/peers.turn.text.ts";
 
 /** Default raw window per call (spec §7.4 step 1). */
@@ -87,7 +87,7 @@ export function readDelta(path: string, offset: number, opts: DeltaOptions = {})
       } catch {
         continue; // a bad line renders nothing; the offset still moves past it
       }
-      if (!msg || !keep(msg)) continue;
+      if (!msg || !isSaid(msg) || !keep(msg)) continue;
       if (msg.role === "user") {
         if (!showUserText) continue;
         const peer = peerRow(msg.text);

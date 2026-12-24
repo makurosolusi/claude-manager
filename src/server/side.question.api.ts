@@ -47,7 +47,7 @@ export function asideContext(items: readonly Pick<UiMessage, "role" | "text" | "
   let room = CONTEXT_CHARS;
   for (const m of items.toReversed()) {
     const text = redactSecrets(m.text);
-    if (!text && !m.tools.length) continue;
+    if (m.role === "notice" || (!text && !m.tools.length)) continue;
     const line = JSON.stringify({ from: m.role === "user" ? "owner or app" : "manager", text: text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS)}… (cut)` : text, ...(m.tools.length ? { used: m.tools } : {}) });
     if (line.length > room) break;
     room -= line.length;

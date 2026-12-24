@@ -55,6 +55,7 @@ const FooterRow = ({ f }: { f: Footer }) => (
 /** One saved transcript message (older pages, and sessions outside the host). */
 export function TranscriptItem({ m, notes }: { m: UiMessage; notes?: readonly string[] }) {
   if (isForManager(m)) return <QuietNote notes={notes ?? [m.text]} />;
+  if (m.role === "notice") return <SystemMessage text={m.text} role="notice" system={m.system} at={m.ts} summary={m.summary} />;
   if (m.role === "user" && isHostNote(m)) return <SystemMessage text={m.text} role="user" at={m.ts} />;
   if (m.role === "user" && !m.own && parsePeer(m.text)) return <PeerLines text={m.text} />;
   if (m.role === "user") return <UserBubble><SentText text={m.text || SAY().noPrompt}>{(t) => <MessageText text={t} />}</SentText></UserBubble>;

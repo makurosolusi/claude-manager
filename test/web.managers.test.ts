@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { mapLine, newMapState } from "../src/host/chat.events.ts";
 import type { Approval } from "../src/host/approvals.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import { toMessage } from "../src/managers/transcript.read.ts";
+import { olderThanLive } from "../src/web/components/manager.session.model.tsx";
 import type { PolicyRequest } from "../src/policy/policy.types.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import * as client from "../src/web/lib/managers.client.ts";
@@ -163,6 +165,15 @@ describe("chat reducer on real captures (PLAN/13)", () => {
 
   test("a boundary handled again later is the same tidy by its id, wherever its row stands", () => {
     expect(merged([...tidied("b1", 10, 16), reply], tidied("b1", 900, 17))).toEqual(["Context compacted · 17", "going on"]);
+  });
+
+  test("a reloaded tidy is one row: the history's notice gives way to the live row of the same boundary", () => {
+    const entry = (uuid: string, tidy: string) => toMessage({ type: "user", uuid, parentUuid: tidy, isCompactSummary: true, message: { content: "made up summary" } }, 0, true)!;
+    const history = [entry("s0", "b0"), entry("s1", "b1")];
+    const live = tidied("b1", 10).reduce(applyEvent, emptyChat());
+    expect(olderThanLive(history, live).map((m) => m.tidy)).toEqual(["b0"]);
+    expect(live.messages.map((m) => m.tidy)).toEqual(["b1"]);
+    expect(olderThanLive(history, emptyChat()).map((m) => m.tidy)).toEqual(["b0", "b1"]);
   });
 
   test("notes and denials are not doubled by a second merge; two at different times are two", () => {

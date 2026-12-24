@@ -7,7 +7,7 @@ import * as store from "../brain/brain.store.ts";
 import { deviceMapBlock } from "../brain/brain.devicemap.ts";
 import type { InstallRecord } from "../install/install.manifest.ts";
 import { peerRow } from "../managers/peer.message.ts";
-import { readPage } from "../managers/transcript.read.ts";
+import { isSaid, readPage } from "../managers/transcript.read.ts";
 import { outsideMessageTurns } from "../peers/peers.turn.text.ts";
 import { USER_MESSAGE_MAX_BYTES } from "./chat.process.ts";
 import type { ManagerRecord } from "./host.types.ts";
@@ -39,7 +39,7 @@ export function lastMessages(rec: ManagerRecord, maxBytes = TAKEOVER_MESSAGES_MA
   const vault = join(vaultDir(), `${rec.sessionId ?? rec.id}.jsonl`);
   const path = existsSync(vault) ? vault : rec.transcriptPath && existsSync(rec.transcriptPath) ? rec.transcriptPath : null;
   if (!path) return "";
-  const rows = readPage(path, { limit: TAKEOVER_MESSAGES }).items.filter(outsideMessageTurns()).map((m) => {
+  const rows = readPage(path, { limit: TAKEOVER_MESSAGES }).items.filter(isSaid).filter(outsideMessageTurns()).map((m) => {
     const text = [m.text, ...m.tools.map((t) => `[tool] ${t}`)].filter(Boolean).join(" ").replace(/\s+/g, " ");
     return `${peerRow(m.text) ? "worker or other session" : m.role}: ${text.length > TAKEOVER_ROW_CHARS ? `${text.slice(0, TAKEOVER_ROW_CHARS)}...` : text}`;
   });
