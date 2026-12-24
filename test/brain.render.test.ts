@@ -54,6 +54,14 @@ describe("render / parse", () => {
     expect(parseBrain(md).sections.tasks[0]!.cont).toBeUndefined();
   });
 
+  test("a file without the fact tokens is unchanged, and since, until and from round-trip", () => {
+    const old = `<!-- claude-manager brain v1 seq:1 -->\n# Project brain\n\n## Goal\n\n- Ship <!-- id:b1 src:model at:${NOW} ses:3f2a91c0 pin by:role:coder ver:y ref:a.ts@ab12 -->\n\n## Current state\n\n## Decisions\n\n## Roadmap / next steps\n\n## Open tasks\n\n## Conventions\n\n## Don'ts\n\n## Risks\n`;
+    expect(renderBrain(parseBrain(old))).toBe(old);
+    const md = old.replace("ver:y ", "ver:y since:2026-12-03 until:2027-01-31 from:inbox#30 ");
+    expect(parseBrain(md).sections.goal[0]).toMatchObject({ since: "2026-12-03", until: "2027-01-31", from: "inbox#30" });
+    expect(renderBrain(parseBrain(md))).toBe(md);
+  });
+
   test("empty brain round trips", () => {
     expect(parseBrain(renderBrain(emptyBrain()))).toEqual(emptyBrain());
   });

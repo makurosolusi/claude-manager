@@ -11,7 +11,8 @@ const BY: Record<BrainItemSrc, (i: BrainItem) => MemorySource["by"]> = {
 };
 
 /** A project brain item as a note, with its usage. */
-export const toNote = (key: string, section: BrainSectionId, i: BrainItem, usage: UsageMap): MemoryItem => ({
+export const toNote = (key: string, section: BrainSectionId, i: BrainItem & { replacedBy?: string }, usage: UsageMap): MemoryItem => ({
+  ...(i.since ? { since: i.since } : {}), ...(i.until ? { until: i.until } : {}), ...(i.from ? { from: i.from } : {}), ...(i.replacedBy ? { replacedBy: i.replacedBy } : {}),
   id: i.id, text: i.text, scope: "project", pinned: !!i.pinned, createdAt: i.at, source: { project: key, by: BY[i.src](i) },
   uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}), section,
   ...(i.ver ? { ver: true as const } : {}), ...(i.refs?.length ? { refs: i.refs } : {}),

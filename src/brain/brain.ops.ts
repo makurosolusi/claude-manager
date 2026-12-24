@@ -7,6 +7,9 @@ import {
   BRAIN_SECTIONS,
   BRAIN_TITLES,
   emptySections,
+  isDay,
+  isNoteFrom,
+  isValid,
   sectionCap,
   type ApplyOpsOptions,
   type ApplyOpsResult,
@@ -30,6 +33,11 @@ const badMeta = (i: BrainItem): string | null =>
   : i.by !== undefined && !BY_RE.test(i.by) ? "bad by"
   : badRefs(i.refs) ? "bad refs"
   : i.cont !== undefined && !/^b\d+$/.test(String(i.cont)) ? "bad cont"
+  : badFacts(i);
+const badFacts = (i: Pick<BrainItem, "since" | "until" | "from">): string | null =>
+  i.since !== undefined && !isDay(i.since) ? "bad since"
+  : i.until !== undefined && !isDay(i.until) ? "bad until"
+  : i.from !== undefined && !isNoteFrom(i.from) ? "bad from"
   : null;
 /** Role/model tags and ref paths must survive the one-line comment: no spaces, `@` or comment markers. */
 export const BY_RE = /^[A-Za-z0-9:_.-]{1,40}$/;
@@ -54,7 +62,10 @@ function find(brain: Brain, id: string): { section: BrainSectionId; index: numbe
   return null;
 }
 
-const restoreOf = (section: BrainSectionId, item: BrainItem, index: number): BrainOp => ({ op: "restore", section, item: { ...item }, index });
+const restoreOf = (section: BrainSectionId, item: BrainItem, index: number) => ({ op: "restore" as const, section, item: { ...item }, index });
+
+const factsOf = ({ since, until, from }: Pick<BrainItem, "since" | "until" | "from">) =>
+  ({ ...(since !== undefined ? { since } : {}), ...(until !== undefined ? { until } : {}), ...(from !== undefined ? { from } : {}) });
 
 /** One applyOps call: what it touched (`fresh`), what it rolled, and the ids its ops name (never merge targets). */
 interface Run {
@@ -101,8 +112,10 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     if ("reason" in fit) return fit.reason;
     const texts = fit.pieces.filter((p) => !p.dup).map((p) => p.text);
     if (badRefs(op.refs) || (op.by !== undefined && !BY_RE.test(op.by))) return "bad by or refs";
+    const bad = badFacts(op);
+    if (bad) return bad;
     const ver = op.ver && (owner || RID_OK.test(op.rid ?? ""));
-    const extra = { ...(op.by ? { by: op.by } : {}), ...(ver ? { ver: true } : {}), ...(op.refs?.length ? { refs: op.refs.map((r) => ({ ...r })) } : {}) };
+    const extra = { ...factsOf(op), ...(op.by ? { by: op.by } : {}), ...(ver ? { ver: true } : {}), ...(op.refs?.length ? { refs: op.refs.map((r) => ({ ...r })) } : {}) };
     return addPieces(b, op.section, texts, { ...stamp, ...extra, ...(op.pinned ? { pinned: true } : {}) }, run);
   }
   if (op.op === "restore") {
@@ -111,10 +124,13 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     const checked = checkText(op.item.text);
     if ("reason" in checked) return checked.reason;
     const prev = find(b, op.item.id);
-    const inverse: BrainOp[] = prev ? [restoreOf(prev.section, prev.item, prev.index)] : [{ op: "remove", id: op.item.id }];
+    const gone: BrainOp = op.replacedBy ? { op: "replace", id: op.item.id, by: op.replacedBy } : { op: "remove", id: op.item.id };
+    const inverse: BrainOp[] = prev ? [restoreOf(prev.section, prev.item, prev.index)] : [gone];
     if (prev) b.sections[prev.section].splice(prev.index, 1);
     const list = b.sections[op.section];
-    list.splice(Math.max(0, Math.min(op.index, list.length)), 0, { ...op.item, text: checked.text });
+    const item: BrainItem & { replacedBy?: string } = { ...op.item, text: checked.text };
+    delete item.replacedBy; // a note brought back from the archive holds again
+    list.splice(Math.max(0, Math.min(op.index, list.length)), 0, item);
     b.seq = Math.max(b.seq, Number(op.item.id.slice(1)));
     run.fresh.add(op.item.id);
     return inverse;
@@ -130,6 +146,17 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     run.fresh.add(op.id);
     return [before];
   }
+  if (op.op === "replace") {
+    const today = opts.now.slice(0, 10);
+    const by = find(b, op.by);
+    if (op.by === op.id) return "a note cannot replace itself";
+    if (!by || !isValid(by.item, today)) return "the replacing note must be a current note of this project";
+    if (!owner && (hit.item.pinned || hit.item.src === "owner")) return "this note is pinned or the owner wrote it, so ask the owner to replace it";
+    if (!owner && hit.section === "decisions" && by.section !== "decisions") return "only another decision can replace a decision, so add one or ask the owner";
+    b.sections[hit.section].splice(hit.index, 1);
+    run.rolled.push({ ...hit.item, section: hit.section, until: today, replacedBy: op.by });
+    return [{ ...before, replacedBy: op.by }];
+  }
   if (!owner && hit.item.pinned) return "item is pinned";
   if (!owner && hit.section === "decisions") return "decisions are append-only";
   if (!owner && hit.item.src === "owner" && op.op !== "done") return "only the owner can change a note the owner wrote";
@@ -142,7 +169,7 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
     if (!owner) delete hit.item.ver; // new text, not the checked one
     Object.assign(hit.item, { text: first, ...stamp });
     run.fresh.add(op.id);
-    return [...addPieces(b, hit.section, more, stamp, run, hit.item.id), before];
+    return [...addPieces(b, hit.section, more, { ...stamp, ...factsOf(hit.item) }, run, hit.item.id), before];
   }
   if (op.op === "done" && hit.section !== "tasks") return "done applies to tasks only";
   if (op.op !== "done" && op.op !== "remove") return "unknown op";
