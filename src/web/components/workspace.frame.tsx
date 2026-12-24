@@ -128,11 +128,11 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
           <button type="button" aria-label={closeLabel} tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
           <aside ref={drawer} role="dialog" aria-modal="true" aria-label={railAs?.label ?? t.dialog} className="relative h-full w-80 max-w-[85vw] border-r bg-background shadow-lg">
             {rail(close)}
-            <button type="button" aria-label={closeLabel}onClick={() => { close(); button.current?.focus(); }} className={`absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><X aria-hidden className="size-4" /></button>
+            <button type="button" aria-label={closeLabel} onClick={() => { close(); button.current?.focus(); }} className={`absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><X aria-hidden className="size-4" /></button>
           </aside>
         </div>
       )}
-      <div id={CHAT_COLUMN_ID} role="region" aria-label={t.region}className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:pt-[env(safe-area-inset-top)]">
+      <div id={CHAT_COLUMN_ID} role="region" aria-label={t.region} className="flex min-h-0 min-w-0 flex-1 flex-col max-sm:pt-[env(safe-area-inset-top)]">
         {/* Two zones that never overlap: the title takes all the room the few buttons beside it leave (truncated, clipped); those are always
             whole. On a phone the same bar stands at the bottom, where a thumb reaches it: one bar, so it takes no height from the chat. */}
         <header className="@container flex h-12 flex-none items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)] max-sm:order-last max-sm:border-t max-sm:border-b-0 max-sm:pt-0 sm:px-3">
@@ -140,7 +140,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
             {wide
               ? <IconButton label={railAs ? (railShown ? t.hideNamed : t.showNamed)(railAs.label) : railShown ? t.hide : t.show} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
               : railAs ? <button ref={button} type="button" aria-label={t.waitingNamed(railAs.label, waiting)} aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><LayoutDashboard aria-hidden className="size-5" />{waiting > 0 && <span aria-hidden className="absolute top-0.5 right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-tone-danger px-1 text-[10px] leading-none font-semibold text-white tabular-nums dark:text-background">{waiting > 99 ? "99+" : waiting}</span>}</button>
-              : <buttonref={button} type="button" aria-label={t.chats} aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" />{/* A phone has the number on its bell. */}<NeedsBadge className="absolute top-0.5 right-0.5 max-sm:hidden" /></button>}
+              : <button ref={button} type="button" aria-label={t.chats} aria-expanded={open} onClick={() => setOpen(true)} className={`relative inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" />{/* A phone has the number on its bell. */}<NeedsBadge className="absolute top-0.5 right-0.5 max-sm:hidden" /></button>}
             <div className="flex min-w-0 items-center gap-1 px-1 overflow-hidden">
               {project && <span className="hidden max-w-48 flex-none truncate text-sm text-muted-foreground lg:inline">{project}</span>}
               {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle lg:inline" />}

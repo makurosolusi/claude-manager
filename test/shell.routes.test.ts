@@ -22,7 +22,7 @@ afterAll(() => { if (!hadLocation) delete g.location; });
 
 // Every route renderPage in app.routes.tsx handles, with the nav item that must be highlighted.
 const ROUTES: [string, string | undefined][] = [
-  ["/", "/workspace"], ["/workspace", "/workspace"], ["/browser", "/browser"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/notes"], ["/memory/proj", "/notes"], ["/memory/_global", "/notes"],
+  ["/", "/workspace"], ["/workspace", "/workspace"], ["/central", "/central"],["/browser", "/browser"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/notes"], ["/memory/proj", "/notes"], ["/memory/_global", "/notes"],
   ["/notes", "/notes"], ["/projects", "/analytics"], ["/sessions", "/analytics"], ["/sessions/abc-123", "/analytics"],
   ["/roles", "/managers"], ["/agents", "/managers"], ["/agents/reviewer", "/managers"], ["/divisions", "/managers"], ["/divisions/frontend", "/managers"], ["/market", "/managers"],
   ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/reminders"], ["/jobs/j3", "/reminders"],
@@ -50,13 +50,13 @@ test("every old and new hash renders its own page, never the 404; an unknown one
   for (const path of OLD_INBOX) expect([path, page(`#${path}`)]).toEqual([path, "SettingsRedirect"]);
 });
 
-test("nav has 9 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
+test("nav has 10 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
-    ["Work", [["Workspace"], ["Browser"], ["Inbox"]]],
+    ["Work", [["Workspace"], ["Central"], ["Browser"], ["Inbox"]]],
     ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
-  expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(9);
+  expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(10);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Team", "needs"], ["Schedule", "reminders"]]);
   expect(NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Team")!.action).toEqual({ label: "Hire", path: "/market" });
 });
