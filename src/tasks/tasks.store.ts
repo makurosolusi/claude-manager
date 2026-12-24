@@ -2,8 +2,8 @@ import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
-  emptyCounts, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
-  type RunEvidence, type Task, type TaskHistory, type TaskListItem, type TaskPage, type TaskRun, type TaskSource, type TaskStatus,
+  emptyCounts, isOpen, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
+  type ResultCode, type RunEvidence, type Task, type TaskHistory, type TaskListItem, type TaskPage, type TaskRun, type TaskSource, type TaskStatus,
 } from "./tasks.types.ts";
 import type { TasksListArgs } from "./tasks.verbs.types.ts";
 
@@ -14,7 +14,7 @@ type Row = Record<string, any>; // sqlite rows, mapped by rowTask/rowRun below
 const TASK_COLS = `t.id, t.parent_id AS parentId, t.project, t.cwd, t.manager_id AS managerId, t.scope, t.title, t.body, t.status, t.why,
   t.priority, t.source, t.ext_id AS extId, t.assignee_name AS assigneeName, t.assignee_role AS assigneeRole, t.assignee_model AS assigneeModel,
   t.est_min AS estMin, t.est_tokens AS estTokens, t.branch, t.unverified, t.created_at AS createdAt, t.updated_at AS updatedAt,
-  t.started_at AS startedAt, t.done_at AS doneAt, t.origin, t.kind, t.doc`;
+  t.started_at AS startedAt, t.done_at AS doneAt, t.origin, t.kind, t.doc, t.result`;
 const RUN_COLS = `manager_id AS managerId, run_key AS runKey, task_id AS taskId, agent_id AS agentId, name, role, model, wstatus, link, rid,
   outcome, commits, evidence, started_at AS startedAt, ended_at AS endedAt, tokens`;
 const HIST_COLS = "id, task_id AS taskId, at, by, kind, field, old, new, why, ref";
@@ -97,19 +97,28 @@ export function updateFields(db: Database, id: number, patch: TaskPatch, by: str
 
 /**
  * Applies a machine step to `task` if its status is still `task.status` (compare-and-set). Writes the step's history rows.
- * started_at is set on the first in_progress; done_at on done (cleared when it leaves done). Returns false when the row moved.
+ * started_at is set on the first in_progress; done_at on done (cleared when it leaves done). Every close gets a `result` (the step's
+ * text, else a code); leaving done or cancelled clears it. Returns false when the row moved.
  */
 export function applyStep(db: Database, task: Task, step: StepResult, by: string, at: number): boolean {
   return db.transaction(() => {
     const unv = step.unverified === undefined ? (step.status === "done" ? task.unverified : false) : step.unverified;
-    const res = db.run(`UPDATE tasks SET status = ?, why = ?, unverified = ?, updated_at = ?,
+    const result = isOpen(step.status) ? null : step.result ?? defaultResult(step.status, by);
+    const res = db.run(`UPDATE tasks SET result = CASE WHEN status = ? THEN result ELSE ? END, status = ?, why = ?, unverified = ?, updated_at = ?,
         started_at = CASE WHEN ? = 'in_progress' THEN COALESCE(started_at, ?) ELSE started_at END,
         done_at = CASE WHEN ? = 'done' THEN COALESCE(done_at, ?) ELSE NULL END
-      WHERE id = ? AND status = ?`, [step.status, step.why, unv ? 1 : 0, at, step.status, at, step.status, at, task.id, task.status]);
+      WHERE id = ? AND status = ?`, [step.status, result, step.status, step.why, unv ? 1 : 0, at, step.status, at, step.status, at, task.id, task.status]);
     if (res.changes === 0) return false;
     for (const h of step.history) addHistory(db, task.id, h, by, at);
     return true;
   }).immediate();
+}
+
+/** The code of a close nobody described: who closed it says what it was. */
+function defaultResult(status: TaskStatus, by: string): ResultCode {
+  const owner = by.startsWith("owner:") || by.startsWith("telegram:");
+  if (status === "done") return owner ? "closed_by_you" : "finished";
+  return owner ? "dropped_by_you" : "dropped";
 }
 
 /** A history page of one task, newest first; `next` is the `before` of the following page. */

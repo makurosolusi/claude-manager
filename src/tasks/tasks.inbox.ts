@@ -2,8 +2,9 @@ import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
+import { holdOf } from "./tasks.decide.ts";
 import { bestContained } from "./tasks.link.ts";
-import { addHistory, getTask, listTasks, runsOf, setLabel, setOrigin, upsertTask } from "./tasks.store.ts";
+import { addHistory, applyStep, getTask, listTasks, runsOf, setLabel, setOrigin, updateFields, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import type { MessageTask } from "./tasks.verbs.types.ts";
 import {
@@ -95,13 +96,34 @@ export function checkTitle(raw: unknown): string {
 /** Longest short name of a request. */
 export const LABEL_MAX = 24;
 
-/** One line of at most LABEL_MAX characters, cut at a word (inside one only when the first is longer); "" for anything but text. */
-export function shortName(raw: unknown): string {
-  const s = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
-  if (s.length <= LABEL_MAX) return s;
-  const cut = s.lastIndexOf(" ", LABEL_MAX);
-  return s.slice(0, cut > 0 ? cut : LABEL_MAX);
+/** At most `max` characters, cut at a word (inside one only when the first is longer). */
+export function cutWords(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const cut = s.lastIndexOf(" ", max);
+  return s.slice(0, cut > 0 ? cut : max);
 }
+
+/** One line of at most LABEL_MAX characters, cut at a word; "" for anything but text. */
+export const shortName = (raw: unknown): string => cutWords(typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "", LABEL_MAX);
+
+/** `tasks.rename`: a new title (and short name) for an owner request. The old title stays in history; `updated_at` does not move. */
+export function renameRequest(db: Database, a: { id: number; title: string; label?: string; by: string }, now: number): { task: Task } {
+  if (typeof a?.by !== "string" || !/^(owner:|telegram:|manager:)\S{1,80}$/.test(a.by)) throw new CliError("by must name the owner or a manager");
+  const t = Number.isSafeInteger(a.id) ? getTask(db, a.id) : null;
+  if (!t || t.source !== "owner") throw new CliError(`no request ${Number.isSafeInteger(a.id) ? taskRef(a.id) : "?"}`, 1, "not_found");
+  const title = checkTitle(a.title);
+  const label = shortName(a.label);
+  db.transaction(() => {
+    if (label) db.run("UPDATE tasks SET label = ? WHERE id = ?", [label, t.id]);
+    if (title === t.title) return;
+    db.run("UPDATE tasks SET title = ? WHERE id = ?", [title, t.id]);
+    addHistory(db, t.id, { kind: "field", field: "title", old: t.title, new: title, ref: RENAMED }, a.by, now);
+  }).immediate();
+  return { task: getTask(db, t.id)! };
+}
+
+/** History `ref` of a rename: it is no change of the work. */
+export const RENAMED = "rename";
 
 export interface FileArgs {
   ids: number[];
@@ -123,12 +145,16 @@ export interface FileDeps {
   onFiled?: (managerId: string, title: string) => void;
 }
 
-/** The open rows `ids`, all of one manager; 404 when one is missing or filed already. */
-function openRows(db: Database, ids: unknown): InboxItem[] {
+/** A row the host filed by itself that a manager may still file properly: renamed or merged, a question after all as anything. */
+const hostFiled = (r: InboxItem, action: FileArgs["action"]): boolean =>
+  r.filedBy === "host" && (r.state === "question" || (r.state === "filed" && (action === "task" || action === "merge")) || (r.state === "merged" && action === "merge"));
+
+/** The rows `ids` that can be filed, all of one manager; 404 when one is missing, 409 when filed already (not by the host). */
+function openRows(db: Database, ids: unknown, action: FileArgs["action"]): InboxItem[] {
   if (!Array.isArray(ids) || !ids.length || ids.length > 10 || ids.some((i) => !Number.isInteger(i))) throw new CliError("ids must be 1-10 inbox numbers");
   const rows = db.query<InboxItem, number[]>(`SELECT ${COLS} FROM task_inbox WHERE id IN (${ids.map(() => "?").join(",")})`).all(...(ids as number[]));
   if (rows.length !== new Set(ids).size) throw new CliError("no such inbox row", 1, "not_found");
-  const shut = rows.find((r) => r.state !== "open");
+  const shut = rows.find((r) => r.state !== "open" && !hostFiled(r, action));
   if (shut) throw conflict(`inbox row ${shut.id} is ${shut.state} already`);
   if (new Set(rows.map((r) => r.managerId)).size > 1) throw new CliError("ids must belong to one manager");
   return rows.sort((a, b) => a.id - b.id);
@@ -137,8 +163,9 @@ function openRows(db: Database, ids: unknown): InboxItem[] {
 /** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
 export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
-  const rows = openRows(d.db, a.ids);
+  const rows = openRows(d.db, a.ids, a.action);
   const first = rows[0]!;
+  if ((a.action === "task" || a.action === "merge") && rows.some((r) => r.state === "filed" || r.state === "merged")) return refile(d, rows, a);
   const now = d.now();
   const close = (state: InboxState, taskId: number | null) => {
     for (const r of rows) d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ? WHERE id = ?", [state, taskId, now, a.by, r.id]);
@@ -182,6 +209,44 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
   }).immediate();
   d.onFiled?.(first.managerId, filed.task.title);
   return filed;
+}
+
+/**
+ * `tasks.file` on rows the host filed: action task renames the host's task and makes it work (todo), merge moves the rows into
+ * `into`. Other tasks the host made for these rows are cancelled as merged.
+ */
+function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxState; task: Task } {
+  const merge = a.action === "merge";
+  const wanted = merge ? a.into : rows.find((r) => r.state === "filed")?.taskId;
+  const target = typeof wanted === "number" ? getTask(d.db, wanted) : null;
+  if (!target) throw new CliError(merge ? `no task ${typeof wanted === "number" ? taskRef(wanted) : "?"} to merge into` : "these rows are merged already; merge them", 1, "not_found");
+  if (target.project !== rows[0]!.project) throw new CliError(`${taskRef(target.id)} belongs to another project; merge only within the request's project`);
+  if (!OPEN_STATUSES.includes(target.status)) throw conflict(`${taskRef(target.id)} is ${target.status}; file a new task instead`, TARGET_CLOSED);
+  const title = merge ? null : checkTitle(a.title);
+  const label = shortName(a.label);
+  const now = d.now();
+  d.db.transaction(() => {
+    if (title) renameRequest(d.db, { id: target.id, title, by: a.by }, now);
+    if (label) setLabel(d.db, target.id, label);
+    const moved = rows.filter((r) => r.taskId !== target.id);
+    if (moved.length) addHistory(d.db, target.id, { kind: "comment", new: moved.map((r) => r.text).join("\n\n").slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, a.by, now);
+    for (const r of rows) {
+      d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ? WHERE id = ?", [r.taskId === target.id ? "filed" : "merged", target.id, now, a.by, r.id]);
+    }
+    for (const id of new Set(moved.flatMap((r) => (r.state === "filed" && r.taskId ? [r.taskId] : [])))) {
+      const old = getTask(d.db, id);
+      if (!old || old.status !== "backlog" || holdOf(d.db, id) || runsOf(d.db, id).length) continue;
+      applyStep(d.db, old, { status: "cancelled", why: null, result: "merged", history: [{ kind: "status", field: "status", old: old.status, new: "cancelled", why: `merged into ${taskRef(target.id)}` }] }, a.by, now);
+    }
+    if (!merge && target.status === "backlog" && !holdOf(d.db, target.id)) {
+      const fresh = getTask(d.db, target.id)!;
+      applyStep(d.db, fresh, { status: "todo", why: null, history: [{ kind: "status", field: "status", old: "backlog", new: "todo" }] }, a.by, now);
+      if (a.priority !== undefined) updateFields(d.db, target.id, { priority: a.priority }, a.by, now);
+    }
+  }).immediate();
+  const task = getTask(d.db, target.id)!;
+  if (!merge) d.onFiled?.(rows[0]!.managerId, task.title);
+  return { state: merge ? "merged" : "filed", task };
 }
 
 /** The note a manager gets about its unfiled requests. */
