@@ -8,7 +8,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
-import { heldWord, REQUEST_TONE, REQUEST_WORDS, resultText, sayText, stateWord } from "@/lib/requests.words.ts";
+import { heldWord, REQUEST_TONE, REQUEST_WORDS, resultText, sayText, stateWord, turnText } from "@/lib/requests.words.ts";
 import { agoText, rowName } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -34,6 +34,8 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
   const opened = filed && ctx.openRow === at;
   const name = taskText(rowName(row.title, row.label ?? undefined), ctx.hidePaths);
   const result = resultText(row, row.result);
+  const turn = turnText(row);
+  const turnShown = turn && taskText(turn, ctx.hidePaths);
   const body = (
     <>
       {filed
@@ -44,6 +46,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
         <span className="flex max-w-full min-w-0 flex-col @[40rem]:flex-1">
           <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
           {result && <span className="line-clamp-1 max-w-full text-xs break-all text-muted-foreground">{t.resultLine(taskText(result, ctx.hidePaths))}</span>}
+          {turnShown && <span title={turnShown} className={cn("max-w-full text-xs", row.next!.who === "owner" ? "line-clamp-2 font-medium break-words text-foreground" : "line-clamp-1 break-all text-muted-foreground")}>{turnShown}</span>}
         </span>
         <span className="flex max-w-full min-w-0 flex-col items-start gap-1 @[40rem]:w-3/5 @[40rem]:flex-row @[40rem]:items-center @[40rem]:justify-end @[40rem]:gap-3">
           {filed && (
@@ -59,7 +62,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
             </span>
           )}
           {!filed && <span className="text-xs text-muted-foreground">{stateWord(row)} · {agoText(row.askedAt, ctx.now)}</span>}
-          {row.last && <span className="line-clamp-1 max-w-full min-w-0 text-xs break-all text-muted-foreground">{taskText(sayText(row.last), ctx.hidePaths)} · {agoText(row.last.at, ctx.now)}</span>}
+          {row.last && <span className="line-clamp-1 max-w-full min-w-0 text-xs break-all text-muted-foreground">{taskText(sayText(row.last, row.closedAt === null), ctx.hidePaths)} · {agoText(row.last.at, ctx.now)}</span>}
         </span>
       </span>
     </>

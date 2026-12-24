@@ -103,6 +103,8 @@ describe("tasks.requests", () => {
     expect((await s.page()).days[0]!.rows[2]!.result).toBe("Halaman lama dibuang.");
     expect(b).toMatchObject({ state: "stuck", last: { text: "Stuck: ship the settings page", say: { key: "stuck", what: "ship the settings page" } } });
     expect(JSON.stringify(b)).not.toContain("jargon");
+    expect([b!.next, c!.next]).toEqual([{ who: "manager", what: null }, { who: "manager", what: null }]);
+    expect(a).not.toHaveProperty("next");
   });
 
   test("page one totals the closed requests of all pages; later pages do not", async () => {

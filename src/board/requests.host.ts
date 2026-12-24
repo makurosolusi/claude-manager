@@ -90,8 +90,35 @@ function reading(db: Database, chatOf: ChatOf, now: number) {
     const hold = holdOf(db, request.id);
     const state: RequestRow["state"] = hold ? (hold.until === null ? "kept" : "later") : (fateOf(request, viewOf(rows)) as RequestRow["state"]);
     const decision = standingDecision(db, request, hold);
-    return { journey, open, verified, state, decision };
+    const next = nextOf({ open: isOpen(request.status), state, journey, hasSteps: rows.steps.some((s) => s.status !== "cancelled"), decision });
+    return { journey, open, verified, state, decision, next };
   };
+}
+
+/** The order in which an open step names what the manager does next. */
+const NEXT_STEPS = ["stuck", "checking", "next"] as const;
+
+/** Whose turn an open request is, and for what; nothing while it is closed, held or being worked on. */
+export function nextOf(r: {
+  open: boolean;
+  state: RequestRow["state"];
+  journey: Pick<Journey, "waiting" | "steps">;
+  /** Steps were filed under the request; without them its own title is the one step, never repeated. */
+  hasSteps: boolean;
+  decision?: RequestRow["decision"];
+}): RequestRow["next"] {
+  if (!r.open || r.state === "later" || r.state === "kept" || r.state === "working") return undefined;
+  const { waiting, steps } = r.journey;
+  const first = waiting[0];
+  if (first !== undefined) {
+    // A parked step's waiting text ends in its `why`, which a row never shows.
+    const parked = steps.find((s) => s.state === "waiting" && s.why && `${s.title} (${s.why})` === first);
+    return { who: "owner", what: parked?.title ?? first };
+  }
+  const reopened = r.decision?.act === "reopen" ? plain(r.decision.why ?? null) : "";
+  if (reopened) return { who: "manager", what: reopened };
+  const step = r.hasSteps ? NEXT_STEPS.flatMap((state) => steps.find((s) => s.state === state) ?? [])[0] : undefined;
+  return { who: "manager", what: step?.title ?? null };
 }
 
 /** What a closed request came to; one closed before results were kept reads as its code. */
@@ -108,13 +135,13 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       };
     }
     const task = getTask(db, e.id)!;
-    const { journey, open, verified, state, decision } = read(task, true);
+    const { journey, open, verified, state, decision, next } = read(task, true);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     return {
       key: `T:${task.id}`, id: task.id, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
-      ...resultOf(task),
+      ...resultOf(task), ...(next ? { next } : {}),
     };
   };
 }
