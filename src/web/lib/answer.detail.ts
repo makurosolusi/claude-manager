@@ -6,7 +6,7 @@ import { decidedByManager, summarizeInput, whoAnswered } from "@/lib/approval.su
 import { fmtProject, fmtTime } from "@/lib/format.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { notRecorded as notRecordedText, unknownAgent } from "@/lib/notice.detail.ts";
-import { agentLabel, CAP_VERB, DECISION_LABEL } from "@/lib/protection.text.ts";
+import { agentLabel, CAP_VERB, DECISION_EN } from "@/lib/protection.text.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 
 // "Your answers" rows in plain words (v3.13.0): who asked, what for, your answer, where it applies and whether it still does.
@@ -26,7 +26,7 @@ const verbOf = (c: Capability): string => (currentLang() === "id" ? SAY().verb[c
 const SAY = words(
   {
     verb: CAP_VERB,
-decision: DECISION_LABEL, session: agentLabel("main", "en"), otherAgent: agentLabel("unknown", "en"), unrecognised: "an unrecognised agent",
+decision: DECISION_EN, session: agentLabel("main", "en"), otherAgent: agentLabel("unknown", "en"), unrecognised: "an unrecognised agent",
     unknownAgent: unknownAgent("en"), notRecorded: notRecordedText("en"),
     allow: (who: string, verb: string) => `Let ${who} ${verb}`, stop: (who: string, verb: string) => `Stop ${who} from being able to ${verb}`,
     ask: (who: string, verb: string) => `Ask you before ${who} may ${verb}`, back: (who: string, verb: string) => `Go back to the default for ${who}: ${verb}`,

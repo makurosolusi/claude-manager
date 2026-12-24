@@ -5,6 +5,9 @@ import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { ColumnMenu, type ColumnMenuProps } from "@/components/column.menu.tsx";
 import { FacetFilter, type FacetDef } from "@/components/facet.filter.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ reset: "Reset", group: "Group" }, { reset: "Atur ulang", group: "Kelompok" });
 
 const SEARCH_DEBOUNCE_MS = 250;
 const FIELD = "h-11 rounded-md border border-input bg-transparent text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-8 dark:bg-input/30";
@@ -78,13 +81,13 @@ export function TableToolbar({ search, facets, group, view, onReset, summary, ac
         {onReset && active && (
           <button type="button" onClick={onReset} className="inline-flex h-11 items-center gap-1.5 self-start rounded-md px-2.5 text-sm hover:bg-accent sm:h-8">
             <FunnelX aria-hidden className="size-4" />
-            Reset
+            {SAY().reset}
           </button>
         )}
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {actions}
           {group && (
-            <ChoiceMenu label="Group" showLabel value={group.value} options={group.options} onChange={group.onChange} className="sm:h-8" />
+            <ChoiceMenu label={SAY().group} showLabel value={group.value} options={group.options} onChange={group.onChange} className="sm:h-8" />
           )}
           {view && <ColumnMenu {...view} />}
           {more}

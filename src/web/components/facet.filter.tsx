@@ -3,7 +3,12 @@ import { ListFilter, Search, type LucideIcon } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
+import { words } from "../../lang/lang.ts";
 
+const SAY = words(
+  { filterBy: (label: string) => `Filter by ${label}`, search: (label: string) => `Search ${label}`, none: "No matches.", clear: "Clear filter" },
+  { filterBy: (label) => `Saring menurut ${label}`, search: (label) => `Cari ${label}`, none: "Tidak ada yang cocok.", clear: "Hapus saringan" },
+);
 
 const TONE_TEXT: Record<ToneKey, string> = {
   success: "text-tone-success-fg",
@@ -26,10 +31,11 @@ export function FacetFilter({ facet }: { facet: FacetDef }) {
   const shown = options.filter((o) => o.label.toLowerCase().includes(term.trim().toLowerCase()));
   const toggle = (v: string) => onChange(selected.includes(v) ? selected.filter((x) => x !== v) : [...selected, v]);
   const Icon = facet.icon;
+  const t = SAY();
 
   return (
     <Popover
-      label={`Filter by ${label}`}
+      label={t.filterBy(label)}
       trigger={(p) => (
         <button
           type="button"
@@ -62,7 +68,7 @@ export function FacetFilter({ facet }: { facet: FacetDef }) {
             type="search"
             value={term}
             onChange={(e) => setTerm(e.target.value)}
-            aria-label={`Search ${label}`}
+            aria-label={t.search(label)}
             placeholder={label}
             className="h-10 w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
           />
@@ -83,7 +89,7 @@ export function FacetFilter({ facet }: { facet: FacetDef }) {
             </li>
           );
         })}
-        {!shown.length && <li className="px-2 py-3 text-sm text-muted-foreground">No matches.</li>}
+        {!shown.length && <li className="px-2 py-3 text-sm text-muted-foreground">{t.none}</li>}
       </ul>
       <div className="flex items-center justify-between border-t p-1">
         <ListFilter aria-hidden className="ml-2 size-4 text-muted-foreground" />
@@ -93,7 +99,7 @@ export function FacetFilter({ facet }: { facet: FacetDef }) {
           onClick={() => onChange([])}
           className="min-h-11 rounded-sm px-3 text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-50 sm:min-h-8"
         >
-          Clear filter
+          {t.clear}
         </button>
       </div>
     </Popover>

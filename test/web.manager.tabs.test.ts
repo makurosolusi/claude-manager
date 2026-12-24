@@ -191,7 +191,7 @@ describe("Abilities text", () => {
     expect(say("off")).toEqual([OFF_TEXT]);
     expect(OFF_TEXT).toBe("Claude Code's own mode decides.");
     expect(say("ask")[0]).toStartWith("Ask me. You are asked before");
-    expect(say("manager")[0]).toStartWith("Let the manager decide. A worker needs its manager's OK");
+    expect(say("manager")[0]).toStartWith("Let the manager decide. A helper needs its manager's OK");
     expect(lines("Protection", { policy: { protect: "off", rows } }).slice(1)).toEqual(["coder must ask before it may use the web.", "coder may use git.", "coder may not push."]);
     expect(lines("Protection", { policy: { protect: "off", rows, config: { enabled: false } } })).toEqual([OFF_TEXT]);
   });

@@ -83,7 +83,7 @@ describe("What happened rows", () => {
     try {
       expect(actionSentence(row())).toBe("Menghapus folder `dist/qa` di claude-smart-model");
       expect(actionSentence(row({ detail: null }))).toBe("Rex menghapus folder");
-      expect(ruleOf("role:coder.delete")).toEqual({ chip: "coder · Hapus folder", by: "Aturan Anda di halaman Perlindungan" });
+      expect(ruleOf("role:coder.delete")).toEqual({ chip: "coder · Menghapus folder", by: "Aturan Anda di halaman Perlindungan" });
       const html = renderToStaticMarkup(createElement(NoticeRow, { group: { row: row(), count: 2, ids: ["a", "b"] } }));
       for (const t of ["Diizinkan", "Sasaran", "2 kali berturut-turut", "Salin rincian", "Buka chat"]) expect(html).toContain(t);
       expect(LOG_DETAIL_NOTE.off).toContain("tidak dicatat");
