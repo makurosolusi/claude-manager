@@ -15,18 +15,19 @@ test("the managers menu lists Central first, by its name, linking to its chat", 
   const html = renderToStaticMarkup(<WorkingMenu managers={[row("m1"), row("c1", { central: true, agent: "central" })]} />);
   expect(html.indexOf("Central")).toBeGreaterThan(-1);
   expect(html.indexOf("Central")).toBeLessThan(html.indexOf("All managers"));
-  expect(html).toMatch(/^<div[^>]*><div class="border-b py-1"><a href="#\/workspace\?chat=c1"/);
+  expect(html).toMatch(/^<div[^>]*><div class="[^"]*border-b py-1"><a href="#\/central\?chat=c1"/);
+  expect(html).not.toContain("Show companion");
 });
 
-test("while the companion is minimized Central's row offers to show it again, even with no Central yet", () => {
+test("while the companion is minimized a second button shows it again, beside the link to the page", () => {
   setCompanionMinimized(true);
   const html = renderToStaticMarkup(<WorkingMenu managers={[row("c1", { central: true, agent: "central" })]} />);
-  expect(html).toContain("Show companion");
-  expect(html).not.toContain('href="#/workspace?chat=c1"');
-  expect(renderToStaticMarkup(<CentralItem central={null} minimized />)).toContain("Show companion");
+  expect(html).toContain('href="#/central?chat=c1"');
+  expect(html).toMatch(/<\/a><button type="button" title="Show the companion again"[^>]*>Show companion<\/button>/);
 });
 
-test("no Central and the companion shown: no Central row", () => {
-  expect(renderToStaticMarkup(<CentralItem central={null} minimized={false} />)).toBe("");
-  expect(renderToStaticMarkup(<WorkingMenu managers={[row("m1")]} />)).not.toContain("Central");
+test("with no Central yet the row still leads to the page", () => {
+  const html = renderToStaticMarkup(<CentralItem central={null} minimized={false} />);
+  expect(html).toContain('href="#/central"');
+  expect(html).not.toContain("<button");
 });

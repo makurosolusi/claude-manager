@@ -83,18 +83,19 @@ function LiveList({ managers, onNavigate }: { managers: readonly ManagerRow[]; o
   return <WorkingList tree={workingTree(managers, workers, roots, now)} onNavigate={onNavigate} />;
 }
 
-/** Central first in the menu (T-879): while the companion is minimized a click brings it back; otherwise it opens Central's chat. */
+/** Central first in the menu (T-879): the row opens Central's page; while the companion is minimized a button brings it back. */
 export function CentralItem({ central, minimized, onNavigate }: { central: ManagerRow | null; minimized: boolean; onNavigate?: () => void }) {
-  if (!central && !minimized) return null;
-  const row = `${LINK} flex min-h-9 w-full items-center gap-2 px-4 text-left text-sm hover:bg-surface-hover max-sm:min-h-11`;
-  const name = <><AgentAvatar role="manager" manager size={20} decorative className="rounded-full" /><span className="font-medium">{CENTRAL_NAME}</span></>;
+  const row = `${LINK} flex min-h-9 items-center gap-2 px-4 text-sm hover:bg-surface-hover max-sm:min-h-11`;
   return (
-    <div className="border-b py-1">
-      {minimized || !central
-        ? <button type="button" title={SAY().again} onClick={() => { setCompanionMinimized(false); onNavigate?.(); }} className={row}>
-            {name}<span className="ml-auto text-xs text-muted-foreground">{SAY().show}</span>
-          </button>
-        : <a href={centralHref(central.id)} onClick={onNavigate} className={row}>{name}</a>}
+    <div className="flex items-stretch border-b py-1">
+      <a href={centralHref(central?.id)} onClick={onNavigate} className={`${row} min-w-0 flex-1`}>
+        <AgentAvatar role="manager" manager size={20} decorative className="rounded-full" /><span className="font-medium">{CENTRAL_NAME}</span>
+      </a>
+      {minimized && (
+        <button type="button" title={SAY().again} onClick={() => { setCompanionMinimized(false); onNavigate?.(); }} className={`${row} text-xs text-muted-foreground`}>
+          {SAY().show}
+        </button>
+      )}
     </div>
   );
 }

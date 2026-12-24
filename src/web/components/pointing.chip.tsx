@@ -2,7 +2,7 @@ import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { MousePointer2, X } from "lucide-react";
 import { locateParam } from "@/lib/chat.locate.ts";
 import { getFocusPick, onFocusPick, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
-import { parseHash, withParams } from "@/lib/hash.route.ts";
+import { isChatPath, parseHash, withParams } from "@/lib/hash.route.ts";
 import { splitQuote } from "@/lib/selection.actions.ts";
 
 // What the owner points at, as he sees it: a chip at the composer before sending, and under his words in the sent bubble.
@@ -29,11 +29,11 @@ export function PointingChip({ onRemoved }: { onRemoved?: () => void }) {
   return pick ? <PickChip pick={pick} onRemove={() => { setFocusPick(null); onRemoved?.(); }} /> : null;
 }
 
-/** The part of the chat a question is about. In the Workspace it is a button to that place, looked for above the message it stands in. */
+/** The part of the chat a question is about. On a chat page it is a button to that place, looked for above the message it stands in. */
 function QuoteBack({ quote, find }: { quote: string; find: string }) {
   const words = <span className="line-clamp-3">{quote}</span>;
   const look = "mb-1.5 block w-full border-l-2 pl-2.5 text-left text-sm text-muted-foreground";
-  if (typeof location === "undefined" || parseHash(location.hash).path !== "/workspace") return <span className={look}>{words}</span>;
+  if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span className={look}>{words}</span>;
   const go = (e: MouseEvent) => {
     const asked = e.currentTarget.closest("li")?.id.replace(/^msg-/, "");
     if (asked) location.hash = withParams(parseHash(location.hash), { locate: locateParam({ kind: "quote", asked, words: find }) });
