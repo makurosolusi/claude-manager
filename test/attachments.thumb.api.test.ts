@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deleteImages } from "../src/attachments/attachments.delete.ts";
+import { trashAttachments } from "../src/attachments/attachments.trash.ts";
 import { attachmentUrl, MISSING } from "../src/attachments/attachments.types.ts";
 import { makeAttachmentsModule } from "../src/server/attachments.api.ts";
 import { blob, image, sid } from "./attachments.fixture.ts";
@@ -49,14 +50,26 @@ test("without ?size the full image is served and no thumbnail is built", async (
   expect(asked).toEqual([]);
 });
 
-test("a deleted image is 404 before any thumbnail is built", async () => {
+test("a picture the owner deleted is 404 with the reason and its batch, before any thumbnail is built", async () => {
   const b = image(sid(4), "t4", blob(40));
-  deleteImages([{ uuid: "t4", idx: 0 }]);
+  const { batch } = deleteImages([{ uuid: "t4", idx: 0 }]);
   const { asked, get } = withThumb("/nowhere");
   const res = await get(attachmentUrl(b.sha, "thumb"));
   expect(res.status).toBe(404);
-  expect(((await res.json()) as { error: string }).error).toBe(MISSING.trashed);
+  expect(await res.json()).toEqual({ error: MISSING.deleted, reason: "deleted", batch });
   expect(asked).toEqual([]);
+});
+
+test("a picture deleted by itself but still held by a deleted chat is served, not kept by the browser", async () => {
+  const full = blob(45);
+  image(sid(6), "t6", full);
+  image(sid(7), "t7", full);
+  deleteImages([{ uuid: "t6", idx: 0 }]);
+  trashAttachments([sid(7)], "chat-batch");
+  const { get } = withThumb(null);
+  const res = await get(attachmentUrl(full.sha));
+  expect(res.status).toBe(200);
+  expect(res.headers.get("cache-control")).toBe("private, no-store");
 });
 
 test("an unknown size is 400", async () => {

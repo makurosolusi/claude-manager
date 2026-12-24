@@ -359,6 +359,23 @@ describe("images on user and tool_result events", () => {
     expect(mapLine(echo, st)).toEqual({ type: "user", uuid: "u-9", text: "look" });
   });
 
+  const imageBlock = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
+  const SHRUNK_B64 = Buffer.concat([Buffer.from(PNG_B64, "base64"), Buffer.from("small")]).toString("base64"); // test-only: stands for Claude Code's shrunken copy
+
+  test("an echo with a shrunken copy keeps the picture noted at send, with no bytes to store again", () => {
+    const st = newMapState();
+    st.sent = { "u-9": [{ key: sha, mime: "image/png", size: 70, name: "wide.png" }] };
+    const echo = { type: "user", isReplay: true, uuid: "u-9", message: { role: "user", content: [imageBlock(SHRUNK_B64)] } };
+    expect((mapLine(echo, st) as Extract<UiEvent, { type: "user" }>).images).toEqual([{ key: sha, mime: "image/png", size: 70, name: "wide.png" }]);
+  });
+
+  test("an echo with more images than noted keeps the noted ones and takes the rest from the echo", () => {
+    const st = newMapState();
+    st.sent = { "u-9": [{ key: sha, mime: "image/png", size: 70 }] };
+    const echo = { type: "user", isReplay: true, uuid: "u-9", message: { role: "user", content: [imageBlock(SHRUNK_B64), imageBlock(PNG_B64)] } };
+    expect((mapLine(echo, st) as Extract<UiEvent, { type: "user" }>).images).toEqual([{ key: sha, mime: "image/png", size: 70 }, { key: sha, mime: "image/png", size: 70, data: PNG_B64 }]);
+  });
+
   test("a tool result's screenshot rides on the tool_result event", () => {
     const line = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_s", content: [{ type: "text", text: "shot" }, { type: "image", source: { type: "base64", media_type: "image/png", data: PNG_B64 } }] }] } };
     const ev = mapLine(line, newMapState());

@@ -78,17 +78,6 @@ const refs = (sha: string, db = attachmentsDb()): number =>
   db.query<{ n: number }, { sha: string }>(`SELECT (SELECT COUNT(*) FROM message_attachments WHERE sha = $sha) + (SELECT COUNT(*) FROM trashed_rows WHERE sha = $sha)
     + (SELECT COUNT(*) FROM trashed_attachments WHERE sha = $sha) AS n`).get({ sha })!.n;
 
-/** Where a trashed blob is: the newest trash batch holding it and the chats (sessions) that showed it; null when none does. */
-export function trashedWhere(sha: string, db = attachmentsDb()): { batch: string; sessions: string[] } | null {
-  const hit = db.query<{ batch: string; uuid: string }, [string]>("SELECT batch, uuid FROM trashed_rows WHERE sha = ? ORDER BY batch DESC LIMIT 1").get(sha);
-  if (!hit) { // a chat an older binary deleted: only the first trash table knows it
-    const old = db.query<{ batch: string; session_id: string }, [string]>("SELECT batch, session_id FROM trashed_attachments WHERE sha = ? ORDER BY batch DESC LIMIT 1").get(sha);
-    return old ? { batch: old.batch, sessions: [old.session_id] } : null;
-  }
-  const sessions = db.query<{ session_id: string }, [string, string]>("SELECT DISTINCT session_id FROM trashed_links WHERE uuid = ? AND batch = ? ORDER BY session_id").all(hit.uuid, hit.batch);
-  return { batch: hit.batch, sessions: sessions.map((r) => r.session_id) };
-}
-
 /**
  * Deletes blobs no row names that are older than `graceMs` (a send that failed after storing its images drops its rows, not the
  * shared blob), and leftover temp files of a crashed write. The grace keeps a blob a send is about to record. Returns how many went.
@@ -118,6 +107,15 @@ export function sweepOrphanBlobs(log: (m: string) => void, graceMs: number, now 
   return removed;
 }
 
-/** True when a live message still names the blob (a trashed chat's images are not served until it is restored). */
-export const isLiveBlob = (sha: string, db = attachmentsDb()): boolean =>
-  db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM message_attachments WHERE sha = ?").get(sha)!.n > 0;
+/**
+ * Who holds a stored blob, for serving it. `live`: a live message names it. `deletedIn`: the owner deleted this picture
+ * himself (only image batches hold it), the batch that restores it. Neither (no row, or a deleted chat's): an open page may
+ * still show it, so it is served while the file is there.
+ */
+export function blobUse(sha: string, db = attachmentsDb()): { live: boolean; deletedIn?: string } {
+  const has = (from: string) => db.query<{ batch: string }, [string]>(`SELECT batch FROM ${from} ORDER BY batch DESC LIMIT 1`).get(sha)?.batch;
+  if (db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM message_attachments WHERE sha = ?").get(sha)!.n > 0) return { live: true };
+  const own = has(`trashed_rows t WHERE sha = ? AND ${IMAGE_BATCH("t")}`);
+  const chats = own && (has(`trashed_rows t WHERE sha = ? AND NOT ${IMAGE_BATCH("t")}`) ?? has(`trashed_attachments t WHERE sha = ? AND NOT ${IMAGE_BATCH("t")}`));
+  return { live: false, ...(own && !chats ? { deletedIn: own } : {}) };
+}

@@ -7,23 +7,25 @@ import { pictureNumbers } from "../../attachments/picture.marks.ts";
 import { Lightbox, LIGHTBOX_BTN } from "@/components/chat.lightbox.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { usePictureAgain, type OldPicture } from "@/lib/picture.again.ts";
-import { deletedOf, imageKey, imagesChanged, markRestored, useDeletedMarks, useImagesVersion } from "@/lib/attachments.deleted.ts";
-import { REOPEN_PARAM } from "@/lib/chat.reopen.ts";
+import { deletedOf, imageKey, markRestored, useDeletedMarks, useImagesVersion } from "@/lib/attachments.deleted.ts";
 import { cn } from "@/lib/cn.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import { machineError } from "@/lib/machine.ts";
 import { restoreImages } from "@/lib/storage.client.ts";
-import { undoDelete } from "@/lib/workspace.chats.clean.ts";
 
 const SAY = words(
   {
     loadFailed: "This image could not be loaded.", reload: "Restored. Reload the chat to see it.", label: (n: number) => `Image ${n}`, earlier: "Earlier image",
-    again: "Use again", useAgain: (label: string) => `Use ${label} again`, notRestored: (why: string) => `Not restored: ${why}`, restore: "Restore", locate: "Locate its chat",
+    again: "Use again", useAgain: (label: string) => `Use ${label} again`, notRestored: (why: string) => `Not restored: ${why}`, restore: "Restore", why: (reason: string) => reason,
     until: (day: string) => `Until ${day}`, open: (label: string, badge: number | null) => `Open ${label}${badge !== null ? ` (image ${badge})` : ""}`, list: (n: number) => (n === 1 ? "1 image" : `${n} images`),
   },
   {
     loadFailed: "Gambar ini tidak bisa dimuat.", reload: "Sudah dipulihkan. Muat ulang chat untuk melihatnya.", label: (n) => `Gambar ${n}`, earlier: "Gambar sebelumnya",
-    again: "Pakai lagi", useAgain: (label) => `Pakai ${label} lagi`, notRestored: (why) => `Belum dipulihkan: ${why}`, restore: "Pulihkan", locate: "Buka chatnya",
+    again: "Pakai lagi", useAgain: (label) => `Pakai ${label} lagi`, notRestored: (why) => `Belum dipulihkan: ${why}`, restore: "Pulihkan",
+    // The server and the history read send these in English; unknown text stays as is.
+    why: (reason) => ({
+      [MISSING.removed]: "Gambar ini sudah tidak ada di komputer ini.", [MISSING.tooLarge]: "Gambar ini terlalu besar untuk disimpan.",
+      [MISSING.unreadable]: "Gambar ini tidak bisa dibaca.", [MISSING.deleted]: "Gambar ini Anda hapus.",
+    } as Record<string, string>)[reason] ?? reason,
     until: (day) => `Sampai ${day}`, open: (label, badge) => `Buka ${label}${badge !== null ? ` (gambar ${badge})` : ""}`, list: (n) => `${fmtInt(n)} gambar`,
   },
 );
@@ -56,7 +58,8 @@ const deletedIn = (im: AttachmentRef, i: number, owner: string | undefined, mark
   deletedOf(im, owner === undefined ? undefined : marks.get(imageKey(owner, im.idx ?? i)));
 
 /** A grey box with why the image is not shown: never a silent gap. */
-export function ImagePlaceholder({ label, why, className }: { label: string; why: string; className?: string }) {
+export function ImagePlaceholder({ label, why: reason, className }: { label: string; why: string; className?: string }) {
+  const why = SAY().why(reason);
   return (
     <div role="img" aria-label={`${label}: ${why}`} className={cn("flex flex-col items-center justify-center gap-1 rounded-md border border-dashed bg-muted/40 p-2 text-center text-xs text-muted-foreground", className)}>
       <ImageOff aria-hidden className="size-5 shrink-0" />
@@ -65,48 +68,21 @@ export function ImagePlaceholder({ label, why, className }: { label: string; why
   );
 }
 
-/** The server's answer for an image that failed to load (JSON `{ error, reason?, batch?, sessions? }`), else the generic one. */
+/** The server's answer for an image that failed to load (JSON `{ error, reason?, batch? }`), else the generic one. */
 export async function failReason(url: string): Promise<ImageFailure> {
   const res = await fetch(url, { cache: "no-store" });
   const body = (await res.json().catch(() => null)) as Partial<Record<keyof ImageFailure, unknown>> | null;
   if (typeof body?.error !== "string") return { error: loadFailed() };
-  const sessions = Array.isArray(body.sessions) ? body.sessions.filter((s): s is string => typeof s === "string") : [];
-  return { error: body.error, ...(body.reason === "trashed" ? { reason: "trashed" as const } : {}), ...(typeof body.batch === "string" ? { batch: body.batch } : {}), sessions };
+  return { error: body.error, ...(body.reason === "deleted" ? { reason: "deleted" as const } : {}), ...(typeof body.batch === "string" ? { batch: body.batch } : {}) };
 }
-
-/** Under a trashed image: Restore (the owner's write; it brings back the deleted chats with it, and Undo's sync reads them again). */
-export function TrashedActions({ failure, onRestored }: { failure: ImageFailure; onRestored: (sessions: string[]) => void }) {
-  const canWrite = useWriteMode() !== false;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const restore = (batch: string) => {
-    setBusy(true);
-    setError(null);
-    undoDelete(batch).then((r) => { onRestored(r.sessions); imagesChanged(); }, (e: unknown) => setError(SAY().notRestored((e as Error).message))).finally(() => setBusy(false));
-  };
-  if (failure.reason !== "trashed" || !canWrite || !failure.batch) return null;
-  return (
-    <div className="flex flex-wrap gap-2 text-xs">
-      <button type="button" disabled={busy} onClick={() => restore(failure.batch!)} className="underline disabled:opacity-60">{SAY().restore}</button>
-      {error && <span role="alert" className="text-destructive">{error}</span>}
-    </div>
-  );
-}
-
-/**
- * Locate: the chat a restored image came back with, opened in Workspace (reopened as the sidebar reopens a past chat). Offered
- * only once it is restored: Delete forgets a chat, and chats in the trash have no page to open, so before Restore there is nothing real to point at.
- */
-export const LocateLink = ({ session }: { session: string }) =>
-  <a href={hashHref("/workspace", { chat: session, ...REOPEN_PARAM })} className="text-xs underline">{SAY().locate}</a>;
 
 /** A restored image whose ref carries no key: it shows once the chat reads its history again. */
 export const restoredReload = (): string => SAY().reload;
 /** The small preview for a stored image; a transcript image has none. */
 export const thumbUrl = (key: string): string => attachmentUrl(key, SHA256_KEY.test(key) ? "thumb" : undefined);
 
-/** Under a deleted image: until when it can come back, and Restore (the owner's write, hidden on a read-only dashboard). */
-export function DeletedActions({ deleted, onRestored }: { deleted: NonNullable<AttachmentRef["deleted"]>; onRestored: () => void }) {
+/** Under a deleted image: Restore (the owner's write, hidden on a read-only dashboard) and, when known, until when it can come back. */
+export function DeletedActions({ deleted, onRestored }: { deleted: { batch: string; until?: number }; onRestored: () => void }) {
   const canWrite = useWriteMode() === true;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,7 +95,7 @@ export function DeletedActions({ deleted, onRestored }: { deleted: NonNullable<A
   return (
     <div className="flex flex-col gap-0.5 text-xs">
       <button type="button" disabled={busy} onClick={restore} className="w-fit underline disabled:opacity-60">{SAY().restore}</button>
-      <span className="text-muted-foreground">{SAY().until(fmtDay(deleted.until))}</span>
+      {deleted.until !== undefined && <span className="text-muted-foreground">{SAY().until(fmtDay(deleted.until))}</span>}
       {error && <span role="alert" className="text-destructive">{error}</span>}
     </div>
   );
@@ -154,7 +130,8 @@ function Thumb({ image, label, badge, onOpen, deleted: marked, onRestored }: Thu
     setState("error");
     failReason(attachmentUrl(image.key!)).then(setFailure, (e: unknown) => console.warn(`${label}: no reason from the server: ${(e as Error).message}`));
   };
-  const [restoredTo, setRestoredTo] = useState<string>();
+  // Deleted since this page read the message: only the server's answer says so.
+  const restorable = deleted ?? (!image.missing && state === "error" && failure.reason === "deleted" && failure.batch ? { batch: failure.batch } : null);
   const reload = () => { setFailure({ error: loadFailed() }); setState("loading"); setAttempt((n) => n + 1); };
   // A restore elsewhere on the page (another thumbnail of the same file, Undo): a failed image tries again.
   const version = useImagesVersion();
@@ -164,7 +141,6 @@ function Thumb({ image, label, badge, onOpen, deleted: marked, onRestored }: Thu
     seen.current = version;
     if (state === "error") reload();
   }, [version]);
-  const retry = (sessions: string[]) => { setRestoredTo(sessions[0]); reload(); };
   const again = usePictureAgain();
   return (
     <figure className="group/thumb relative flex w-28 flex-col gap-1 max-sm:w-24">
@@ -179,9 +155,7 @@ function Thumb({ image, label, badge, onOpen, deleted: marked, onRestored }: Thu
             className={cn("size-full object-cover motion-safe:transition-opacity", state !== "ok" && "opacity-0")} />
         </button>
       )}
-      {deleted && <DeletedActions deleted={deleted} onRestored={() => { setUndone(true); onRestored(deleted.batch); reload(); }} />}
-      {!deleted && !image.missing && state === "error" && <TrashedActions failure={failure} onRestored={retry} />}
-      {restoredTo && <LocateLink session={restoredTo} />}
+      {restorable && <DeletedActions deleted={restorable} onRestored={() => { setUndone(deleted !== null); onRestored(restorable.batch); reload(); }} />}
       <figcaption className="truncate text-left text-xs text-muted-foreground" title={caption}>{caption}</figcaption>
     </figure>
   );

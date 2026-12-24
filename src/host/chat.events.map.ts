@@ -141,11 +141,11 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
   if (peer) return { type: "user", uuid: str(m.uuid), text: peer };
   if (m.isReplay) {
     const uuid = str(m.uuid);
-    // The echo carries the images as sent; a child that echoes text only still gets the refs the host noted at send.
+    // The refs noted at send win: Claude Code echoes a shrunken copy of a large picture, which no row names. The echo's copy
+    // only fills an index with no noted ref (a turn the host did not store).
     const found = imagesOfContent(raw).filter((f) => f.toolUseId === null);
     const noted = st.sent?.[uuid] ?? [];
-    const named = (i: EventImage): EventImage => { const name = noted.find((n) => n.key === i.key)?.name; return name ? { ...i, name } : i; };
-    const images: EventImage[] = found.length ? found.map(eventImageOf).map(named) : noted;
+    const images: EventImage[] = [...noted, ...found.slice(noted.length).map(eventImageOf)];
     if (st.sent?.[uuid]) delete st.sent[uuid];
     const parts = st.parts?.[uuid];
     if (parts) delete st.parts![uuid];
