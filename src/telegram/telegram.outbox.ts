@@ -120,7 +120,11 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
       deps.store.finish(row.id, null, deps.now()); // sent before a restart; the row outlived it
       return;
     }
-    if (row.dedupe && (await isStale(row.dedupe))) return deps.store.finish(row.id, null, deps.now());
+    if (row.dedupe && (await isStale(row.dedupe))) {
+      deps.store.finish(row.id, null, deps.now());
+      deps.onSettled?.(row);
+      return;
+    }
     const item: OutItem = { kind: row.kind, text: deps.redact(row.text), urgent: row.urgent, ...(row.buttons ? { buttons: row.buttons } : {}), ...(row.dedupe ? { dedupe: row.dedupe } : {}), ...(row.managerId ? { managerId: row.managerId } : {}) };
     try {
       const ids = await sendParts(api, chatId, item, pace, opts.quiet?.(deps.now()) ?? false);
@@ -156,7 +160,8 @@ export function createOutbox(deps: OutboxDeps, opts: OutboxOptions = {}): Telegr
     push(item) {
       if (deps.chatId() === null || deps.store.size() >= OUTBOX_MAX || !item.text.trim()) return false;
       // Redacted before it is stored, so a secret never reaches telegram.db; redacted again at send time (M9).
-      const id = deps.store.enqueue({ ...item, text: deps.redact(item.text) }, deps.now());
+      const dedupe = item.dedupe ?? item.newsKey;
+      const id = deps.store.enqueue({ ...item, ...(dedupe ? { dedupe } : {}), text: deps.redact(item.text) }, deps.now());
       if (id === null) return false;
       wake?.();
       return true;

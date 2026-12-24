@@ -3,6 +3,7 @@ import { centralOf } from "../host/central.rules.ts";
 import type { ManagerRecord } from "../host/manager.record.ts";
 import { openTasksDb } from "../tasks/tasks.db.ts";
 import { createBundler } from "./telegram.bundle.ts";
+import type { QueuedItem } from "./telegram.contracts.ts";
 import type { TelegramFollow } from "./telegram.follow.ts";
 import { createGate, newsStore, type NewsStore, type TelegramGate } from "./telegram.gate.ts";
 import type { OwnerLang } from "./telegram.lang.ts";
@@ -14,7 +15,7 @@ import type { Clock, OutItem } from "./telegram.types.ts";
 
 export interface NewsWiringDeps {
   /** The outbox. */
-  push: (item: OutItem) => boolean;
+  push: (item: QueuedItem) => boolean;
   sent: (dedupe: string) => boolean;
   managers: () => readonly ManagerRecord[];
   follow: Pick<TelegramFollow, "awaits" | "sent">;
@@ -47,6 +48,7 @@ export function wireNews(d: NewsWiringDeps): NewsWiring {
     waiting: () => open().waiting(),
     mark: (ids, to) => open().mark(ids, to),
     lastBundleAt: () => open().lastBundleAt(),
+    giveUp: (dedupe, reason) => open().giveUp(dedupe, reason),
   };
   const gate = createGate({ push: d.push, sent: d.sent, now: d.now, managers: d.managers, follow: d.follow, store, redact: d.redact, log: d.log });
   const bundler = createBundler({

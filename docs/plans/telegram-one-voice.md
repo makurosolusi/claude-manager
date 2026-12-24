@@ -36,6 +36,10 @@ Reason texts on the page:
 - off: "Jenis kabar ini Anda matikan"
 - own: "Perubahan Anda sendiri"
 - stale: "Telegram tidak terhubung selama 24 jam"
+- failed: "Tidak sampai: ditolak Telegram"
+- settled: "Sudah beres sebelum terkirim"
+
+The last two are set when the outbox gives a queued message up: its `direct` row, or every row of its bundle, becomes held and never waits again.
 
 ## 2. Gate and data
 - `OutItem.why?: "ask" | "emergency" | "answer" | "order"`.

@@ -37,14 +37,15 @@ const EVERY: CentralNews[] = [
   item({ id: 4, state: "held", reason: "own" }),
   item({ id: 5, state: "held", reason: "stale" }),
 ];
+const GIVEN_UP: CentralNews[] = [item({ id: 8, state: "held", reason: "failed" }), item({ id: 9, state: "held", reason: "settled" })];
 const SENT: CentralNews[] = [item({ id: 6, state: "bundled", reason: null, sentAt: NOW - 60 * 60_000 }), item({ id: 7, state: "direct", reason: "ask" })];
 
 test("every state says in words what became of the item, in both languages", () => {
-  const en = html(EVERY) + html(SENT);
-  for (const word of ["News", "Waits for the next summary", "Central looks at it first", "You turned this kind off", "Your own change", "Telegram was not connected for 24 hours", "Sent in a summary · ", "Sent directly"]) expect(en).toContain(word);
+  const en = html(EVERY) + html(SENT) + html(GIVEN_UP);
+  for (const word of ["News", "Waits for the next summary", "Central looks at it first", "You turned this kind off", "Your own change", "Telegram was not connected for 24 hours", "Not delivered: Telegram refused it", "Already settled before it was sent", "Sent in a summary · ", "Sent directly"]) expect(en).toContain(word);
   setCurrentLang("id");
-  const id = html(EVERY) + html(SENT);
-  for (const word of ["Kabar", "Menunggu rangkuman berikutnya", "Central menilai dulu", "Jenis kabar ini Anda matikan", "Perubahan Anda sendiri", "Telegram tidak terhubung selama 24 jam", "Terkirim dalam rangkuman · ", "Terkirim langsung"]) expect(id).toContain(word);
+  const id = html(EVERY) + html(SENT) + html(GIVEN_UP);
+  for (const word of ["Kabar", "Menunggu rangkuman berikutnya", "Central menilai dulu", "Jenis kabar ini Anda matikan", "Perubahan Anda sendiri", "Telegram tidak terhubung selama 24 jam", "Tidak sampai: ditolak Telegram", "Sudah beres sebelum terkirim", "Terkirim dalam rangkuman · ", "Terkirim langsung"]) expect(id).toContain(word);
 });
 
 test("a row names the manager and project, and keeps the server's order", () => {

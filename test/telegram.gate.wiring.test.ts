@@ -11,7 +11,7 @@ import { machineName } from "../src/host/manager.label.ts";
 import { openTasksDb, tasksDir } from "../src/tasks/tasks.db.ts";
 import { BUNDLE_WAIT_MS } from "../src/telegram/telegram.bundle.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
-import type { PhotoDeps } from "../src/telegram/telegram.contracts.ts";
+import type { PhotoDeps, QueuedItem } from "../src/telegram/telegram.contracts.ts";
 import { createFollow } from "../src/telegram/telegram.follow.ts";
 import { wireNews, type NewsWiringDeps } from "../src/telegram/telegram.gate.wiring.ts";
 import { ownerAlert } from "../src/telegram/telegram.milestone.ts";
@@ -278,6 +278,13 @@ describe("with a Central", () => {
     quiet = false;
     news.tick();
     expect(sent).toHaveLength(1);
+  });
+
+  test("a message the outbox gives up no longer says it was sent", () => {
+    const news = wire();
+    news.push({ kind: "other", text: "Here is the answer.", urgent: true, managerId: "pm", why: "answer" });
+    news.giveUp((sent[0] as QueuedItem).newsKey, "failed");
+    expect(rows()).toMatchObject([{ state: "held", reason: "failed" }]);
   });
 
   test("a news store that cannot be opened sends the news directly and logs it", () => {

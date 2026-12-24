@@ -147,7 +147,12 @@ export interface OutboxDeps {
   onSent?: (item: OutItem, messageIds: number[]) => void;
   /** An item given up after OUTBOX_MAX_ATTEMPTS (kept in the history as not sent). */
   onDropped?: (row: OutRow) => void;
+  /** An item finished unsent because `stale` said it is settled. */
+  onSettled?: (row: OutRow) => void;
 }
+
+/** An item as `push` takes it: `newsKey` is stored as the dedupe key of an item without one, so its news row can be found again. */
+export type QueuedItem = OutItem & { newsKey?: string };
 
 /** A file the bot sent the owner (telegram.photo.ts), as the history records it; `data` is copied for the allowed types only. */
 export interface SentMedia {
@@ -163,7 +168,7 @@ export interface SentMedia {
 /** Sends queued items 1/s to the owner, honouring 429 retry_after and retrying other failures with backoff. */
 export interface TelegramOutbox {
   /** false when dropped (disabled kind, full, duplicate). */
-  push(item: OutItem): boolean;
+  push(item: QueuedItem): boolean;
   start(): void;
   stop(): Promise<void>;
   size(): number;

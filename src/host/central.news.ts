@@ -28,21 +28,44 @@ function prune(db: Database, now: number): void {
   db.query("DELETE FROM central_news WHERE state <> 'waiting' AND COALESCE(sent_at, at) < ?").run(now - NEWS_KEEP_MS);
 }
 
+const BUNDLE_KEY = "bundle:";
+/** The outbox key of a bundle, named after its newest row. */
+export const bundleKey = (lastId: number): string => `${BUNDLE_KEY}${lastId}`;
+
+/**
+ * The outbox gave this message up: its direct row, or every row of that bundle, is held with the reason. `sent_at` stays,
+ * so the gap between bundles holds.
+ */
+export function giveUpNews(db: Database, dedupe: string, reason: "failed" | "settled"): void {
+  if (dedupe.startsWith(BUNDLE_KEY)) {
+    db.query(`UPDATE central_news SET state = 'held', reason = ? WHERE state = 'bundled'
+      AND sent_at = (SELECT sent_at FROM central_news WHERE id = ? AND state = 'bundled')`).run(reason, Number(dedupe.slice(BUNDLE_KEY.length)));
+    return;
+  }
+  db.query("UPDATE central_news SET state = 'held', reason = ? WHERE state = 'direct' AND dedupe = ?").run(reason, dedupe);
+}
+
 /**
  * Stores one item; returns its id, or null when its dedupe key is stored already. A direct item whose manager has the same
- * text still waiting takes that row over, so the bundle does not repeat it.
+ * text still waiting takes that row over, so the bundle does not repeat it; one sent again after it was given up is direct again.
  */
 export function addNews(db: Database, n: NewNews): number | null {
   prune(db, n.at);
   const text = maskText(n.text.trim(), { prose: true }).text.slice(0, NEWS_TEXT_MAX);
   if (n.state === "direct") {
+    // OR IGNORE: another row may hold the key already; then this one keeps its own.
     const taken = db.query<{ id: number }, [number, string | null, string, string]>(`UPDATE central_news SET state = 'direct', at = ?, reason = ?
       WHERE id = (SELECT id FROM central_news WHERE state = 'waiting' AND manager_id = ? AND text = ? ORDER BY id DESC LIMIT 1) RETURNING id`)
       .get(n.at, n.reason ?? null, n.managerId, text);
-    if (taken) return taken.id;
+    if (taken) {
+      db.query("UPDATE OR IGNORE central_news SET dedupe = ? WHERE id = ?").run(n.dedupe ?? null, taken.id);
+      return taken.id;
+    }
   }
   const row = db.query<{ id: number }, [number, string, string, string, string, string, string, string | null, string | null]>(`INSERT INTO central_news
-    (at, project_key, project, manager_id, kind, text, state, reason, dedupe) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(dedupe) DO NOTHING RETURNING id`)
+    (at, project_key, project, manager_id, kind, text, state, reason, dedupe) VALUES (?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(dedupe) DO UPDATE SET state = excluded.state, reason = excluded.reason, at = excluded.at
+      WHERE excluded.state = 'direct' AND central_news.reason IN ('failed','settled') RETURNING id`)
     .get(n.at, n.projectKey, shortLine(n.project), n.managerId, n.kind, text, n.state, n.reason ?? null, n.dedupe ?? null);
   return row?.id ?? null;
 }
