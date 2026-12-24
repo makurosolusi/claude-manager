@@ -139,6 +139,21 @@ describe("the stream", () => {
     expect(shown.at(-1)).toEqual({ rect: PLACE.rect, holes: [], page: PLACE.page });
   });
 
+  test("the answer asks for the sound as music, not as a voice call, which crackles on loud sound", async () => {
+    const plain = FakePeer.prototype.createAnswer;
+    const offered = ["v=0", "m=audio 9 UDP/TLS/RTP/SAVPF 111 63", "a=rtpmap:111 opus/48000/2", "a=fmtp:111 minptime=10;stereo=0;useinbandfec=1", "a=rtpmap:63 red/48000/2", "a=fmtp:63 111/111", ""].join("\r\n");
+    FakePeer.prototype.createAnswer = async () => ({ type: "answer", sdp: offered });
+    try {
+      const peer = await connected();
+      const sent = JSON.parse(asked.find((a) => a.includes("/answer "))!.split("/answer ")[1]!).answer.sdp as string;
+      const wanted = offered.replace("stereo=0;useinbandfec=1", "useinbandfec=1;stereo=1;sprop-stereo=1;maxaveragebitrate=128000");
+      // Both ends go by it: this tab decodes by its own description, the page encodes by the one it is sent.
+      expect([sent, (peer.localDescription as { sdp: string }).sdp]).toEqual([wanted, wanted]);
+    } finally {
+      FakePeer.prototype.createAnswer = plain;
+    }
+  });
+
   test("hidden at once under a layer, and after a stall", async () => {
     const peer = await connected({ ...FAST, lostMs: 60_000 });
     frame!();
