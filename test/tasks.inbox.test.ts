@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { capture, checkTitle, DuplicateRequest, fileRows, listInbox, NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
+import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
-import { INBOX_KEEP_MS, REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
+import { REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
 
 const dirs: string[] = [];
@@ -241,15 +241,16 @@ describe("nudge and prune", () => {
     expect(() => tasksByMessage(d, [1])).toThrow("uuids must be");
   });
 
-  test("prune removes inbox rows older than INBOX_KEEP_MS, logging an unfiled one", () => {
+  test("prune keeps rows for a year, past the habits window, then removes them, logging an unfiled one", () => {
     const d = db();
     cap(d, "u1", "add dark mode to the settings page", NOW);
     cap(d, "u2", "rename the export button to Download", NOW);
     fileRows({ db: d, now: () => NOW }, { ids: [2], action: "question", by: BY });
     const logs: string[] = [];
-    expect(pruneInbox(d, NOW + INBOX_KEEP_MS - 1, (l) => logs.push(l))).toBe(0);
-    expect(pruneInbox(d, NOW + INBOX_KEEP_MS + 1, (l) => logs.push(l))).toBe(2);
+    expect(pruneInbox(d, NOW + 31 * 86_400_000, (l) => logs.push(l))).toBe(0);
+    expect(pruneInbox(d, NOW + INBOX_ROW_KEEP_MS - 1, (l) => logs.push(l))).toBe(0);
+    expect(pruneInbox(d, NOW + INBOX_ROW_KEEP_MS + 1, (l) => logs.push(l))).toBe(2);
     expect(listInbox(d, {})).toHaveLength(0);
-    expect(logs).toEqual(["tasks: pruned 1 unfiled inbox row(s) older than 30 days"]);
+    expect(logs).toEqual(["tasks: pruned 1 unfiled inbox row(s) older than 365 days"]);
   });
 });

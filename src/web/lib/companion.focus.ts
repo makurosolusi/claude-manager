@@ -104,14 +104,7 @@ export function pickFocus(cands: readonly Pick0[], route: string, doc?: DocLike)
  *  `sure` false words a guess as "may be". */
 export const focusLine = (c: FocusContext, sure = true): string => `Owner ${sure ? "is" : "may be"} pointing at: ${c.role} "${c.label.replace(/"/g, "'")}" on ${c.route} (ref ${c.ref})`;
 
-/** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
-const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
-
-/** A sent message as the owner's own words and, apart, the pointing line that was added to it (null when there is none). */
-export function splitPointing(text: string): { text: string; pointing: { line: string; role: string; label: string; sure: boolean } | null } {
-  const m = TRAILING_LINE.exec(text);
-  return m ? { text: text.slice(0, m.index), pointing: { line: m[1]!, role: m[3]!, label: m[4]!, sure: m[2] === "is" } } : { text, pointing: null };
-}
+export { splitPointing } from "../../tasks/pointing.line.ts";
 
 const ASKS_SCREEN = /\b(?:(?:yang|tombol|bagian|tab|kotak|menu|kartu|baris|angka|tulisan|gambar|ikon|halaman) ini|di ?sini|what(?: is|'s) this|this (?:button|part|one|section|card|row|tab|icon|number|field|page|menu|chart)|here)\b/i;
 /** Whether spoken words clearly ask about something on screen; a lone "ini" or "itu" is too common to count. */

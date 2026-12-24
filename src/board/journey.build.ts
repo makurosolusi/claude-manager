@@ -1,4 +1,5 @@
-import { BOUNCE_WHY, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
+import { stripPointing } from "../tasks/pointing.line.ts";
+import { BOUNCE_WHY,type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
 import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import {
   ASKED_MAX, ETA_MIN_RUNS, JOURNEY_EVENTS_MAX, type FateState, type Journey, type JourneyEta, type JourneyEvent, type JourneyState, type JourneyStep, type JourneyStepState, type RoleTime,
@@ -74,6 +75,9 @@ function stepOf(t: Task, runs: TaskRun[], working: boolean): JourneyStep {
   };
 }
 
+const said = (at: number, key: "done" | "checking" | "bounced" | "stuck", what: string, tone: JourneyEvent["tone"]): JourneyEvent =>
+  ({ at, text: TEXT[key](what), tone, say: { key, what } });
+
 /** Plain sentences from the history rows and runs of the request and its steps, newest first, capped. */
 function eventsOf(i: JourneyInput, titles: Map<number, string>): JourneyEvent[] {
   const out: JourneyEvent[] = [];
@@ -81,17 +85,18 @@ function eventsOf(i: JourneyInput, titles: Map<number, string>): JourneyEvent[] 
     const title = titles.get(id) ?? "";
     for (const h of rows) {
       if (h.kind !== "status") continue;
-      if (h.new === "done") out.push({ at: h.at, text: TEXT.done(title), tone: "success" });
-      else if (h.new === "review") out.push({ at: h.at, text: TEXT.checking(title), tone: "info" });
-      else if (h.new === "in_progress" && h.why === BOUNCE_WHY) out.push({ at: h.at, text: TEXT.bounced(title), tone: "warning" });
-      else if (h.new === "blocked") out.push({ at: h.at, text: TEXT.stuck(plain(h.why) || title), tone: "danger" });
+      if (h.new === "done") out.push(said(h.at, "done", title, "success"));
+      else if (h.new === "review") out.push(said(h.at, "checking", title, "info"));
+      else if (h.new === "in_progress" && h.why === BOUNCE_WHY) out.push(said(h.at, "bounced", title, "warning"));
+      else if (h.new === "blocked") out.push(said(h.at, "stuck", plain(h.why) || title, "danger"));
     }
   }
   for (const [id, runs] of i.runs) {
     const title = titles.get(id) ?? "";
     for (const r of runs) {
-      out.push({ at: r.startedAt, text: TEXT.started(helper(r.role), title), tone: "info" });
-      if (r.endedAt !== null && (r.outcome === "failed" || r.outcome === "stalled")) out.push({ at: r.endedAt, text: TEXT.stuck(title), tone: "danger" });
+      const who = helper(r.role);
+      out.push({ at: r.startedAt, text: TEXT.started(who, title), tone: "info", say: { key: "started", who, what: title } });
+      if (r.endedAt !== null && (r.outcome === "failed" || r.outcome === "stalled")) out.push(said(r.endedAt, "stuck", title, "danger"));
     }
   }
   return out.sort((a, b) => b.at - a.at).slice(0, JOURNEY_EVENTS_MAX);
@@ -171,7 +176,7 @@ export function buildJourney(i: JourneyInput): Journey {
   }), now, i.times);
   const updatedAt = Math.max(request.updatedAt, ...steps.map((t) => t.updatedAt), ...allRuns.map((r) => r.endedAt ?? r.startedAt));
   return {
-    requestId: request.id, title: plain(request.title), asked: plain(asked, ASKED_MAX) || plain(request.title, ASKED_MAX), askedAt: request.createdAt, state: CARD_STATE[work.state], work,
+    requestId: request.id, title: plain(request.title), asked: plain(stripPointing(asked ?? ""), ASKED_MAX) ||plain(request.title, ASKED_MAX), askedAt: request.createdAt, state: CARD_STATE[work.state], work,
     steps: rows.map((r) => r.step), done: rows.filter((r) => r.step.state === "done").length, total: rows.length, eta, waiting,
     events: eventsOf(i, titles), updatedAt,
   };

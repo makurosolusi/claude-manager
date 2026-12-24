@@ -16,11 +16,13 @@ import type { TaskDetail, TaskPage } from "../tasks/tasks.types.ts";
 import { cwdOf, fail, ID_MAX, INBOX, inboxArgs, inboxWritePlan, isDocWrite, isObject, str } from "./tasks.api.write.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics, /usual, /inbox,
-///:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
+// /requests, /requests/:id, /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
 // The host validates lengths; this boundary checks shapes only.
 
 const BASE = "/api/tasks";
 const USUAL = `${BASE}/usual`;
+const REQUESTS = `${BASE}/requests`;
+const REQUEST_ITEM = /^\/api\/tasks\/requests\/(\d{1,9})$/;
 const ITEM =/^\/api\/tasks\/(\d{1,9})$/;
 /** One task in short, by its number as people write it (`T-12` or `12`); any other word reaches the 400 that says so. */
 const BRIEF = /^\/api\/tasks\/([^/]{1,40})\/brief$/;
@@ -87,6 +89,16 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
     const project = projectParam(q.get("project"));
     return project ? { verb: "tasks.usual", args: { project } } : fail("project: required");
   }
+  if (path === REQUESTS) {
+    const project = projectParam(q.get("project"));
+    const tz = q.get("tz")?.slice(0, ID_MAX);
+    const before = q.get("before") ?? undefined;
+    if (!project) return fail("project: required");
+    if (!tz) return fail("tz: required, a time zone such as Asia/Makassar");
+    return { verb: "tasks.requests", args: { project, tz, before } };
+  }
+  const request = REQUEST_ITEM.exec(path);
+  if (request) return { verb: "tasks.request", args: { id: Number(request[1]) } };
   if (path === INBOX) return inboxArgs(q, projectParam(q.get("project")));
   const brief = BRIEF.exec(path);
   if (brief) return /^(?:t-)?\d{1,9}$/i.test(brief[1]!) ? { verb: "tasks.get", args: { id: Number(brief[1]!.replace(/^t-/i, "")) } } : fail("task: expected its number, such as T-12");

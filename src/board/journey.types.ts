@@ -21,6 +21,12 @@ export interface JourneyEvent {
   at: number;
   text: string;
   tone: "info" | "success" | "warning" | "danger";
+  /**
+   * The same sentence as a key and its params, for the page to word in its own language; absent from an older host.
+   * `done {what}`, `checking {what}`, `bounced {what}`, `stuck {what}`, `started {who, what}` (`who`: Checker | Builder | Helper).
+   * `approval {what}` (what = the tool) is the sixth template; it words `Journey.waiting`, so no event carries it.
+   */
+  say?: { key: string; what?: string; who?: string };
 }
 
 /** Time left in whole minutes from measured run times; `partial` = at least (some step has too few measured runs). */

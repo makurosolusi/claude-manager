@@ -1,0 +1,30 @@
+// The line the composer adds to a message to say what the owner points at (`focusLine`, web/lib/companion.focus.ts), read back
+// and taken out again. Pure: the host and the page both use it.
+
+/** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
+const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
+
+/** A sent message as the owner's own words and, apart, the pointing line that was added to it (null when there is none). */
+export function splitPointing(text: string): { text: string; pointing: { line: string; role: string; label: string; sure: boolean } | null } {
+  const m = TRAILING_LINE.exec(text);
+  return m ? { text: text.slice(0, m.index), pointing: { line: m[1]!, role: m[3]!, label: m[4]!, sure: m[2] === "is" } } : { text, pointing: null };
+}
+
+const OPENING = ["[Owner is pointing at: ", "[Owner may be pointing at: "];
+/** A whole pointing line anywhere in stored text (several messages joined). */
+const WHOLE_LINE = /^\[Owner (?:is|may be) pointing at: [^\n]*\(ref [^\n]*\)\]$/gm;
+
+/** The last line of a text that a length cap cut inside the pointing line, also inside its first words. */
+const cutStart = (text: string): number => {
+  const at = text.lastIndexOf("\n\n[");
+  if (at < 0) return -1;
+  const tail = text.slice(at + 2);
+  return !tail.includes("\n") && OPENING.some((o) => tail.startsWith(o) || (tail.length >= "[Own".length && o.startsWith(tail))) ? at : -1;
+};
+
+/** Stored text with every pointing line gone: at its end, in the middle, or cut off by a length cap. */
+export function stripPointing(text: string): string {
+  const whole = text.replace(WHOLE_LINE, "");
+  const cut = cutStart(whole);
+  return (cut < 0 ? whole : whole.slice(0, cut)).replace(/\n{3,}/g, "\n\n").trim();
+}

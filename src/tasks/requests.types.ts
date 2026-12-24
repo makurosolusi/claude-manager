@@ -1,0 +1,20 @@
+// The read side of "Your requests" (docs/plans/your-requests-build.md). Plain data, shared by the host and the page.
+
+import type { Journey, JourneyEvent, JourneyState } from "../board/journey.types.ts";
+import type { TaskStatus } from "./tasks.types.ts";
+
+export type RequestState = JourneyState | "received" | "checking" | "cancelled" | "later" | "kept";
+export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen";
+export interface RequestDecision { act: DecisionAct; by: "owner"|"manager"|"host"; at: number; until?: number; why?: string }
+export interface RequestRow {
+  key: string; // "T:12", or "M:34" when unfiled
+  id: number|null; managerId: string|null; chatOpen: boolean;
+  title: string; label: string|null; state: RequestState; status: TaskStatus|null;
+  askedAt: number; updatedAt: number; closedAt: number|null;
+  done: number; total: number; waiting: number; unverified: boolean;
+  last: JourneyEvent|null; decision?: RequestDecision; // stage 2
+}
+export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
+export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz
+export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[] } // first page only
+export interface RequestDetail { journey: Journey; messages: { managerId: string; at: number; text: string }[]; decisions?: RequestDecision[]; result?: string|null }
