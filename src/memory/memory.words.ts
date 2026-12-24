@@ -36,7 +36,7 @@ export const tokensOf = (text: string): string[] => fold(text).match(/[\p{L}\p{N
 const PREFIXES = /^(?:meng|meny|mem|men|me|peng|peny|pem|pen|pe|ber|ter|di)(?=\p{L}{4})/u;
 const SUFFIXES = /(?<=\p{L}{4})(?:kan|nya|an)$/u;
 /** A word without its Indonesian affixes: "dibatasi" and "batas", "dicadangkan" and "cadangan" share a stem. */
-const stem = (w: string): string => w.replace(PREFIXES, "").replace(SUFFIXES, "");
+export const stem = (w: string): string => w.replace(PREFIXES, "").replace(SUFFIXES, "");
 
 /** Which of the (folded) words start a word of the text, as written or both without their affixes. */
 export function matched(tokens: readonly string[], words: readonly string[]): string[] {
@@ -52,6 +52,13 @@ export const held = (tokens: readonly string[], words: readonly string[]): numbe
 
 /** How much a word found in `found` of `of` items says: the rarer, the more. */
 export const rarity = (of: number, found: number): number => Math.log(1 + of / Math.max(1, found));
+
+/** BM25's textbook values: K1, how fast further weight stops counting; B, how much of the length is held against a text. */
+const K1 = 1.2;
+const B = 0.75;
+
+/** A long text holds many words by chance: what its words say counts less the longer it is than the average. 1 at the average. */
+export const lengthWeight = (length: number, average: number): number => (K1 + 1) / (1 + K1 * (1 - B + (B * length) / Math.max(1, average)));
 
 /** At most TEXT_MAX characters of `text` as one line, from where most of the words stand together. */
 export function around(text: string, words: readonly string[]): string {
