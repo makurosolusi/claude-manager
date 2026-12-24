@@ -25,7 +25,7 @@ import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, w
 import type { LiveChild as Live, ModLaunch, RegistryDeps } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { nameSession } from "./session.name.ts";
-import { noteWaiting } from "./manager.takeback.ts";
+import { dropRead, noteWaiting } from "./manager.takeback.ts";
 import { spawnMode } from "./task.mode.ts";
 import { loadCarried } from "./workers.carry.ts";
 import { writeUnsafeFile } from "./workers.registry.ts";
@@ -332,7 +332,8 @@ export abstract class RegistryCore extends RegistryBase {
   }
 
   private refresh(rec: ManagerRecord, live: Live, force = false): void {
-    this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force);
+    const read = dropRead(rec, live);
+    this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force || read);
   }
 
   private onChildEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
@@ -374,6 +375,7 @@ export abstract class RegistryCore extends RegistryBase {
     const unread = live.child.unreadTurns();
     Object.assign(rec, { exit: record, pid: null });
     if (unread.length && !message) requeueTurns(rec, rec.note, unread, this.log, live.child.mapState.parts); // a message is never kept as a note: the peers queue has it
+    dropRead(rec, live);
     this.setStatus(rec, status, true);
     this.runExitHooks(rec, exit, { ...(message ? { message } : {}), openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent, first: live.first });
   }

@@ -3,6 +3,7 @@ import type { TurnParts, TurnTail } from "../managers/turn.parts.ts";
 import { detectOrder } from "../policy/policy.orders.detect.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { revokeOrder } from "../policy/policy.orders.ts";
+import type { ManagerRecord } from "./manager.record.ts";
 import type { LiveChild } from "./manager.types.ts";
 import { dropOwnerWords } from "./owner.words.ts";
 
@@ -21,6 +22,25 @@ export function noteWaiting(live: LiveChild, uuid: string, text: string, app: bo
   const waits = (live.waits ??= new Map());
   waits.set(uuid, text);
   if (waits.size > WAITS_MAX) waits.delete(waits.keys().next().value!);
+}
+
+/** Puts a message of his, as written to the chat, on the record until it is read (`dropRead`). Listing never sends anything. */
+export function listWaiting(rec: ManagerRecord, uuid: string, text: string, images: number): void {
+  rec.waiting = [...(rec.waiting ?? []).filter((w) => w.uuid !== uuid), { uuid, text, ...(images ? { images } : {}) }];
+}
+
+/**
+ * Takes off the record's list what the child read or gave back. One that ended without reading it keeps it listed while it is in the
+ * pending note (`rec.unread`). True when the list changed.
+ */
+export function dropRead(rec: ManagerRecord, live: LiveChild): boolean {
+  if (!rec.waiting) return false;
+  const held = new Set([...live.child.unreadTurns().map((t) => t.uuid), ...(rec.unread?.uuids ?? [])]);
+  const left = rec.waiting.filter((w) => held.has(w.uuid));
+  if (left.length === rec.waiting.length) return false;
+  if (left.length) rec.waiting = left;
+  else delete rec.waiting;
+  return true;
 }
 
 /** The text of message `uuid` when it may be taken back, else null. A child taken over from the last host knows only what was not read yet. */

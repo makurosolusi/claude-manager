@@ -46,6 +46,23 @@ describe("E13: asking for it back", () => {
   });
 });
 
+describe("a message that waits, after he left the page", () => {
+  test("is listed again in the order sent, once, until it is read; opening the page sends nothing", async () => {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "waiting.probe.ts")], { stdout: "pipe", stderr: "inherit" });
+    const got = JSON.parse((await new Response(p.stdout).text()).trim().split("\n").at(-1)!) as Record<string, { text: string; back?: string; error?: string; pictures?: number; bare?: true }[]> & { words: string; sends: number };
+    const texts = (rows: { text: string }[]) => rows.map((r) => r.text.split("\n")[0]);
+    expect(texts(got.sameTab!)).toEqual(["first words", "second", "third"]);
+    expect(texts(got.back!)).toEqual(["first words", "second", "third"]);
+    expect(got.back![1]).toMatchObject({ pictures: 2, bare: true });
+    expect(got.taken!.map((r) => r.back)).toEqual([undefined, undefined, "done"]); // taken back here: it stays until he dismisses it
+    expect(texts(got.read!)).toEqual(["second", "third"]);
+    expect(got.kept![0]).toMatchObject({ error: "Not read yet. It goes with your next message.", bare: true });
+    expect(got.words).toBe("second");
+    expect(texts(got.delivered!)).toEqual(["third"]);
+    expect(got.sends).toBe(1);
+  });
+});
+
 describe("E14: not sent yet", () => {
   const map = new Map<string, string>();
   const box = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k), key: (i: number) => [...map.keys()][i] ?? null, get length() { return map.size; } };

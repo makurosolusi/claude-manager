@@ -21,6 +21,7 @@ import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
 import { forgetVault } from "./vault.ts";
 import { saveCarried } from "./workers.carry.ts";
 import { forgetOwnerWords, noteOwnerWords, ownerWordsOf } from "./owner.words.ts";
+import { listWaiting } from "./manager.takeback.ts";
 
 /** Characters a pending note keeps; older text is cut first, so the newest note always survives. */
 export const NOTE_MAX_CHARS = 8 * 1024;
@@ -146,6 +147,10 @@ export abstract class RegistryDelivery extends TerminalChildren {
     // The note's unread turns had images: they go first, as they came before this turn.
     const carried = this.takeNote(rec, uuid);
     this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); // persists through the status change
+    if (tail?.his) {
+      listWaiting(rec, uuid, turn.body.slice(-tail.chars), images?.length ?? 0); // his words and pictures, without the note ahead
+      this.setStatus(rec, rec.status, true);
+    }
     if (from === "owner" && text) this.titleFromPrompt(rec, text);
   }
 
