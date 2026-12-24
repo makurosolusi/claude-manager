@@ -24,7 +24,7 @@ describe("an answer a manager gave", () => {
   });
 
   test("a known one shows its name, marked as not the owner's answer, everywhere", async () => {
-    const off = subscribeManagerRows({ on: () => () => {} } as never, () => {}, { fetchRows: async () => [{ id: ID, callName: "parrot" }] as never, doc: { visibilityState: "hidden", addEventListener() {}, removeEventListener() {} } as never, timers: { setTimeout: () => 0, clearTimeout() {} } as never });
+    const off = subscribeManagerRows({ on: () => () => {} } as never, () => {}, { fetchRows: async () => [{ id: ID, callName: "parrot", status: "waiting" }] as never, doc: { visibilityState: "hidden", addEventListener() {}, removeEventListener() {} } as never, timers: { setTimeout: () => 0, clearTimeout() {} } as never });
     await Bun.sleep(0);
     try {
       const row = approvalAnswer(approval, {});

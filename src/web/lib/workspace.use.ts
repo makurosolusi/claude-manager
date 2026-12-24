@@ -51,10 +51,11 @@ type HistoryPage = { items: HistoryItem[]; next: string | null };
 let lastLive: ManagersList | undefined;
 
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
-export function useRecents(root: string | undefined): Recents & { reload: () => void } {
+export function useRecents(root: string | undefined): Recents & { reload: () => void; /** The live list was read since this mount: only then does a chat that is not in it not exist. */ fresh: boolean } {
   const [all, setAll] = useState<ManagerRow[]>(lastLive?.managers ?? []);
   const [terminal, setTerminal] = useState<OutsideSession[]>(lastLive?.others ?? []);
   const [liveRead, setLiveRead] = useState(lastLive !== undefined);
+  const [fresh, setFresh] = useState(false);
   const [tick, setTick] = useState(0);
   const first = useApi<HistoryPage>(root ? "/api/workspace/history" : null, { root }, tick);
   const page = first.stale ? undefined : first.data; // never another project's chats
@@ -67,7 +68,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
     (e: unknown) => console.warn(`recents unavailable: ${(e as Error).message}`),
   ), [root]);
   useEffect(() => {
-    void loadLive().then(() => setLiveRead(true));
+    void loadLive().then(() => { setLiveRead(true); setFresh(true); });
     return startVisiblePoll(() => loadLive(pollManagers), nextPollMs);
   }, [loadLive]);
   useEffect(() => { if (first.error) console.warn(`history unavailable: ${first.error.message}`); }, [first.error]);
@@ -84,7 +85,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const live = open.filter((m) => within(m.cwd, root));
   const held = new Set(all.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
-    live, all: open, terminal, past: [...(page?.items ?? []), ...(later?.items ?? [])].filter((h) => !held.has(h.sessionId)).map(asPast), loaded: settled.current, more: !!next,
+    live, all: open, terminal, past: [...(page?.items ?? []), ...(later?.items ?? [])].filter((h) => !held.has(h.sessionId)).map(asPast), loaded: settled.current, fresh, more: !!next,
     loadMore, reload: () => { setOlder(undefined); setTick((n) => n + 1); void loadLive(); },
   };
 }
