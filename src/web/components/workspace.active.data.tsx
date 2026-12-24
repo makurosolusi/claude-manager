@@ -19,6 +19,7 @@ import { CENTRAL_NAME, isCentralRow } from "@/lib/central.ts";
 import { chatDraftKey, clearDraft } from "@/lib/chat.draft.ts";
 import { useChatKeys } from "@/lib/chat.keys.ts";
 import { useChatLocate } from "@/lib/chat.locate.ts";
+import { takeReply } from "@/lib/chat.reply.ts";
 import { useChatPlace } from "@/lib/chat.place.ts";
 import { approvalIdsInChat } from "@/lib/chat.system.ts";
 import { useWidgetShown } from "@/lib/dock.running.ts";
@@ -99,7 +100,7 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
     const back = out.take(key);
     if (!back) return null;
     const before = attach.restore(back.images);
-    const text = shiftMarks(back.text, back.images.length, before);
+    const text = shiftMarks(takeReply(id, back.text), back.images.length, before);
     setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
     return { uuid: back.uuid, text };
   }

@@ -1,0 +1,57 @@
+import type { PendingSend } from "@/components/manager.session.actions.tsx";
+import { PictureText } from "@/components/chat.picture.mark.tsx";
+import { SentText } from "@/components/pointing.chip.tsx";
+import { MentionText } from "@/components/workspace.mention.chips.tsx";
+import { UserBubble } from "@/components/workspace.message.tsx";
+import { QueuedLine } from "@/components/workspace.queue.tsx";
+import { words } from "../../lang/lang.ts";
+
+// His messages that are on their way, or did not get there, under the conversation.
+
+const SAY = words(
+  {
+    withImages: (n: number) => `With ${n === 1 ? "1 image" : `${n} images`}`, unconfirmed: "Not confirmed", notSent: "Not sent",
+    retry: "Try again", edit: "Edit", dismiss: "Dismiss", unsent: (n: number) => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`,
+  },
+  {
+    withImages: (n) => `Dengan ${n} gambar`, unconfirmed: "Belum pasti terkirim", notSent: "Belum terkirim",
+    retry: "Coba lagi", edit: "Ubah", dismiss: "Tutup", unsent: (n) => `${n} gambar tidak terkirim.`,
+  },
+);
+
+const ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+
+/** What a failed send says about its images (Try again sends them, Edit puts them back in the message box). */
+export const unsentImages = (n: number): string => SAY().unsent(n);
+
+interface Props {
+  pending: readonly PendingSend[];
+  running: boolean;
+  /** Who reads them. */
+  name: string;
+  known?: (path: string) => boolean;
+  onDismissPending: (key: string) => void;
+  onRetryPending?: (key: string) => void;
+  onEditPending?: (key: string) => void;
+  onTakeBack?: (key: string, change: boolean) => void;
+}
+
+export function PendingBubbles({ pending, running, name, known, onDismissPending, onRetryPending, onEditPending, onTakeBack }: Props) {
+  const t = SAY();
+  return pending.map((p) => (
+    <li key={p.key}>
+      <UserBubble images={p.images}><SentText text={p.text} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
+      {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
+      <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
+        {p.error ? (
+          <span className="text-tone-danger-fg">
+            {p.unconfirmed ? t.unconfirmed : t.notSent}: {p.error}{p.imageCount && !p.unconfirmed ? ` ${unsentImages(p.imageCount)}` : ""}
+            {onRetryPending && !p.bare && <button type="button" className={ACT} onClick={() => onRetryPending(p.key)}>{t.retry}</button>}
+            {onEditPending && !p.unconfirmed && <button type="button" className={ACT} onClick={() => onEditPending(p.key)}>{t.edit}</button>}
+            <button type="button" className={ACT} onClick={() => onDismissPending(p.key)}>{t.dismiss}</button>
+          </span>
+        ) : <QueuedLine message={p} running={running} name={name} onTakeBack={onTakeBack && ((change) => onTakeBack(p.key, change))} onEdit={onEditPending && (() => onEditPending(p.key))} onDismiss={() => onDismissPending(p.key)} />}
+      </p>
+    </li>
+  ));
+}

@@ -7,6 +7,7 @@ import { isChatPath, parseHash, withParams } from "@/lib/hash.route.ts";
 import { splitQuote } from "@/lib/selection.actions.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
+import { splitReply, type Reply as ReplyQuote } from "../../tasks/reply.line.ts";
 
 // What the owner points at, as he sees it: a chip at the composer before sending, and under his words in the sent bubble.
 
@@ -14,11 +15,13 @@ const SAY = words(
   {
     pointing: "Pointing at", maybe: "May be pointing at", about: "About", remove: "Remove what you point at",
     quoted: (quote: string) => `Go to what you quoted: ${quote}`,
+    ownMessage: "Your message", managerMessage: "The manager's message",
     quick: ["Where does it stand?", "What is still missing?", "What do you need from me?"],
   },
   {
     pointing: "Menunjuk", maybe: "Mungkin menunjuk", about: "Tentang", remove: "Hapus yang Anda tunjuk",
     quoted: (quote) => `Buka bagian yang Anda kutip: ${quote}`,
+    ownMessage: "Pesan Anda", managerMessage: "Pesan manager",
     quick: ["Sampai mana?", "Apa yang masih kurang?", "Apa yang perlu dari saya?"],
   },
 );
@@ -74,14 +77,30 @@ function QuoteBack({ quote, find }: { quote: string; find: string }) {
   return <button type="button" onClick={go} aria-label={SAY().quoted(quote)} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
 
-/** A sent message's text: a leading quote from the chat links back to its place, a trailing pointing line is a quiet chip; `children` renders the words. */
-export function SentText({ text, children }: { text: string; children: (words: string) => ReactNode }) {
+/** The message he replied to, over his own words. */
+function RepliedTo({ reply }: { reply: ReplyQuote }) {
+  const t = SAY();
+  return (
+    <span data-reply-to={reply.id} className="mb-1.5 block border-l-2 pl-2.5 text-sm text-muted-foreground">
+      <span className="block text-xs font-medium">{reply.mine ? t.ownMessage : t.managerMessage}</span>
+      <span className="line-clamp-3">{reply.quote}</span>
+    </span>
+  );
+}
+
+/**
+ * A sent message's text: a reply shows what it answers, a leading quote from the chat links back to its place (not when
+ * `unlinked`: a message still on its way has no place yet), a trailing pointing line is a quiet chip; `children` renders the words.
+ */
+export function SentText({ text, unlinked, children }: { text: string; unlinked?: boolean; children: (words: string) => ReactNode }) {
   const { text: said, pointing } = splitPointing(text);
-  const quoted = splitQuote(said);
-  const rest = quoted ? quoted.rest : said;
-  if (!pointing && !quoted) return <>{children(text)}</>;
+  const { reply, text: own } = splitReply(said);
+  const quoted = reply || unlinked ? null : splitQuote(said);
+  const rest = quoted ? quoted.rest : own;
+  if (!pointing && !quoted && !reply) return <>{children(text)}</>;
   return (
     <>
+      {reply && <RepliedTo reply={reply} />}
       {quoted && <QuoteBack quote={quoted.quote} find={quoted.find} />}
       {rest && children(rest)}
       {pointing && <Pointed pointing={pointing} />}
