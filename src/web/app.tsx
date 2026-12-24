@@ -21,7 +21,7 @@ import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
-import { useHashRoute } from "@/lib/hash.route.ts";
+import { isChatPath, useHashRoute } from "@/lib/hash.route.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../lang/lang.ts";
 
@@ -75,8 +75,8 @@ export function App() {
   // Division managers' nicknames and faces depend on which divisions exist; set the order before any page renders a manager.
   const divisions = useApi<DivisionsResponse>("/api/divisions", {}, dataVersion).data?.items;
   if (divisions) setDivisionOrder(divisions.filter((d) => !d.implicit).map((d) => d.id));
-  // The Workspace is an app of its own: icon-only sidebar, no top bar or footer, and it owns the whole height.
-  const full = path === "/workspace";
+  // A chat page (Workspace, Central) is an app of its own: icon-only sidebar, no top bar or footer, and it owns the whole height.
+  const full = isChatPath(path);
   // The Inbox keeps the shell but fills the rest of the window: its panes scroll, the page does not, so no footer either.
   const fill = path === INBOX_PATH;
   const canToggle = sidebar.canToggle && !full;

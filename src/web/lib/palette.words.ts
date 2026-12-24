@@ -19,6 +19,7 @@ export function otherWordScore(q: string, words: string | undefined): number {
 export const PAGE_WORDS: Record<string, string> = {
   "/workspace": "beranda kerja ruang obrolan chat proyek berkas dokumen arsip diarsipkan perubahan pratinjau",
   "/workspace?view=tasks": "tugas pekerjaan daftar papan permintaan",
+  "/central": "pusat rekan semua proyek diskusi strategi",
   "/browser": "peramban situs web internet halaman",
   "/inbox": "kotak masuk obrolan percakapan pesan surat",
   "/messages": "pesan butuh jawaban izin pertanyaan",
