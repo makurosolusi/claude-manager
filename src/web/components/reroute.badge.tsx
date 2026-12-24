@@ -4,13 +4,25 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { rerouteChipLabel, rerouteHint, rerouteMarkNote, rerouteNote } from "@/lib/reroute.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    badge: "rerouted", chip: (count: string, hint: string) => `${count} requests were served by a model other than the one requested. ${hint}`,
+    link: (hint: string) => `${hint} Open Sessions to find them.`,
+  },
+  {
+    badge: "dialihkan", chip: (count, hint) => `${count} permintaan dijawab model lain dari yang diminta. ${hint}`,
+    link: (hint) => `${hint} Buka Sessions untuk menemukannya.`,
+  },
+);
 
 /** Warning badge for a request served by another model than requested; hover/focus shows both models. */
 export function RerouteBadge({ requested, served }: { requested: string; served: string }) {
   return (
     <Tooltip focusable content={rerouteNote(requested, served)}>
       <ToneBadge tone="warning" icon={Shuffle}>
-        rerouted
+        {SAY().badge}
       </ToneBadge>
     </Tooltip>
   );
@@ -19,7 +31,7 @@ export function RerouteBadge({ requested, served }: { requested: string; served:
 /** "N rerouted" warning chip for a session header; the tooltip explains what rerouted means. */
 export function RerouteChip({ count }: { count: number }) {
   return (
-    <Tooltip focusable side="bottom" className="max-w-full" content={`${fmtInt(count)} requests were served by a model other than the one requested. ${rerouteHint()}`}>
+    <Tooltip focusable side="bottom" className="max-w-full" content={SAY().chip(fmtInt(count), rerouteHint())}>
       <ToneBadge tone="warning" icon={Shuffle}>
         {rerouteChipLabel(count)}
       </ToneBadge>
@@ -49,7 +61,7 @@ export function ReroutedCount({ count, total }: { count: number; total?: number 
 /** KPI hint "N rerouted" linking to the page where the sessions can be inspected; same tooltip copy as the other markers. */
 export function ReroutedLink({ count, href }: { count: number; href: string }) {
   return (
-    <Tooltip content={`${rerouteHint()} Open Sessions to find them.`} side="bottom" className="max-w-full">
+    <Tooltip content={SAY().link(rerouteHint())} side="bottom" className="max-w-full">
       <a href={href} className={`inline-flex items-center gap-1 rounded-sm max-sm:min-h-11 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring ${TONE_CLASSES.warning.text}`}>
         <Shuffle aria-hidden className="size-3" />
         {rerouteChipLabel(count)}

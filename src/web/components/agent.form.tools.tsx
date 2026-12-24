@@ -5,6 +5,20 @@ import { FOCUS, Group, ErrorText, Hint, describe } from "@/components/agent.form
 import { MCP_RE, parseMcpList, type FormState, type ToolsMode } from "@/lib/agent.form.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    legend: "Tools", mode: "Tools mode", allBlocked: "All tools except the blocked ones", allButAgent: "All tools except Agent", only: "Only these",
+    blocked: "Blocked tools", mcp: "MCP tools", mcpHint: "Comma or newline separated: mcp__server or mcp__server__tool. Press Enter to add.",
+    remove: (name: string) => `Remove ${name}`,
+  },
+  {
+    legend: "Alat", mode: "Mode alat", allBlocked: "Semua alat kecuali yang diblokir", allButAgent: "Semua alat kecuali Agent", only: "Hanya yang ini",
+    blocked: "Alat yang diblokir", mcp: "Alat MCP", mcpHint: "Pisahkan dengan koma atau baris baru: mcp__server atau mcp__server__tool. Tekan Enter untuk menambahkan.",
+    remove: (name) => `Hapus ${name}`,
+  },
+);
 
 interface Props {
   state: FormState;
@@ -40,7 +54,8 @@ const flip = (list: string[], t: string) => (list.includes(t) ? list.filter((x) 
 export function ToolFields({ state, set, knownTools, error, mcpError, onTouch, showBlocked, toolsMark, blockedMark }: Props) {
   const id = useId();
   const [draft, setDraft] = useState("");
-  const modes: [ToolsMode, string][] = [["all", showBlocked ? "All tools except the blocked ones" : "All tools except Agent"], ["only", "Only these"]];
+  const say = SAY();
+  const modes: [ToolsMode, string][] = [["all", showBlocked ? say.allBlocked : say.allButAgent], ["only", say.only]];
   const commit = () => {
     const add = parseMcpList(draft);
     if (add.length) set({ mcp: [...new Set([...state.mcp, ...add])] });
@@ -48,8 +63,8 @@ export function ToolFields({ state, set, knownTools, error, mcpError, onTouch, s
     onTouch();
   };
   return (
-    <Group id={id} legend="Tools" error={error} action={toolsMark}>
-      <div role="radiogroup" aria-label="Tools mode" className="flex flex-wrap gap-x-4 gap-y-2">
+    <Group id={id} legend={say.legend} error={error} action={toolsMark}>
+      <div role="radiogroup" aria-label={say.mode} className="flex flex-wrap gap-x-4 gap-y-2">
         {modes.map(([m, label]) => (
           <label key={m} className="inline-flex min-h-6 max-sm:min-h-11 cursor-pointer items-center gap-1.5 text-sm">
             <input type="radio" name={`${id}-mode`} checked={state.toolsMode === m} onChange={() => { onTouch(); set({ toolsMode: m }); }} className={cn("accent-primary", FOCUS)} />{label}
@@ -58,7 +73,7 @@ export function ToolFields({ state, set, knownTools, error, mcpError, onTouch, s
       </div>
       {state.toolsMode === "all" && showBlocked && (
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">Blocked tools</span>{blockedMark}</div>
+          <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">{say.blocked}</span>{blockedMark}</div>
           <ToolGrid known={knownTools} checked={state.blocked} onToggle={(t) => { onTouch(); set({ blocked: flip(state.blocked, t) }); }} />
         </div>
       )}
@@ -66,18 +81,18 @@ export function ToolFields({ state, set, knownTools, error, mcpError, onTouch, s
         <>
           <ToolGrid known={knownTools} checked={state.tools} onToggle={(t) => { onTouch(); set({ tools: flip(state.tools, t) }); }} />
           <div className="flex flex-col gap-1.5">
-            <label htmlFor={`${id}-mcp`} className="text-xs font-medium">MCP tools</label>
+            <label htmlFor={`${id}-mcp`} className="text-xs font-medium">{say.mcp}</label>
             <Input id={`${id}-mcp`} value={draft} placeholder="mcp__github__create_issue" spellCheck={false} autoComplete="off" className="font-mono"
               aria-invalid={!!mcpError} aria-describedby={describe(`${id}-mcp`, mcpError)} onChange={(e) => setDraft(e.target.value)} onBlur={commit}
               onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); commit(); } }} />
-            <Hint id={`${id}-mcp`}>Comma or newline separated: mcp__server or mcp__server__tool. Press Enter to add.</Hint>
+            <Hint id={`${id}-mcp`}>{say.mcpHint}</Hint>
             <ErrorText id={`${id}-mcp`} error={mcpError} />
             {state.mcp.length > 0 && (
               <ul className="flex flex-wrap gap-1.5">
                 {state.mcp.map((m) => (
                   <li key={m} className={cn("inline-flex items-center gap-1 rounded-sm border py-0.5 pr-0.5 pl-1.5 font-mono text-xs", !MCP_RE.test(m) && "border-destructive")}>
                     {m}
-                    <button type="button" aria-label={`Remove ${m}`} onClick={() => set({ mcp: state.mcp.filter((x) => x !== m) })} className={cn("rounded-sm p-0.5 hover:bg-accent", FOCUS)}><X aria-hidden className="size-3" /></button>
+                    <button type="button" aria-label={say.remove(m)} onClick={() => set({ mcp: state.mcp.filter((x) => x !== m) })} className={cn("rounded-sm p-0.5 hover:bg-accent", FOCUS)}><X aria-hidden className="size-3" /></button>
                   </li>
                 ))}
               </ul>

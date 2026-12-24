@@ -39,7 +39,7 @@ const SAY = words(
     pinned: (model) => `dikunci ${model}`, lastWorked: "Terakhir bekerja", ready: "Siap, belum dipakai dalam 30 hari",
     select: (name) => `Pilih ${name}`, mainAgent: "Agent utama", hiredAs: (name) => `Direkrut sebagai ${name}`, teamsOf: (name) => `Tim ${name}`,
     team: "Tim", addTeam: "Tambah ke tim", forName: (name) => `untuk ${name}`, inMonth: "dalam 30 hari", unusedMonth: "Belum dipakai dalam 30 hari", peekAt: (name) => `Intip ${name}`, peek: "Intip",
-    presence: { idle: "Menganggur", working: "Bekerja", waiting: "Menunggu Anda", offline: "Luring" },
+    presence: { idle: "Menganggur", working: "Bekerja", waiting: "Menunggu Anda", offline: "Offline" },
   },
 );
 /** The words of the "Working / Idle" pill. */
