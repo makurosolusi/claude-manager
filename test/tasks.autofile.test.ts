@@ -6,6 +6,7 @@ import { requestReader } from "../src/board/journey.host.ts";
 import { openTaskCount } from "../src/host/crash.cut.ts";
 import { drivableTasks } from "../src/host/drive.wake.ts";
 import { autofile, AUTOFILE_QUIET_MS, HOST_FILER, hostTitle, turnEnded } from "../src/tasks/tasks.autofile.ts";
+import { replyBlock } from "../src/tasks/reply.line.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { capture, fileRows, listInbox } from "../src/tasks/tasks.inbox.ts";
@@ -51,6 +52,14 @@ describe("autofile", () => {
     expect(states(again)).toEqual([{ state: "filed", by: HOST_FILER }]);
     expect(listHistory(again, task!.id).items.some((h) => h.why === "owner request")).toBe(true);
     expect([s.reg.sent, s.reg.notes, s.reg.held, s.logs]).toEqual([[], [], [], []]);
+  });
+
+  test("titles a reply by his words, never by the quote", () => {
+    const s = setup();
+    say(s.db, "u1", `${replyBlock({ id: "msg_1", mine: false, at: null, text: "The export button is broken on Safari." })}add a logout button to the header`);
+    turnEnded(s.db, MID, ENDED);
+    s.run();
+    expect(tasksOf(s.db).map((t) => t.title)).toEqual(["add a logout button to the header"]);
   });
 
   test("leaves a running turn, rows written after the last turn, a chat without a turn, and other channels", () => {

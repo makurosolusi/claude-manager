@@ -4,6 +4,7 @@ import { isSaid, toMessage } from "../managers/transcript.read.ts";
 import { MESSAGE_TURN_HEAD, outsideMessageTurns } from "../peers/peers.turn.text.ts";
 import { ownWords } from "../policy/own.words.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { stripReply } from "../tasks/reply.line.ts";
 
 // What of a transcript may be searched: the owner's own words and the managers' answers. Never tool output, thinking, app notes,
 // commands, workers' reports, nor another person's words (a message turn is left out whole, with the answer that repeats them).
@@ -57,7 +58,7 @@ export function saidReader(state: SaidState): { take: (line: Buffer, offset: num
       // A slash command reads as "/name" in the chat, but it is nothing he said.
       const content = (entry.message as { content?: unknown } | undefined)?.content;
       const command = typeof content === "string" && commandLine(content) !== undefined;
-      const words = m.role === "user" ? (command ? "" : ownWords(m.text)) : m.text.trim();
+      const words = m.role === "user" ? (command ? "" : ownWords(stripReply(m.text))) : m.text.trim();
       if (!words) return null;
       if (m.role === "user") near = m.id;
       const ts = Date.parse(m.ts);
