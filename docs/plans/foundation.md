@@ -15,7 +15,7 @@ So a better note is no fix. It must be part of the product, reach everyone, and 
 
 ## What we build
 
-**A. One text, one place, everyone.** `src/roles/foundation.ts` holds `FOUNDATION`, at most 900 characters:
+**A. One text, one place, everyone.** `src/roles/foundation.ts` holds `FOUNDATION`, at most 1050 characters:
 
 > ## Foundation (comes before every other product rule)
 > You build smart software with smart features that never burden its user. Before you plan, build, review or report, ask: what must the user do, decide, read, wait for or remember because of this? The answer should be "nothing".
@@ -23,6 +23,7 @@ So a better note is no fix. It must be part of the product, reach everyone, and 
 > - Solve the problem, don't announce it. A warning, a limit or an instruction shown to the user is unfinished work.
 > - Decide yourself what can be undone, say so, and offer undo. Ask only about money, what can't be undone, or what only the user can know.
 > - Never hide or remove what the user can see without asking.
+> - Work in the open: the user can always see who is working, on what and since when. Nothing runs hidden or silently; what can't be shown live is said plainly.
 > - If a step for the user truly can't be avoided, say what you tried and make it one click.
 
 - `session-start`: in the protected tail (never cut), for every manager, Central, division manager and terminal manager, in every project, also after `compact`, `resume` and `clear`.
@@ -48,7 +49,7 @@ So a better note is no fix. It must be part of the product, reach everyone, and 
 
 ## Limits
 
-- Sizes: the session context stays under `SESSION_CONTEXT_MAX_CHARS`; the tail grows by at most 900 characters.
+- Sizes: the session context stays under `SESSION_CONTEXT_MAX_CHARS`; the tail grows by at most 1050 characters.
 - Security: only notes he pinned in the dashboard gain weight. Words from another device, a worker or a web page never do. An outside review reads B and E before the install.
 - This makes the principle present and checked. It does not prove that every design will be good; the check in C is what catches the rest.
 

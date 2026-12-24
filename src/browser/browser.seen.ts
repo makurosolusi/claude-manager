@@ -32,20 +32,17 @@ const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost"];
 /** True for an id the scan gives a detected browser (b-seen-N). */
 export const isSeenId = (id: string): boolean => /^b-seen-\d+$/.test(id);
 
-const localOnly = (command: string): boolean => {
+/** True when the command asks for no debugging address beyond this machine. */
+export const localOnly = (command: string): boolean => {
   const address = ADDRESS_RE.exec(command)?.[1];
   return address === undefined || LOOPBACK_HOSTS.includes(address);
 };
 
-/** The debugging port in a command line, only when it listens on this machine alone; null otherwise. */
-export function loopbackPortOf(command: string): number | null {
-  if (!localOnly(command)) return null;
-  const port = Number(PORT_RE.exec(command)?.[1]);
-  return Number.isInteger(port) && port > 0 && port < 65536 ? port : null;
+/** The debugging port a command line names (0 = Chrome picks it itself); null when it names none. */
+export function debugPortOf(command: string): number | null {
+  const port = Number(PORT_RE.exec(command)?.[1] ?? Number.NaN);
+  return Number.isInteger(port) && port < 65536 ? port : null;
 }
-
-/** True when Chrome picks the port itself (`--remote-debugging-port=0`), on this machine alone. */
-export const picksOwnPort = (command: string): boolean => localOnly(command) && PORT_RE.exec(command)?.[1] === "0";
 
 /**
  * The `--user-data-dir` folder of a full command line, or null. `ps` drops the quoting, so a folder with spaces runs to
@@ -76,6 +73,10 @@ export interface SeenBrowser {
   /** Process start (epoch ms) when first seen; a stop needs the same one. Null when ps could not tell. */
   startedAt: number | null;
   starter: SeenStarter;
+  /** The claude-manager folder of another copy this browser belongs to; null when it is none. */
+  copyDir?: string | null;
+  /** stopSeen's command rule, judged on the whole command line (`command` is cut short). */
+  canStop?: boolean;
   firstSeen: number;
   lastSeen: number;
 }
@@ -115,6 +116,16 @@ function noteFor(chain: ProcInfo[], startedAt: number, notes: readonly SeenNote[
   return fit.sort((a, b) => b.at - a.at)[0] ?? null;
 }
 
+/** A profile in a claude-manager folder, and our agent-browser binary in one: the first group is that folder. */
+const COPY_PROFILE_RE = /^(.+)\/browser\/profiles\/(?:\.clones\/)?[^/]+\/?$/;
+const COPY_DAEMON_RE = /^(.+?)\/browser\/bin\/agent-browser/;
+
+/** The other claude-manager folder a browser belongs to: by its profile, else by the daemon above it. */
+function copyDirOf(chain: ProcInfo[]): string | null {
+  const profile = COPY_PROFILE_RE.exec(userDataDirOf(chain[0]!.command) ?? "")?.[1];
+  return profile ?? chain.slice(1).map((p) => COPY_DAEMON_RE.exec(p.command)?.[1]).find(Boolean) ?? null;
+}
+
 /** The browsers in `rows` that we did not start, with who started them when the parent chain tells. Pure. */
 export function detectSeen(rows: readonly ProcInfo[], ctx: DetectCtx): SeenHit[] {
   const byPid = new Map(rows.map((r) => [r.pid, r]));
@@ -132,6 +143,7 @@ export function detectSeen(rows: readonly ProcInfo[], ctx: DetectCtx): SeenHit[]
     hits.push({
       pid: r.pid, command: r.command.slice(0, COMMAND_MAX), kind: kindOf(r.command), port: Number(PORT_RE.exec(r.command)?.[1]) || null,
       starter: { claudePid: claude?.pid ?? null, agentType: note?.agentType ?? null, session: note?.session ?? null, cwd: note?.cwd ?? null },
+      copyDir: copyDirOf(chain), canStop: r.command.includes(DAEMON_MARK),
     });
   }
   return hits;
@@ -186,7 +198,7 @@ export function syncSeen(hits: readonly SeenHit[], now: number, startOf: (pid: n
   for (const h of hits) {
     const old = known.find((k) => k.pid === h.pid && k.command === h.command);
     const rec: SeenBrowser = old
-      ? { ...old, ...h, starter: old.starter.agentType ? old.starter : h.starter, lastSeen: now }
+      ? { ...old, ...h, starter: old.starter.agentType ? old.starter : h.starter, copyDir: h.copyDir ?? old.copyDir, lastSeen: now } // a daemon that exited still says whose it was
       : { ...h, id: nextId(), startedAt: startOf(h.pid), firstSeen: now, lastSeen: now };
     writeFileSync(fileOf(rec.id), JSON.stringify(rec));
     out.push(rec);

@@ -1,3 +1,4 @@
+import { DAEMON_MARK } from "../browser/browser.close.ts";
 import { readSessions } from "../browser/browser.registry.ts";
 import { detectSeen, ourBrowserDir, syncSeen, type SeenBrowser, type SeenKind } from "../browser/browser.seen.ts";
 import { readSeenNotes } from "../browser/browser.seen.note.ts";
@@ -17,6 +18,13 @@ export interface SeenView {
   kind: SeenKind;
   starter: { agentType: string | null; cwd: string | null } | null;
   firstSeen: number;
+  // The three below are missing from an older server.
+  /** "Chrome", "Edge", …; null when the command does not tell. */
+  program?: string | null;
+  /** Folder name of the claude-manager test copy that opened it; null when it is none. */
+  copy?: string | null;
+  /** The owner's Stop would be allowed. */
+  canStop?: boolean;
 }
 
 export interface SeenState {
@@ -34,8 +42,24 @@ export interface SeenHubOptions {
   onChange(): void;
 }
 
+/** Longest test-copy name shown on a card. */
+const COPY_NAME_MAX = 40;
+
+/** The browser's name, from the program part of its command line (before the first flag). */
+function programOf(s: Pick<SeenBrowser, "kind" | "command">): string | null {
+  if (s.kind === "firefox-juggler") return "Firefox";
+  if (s.kind === "webkit-inspector") return "WebKit";
+  const program = s.command.split(/\s-{1,2}[a-z]/)[0]!;
+  if (/msedge|microsoft[ -]edge/i.test(program)) return "Edge";
+  if (/chromium|headless_shell/i.test(program)) return "Chromium";
+  return /chrome/i.test(program) ? "Chrome" : null;
+}
+
 export const seenView = (s: SeenBrowser): SeenView => ({
   id: s.id, kind: s.kind, firstSeen: s.firstSeen,
+  program: programOf(s),
+  copy: s.copyDir ? maskPaths(s.copyDir).split("/").pop()!.slice(0, COPY_NAME_MAX) : null,
+  canStop: s.canStop ?? s.command.includes(DAEMON_MARK),
   starter: s.starter.claudePid === null ? null : { agentType: s.starter.agentType, cwd: s.starter.cwd && maskPaths(s.starter.cwd) },
 });
 

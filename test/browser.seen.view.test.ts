@@ -3,7 +3,7 @@ import type { Server } from "bun";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isSeenId, loopbackPortOf, readSeen, userDataDirOf, type SeenBrowser } from "../src/browser/browser.seen.ts";
+import { debugPortOf, isSeenId, localOnly, readSeen,userDataDirOf, type SeenBrowser } from "../src/browser/browser.seen.ts";
 import type { PsRow } from "../src/machine/process.scan.ts";
 import { createBroker } from "../src/server/browser.broker.ts";
 import type { UpstreamFrame } from "../src/server/browser.frames.ts";
@@ -97,10 +97,13 @@ test("only the screencast methods may be sent; input, navigation, script and clo
 });
 
 test("a port counts only when it listens on this machine alone", () => {
-  expect(loopbackPortOf("chrome --remote-debugging-port=9222")).toBe(9222);
-  expect(loopbackPortOf("chrome --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222")).toBe(9222);
-  expect(loopbackPortOf("chrome --remote-debugging-address=0.0.0.0 --remote-debugging-port=9222")).toBeNull();
-  expect(loopbackPortOf("chrome --remote-debugging-pipe")).toBeNull();
+  expect(localOnly("chrome --remote-debugging-port=9222")).toBe(true);
+  expect(localOnly("chrome --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222")).toBe(true);
+  expect(localOnly("chrome --remote-debugging-address=0.0.0.0 --remote-debugging-port=9222")).toBe(false);
+  expect(debugPortOf("chrome --remote-debugging-port=9222")).toBe(9222);
+  expect(debugPortOf("chrome --remote-debugging-port=0")).toBe(0);
+  expect(debugPortOf("chrome --remote-debugging-port=70000")).toBeNull();
+  expect(debugPortOf("chrome --remote-debugging-pipe")).toBeNull();
   expect(isSeenId("b-seen-12")).toBe(true);
   expect(isSeenId("b-1")).toBe(false);
 });
@@ -112,9 +115,28 @@ test("the port is checked again against the pid before any connection", async ()
   await expect(seenPort(r.id, deps(rec({ kind: "chrome-debug-pipe" })))).rejects.toThrow("started without a debugging port");
   await expect(seenPort(r.id, deps(r, null))).rejects.toThrow("no longer the browser that was detected");
   await expect(seenPort(r.id, deps(r, "chrome --remote-debugging-port=1"))).rejects.toThrow("no longer the browser that was detected");
-  const wide = rec({ command: `chrome --remote-debugging-address=0.0.0.0 --remote-debugging-port=${cdp.port}` });
-  await expect(seenPort(wide.id, deps(wide))).rejects.toThrow("not on this machine only");
   expect(cdp.paths).toEqual([]); // nothing was contacted
+});
+
+test("a port opened to every address is watched only when the recorded pid is the one listening", async () => {
+  // This test process is the fake CDP server, so it is the listener; `other` is not.
+  const command = `chrome --remote-debugging-address=0.0.0.0 --remote-debugging-port=${cdp.port}`;
+  const wide = rec({ command, pid: process.pid });
+  expect(await seenPort(wide.id, deps(wide))).toBe(cdp.port);
+  const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 60000)"], { stdout: "ignore", stderr: "ignore" });
+  stops.push(() => other.kill());
+  const not = rec({ command, pid: other.pid });
+  await expect(openSeenUpstream(not.id, noEvents, { deps: deps(not) })).rejects.toThrow("is not the one listening");
+  expect(cdp.paths).toEqual([]);
+});
+
+test("lsof's every-address listener counts, for a fixed port and for port 0", async () => {
+  const open = Bun.serve({ hostname: "0.0.0.0", port: 0, fetch: () => new Response() });
+  stops.push(() => open.stop(true));
+  expect(await realSeenViewDeps.listensOn(process.pid, open.port!)).toBe(true);
+  const { dir } = ownPort(`${open.port}\n`);
+  const r = rec({ pid: process.pid, port: null, command: `chrome --remote-debugging-address=0.0.0.0 --remote-debugging-port=0 --user-data-dir=${dir}` });
+  expect(await seenPort(r.id, deps(r))).toBe(open.port!);
 });
 
 test("the user data folder may hold spaces and be followed by flags or a page address", () => {
