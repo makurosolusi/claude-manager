@@ -66,7 +66,8 @@ describe("the app's window", () => {
   test("is named after the chat on screen, else after the app", () => {
     const rows = [{ id: "m1", name: "Login page", cwd: "/w/site", createdAt: "2026-12-23T00:00:00Z" }];
     expect(windowTitle(parseHash("#/workspace?root=%2Fw&chat=m1"), rows, "claude-manager")).toBe("Login page");
-    for (const hash of ["#/workspace?chat=gone", "#/notes", "#/notes?chat=m1"]) expect(windowTitle(parseHash(hash), rows, "claude-manager")).toBe("claude-manager");
+    expect(windowTitle(parseHash("#/central?chat=m1"), rows, "claude-manager")).toBe("Login page");
+    for (const hash of ["#/workspace?chat=gone","#/notes", "#/notes?chat=m1"]) expect(windowTitle(parseHash(hash), rows, "claude-manager")).toBe("claude-manager");
   });
   test("a second start only moves it when a place was asked for", () => {
     expect(launchHash("http://127.0.0.1:5757/")).toBeNull();

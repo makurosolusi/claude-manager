@@ -8,6 +8,7 @@ import { KEEP_PLANNING } from "./approval.codes.ts";
 import { actionWords, groupLabels,requestDetails, warningOf } from "./approval.sentence.ts";
 import { PLAN_IN_CHAT, planOf, questionsOf, riskOf, type AskQuestion } from "./approval.summary.ts";
 import { BUDGET_ROUTE } from "./budget.model.ts";
+import { centralHref, isCentralRow } from "./central.ts";
 import { fmtInt } from "./format.ts";
 import { hashHref } from "./hash.route.ts";
 import type { NeedsState, OwnerAnswer } from "./needs.store.ts";
@@ -78,7 +79,7 @@ export interface NeedRow {
 }
 
 export interface RowInputs {
-  chats: readonly Pick<ManagerRow, "id" | "cwd" | "status" | "exit">[];
+  chats: readonly (Pick<ManagerRow, "id" | "cwd" | "status" | "exit"> & Partial<Pick<ManagerRow, "central" | "agent">>)[];
   approvals: readonly Approval[];
   requests: readonly RequestView[];
   /** Where a task opens (the Tasks tab of this chat). */
@@ -136,7 +137,8 @@ function approvalRow(item: NeedItem, x: RowInputs, link: NeedRow["link"]): NeedR
 export function needRow(item: NeedItem, x: RowInputs): NeedRow {
   const chat = x.chats.find((c) => c.id === item.managerId);
   const t = SAY();
-  const inChat: NeedRow["link"] = item.managerId ? { label: t.open,href: hashHref("/workspace", { root: chat?.cwd, chat: item.managerId }), jump: true } : undefined;
+  const chatHref = (id: string) => (isCentralRow(chat) ? centralHref(id) : hashHref("/workspace", { root: chat?.cwd, chat: id }));
+  const inChat: NeedRow["link"] = item.managerId ? { label: t.open, href: chatHref(item.managerId), jump: true } : undefined;
   switch (item.kind) {
     case "approval": return approvalRow(item, x, inChat);
     case "question": {

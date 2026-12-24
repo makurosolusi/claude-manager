@@ -1,5 +1,5 @@
 import type { NeedItem } from "../../needs/needs.types.ts";
-import { parseHash } from "./hash.route.ts";
+import { isChatPath, parseHash } from "./hash.route.ts";
 
 // "Open" on something that waits: it scrolls to the question or the approval in the chat, also when another chat opens first.
 
@@ -30,7 +30,7 @@ function find(item: Jumpable): HTMLElement | null {
 /** True when the page shows this chat now, not a view over it. */
 export const chatIsOpen = (hash: string, chat: string | null): boolean => {
   const { path, params } = parseHash(hash);
-  return path === "/workspace" && !!chat && params.get("chat") === chat && !params.has("view");
+  return isChatPath(path) && !!chat && params.get("chat") === chat && !params.has("view");
 };
 
 /**

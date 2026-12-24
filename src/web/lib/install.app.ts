@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { getJson } from "./api.client.ts";
-import type { Route } from "./hash.route.ts";
+import { isChatPath, type Route } from "./hash.route.ts";
 import { hasNativeBridge } from "./native.bridge.ts";
 import { useDashboardPlace } from "./remote.only.ts";
 import { CONFIG_PATH, type ConfigView } from "./settings.client.ts";
@@ -112,7 +112,7 @@ export function startInstallApp(): void {
 
 /** What the app window is called: the chat on screen, else `base`. */
 export function windowTitle(route: Route, rows: readonly Pick<ManagerRow, "id" | "name" | "title" | "cwd" | "createdAt">[], base: string): string {
-  const chat = route.path === "/workspace" ? rows.find((m) => m.id === route.params.get("chat")) : undefined;
+  const chat = isChatPath(route.path) ?rows.find((m) => m.id === route.params.get("chat")) : undefined;
   return chat ? chatTitle(chat) : base;
 }
 

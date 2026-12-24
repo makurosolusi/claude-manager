@@ -14,8 +14,8 @@ export { centralOf };
 /** Finds or starts Central on this host and answers its record; owner only (an agent caller gets 403). */
 export const ensureCentral = (): Promise<ManagerRecord> => apiJson<ManagerRecord>("POST", CENTRAL_API, { json: {} });
 
-/** Central's chat in the Workspace. No root: Central belongs to no project, so the page keeps the project it shows. */
-export const centralHref = (id: string): string => hashHref("/workspace", { chat: id });
+/** Central's own page; `id` names its chat when known, else the page finds or starts Central. */
+export const centralHref = (id?: string): string => hashHref("/central", { chat: id });
 
 /** Central's agent name (host/central.ts CENTRAL_AGENT), repeated so the web bundle does not import the host module. */
 const CENTRAL_AGENT = "central";

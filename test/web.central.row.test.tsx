@@ -33,8 +33,9 @@ test("the row is a labelled button with the title, subtitle and tint when select
   expect(idle).not.toContain(SELECTED);
 });
 
-test("Central's chat link carries no project root", () => {
-  expect(centralHref("c1")).toBe("#/workspace?chat=c1");
+test("Central's link is its own page, with the chat when known", () => {
+  expect(centralHref("c1")).toBe("#/central?chat=c1");
+  expect(centralHref()).toBe("#/central");
 });
 
 const realFetch = globalThis.fetch;

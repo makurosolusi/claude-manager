@@ -38,8 +38,13 @@ describe("questions", () => {
     expect(needRow(item("question", ["task:12"], { taskId: 12 }), x())).toMatchObject({ buttons: [], link: { label: "Open", href: "#/t/T-12" } });
     expect(needRow(item("question", ["task:12"], { taskId: 12 }), x()).field).toBeUndefined();
   });
+  test("Central's items open its own page", () => {
+    const chats = [{ id: "m1", cwd: "/central", status: "waiting" as const, exit: null, central: true as const }];
+    expect(needRow(q(7, "Which?"), x({ chats })).link).toEqual({ label: "Open", href: "#/central?chat=m1", jump: true });
+  });
   test("the open chat is the one in the address, not a view over it", () => {
     expect(chatIsOpen("#/workspace?chat=m1", "m1")).toBe(true);
+    expect(chatIsOpen("#/central?chat=m1", "m1")).toBe(true);
     for (const [hash, chat] of [["#/workspace?chat=m2", "m1"], ["#/workspace?chat=m1&view=tasks", "m1"], ["#/tasks?chat=m1", "m1"], ["#/workspace", null]] as const) expect(chatIsOpen(hash, chat)).toBe(false);
   });
 });

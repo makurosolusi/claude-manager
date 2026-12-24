@@ -11,11 +11,11 @@ import { raiseRegion } from "@/components/toaster.tsx";
 import { useCompanionPip } from "@/lib/companion.pip.ts";
 import { GREET_MS, watchVoiceReady } from "@/lib/companion.ready.ts";
 import { DOCK_ID } from "@/lib/workspace.layout.ts";
-import { centralOf } from "@/lib/central.ts";
+import { centralHref, centralOf } from "@/lib/central.ts";
 import { bindCentral, COMPANION_ATTR, interruptConversation, isRunning, pauseConversation, resumeConversation, sendNowConversation, startConversation, stopConversation, targetOf, useAppConversation, type AppConversation } from "@/lib/conversation.app.ts";
 import { usePlainMicBusy } from "@/lib/conversation.lock.ts";
 import { liveLabel } from "@/components/conversation.button.tsx";
-import { hashHref, type Route } from "@/lib/hash.route.ts";
+import { hashHref, isChatPath, type Route } from "@/lib/hash.route.ts";
 import { FULL_PICTURE_SELECTOR, Z } from "@/lib/layers.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { useViewport } from "@/lib/notes.float.use.ts";
@@ -410,12 +410,12 @@ function Companion({ route, minimized, greet, onGreeted }: { route: Route; minim
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLDivElement>(null);
   // The chat's own link (with its project) once it was open here; the bare chat id otherwise.
-  const chat = route.path === "/workspace" ? route.params.get("chat") : null;
+  const chat = isChatPath(route.path) ? route.params.get("chat") : null;
   const lastRoot = useRef<{ chat: string; root: string } | null>(null);
   const root = route.params.get("root");
   if (chat && root) lastRoot.current = { chat, root };
   const target = targetOf(conv);
-  const chatHref = target ? hashHref("/workspace", { chat: target, ...(lastRoot.current?.chat === target ? { root: lastRoot.current.root } : {}) }) : null;
+  const chatHref = !target ? null : target === central ? centralHref(target) : hashHref("/workspace", { chat: target, ...(lastRoot.current?.chat === target ? { root: lastRoot.current.root } : {}) });
   // An open chat shows the sentence in its SubtitleBar over the composer; everywhere else the bubble does (never both).
   const said = bubbleLine(sub, subsOn, !!chat);
   const live = liveWords(conv, subsOn, !!chat);
