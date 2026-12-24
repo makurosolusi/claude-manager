@@ -110,7 +110,7 @@ async function answerGroup(ctx: DeskCtx, db: Database, me: Identity, jobs: reado
     const m = before.manager;
     const name = cleanLine(m.call || m.name || labelTail(m.label), FACT_CHARS);
     const r = await oneshot({
-      prompt: deskPrompt(before.contact, m, before.hidden, name, transcript(db, me.deviceId, first.from_device, first.thread_id)),
+      purpose: "contact_reply", prompt: deskPrompt(before.contact, m, before.hidden, name, transcript(db, me.deviceId, first.from_device, first.thread_id)),
       systemPrompt: deskSystemPrompt(name, cleanLine(me.name, FACT_CHARS)), schema: DESK_SCHEMA, model: ctx.model(), budgetUsd: DESK_BUDGET_USD,
       timeoutMs: DESK_TIMEOUT_MS, claudeBin: claudeCmd(ctx.claudeBin), run: ctx.run, signal: ctx.signal,
     });

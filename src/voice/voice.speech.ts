@@ -91,7 +91,7 @@ export async function spokenSummary(items: VoiceItem[], lang: "id" | "en", o: Sp
   const prompt = items.map((i) => `[${i.kind}] ${cleanForSpeech(i.who, 40)}: ${cleanForSpeech(i.text, INPUT_ITEM_CHARS)}`).join("\n");
   let costUsd = 0;
   try {
-    const r = await oneshot({ prompt, systemPrompt: SYSTEM(lang), schema: { type: "object", properties: { speech: { type: "string" } }, required: ["speech"] }, model: o.model, budgetUsd: SUMMARY_BUDGET_USD, claudeBin: o.claudeBin, run: o.run, signal: o.signal });
+    const r = await oneshot({ purpose: "voice_summary", prompt,systemPrompt: SYSTEM(lang), schema: { type: "object", properties: { speech: { type: "string" } }, required: ["speech"] }, model: o.model, budgetUsd: SUMMARY_BUDGET_USD, claudeBin: o.claudeBin, run: o.run, signal: o.signal });
     costUsd = r.costUsd;
     const speech = (r.value as { speech?: unknown } | null)?.speech;
     const text = typeof speech === "string" ? cleanForSpeech(speech) : "";

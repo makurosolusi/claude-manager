@@ -40,7 +40,7 @@ export function makeSummary(d: SummaryDeps): (db: Database, view: SinceView | nu
     try {
       if ((await budgetView(db, d.now())).state.level !== "ok") return fail(HTTP.conflict, "The spending limit is reached, so a summary waits too.");
       const r = await oneshot({
-        prompt: `What happened, one JSON object per line:\n${summaryLines(view)}`, systemPrompt: SUMMARY_SYSTEM, schema: SUMMARY_SCHEMA,
+        purpose: "away_summary", prompt: `What happened, one JSON object per line:\n${summaryLines(view)}`, systemPrompt: SUMMARY_SYSTEM, schema: SUMMARY_SCHEMA,
         model: (await loadConfig()).tiers.basic, budgetUsd: ASIDE_BUDGET_USD, timeoutMs: ASIDE_TIMEOUT_MS, claudeBin: claudeCmd(DEFAULT_CLAUDE_BIN), signal, ...(d.run ? { run: d.run } : {}),
       });
       const text = (r.value as { summary?: unknown } | null)?.summary;

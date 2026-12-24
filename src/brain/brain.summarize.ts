@@ -74,7 +74,7 @@ export const summarizeArgs = (model: string, bare: boolean): string[] =>
 export async function summarize(inp: SummarizeInput): Promise<{ ops: BrainOp[]; costUsd: number; model: string }> {
   const prompt = `Current brain:\n${renderBrain(inp.brain)}\n\nNew activity:\n${inp.delta}\n`;
   const r = await oneshot({
-    prompt, systemPrompt: RULES, schema: OPS_SCHEMA, model: inp.model, budgetUsd: MAX_BUDGET_USD,
+    purpose: "memory_update", prompt, systemPrompt: RULES, schema: OPS_SCHEMA, model: inp.model, budgetUsd: MAX_BUDGET_USD,
     timeoutMs: inp.timeoutMs, claudeBin: inp.claudeBin, run: inp.run, signal: inp.signal,
   }).catch((err) => {
     throw err instanceof OneshotError ? new SummarizeError(err.cause, err.costUsd) : err;

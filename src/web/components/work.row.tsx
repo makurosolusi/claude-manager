@@ -1,3 +1,4 @@
+import type { AiPurpose, AiWhy } from "../../claude/claude.oneshot.ts";
 import { words } from "../../lang/lang.ts";
 import type { WorkItem } from "../../work/work.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
@@ -12,11 +13,31 @@ const SAY = words(
     helper: "Helper", manager: "Manager", chat: "Chat", lastActive: "Last active", failed: (n: number) => `${n} failed`, steps: "See steps",
     model: "Background AI call", state: { running: "Running", ok: "Done", failed: "Failed", unknown: "Result unknown" },
     problem: (n: number) => (n === 1 ? "Small problem" : `Small problem, ${n} times`),
+    purpose: {
+      memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
+      contact_reply: "Answering a contact's message", side_question: "Answering your side question", away_summary: "Summing up what happened while you were away",
+      voice_summary: "Preparing what to say out loud", connection_check: "Checking that an AI connection works",
+    } satisfies Record<AiPurpose, string>,
+    otherPurpose: "Other AI work",
+    why: {
+      timeout: "It took too long", limit: "A usage limit was reached", signin: "The sign-in was refused", bad_answer: "The answer could not be read",
+      other: "Something went wrong",
+    } satisfies Record<AiWhy, string>,
   },
   {
     helper: "Pembantu", manager: "Manager", chat: "Chat", lastActive: "Terakhir aktif", failed: (n) => `${n} gagal`, steps: "Lihat langkah",
     model: "Panggilan AI di latar", state: { running: "Berjalan", ok: "Selesai", failed: "Gagal", unknown: "Hasil tidak diketahui" },
     problem: (n) => (n === 1 ? "Kendala kecil" : `Kendala kecil, ${n} kali`),
+    purpose: {
+      memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
+      contact_reply: "Menjawab pesan dari kontak", side_question: "Menjawab pertanyaan sampingan Anda", away_summary: "Merangkum yang terjadi selagi Anda pergi",
+      voice_summary: "Menyiapkan ucapan suara", connection_check: "Memeriksa apakah sambungan AI berfungsi",
+    },
+    otherPurpose: "Pekerjaan AI lain",
+    why: {
+      timeout: "Terlalu lama", limit: "Batas pemakaian tercapai", signin: "Proses masuk ditolak", bad_answer: "Jawabannya tidak bisa dibaca",
+      other: "Ada yang tidak beres",
+    },
   },
 );
 
@@ -57,11 +78,11 @@ export function WorkRow({ item, onOpen }: { item: WorkItem; onOpen: (row: WorkRo
         {item.kind === "model" && <ToneBadge>{SAY().state[item.state]}</ToneBadge>}
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={item.at} /></span>
       </span>
-      <span className="break-words">{item.kind === "model" ? item.purpose : item.text}</span>
+      <span className="break-words">{item.kind === "model" ? (SAY().purpose[item.purpose as AiPurpose] ?? SAY().otherPurpose) : item.text}</span>
       {item.kind === "model" && (
         <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
           {item.model && <span>{FAMILY_LABEL[modelFamily(item.model)]}</span>}
-          {item.why && <span className="break-words">{item.why}</span>}
+          {item.why && <span>{SAY().why[item.why as AiWhy] ?? SAY().why.other}</span>}
           <Cost usd={item.costUsd} />
         </span>
       )}

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { readWork, workLogPath } from "../src/work/work.log.ts";
 import { backupsDir, CONNECTION_BACKUPS } from "../src/claude/connection.backup.ts";
 import { explain, probeConnection, resetTestGate, testConnection, TEST_COOLDOWN_MS } from "../src/claude/connection.check.ts";
 import { entryEnv } from "../src/claude/connection.env.ts";
@@ -182,7 +183,13 @@ describe("test connection", () => {
     expect(seen.ANTHROPIC_AUTH_TOKEN).toBeUndefined(); // the login's own credentials, no list token
     const denied = await probeConnection(login, { run: async () => ({ code: 1, stdout: JSON.stringify({ is_error: true, result: "401 unauthorized" }), stderr: "" }) });
     expect(denied).toMatchObject({ ok: false, errorClass: "auth" });
+    rmSync(workLogPath(), { force: true });
     await probeConnection(tok("a", SECRET), { run: async () => ({ code: 0, stdout: ok, stderr: "" }) });
+    await probeConnection(login, { run: async () => ({ code: 1, stdout: "", stderr: `429 ${SECRET}` }) });
+    expect(readWork().map((i) => i.kind === "model" && [i.purpose, i.state, i.why, i.costUsd])).toEqual([
+      ["connection_check", "ok", undefined, null], ["connection_check", "failed", "limit", null],
+    ]);
+    expect(readFileSync(workLogPath(), "utf8")).not.toContain(SECRET);
     expect((await testConnection({ id: "a" }, { run: async () => ({ code: 0, stdout: ok, stderr: "" }) })).ok).toBe(true); // not refused
   });
 });

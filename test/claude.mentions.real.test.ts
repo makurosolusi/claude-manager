@@ -41,7 +41,7 @@ const labRun = (lock: boolean): OneshotRun => async (argv, o) => {
 };
 const send = async (prompt: string, lock: boolean): Promise<string> => {
   lab.taken();
-  await oneshot({ prompt, systemPrompt: "SYS", schema, model: "haiku", budgetUsd: 0.02, claudeBin: bin!, run: labRun(lock) }).catch(() => undefined); // the lab refuses every request
+  await oneshot({ purpose: "side_question", prompt,systemPrompt: "SYS", schema, model: "haiku", budgetUsd: 0.02, claudeBin: bin!, run: labRun(lock) }).catch(() => undefined); // the lab refuses every request
   expect(lab.requests()).toBeGreaterThan(0);
   return lab.taken();
 };

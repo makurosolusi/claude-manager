@@ -73,7 +73,7 @@ export function makeAsideModule(d: AsideDeps): ApiModule {
     const context = path ? asideContext(readPage(path, { limit: MESSAGES_MAX, showUserText: true }).items) : "";
     if (!context) return fail(HTTP.conflict, "This chat has no messages to answer from yet.");
     const r = await oneshot({
-      prompt: `The newest messages of the chat, oldest first, one JSON object per line:\n${context}\n\nThe owner's question:\n${question}`,
+      purpose: "side_question", prompt: `The newest messages of the chat, oldest first, one JSON object per line:\n${context}\n\nThe owner's question:\n${question}`,
       systemPrompt: ASIDE_SYSTEM, schema: ASIDE_SCHEMA, model: (await loadConfig()).tiers.work, budgetUsd: ASIDE_BUDGET_USD, timeoutMs: ASIDE_TIMEOUT_MS,
       claudeBin: claudeCmd(DEFAULT_CLAUDE_BIN), signal, ...(d.run ? { run: d.run } : {}),
     });

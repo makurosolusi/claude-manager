@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AT_SIGNS } from "../nodes/nodes.text.ts";
+import { appendWork, type WorkEvent } from "../work/work.log.ts";
+import { classify } from "./connection.check.ts";
 
 const ERROR_CHARS = 300;
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -37,7 +39,40 @@ export interface RunOptions {
 }
 export type OneshotRun = (argv: string[], opts: RunOptions) => Promise<RunResult>;
 
+/** What a background AI call is for; the Activity page words each one (work.row.tsx). */
+export type AiPurpose =
+  | "memory_update" | "memory_tidy" | "recording_summary" | "contact_reply" | "side_question" | "away_summary" | "voice_summary" | "connection_check";
+/** Why a call failed, as a category only: the error text can quote the prompt or the answer. */
+export type AiWhy = "timeout" | "limit" | "signin" | "bad_answer" | "other";
+
+export function whyOf(detail: string): AiWhy {
+  const cls = classify(detail);
+  if (cls === "auth") return "signin";
+  if (cls === "rate_limit" || cls === "billing") return "limit";
+  return cls === "timeout" ? "timeout" : "other";
+}
+
+/**
+ * Puts one background AI call on the work log: a start line now, the end line when the returned function is called
+ * (`why` null = it worked). A log that can't be written is reported and never fails the call.
+ */
+export function logAiCall(purpose: AiPurpose, model: string, timeoutMs: number): (end: { why: AiWhy | null; costUsd: number | null; model?: string }) => void {
+  const id = crypto.randomUUID();
+  const started = Date.now();
+  const write = (event: Partial<Extract<WorkEvent, { kind?: "model" }>> & { until?: string }) => {
+    try {
+      appendWork({ id, kind: "model", at: new Date().toISOString(), ...event } as WorkEvent);
+    } catch (err) {
+      console.error((err as Error).message);
+    }
+  };
+  write({ purpose, model, state: "running", costUsd: null, until: new Date(started + timeoutMs + 2 * STREAM_GRACE_MS).toISOString() });
+  return ({ why, costUsd, model: used }) =>
+    write({ state: why ? "failed" : "ok", ms: Date.now() - started, costUsd, ...(why ? { why } : {}), ...(used ? { model: used } : {}) });
+}
+
 export interface OneshotInput {
+  purpose: AiPurpose;
   /** Sent on stdin, sealed (`sealPrompt`): outside text in it can attach no file and run no command. */
   prompt: string;
   systemPrompt: string;
@@ -152,13 +187,18 @@ export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; cost
   env[BRAIN_RUN_ENV] = "1";
   env[NO_ATTACHMENTS_ENV] = "1"; // a second lock: `sealPrompt` alone already leaves nothing to attach
   const dir = mkdtempSync(join(tmpdir(), "cm-oneshot-")); // no project CLAUDE.md, hooks or .mcp.json load from here
+  const timeoutMs = inp.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const ended = logAiCall(inp.purpose, inp.model, timeoutMs);
+  let why: AiWhy | null = "other";
+  let spent: number | null = null; // unknown until the run reports it
   try {
     const bare = Boolean(src.ANTHROPIC_API_KEY); // presence only; the value is never read out
     const argv = [inp.claudeBin, ...oneshotArgs({ model: inp.model, systemPrompt: inp.systemPrompt, schema: inp.schema, budgetUsd: inp.budgetUsd, bare })];
     let res: RunResult;
     try {
-      res = await (inp.run ?? defaultRun)(argv, { cwd: dir, env, stdin: sealPrompt(inp.prompt), timeoutMs: inp.timeoutMs ?? DEFAULT_TIMEOUT_MS, signal: inp.signal });
+      res = await (inp.run ?? defaultRun)(argv, { cwd: dir, env, stdin: sealPrompt(inp.prompt), timeoutMs, signal: inp.signal });
     } catch (err) {
+      why = whyOf(err instanceof OneshotError ? err.cause : (err as Error).message);
       if (err instanceof OneshotError) throw err;
       throw new OneshotError(`spawn ${inp.claudeBin}: ${(err as Error).message}`.slice(0, ERROR_CHARS));
     }
@@ -169,14 +209,21 @@ export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; cost
       envelope = undefined; // not an envelope; reported below with stderr
     }
     const costUsd = Number(envelope?.total_cost_usd) || 0;
+    if (typeof envelope?.total_cost_usd === "number") spent = envelope.total_cost_usd;
     if (res.code !== 0 || !envelope || envelope.is_error) {
       const msg = typeof envelope?.result === "string" && envelope.result ? envelope.result : res.stderr || res.stdout || `exit ${res.code}`;
+      why = res.code === 0 && !envelope ? "bad_answer" : whyOf(msg);
       throw new OneshotError(`exit ${res.code}: ${msg}`.slice(0, ERROR_CHARS), costUsd);
     }
     const value = envelope.structured_output ?? (typeof envelope.result === "string" ? jsonFromText(envelope.result) : undefined);
-    if (value === undefined) throw new OneshotError("no JSON in the model output", costUsd);
+    if (value === undefined) {
+      why = "bad_answer";
+      throw new OneshotError("no JSON in the model output", costUsd);
+    }
+    why = null;
     return { value: readable(value), costUsd, model: inp.model };
   } finally {
+    ended({ why, costUsd: spent });
     rmSync(dir, { recursive: true, force: true });
   }
 }
