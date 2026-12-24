@@ -47,16 +47,17 @@ export function updateNoticeTick(d: NoticeDeps): void {
       const out = runText(run, marker.version);
       if (out) {
         d.notice(`update:${marker.version}`, out.text);
-        d.ownerAlert(TITLE, out.text);
-        d.writeMarker({ ...marker, announced: true, ...(out.failed ? { failed: [...(marker.failed ?? []), marker.version] } : {}) });
+        const told = d.ownerAlert(TITLE, out.text) !== "refused";
+        // The failed version is kept even when he could not be told: it must not be installed again.
+        const failed = out.failed && !marker.failed?.includes(marker.version) ? [...(marker.failed ?? []), marker.version] : marker.failed;
+        d.writeMarker({ ...marker, announced: told, ...(failed ? { failed } : {}) });
         return;
       }
     }
     if (marker.waitingSince !== undefined && !marker.waitNotified && marker.waitingVersion && d.now() - marker.waitingSince > WAIT_NOTICE_MS) {
       const text = `v${marker.waitingVersion} siap dipasang; menunggu terminal di dashboard ditutup.`;
       d.notice(`update:wait:${marker.waitingVersion}`, text);
-      d.ownerAlert(TITLE, text);
-      d.writeMarker({ ...marker, waitNotified: true });
+      if (d.ownerAlert(TITLE, text) !== "refused") d.writeMarker({ ...marker, waitNotified: true });
     }
   } catch (err) {
     d.log(`update notice failed: ${err instanceof Error ? err.message : String(err)}`);

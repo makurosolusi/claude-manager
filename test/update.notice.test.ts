@@ -28,6 +28,18 @@ describe("updateNoticeTick", () => {
     expect(t.marker().announced).toBe(true);
     expect(t.marker().failed ?? []).toEqual([]);
   });
+  test("a refused alert is not marked as told and is sent again; the failed version is kept once", () => {
+    for (const [mk, st, key] of [[ours, run({ phase: "rolled-back" }), "announced"], [{ ...emptyMarker(), waitingSince: 0, waitingVersion: "3.29.0" }, null, "waitNotified"]] as const) {
+      const t = setup(mk, st, WAIT_NOTICE_MS + 1);
+      let tries = 0;
+      const deps: NoticeDeps = { ...t.deps, ownerAlert: () => (tries++, "refused") };
+      updateNoticeTick(deps);
+      updateNoticeTick(deps);
+      expect(tries).toBe(2);
+      expect(t.marker()[key]).toBeFalsy();
+      if (st) expect(t.marker().failed).toEqual(["3.29.0"]);
+    }
+  });
   test("rolled back: says so and records the version as failed", () => {
     const t = setup(ours, run({ phase: "rolled-back" }));
     updateNoticeTick(t.deps);

@@ -185,7 +185,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const wiring: ServiceWiring = {
     now, log: d.log, apiFor, quiet: (t) => inQuietHours(settings(), new Date(t)),
     notify: { chat: (chatId, text) => (api ? api.call("sendMessage", { chat_id: chatId, text: redact(text) }) : Promise.reject(new Error("no usable bot token"))), os: (title, body) => d.osNotify(`${title}: ${body}`) },
-    onSkipped: ({ stale }) => void (stale && push({ kind: "other", managerId: APP_SENDER,urgent: true, text: `${stale} message(s) older than 10 minutes were skipped. Send them again if they still matter.` })),
+    onSkipped: ({ stale }) => void (stale && push({ kind: "other", managerId: APP_SENDER, urgent: true, text: `${stale} message(s) older than 10 minutes were skipped. Send them again if they still matter.` })),
     outbox: {
       api: () => api, chatId: () => owner()?.chatId ?? null, redact, now,
       stale: async (dedupe) => {
@@ -263,7 +263,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const hear = hostTranscriber(d.log);
   const profile = createProfile({ push, issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), ready: () => looping && !!owner(), now, log: d.log });
   inbound = createInbound({
-    profile, history: svc.history, pairing: svc.pairing,callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
+    profile, history: svc.history, pairing: svc.pairing, callbacks: svc.callbacks, api: () => api, push: (i) => void push(i), target, managers: () => d.reg.list(), nameOf,
     sessionOf: (id) => d.reg.list().find((m) => m.id === id)?.sessionId ?? id,
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,

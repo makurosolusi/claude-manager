@@ -81,7 +81,7 @@ interface Row {
   id: number; at: number; dir: "in" | "out"; kind: string; text: string; tg_first: number | null; tg_last: number | null; reply_to: number | null;
   media: string | null; buttons: string | null; forwarded: number; via_dashboard: number; status: TgHistoryItem["status"]; manager_id: string | null;
 }
-type NewRow = { dir: "in" | "out"; kind: string; text: string; managerId?: string; at?: number;first?: number; last?: number; replyTo?: number; media?: Omit<TgHistoryMedia, "file">; buttons?: string[]; forwarded?: boolean; via?: boolean; status: Row["status"] };
+type NewRow = { dir: "in" | "out"; kind: string; text: string; managerId?: string; at?: number; first?: number; last?: number; replyTo?: number; media?: Omit<TgHistoryMedia, "file">; buttons?: string[]; forwarded?: boolean; via?: boolean; status: Row["status"] };
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const COMMAND_RE = /^\/[a-z_]{1,32}(?:@\w+)?(?:\s|$)/;
@@ -149,7 +149,7 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
 
   return {
     sent(item, ids) {
-      add({ dir: "out", kind: item.kind, text: item.text, managerId: item.managerId, first: ids[0],last: ids[ids.length - 1], buttons: (item.buttons ?? []).flat().map((b) => b.text), via: item.dedupe?.startsWith(NOTE_DEDUPE), status: "sent" });
+      add({ dir: "out", kind: item.kind, text: item.text, managerId: item.managerId, first: ids[0], last: ids[ids.length - 1], buttons: (item.buttons ?? []).flat().map((b) => b.text), via: item.dedupe?.startsWith(NOTE_DEDUPE), status: "sent" });
     },
     dropped(row) {
       add({ dir: "out", kind: row.kind, text: row.text, buttons: (row.buttons ?? []).flat().map((b) => b.text), via: row.dedupe?.startsWith(NOTE_DEDUPE), status: "dropped" });
@@ -162,7 +162,7 @@ export function createHistory(d: HistoryDeps): TelegramHistory {
         replyTo: m.reply_to_message?.message_id, media: inboundMedia(m), forwarded, status: "received" });
     },
     async media(m) {
-      const id = add({ dir: "out", kind: "other", text: m.caption, managerId: m.managerId, first: m.messageId,last: m.messageId, media: { type: m.as, name: m.name, bytes: m.bytes }, status: "sent" });
+      const id = add({ dir: "out", kind: "other", text: m.caption, managerId: m.managerId, first: m.messageId, last: m.messageId, media: { type: m.as, name: m.name, bytes: m.bytes }, status: "sent" });
       if (id === null) return;
       try {
         const file = await keepMedia(d.mediaDir, id, m.mime, m.data);
