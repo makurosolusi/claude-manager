@@ -67,6 +67,21 @@ describe("brain_search", () => {
     expect(await search({ query: "sqlite", scope: "project" })).toEqual({ notes: out.notes });
   });
 
+  test("found says that a replaced note no longer holds", async () => {
+    const [old, next] = [await mine("Deploys run on Friday"), await mine("Releases happen Monday morning")];
+    await call("brain_remove", { id: old, replacedBy: next });
+    const out = await search({ query: "friday timetable" }); // not every word, so only `found` has it
+    expect(out.notes).toEqual([]);
+    expect(out.found).toMatchObject([{ ref: old, replacedBy: next, until: new Date().toISOString().slice(0, 10) }]);
+  });
+
+  test("found says until when a note has expired", async () => {
+    const { item } = await addNote({ scope: "global", text: "Office closes early", actor: "owner", until: "2026-01-31" });
+    const out = await search({ query: "office timetable" });
+    expect(out.found).toMatchObject([{ ref: item.id, until: "2026-01-31" }]);
+    expect(out.found[0]).not.toHaveProperty("replacedBy");
+  });
+
   test("never returns chat words, the owner's included", async () => {
     said(["m1", "user", "kelapa rahasia dari owner"], ["m2", "assistant", "kelapa rahasia dari manager"]);
     task("T-5", "Panen", "jadwal panen");
