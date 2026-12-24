@@ -2,6 +2,7 @@ import type { Capability, Decision, PolicyMatrix, Protect } from "../../policy/p
 import { CAPABILITIES, DECISIONS } from "../../policy/policy.presets.ts";
 import type { AuditRow, PolicyRow } from "../../server/policy.types.ts";
 import { botName, managerPersona } from "./bot.persona.ts";
+import { browserStepSentence } from "./browser.labels.ts";
 import { type Lang, words } from "../../lang/lang.ts";
 
 /** English UI words for the stored decisions; `deny` shows as "Block". Shown text reads `DECISION_LABEL`. */
@@ -164,6 +165,8 @@ export function changeWho(agent: string | undefined): string {
 
 /** What one recorded row says, as a sentence without its time. */
 export function noticeText(r: Pick<AuditRow, "role" | "cap" | "decision" | "rule"> & { detail?: AuditRow["detail"] }): string {
+  const step = browserStepSentence(r);
+  if (step !== null) return step;
   const who = whoName(r.role);
   if (r.rule.startsWith("manager-change:")) return `${changeWho(r.detail?.agent)} ${changeWords(r.rule.slice("manager-change:".length), r.decision === "error")}`;
   const t = SAY();

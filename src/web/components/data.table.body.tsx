@@ -4,6 +4,7 @@ import type { Column, DataTableProps } from "@/components/data.table.tsx";
 import { GroupRows } from "@/components/group.rows.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 
 const DEFAULT_SKELETON_ROWS = 8;
 // Static strings so Tailwind's scanner sees every class.
@@ -22,12 +23,15 @@ export const fillIndex = <T,>(columns: Column<T>[]): number => {
   return i >= 0 ? i : primaryIndex(columns);
 };
 
-const FALLBACK_ERROR = "Couldn't load this data.";
+const SAY = words(
+  { loadFailed: "Couldn't load this data.", retry: "Retry", details: "Details", empty: "Nothing here for this range." },
+  { loadFailed: "Data ini tidak bisa dimuat.", retry: "Coba lagi", details: "Rincian", empty: "Tidak ada apa pun pada rentang ini." },
+);
 
-/** Splits "Couldn't load X. GET /api/x failed (500): boom" into the sentence and the technical detail; other messages get a generic sentence. */
+/** Splits "Couldn't load X. GET /api/x failed (500): boom" (or its "Tidak bisa …" form) into the sentence and the technical detail; other messages get a generic sentence. */
 export function splitError(message: string): { title: string; detail: string } {
-  const m = /^(Couldn't [^.]*\.)\s+([\s\S]+)$/.exec(message);
-  return m ? { title: m[1]!, detail: m[2]! } : { title: FALLBACK_ERROR, detail: message };
+  const m = /^((?:Couldn't|Tidak bisa) [^.]*\.)\s+([\s\S]+)$/.exec(message);
+  return m ? { title: m[1]!, detail: m[2]! } : { title: SAY().loadFailed, detail: message };
 }
 
 function StateRow({ span, children, alert, tall }: { span: number; children: ReactNode; alert?: boolean; tall?: boolean }) {
@@ -81,10 +85,10 @@ export function TableBody<T>(p: DataTableProps<T> & { columns: Column<T>[] }) {
             <span className="inline-flex items-center gap-2">
               <TriangleAlert aria-hidden className="size-4 text-destructive" />
               <span className="text-foreground">{title}</span>
-              {p.onRetry && <Button size="xs" variant="outline" onClick={p.onRetry}>Retry</Button>}
+              {p.onRetry && <Button size="xs" variant="outline" onClick={p.onRetry}>{SAY().retry}</Button>}
             </span>
             <details className="font-mono text-xs text-fg-subtle">
-              <summary className="cursor-pointer">Details</summary>
+              <summary className="cursor-pointer">{SAY().details}</summary>
               {detail}
             </details>
           </span>
@@ -111,7 +115,7 @@ export function TableBody<T>(p: DataTableProps<T> & { columns: Column<T>[] }) {
     );
   }
   if (rows.length === 0) {
-    return <tbody><StateRow span={span} tall>{p.empty ?? "Nothing here for this range."}</StateRow></tbody>;
+    return <tbody><StateRow span={span} tall>{p.empty ?? SAY().empty}</StateRow></tbody>;
   }
   return (
     <>

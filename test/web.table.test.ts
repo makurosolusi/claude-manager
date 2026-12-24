@@ -4,7 +4,8 @@ import { renderToString } from "react-dom/server";
 import { pageWindow, TablePagination } from "../src/web/components/table.pagination.tsx";
 import { nextSort, visibleColumns, type Column } from "../src/web/components/data.table.tsx";
 import { fillIndex, primaryIndex, splitError } from "../src/web/components/data.table.body.tsx";
-import { hashHref, parseHash, withParams } from "../src/web/lib/hash.route.ts";
+import { COULDNT } from "../src/web/lib/error.copy.ts";
+import { hashHref, parseHash, withParams }from "../src/web/lib/hash.route.ts";
 import { DEFAULT_PAGE_SIZE, parseTableQuery, patchTable, tableParams, type TableSpec, type TableState } from "../src/web/lib/table.query.ts";
 
 const spec: TableSpec = {
@@ -105,7 +106,13 @@ test("splitError puts the human sentence first and the transport text in the det
   expect(splitError("GET /api/x failed")).toEqual({ title: "Couldn't load this data.", detail: "GET /api/x failed" });
 });
 
-const pager = (p: { total: number; sizes?: number[]; noun?: string; pageSize?: number }) =>
+test("splitError splits the Indonesian error sentence too", () => {
+  const message = COULDNT("id")("memuat peran", "GET /api/roles failed (500): boom");
+  expect(splitError(message)).toEqual({ title: "Tidak bisa memuat peran.", detail: "GET /api/roles failed (500): boom. Coba lagi." });
+  expect(splitError("Tidak bisa memuat peran. GET /api/roles failed (500): boom")).toEqual({ title: "Tidak bisa memuat peran.", detail: "GET /api/roles failed (500): boom" });
+});
+
+const pager =(p: { total: number; sizes?: number[]; noun?: string; pageSize?: number }) =>
   // React splits text nodes with comment markers; drop them so text can be matched.
   renderToString(createElement(TablePagination, { page: 1, pageSize: p.pageSize ?? 50, label: "T", onPage: () => {}, onPageSize: () => {}, ...p })).replaceAll("<!-- -->", "");
 

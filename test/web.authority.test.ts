@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import type { Overlay } from "../src/policy/policy.overlays.ts";
 import { AuthorityBody, AUTHORITY_HEADER, AUTHORITY_TITLE, POLICY_OFF_NOTE, SavedNotice, undoPatch } from "../src/web/components/policy.authority.tsx";
 import { NO_TEMPORARY } from "../src/web/components/policy.authority.overlays.tsx";
@@ -72,6 +73,23 @@ test("helpers: time left, by label, today line, cap toggle keeps order", () => {
   expect([byLabel("owner"), byLabel("sleep")]).toEqual(["You", "Sleep mode"]);
   expect(todayLine({ granted: 1, used: 1 })).toBe("Managers granted 1 time · 1 use today");
   expect(toggleCap(["shell"], "read", true)).toEqual(["read", "shell"]);
+});
+
+test("temporary permissions in Indonesian: the helpers and the list follow the language", () => {
+  try {
+    setCurrentLang("id");
+    expect([byLabel("owner"), byLabel("sleep")]).toEqual(["Anda", "Mode tidur"]);
+    expect(timeLeft("2026-11-28T11:00:00.000Z", NOW)).toBe("sudah berakhir");
+    expect(timeLeft("2026-12-01T16:00:00.000Z", NOW)).toBe("3 hari 4 jam");
+    expect(todayLine({ granted: 1, used: 2 })).toBe("Hari ini manager memberi izin 1 kali · dipakai 2 kali");
+    const html = body({ overlays: [overlay, { ...overlay, id: "o2", until: "2000-01-01T00:00:00.000Z" }] });
+    expect(html).toMatch(/Manager 11111111 mengizinkan <strong>coder<\/strong> menjalankan perintah shell sampai <time/);
+    expect(html).toContain("(sisa ");
+    expect(html).toContain("(sudah berakhir)");
+    expect(html).toContain(">Cabut semua</button>");
+  } finally {
+    setCurrentLang("en");
+  }
 });
 
 test("undoPatch puts back the exact previous caps and grant length, as a copy", () => {
