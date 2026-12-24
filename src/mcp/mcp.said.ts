@@ -5,6 +5,7 @@ import { ChatIndex, chatsDbPath, timeOf, type Found } from "../search/search.ind
 import { marksOf } from "../search/search.line.ts";
 import { SEARCH_MAX_CHARS, searchWords } from "../search/search.types.ts";
 import { locateParam } from "../web/lib/chat.locate.ts";
+import { WORDINGS, wordingsOf } from "./mcp.brain.ts";
 import { toolError, toolOk, type McpTool } from "./mcp.server.ts";
 
 // chat_recall: what was said earlier in the caller's OWN chat (also before a condensing), from the chat index. Never another
@@ -42,17 +43,23 @@ function ownSessions(managerId: string): string[] | null {
   return [...sessions];
 }
 
-/** Messages holding every word first; then, so that a question in other words still finds it, those holding the most of them. */
-function search(ix: ChatIndex, words: string[], limit: number, sessions: string[]): Found[] {
-  const all = ix.find(words.join(" "), limit, undefined, sessions);
-  if (all.length >= limit || words.length < 2) return all;
-  const some = new Map<number, Found>();
-  for (const w of [...words].sort((a, b) => b.length - a.length).slice(0, WORDS_MAX))
-    for (const f of ix.find(w, limit, undefined, sessions)) some.set(f.id, f);
-  for (const f of all) some.delete(f.id);
+/**
+ * Messages holding every word of one wording first; then, so that a question in other words still finds it, those holding
+ * any word. Within each group, those holding more words come first.
+ */
+function search(ix: ChatIndex, asks: string[][], limit: number, sessions: string[]): Found[] {
+  const words = [...new Set(asks.flat())];
   const holds = (f: Found) => words.filter((w) => marksOf(f.text, [w]).length).length;
-  const best = [...some.values()].map((f) => ({ f, n: holds(f) })).sort((a, b) => b.n - a.n || b.f.id - a.f.id);
-  return [...all, ...best.map((x) => x.f)].slice(0, limit);
+  const byHeld = (list: Iterable<Found>, tie: (a: Found, b: Found) => number) =>
+    [...list].map((f) => ({ f, n: holds(f) })).sort((a, b) => b.n - a.n || tie(a.f, b.f)).map((x) => x.f);
+  const all = new Map<number, Found>();
+  for (const ask of asks) for (const f of ix.find(ask.join(" "), limit, undefined, sessions)) all.set(f.id, f);
+  const full = byHeld(all.values(), () => 0); // equals keep the index's order
+  if (all.size >= limit || words.length < 2) return full.slice(0, limit);
+  const some = new Map<number, Found>();
+  for (const w of [...words].sort((a, b) => b.length - a.length).slice(0, WORDS_MAX * asks.length))
+    for (const f of ix.find(w, limit, undefined, sessions)) if (!all.has(f.id)) some.set(f.id, f);
+  return [...full, ...byHeld(some.values(), (a, b) => b.id - a.id)].slice(0, limit);
 }
 
 /** The words of a message around the first matching one, masked, on one line. */
@@ -78,13 +85,14 @@ function format(hits: Found[], words: string[], managerId: string): string {
 function recall(managerId: string, args: Record<string, unknown>) {
   const sessions = ownSessions(managerId);
   if (!sessions) return toolError("chat_recall works only inside a claude-manager chat: this session has no chat of its own.");
-  const words = searchWords(String(args.query ?? "").slice(0, SEARCH_MAX_CHARS));
+  const asks = [String(args.query ?? ""), ...wordingsOf(args.wordings)].map((q) => searchWords(q.slice(0, SEARCH_MAX_CHARS))).filter((w) => w.length);
+  const words = [...new Set(asks.flat())];
   if (!words.length) return toolOk("Give at least one word of two letters or more.");
   const limit = Math.min(Math.max(1, Math.trunc(Number(args.limit)) || RECALL_LIMIT_MAX), RECALL_LIMIT_MAX);
   const ix = ChatIndex.openExisting(chatsDbPath());
   if (!ix) return toolError(`chat_recall: there is no chat index yet. ${BUILDING}`);
   try {
-    const hits = search(ix, words, limit, sessions);
+    const hits = search(ix, asks, limit, sessions);
     const note = ix.complete ? "" : `\n\n${BUILDING}`;
     return toolOk((hits.length ? format(hits, words, managerId) : "Nothing in this chat's past matches. Try fewer or other words.") + note);
   } finally {
@@ -96,7 +104,7 @@ export function saidTools(d: { managerId: string }): McpTool[] {
   return [{
     name: "chat_recall",
     description: "Search what the owner and you said earlier in THIS chat, also before it was condensed. Look here before you say you don't know or ask the owner again.",
-    inputSchema: { type: "object", properties: { query: { type: "string", description: "A few words that were likely said." }, limit: { type: "number", maximum: RECALL_LIMIT_MAX } }, required: ["query"] },
+    inputSchema: { type: "object", properties: { query: { type: "string", description: "A few words that were likely said." }, wordings: WORDINGS, limit: { type: "number", maximum: RECALL_LIMIT_MAX } }, required: ["query"] },
     handler: async (args) => {
       try {
         return recall(d.managerId, args);
