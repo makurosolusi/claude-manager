@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey } from "../src/board/journey.types.ts";
 import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
-import { etaText, minutesText, orderJourneys, stepsText } from "../src/web/lib/workspace.journey.ts";
+import { etaText, minutesText, orderJourneys, progressOf, stepsText } from "../src/web/lib/workspace.journey.ts";
+import { focusTopic } from "../src/web/lib/topic.focus.ts";
 
 const NOW = Date.now();
 const journey = (over: Partial<Journey> = {}): Journey => ({
@@ -62,25 +63,57 @@ describe("JourneyCard", () => {
     expect(html).toContain("The app stopped the helper, which hung or was cut off");
     expect(html).not.toMatch(/>[^<]*watchdog/);
   });
-  test("collapsed by default: one slim line with the title, the state word and the count; the body is hidden", () => {
+  test("collapsed by default: a row with the name, the state word and how far it is; the details are hidden", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} />);
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain(` hidden=""`);
     expect(html).toContain("Add a login page");
     expect(html).toContain(">Working<");
-    expect(html).toContain("1 of 3 done");
-    expect(html).toContain("min-h-9");
+    expect(html).toContain(">33% · step 2 of 3 · Build the form<");
+    expect(html).toContain("width:33%");
     expect(html).not.toContain("max-h-[30vh]");
+  });
+  test("each request has its own row with its name and colour; three show, then 'N more'", () => {
+    const topics = [1, 2, 3, 4, 5].map((id) => ({ id, name: `Name ${id}`, hue: (id % 4) as 0 | 1 | 2 | 3, steps: [], runs: [] }));
+    const html = renderToStaticMarkup(<JourneyCard journeys={topics.map((t) => journey({ requestId: t.id }))} topics={topics} hidePaths={false} />);
+    expect(html.match(/aria-pressed="false"/g)).toHaveLength(3);
+    expect(html).toContain('<span class="sr-only">About: </span>Name 1');
+    expect(html).toContain("bg-(--bot-teal)");
+    expect(html).toContain('aria-label="Details of Name 2"');
+    expect(html).not.toContain("Name 4");
+    expect(html).toContain("2 more");
+  });
+  test("a request that is its own only step, or has none yet, has no bar and no percent: only what happens now", () => {
+    const own = journey({ steps: [{ title: "Add a login page", state: "now", who: "Builder" }], done: 0, total: 1, events: [] });
+    const none = journey({ steps: [], done: 0, total: 0, state: "next", events: [] });
+    expect(progressOf(own)).toEqual({ percent: null, text: "Builder" });
+    expect(progressOf(none)).toEqual({ percent: null, text: "Not started" });
+    const html = renderToStaticMarkup(<JourneyCard journeys={[own]} hidePaths={false} />);
+    expect(html).not.toContain("%");
+    expect(html).not.toContain("step 1 of");
+  });
+  test("percent counts finished steps only; without a step under way the state is named", () => {
+    const j = journey({ steps: [{ title: "A", state: "done" }, { title: "B", state: "done" }, { title: "C", state: "next" }], done: 2, state: "paused" });
+    expect(progressOf(j)).toEqual({ percent: 67, text: "67% · step 3 of 3 · Paused" });
+  });
+  test("folded: one line with the name and how many more", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey(), journey({ requestId: 2, title: "Fix the footer" })]} hidePaths={false} folded />);
+    expect(html).toContain(">+1<");
+    expect(html).not.toContain("Fix the footer");
+    expect(html).not.toContain("aria-pressed");
+  });
+  test("the chosen request is pressed", () => {
+    focusTopic("chat-row", 1);
+    expect(renderToStaticMarkup(<JourneyCard chatId="chat-row" journeys={[journey()]} hidePaths={false} />)).toContain('aria-pressed="true"');
+    focusTopic("chat-row", null);
   });
   test("a finished request draws nothing: never 'Working' with every step done", () => {
     const all = journey({ steps: [{ title: "Build", state: "done" }], done: 1, total: 1 });
     expect(renderToStaticMarkup(<JourneyCard journeys={[all]} hidePaths={false} />)).toBe("");
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "done" })]} hidePaths={false} />)).toBe("");
   });
-  test("one step count only, and the state word shows on phones too", () => {
+  test("the state word shows on phones too", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} />);
-    expect(html).not.toContain("1/3");
-    expect(html).not.toContain("2 of 3");
     expect(html).toMatch(/<span class="truncate" title="Working">Working<\/span>/);
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "stuck" })]} hidePaths={false} />)).toContain(">Stuck<");
   });
@@ -121,7 +154,7 @@ describe("JourneyCard", () => {
     expect(html).toContain('aria-live="polite"');
     expect(html).not.toContain("animate-spin");
   });
-  test("other requests switch via chips", () => {
+  test("other requests have rows of their own", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey(), journey({ requestId: 2, title: "Fix the footer", state: "stuck" })]} hidePaths={false} />);
     expect(html).toContain("Fix the footer");
   });
