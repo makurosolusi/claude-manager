@@ -8,8 +8,12 @@ import type { Approval } from "../src/host/approvals.ts";
 import { listNews } from "../src/host/central.news.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { machineName } from "../src/host/manager.label.ts";
+import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { setCentral } from "../src/nodes/nodes.news.ts";
+import { readSince } from "../src/nodes/nodes.outbox.ts";
+import { joinRole } from "../src/nodes/nodes.role.ts";
 import { openTasksDb, tasksDir } from "../src/tasks/tasks.db.ts";
-import { BUNDLE_WAIT_MS } from "../src/telegram/telegram.bundle.ts";
+import { BUNDLE_GAP_MS, BUNDLE_LINES, BUNDLE_WAIT_MS } from "../src/telegram/telegram.bundle.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import type { PhotoDeps, QueuedItem } from "../src/telegram/telegram.contracts.ts";
 import { createFollow } from "../src/telegram/telegram.follow.ts";
@@ -131,6 +135,124 @@ describe("no Central on the host", () => {
     expect(sent[0]!.text).toContain("The build is green.");
     expect(sent[1]!.text).toContain("Update installed");
     expect(rows()).toEqual([]);
+  });
+});
+
+/** This host as a node of "laptop", which said its Central speaks here (or not). */
+function node(central = true) {
+  joinRole("office", { id: "p1", name: "laptop" });
+  const db = openNodesDb();
+  setCentral(db, "p1", central);
+  db.close();
+  managers = [PM];
+}
+function outbox() {
+  const db = openNodesDb();
+  try {
+    return readSince(db, { since: 0, limit: 100 }).items;
+  } finally {
+    db.close();
+  }
+}
+
+describe("a node under a principal's Central (#518)", () => {
+  test("news is handed over once, without the node's sender line; nothing goes from here", () => {
+    node();
+    const news = wire();
+    expect(news.relays()).toBe(true);
+    expect(news.queue("**office · my-app**\n`office · v1`\nWave 3 merged.", "d1", "pm")).toBe("queued");
+    expect(news.queue("Wave 3 merged.", "d1", "pm")).toBe("queued");
+    expect(news.text("Update ready.", "d2", APP_SENDER)).toBe("central");
+    expect(sent).toEqual([]);
+    expect(outbox()).toMatchObject([
+      { kind: "progress", tg: "central", title: "Wave 3 merged.", body: "", project: "/w/my-app", managerId: "pm" },
+      { tg: "central", title: "Update ready.", project: "claude-manager" },
+    ]);
+    expect(outbox()[1]!.managerId).toBeUndefined();
+    expect(rows()).toEqual([]);
+  });
+
+  test("what needs him goes straight from here and is not handed over", () => {
+    node();
+    const news = wire();
+    for (const why of ["ask", "emergency", "answer", "order"] as const) expect(news.queue(why, why, "pm", why)).toBe("queued");
+    follow.start("pm", "how is it?");
+    expect(news.queue("Green.", "a1", "pm")).toBe("queued");
+    expect(sent).toHaveLength(5);
+    for (const s of sent) expect(s.text).toStartWith("office · my-app\n");
+    expect(outbox()).toEqual([]);
+    expect(rows()).toEqual([]);
+  });
+
+  test("a switched off kind is dropped and his own action is sent as before", () => {
+    node();
+    const news = wire();
+    expect(news.keeps({ kind: "done", text: "x", urgent: false, held: "off" })).toBe(false);
+    const own: OutItem = { kind: "summary", text: "You turned sleep mode on.", urgent: false, held: "own" };
+    expect(news.push(own)).toBe(true);
+    expect(sent).toEqual([own]);
+    expect(outbox()).toEqual([]);
+  });
+
+  test("no Central above, no linked Telegram here, or a Central of its own: as before", () => {
+    node(false);
+    const off = wire();
+    expect(off.relays()).toBe(false);
+    off.queue("one", "d1", "pm");
+    node();
+    const unlinked = wire({ linked: () => false });
+    expect(unlinked.relays()).toBe(false);
+    unlinked.queue("two", "d2", "pm");
+    expect(sent.map((s) => s.text)).toEqual(["one", "two"]);
+    managers = [CENTRAL, PM];
+    expect(wire().text("three", "d3", "pm")).toBe("central");
+    expect(rows()).toMatchObject([{ state: "waiting", text: "three" }]);
+    expect(outbox()).toEqual([]);
+  });
+
+  test("a hand-over that fails sends directly and is logged", () => {
+    node();
+    const news = wire();
+    const db = openNodesDb();
+    db.run("CREATE TRIGGER no_news BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'full'); END");
+    db.close();
+    expect(news.queue("The build is green.", "d1", "pm")).toBe("queued");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain("The build is green.");
+    expect(logs.join("\n")).toContain("not stored, sent directly: full");
+  });
+
+  test("news the principal did not take for 2 hours goes from here once, after quiet hours, and only when the outbox took it", () => {
+    node();
+    let takes = false;
+    const news = wire({ push: (i) => takes && (sent.push(i), true) });
+    for (let i = 0; i < BUNDLE_LINES + 1; i++) news.queue(`step ${i}`, `d${i}`, "pm");
+    now += BUNDLE_GAP_MS - 1;
+    takes = true;
+    news.tick();
+    now += 1;
+    quiet = true;
+    news.tick();
+    expect(sent).toEqual([]);
+    quiet = false;
+    takes = false;
+    news.tick();
+    expect(outbox().filter((r) => r.tgSentAt !== undefined)).toEqual([]);
+    takes = true;
+    news.tick();
+    news.tick();
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.text).toStartWith("office · claude-manager\nNews from your projects:\n\nmy-app (chat-pm)\n• step 0");
+    expect(sent[1]!.text).toContain(`• step ${BUNDLE_LINES}`);
+    expect(outbox().map((r) => r.tgSentAt)).toEqual(Array(BUNDLE_LINES + 1).fill(now));
+  });
+
+  test("a bundle the chat already has counts as taken", () => {
+    node();
+    wire().queue("step", "d1", "pm");
+    now += BUNDLE_GAP_MS;
+    wire({ push: () => false, sent: () => true }).tick();
+    expect(outbox()[0]!.tgSentAt).toBe(now);
   });
 });
 

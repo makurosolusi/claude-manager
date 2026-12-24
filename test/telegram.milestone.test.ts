@@ -3,6 +3,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
 import { ingest } from "../src/nodes/nodes.inbox.ts";
+import { setCentral } from "../src/nodes/nodes.news.ts";
 import { appendReport, readSince, type ReportInput } from "../src/nodes/nodes.outbox.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
@@ -286,6 +287,25 @@ test("with a Central a host alert goes out at once past older news; each report 
   expect(heads("waiting")).toEqual(["manager alert", "manager blocked", "wave 3 merged", "wave 4 merged"]);
   expect(heads("direct")).toEqual(["All connections are out", "Disk is full"]);
   expect(polled([CENTRAL], T0 + 1)).toEqual([]);
+});
+
+test("with a Central above, each report is handed over once and marked sent here; an ask still goes from here", () => {
+  setCentral(db, "p1", true);
+  report({ kind: "done", title: "wave 3 merged", managerId: "pm" });
+  report({ kind: "ask", title: "may I" });
+  const news = wireNews({
+    push: (i) => (sent.push({ text: i.text, dedupe: i.dedupe! }), true), sent: () => false, managers: () => [], follow: { awaits: () => false, sent: () => undefined },
+    redact: (s) => s, linked: () => true, quiet: () => false, nameOf: (id) => id, lang: () => "en", now: () => clock, log: (l) => void logs.push(l),
+  });
+  const poll = () => startMilestones({ sendable: () => true, push: news.queue, hasCentral: news.relays, now: () => clock, log: (l) => void logs.push(l), openDb: () => openNodesDb(), nodeName: () => "office", pollMs: 0 }).tick();
+  poll();
+  poll();
+  news.close();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.text).toContain("may I");
+  const items = readSince(db, { since: 0, limit: 100 }).items;
+  expect(items.filter((i) => i.tg === "central").map((i) => i.title)).toEqual(["wave 3 merged"]);
+  expect(db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM outbox WHERE title = 'wave 3 merged' AND kind = 'done' AND tgSentAt IS NOT NULL").get()!.n).toBe(1);
 });
 
 test(`with a Central one poll offers at most ${MILESTONE_OFFER_MAX}, asks first, and a refused one holds nothing up`, () => {

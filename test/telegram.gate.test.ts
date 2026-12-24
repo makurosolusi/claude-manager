@@ -76,6 +76,23 @@ describe("the gate's order", () => {
     expect(listNews(db, now, { projectKey: "k-app" })).toMatchObject([{ project: "my-app", managerId: "pm", kind: "done", text: "The build is green." }]);
   });
 
+  test("a Central above: news is handed to it and nothing is stored here; what is direct gets no news key", () => {
+    const handed: unknown[] = [];
+    const g = setup({ managers: () => [PM], relay: { on: () => true, add: (n) => void handed.push(n) } });
+    expect(g.gate.offer(news({ dedupe: "d1" }))).toBe("central");
+    expect(g.gate.offer(news({ why: "ask", text: "may I" }))).toBe("queued");
+    expect(handed).toEqual([{ text: "The build is green.", project: "/w/my-app", managerId: "pm", dedupe: "d1" }]);
+    expect(g.sent).toEqual([news({ why: "ask", text: "mac · my-app\nmay I" })]);
+    expect(rows()).toEqual([]);
+  });
+
+  test("a failed lookup of the Central above sends the item as it is and is logged", () => {
+    const g = setup({ managers: () => [PM], relay: { on: () => { throw new Error("locked"); }, add: () => undefined } });
+    expect(g.gate.offer(news())).toBe("queued");
+    expect(g.sent).toEqual([news()]);
+    expect(g.logs.join("\n")).toContain("sent directly: locked");
+  });
+
   test("a why sends directly, names its sender and leaves Central a copy", () => {
     const g = setup();
     for (const why of ["ask", "emergency", "answer", "order"] as const) expect(g.gate.offer(news({ why, text: why }))).toBe("queued");

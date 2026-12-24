@@ -282,14 +282,17 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       let more = 0;
       let needed = false; // something left out needs him: the "more" line is no news then
       for (const it of items) {
-        const kind = NODE_KIND[it.kind];
-        if (!kind || it.tgSentAt !== undefined || it.tg === "node") continue;
-        const body = it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
+        // News a node handed over is ordinary news here. With no Central it is left to the node, which sends it itself later.
+        const handed = it.tg === "central";
+        const kind = handed ? "done" : NODE_KIND[it.kind];
+        if (!kind || it.tgSentAt !== undefined || it.tg === "node" || (handed && !d.hasCentral?.())) continue;
+        // Handed-over news is whole: the Central page is the only place its full words are.
+        const body = !handed && it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
         // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
         // The relay names the node it came from (line 2): its registry is not this host's, so only the id the report carries is shown.
         const h = senderHeader({ machine: node, project: it.project, managerId: it.managerId, remote: true }, d.log);
         const why = it.kind === "approval" || it.kind === "ask" ? { why: "ask" as const } : isHostAlert(it) ? { why: "emergency" as const } : {};
-        const item = { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), ...why, project: h.prefix, dedupe: `node:${node}:${it.id}` };
+        const item = { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${handed ? "" : `${it.kind}: `}${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), ...why, project: h.prefix, dedupe: `node:${node}:${it.id}` };
         // What is off or only stored for Central is not capped.
         if (wanted(kind, null) && !d.keeps?.({ kind, ...item })) {
           const window = "why" in why && d.hasCentral?.() ? rate.need : rate.at;

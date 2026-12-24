@@ -18,12 +18,12 @@ const MIN_MS = 60_000;
 /** `telegram`: the owner's 2–4 line Telegram text of a milestone; `milestone`: a progress report that is one (telegram.milestone.ts). */
 export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string; label?: string; thread?: string; telegram?: string; milestone?: boolean }
 
-interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; thread: string | null; createdAt: number; tgSentAt: number | null }
+export interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; thread: string | null; createdAt: number; tgSentAt: number | null; tg: string | null }
 
-const toItem = (r: Row): OutboxItem => ({
+export const toItem = (r: Row): OutboxItem => ({
   id: r.id, v: r.v, kind: r.kind, title: r.title, body: r.body, refs: JSON.parse(r.refs) as string[],
   ...(r.managerId ? { managerId: r.managerId } : {}), ...(r.label ? { label: r.label } : {}), ...(r.project ? { project: r.project } : {}), ...(r.thread ? { thread: r.thread } : {}), createdAt: r.createdAt, rowid: r.rowid,
-  ...(r.tgSentAt !== null ? { tgSentAt: r.tgSentAt } : {}),
+  ...(r.tgSentAt !== null ? { tgSentAt: r.tgSentAt } : {}), ...(r.tg === "central" ? { tg: "central" as const } : {}),
 });
 
 const insert = (db: Database, kind: Kind, title: string, body: string, refs: string[], managerId: string | undefined, project: string | undefined, now: number): number => {
@@ -53,7 +53,7 @@ export function principalsUnseen(db: Database, min: number, now: number): boolea
 }
 
 /** Drops rows past retention or the row cap, then appends an alert when any of them was never delivered. */
-function prune(db: Database, now: number): void {
+export function prune(db: Database, now: number): void {
   const maxAck = listedAck(db);
   const top = db.query<{ m: number }, []>("SELECT COALESCE(MAX(rowid), 0) AS m FROM outbox").get()!.m;
   const where = "createdAt < ? OR rowid <= ?";
@@ -70,11 +70,11 @@ export function bodyCutNote(body?: string): string | null {
 
 const hhmm = (ms: number): string => new Date(ms).toTimeString().slice(0, 5);
 
-/** The newest row of the same kind, title and sender (manager, else project) within the repeat window; its rowid or null. */
+/** The newest report (handed-over news, `tg` set, is none) of the same kind, title and sender (manager, else project) within the repeat window; its rowid or null. */
 function repeatOf(db: Database, kind: string, title: string, managerId: string | undefined, project: string | undefined, now: number): number | null {
   const who = managerId !== undefined ? "managerId = ?" : "managerId IS NULL AND project IS ?";
   const row = db.query<{ rowid: number }, [string, string, string | null, number]>(
-    `SELECT rowid FROM outbox WHERE kind = ? AND title = ? AND ${who} AND createdAt > ? ORDER BY rowid DESC LIMIT 1`,
+    `SELECT rowid FROM outbox WHERE kind = ? AND title = ? AND ${who} AND createdAt > ? AND tg IS NULL ORDER BY rowid DESC LIMIT 1`,
   ).get(kind, title, managerId ?? project ?? null, now - REPORT_REPEAT_MS);
   return row?.rowid ?? null;
 }
@@ -83,7 +83,7 @@ function repeatOf(db: Database, kind: string, title: string, managerId: string |
 function guardProgress(db: Database, managerId: string | undefined, project: string | undefined, now: number): void {
   const who = managerId !== undefined ? "managerId = ?" : "managerId IS NULL AND project IS ?";
   const last = db.query<{ createdAt: number }, [string | null]>(
-    `SELECT createdAt FROM outbox WHERE kind = 'progress' AND ${who} ORDER BY rowid DESC LIMIT 1`,
+    `SELECT createdAt FROM outbox WHERE kind = 'progress' AND ${who} AND tg IS NULL ORDER BY rowid DESC LIMIT 1`,
   ).get(managerId ?? project ?? null);
   if (!last || now - last.createdAt >= PROGRESS_GAP_MS) return;
   throw new CliError(`progress was reported ${Math.max(1, Math.round((now - last.createdAt) / MIN_MS))} min ago; next at ${hhmm(last.createdAt + PROGRESS_GAP_MS)}, or use --milestone for a real milestone`);

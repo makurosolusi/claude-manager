@@ -133,6 +133,8 @@ export interface TelegramHost extends VoiceHost {
   onCard(managerId: string, card: Card): void;
   /** New reports a remote node sent this laptop (nodes.host.ts `onReports`). */
   onNodeReports(node: string, items: readonly OutboxItem[]): void;
+  /** This host's Central can bundle a linked node's news for him; null while Telegram is still starting. */
+  centralSpeaks(): boolean | null;
   /** An agent's browser needs the owner (host verb `browser.needsYou`). */
   onBrowserNeedsYou(note: NeedsYouNote): void;
   /** A friend's message waits for review (peers.thread.ts `onReviewArrival`). */
@@ -176,7 +178,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", closesApps: () => false, ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, redact: createRedactor(() => []), ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, centralSpeaks: () => false, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", closesApps: () => false, ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, redact: createRedactor(() => []), ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -315,7 +317,8 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     svc.outbox.start();
     looping = true;
   }
-  const ready = useToken().catch((err: unknown) => d.log(`telegram: start failed: ${msg(err)}`));
+  let started = false;
+  const ready = useToken().catch((err: unknown) => d.log(`telegram: start failed: ${msg(err)}`)).finally(() => void (started = true));
   void ready.then(() => recoverPending({ pending, relay, managers: () => d.reg.list(), now, log: d.log })).catch((err: unknown) => d.log(`telegram: pending replies not recovered: ${msg(err)}`));
   /** Filed questions still open that never went out: one held in quiet hours or sleep lived only in the memory of the host before. */
   const sendMissedQuestions = async (): Promise<void> => {
@@ -344,7 +347,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
   const channel = { sendable, push: gate.queue, now };
-  const milestones = startMilestones({ ...channel, hasCentral: () => !!centralOf(d.reg.list()), log: d.log, pollMs: d.milestonePollMs });
+  const milestones = startMilestones({ ...channel, hasCentral: () => !!centralOf(d.reg.list()) || gate.relays(), log: d.log, pollMs: d.milestonePollMs });
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
@@ -373,6 +376,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
         d.log(`telegram: reports from node ${node} were not relayed: ${msg(err)}`);
       }
     },
+    centralSpeaks: () => (started ? sendable() && !!centralOf(d.reg.list()) : null),
     onBrowserNeedsYou(note) {
       try {
         notifier.onBrowserNeedsYou(note);
