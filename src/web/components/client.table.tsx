@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { words } from "../../lang/lang.ts";
 import { DataTable, type Column } from "@/components/data.table.tsx";
 import type { FacetDef } from "@/components/facet.filter.tsx";
 import type { GroupSpec } from "@/components/group.rows.tsx";
@@ -37,14 +38,20 @@ interface ClientTableProps<T> {
   onRetry: () => void;
 }
 
+const SAY = words(
+  { noMatch: (noun: string) => `No ${noun} match these filters.`, reset: "Reset filters", search: (noun: string) => `Search ${noun}` },
+  // Callers pass English nouns, so the Indonesian side does not repeat them.
+  { noMatch: () => "Tidak ada yang cocok dengan saringan ini.", reset: "Atur ulang saringan", search: () => "Cari" },
+);
+
 /** The one "no match" empty state: icon, sentence and a Reset filters button. */
 export function NoMatchState({ noun, onReset }: { noun: string; onReset: () => void }) {
   const NoMatch = UI_ICON.noMatch;
   return (
     <span className="inline-flex flex-col items-center gap-2">
       <NoMatch aria-hidden className="size-5" />
-      No {noun} match these filters.
-      <Button size="xs" variant="outline" onClick={onReset}>Reset filters</Button>
+      {SAY().noMatch(noun)}
+      <Button size="xs" variant="outline" onClick={onReset}>{SAY().reset}</Button>
     </span>
   );
 }
@@ -71,7 +78,7 @@ export function ClientTable<T>(p: ClientTableProps<T>) {
   return (
     <div className="flex flex-col gap-3">
       <TableToolbar
-        search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: p.searchPlaceholder, label: `Search ${p.noun}` }}
+        search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: p.searchPlaceholder, label: SAY().search(p.noun) }}
         facets={p.facets}
         group={{ value: state.group, options: p.grouping.options, onChange: (group) => view.go({ group }) }}
         view={view.viewProps}

@@ -2,20 +2,102 @@ import type { Capability, Decision, PolicyMatrix, Protect } from "../../policy/p
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { AuditRow, PolicyRow } from "../../server/policy.types.ts";
 import { botName, managerPersona } from "./bot.persona.ts";
+import { type Lang, words } from "../../lang/lang.ts";
 
 /** UI words for the stored decisions; `deny` shows as "Block". */
 export const DECISION_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
-/** Plain name of each capability. */
-export const CAP_PLAIN: Record<Capability, string> = {
-  read: "Read files", edit: "Edit files", test: "Run tests", shell: "Run shell commands", web: "Use the web", agents: "Start agents", git: "Use git (local)",
-  push: "Push and publish", mcp: "Use MCP tools", secrets: "Secrets (.env, keys)", control: "Change this protection", delete: "Delete folders",
-};
 /** Infinitive after "Manager let coder …". */
 export const CAP_VERB: Record<Capability, string> = {
   read: "read files", edit: "edit files", test: "run tests", shell: "run shell commands", web: "use the web", agents: "start agents", git: "use git",
   push: "push", mcp: "use MCP tools", secrets: "use secret files", control: "change the protection", delete: "delete folders",
 };
-const CAP_PAST: Partial<Record<Capability, string>> = { push: "pushed or published", delete: "deleted a folder", secrets: "used a secret file" };
+
+const same = (text: string): [done: string, base: string] => [text, text];
+const SAY = words(
+  {
+    cap: {
+      read: "Read files", edit: "Edit files", test: "Run tests", shell: "Run shell commands", web: "Use the web", agents: "Start agents", git: "Use git (local)",
+      push: "Push and publish", mcp: "Use MCP tools", secrets: "Secrets (.env, keys)", control: "Change this protection", delete: "Delete folders",
+    } satisfies Record<Capability, string>,
+    verb: CAP_VERB,
+    past: { push: "pushed or published", delete: "deleted a folder", secrets: "used a secret file" },
+    session: "Your session", otherAgent: "Any other agent", anAgent: "An agent", aManager: "A manager",
+    /** [done, tried] per change a manager makes through claude-manager (`manager-change:<op id>`). Ops not listed read "made a change (<area>)". */
+    change: {
+      "managers.start": ["started a manager", "start a manager"], "managers.stop": ["stopped a manager", "stop a manager"],
+      "managers.resume": ["resumed a manager", "resume a manager"], "managers.continue": ["continued a session as a manager", "continue a session as a manager"],
+      "managers.message": ["sent a manager a message", "send a manager a message"], "managers.interrupt": ["interrupted a manager", "interrupt a manager"],
+      "managers.rename": ["renamed a manager", "rename a manager"], "managers.forget": ["removed a manager from the list", "remove a manager from the list"],
+      "managers.dismiss": ["dismissed a manager's card", "dismiss a manager's card"], "managers.division": ["moved a manager to another division", "move a manager to another division"],
+      "managers.mode": ["changed a manager's mode", "change a manager's mode"], "managers.model": ["changed a manager's model", "change a manager's model"],
+      "managers.default": ["changed the default manager", "change the default manager"], "managers.self-work": ["changed whether a manager works by itself", "change whether a manager works by itself"],
+      "managers.checkpoint": ["saved a manager checkpoint", "save a manager checkpoint"], "managers.host-start": ["started the host", "start the host"],
+      "agents.create": ["created an agent", "create an agent"], "agents.edit": ["edited an agent", "edit an agent"], "agents.delete": ["deleted an agent", "delete an agent"],
+      "agents.enable": ["turned an agent on", "turn an agent on"], "agents.disable": ["turned an agent off", "turn an agent off"],
+      "budget.set": ["changed the daily budget", "change the daily budget"], "budget.add": ["added to today's budget", "add to today's budget"],
+      "tiers.set": ["changed which model a tier uses", "change which model a tier uses"],
+      "policy.delegation": ["changed what managers may allow", "change what managers may allow"], "policy.revoke-all": ["took back every grant", "take back every grant"],
+      "workers.stop-all": ["stopped every helper", "stop every helper"], "machine.kill": ["stopped a process", "stop a process"], "machine.trash": ["moved files to the trash", "move files to the trash"],
+      "service.install": ["installed the background service", "install the background service"], "service.restart": ["restarted the background service", "restart the background service"],
+    } satisfies Record<string, [done: string, base: string]>,
+    couldNot: (what: string) => `could not ${what}`,
+    setting: (key: string) => `changed the setting ${key}`, noSetting: (key: string) => `could not change the setting ${key}`,
+    area: (area: string) => `made a change (${area})`, noArea: (area: string) => `could not make a change (${area})`,
+    twoWriters: "A session was opened twice; both write the same conversation",
+    drained: (who: string) => `${who} was stopped, as you asked`,
+    goOn: "go on",
+    did: (who: string, verb: string) => `${who} did: ${verb}`,
+    askedTo: (who: string, verb: string) => `${who} asked you to ${verb}`,
+    toManager: (who: string, verb: string) => `${who} was sent to its manager to ${verb}`,
+    notAllowed: (who: string, verb: string) => `${who} was not allowed to ${verb}`,
+    allowed: (who: string, verb: string, ordered: boolean) => `${who} was allowed to ${verb}${ordered ? " by your order" : ""}`,
+    sentBack: (who: string) => `${who} was sent back to work`,
+  },
+  {
+    cap: {
+      read: "Membaca file", edit: "Mengubah file", test: "Menjalankan tes", shell: "Menjalankan perintah shell", web: "Memakai web", agents: "Memulai agent", git: "Memakai git (lokal)",
+      push: "Push dan publish", mcp: "Memakai alat MCP", secrets: "File rahasia (.env, kunci)", control: "Mengubah perlindungan ini", delete: "Hapus folder",
+    },
+    verb: {
+      read: "membaca file", edit: "mengubah file", test: "menjalankan tes", shell: "menjalankan perintah shell", web: "memakai web", agents: "memulai agent", git: "memakai git",
+      push: "melakukan push", mcp: "memakai alat MCP", secrets: "memakai file rahasia", control: "mengubah perlindungan", delete: "menghapus folder",
+    },
+    past: { push: "melakukan push atau publish", delete: "menghapus folder", secrets: "memakai file rahasia" },
+    session: "Sesi Anda", otherAgent: "Agent lain mana pun", anAgent: "Sebuah agent", aManager: "Seorang manager",
+    change: {
+      "managers.start": same("memulai manager"), "managers.stop": same("menghentikan manager"),
+      "managers.resume": same("melanjutkan manager"), "managers.continue": same("melanjutkan sesi sebagai manager"),
+      "managers.message": same("mengirim pesan ke manager"), "managers.interrupt": same("menyela manager"),
+      "managers.rename": same("mengganti nama manager"), "managers.forget": same("mengeluarkan manager dari daftar"),
+      "managers.dismiss": same("menutup kartu manager"), "managers.division": same("memindahkan manager ke divisi lain"),
+      "managers.mode": same("mengubah mode manager"), "managers.model": same("mengubah model manager"),
+      "managers.default": same("mengubah manager bawaan"), "managers.self-work": same("mengubah apakah manager bekerja sendiri"),
+      "managers.checkpoint": same("menyimpan checkpoint manager"), "managers.host-start": same("menyalakan host"),
+      "agents.create": same("membuat agent"), "agents.edit": same("mengubah agent"), "agents.delete": same("menghapus agent"),
+      "agents.enable": same("menyalakan agent"), "agents.disable": same("mematikan agent"),
+      "budget.set": same("mengubah anggaran harian"), "budget.add": same("menambah anggaran hari ini"),
+      "tiers.set": same("mengubah model yang dipakai sebuah tingkat"),
+      "policy.delegation": same("mengubah apa yang boleh diizinkan manager"), "policy.revoke-all": same("mencabut semua izin"),
+      "workers.stop-all": same("menghentikan semua pembantu"), "machine.kill": same("menghentikan sebuah proses"), "machine.trash": same("memindahkan file ke tempat sampah"),
+      "service.install": same("memasang layanan latar"), "service.restart": same("memulai ulang layanan latar"),
+    },
+    couldNot: (what) => `gagal ${what}`,
+    setting: (key) => `mengubah pengaturan ${key}`, noSetting: (key) => `gagal mengubah pengaturan ${key}`,
+    area: (area) => `membuat perubahan (${area})`, noArea: (area) => `gagal membuat perubahan (${area})`,
+    twoWriters: "Satu sesi dibuka dua kali; keduanya menulis percakapan yang sama",
+    drained: (who) => `${who} dihentikan, seperti yang Anda minta`,
+    goOn: "melanjutkan",
+    did: (who, verb) => `${who} telah ${verb}`,
+    askedTo: (who, verb) => `${who} meminta izin Anda untuk ${verb}`,
+    toManager: (who, verb) => `${who} diarahkan ke managernya untuk ${verb}`,
+    notAllowed: (who, verb) => `${who} tidak diizinkan ${verb}`,
+    allowed: (who, verb, ordered) => `${who} diizinkan ${verb}${ordered ? " atas perintah Anda" : ""}`,
+    sentBack: (who) => `${who} disuruh melanjutkan kerja`,
+  },
+);
+
+/** Plain name of each capability, read in the language of the moment. */
+export const CAP_PLAIN = Object.defineProperties({}, Object.fromEntries(CAPABILITIES.map((c) => [c, { enumerable: true, get: () => SAY().cap[c] }]))) as Record<Capability, string>;
 
 export const PROTECT_MODES: readonly Protect[] = ["off", "ask", "manager"];
 /** Title and one sentence per mode. */
@@ -38,43 +120,25 @@ export function withCell(overrides: PolicyMatrix, row: string, cap: Capability, 
   return Object.keys(cells).length ? { ...others, [row]: cells } : others;
 }
 /** "main" and "unknown" as the owner knows them. */
-export const agentLabel = (row: string): string => (row === "main" ? "Your session" : row === "unknown" ? "Any other agent" : row);
-
-/** [done, tried] per change a manager makes through claude-manager (`manager-change:<op id>`). Ops not listed read "made a change (<area>)". */
-const CHANGE_TEXT: Readonly<Record<string, [done: string, base: string]>> = {
-  "managers.start": ["started a manager", "start a manager"], "managers.stop": ["stopped a manager", "stop a manager"],
-  "managers.resume": ["resumed a manager", "resume a manager"], "managers.continue": ["continued a session as a manager", "continue a session as a manager"],
-  "managers.message": ["sent a manager a message", "send a manager a message"], "managers.interrupt": ["interrupted a manager", "interrupt a manager"],
-  "managers.rename": ["renamed a manager", "rename a manager"], "managers.forget": ["removed a manager from the list", "remove a manager from the list"],
-  "managers.dismiss": ["dismissed a manager's card", "dismiss a manager's card"], "managers.division": ["moved a manager to another division", "move a manager to another division"],
-  "managers.mode": ["changed a manager's mode", "change a manager's mode"], "managers.model": ["changed a manager's model", "change a manager's model"],
-  "managers.default": ["changed the default manager", "change the default manager"], "managers.self-work": ["changed whether a manager works by itself", "change whether a manager works by itself"],
-  "managers.checkpoint": ["saved a manager checkpoint", "save a manager checkpoint"], "managers.host-start": ["started the host", "start the host"],
-  "agents.create": ["created an agent", "create an agent"], "agents.edit": ["edited an agent", "edit an agent"], "agents.delete": ["deleted an agent", "delete an agent"],
-  "agents.enable": ["turned an agent on", "turn an agent on"], "agents.disable": ["turned an agent off", "turn an agent off"],
-  "budget.set": ["changed the daily budget", "change the daily budget"], "budget.add": ["added to today's budget", "add to today's budget"],
-  "tiers.set": ["changed which model a tier uses", "change which model a tier uses"],
-  "policy.delegation": ["changed what managers may allow", "change what managers may allow"], "policy.revoke-all": ["took back every grant", "take back every grant"],
-  "workers.stop-all": ["stopped every worker", "stop every worker"], "machine.kill": ["stopped a process", "stop a process"], "machine.trash": ["moved files to the trash", "move files to the trash"],
-  "service.install": ["installed the background service", "install the background service"], "service.restart": ["restarted the background service", "restart the background service"],
-};
+export const agentLabel = (row: string, lang?: Lang): string => (row === "main" ? SAY(lang).session : row === "unknown" ? SAY(lang).otherAgent : row);
 
 /** A manager's change in plain words: "started a manager", "changed the setting dashboardHost", or "made a change (brain)". */
 export function changeWords(op: string, failed = false): string {
-  const known = CHANGE_TEXT[op];
-  if (known) return failed ? `could not ${known[1]}` : known[0];
+  const t = SAY();
+  const known = (t.change as Readonly<Record<string, readonly [done: string, base: string]>>)[op];
+  if (known) return failed ? t.couldNot(known[1]) : known[0];
   const setting = /^config\.(.+)$/.exec(op)?.[1];
-  if (setting) return failed ? `could not change the setting ${setting}` : `changed the setting ${setting}`;
+  if (setting) return failed ? t.noSetting(setting) : t.setting(setting);
   const area = op.split(".")[0] || op;
-  return failed ? `could not make a change (${area})` : `made a change (${area})`;
+  return failed ? t.noArea(area) : t.area(area);
 }
 
 /** Who did it in a sentence: the persona nickname ("Cody"), "Your session" for main, "An agent" when unknown. */
-const whoName = (role: string): string => (role === "unknown" ? "An agent" : role === "main" ? agentLabel(role) : botName(role));
+const whoName = (role: string): string => (role === "unknown" ? SAY().anAgent : role === "main" ? agentLabel(role) : botName(role));
 
 /** Who made a manager change: "Max (frontend manager)" when the row names its agent, else "A manager" (rows before this was recorded). */
 export function changeWho(agent: string | undefined): string {
-  if (!agent) return "A manager";
+  if (!agent) return SAY().aManager;
   const m = managerPersona(agent);
   return `${m.nickname} (${m.title})`;
 }
@@ -83,16 +147,20 @@ export function changeWho(agent: string | undefined): string {
 export function noticeText(r: Pick<AuditRow, "role" | "cap" | "decision" | "rule"> & { detail?: AuditRow["detail"] }): string {
   const who = whoName(r.role);
   if (r.rule.startsWith("manager-change:")) return `${changeWho(r.detail?.agent)} ${changeWords(r.rule.slice("manager-change:".length), r.decision === "error")}`;
-  if (r.rule === "notice:two-writers") return "A session was opened twice; both write the same conversation";
-  if (r.rule === "worker:drain") return `${who} was stopped, as you asked`;
+  const t = SAY();
+  if (r.rule === "notice:two-writers") return t.twoWriters;
+  if (r.rule === "worker:drain") return t.drained(who);
   const cap = r.cap && Object.hasOwn(CAP_VERB, r.cap) ? (r.cap as Capability) : null;
-  const verb = cap ? CAP_VERB[cap] : "go on";
+  const verb = cap ? t.verb[cap] : t.goOn;
   switch (r.decision) {
-    case "notice": return `${who} ${(cap && CAP_PAST[cap]) ?? `did: ${verb}`}`;
-    case "ask": return `${who} asked you to ${verb}`;
-    case "deny": return r.rule.startsWith("to-manager:") ? `${who} was sent to its manager to ${verb}` : `${who} was not allowed to ${verb}`;
-    case "allow": return `${who} was allowed to ${verb}${r.rule.startsWith("order") || r.rule === "owner-order" ? " by your order" : ""}`;
-    case "block": return `${who} was sent back to work`;
+    case "notice": {
+      const past = (t.past as Partial<Record<Capability, string>>)[cap as Capability];
+      return past ? `${who} ${past}` : t.did(who, verb);
+    }
+    case "ask": return t.askedTo(who, verb);
+    case "deny": return r.rule.startsWith("to-manager:") ? t.toManager(who, verb) : t.notAllowed(who, verb);
+    case "allow": return t.allowed(who, verb, r.rule.startsWith("order") || r.rule === "owner-order");
+    case "block": return t.sentBack(who);
     default: return `${who}: ${r.rule}`;
   }
 }

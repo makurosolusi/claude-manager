@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Folder, Info, Shield } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 import type { AuditResponse } from "../../server/policy.types.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { NoMatchState } from "@/components/client.table.tsx";
@@ -19,11 +20,28 @@ import { AUDIT_FACET_IDS, AUDIT_SPEC, auditApi, auditCountLabel, auditFacet, aud
 import { agentLabel, CAP_PLAIN } from "@/lib/protection.text.ts";
 import { parseTableQuery, patchTable, type TableState } from "@/lib/table.query.ts";
 
-export const NOTHING_YET = "Nothing yet. Pushes, folder deletes, secret files and a manager's changes appear here.";
-const FACET = { decision: ["Outcome", Info], role: ["Agent", NAV_ICON.roles], cap: ["What", Shield], project: ["Project", Folder] } as const;
-const OUTCOME: Record<string, string> = { notice: "Happened", ask: "Asked you", allow: "Allowed", deny: "Blocked", block: "Sent back to work", error: "Failed" };
-const label = (id: keyof typeof FACET, v: string) =>
-  (id === "decision" ? OUTCOME[v] : id === "role" ? agentLabel(v) : id === "project" ? fmtProject(v) : CAP_PLAIN[v as keyof typeof CAP_PLAIN]) ?? v;
+const SAY = words(
+  {
+    title: "What happened", quiet: "All quiet", nothing: "Nothing yet. Pushes, folder deletes, secret files and a manager's changes appear here.",
+    facet: { decision: "Outcome", role: "Agent", cap: "What", project: "Project" },
+    outcome: { notice: "Happened", ask: "Asked you", allow: "Allowed", deny: "Blocked", block: "Sent back to work", error: "Failed" },
+    placeholder: "Search agent, file, folder or command…", search: "Search what happened",
+    failed: (why: string) => `Couldn't load what happened. ${why}`, retry: "Try again", loading: "Loading…",
+    noun: "notices",
+  },
+  {
+    title: "Yang terjadi", quiet: "Semua tenang", nothing: "Belum ada apa-apa. Push, penghapusan folder, file rahasia, dan perubahan oleh manager muncul di sini.",
+    facet: { decision: "Hasil", role: "Agent", cap: "Apa", project: "Proyek" },
+    outcome: { notice: "Terjadi", ask: "Bertanya kepada Anda", allow: "Diizinkan", deny: "Diblokir", block: "Disuruh lanjut", error: "Gagal" },
+    placeholder: "Cari agent, file, folder, atau perintah…", search: "Cari di yang terjadi",
+    failed: (why) => `Tidak bisa memuat yang terjadi. ${why}`, retry: "Coba lagi", loading: "Memuat…",
+    noun: "kejadian",
+  },
+);
+export const nothingYet = (): string => SAY().nothing;
+const FACET_ICON = { decision: Info, role: NAV_ICON.roles, cap: Shield, project: Folder } as const;
+const label = (id: keyof typeof FACET_ICON, v: string) =>
+  (id === "decision" ? (SAY().outcome as Record<string, string>)[v] : id === "role" ? agentLabel(v) : id === "project" ? fmtProject(v) : CAP_PLAIN[v as keyof typeof CAP_PLAIN]) ?? v;
 
 /** "What happened": every recorded notice and decision, newest first, identical neighbours grouped. Only Activity passes `seen`: looking at it there reads the sidebar's count. */
 export function WhatHappened({ since, range, dataVersion, params, path, extra, seen = false }: PageProps & { path?: string; extra?: Record<string, string>; seen?: boolean }) {
@@ -36,34 +54,35 @@ export function WhatHappened({ since, range, dataVersion, params, path, extra, s
   const newest = state.page === 1 && !filtered && !stale ? data?.items[0]?.ts : undefined;
   useEffect(() => { if (seen && newest) markSeen(newest); }, [seen, newest]);
   const facets: FacetDef[] = AUDIT_FACET_IDS.map((id) => ({
-    id, label: FACET[id][0], icon: FACET[id][1], selected: state.filters[id] ?? [],
+    id, label: SAY().facet[id], icon: FACET_ICON[id], selected: state.filters[id] ?? [],
     options: auditFacet(data, id).map((o) => ({ ...o, label: label(id, o.value) })),
     onChange: (next) => go({ filters: { ...state.filters, [id]: next } }),
   }));
   const reset = () => go({ q: "", filters: {} });
   const groups = data ? groupNotices(data.items) : undefined;
+  const t = SAY();
   return (
-    <Panel title="What happened">
+    <Panel title={t.title}>
       <p className="min-h-5 text-sm text-muted-foreground">{data && LOG_DETAIL_NOTE[data.logDetail]}</p>
-      <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: "Search agent, file, folder or command…", label: "Search what happened" }} facets={facets} onReset={reset}
+      <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: t.placeholder, label: t.search }} facets={facets} onReset={reset}
         summary={<span className="tabular-nums">{auditCountLabel(data?.total, !!error)}</span>} />
       {error && !data && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="text-tone-danger-fg">Couldn't load what happened. {error.message}</span>
-          <Button size="sm" variant="outline" onClick={() => setRetry((n) => n + 1)}>Try again</Button>
+          <span className="text-tone-danger-fg">{t.failed(error.message)}</span>
+          <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => setRetry((n) => n + 1)}>{t.retry}</Button>
         </div>
       )}
-      {!data && !error && loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+      {!data && !error && loading && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {groups?.length === 0 && (filtered
         ? <div className="py-6 text-center text-sm text-muted-foreground"><NoMatchState noun="notices" onReset={reset} /></div>
-        : <EmptyState size="compact" bot="manager" title="All quiet" line={NOTHING_YET} />)}
+        : <EmptyState size="compact" bot="manager" title={t.quiet} line={t.nothing} />)}
       {groups && groups.length > 0 && (
-        <ul aria-label="What happened" aria-busy={stale || undefined} className={`flex flex-col divide-y transition-opacity ${stale ? "opacity-60" : ""}`}>
+        <ul aria-label={t.title} aria-busy={stale || undefined} className={`flex flex-col divide-y transition-opacity ${stale ? "opacity-60" : ""}`}>
           {groups.map((g) => <NoticeRow key={g.row.id} group={g} />)}
         </ul>
       )}
       {/* One page needs no pager: its count already sits in the toolbar. */}
-      {!error && (data?.total ?? 0) > state.size && <TablePagination label="What happened" noun="notices" page={state.page} pageSize={state.size} total={data?.total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
+      {!error && (data?.total ?? 0) > state.size && <TablePagination label={t.title} noun={t.noun} page={state.page} pageSize={state.size} total={data?.total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
     </Panel>
   );
 }

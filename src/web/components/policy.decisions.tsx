@@ -14,37 +14,57 @@ import {
   DECISION_BADGE, DECISION_PROJECTS_PATH, DECISIONS_PATH, fetchDecisions, managerLabel, RISK_TONE, riskFlags, type DecisionProjectsResponse, type DecisionRecord, type DecisionsResponse,
 } from "@/lib/decisions.client.ts";
 import { countBy, decisionFilters, decisionsHref, DECISIONS_SPEC, matchesQuery } from "@/lib/decisions.query.ts";
-import { couldnt } from "@/lib/error.copy.ts";
-import { fmtProject, plural } from "@/lib/format.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
+import { fmtInt, fmtProject, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { parseHash } from "@/lib/hash.route.ts";
 import { parseTableQuery, patchTable, type TableState } from "@/lib/table.query.ts";
 import type { Decision } from "../../policy/decisions.log.ts";
 
-export const DECISIONS_TITLE = "Manager decisions";
-export const NO_DECISIONS = "No manager decisions yet.";
-const NOTE = "Every time a worker needed a permission, what its manager decided and why.";
+const SAY = words(
+  {
+    title: "Manager decisions", none: "No manager decisions yet.", note: "Every time a helper needed a permission, what its manager decided and why.",
+    what: "What", when: "When", who: "Who", project: "Project", outcome: "Outcome",
+    risk: { low: "Low risk", medium: "Medium risk", high: "High risk" },
+    placeholder: "Search loaded decisions…", search: "Search decisions",
+    loaded: (n: number, more: boolean) => `${plural(n, "decision")} loaded${more ? ", more available" : ""}`,
+    loading: "Loading…", more: "Load more", noun: "decisions",
+    couldntMore: (why: string) => couldnt("load more decisions", why),
+    couldntLoad: (why: string) => couldnt("load manager decisions", why),
+  },
+  {
+    title: "Keputusan manager", none: "Belum ada keputusan manager.", note: "Setiap kali pembantu butuh izin: apa yang diputuskan managernya, dan alasannya.",
+    what: "Apa", when: "Kapan", who: "Siapa", project: "Proyek", outcome: "Hasil",
+    risk: { low: "Risiko rendah", medium: "Risiko sedang", high: "Risiko tinggi" },
+    placeholder: "Cari di keputusan yang termuat…", search: "Cari keputusan",
+    loaded: (n, more) => `${fmtInt(n)} keputusan termuat${more ? ", masih ada lagi" : ""}`,
+    loading: "Memuat…", more: "Muat lagi", noun: "keputusan",
+    couldntMore: (why) => COULDNT("id")("memuat keputusan lainnya", why),
+    couldntLoad: (why) => COULDNT("id")("memuat keputusan manager", why),
+  },
+);
+export const noDecisions = (): string => SAY().none;
 const BTN = "min-h-11 sm:min-h-0";
-const cap = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 
 export const DECISION_COLUMNS: Column<DecisionRecord>[] = [
-  { id: "what", header: "What", primary: true, fill: true, hideable: false, cell: (r) => (
+  { id: "what", get header() { return SAY().what; }, primary: true, fill: true, hideable: false, cell: (r) => (
     <span className="block whitespace-normal">
       <span title={r.summary} className="block truncate font-mono text-xs">{r.summary ?? "—"}</span>
       <span className="block break-words text-sm text-muted-foreground">{r.reason}</span>
     </span>
   ) },
-  { id: "when", header: "When", width: "w-28", cell: (r) => <RelativeTime iso={r.at} /> },
-  { id: "who", header: "Who", hideBelow: "sm", cell: (r) => (
+  { id: "when", get header() { return SAY().when; }, width: "w-28", cell: (r) => <RelativeTime iso={r.at} /> },
+  { id: "who", get header() { return SAY().who; }, hideBelow: "sm", cell: (r) => (
     <span className="block whitespace-nowrap"><span className="flex items-center gap-1.5"><AgentAvatar role={r.worker} size={20} decorative />{r.worker}</span><span className="block text-xs text-muted-foreground">{managerLabel(r)}</span></span>
   ) },
-  { id: "project", header: "Project", hideBelow: "md", cell: (r) => <span title={r.project} className="block max-w-40 truncate">{fmtProject(r.project)}</span> },
-  { id: "outcome", header: "Outcome", cell: (r) => {
+  { id: "project", get header() { return SAY().project; }, hideBelow: "md", cell: (r) => <span title={r.project} className="block max-w-40 truncate">{fmtProject(r.project)}</span> },
+  { id: "outcome", get header() { return SAY().outcome; }, cell: (r) => {
     const b = DECISION_BADGE[r.decision];
     const flags = riskFlags(r.riskCheck);
     return (
       <span className="flex flex-col items-start gap-1 whitespace-normal">
         <ToneBadge tone={b.tone} icon={b.icon}>{b.label}</ToneBadge>
-        <ToneBadge tone={RISK_TONE[r.riskCheck.risk]} icon={ShieldAlert}>{`${cap(r.riskCheck.risk)} risk`}</ToneBadge>
+        <ToneBadge tone={RISK_TONE[r.riskCheck.risk]} icon={ShieldAlert}>{SAY().risk[r.riskCheck.risk]}</ToneBadge>
         {flags && <span className="text-xs text-muted-foreground">{flags}</span>}
       </span>
     );
@@ -58,8 +78,8 @@ export function decisionFacets(state: TableState, items: DecisionRecord[], proje
   const byDecision = countBy(items, (r) => r.decision);
   const names = [...new Set([...projects, ...(state.filters.project ?? [])])].sort();
   return [
-    { id: "project", label: "Project", icon: Folder, selected: state.filters.project ?? [], onChange: pick("project"), options: names.map((p) => ({ value: p, label: fmtProject(p), count: byProject.get(p) ?? 0 })) },
-    { id: "decision", label: "Outcome", icon: Gavel, selected: state.filters.decision ?? [], onChange: pick("decision"),
+    { id: "project", label: SAY().project, icon: Folder, selected: state.filters.project ?? [], onChange: pick("project"), options: names.map((p) => ({ value: p, label: fmtProject(p), count: byProject.get(p) ?? 0 })) },
+    { id: "decision", label: SAY().outcome, icon: Gavel, selected: state.filters.decision ?? [], onChange: pick("decision"),
       options: (Object.keys(DECISION_BADGE) as Decision[]).map((d) => ({ value: d, label: DECISION_BADGE[d].label, tone: DECISION_BADGE[d].tone, icon: DECISION_BADGE[d].icon, count: byDecision.get(d) ?? 0 })) },
   ];
 }
@@ -92,24 +112,25 @@ export function PolicyDecisions({ tick, params, path, extra }: { tick: number; p
       const page = await fetchDecisions(filters, next);
       setMore({ key, items: [...extraPage.items, ...page.items], next: page.next });
     } catch (e) {
-      setMoreError(couldnt("load more decisions", (e as Error).message));
+      setMoreError(SAY().couldntMore((e as Error).message));
     } finally {
       setBusy(false);
     }
   };
 
+  const t = SAY();
   return (
-    <Panel title={DECISIONS_TITLE}>
-      <p className="text-sm text-muted-foreground">{NOTE}</p>
-      <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: "Search loaded decisions…", label: "Search decisions" }}
+    <Panel title={t.title}>
+      <p className="text-sm text-muted-foreground">{t.note}</p>
+      <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: t.placeholder, label: t.search }}
         facets={decisionFacets(state, loaded, known, go)} onReset={reset}
-        summary={<span className="tabular-nums">{rows ? `${plural(rows.length, "decision")} loaded${next !== undefined ? ", more available" : ""}` : "Loading…"}</span>} />
-      <DataTable label="Manager decisions" rows={rows} columns={DECISION_COLUMNS} rowKey={(r) => r.id} loading={loading && !data}
-        error={error && !data ? new Error(couldnt("load manager decisions", error.message)) : undefined} onRetry={() => setRetry((n) => n + 1)}
-        empty={filtered ? <NoMatchState noun="decisions" onReset={reset} /> : NO_DECISIONS} />
+        summary={<span className="tabular-nums">{rows ? t.loaded(rows.length, next !== undefined) : t.loading}</span>} />
+      <DataTable label={t.title} rows={rows} columns={DECISION_COLUMNS} rowKey={(r) => r.id} loading={loading && !data}
+        error={error && !data ? new Error(t.couldntLoad(error.message)) : undefined} onRetry={() => setRetry((n) => n + 1)}
+        empty={filtered ? <NoMatchState noun={t.noun} onReset={reset} /> : t.none} />
       {moreError && <p role="alert" className="text-sm text-muted-foreground">{moreError}</p>}
       {data && next !== undefined && (
-        <div><Button size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button></div>
+        <div><Button size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.more}</Button></div>
       )}
     </Panel>
   );

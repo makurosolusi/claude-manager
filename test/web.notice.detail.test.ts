@@ -7,7 +7,11 @@ import type { RequestView } from "../src/server/policy.requests.api.ts";
 import { NoticeRow } from "../src/web/components/notice.row.tsx";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { answerRows, approvalAnswer, changeText, policyAnswer, PROTECTION_HREF } from "../src/web/lib/answer.detail.ts";
-import { actionSentence, chatHref, detailsText, groupNotices, LOG_DETAIL_NOTE, NOT_RECORDED, outcomeOf, ruleOf, UNKNOWN_AGENT, whoOf } from "../src/web/lib/notice.detail.ts";
+import { actionSentence, chatHref, detailsText, groupNotices, LOG_DETAIL_NOTE, notRecorded, outcomeOf, ruleOf, unknownAgent, whoOf } from "../src/web/lib/notice.detail.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+
+const NOT_RECORDED = notRecorded("en");
+const UNKNOWN_AGENT = unknownAgent("en");
 
 // test-only rows
 const row = (o: Partial<AuditRow> = {}): AuditRow => ({
@@ -72,6 +76,20 @@ describe("What happened rows", () => {
     expect(html).toContain("×3");
     expect(html).toContain("dist/qa");
     expect(html).toContain("Copy details");
+  });
+
+  test("a row built from fields is in Indonesian once the language changes", () => {
+    setCurrentLang("id");
+    try {
+      expect(actionSentence(row())).toBe("Menghapus folder `dist/qa` di claude-smart-model");
+      expect(actionSentence(row({ detail: null }))).toBe("Rex menghapus folder");
+      expect(ruleOf("role:coder.delete")).toEqual({ chip: "coder · Hapus folder", by: "Aturan Anda di halaman Perlindungan" });
+      const html = renderToStaticMarkup(createElement(NoticeRow, { group: { row: row(), count: 2, ids: ["a", "b"] } }));
+      for (const t of ["Diizinkan", "Sasaran", "2 kali berturut-turut", "Salin rincian", "Buka chat"]) expect(html).toContain(t);
+      expect(LOG_DETAIL_NOTE.off).toContain("tidak dicatat");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 
   test("the subtitle follows logDetail", () => {

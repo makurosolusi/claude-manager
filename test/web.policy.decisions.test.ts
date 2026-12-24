@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DataTable } from "../src/web/components/data.table.tsx";
-import { DECISION_COLUMNS, decisionFacets, NO_DECISIONS } from "../src/web/components/policy.decisions.tsx";
+import { DECISION_COLUMNS, decisionFacets, noDecisions } from "../src/web/components/policy.decisions.tsx";
 import { DECISION_BADGE, fetchDecisions, managerLabel, riskFlags, type DecisionRecord } from "../src/web/lib/decisions.client.ts";
 import { decisionFilters, decisionsHref, DECISIONS_SPEC, matchesQuery } from "../src/web/lib/decisions.query.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
@@ -14,10 +14,10 @@ const rec = (over: Partial<DecisionRecord>): DecisionRecord => ({
   riskCheck: { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" }, ...over,
 });
 const state = (qs: string) => parseTableQuery(new URLSearchParams(qs), DECISIONS_SPEC);
-const table = (rows: DecisionRecord[]) => renderToStaticMarkup(createElement(DataTable<DecisionRecord>, { label: "Manager decisions", rows, columns: DECISION_COLUMNS, rowKey: (r) => r.id, empty: NO_DECISIONS }));
+const table = (rows: DecisionRecord[]) => renderToStaticMarkup(createElement(DataTable<DecisionRecord>, { label: "Manager decisions", rows, columns: DECISION_COLUMNS, rowKey: (r) => r.id, empty: noDecisions() }));
 
 test("empty state", () => {
-  expect(table([])).toContain(NO_DECISIONS);
+  expect(table([])).toContain(noDecisions());
 });
 
 test("columns are When, Who, Project, What, Outcome; the row shows who, what, why and risk", () => {
