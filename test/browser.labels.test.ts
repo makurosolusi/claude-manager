@@ -34,6 +34,16 @@ describe("placeLabel", () => {
 });
 
 describe("stepLabel", () => {
+  test("set and keyboard have words of their own in both languages", () => {
+    const both = () => [stepLabel(step({ verb: "set" })), stepLabel(step({ verb: "keyboard" }))];
+    expect(both()).toEqual(["Changed the browser's view settings", "Pressed a key"]);
+    setCurrentLang("id");
+    try {
+      expect(both()).toEqual(["Mengatur tampilan browser", "Menekan tombol"]);
+    } finally {
+      setCurrentLang("en");
+    }
+  });
   test("open names the page after the step, else (old rows) the row's target", () => {
     expect(stepLabel(step({ verb: "open", target: "old.com/x", to: "example.com" }))).toBe("Opened example.com");
     expect(stepLabel(step({ verb: "open", target: "127.0.0.1:5895/login" }))).toBe("Opened This computer (port 5895)/login");
