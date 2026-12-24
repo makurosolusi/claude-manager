@@ -11,6 +11,6 @@ test("the manager preset tells managers to save brain notes with the CLI, not a 
 test("the manager preset tells managers how to reply to the owner", () => {
   const p = PRESET_ROLES.find((r) => r.name === "manager")!.prompt;
   expect(p).toContain("## Talking to the owner");
-  expect(p).toContain("1. Result first:");
-  expect(p).toContain("one yes/no question with your recommendation");
+  expect(p).toContain("- Report: result first,");
+  expect(p).toContain("At most one yes/no question, with your recommendation.");
 });
