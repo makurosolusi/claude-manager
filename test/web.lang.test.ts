@@ -25,6 +25,8 @@ const DONE: readonly string[] = [
   "components/agent.copy.tsx",
   "components/agent.permissions.tsx",
   "components/agents.columns.tsx",
+  "components/agents.tabs.tsx",
+  "components/agents.team.header.tsx",
   "components/answer.parts.tsx",
   "components/answers.log.tsx",
   "components/approval.actions.tsx",
