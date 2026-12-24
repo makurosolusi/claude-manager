@@ -61,7 +61,16 @@ describe("grouping", () => {
     expect(v.items.map((i) => i.title)).toEqual(["Which colour?", "Which colour?", "Same?", "Same?"]);
   });
 
-  test("all finished requests are one card, and so are the chats one pause holds", () => {
+  test("finished requests are one card for each manager, with its own keys", () => {
+    const of = (managerId: string, id: number) => ({ ...finished(id, id), managerId });
+    const v = buildNeeds(sources({ finished: [of("m1", 1), of("m2", 2), of("m1", 3), of("m2", 4)] }), NONE, NOW);
+    expect(v.items.map((i) => [i.managerId, i.keys, i.title])).toEqual([
+      ["m1", ["finished:1:1", "finished:3:3"], "2 requests look finished"],
+      ["m2", ["finished:2:2", "finished:4:4"], "2 requests look finished"],
+    ]);
+  });
+
+  test("one manager's finished requests are one card, and so are the chats one pause holds", () => {
     const v = buildNeeds(sources({ finished: [1, 2, 3, 4, 5, 6, 7].map((n) => finished(n, n)), chats: [chat("m1", "paused", "budget", { since: 1 }), chat("m2", "paused", "budget", { since: 2 })] }), NONE, NOW);
     expect(v.count).toBe(2);
     expect(v.items[0]).toMatchObject({ title: "Paused by budget: 2 chats", managerId: null, keys: ["budget:m1:1", "budget:m2:2"] });

@@ -155,7 +155,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <p className={cn("text-sm font-medium [overflow-wrap:anywhere]", cut)}>{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
         <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">
-          {animal && <span aria-hidden="true" className="mr-1 inline-block align-middle"><ManagerAvatar animal={animal} size={14} /></span>}{meta}
+          {animal && <span aria-hidden="true" className="mr-1 inline-flex align-text-bottom"><ManagerAvatar animal={animal} size={14} /></span>}{meta}
         </p>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}

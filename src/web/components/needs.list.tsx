@@ -128,7 +128,7 @@ export function NeedGroups(p: RowsProps & { chat: string }) {
     <>
       {own.length > 0 && <NeedPages {...p} items={own} />}
       {others.length > 0 && (
-        <div className="flex min-w-0 flex-col gap-2">
+        <div className={`flex min-w-0 flex-col gap-2${own.length ? " mt-1 border-t pt-3" : ""}`}>
           <h3 className="text-sm font-semibold">{t.elsewhere} <span className="text-muted-foreground tabular-nums">{fmtInt(others.length)}</span></h3>
           <NeedPages {...p} items={others} label={t.elsewhere} />
         </div>

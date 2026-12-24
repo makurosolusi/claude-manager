@@ -10,7 +10,7 @@ import { crashWords } from "../web/lib/host.words.ts";
 import type { NeedAsk, NeedItem, NeedKind,NeedsView, OwnerQuestion, SayFacts } from "./needs.types.ts";
 
 // The "Needs you" list, pure (docs/plans/improve-backbone.md §3): one item per thing that waits on the owner, in one order, equal
-// approvals, paused chats and finished requests folded into one card each, and what he put off left out. Every text is one plain line
+// approvals and paused chats folded into one card each, finished requests into one per manager, and what he put off left out. Every text is one plain line
 // with secrets masked. A friend's words never enter it, only who asks. A text of the host itself also gets a code with its facts (`say`):
 // the page has the same words for each code in its own language (src/web/lib/host.say.ts; test/host.say.test.ts holds the two together).
 
@@ -121,7 +121,7 @@ function chatEntry({ id, view, resumes }: NeedsSources["chats"][number]): Entry[
 }
 
 function finishedEntry(f: FinishAsk): Entry {
-  return entry("finished", { key: f.key, at: f.moved, managerId: f.managerId, taskId: f.id, title: line(f.title), detail: f.why, ...say("finished", { why: f.why }) }, "finished");
+  return entry("finished", { key: f.key, at: f.moved, managerId: f.managerId, taskId: f.id, title: line(f.title), detail: f.why, ...say("finished", { why: f.why }) }, `finished:${f.managerId ?? ""}`);
 }
 
 function browserEntry(b: NeedsSources["browsers"][number]): Entry {
