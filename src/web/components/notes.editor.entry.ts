@@ -13,7 +13,7 @@ import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/p
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
 import { Suggestion } from "@tiptap/suggestion";
-import { addImages, imageFiles, NOTE_IMAGE_TYPES } from "../lib/notes.image.ts";
+import { addImages, imageFiles, NOTE_IMAGE_TYPES, type ImageWords } from "../lib/notes.image.ts";
 import { filterSlash, type SlashId, type SlashItem } from "../lib/notes.slash.ts";
 import "./notes.editor.css";
 
@@ -28,7 +28,7 @@ export interface NotesEditorOptions {
   markdown: string;
   placeholder: string;
   /** What a screen reader hears; the page sends them in its language (this bundle has none of its own). */
-  labels: { text: string; task: (text: string) => string };
+  labels: { text: string; task: (text: string) => string; slash: readonly SlashItem[]; image: ImageWords };
   editable: boolean;
   onChange: (markdown: string) => void;
   /** The selection or formatting changed: the toolbar redraws. */
@@ -168,7 +168,7 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
   // What the editor made of the markdown on start (it may rewrite it): reporting that same text is not an edit, so opening a note saves nothing.
   let reported: string | null = null;
   const insertImage = (url: string, alt: string) => editor.chain().focus().setImage({ src: url, alt }).run();
-  const upload = (files: File[]) => void addImages(files, o.upload, insertImage, o.onProblem);
+  const upload = (files: File[]) => void addImages(files, o.upload, insertImage, o.onProblem, o.labels.image);
 
   let placed = false; // the owner has put the cursor somewhere
   const insertText = (text: string) => {
@@ -199,7 +199,7 @@ export function createNotesEditor(o: NotesEditorOptions): NotesEditorHandle {
       return [Suggestion<SlashItem, SlashItem>({
         editor: this.editor,
         char: "/",
-        items: ({ query }) => filterSlash(query),
+        items: ({ query }) => filterSlash(query, o.labels.slash),
         command: ({ editor: e, range, props }) => {
           e.chain().focus().deleteRange(range).run();
           run(props.id);

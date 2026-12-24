@@ -1,10 +1,16 @@
 import { useEffect, useRef } from "react";
 import type { SlashView } from "@/components/notes.editor.entry.ts";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 
 const MENU_WIDTH = 288;
 const MENU_MAX_HEIGHT = 288;
 const EDGE = 8;
+
+const SAY = words(
+  { nothing: "Nothing matches. Keep typing, or press Esc.", insert: "Insert" },
+  { nothing: "Tidak ada yang cocok. Lanjutkan mengetik, atau tekan Esc.", insert: "Sisipkan" },
+);
 
 /** Where the menu sits: under the caret, or above it when there is no room below; kept inside the window (fixed coordinates). */
 export function menuPlace(rect: DOMRect | null, win: { width: number; height: number }): { top: number; left: number } {
@@ -31,9 +37,9 @@ export function SlashMenu({ view, index, onHover }: { view: SlashView; index: nu
     <div ref={el} popover="manual" id="notes-slash-menu" style={{ top, left, width: MENU_WIDTH, maxHeight: MENU_MAX_HEIGHT, margin: 0, inset: "auto auto auto auto" }}
       className="fixed overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg">
       {view.items.length === 0 ? (
-        <p className="px-2 py-2 text-meta text-muted-foreground">Nothing matches. Keep typing, or press Esc.</p>
+        <p className="px-2 py-2 text-meta text-muted-foreground">{SAY().nothing}</p>
       ) : (
-        <div role="listbox" aria-label="Insert">
+        <div role="listbox" aria-label={SAY().insert}>
           {view.items.map((item, i) => (
             <div key={item.id} role="option" aria-selected={i === index} id={`notes-slash-${item.id}`}
               onMouseEnter={() => onHover(i)} onMouseDown={(e) => { e.preventDefault(); view.pick(item); }}

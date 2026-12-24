@@ -1,4 +1,5 @@
 // Reads and writes of the Notes page (/api/notes). The host is the only writer of note files; this is the page's side of that API.
+import { words } from "../../lang/lang.ts";
 import type { Note, NoteImage, NotesListArgs, NotesPage, NoteTemplate, NoteVersion } from "../../notes/notes.types.ts";
 import type { Task } from "../../tasks/tasks.types.ts";
 import { withQuery } from "./api.client.ts";
@@ -10,6 +11,10 @@ export const NOTES_PATH = "/api/notes";
 /** The If-Match of a write that has no version to check: the API accepts `*` as "overwrite". */
 export const ANY_VERSION = "*";
 const CONFLICT = 409;
+const SAY = words(
+  { imageNotSaved: (status: number, why: string) => `The image was not saved (${status} ${why}).` },
+  { imageNotSaved: (status, why) => `Gambar tidak tersimpan (${status} ${why}).` },
+);
 
 /** What a note read or write answers: the note, and its etag (the If-Match of the next save). */
 export interface NoteReply { note: Note; etag: string }
@@ -47,6 +52,6 @@ export async function uploadNoteImage(file: Blob, project?: string, fetcher: typ
   const token = (getSession() ?? (await loadSession())).token;
   const res = await whileUploading(fetcher(withQuery(`${NOTES_PATH}/assets`, { project }), { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", ...(token ? { "X-CM-Token": token } : {}) }, body: file }));
   const body = (await res.json().catch(() => ({}))) as Partial<NoteImage> & { error?: string };
-  if (!res.ok || !body.url) throw new Error(body.error ?? `The image was not saved (${res.status} ${res.statusText}).`);
+  if (!res.ok || !body.url) throw new Error(body.error ?? SAY().imageNotSaved(res.status, res.statusText));
   return body as NoteImage;
 }

@@ -1,9 +1,12 @@
 // The note that is open on the Notes page: its text, its etag, the autosave and what a conflict needs. Written once for the page.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import type { Note, SpokenPassage } from "../../notes/notes.types.ts";
 import { createAutosave, type Autosave, type NotePatch, type SaveState } from "./notes.autosave.ts";
 import { addSpoken, ANY_VERSION, createNote, getNote, isConflict, saveNote, type NoteReply } from "./notes.client.ts";
 import { whyFailed } from "./workspace.files.ts";
+
+const SAY = words({ notStored: "The note is not stored yet." }, { notStored: "Catatan belum tersimpan." });
 
 export interface OpenNote {
   note: Note | null;
@@ -170,7 +173,7 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
   const keepSpoken = useCallback(async (text: string) => {
     if (!idRef.current) await flush(); // a draft: the words just put in the text store it
     const at = idRef.current;
-    if (!at) { if (draftProject === undefined) return; throw new Error("The note is not stored yet."); }
+    if (!at) { if (draftProject === undefined) return; throw new Error(SAY().notStored); }
     await addSpoken(at, text);
     setNote((cur) => (cur?.id === at ? withSpoken(cur, { at: Date.now(), text }) : cur));
   }, [flush, draftProject]);
