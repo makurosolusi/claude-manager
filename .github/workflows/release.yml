@@ -83,6 +83,8 @@ jobs:
           "$RUNNER_TEMP/gl/gitleaks" git --redact --no-banner .
 
       - run: bun run build:all
+      # One .parts per binary, so an update downloads only what changed; each is rebuilt and compared before the checksums.
+      - run: bun run build:parts
 
       - name: Checksums
         working-directory: dist

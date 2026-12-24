@@ -83,6 +83,8 @@ claude-manager update --check         # is a newer release available?
 claude-manager update                 # download, verify SHA256, replace the binary
 ```
 
+An update downloads only the pieces that differ from the installed binary (the release's `.parts` asset), usually a few MB. The rebuilt file must match the SHA256 of the full one; if anything about this fails, the full binary is downloaded instead, with nothing for you to do.
+
 `update` verifies the SHA256 checksum, then refreshes the live copy. `install` and `update` promote the binary, recompile the policy snapshot and restart the host and an installed [service](service.md). Both refuse while sleep mode is on. Run `claude-manager doctor` afterwards; it flags a hook that points elsewhere and a snapshot compiled by another version. Run `claude-manager install` once to fix either.
 
 On Windows, `update` moves the running `.exe` aside as `claude-manager.exe.old-<number>` and puts the new one in place. Old copies are deleted on the next update, or when no process uses them.
