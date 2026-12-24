@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, closeSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHUNK_BYTES, findTranscript, lastLineEnd, MAX_PAGE_LIMIT, readPage } from "../src/managers/transcript.read.ts";
+import { CHUNK_BYTES, findTranscript, lastLineEnd, MAX_PAGE_LIMIT, readPage, toMessage } from "../src/managers/transcript.read.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ID = "4b0cf840-1111-4222-8333-444455556666"; // test-only synthetic session id
@@ -41,6 +41,23 @@ describe("findTranscript", () => {
     const path = writeTranscript([user(1)]);
     expect(findTranscript(ID)).toBe(path);
   });
+});
+
+test("a note's task markers come off, and its calls say which task they are for", () => {
+  const use = (id: string, name: string, input: object) => ({ type: "tool_use", id, name, input });
+  const content = [
+    { type: "text", text: "[T-5] one" },
+    { type: "text", text: "## [T-6] two" },
+    use("a1", "Agent", { description: "fix", prompt: "task: T-7\nparent: T-1" }),
+    use("s1", "TaskCreate", { subject: "x", description: "parent: T-8" }),
+    use("s2", "mcp__claude-manager__request_file", { ids: [1], action: "merge", into: 9 }),
+    use("s3", "Bash", { command: "echo task: T-3" }),
+  ];
+  const m = toMessage({ type: "assistant", uuid: "a1", message: { model: "m", content } }, 0, true)!;
+  expect(m.text).toBe("one\n## two");
+  expect(m.marks).toEqual([{ at: 0, id: 5 }, { at: 4, id: 6 }]);
+  expect(m.agents!.map((a) => a.task)).toEqual([7]);
+  expect(m.steps!.map((s) => s.task)).toEqual([8, 9, undefined]);
 });
 
 describe("readPage", () => {

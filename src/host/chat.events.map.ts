@@ -2,6 +2,7 @@
 import { eventImageOf, imagesOfContent, type EventImage } from "../attachments/attachments.blocks.ts";
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { parsePeer, peerText } from "../managers/peer.message.ts";
+import { heldBack, takeMarks } from "../managers/topic.mark.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { mapCommandUser } from "./chat.events.tasks.ts";
@@ -84,15 +85,42 @@ export function mapWorker(j: Json): UiEvent {
   return ev;
 }
 
+/** The streamed text that can go out now: a line's start waits while it may still be a task marker. */
+function unmarked(chunk: string, st: MapState): string {
+  let out = "";
+  for (const c of chunk) {
+    if (st.held === null) {
+      out += c;
+      if (c === "\n") st.held = undefined;
+      continue;
+    }
+    const line = (st.held ?? "") + c;
+    if (c !== "\n" && heldBack(line)) st.held = line;
+    else {
+      out += takeMarks(line).text;
+      st.held = c === "\n" ? undefined : null;
+    }
+  }
+  return out;
+}
+
+const textDelta = (st: MapState, text: string): UiEvent | null => (text ? { type: "delta", msgId: st.msgId, kind: "text", text } : null);
+
 export function mapStream(m: Json, st: MapState): UiEvent | null {
   const ev = m.event ?? {};
   if (ev.type === "message_start") {
     st.msgId = str(ev.message?.id);
+    st.held = undefined;
     return null;
   }
-  if (ev.type !== "content_block_delta") return null; // block start/stop and message stop add nothing
+  if (ev.type === "content_block_stop") {
+    const rest = st.held ? takeMarks(st.held).text : "";
+    st.held = undefined;
+    return textDelta(st, rest);
+  }
+  if (ev.type !== "content_block_delta") return null; // block start and message stop add nothing
   const d = ev.delta ?? {};
-  if (d.type === "text_delta") return { type: "delta", msgId: st.msgId, kind: "text", text: str(d.text) };
+  if (d.type === "text_delta") return textDelta(st, unmarked(str(d.text), st));
   if (d.type === "thinking_delta") return { type: "delta", msgId: st.msgId, kind: "thinking", text: str(d.thinking) };
   return null; // input_json_delta etc.: the full tool_use arrives in the `assistant` line
 }
