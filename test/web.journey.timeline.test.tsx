@@ -4,6 +4,9 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TimelineRowView } from "../src/web/components/journey.timeline.row.tsx";
+import { TimelineDays } from "../src/web/components/journey.timeline.days.tsx";
+import { timeOf } from "../src/web/lib/journey.timeline.words.ts";
+import { timeZone } from "../src/web/lib/requests.store.ts";
 import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { JourneyTimeline, type JourneyTimelineProps } from "../src/web/components/journey.timeline.view.tsx";
@@ -143,6 +146,16 @@ describe("wide row", () => {
     expect(tags(wide(finished(200, { marks: [] })), "data-cap")).toHaveLength(0);
   });
 
+  test("nothing of a finished bar is drawn past its cap: pieces and marks are cut there, an open bar is not", () => {
+    const html = wide(finished(10, { pieces: [piece(50, 10.01, "working"), piece(10.01, 10, "checking")] }));
+    const [bar] = tags(html, "data-bar");
+    expect(bar).toContain('style="--cap:90%"');
+    expect(bar).toContain("[clip-path:inset(-0.25rem_calc(100%-max(1rem,var(--cap)))_-0.25rem_-0.5rem)]");
+    expect(html.indexOf("data-piece")).toBeGreaterThan(html.indexOf("data-bar"));
+    expect(html.indexOf("data-cap")).toBeGreaterThan(html.lastIndexOf("data-piece"));
+    expect(tags(wide({}), "data-bar")[0]).not.toContain("clip-path");
+  });
+
   test("a short piece is not widened; only the running one is, and it ends at now", () => {
     const html = wide({ pieces: [piece(2, 1.9, "checking"), piece(0.1, null, "working")] }, 50);
     const [short, open] = tags(html, "data-piece");
@@ -231,6 +244,48 @@ describe("view", () => {
     expect(box.textContent).toContain("Stuck");
     expect(box.textContent).toContain("Nothing changed in this range");
     expect(box.textContent).toContain("Request 2");
+  });
+
+  test("a busy day shows 4 lines, what matters among them; the rest opens in place and stays open over a new read", async () => {
+    const day = Date.parse("2026-03-10T00:00:00Z");
+    const at = (minute: number) => day + (6 * 60 + minute) * 60_000;
+    const busy = (): TimelineRow => row(1, {
+      askedAt: at(0), marks: [{ at: at(5), kind: "sent_back" }],
+      pieces: Array.from({ length: 8 }, (_, i) => ({ from: at(10 + i), to: i === 7 ? null : at(11 + i), state: i % 2 ? ("paused" as const) : ("working" as const) })),
+    });
+    setCurrentLang("id");
+    const box = tinyBox();
+    root = createRoot(box);
+    const ctx = { span: spanOf({ scale: "week", at: day }, day, timeZone()), now: at(60), hidePaths: true };
+    const draw = () => flushSync(() => root!.render(createElement(TimelineDays, { rows: [busy()], ctx })));
+    const times = (): string[] => [...(box.textContent.match(/\d\d[:.]\d\d/g) ?? [])];
+    const clock = (minute: number) => timeOf(at(minute));
+    const toggle = () => byAttr(box, "aria-label", (v) => v.endsWith(": Request 1") && !v.startsWith("Langkah"))[0]!;
+    draw();
+    expect(clock(0)).toMatch(/^\d\d:\d\d$/);
+    expect(times()).toEqual([0, 5, 16, 17].map(clock));
+    expect(toggle().getAttribute!("aria-label")).toBe("6 perubahan lain: Request 1");
+    expect(toggle().getAttribute!("aria-expanded")).toBe("false");
+    expect(toggle().getAttribute!("class")).toContain("h-11");
+    flushSync(() => propsOf(toggle()).onClick!());
+    draw();
+    expect(times()).toEqual([0, 5, 10, 11, 12, 13, 14, 15, 16, 17].map(clock));
+    expect(toggle().getAttribute!("aria-label")).toBe("Tampilkan lebih sedikit: Request 1");
+    expect(toggle().getAttribute!("aria-expanded")).toBe("true");
+    flushSync(() => propsOf(toggle()).onClick!());
+    expect(times()).toHaveLength(4);
+  });
+
+  test("more than 4 lines that matter all show", () => {
+    const day = Date.parse("2026-03-10T00:00:00Z");
+    const at = (minute: number) => day + (6 * 60 + minute) * 60_000;
+    const marks = [1, 2, 3, 4].map((m) => ({ at: at(m), kind: "decision" as const }));
+    const box = tinyBox();
+    root = createRoot(box);
+    const ctx = { span: spanOf({ scale: "week", at: day }, day, timeZone()), now: at(60), hidePaths: true };
+    flushSync(() => root!.render(createElement(TimelineDays, { rows: [row(1, { askedAt: at(0), marks, pieces: [{ from: at(9), to: null, state: "working" }] })], ctx })));
+    expect(box.textContent.match(/\d\d:\d\d/g)).toHaveLength(5);
+    expect(box.textContent).toContain("1 more change");
   });
 
   test("a failed read is an error with Retry, in Indonesian too, and Retry reads again", async () => {

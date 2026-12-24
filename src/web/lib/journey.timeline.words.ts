@@ -15,6 +15,8 @@ export const TIMELINE_WORDS = words(
     list: "Timeline", legend: "Colours and icons",
     steps: (name: string) => `Steps: ${name}`, moreSteps: (n: number) => `${fmtInt(n)} more ${n === 1 ? "step" : "steps"} not shown`,
     noSteps: "No steps recorded.",
+    moreChanges: (n: number) => `${fmtInt(n)} more ${n === 1 ? "change" : "changes"}`, fewerChanges: "Show fewer",
+    changesOf: (action: string, name: string) => `${action}: ${name}`,
     startedOn: (date: string) => `Started ${date}`,
     piece: (state: string, from: string, to: string) => `${state} from ${from} to ${to}`,
     untilNow: "now", asked: "Asked", unchanged: "Nothing changed in this range",
@@ -34,6 +36,8 @@ export const TIMELINE_WORDS = words(
     list: "Garis waktu", legend: "Arti warna dan ikon",
     steps: (name) => `Langkah: ${name}`, moreSteps: (n) => `${fmtInt(n)} langkah lain tidak ditampilkan`,
     noSteps: "Tidak ada langkah yang tercatat.",
+    moreChanges: (n) => `${fmtInt(n)} perubahan lain`, fewerChanges: "Tampilkan lebih sedikit",
+    changesOf: (action, name) => `${action}: ${name}`,
     startedOn: (date) => `Mulai ${date}`,
     piece: (state, from, to) => `${state} dari ${from} sampai ${to}`,
     untilNow: "sekarang", asked: "Diminta", unchanged: "Tidak ada perubahan pada rentang ini",
@@ -53,7 +57,8 @@ export const timelineTone = (state: TimelineState): ToneKey => (state === "unkno
 const formatted = (ms: number, options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(REQUEST_WORDS().locale, { timeZone: timeZone(), ...options }).format(ms);
 export const shortDay = (ms: number): string => formatted(ms, { day: "numeric", month: "short" });
 export const longDay = (ms: number): string => formatted(ms, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-export const timeOf = (ms: number): string => formatted(ms, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** "06:30" in both languages, as `clockAt` writes it: Indonesian's own locale would give "06.30", so it is always en-GB. */
+export const timeOf = (ms: number): string => new Intl.DateTimeFormat("en-GB", { timeZone: timeZone(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms);
 const dayTime = (ms: number): string => `${shortDay(ms)} ${timeOf(ms)}`;
 
 export const markText = (m: TimelineMark): string => `${TIMELINE_WORDS().marks[m.kind]} ${dayTime(m.at)}`;

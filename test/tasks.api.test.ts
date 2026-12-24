@@ -143,6 +143,26 @@ describe("GET /api/tasks", () => {
       expect(masked).not.toContain("acme-secret");
     }
   });
+  test("privacy mode: a root outside home comes back as a name that reads that project again", async () => {
+    const place = { root: "/srv/x", name: "x" };
+    const project = { place, asked: 1, finished: 0, open: 1 };
+    const { sent, mod } = fakeHost((r) => (r.verb === "tasks.timeline.projects" ? { projects: [project, { ...project, place: { root: "/srv/y", name: "y" } }] }
+      : r.verb === "tasks.requests" ? { days: [{ day: "2026-12-25", rows: [{ key: "T:1", place }], talks: [] }], next: null, openEarlier: [{ key: "T:2", place }] }
+      : { place, rows: [], next: null, knownFrom: null }));
+    setPrivacy(true);
+    try {
+      const { projects } = await (await get(mod, "/api/tasks/timeline/projects?kind=tasks&from=1&to=2")).json() as { projects: { place: typeof place }[] };
+      const [x, y] = projects.map((p) => p.place);
+      expect(x).toEqual({ root: privatePath("/srv/x"), name: "x" });
+      expect(x!.root).toMatch(/^\[path [0-9a-f]{8}\]$/);
+      expect(y!.root).not.toBe(x!.root);
+      const timeline = await (await get(mod, `/api/tasks/timeline?project=${encodeURIComponent(x!.root)}&kind=tasks&from=1&to=2`)).json() as { place: typeof place };
+      expect(sent.at(-1)!.args.project).toBe(projectKeyOf("/srv/x"));
+      expect(timeline.place.root).toBe(x!.root);
+      const all = await (await get(mod, "/api/tasks/requests?all=1&tz=UTC")).json() as { days: { rows: { place: typeof place }[] }[]; openEarlier: { place: typeof place }[] };
+      expect([all.days[0]!.rows[0]!.place.root, all.openEarlier[0]!.place.root]).toEqual([x!.root, x!.root]);
+    } finally { setPrivacy(false); }
+  });
   test("403 without a token or on a read-only dashboard, and the host is never asked", async () => {
     const { sent, mod } = fakeHost();
     const timeline = ["/api/tasks/timeline?project=p&kind=tasks&from=1&to=2", "/api/tasks/timeline/projects?kind=tasks&from=1&to=2"];
