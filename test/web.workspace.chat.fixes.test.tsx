@@ -92,7 +92,7 @@ describe("chat fixes", () => {
     const run = { live: true, waiting: 0, outcome: null };
     const wait = { live: true, waiting: 2, outcome: null };
     expect(announcement("Max", idle, run, false)).toBe("Max is working");
-    expect(announcement("Max", run, wait, false)).toBe("Waiting on 2 bots");
+    expect(announcement("Max", run, wait, false)).toBe("Waiting on 2 helpers");
     expect(announcement("Max", wait, { ...wait, waiting: 1 }, true)).toBeNull();
     expect(announcement("Max", wait, { live: false, waiting: 0, outcome: "done" }, true)).toBe("Max finished");
     expect(announcement("Max", run, { live: false, waiting: 0, outcome: "stopped" }, false)).toBe("Max stopped");

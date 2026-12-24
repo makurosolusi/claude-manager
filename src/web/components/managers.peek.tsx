@@ -53,7 +53,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
           {live.length === 0
             ? <p className="text-sm text-muted-foreground">{r.workers ? r.workersText : `No helpers right now. ${who} hands work out when you ask for something.`}</p>
             : <ul className="flex flex-col gap-3">
-                {live.map((w) => <li key={w.taskId}><BotIdentity name={w.type} line={w.description || w.status} presence={w.status === "running" ? "working" : "waiting"} /></li>)}
+                {live.map((w) => <li key={w.taskId}><BotIdentity name={w.type} line={w.description || w.status} presence={w.status === "running" ? "working" : "waiting"} act={w.status === "paused" ? "paused" : undefined} /></li>)}
               </ul>}
         </section>
         {roster.length > 0 && (

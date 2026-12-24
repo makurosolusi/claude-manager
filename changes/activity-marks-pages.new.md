@@ -1,1 +1,1 @@
-In status labels and faces outside the workspace you see the same activity pictures: working, waiting for you, paused or asleep.
+Across lists, cards and headers you see the same activity pictures: working, waiting for you, failed, paused or asleep.

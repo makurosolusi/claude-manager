@@ -101,7 +101,7 @@ describe("activity strip state from events", () => {
     expect(activityOf(true, [], []).mood).toBe("planning");
     expect(activityOf(true, [], []).label).toBe("Planning…");
     const two = activityOf(true, [worker({}), worker({ taskId: "t2", type: "tester", lastTool: null })], [], pool);
-    expect(two.label).toBe("Waiting on 2 bots");
+    expect(two.label).toBe("Waiting on 2 helpers");
     expect(two.bots.map((b) => [b.nickname, b.step])).toEqual([["Cody", "Editing files"], ["Tess", "Getting started"]]);
     expect(activityOf(true, [worker({ status: "completed" })], [worker({ status: "completed" })]).label).toBe("Checking results");
     expect(activityOf(false, [worker({ status: "completed" })], []).mood).toBe("done");
@@ -119,7 +119,7 @@ describe("activity strip state from events", () => {
   test("the strip shows each working bot with a jump to its card, and folds into a one-line summary when done", () => {
     const a = activityOf(true, [worker({})], [], pool);
     const live = renderToStaticMarkup(<ActivityStrip speaker={max} live mood={a.mood} label={a.label} bots={a.bots} />);
-    expect(live).toContain("Waiting on 1 bot");
+    expect(live).toContain("Waiting on 1 helper");
     expect(live).toContain('aria-label="Cody, Build the form, Editing files. Show its card"');
     expect(live).toContain(">Build the form</span>"); // the task, not only the tool step
     expect(live).not.toContain("aria-live"); // the page's LiveAnnouncer is the one voice

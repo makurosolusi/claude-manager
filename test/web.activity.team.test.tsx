@@ -46,6 +46,9 @@ describe("WorkerPopover chip", () => {
       expect(renderToStaticMarkup(createElement(WorkerPopover, { chip: c }))).not.toContain("NaN");
     }
     expect(renderToStaticMarkup(createElement(WorkerPopover, { chip: chip() }))).toContain("0s");
+    const editing = renderToStaticMarkup(createElement(WorkerPopover, { chip: chip({ lastTool: "Edit" }) }));
+    expect(editing).toContain('data-act="write"');
+    expect(editing).not.toContain("animate-spin");
   });
   test("a narrow chip gives the plain title room and shows its time only when it fits", () => {
     const html = renderToStaticMarkup(createElement(WorkerPopover, { chip: chip() }));

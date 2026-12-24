@@ -1,5 +1,6 @@
 import { CircleCheck, CircleStop, CircleX, CirclePause, type LucideIcon } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
+import { actOfTool } from "@/lib/act.ts";
 import { Popover } from "@/components/ui/popover.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { Elapsed } from "@/components/workspace.team.tsx";
@@ -31,9 +32,9 @@ const VIEW: Record<Exclude<ChipState, "running">, { icon: LucideIcon; tone: stri
   stopped: { icon: CircleStop, tone: "text-muted-foreground" },
 };
 
-/** A running worker shows the shared working picture, an ended or blocked one its state icon. */
-function StateIcon({ state }: { state: ChipState }) {
-  if (state === "running") return <ActMark act="think" />;
+/** A running worker shows the picture of what it does now, an ended or blocked one its state icon. */
+function StateIcon({ chip: { state, lastTool } }: { chip: Chip }) {
+  if (state === "running") return <ActMark act={actOfTool(lastTool)} />;
   const v = VIEW[state];
   return <v.icon aria-hidden className={cn("size-3.5 shrink-0", v.tone)} />;
 }
@@ -58,7 +59,7 @@ function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId
       <p className="font-medium break-words">{plainTaskTitle(c.title)}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">{t.who}</dt><dd className="truncate">{c.nick}{c.nick !== c.role && ` · ${c.role}`}</dd>
-        <dt className="text-muted-foreground">{t.stateLabel}</dt><dd className="flex items-center gap-1"><StateIcon state={c.state} />{t.state[c.state]}</dd>
+        <dt className="text-muted-foreground">{t.stateLabel}</dt><dd className="flex items-center gap-1"><StateIcon chip={c} />{t.state[c.state]}</dd>
         <dt className="text-muted-foreground">{t.lastStep}</dt><dd>{stepWords(c.lastTool)}</dd>
         <dt className="text-muted-foreground">{t.started}</dt><dd>{fmtTime(c.startedAt)}</dd>
       </dl>
@@ -75,7 +76,7 @@ export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?
     <Popover label={`${c.nick}: ${plainTaskTitle(c.title)}`} trigger={(p) => (
       <button type="button" aria-haspopup="dialog" aria-label={`${c.nick}, ${plainTaskTitle(c.title)}, ${word}`}{...p} title={c.title}
         className={cn("@container/chip flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE)}>
-        <StateIcon state={c.state} />
+        <StateIcon chip={c} />
         <span className="shrink-0 font-medium">{c.nick}</span>
         <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{plainTaskTitle(c.title)}</span>
         {row && <span className="shrink-0 text-muted-foreground">{word}</span>}

@@ -123,7 +123,7 @@ describe("live team strip and sidebar", () => {
     const a = activityOf(false, [worker(), worker({ taskId: "t2", type: "coder", description: "Landing redesign", toolUseId: "tu2" })], [], [], [{ parentToolUseId: "tu1", lastTool: "Read" }]);
     expect(a.bots.map((b) => [b.name, b.task, b.step])).toEqual([["tester", "QA the landing page", "Reading files"], ["coder", "Landing redesign", "Getting started"]]);
     const html = renderToStaticMarkup(<ActivityStrip speaker={max} live mood={a.mood} label={a.label} bots={a.bots} />);
-    expect(html).toContain("Waiting on 2 bots");
+    expect(html).toContain("Waiting on 2 helpers");
     expect(html).toContain(">Landing redesign</span>");
     expect(renderToStaticMarkup(<ActivityStrip speaker={max} live={false} mood="done" label="Done" bots={[]} />)).toBe("");
   });

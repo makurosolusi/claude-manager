@@ -75,6 +75,11 @@ describe("peek panel", () => {
     for (const s of [managerPersona("frontend").nickname, "Frontend manager · shop", "Working now", "Fix checkout", "Team", "Tess", "See the team", 'href="#/divisions/frontend"', `Open ${managerPersona("frontend").nickname}`, "Open in Workspace"]) expect(h).toContain(s);
     expect(h).toMatch(/Cody<span class="sr-only">, Working</); // the roster lights up who works for it
   });
+  test("a paused helper shows paused, not waiting for you", () => {
+    const h = renderToStaticMarkup(<ManagerPeek row={row!} teams={TEAMS} workers={[worker({ status: "paused" })]} onClose={noop} />);
+    expect(h).toContain('data-act="paused"');
+    expect(h).not.toContain('data-act="you"');
+  });
   test("closed without a row", () => {
     expect(renderToStaticMarkup(<ManagerPeek row={null} teams={TEAMS} onClose={noop} />)).not.toContain("Working now");
   });
