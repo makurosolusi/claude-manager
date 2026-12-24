@@ -33,9 +33,9 @@ function setup() {
     db.run("UPDATE tasks SET status = ?, updated_at = ?, done_at = ? WHERE id = ?", [status, when, status === "done" ? when : null, id]);
     addHistory(db, id, { kind: "status", old, new: status }, "test", when);
   };
-  const run = (taskId: number, started: number, ended: number | null) => {
+  const run = (taskId: number, started: number, ended: number | null, role = "coder") => {
     const runKey = `r${++n}`;
-    upsertRun(db, { managerId: LIVE, runKey, taskId, agentId: null, name: null, role: "coder", model: null, wstatus: "working", link: "explicit", rid: null, startedAt: started });
+    upsertRun(db, { managerId: LIVE, runKey, taskId, agentId: null, name: null, role, model: null, wstatus: "working", link: "explicit", rid: null, startedAt: started });
     if (ended !== null) endRun(db, LIVE, runKey, { outcome: "verified", endedAt: ended, tokens: null });
   };
   const page = (extra: Record<string, unknown> = {}) => timelinePage(db, chatOf, { project: P, ...RANGE, ...extra }, NOW);
@@ -90,6 +90,48 @@ describe("tasks.timeline", () => {
     expect(row.steps[1]).toMatchObject({ state: "next", closedAt: null });
     expect(p.knownFrom).toBe(NOW - DAY + 1000);
     expect(p.place).toEqual({ root: "/p", name: "p" });
+  });
+
+  test("progress counts every step that is not cancelled, also those not sent", () => {
+    const s = setup();
+    const row = s.add("the whole job");
+    const steps = Array.from({ length: 25 }, (_, i) => s.add(`step ${i}`, NOW - DAY + i, { parentId: row.id }));
+    s.move(steps[0]!.id, "done");
+    s.move(steps.at(-1)!.id, "done");
+    s.move(steps[1]!.id, "cancelled");
+    const sent = s.page({ kind: "tasks" }).rows[0]!;
+    expect(sent.progress).toEqual({ done: 2, total: 24 });
+    expect(sent.steps[0]!.progress).toBeUndefined();
+  });
+
+  test("no progress without steps, or with one step that repeats the title", () => {
+    const s = setup();
+    const bare = s.add("no steps");
+    const same = s.add("one and the same");
+    s.add("one and the same", NOW - DAY + 1, { parentId: same.id });
+    const other = s.add("one other step");
+    s.add("its only step", NOW - DAY + 1, { parentId: other.id });
+    const dropped = s.add("all dropped");
+    s.move(s.add("dropped step", NOW - DAY + 1, { parentId: dropped.id }).id, "cancelled");
+    const rows = new Map(s.page({ kind: "tasks" }).rows.map((r) => [r.id, r.progress]));
+    expect([bare, same, other, dropped].map((t) => rows.get(t.id))).toEqual([undefined, undefined, { done: 0, total: 1 }, undefined]);
+  });
+
+  test("who is the newest live run, else the newest run, else the assigned role", () => {
+    const s = setup();
+    const busy = s.add("a live one");
+    const step = s.add("its step", NOW - DAY + 1, { parentId: busy.id });
+    const ended = s.add("only ended");
+    const assigned = s.add("assigned only");
+    const nobody = s.add("nobody");
+    s.run(step.id, NOW - 900, null, "coder");
+    s.run(busy.id, NOW - 500, NOW - 400, "reviewer");
+    s.run(ended.id, NOW - 900, NOW - 800, "coder");
+    s.run(ended.id, NOW - 500, NOW - 400, "tester");
+    s.db.run("UPDATE tasks SET assignee_role = 'writer' WHERE id IN (?, ?)", [assigned.id, busy.id]);
+    const rows = new Map(s.page({ kind: "tasks" }).rows.map((r) => [r.id, r]));
+    expect([busy, ended, assigned, nobody].map((t) => rows.get(t.id)!.who)).toEqual([{ role: "coder" }, { role: "tester" }, { role: "writer" }, undefined]);
+    expect(rows.get(busy.id)!.steps[0]!.who).toEqual({ role: "coder" });
   });
 
   test("chatOpen is set only while the row's chat still exists", () => {
@@ -198,10 +240,11 @@ describe("tasks.timeline", () => {
   test("bad arguments are refused and an absent database is not_found", async () => {
     expect(() => setup().page({ state: "all" })).toThrow("state must be open, done or cancelled");
     const s = setup();
-    for (const bad of [{ project: "" }, { kind: "all" }, { from: NOW, to: NOW }, { from: "1" }, { to: Infinity }, { from: NOW - 95 * DAY }, { cursor: "2:1" }]) {
+    for (const bad of [{ project: "" }, { kind: "all" }, { from: NOW, to: NOW }, { from: "1" }, { to: Infinity }, { from: NOW - 1101 * DAY }, { cursor: "2:1" }]) {
       expect(() => s.page(bad)).toThrow();
     }
-    expect(s.page({ from: NOW - 92 * DAY, to: NOW + 3_600_000 }).rows).toEqual([]);
+    // RANGE ends a day after NOW, so these are 1100 days (above: 1102).
+    expect(s.page({ from: NOW - 1099 * DAY }).rows).toEqual([]);
     await expect(timelineHandlers(null, chatOf, () => NOW)["tasks.timeline"]({ project: P })).rejects.toMatchObject({ reason: "not_found" });
   });
 

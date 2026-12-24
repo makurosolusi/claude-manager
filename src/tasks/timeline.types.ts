@@ -2,7 +2,7 @@ import type { ProjectPlace, RequestState } from "./requests.types.ts";
 import type { TaskStatus } from "./tasks.types.ts";
 
 /** Longest stretch one read covers. */
-export const TIMELINE_DAYS_MAX = 92;
+export const TIMELINE_DAYS_MAX = 1100;
 /** Rows of one page. */
 export const TIMELINE_PAGE = 100;
 /** Open rows the first page holds at most, so the parts of open work can be counted from it. */
@@ -38,6 +38,10 @@ export interface TimelineBar {
   unverified?: true;
   /** Done and double-checked. */
   checked?: true;
+  /** Finished steps of those not cancelled; absent without steps. An older host omits it. */
+  progress?: { done: number; total: number };
+  /** The role that works or last worked on it; absent when none is recorded. */
+  who?: { role: string };
 }
 /** `chatOpen` is set only while the chat of `managerId` still exists. */
 export interface TimelineRow extends TimelineBar { managerId: string | null; chatOpen?: true; steps: TimelineBar[]; moreSteps: number }
