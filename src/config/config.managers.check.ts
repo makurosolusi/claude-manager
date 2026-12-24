@@ -3,7 +3,7 @@ import { SOUND_ID_RE, SOUND_KEYS, SOUND_VOLUME_RANGE } from "../sounds/sounds.ty
 import { NAME_STYLES, type NameStyle } from "./config.namestyle.ts";
 import type { Config } from "./config.store.ts";
 import {
-  MANAGERS_DEFAULTS, MANAGERS_RANGES, OWNER_LANGUAGE_RE, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
+  MANAGERS_DEFAULTS, MANAGERS_RANGES, OWNER_CALLED_RE, OWNER_LANGUAGE_RE, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
 } from "./config.managers.ts";
 
 // Validation of the managers keys; re-exported by config.managers.ts. Only used inside functions, so the import cycle is safe.
@@ -82,6 +82,11 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   }
   const lang = raw.ownerLanguage;
   if (lang !== undefined && lang !== null) typeof lang === "string" && OWNER_LANGUAGE_RE.test(lang) ? (settings.ownerLanguage = lang) : bad("ownerLanguage", "must be 2-40 letters, spaces or hyphens, such as \"id\" or \"Indonesian\"");
+  for (const key of ["ownerAddress", "ownerName"] as const) {
+    const called = raw[key];
+    if (called === undefined || called === null) continue;
+    typeof called === "string" && OWNER_CALLED_RE.test(called) ? (settings[key] = called) : bad(key, "must be 1-24 letters, spaces, dots, hyphens or apostrophes, such as \"Bu\" or \"Sari\"");
+  }
   const approvals = raw.managerApprovals;
   if (approvals !== undefined) typeof approvals === "boolean" ? (settings.managerApprovals = approvals) : bad("managerApprovals", "must be a boolean");
   return { settings, warnings };

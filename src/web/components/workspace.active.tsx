@@ -6,6 +6,7 @@ import { SidePanel } from "@/components/side.panel.tsx";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
 import { ActiveBody } from "@/components/workspace.active.body.tsx";
+import { AddressCard } from "@/components/workspace.address.card.tsx";
 import { chatFacts, useActiveData } from "@/components/workspace.active.data.tsx";
 import { ActiveFoot } from "@/components/workspace.active.foot.tsx";
 import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
@@ -80,6 +81,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         {!facts.empty && !facts.startup && board.board?.journeys?.length ? <div ref={scroll.aboveRef} className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} topics={board.board.topics} hidePaths={hidePaths} onAnswer={data.fold.write} folded={!scroll.atBottom} onShown={data.setCardShown}
           team={facts.joined ? { word: slimLabel(workingNow(workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div> : null}
         <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
+        {!readOnly && <AddressCard key={id} answers={chat.messages.filter((x) => x.role === "assistant").length} />}
         <ActiveFoot id={id} root={root} divisions={divisions} manager={m} data={data} facts={facts} insert={insert} onBrowse={onBrowse} />
       </div>
       {place === "side" && sideView}

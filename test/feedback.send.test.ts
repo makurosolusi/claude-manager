@@ -42,6 +42,13 @@ test("a send needs no token: it goes out at once, redacted, with a fingerprint, 
   expect(queued()).toEqual([]);
 });
 
+test("the owner's name never leaves the machine in a report", async () => {
+  env({});
+  writeFileSync(join(appDir(), "config.json"), JSON.stringify({ feedbackUrl: fake.url, ownerName: "Sari" }));
+  await sendFeedback({ kind: "bug", title: "Sari cannot open the page", body: "asked by sari" });
+  expect(JSON.stringify(fake.posts[0]!.body)).not.toMatch(/sari/i);
+});
+
 test("the sender id is made once and kept, so every report of this install carries the same one", async () => {
   env({});
   await sendFeedback({ kind: "bug", title: "one" });

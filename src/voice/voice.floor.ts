@@ -6,7 +6,7 @@ import type { VoiceLang } from "./voice.types.ts";
 /** About how long a tab takes to read one character aloud; used to guess when the clips sent so far end. */
 export const SPOKEN_MS_PER_CHAR = 70;
 /** What a reply that cut an older one short starts with, in the owner's language. */
-export const BRIDGE: Record<VoiceLang, string> = { id: "Oh Pak, ada kabar baru.", en: "Quick update." };
+export const BRIDGE: Record<VoiceLang, string> = { id: "Oh, ada kabar baru.", en: "Quick update." };
 
 export class ReplyFloor {
   private cur: { turn: string; stop: () => void; open: boolean } | null = null;

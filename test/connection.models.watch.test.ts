@@ -38,7 +38,7 @@ describe("modelsTick", () => {
     const s = setup([entry()]);
     ids = [...BASE, "gpt-6.3-sol"];
     await modelsTick(s.port, s.store, s.send, 1);
-    expect(s.sent).toEqual(["Penyedia openai punya model baru gpt-6.3-sol (lebih baru dari pilihan Bapak gpt-6.2-sol). Ganti di Settings › Claude kalau mau."]);
+    expect(s.sent).toEqual(["Penyedia openai punya model baru gpt-6.3-sol (lebih baru dari pilihan Anda gpt-6.2-sol). Ganti di Settings › Claude kalau mau."]);
     await modelsTick(s.port, s.store, s.send, 1 + DAY);
     expect(s.sent).toHaveLength(1);
   });

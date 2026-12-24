@@ -66,6 +66,8 @@ export const SETTING_WORDS: Record<string, string> = {
 export const ENTRY_WORDS: Record<string, string> = {
   theme: "tema tampilan mode gelap terang malam siang warna",
   ownerLanguage: "bahasa balas tulis",
+  ownerAddress: "panggilan sapaan pak bu mas mbak kak",
+  ownerName: "nama panggilan",
   nameStyle: "bahasa nama gaya",
   "voice-lang": "bahasa",
   autoUpdate: "perbarui otomatis pembaruan",

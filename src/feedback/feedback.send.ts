@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import pkg from "../../package.json" with { type: "json" };
+import { managersSettings } from "../config/config.managers.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { countPending, enqueue, fail, openOutbox, pending, recordOutcome, remove } from "./feedback.db.ts";
@@ -116,7 +117,8 @@ export async function sendFeedback(input: SendInput): Promise<SendResult> {
   const kind = input.kind as FeedbackKind;
   const secrets = await readableVaultValues();
   const cwd = input.project ?? process.cwd();
-  const clean = redactFeedback(input.title ?? "", input.body ?? "", { secrets, project: projectRootOf(cwd), names: knownProjectNames() });
+  const ownerName = managersSettings(await loadConfig()).settings.ownerName ?? "";
+  const clean = redactFeedback(input.title ?? "", input.body ?? "", { secrets, project: projectRootOf(cwd), names: [...knownProjectNames(), ownerName] });
   if (!clean.title) throw new CliError("feedback title is required");
   const db = openOutbox();
   try {

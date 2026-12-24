@@ -46,6 +46,10 @@ export interface ManagersSettings {
   soundVolume: number;
   /** Language every manager and worker uses toward the owner (`id`, `Indonesian`); null = follow the owner's messages. */
   ownerLanguage: string | null;
+  /** The title managers address the owner by ("Bu", "Kak"); NO_TITLE (or "Anda") = none, only "Anda"/"you"; null = not asked yet. */
+  ownerAddress: string | null;
+  /** The owner's first name, for a warmer way of addressing; null = unknown. Stays on this computer. */
+  ownerName: string | null;
   /** A manager may answer its own workers' permission prompts (with a reason; each answer is logged). */
   managerApprovals: boolean;
   /** Minutes a worker's prompt waits for its manager while the owner sleeps before it is denied (`managerApprovals` on). */
@@ -83,6 +87,8 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundBrowserOpen: defaultSound("browser_open"),
   soundVolume: DEFAULT_SOUND_VOLUME,
   ownerLanguage: null,
+  ownerAddress: null,
+  ownerName: null,
   managerApprovals: true,
   managerApprovalGraceMin: 2,
   browserHistoryDays: 30,
@@ -91,6 +97,12 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
 
 /** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */
 export const OWNER_LANGUAGE_RE = /^(?=.{2,40}$)[\p{L}\p{M}]+(?:[ -][\p{L}\p{M}]+)*$/u;
+
+/** A title or first name: 1-24 letters with single spaces, dots, hyphens or apostrophes between them ("Mbak Sari", "Hj. Sri"). */
+export const OWNER_CALLED_RE = /^(?=.{1,24}$)[\p{L}\p{M}]+(?:(?:\. |[ .'’-])[\p{L}\p{M}]+)*\.?$/u;
+/** The saved `ownerAddress` for "no title, just Anda/you"; a typed "Anda" means the same. */
+export const NO_TITLE = "you";
+export const isNoTitle = (address: string): boolean => /^(?:you|anda)$/i.test(address);
 
 /** Inclusive [min, max] per numeric key; hostMaxManagers is spec'd (1-16), the other is a chosen sane bound. */
 export const MANAGERS_RANGES = {
