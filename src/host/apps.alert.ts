@@ -25,6 +25,8 @@ export interface HoldAlertDeps {
   alertMs?: () => number;
   /** Privacy mode: the alert leaves out the app's name. Default reads `dashboardPrivacy` from config. */
   privacy?: () => boolean;
+  /** The alert goes out through this machine's own bot and `/apps` there can close an app. Default: no. */
+  telegramClose?: () => boolean;
   /** Manager ids that have a marker; default lists the marker files. */
   managerIds?: () => string[];
 }
@@ -47,12 +49,13 @@ const markedManagers = (): string[] => {
   }
 };
 
-/** The alert text: how long, how much memory, and the best app to close if there is one. No button: closing happens on the dashboard, on this computer. */
-export function alertBody(minutes: number, view: AppsView, privacy = false): string {
+/** The alert text: how long, how much memory, and the best app to close if there is one. No button: closing happens on the dashboard, on this computer, or through `/apps` (`telegramClose`). */
+export function alertBody(minutes: number, view: AppsView, privacy = false, telegramClose = false): string {
   const free = `${(view.availableBytes / GIB).toFixed(1)} GB free`;
   const best = view.apps.find((a) => a.suggest && a.suggest.extraWorkers > 0);
   const wait = `A worker has waited ${minutes} min for memory (${free}).`;
-  const where = "Close it from the dashboard on this computer: Machine › Apps using memory.";
+  // Privacy mode: `/apps` offers no buttons, so it is not named.
+  const where = telegramClose && !privacy ? "Send /apps here to close it." : "Close it from the dashboard on this computer: Machine › Apps using memory.";
   if (!best) return `${wait} No idle app is safe to suggest closing. Free memory yourself, or wait for a worker to finish.`;
   const idle = best.idleMin === null ? "" : `idle ${fmtIdle(best.idleMin)}, `;
   return `${wait} Closing ${privacy ? "one idle app" : best.name} (${idle}~${(best.freedBytes / GIB).toFixed(1)} GB) would allow ${best.suggest!.extraWorkers} more. ${where}`;
@@ -74,7 +77,7 @@ export async function holdAlertTick(d: HoldAlertDeps): Promise<void> {
       const view = await d.scan();
       if (view.error || !view.supported) continue; // nothing to suggest: no alert, and the hold stays on record
       if (runningWorkers(id, now).length < view.cap) { clearHeld(id); continue; }
-      const result = d.ownerAlert(ALERT_TITLE, alertBody(Math.floor((now - held.since) / MS_PER_MIN), view, (d.privacy ?? privacyOn)()));
+      const result = d.ownerAlert(ALERT_TITLE, alertBody(Math.floor((now - held.since) / MS_PER_MIN), view, (d.privacy ?? privacyOn)(), d.telegramClose?.() ?? false));
       if (result !== "refused") markAlerted(id, now);
     } catch (err) {
       d.log(`memory hold alert for manager ${id} failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -91,6 +91,7 @@ export type CallbackAction =
   | "approval.allow" | "approval.deny" | "policy.approve" | "policy.deny"
   | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel" | "photo.send" | "photo.discard"
   | "profile.approve" | "profile.reject" | "question.answer" | "question.all"
+  | "apps.close" | "apps.quit" | "apps.keep" // target = the app's identity as JSON; issued by telegram.apps.ts only
   | "voice.listen"; // target = the cleaned, masked text to read aloud (telegram.voice.send.ts)
 
 /** A redeemed button press. `target` = the approval, request or order id the action applies to (questions: telegram.questions.ts). */
