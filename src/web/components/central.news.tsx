@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { fmtRelative } from "@/lib/format.ts";
@@ -77,7 +77,7 @@ interface Props {
 
 export function CentralNewsList({ news, rows, projects, now }: Props) {
   const t = SAY();
-  const { visible, left, more } = useShowMore(news, { initial: SHOW_MORE_WIDGET });
+  const { visible, left, more } = useShowMore(news, { initial: SHOW_MORE_WIDGET, step: SHOW_MORE_PANEL });
   const ago = (at: number) => fmtRelative(new Date(at).toISOString(), now);
   const who = (n: CentralNews) => {
     const row = rows.find((r) => r.id === n.managerId);

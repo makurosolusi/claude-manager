@@ -282,8 +282,9 @@ test("with a Central a host alert goes out at once past older news; each report 
   expect(out.map((i) => i.why)).toEqual(["emergency", "emergency"]);
   expect(out[0]!.text).toContain("Disk is full");
   expect(out[1]!.text).toContain("All connections are out");
-  expect(stored().map((r) => r.text).sort()).toEqual(["manager alert", "manager blocked", "wave 3 merged", "wave 4 merged"]);
-  expect(stored().every((r) => r.state === "waiting")).toBe(true);
+  const heads = (state: string) => stored().filter((r) => r.state === state).map((r) => r.text.split("\n", 1)[0]).sort();
+  expect(heads("waiting")).toEqual(["manager alert", "manager blocked", "wave 3 merged", "wave 4 merged"]);
+  expect(heads("direct")).toEqual(["All connections are out", "Disk is full"]);
   expect(polled([CENTRAL], T0 + 1)).toEqual([]);
 });
 
@@ -293,7 +294,7 @@ test(`with a Central one poll offers at most ${MILESTONE_OFFER_MAX}, asks first,
   report({ kind: "alert", title: "Disk is full", project: "host" });
   const out = polled([CENTRAL], T0, (i) => i.why === "ask");
   expect(out.map((i) => i.why)).toEqual(["emergency"]);
-  expect(stored()).toHaveLength(MILESTONE_OFFER_MAX - 2);
+  expect(stored()).toHaveLength(MILESTONE_OFFER_MAX - 1); // the refused ask has no row
   expect(polled([CENTRAL], T0 + 1).map((i) => i.why)).toEqual(["ask"]);
-  expect(stored()).toHaveLength(MILESTONE_OFFER_MAX);
+  expect(stored()).toHaveLength(MILESTONE_OFFER_MAX + 2);
 });

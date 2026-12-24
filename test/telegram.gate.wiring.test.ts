@@ -71,7 +71,7 @@ function rows() {
 function cli(news: ReturnType<typeof wire>) {
   let saved: string | null = null;
   const verb = createTextSend({
-    sendable: () => true, push: news.text, redact: (s) => s, now: () => now, log: (l) => void logs.push(l), managers: () => managers,
+    sendable: () => true, push: news.text, keeps: (managerId) => news.keeps({ kind: "done", text: "", urgent: true, managerId }), redact: (s) => s, now: () => now, log: (l) => void logs.push(l), managers: () => managers,
     state: { load: () => saved, save: (v) => void (saved = v) }, audit: () => undefined,
   }).handlers["telegram.send"] as (a: unknown, c: unknown) => Promise<unknown>;
   return async (text: string) => {
@@ -157,6 +157,28 @@ describe("with a Central", () => {
     expect(rows().map((r) => r.reason).sort()).toEqual(["answer", "order"]);
   });
 
+  test("a text kept for Central goes out when sent again after he asked, and leaves one direct row", async () => {
+    const send = cli(wire());
+    expect((await send("The build is green.")).out).toBe(TO_CENTRAL);
+    follow.start("pm", "send it to my telegram");
+    expect((await send("The build is green.")).out).toStartWith("Queued");
+    expect(sent).toHaveLength(1);
+    expect(rows()).toMatchObject([{ state: "direct", text: "The build is green." }]);
+    expect((await send("The build is green.")).out).toStartWith("Duplicate:");
+  });
+
+  test("in quiet hours a follow-up the gate keeps goes to it at once; a direct one waits", () => {
+    const news = wire();
+    const { n } = notifier(news, { inQuiet: () => true });
+    n.followUp({ managerId: "pm", text: "Done, as promised.", keys: ["task:1"] });
+    expect(rows()).toMatchObject([{ state: "waiting", text: "Done, as promised." }]);
+    follow.start("pm", "how is it?");
+    n.followUp({ managerId: "pm", text: "The second result is in.", keys: ["task:2"] });
+    n.tick(() => null);
+    expect(sent).toEqual([]);
+    expect(rows()).toHaveLength(1);
+  });
+
   test("approval, question, reply, watchdog and owner text go straight out, naming the sender", () => {
     const news = wire();
     const { n } = notifier(news);
@@ -177,7 +199,7 @@ describe("with a Central", () => {
     ownerAlert(alertDeps(news), "Memory is full", "close an app");
     expect(sent).toHaveLength(1);
     expect(sent[0]!.text).toContain("Memory is full");
-    expect(rows()).toMatchObject([{ state: "waiting", text: "Update installed\nv2" }]);
+    expect(rows()).toMatchObject([{ state: "waiting", text: "Update installed\nv2" }, { state: "direct", reason: "emergency" }]);
   });
 
   test("a kept photo is never uploaded and asks nothing", async () => {

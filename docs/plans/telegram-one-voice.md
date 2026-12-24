@@ -48,7 +48,7 @@ Reason texts on the page:
 - If the store fails, send directly and log. Nothing is lost.
 - `central_news` in tasks.db, `CREATE TABLE IF NOT EXISTS` like `tasks/tasks.db.ts:143`: `id, at, project_key, project, manager_id, kind, text` (masked, max 500), `state` (direct, waiting, bundled, held), `reason, dedupe UNIQUE, sent_at`. No backfill.
 - Kept 30 days; waiting rows are never pruned.
-- Page: `CentralOverview.news?` for the owner only, 30 newest, unsent first, in a "Kabar" section under "Diserahkan".
+- Page: `CentralOverview.news?` for the owner only, 100 newest, waiting first, in a "Kabar" section under "Diserahkan".
 
 ## 3. Bundling
 - On the existing 60 s tick (`host.ts:325`): goes out 15 minutes after the first waiting row, at most every 2 hours. The last send is `MAX(sent_at)`, so a restart keeps it.

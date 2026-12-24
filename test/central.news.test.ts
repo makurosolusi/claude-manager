@@ -111,6 +111,47 @@ test("only an asking clause grants; a mere mention neither grants nor cancels", 
   expect(asked()).toBe(true);
 });
 
+test.each([
+  ["jangan lupa kirim ke telegram", true],
+  ["don't forget to send it to Telegram", true],
+  ["do not forget to notify me on telegram", true],
+  ["kirim telegram", true],
+  ["ping me on telegram", true],
+  ["send me a telegram", true],
+  ["kabari saya lewat telegram kalau selesai", true],
+  ["lewat telegram laporkan hasilnya", true],
+  ["test kirim ke telegram", true],
+  ["coba telegram", true],
+  ["post the summary to my Telegram", true],
+  ["tambahkan test untuk bot telegram", false],
+  ["coba perbaiki halaman telegram", false],
+  ["add a test for the telegram bot", false],
+  ["try to fix the telegram page", false],
+  ["perbaiki laporan di telegram", false],
+  ["kasih kabar di telegram", true],
+  ["kabar di telegram terlalu ramai", false],
+  ["siapa yang bisa mengirim ke telegram", false],
+  ["jangan kirim ke telegram", false],
+  ["don't send it to Telegram", false],
+  ["do not notify me on telegram", false],
+])("ownerAsked: %s -> %p", (text, asked) => {
+  capture(db, { managerId: "pm", project: "p", cwd: "/p", uuid: "t", text, channel: "web" }, T0);
+  expect(ownerAsked(db, "pm", T0 + 1)).toBe(asked);
+});
+
+test("a direct item takes over the manager's waiting row of the same text; another manager's stays", () => {
+  addNews(db, news({ text: "build green" }));
+  addNews(db, news({ text: "build green", managerId: "other" }));
+  expect(addNews(db, news({ at: T0 + 5, text: "build green", state: "direct", reason: "order" }))).toBe(1);
+  expect(waitingNews(db).map((r) => r.managerId)).toEqual(["other"]);
+  expect(listNews(db, T0 + 5, "all")).toHaveLength(2);
+});
+
+test("the owner's page takes 100 rows", () => {
+  for (let i = 0; i <= 100; i++) addNews(db, news({ text: `n${i}` }));
+  expect(listNews(db, T0, "all")).toHaveLength(100);
+});
+
 const shopDir = join(root, "shop");
 mkdirSync(shopDir, { recursive: true });
 const rec = (id: string, cwd: string, o: Partial<ManagerRecord> = {}): ManagerRecord => ({
@@ -118,15 +159,15 @@ const rec = (id: string, cwd: string, o: Partial<ManagerRecord> = {}): ManagerRe
   createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: 1, exit: null, restarts: [], ...o,
 });
 
-function verbs(o: { paused?: boolean } = {}) {
-  const list = [rec("c", join(root, "central"), { central: true }), rec("pm", shopDir)];
+function verbs(o: { paused?: boolean; central?: Partial<ManagerRecord>; idle?: boolean; send?: () => Promise<void>; redact?: (s: string) => string } = {}) {
+  const list = [rec("c", join(root, "central"), { central: true, ...o.central }), rec("pm", shopDir)];
   const reg: CentralDeps["reg"] = {
-    list: () => list, managerIdle: () => true, send: async () => undefined, workerControl: () => ({ note: async () => undefined }),
+    list: () => list, managerIdle: () => o.idle ?? true, send: o.send ?? (async () => undefined), workerControl: () => ({ note: async () => undefined }),
     start: async () => { throw new Error("not used"); }, markCentral: async () => { throw new Error("not used"); },
     recordExit: (id) => list.find((m) => m.id === id)!,
   };
   const logs: string[] = [];
-  const v = centralVerbs({ reg, paused: () => o.paused ?? false, db, folders: () => [], now: () => T0, log: (l) => void logs.push(l), notes: () => [] });
+  const v = centralVerbs({ reg, paused: () => o.paused ?? false, db, folders: () => [], now: () => T0, log: (l) => void logs.push(l), notes: () => [], ...(o.redact ? { redact: o.redact } : {}) });
   const report = (kind: string, title: string, body?: string) => v["central.report"]({ managerId: "pm", kind, title, ...(body ? { body } : {}) });
   return { v, report, logs };
 }
@@ -149,6 +190,27 @@ test("central.report keeps a row: done waits for the bundle, what Central judges
 test("a held wake becomes a waiting row, so the owner still hears", async () => {
   expect((await verbs({ paused: true }).report("blocker", "tests red")).delivered).toBe("held");
   expect(states()).toEqual([["blocker", "waiting", "waiting"]]);
+});
+
+test("a wake that throws leaves a waiting row and still fails", async () => {
+  const f = verbs({ send: async () => { throw new Error("no place free"); } });
+  await expect(f.report("ask", "may I?")).rejects.toThrow("no place free");
+  expect(states()).toEqual([["ask", "waiting", "waiting"]]);
+  expect(f.logs.join("\n")).toContain("no place free");
+});
+
+test.each([
+  ["exited", { status: "exited" as const, pid: null }, false, "waiting"],
+  ["busy", { status: "working" as const }, false, "held"],
+  ["suspended, woken with a turn", { status: "suspended" as const, pid: null }, false, "held"],
+])("an ask to a %s Central is kept as %s", async (_name, central, idle, state) => {
+  await verbs({ central, idle }).report("ask", "may I?");
+  expect(states()[0]![1]).toBe(state);
+});
+
+test("the news row of a report is masked by the host's redactor", async () => {
+  await verbs({ redact: (s) => s.replaceAll("hunter22", "***") }).report("done", "pass is hunter22");
+  expect(waitingNews(db)[0]!.text).toBe("pass is ***");
 });
 
 test("the overview reads reports from the store after a restart; news is in the owner's answer only", async () => {

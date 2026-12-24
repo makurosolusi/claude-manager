@@ -36,6 +36,8 @@ export interface SendDeps {
   sendable: () => boolean;
   /** Queues the message in the Telegram outbox under `dedupe`; "central": kept for the next bundle (telegram.gate.ts). */
   push: (text: string, dedupe: string, managerId?: string) => PushResult | "central";
+  /** A text of this manager would be kept for Central now, not sent. Default: it would. */
+  keeps?: (managerId: string) => boolean;
   /** Masks secrets (the same masker as captions). */
   redact: (text: string) => string;
   now: Clock;
@@ -65,8 +67,8 @@ function auditSend(managerId: string, length: number, status: string): void {
   if (failed) process.stderr.write(`telegram: send audit not written (${failed})\n`);
 }
 
-/** What survives a restart: when each text (by hash) was last accepted, and when the texts of the last hour were. */
-interface Window { last: Record<string, number>; recent: number[] }
+/** What survives a restart: when each text (by hash) was last accepted, which were only kept for Central, and when the texts of the last hour were. */
+interface Window { last: Record<string, number>; kept: Record<string, number>; recent: number[] }
 
 function readWindow(raw: string | null, now: number): Window {
   let j: Partial<Window> = {};
@@ -76,8 +78,10 @@ function readWindow(raw: string | null, now: number): Window {
     j = {}; // a damaged value only forgets the limits; the next accepted text writes it again
   }
   const live = (at: unknown, span: number): at is number => typeof at === "number" && now - at < span;
+  const recentHashes = (m: Record<string, number> | undefined) => Object.fromEntries(Object.entries(m ?? {}).filter(([, at]) => live(at, TEXT_DEDUPE_MS)));
   return {
-    last: Object.fromEntries(Object.entries(j.last ?? {}).filter(([, at]) => live(at, TEXT_DEDUPE_MS))),
+    last: recentHashes(j.last),
+    kept: recentHashes(j.kept),
     recent: (Array.isArray(j.recent) ? j.recent : []).filter((at) => live(at, HOUR_MS)),
   };
 }
@@ -105,14 +109,16 @@ export function createTextSend(d: SendDeps): { handlers: HostHandlers } {
     const now = d.now();
     const win = readWindow(state.load(), now);
     const hash = sha256(text.replace(/\s+/g, " ").toLowerCase()).slice(0, HASH_LEN);
-    if (hash in win.last) return { status: "duplicate" }; // queued or sent within TEXT_DEDUPE_MS: not sent again, no allowance used
+    // Queued or sent within TEXT_DEDUPE_MS: not sent again, no allowance used. One only kept for Central goes out once it may.
+    if (hash in win.last && !(hash in win.kept && d.keeps?.(sender.id) === false)) return { status: "duplicate" };
     if (win.recent.length >= TEXTS_PER_HOUR) throw new CliError(`at most ${TEXTS_PER_HOUR} texts an hour to the owner; try again later`, TOO_MANY, "conflict", "rate-limited");
     const header = senderHeader({ machine: (d.machine ?? machineName)(), managerId, cwd: typeof a.cwd === "string" ? a.cwd : null }, d.log);
     // One outbox key per accepted text (its time): the rolling window above decides what is a repeat, not the outbox.
     const pushed = d.push(milestoneText(header, [text]), `send:${hash}:${now}`, sender.id);
     if (pushed === "refused") throw new CliError("the owner's Telegram settings do not take this message now; nothing was sent", 1, "conflict");
     const status = pushed === "central" ? "to-central" : pushed;
-    if (status !== "duplicate") state.save(JSON.stringify({ last: { ...win.last, [hash]: now }, recent: [...win.recent, now] }));
+    const { [hash]: _, ...kept } = win.kept;
+    if (status !== "duplicate") state.save(JSON.stringify({ last: { ...win.last, [hash]: now }, kept: status === "to-central" ? { ...kept, [hash]: now } : kept, recent: [...win.recent, now] }));
     d.log(`telegram: ${status === "queued" ? "text sent" : status === "to-central" ? "text kept for Central" : "repeated text not sent"} for manager ${managerId.slice(0, 8)} (${text.length} chars)`);
     audit(managerId, text.length, status);
     return { status };
