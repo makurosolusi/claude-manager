@@ -4,6 +4,7 @@ import { dismissedMark } from "./dismissed.ts";
 import { fmtInt, fmtRelative } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { taskWhy } from "./host.words.ts";
+import { heldWord } from "./requests.words.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -14,6 +15,7 @@ const SAY = words(
     range: (lo: number, hi: number) => `${lo}–${hi} min`, left: (range: string, atLeast: boolean) => `${atLeast ? "At least" : "About"} ${range} left`,
     allDone: (total: number) => `All ${total} ${total === 1 ? "step" : "steps"} done`, notStarted: "Not started", progress: (done: number, total: number) => `${done} of ${total} done`,
     paused: "Paused until you answer", stepOf: (n: number, total: number) => `step ${n} of ${total}`,
+    heldIdle: "Nobody is working on it.",
   },
   {
     step: { done: "Selesai", now: "Sedang berjalan", checking: "Sedang diperiksa", next: "Berikutnya", waiting: "Menunggu Anda", stuck: "Macet" },
@@ -22,6 +24,7 @@ const SAY = words(
     range: (lo, hi) => `${fmtInt(lo)}–${fmtInt(hi)} mnt`, left: (range, atLeast) => `${atLeast ? "Paling tidak" : "Sekitar"} ${range} lagi`,
     allDone: (total) => `Semua ${fmtInt(total)} langkah selesai`, notStarted: "Belum dimulai", progress: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} selesai`,
     paused: "Dijeda sampai Anda menjawab", stepOf: (n, total) => `langkah ${fmtInt(n)} dari ${fmtInt(total)}`,
+    heldIdle: "Tidak ada yang mengerjakannya.",
   },
 );
 
@@ -41,7 +44,8 @@ export const revealDelta = (top: number, height: number, room: number): number =
 export function progressOf(j: Journey): { percent: number | null; text: string } {
   if (isOwnStep(j)) {
     const step = j.steps[0];
-    const now = j.waiting[0] ?? (step?.why ? taskWhy(step.why) : undefined) ?? j.work?.detail ?? step?.who;
+    // A held request's badge already says why it rests.
+    const now = j.waiting[0] ?? (j.held ? SAY().heldIdle : (step?.why ? taskWhy(step.why) : undefined) ?? j.work?.detail ?? step?.who);
     return { percent: null, text: now ?? (j.total === 0 ? SAY().notStarted : journeyWord(j.state)) };
   }
   const percent = Math.round((j.done / j.total) * 100);
@@ -56,6 +60,9 @@ export const rowName = (title: string, name: string | undefined): string =>
 
 export const stepWord = (state: JourneyStepState): string => SAY().step[state];
 export const journeyWord = (state: Journey["state"]): string => SAY().journey[state];
+
+/** A request's state word; a put-off or kept one says that, in the words of "Your requests". */
+export const journeyLabel = (j: Pick<Journey, "state" | "held">): string => (j.held ? heldWord(j.held.until) : journeyWord(j.state));
 
 /** Tone of a whole request's status dot. */
 export const JOURNEY_TONE: Record<Journey["state"], ToneKey> = { working: "info", waiting: "warning", done: "success", stuck: "danger", paused: "neutral", next: "neutral" };

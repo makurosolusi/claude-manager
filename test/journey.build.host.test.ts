@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { buildJourneys } from "../src/board/journey.host.ts";
-import { JOURNEYS_OPEN_MAX } from "../src/board/journey.types.ts";
+import { buildJourneys } from "../src/board/journey.host.ts";import { JOURNEYS_OPEN_MAX } from "../src/board/journey.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TaskSource, TaskStatus } from "../src/tasks/tasks.types.ts";
@@ -67,6 +66,16 @@ describe("buildJourneys picks live owner work only", () => {
     const js = s.journeys();
     expect(js.map((j) => j.title)).toEqual(["Live work"]);
     expect(js.length).toBeLessThanOrEqual(JOURNEYS_OPEN_MAX);
+  });
+
+  test("a held request stays listed and carries its date, only while it is in the backlog", () => {
+    const s = setup();
+    const later = s.request("Put off", "backlog");
+    const kept = s.request("Kept", "backlog");
+    const resumed = s.request("Resumed", "todo");
+    for (const [id, until] of [[later.id, T0 + 90_000], [kept.id, null], [resumed.id, null]] as const)
+      s.db.run("INSERT INTO task_holds (task_id, until, from_status, by, at) VALUES (?, ?, 'todo', 'owner', ?)", [id, until, T0]);
+    expect(s.journeys().map((j) => [j.title, j.held])).toEqual([["Resumed", undefined], ["Kept", { until: null }], ["Put off", { until: T0 + 90_000 }]]);
   });
 
   test("six live requests show, newest first", () => {

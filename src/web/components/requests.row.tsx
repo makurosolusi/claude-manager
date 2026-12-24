@@ -8,7 +8,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
-import { dateText, REQUEST_TONE, REQUEST_WORDS, sayText, stateWord } from "@/lib/requests.words.ts";
+import { heldWord, REQUEST_TONE, REQUEST_WORDS, sayText, stateWord } from "@/lib/requests.words.ts";
 import { agoText, rowName } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -44,7 +44,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
         <span className="flex max-w-full min-w-0 flex-col items-start gap-1 @[40rem]:w-3/5 @[40rem]:flex-row @[40rem]:items-center @[40rem]:justify-end @[40rem]:gap-3">
           {filed && (
             <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 @[40rem]:shrink-0">
-              <span className={cn("rounded border px-1.5 text-[11px] leading-5", TONE_CLASSES[REQUEST_TONE[row.state]].badge)}>{row.state === "later" && row.decision?.until ? t.untilWord(dateText(row.decision.until)) : stateWord(row)}</span>
+              <span className={cn("rounded border px-1.5 text-[11px] leading-5", TONE_CLASSES[REQUEST_TONE[row.state]].badge)}>{row.state === "later" && row.decision?.until ? heldWord(row.decision.until) : stateWord(row)}</span>
               {row.decision && (row.state === "later" || row.state === "kept" || row.state === "cancelled") && <span className="text-xs text-muted-foreground">{t.by[row.decision.by]}</span>}
               {row.total > 1 && (
                 <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
@@ -69,7 +69,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
           ? <button type="button" aria-expanded={opened} aria-controls={detailsId} onClick={() => ctx.onOpenRow(opened ? null : at)} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
           : <div className={box}>{body}</div>}
         {filed && (ctx.onAsk || ctx.tell) && (
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 px-1 pb-1.5 @[56rem]:w-72 @[56rem]:shrink-0 @[56rem]:pb-0">
+          <div className="flex min-w-0 items-center justify-end gap-1.5 px-1 pb-1.5 @[56rem]:w-72 @[56rem]:shrink-0 @[56rem]:pb-0">
             {ctx.tell && <RequestActions name={name} project={ctx.project} row={row} tell={ctx.tell} onAsk={ctx.onAsk} />}
             {ctx.onAsk && <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={t.askAbout(name)} onClick={() => { pickTask(row.id!, row.title); ctx.onAsk!(); }}>{t.ask}</Button>}
           </div>

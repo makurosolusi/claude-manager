@@ -18,7 +18,7 @@ export const REQUEST_WORDS = words(
     open: (n: number) => `${fmtInt(n)} open`,
     state: {
       working: "Working", waiting: "Waiting for you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next",
-      received: "Received", checking: "Being checked", cancelled: "Stopped", later: "Put off", kept: "Kept for later",
+      received: "Received", checking: "Being checked", cancelled: "Dropped", later: "Put off", kept: "Kept for later",
     },
     checked: "done, checked", unchecked: "done, not double-checked",
     say: {
@@ -32,7 +32,7 @@ export const REQUEST_WORDS = words(
     tomorrow: "Tomorrow", nextWeek: "Next week", pickDate: "Pick a date", back: "Back", undo: "Undo",
     said: {
       first: "It goes first now.", later: (until: string) => `Put off until ${until}.`, keep: "Kept for later.",
-      continue: "The manager goes on with it.", drop: "Dropped.", reopen: "Opened again.", undone: "Undone.",
+      continue: "The manager has been asked to go on.", drop: "Dropped.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone: "Undone.",
       finishing: (n: number) => (n === 1 ? "1 helper is still finishing." : `${fmtInt(n)} helpers are still finishing.`),
     },
     changed: "It changed meanwhile; look again.", actFailed: "That didn't work, so nothing changed. Try again.",
@@ -57,7 +57,7 @@ export const REQUEST_WORDS = words(
     open: (n) => `${fmtInt(n)} belum selesai`,
     state: {
       working: "Bekerja", waiting: "Menunggu Anda", done: "Selesai", stuck: "Macet", paused: "Dijeda", next: "Berikutnya",
-      received: "Diterima", checking: "Sedang diperiksa", cancelled: "Dibatalkan", later: "Ditunda", kept: "Disimpan",
+      received: "Diterima", checking: "Sedang diperiksa", cancelled: "Dihentikan", later: "Ditunda", kept: "Disimpan dulu",
     },
     checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang",
     say: {
@@ -71,7 +71,7 @@ export const REQUEST_WORDS = words(
     tomorrow: "Besok", nextWeek: "Minggu depan", pickDate: "Pilih tanggal", back: "Kembali", undo: "Batalkan",
     said: {
       first: "Sekarang dikerjakan lebih dulu.", later: (until) => `Ditunda sampai ${until}.`, keep: "Disimpan dulu.",
-      continue: "Manager melanjutkannya.", drop: "Dihentikan.", reopen: "Dibuka lagi.", undone: "Sudah dibatalkan.",
+      continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone: "Sudah dibatalkan.",
       finishing: (n) => `${fmtInt(n)} agent masih menyelesaikan pekerjaannya.`,
     },
     changed: "Sudah berubah sementara itu; coba lihat lagi.", actFailed: "Tidak berhasil, jadi tidak ada yang berubah. Coba lagi.",
@@ -88,6 +88,9 @@ export const REQUEST_WORDS = words(
 
 /** "2 Jan" in the page's language. No year: a request is put off a year at most. */
 export const dateText = (ms: number): string => new Date(ms).toLocaleDateString(REQUEST_WORDS().locale, { day: "numeric", month: "short" });
+
+/** A held request: "Put off until 2 Jan", or "Kept for later" when it has no date. */
+export const heldWord = (until: number | null): string => (until === null ? REQUEST_WORDS().state.kept : REQUEST_WORDS().untilWord(dateText(until)));
 
 /** One decision in plain words: "You put it off until 2 Jan. Why: …". */
 export function decisionText(d: { act: RequestDecision["act"] | "undo"; by: RequestDecision["by"]; until?: number; why?: string }): string {

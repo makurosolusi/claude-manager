@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { toggleTopic, useTopicFocus } from "@/lib/topic.focus.ts";
-import { JOURNEY_TONE, journeyWord, orderJourneys, progressOf, readFolded, revealDelta, rowName, saveFolded } from "@/lib/workspace.journey.ts";
+import { JOURNEY_TONE, journeyLabel, journeyWord, orderJourneys, progressOf, readFolded, revealDelta, rowName, saveFolded } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -55,7 +55,7 @@ const MAX_ROWS = 3;
 function StateMark({ j }: { j: Journey }) {
   const waiting = j.waiting.length > 0;
   const act = waiting ? "you" : HEAD_ACT[j.state];
-  const label = journeyWord(waiting ? "waiting" : j.state);
+  const label = waiting ? journeyWord("waiting") : journeyLabel(j);
   return act ? <span role="img" aria-label={label} className="inline-flex shrink-0"><ActMark act={act} size={12} /></span> : <LiveDot tone={JOURNEY_TONE[j.state]} pulse={false} label={label} />;
 }
 
@@ -69,7 +69,7 @@ function RowText({ j, topic, word, hidePaths }: { j: Journey; topic: Topic | und
       <span className="flex min-w-0 items-center gap-2">
         <TopicTag topic={{ ...topic, name: rowName(j.title, topic?.name) }} hidePaths={hidePaths} className="flex-1 text-sm" />
         <StateMark j={j} />
-        <ToneBadge tone={waiting ? "warning" : JOURNEY_TONE[j.state]} className="shrink-0">{waiting ? journeyWord("waiting") : word ?? journeyWord(j.state)}</ToneBadge>
+        <ToneBadge tone={waiting ? "warning" : JOURNEY_TONE[j.state]} className="shrink-0">{waiting ? journeyWord("waiting") : word ?? journeyLabel(j)}</ToneBadge>
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
         {percent !== null && (

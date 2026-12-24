@@ -7,6 +7,7 @@ import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { atNine, atNineOn, decide, doFirst, type Act, type Outcome } from "@/lib/requests.act.ts";
 import { dateText, REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -18,7 +19,13 @@ export interface Notice {
   undo?: () => void;
 }
 
-/** Every decision the server takes for this row, and the two that fit its state best. */
+/** A notice to show, numbered so that one saying the same as the last still gets its own full time. */
+export const nextNotice = (shown: (Notice & { n: number }) | null, notice: Notice): Notice & { n: number } => ({ ...notice, n: (shown?.n ?? 0) + 1 });
+
+/**
+ * Every decision the server takes for this row: the two that fit its state best, and for the menu all but the first of them
+ * (a narrow list hides the second button).
+ */
 export function actionsFor({ status, state }: Pick<RequestRow, "status" | "state">): { main: Act[]; more: Act[] } {
   if (!status) return { main: [], more: [] };
   const finished = status === "done" || status === "review";
@@ -33,7 +40,7 @@ export function actionsFor({ status, state }: Pick<RequestRow, "status" | "state
     : state === "stuck" || state === "paused" ? ["continue", "later"]
     : ["first", "later"];
   const main = best.filter((a) => valid.includes(a));
-  return { main, more: valid.filter((a) => !main.includes(a)) };
+  return { main, more: valid.filter((a) => a !== main[0]) };
 }
 
 interface Run {
@@ -56,7 +63,8 @@ function report(out: Outcome, said: string, tell: Run["tell"]): void {
 export async function runAct({ project, row, tell, onAsk }: Run, act: Act, until?: number): Promise<void> {
   const out = await (act === "first" ? doFirst(project, row) : decide(project, row, act, until));
   const t = REQUEST_WORDS();
-  report(out, act === "later" ? t.said.later(dateText(until!)) : t.said[act], tell);
+  const said = act === "later" ? t.said.later(dateText(until!)) : act === "reopen" && onAsk ? t.said.reopenPointed : t.said[act];
+  report(out, said, tell);
   if (act === "reopen" && out?.ok && onAsk) {
     pickTask(row.id!, row.title);
     onAsk();
@@ -105,6 +113,8 @@ function LaterChoices({ pick, onBack }: { pick: (e: { currentTarget: Element }, 
 }
 
 const SMALL = "shrink-0 max-sm:h-11 max-sm:min-w-11";
+/** The second button, only where the list is wide enough to keep the buttons on one line. */
+const SECOND = "hidden @[17rem]:inline-flex";
 
 /** The row's buttons. They sit beside the row's toggle, never inside it, so a click neither opens nor closes the row. */
 export function RequestActions({ name, ...run }: Run & { name: string }) {
@@ -116,11 +126,11 @@ export function RequestActions({ name, ...run }: Run & { name: string }) {
   return (
     <>
       {main.map((act, i) => act === "later" ? (
-        <Popover key={i} label={t.actOn(t.act.later, name)} align="end" trigger={(p) => <Button {...p} type="button" size="xs" variant="outline" className={SMALL} aria-label={t.actOn(t.act.later, name)}>{t.act.later}</Button>}>
+        <Popover key={i} label={t.actOn(t.act.later, name)} align="end" trigger={(p) => <Button {...p} type="button" size="xs" variant="outline" className={cn(SMALL, i > 0 && SECOND)} aria-label={t.actOn(t.act.later, name)}>{t.act.later}</Button>}>
           <LaterChoices pick={pickLater} />
         </Popover>
       ) : (
-        <Button key={i} type="button" size="xs" variant="outline" className={SMALL} aria-label={t.actOn(t.act[act], name)} onClick={(e) => once(e, () => go(act))}>{t.act[act]}</Button>
+        <Button key={i} type="button" size="xs" variant="outline" className={cn(SMALL, i > 0 && SECOND)} aria-label={t.actOn(t.act[act], name)} onClick={(e) => once(e, () => go(act))}>{t.act[act]}</Button>
       ))}
       {more.length > 0 && (
         <Popover label={t.moreFor(name)} align="end" trigger={(p) => <Button {...p} type="button" size="xs" variant="ghost" className={SMALL} aria-label={t.moreFor(name)} onClick={() => setLater(false)}><MoreHorizontal aria-hidden className="size-4" /></Button>}>

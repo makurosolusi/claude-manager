@@ -1,5 +1,5 @@
 import { useCallback, useId, useState } from "react";
-import type { Notice } from "@/components/requests.actions.tsx";
+import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { Day, Fold } from "@/components/requests.day.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
@@ -33,10 +33,11 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
   const earlierId = useId();
   const t = REQUEST_WORDS();
   // Kept here, not in the row: a decision can take its row out of the list, and the Undo must stay.
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<ReturnType<typeof nextNotice> | null>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
+  const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
   const write = !readOnly && !noWrite;
-  const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, tell: write ? setNotice : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
   const earlier = openFromEarlier(s);
   if (s.days.length === 0) {
     if (s.loaded) return <NothingNow>{t.empty}</NothingNow>;
@@ -55,8 +56,8 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
         </div>
       )}
       {notice && (
-        // Keyed by the notice: a second one gets its own full time.
-        <Toast key={notice.text} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: t.undo, onClick: notice.undo }}>{notice.text}</Toast>
+        // Keyed by its number: a second one gets its own full time.
+        <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: t.undo, onClick: notice.undo }}>{notice.text}</Toast>
       )}
       {s.days.map((d) => <Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
       {s.next && (

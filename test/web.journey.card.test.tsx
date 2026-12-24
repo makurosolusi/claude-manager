@@ -43,6 +43,14 @@ describe("journey view logic", () => {
 });
 
 describe("JourneyCard", () => {
+  test("a put-off or kept request says so instead of Paused, once, and stays listed", () => {
+    const held = (until: number | null) => renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "paused", held: { until }, title: "Add a login page", steps: [{ title: "Add a login page", state: "next" }], done: 0, total: 1, eta: null })]} hidePaths={false} defaultOpen />);
+    const later = held(new Date(2026, 11, 25, 9).getTime());
+    expect(later).toContain("Put off until 25 Dec");
+    expect(later).toContain("Nobody is working on it.");
+    expect(later).not.toContain("Paused");
+    expect(held(null)).toContain("Kept for later");
+  });
   test("nothing to show draws nothing", () => {
     expect(renderToStaticMarkup(<JourneyCard journeys={undefined} hidePaths={false} />)).toBe("");
     expect(renderToStaticMarkup(<JourneyCard journeys={[]} hidePaths={false} />)).toBe("");
