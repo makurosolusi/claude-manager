@@ -104,6 +104,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
     return {
       ...barOf(t, card ?? stateOf(t, built.pieces), first.get(t.id) ?? t.createdAt, built),
       managerId: t.managerId,
+      ...(t.managerId && chatOf(t.managerId) !== null ? { chatOpen: true as const } : {}),
       steps: mine.slice(0, TIMELINE_STEPS_MAX).map((s, i) => barOf(s, stateOf(s, built.steps[i]!.pieces), s.createdAt, built.steps[i]!)),
       moreSteps: Math.max(0, mine.length - TIMELINE_STEPS_MAX),
     };

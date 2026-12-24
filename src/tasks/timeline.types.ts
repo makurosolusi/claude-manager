@@ -30,7 +30,8 @@ export interface TimelineBar {
   pieces: TimelinePiece[];
   marks: TimelineMark[];
 }
-export interface TimelineRow extends TimelineBar { managerId: string | null; steps: TimelineBar[]; moreSteps: number }
+/** `chatOpen` is set only while the chat of `managerId` still exists. */
+export interface TimelineRow extends TimelineBar { managerId: string | null; chatOpen?: true; steps: TimelineBar[]; moreSteps: number }
 
 export interface TimelinePage {
   place: ProjectPlace;

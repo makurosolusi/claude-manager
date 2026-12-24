@@ -17,13 +17,15 @@ import type { TaskDetail, TaskPage } from "../tasks/tasks.types.ts";
 import { cwdOf, decidePlan, fail, ID_MAX, INBOX, inboxArgs, inboxWritePlan, isDocWrite, isObject, renamePlan, str } from "./tasks.api.write.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics, /usual, /inbox,
-// /requests, /requests/:id, /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, /:id/decide, /:id/rename, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
+// /requests, /requests/:id, /timeline, /timeline/projects, /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, /:id/decide, /:id/rename, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
 // The host validates lengths; this boundary checks shapes only.
 
 const BASE = "/api/tasks";
 const USUAL = `${BASE}/usual`;
 const REQUESTS = `${BASE}/requests`;
 const REQUEST_ITEM = /^\/api\/tasks\/requests\/(\d{1,9})$/;
+const TIMELINE = `${BASE}/timeline`;
+const TIMELINE_PROJECTS = `${TIMELINE}/projects`;
 const ITEM = /^\/api\/tasks\/(\d{1,9})$/;
 /** One task in short, by its number as people write it (`T-12` or `12`); any other word reaches the 400 that says so. */
 const BRIEF = /^\/api\/tasks\/([^/]{1,40})\/brief$/;
@@ -77,6 +79,19 @@ function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
   return { limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), docs: docs || undefined, cursor: cursor || undefined, visible: q.get("visible") === "1" || undefined };
 }
 
+/** `tasks.timeline` (one project) or `tasks.timeline.projects` args from the query, or a 400. */
+function timelinePlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {
+  const project = path === TIMELINE ? projectParam(q.get("project")) : undefined;
+  if (path === TIMELINE && !project) return fail("project: required");
+  const kind = q.get("kind");
+  if (kind !== "requests" && kind !== "tasks") return fail("kind must be requests or tasks");
+  const from = uint(q.get("from"));
+  const to = uint(q.get("to"));
+  if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from! >= to!) return fail("from and to must be whole epoch milliseconds with from before to");
+  if (path === TIMELINE_PROJECTS) return { verb: "tasks.timeline.projects", args: { kind, from, to } };
+  return { verb: "tasks.timeline", args: { project, kind, from, to, cursor: q.get("cursor") ?? undefined } };
+}
+
 function readPlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {
   if (path === BASE) {
     const args = listArgs(q);
@@ -101,6 +116,7 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
   }
   const request = REQUEST_ITEM.exec(path);
   if (request) return { verb: "tasks.request", args: { id: Number(request[1]) } };
+  if (path === TIMELINE || path === TIMELINE_PROJECTS) return timelinePlan(path, q);
   if (path === INBOX) return inboxArgs(q, projectParam(q.get("project")));
   const brief = BRIEF.exec(path);
   if (brief) return /^(?:t-)?\d{1,9}$/i.test(brief[1]!) ? { verb: "tasks.get", args: { id: Number(brief[1]!.replace(/^t-/i, "")) } } : fail("task: expected its number, such as T-12");

@@ -18,6 +18,7 @@ import { cachedGitDebt, gitDebt } from "./board.git.ts";
 import { buildJourneys, openAsks, type JourneyChat } from "./journey.host.ts";
 import { buildFates } from "./journey.fate.ts";
 import { requestHandlers } from "./requests.host.ts";
+import { timelineHandlers } from "./timeline.host.ts";
 import { buildTopics } from "./topics.host.ts";
 import { budgetHolds, chatState, type WorkView } from "./work.state.ts";
 import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
@@ -252,6 +253,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
   return {
     handlers: {
       ...requestHandlers(d.db, chatOf, now),
+      ...timelineHandlers(d.db, chatOf, now),
       board: async (a) => {
         const rec = recOf(a?.managerId);
         const out = withCarriedDebt((await board(rec)).board);

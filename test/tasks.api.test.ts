@@ -104,9 +104,48 @@ describe("GET /api/tasks", () => {
     expect(masked).not.toContain("acme-secret");
     setPrivacy(false);
   });
+  test("timeline and timeline/projects pass their args on; a masked project is the same key as for requests", async () => {
+    const { sent, mod } = fakeHost(() => ({}));
+    await get(mod, "/api/tasks/timeline?project=p&kind=tasks&from=1000&to=2000&cursor=0:7");
+    await get(mod, "/api/tasks/timeline/projects?kind=requests&from=0&to=2000");
+    expect(sent).toEqual([
+      { verb: "tasks.timeline", args: { project: "p", kind: "tasks", from: 1000, to: 2000, cursor: "0:7" } },
+      { verb: "tasks.timeline.projects", args: { kind: "requests", from: 0, to: 2000 } },
+    ]);
+    const masked = encodeURIComponent("~/proj");
+    await get(mod, `/api/tasks/requests?project=${masked}&tz=UTC`);
+    await get(mod, `/api/tasks/timeline?project=${masked}&kind=tasks&from=1&to=2`);
+    expect(sent[3]!.args.project).toBe(sent[2]!.args.project);
+    expect(sent[3]!.args.project).toBe(projectKeyOf(`${process.env.HOME}/proj`));
+  });
+  test("timeline queries are refused before the host: project, kind, from and to", async () => {
+    const { sent, mod } = fakeHost();
+    const range = "kind=tasks&from=1&to=2";
+    const bad = ["", "kind=all&from=1&to=2", "from=1&to=2", "kind=tasks&to=2", "kind=tasks&from=1", "kind=tasks&from=1.5&to=2", "kind=tasks&from=x&to=2", "kind=tasks&from=2&to=2", "kind=tasks&from=3&to=2", "kind=tasks&from=1&to=99999999999999999999"];
+    for (const q of bad) {
+      for (const path of [`/api/tasks/timeline?project=p&${q}`, `/api/tasks/timeline/projects?${q}`]) expect([path, (await get(mod, path)).status]).toEqual([path, 400]);
+    }
+    const noProject = await get(mod, `/api/tasks/timeline?${range}`);
+    expect([noProject.status, await noProject.json()]).toEqual([400, { error: "project: required" }]);
+    expect(sent).toEqual([]);
+  });
+  test("both timeline answers mask the folder in privacy mode", async () => {
+    const root = "/Volumes/work/acme-secret/app";
+    const place = { root, name: "app" };
+    const { mod } = fakeHost((r) => (r.verb === "tasks.timeline" ? { place, rows: [], next: null, knownFrom: null } : { projects: [{ place, asked: 1, finished: 0, open: 1 }] }));
+    for (const path of ["/api/tasks/timeline?project=p&kind=tasks&from=1&to=2", "/api/tasks/timeline/projects?kind=tasks&from=1&to=2"]) {
+      expect(await (await get(mod, path)).text()).toContain(root);
+      setPrivacy(true);
+      const masked = await (await get(mod, path)).text();
+      setPrivacy(false);
+      expect(masked).toContain('"name":"app"');
+      expect(masked).not.toContain("acme-secret");
+    }
+  });
   test("403 without a token or on a read-only dashboard, and the host is never asked", async () => {
     const { sent, mod } = fakeHost();
-    for (const path of ["/api/tasks", "/api/tasks/requests?all=1&tz=UTC", "/api/tasks?visible=1"]) {
+    const timeline = ["/api/tasks/timeline?project=p&kind=tasks&from=1&to=2", "/api/tasks/timeline/projects?kind=tasks&from=1&to=2"];
+    for (const path of ["/api/tasks", "/api/tasks/requests?all=1&tz=UTC", "/api/tasks?visible=1", ...timeline]) {
       expect((await get(mod, path, RW, {})).status).toBe(403);
       expect((await get(mod, path, RO)).status).toBe(403);
     }
