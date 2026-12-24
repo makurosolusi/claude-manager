@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey } from "../src/board/journey.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { PointingChip, SentText } from "../src/web/components/pointing.chip.tsx";
+import { emptyView } from "../src/web/components/manager.session.model.tsx";
+import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
@@ -128,6 +130,12 @@ describe("the chip and the quick questions", () => {
     expect(bubble()).not.toContain("/Users/me/secret");
     setCurrentLang("id");
     expect(bubble()).toContain("Tentang: Fix …/footer.ts");
+  });
+
+  test("the screen-reader heading of a sent question leaves the task line out", () => {
+    const items = [{ id: "u1", role: "user" as const, text: `Sampai mana?\n\n[${LINE}]`, ts: "2026-01-01T00:00:00Z" }];
+    const html = renderToStaticMarkup(<ChatThread view={emptyView()} earlier={{ items: items as never, before: null, loading: false, error: null }} onLoadEarlier={() => {}} hasTranscript pending={[]} onDismissPending={() => {}} running={false} />);
+    expect(html).toContain(">You: Sampai mana?</h2>");
   });
 });
 
