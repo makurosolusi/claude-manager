@@ -17,7 +17,7 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     yourTeam: "Your team", managerLine: "Your manager · leads every team", notInstalled: "Not installed", teams: "Teams", team: (name: string) => `${name} team`,
-    workers: (n: number) => plural(n, "worker"), active: (n: number) => `${n} active`, working: (n: number) => `${n} working now`, est: "est.", inDays: "in 30 days",
+    workers: (n: number) => plural(n, "helper"), active: (n: number) => `${n} active`, working: (n: number) => `${n} working now`, est: "est.", inDays: "in 30 days",
     emptyTitle: "No agents yet", emptyLine: "Install the team and Max gets coders, reviewers and testers to hand work to.", copy: "Copy install command",
   },
   {
