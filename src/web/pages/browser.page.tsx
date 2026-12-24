@@ -18,7 +18,7 @@ import type { ManagersList } from "../../server/managers.types.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { parseHash } from "@/lib/hash.route.ts";
 import { isDetectedId } from "@/components/browser.seen.tile.tsx";
-import { browserName, profilesOf, sessionsOf, stageMode, type BrowserError, type BrowserSession,type OpenRequest } from "@/lib/browser.view.ts";
+import { browserName, profilesOf, sessionsOf, stageMode, type BrowserError, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { liveCallName } from "@/lib/browser.who.ts";
 import { usePoll } from "@/lib/machine.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";

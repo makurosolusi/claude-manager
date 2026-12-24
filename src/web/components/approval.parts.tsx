@@ -7,7 +7,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { RUN_HINT } from "@/lib/approval.codes.ts";
-import { endedByItself, whoAnswered } from "@/lib/approval.summary.ts";
+import { decidedByManager, endedByItself, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
@@ -24,6 +24,7 @@ const SAY = words(
   {
     gone: "No longer waiting (answered elsewhere or expired)", readOnly: "Read-only: answer from the terminal with",
     answeredFrom: (allowed: boolean, who: string) => `${allowed ? "Allowed" : "Denied"} from ${who}`,
+    verdict: (allowed: boolean) => (allowed ? "Allowed" : "Denied"),
     planReady: "Plan ready —", review: "review the plan above", inChat: "in the chat",
     waiting: (tool: string) => `${tool} waiting in terminal`, waitingIn: "Waiting in terminal", openTerminal: "Open terminal",
     blocked: (tool: string) => `Blocked by Protection: ${tool || "tool"}, one step was stopped.`, rules: "Review rules", details: "Details", denial: denialText,
@@ -32,6 +33,7 @@ const SAY = words(
   {
     gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
     answeredFrom: (allowed, who) => `${allowed ? "Diizinkan" : "Ditolak"} dari ${who}`,
+    verdict: (allowed) => (allowed ? "Diizinkan" : "Ditolak"),
     planReady: "Rencana siap —", review: "tinjau rencana di atas", inChat: "di chat",
     waiting: (tool) => `${tool} menunggu di terminal`, waitingIn: "Menunggu di terminal", openTerminal: "Buka terminal",
     blocked: (tool) => `Diblokir oleh Perlindungan: ${tool || "alat"}, satu langkah dihentikan.`, rules: "Tinjau aturan", details: "Rincian",
@@ -57,9 +59,14 @@ export function ApprovalReadOnlyHint() {
 /** Why his yes became a no; null for any other answer. */
 export const voidedText = (a: Pick<Approval, "voided" | "by">): string | null => (a.voided ? (a.by === "timeout" ? SAY().expired : SAY().changed) : null);
 
-/** "Allowed from Laptop", or how it ended without an answer from him ("Answered in the terminal": its outcome is unknown). */
-export const settledText = (a: Pick<Approval, "status" | "by" | "voided">, names: Record<string, string>): string =>
-  voidedText(a) ?? endedByItself(a.by) ?? SAY().answeredFrom(a.status === "allowed", whoAnswered(a.by, names));
+/** "Allowed from Laptop", "Allowed · Decided by Manager parrot", or how it ended without an answer from him ("Answered in the terminal": its outcome is unknown). */
+export const settledText = (a: Pick<Approval, "status" | "by" | "voided">, names: Record<string, string>): string => {
+  const ended = voidedText(a) ?? endedByItself(a.by);
+  if (ended) return ended;
+  const allowed = a.status === "allowed";
+  const manager = decidedByManager(a.by, names);
+  return manager ? `${SAY().verdict(allowed)} · ${manager}` : SAY().answeredFrom(allowed, whoAnswered(a.by, names));
+};
 
 /** Rule suggestions the CLI attached to a tool prompt ("Always allow in this project"); none for questions, plans and prompts without any. */
 export const suggestionsOf = (a: Approval): unknown[] => {

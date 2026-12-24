@@ -64,6 +64,7 @@ export function AnswerItem({ r }: { r: AnswerRow }) {
             <span className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="font-medium">{r.who.name}</span>
               {r.who.why && <span className="text-xs text-muted-foreground">{SAY().notYours}</span>}
+              {r.decidedBy && <span className="text-xs text-muted-foreground">{r.decidedBy}</span>}
             </span>
             <span className="break-words">{r.what}</span>
             <span className="flex flex-wrap items-center gap-1.5 pt-0.5">

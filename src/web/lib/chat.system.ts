@@ -10,6 +10,9 @@ const SAY = words(
     ownerCli: "Owner via CLI", managerNamed: (id: string) => `Manager ${id}`, noIdentity: "A manager with no identity",
     compacted: "Memory tidied", approval: "Approval request",
     within: (n: string) => `within ${n} minute${n === "1" ? "" : "s"}`, ownerFirst: "owner may answer first",
+    openTasks: (n: number) => `Continued by itself: ${n === 1 ? "1 task is" : `${n} tasks are`} still open`,
+    unfiled: (n: number) => `Noting ${n === 1 ? "1 request" : `${n} requests`} of yours`,
+    brokeOff: "Continued a turn that broke off", afterTidy: "Continued after tidying this chat's memory", cut: "Continued after a step was cut off",
   },
   {
     reminder: "Pengingat", connection: "Koneksi diganti", restarted: "Dimulai ulang", policy: "Jawaban aturan", job: "Pekerjaan terjadwal", takeover: "Mengambil alih",
@@ -17,6 +20,9 @@ const SAY = words(
     ownerCli: "Pemilik lewat CLI", managerNamed: (id) => `Manager ${id}`, noIdentity: "Manager tanpa identitas",
     compacted: "Ingatan dirapikan", approval: "Permintaan persetujuan",
     within: (n) => `dalam ${n} menit`, ownerFirst: "pemilik bisa menjawab lebih dulu",
+    openTasks: (n) => `Melanjutkan sendiri: masih ada ${n} tugas terbuka`,
+    unfiled: (n) => `Mencatat ${n} permintaan Anda`,
+    brokeOff: "Melanjutkan giliran yang terputus", afterTidy: "Melanjutkan setelah merapikan ingatan chat ini", cut: "Melanjutkan setelah satu langkah terpotong",
   },
 );
 
@@ -53,14 +59,50 @@ const NOTE_TITLES: [RegExp, "reminder" | "connection" | "restarted" | "policy" |
 
 /**
  * Notes the host writes only to steer the manager: file the owner's requests (tasks.inbox.ts), go on with open tasks (drive.rules.ts),
- * do not take a cut turn for a "no" (crash.cut.ts), what a carry-over left out (host.condense.ts), go on after a broken turn (connection.goon.ts). They reach the manager as they are; the chat page leaves them out. Matched to the
+ * do not take a cut turn for a "no" (crash.cut.ts), what a carry-over left out (host.condense.ts), go on after a broken turn (connection.goon.ts). They reach the manager as they are; the chat page draws one quiet line in their place. Matched to the
  * last character, and never his own words (`own`): in a message without recorded parts a note may still hold them.
  */
 const FOR_MANAGER_RE = /^\[claude-manager\] (?:\d+ owner request\(s\) are not filed yet\.[^\n]*(?:\n#\d+: [^\n]*)*|(?:Drive \(app reminder, not an owner order\):|Still open after this chat's memory was tidied \(app reminder, not an owner order\):|This chat's memory was full in the middle of your last turn, so the app tidied it \(app reminder, not an owner order\)\.|Your last turn broke off after some work was done \(app reminder, not an owner order\)\.|No person rejected this\.)[^\n]*)\s*$/;
 export const isForManager = (m: { role: string; text: string; own?: true }): boolean => m.role === "user" && !m.own && FOR_MANAGER_RE.test(m.text);
 
-/** What the chat shows of the notes that went ahead of a message (joined with a blank line, appendNote): all but those only for the manager; "" for nothing. */
-export const shownNote = (note: string): string => note.split(/\n\n(?=\[claude-manager\] )/).filter((text) => !isForManager({ role: "user", text })).join("\n\n");
+/** The notes that went ahead of a message are joined with a blank line (appendNote). */
+const notesOf = (note: string): string[] => note.split(/\n\n(?=\[claude-manager\] )/);
+/** What the chat shows in full of those notes: all but those only for the manager; "" for nothing. */
+export const shownNote = (note: string): string => notesOf(note).filter((text) => !isForManager({ role: "user", text })).join("\n\n");
+/** Those only for the manager, each on its own: the chat draws them as a quiet line. */
+export const quietNotes = (note: string): string[] => notesOf(note).filter((text) => isForManager({ role: "user", text }));
+
+/** An open task in Drive's list; its titles may hold anything, the status tag after them does not. */
+const DRIVE_TASK_RE = /\[(?:todo|in progress)\](?=; | \(\+\d+ more\)\.|\. Continue)/g;
+
+/** Why a note for the manager started work, in plain words. A count only when the note holds it. */
+function quietReason(note: string): string {
+  const t = SAY();
+  const unfiled = /^\[claude-manager\] (\d+) owner request/.exec(note)?.[1];
+  if (unfiled) return t.unfiled(Number(unfiled));
+  if (/^\[claude-manager\] Drive /.test(note)) return t.openTasks((note.match(DRIVE_TASK_RE)?.length ?? 0) + Number(/ \(\+(\d+) more\)\. /.exec(note)?.[1] ?? 0));
+  if (/^\[claude-manager\] Your last turn broke off/.test(note)) return t.brokeOff;
+  if (/^\[claude-manager\] No person rejected this\./.test(note)) return t.cut;
+  return t.afterTidy;
+}
+
+/** The one line for notes that follow each other: why the latest came, and how many there were. */
+export const quietLine = (notes: readonly string[]): string => `${quietReason(notes.at(-1)!)}${notes.length > 1 ? ` (${notes.length}×)` : ""}`;
+
+/** Which messages are notes for the manager: those in a row become one line, kept under the first; the rest of the row is skipped. */
+export function quietRuns(messages: readonly { id: string; role: string; text: string; own?: true }[]): { at: Map<string, string[]>; skip: Set<string> } {
+  const at = new Map<string, string[]>();
+  const skip = new Set<string>();
+  let run: string[] | null = null;
+  for (const m of messages) {
+    if (!isForManager(m)) run = null;
+    else if (run) {
+      run.push(m.text);
+      skip.add(m.id);
+    } else at.set(m.id, (run = [m.text]));
+  }
+  return { at, skip };
+}
 
 const firstLine = (s: string): string => s.split("\n").find((l) => l.trim()) ?? "";
 const plain = (s: string): string => s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[#*_`>~]/g, "").replace(/\s+/g, " ").trim();

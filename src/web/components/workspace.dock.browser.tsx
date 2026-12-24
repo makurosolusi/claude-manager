@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
-import { cardPlace, CloseThere, NoPicture, SeenPicture,seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
+import { cardPlace, CloseThere, NoPicture, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { ReadError } from "@/components/read.error.tsx";

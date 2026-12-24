@@ -4,7 +4,7 @@ import type { RequestView } from "../../server/policy.requests.api.ts";
 import { TemporaryLine } from "@/components/policy.request.card.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { whoAnswered } from "@/lib/approval.summary.ts";
+import { decidedByManager, whoAnswered } from "@/lib/approval.summary.ts";
 import { listApprovalHistory } from "@/lib/managers.client.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -30,8 +30,12 @@ export interface HistoryRow { id: string; text: string; at: string | undefined; 
 export function historyRows(approvals: readonly Approval[], requests: readonly RequestView[], names: Record<string, string>): HistoryRow[] {
   const t = SAY();
   const status = (s: string) => t.status[s] ?? s;
+  const answered = (a: Approval) => {
+    const manager = decidedByManager(a.by, names);
+    return manager ? `${a.tool} ${status(a.status)} · ${manager}` : t.approval(a.tool, status(a.status), whoAnswered(a.by, names));
+  };
   const rows: HistoryRow[] = [
-    ...approvals.filter((a) => a.status !== "pending").map((a) => ({ id: a.id, text: t.approval(a.tool, status(a.status), whoAnswered(a.by, names)), at: a.answeredAt })),
+    ...approvals.filter((a) => a.status !== "pending").map((a) => ({ id: a.id, text: answered(a), at: a.answeredAt })),
     ...requests.filter((r) => r.status !== "pending").map((r) => ({ id: r.id, text: t.policy(status(r.status), r.changes.map((c) => `${c.row}.${c.capability} → ${c.decision}`).join(", ")), at: r.answeredAt, ...(r.temporary ? { temporary: r.temporary } : {}) })),
   ];
   return rows.sort((a, b) => (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0)).slice(0, 100);

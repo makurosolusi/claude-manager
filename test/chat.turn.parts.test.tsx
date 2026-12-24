@@ -109,7 +109,7 @@ describe("the owner's words stand apart from the app's note that went with them"
     }
   }, 15_000);
 
-  test("a note only for the manager is not shown; a second one beside it is", async () => {
+  test("a note only for the manager is a row of its own, apart from the note beside it and from his words", async () => {
     const s = await chat();
     const nudge = nudgeNote([{ id: 7, text: "Fix the menu" }] as never);
     s.note(nudge);
@@ -117,7 +117,7 @@ describe("the owner's words stand apart from the app's note that went with them"
     s.note(nudge);
     s.note(`${MARK}Owner answered Q-4.`);
     await s.said(2, "lalu merah");
-    expect(userRows(s.view().chat)).toEqual([[true, "cat biru"], [false, `${MARK}Owner answered Q-4.`], [true, "lalu merah"]]);
+    expect(userRows(s.view().chat)).toEqual([[false, nudge], [true, "cat biru"], [false, nudge], [false, `${MARK}Owner answered Q-4.`], [true, "lalu merah"]]);
   }, 15_000);
 
   test("what others send behind a note is never drawn as his: another manager, his command line, an app message", async () => {
