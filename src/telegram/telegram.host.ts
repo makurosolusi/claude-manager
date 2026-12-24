@@ -43,6 +43,7 @@ import { createRelay } from "./telegram.relay.ts";
 import { createStore } from "./telegram.store.ts";
 import { createTokenService } from "./telegram.token.ts";
 import { voiceTap, type VoiceHost } from "./telegram.voice.ts";
+import { createVoiceSend, type VoiceSendDeps } from "./telegram.voice.send.ts";
 import { hostTranscriber, listenVoice } from "./telegram.listen.ts";
 import { createWatchdog } from "./telegram.watchdog.ts";
 import { withBugEvents } from "./telegram.bugevent.ts";
@@ -112,6 +113,7 @@ export interface TelegramHostDeps {
   changeNoticeMs?: number; milestonePollMs?: number;
   voice?: (item: OutItem) => void; // every item pushed to the owner, text masked, for the manager voice (best effort)
   voiceWords?: InboundDeps["voiceWords"]; // the owner's own words, for voice replies (telegram.inbound.ts)
+  makeAudio?: VoiceSendDeps["makeAudio"]; // voice notes to the owner (telegram.voice.send.ts); absent = text only
   /** test-only: fake ssh and remotes for the remote link verbs. */
   nodeLink?: Pick<NodeLinkContext, "ssh" | "nodes" | "laptop">;
 }
@@ -194,6 +196,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
         const o = owner();
         if (nonces.length && o && ids.length) svc.callbacks.bind(nonces, o.chatId, ids[ids.length - 1]!);
         svc.history?.sent(item, ids);
+        voiceSend.sent(item, ids);
       },
       onDropped: (row) => svc.history?.dropped(row),
     },
@@ -234,7 +237,9 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const chatRef = () => { const o = owner(); return o ? chatRefOf(o.chatId) : null; };
   const follow = createFollow({ now, redact, chatRef, log: d.log });
   const pending = createPending(svc.store, d.log);
+  const voiceSend = createVoiceSend({ makeAudio: d.makeAudio, api: () => api, chatId: () => owner()?.chatId ?? null, callbacks: svc.callbacks, push: (i) => void push(i), redact, quiet: wiring.quiet, language: () => configuredLanguage(d.log), record: (m) => void svc.history?.media(m), now, log: d.log });
   const relay = createRelay({
+    voice: voiceSend.answer,
     push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }),
     language: () => configuredLanguage(d.log), now, log: d.log, persist: pending, resend: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }),
   });
@@ -261,7 +266,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     // The paired owner's words: an "app" turn for policy, but a spawn may try an exhausted connection (ownerTry).
     deliver: (id, text, uuid) => d.reg.send(id, text, uuid, "app", [], "owner", { ownerTry: true }), call,
     recordOrder: (session, text, by) => recordHostOrder(session, text, by, d.log),
-    track: (id, uuid, text) => (relay.track(id, uuid, text), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, voiceWords: d.voiceWords, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
+    voice: voiceSend, track: (id, uuid, text, spoken) => (relay.track(id, uuid, text, undefined, spoken), follow.start(id, text)), statusNote: (id) => promises.statusNote(id), more: () => relay.more(), fastLane: fastLane.answer, voiceWords: d.voiceWords, setAfk: (on) => svc.store.set("afk", on ? "1" : "0"),
     onCandidate: (c) => d.osNotify(`Telegram: ${c.name} sent the pairing code; confirm it in Settings`), redact, now, log: d.log,
     photoAnswer: (g, by) => photos.answer(g, by), afkNote, record: (m) => (ownerAt = now(), svc.history?.received(m)),
     listen: (m) => listenVoice(m, { api: () => api, transcribe: hear, log: d.log }), spoken: (id, text) => recordSpoken(id, text, d.log),

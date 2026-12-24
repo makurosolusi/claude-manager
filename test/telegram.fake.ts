@@ -160,6 +160,10 @@ export function startFakeTelegram(o: FakeTelegramOptions = {}): FakeTelegram {
         if (caption && shown(caption, p.parse_mode) > MAX_CAPTION) return fail({ code: 400, description: "Bad Request: message caption is too long" });
         return ok({ ...message(p.chat_id, caption ? { caption } : {}), [field]: { file_id: `${field}-${nextMessageId}` } });
       }
+      case "sendChatAction":
+        return p.chat_id && p.action ? ok(true) : fail({ code: 400, description: "Bad Request: chat_id or action is empty" });
+      case "editMessageReplyMarkup":
+        return p.chat_id && p.message_id ? ok(true) : fail({ code: 400, description: "Bad Request: chat_id or message_id is empty" });
       case "sendVoice": {
         if (!p.chat_id) return fail({ code: 400, description: "Bad Request: chat_id is empty" });
         if (!(p.voice instanceof Blob)) return fail({ code: 400, description: "Bad Request: there is no voice in the request" });

@@ -32,7 +32,7 @@ function start(o: { token?: string | null; paired?: boolean; reply?: (c: SshCall
       enqueue: () => 1, due: () => [], retry: () => undefined, finish: () => undefined, sent: () => null, size: () => 0, prune: () => undefined, close: () => undefined },
     pairing: { open: () => { throw new Error("not used"); }, offer: () => null, claim: () => null, candidate: () => null, confirm: () => OWNER,
       owner: () => (o.paired === false ? null : OWNER), unpair: () => null, isOwner: () => false },
-    callbacks: { issue: (a, t) => `${a}:${t}`, bind: () => undefined, redeem: () => null },
+    callbacks: { issue: (a, t) => `${a}:${t}`, bind: () => undefined, redeem: () => null, peek: () => null },
     token: { state: () => (token ? "ok" : "missing"), read: async () => token,
       set: async (raw) => ((token = raw.trim()), { id: 123456789, username: "my_bot", name: "Bot" }), remove: async () => ((token = null), true), markDead: () => undefined },
     outbox: { push: () => true, start: () => undefined, stop: async () => undefined, size: () => 0 },

@@ -16,7 +16,7 @@ import { turnReply, type TelegramRelay } from "./telegram.relay.ts";
 export const PENDING_MAX_AGE_MS = 2 * 60 * 60_000;
 
 /** A tracked owner message as stored. `uuid` is the message the manager is answering now (it changes at the re-ask). */
-export interface PendingRecord { key: string; uuid: string; managerId: string; question: string; since: number; asked: boolean }
+export interface PendingRecord { key: string; uuid: string; managerId: string; question: string; since: number; asked: boolean; spoken?: boolean }
 
 /** What the relay offers recovery (`track` with `prior` re-follows a stored message). */
 export interface RelayRecovery {
@@ -46,7 +46,7 @@ export function createPending(store: Pick<TelegramStore, "get" | "set">, log: (l
   };
   const write = (all: Record<string, PendingRecord>) => store.set("pendingReplies", Object.keys(all).length ? JSON.stringify(all) : null);
   return {
-    save: ({ key, uuid, managerId, question, since, asked }) => write({ ...read(), [key]: { key, uuid, managerId, question, since, asked } }),
+    save: ({ key, uuid, managerId, question, since, asked, spoken }) => write({ ...read(), [key]: { key, uuid, managerId, question, since, asked, ...(spoken ? { spoken } : {}) } }),
     remove(key) {
       const { [key]: _gone, ...rest } = read();
       write(rest);

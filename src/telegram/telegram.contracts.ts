@@ -90,7 +90,8 @@ export interface TelegramPairing {
 export type CallbackAction =
   | "approval.allow" | "approval.deny" | "policy.approve" | "policy.deny"
   | "order.confirm" | "order.cancel" | "stop.confirm" | "stop.cancel" | "photo.send" | "photo.discard"
-  | "profile.approve" | "profile.reject" | "question.answer" | "question.all";
+  | "profile.approve" | "profile.reject" | "question.answer" | "question.all"
+  | "voice.listen"; // target = the cleaned, masked text to read aloud (telegram.voice.send.ts)
 
 /** A redeemed button press. `target` = the approval, request or order id the action applies to (questions: telegram.questions.ts). */
 export interface CallbackGrant {
@@ -109,6 +110,8 @@ export interface TelegramCallbacks {
   bind(nonces: string[], chatId: number, messageId: number): void;
   /** Checks owner, chat, message, expiry and single use, then marks it used; null on any mismatch (forgery, replay). */
   redeem(q: TgCallbackQuery, ownerUserId: number): CallbackGrant | null;
+  /** `redeem`'s checks without spending the button. */
+  peek(q: TgCallbackQuery, ownerUserId: number): CallbackGrant | null;
 }
 
 /** The bot token (Group B, telegram.token.ts). The value never leaves the host process. */

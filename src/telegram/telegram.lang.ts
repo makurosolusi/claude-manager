@@ -53,6 +53,9 @@ export interface AckInfo { doing: string | null; elapsedMs: number | null }
 export function t(l: OwnerLang) {
   const id = l === "id";
   return {
+    /** A sent voice note, as the history names it. */
+    voiceLabel: () => (id ? "Pesan suara" : "Voice note"),
+    voiceFailed: (why: string) => (id ? `Suara tidak terkirim: ${why}` : `Voice note not sent: ${why}`),
     /** His Allow on a waiting request became a deny. */
     voided: (expired: boolean) => {
       if (expired) return id ? "Tidak diizinkan: permintaan ini sudah kedaluwarsa, jadi tidak ada yang dijalankan." : "Not allowed: this request had already expired, so nothing ran.";
