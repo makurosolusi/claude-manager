@@ -35,12 +35,12 @@ const IN_LIST = "IN (SELECT value FROM json_each(?))";
 const FIRST_MESSAGES = `SELECT task_id AS id, project, MIN(at) AS at FROM task_inbox
   WHERE project ${IN_LIST} AND task_id IS NOT NULL AND state IN ('filed','merged')`;
 const TASK_FIELDS = `id, parent_id AS parentId, manager_id AS managerId, title, status, assignee_name AS assigneeName,
-  created_at AS createdAt, ${CLOSED_AT} AS closedAt, unverified`;
+  assignee_role AS assigneeRole, created_at AS createdAt, ${CLOSED_AT} AS closedAt, unverified`;
 
 /** The batched reads of one page, each bound to one JSON array of task ids (the last: of project keys). */
 export const TIMELINE_SQL = {
   history: `SELECT task_id AS taskId, at, kind, field, old, new, why, ref FROM task_history WHERE task_id ${IN_LIST} ORDER BY task_id, id`,
-  runs: `SELECT task_id AS taskId, started_at AS startedAt, ended_at AS endedAt, outcome FROM task_runs WHERE task_id ${IN_LIST}`,
+  runs: `SELECT task_id AS taskId, started_at AS startedAt, ended_at AS endedAt, outcome, role FROM task_runs WHERE task_id ${IN_LIST}`,
   closedAt: `SELECT ${CLOSED_AT} AS at FROM tasks WHERE id ${IN_LIST}`,
   questions: `SELECT task_id AS taskId, asked_at AS askedAt, closed_at AS closedAt FROM owner_questions WHERE task_id ${IN_LIST}`,
   // CROSS JOIN keeps the tasks outermost, so history is searched by task and never scanned.
@@ -49,9 +49,10 @@ export const TIMELINE_SQL = {
 
 interface Stored {
   id: number; parentId: number | null; managerId: string | null; title: string; status: TaskStatus; assigneeName: string | null;
-  createdAt: number; closedAt: number; unverified: number;
+  assigneeRole: string | null; createdAt: number; closedAt: number; unverified: number;
 }
 type StoredRow = Stored & { owner: number; closed: number };
+type StoredRun = TimelineRunInput & { taskId: number; outcome: RunOutcome | null; role: string };
 
 function rangeOf(a: { kind?: unknown; from?: unknown; to?: unknown }): { kind: TimelineKind; from: number; to: number } {
   const { kind, from, to } = a;
@@ -79,10 +80,28 @@ const stateOf = (t: Stored, pieces: TimelinePiece[]): TimelineState => {
   return last?.to === null ? last.state : "unknown";
 };
 
+/** The role of the newest live run, else of the newest run, else the one the first task is assigned to. */
+function roleOf(tasks: Stored[], runs: Map<number, StoredRun[]>): string | null {
+  const all = tasks.flatMap((t) => runs.get(t.id) ?? []);
+  const live = all.filter((r) => r.endedAt === null);
+  const newest = (live.length ? live : all).sort((a, b) => b.startedAt - a.startedAt)[0];
+  return newest?.role ?? tasks[0]!.assigneeRole;
+}
+
+/** Over every step, sent or not. One step that only repeats the row's title says nothing about how far it is. */
+function progressOf(row: Stored, steps: Stored[]): TimelineBar["progress"] {
+  const counted = steps.filter((s) => s.status !== "cancelled");
+  if (!counted.length || (counted.length === 1 && plain(counted[0]!.title) === plain(row.title))) return undefined;
+  return { done: counted.filter((s) => s.status === "done").length, total: counted.length };
+}
+
 /** `verified`: a run of the task or of a step under it ended verified, as on the request's card. */
-const barOf = (t: Stored, state: TimelineState, askedAt: number, life: Pick<TimelineBar, "pieces" | "marks">, verified: boolean): TimelineBar => ({
+const barOf = (
+  t: Stored, state: TimelineState, askedAt: number, life: Pick<TimelineBar, "pieces" | "marks">, verified: boolean, role: string | null,
+): TimelineBar => ({
   id: t.id, title: plain(t.title), state, status: t.status, askedAt, closedAt: isOpen(t.status) ? null : t.closedAt,
   pieces: life.pieces, marks: life.marks,
+  ...(role ? { who: { role } } : {}),
   ...(!isOpen(t.status) && t.unverified ? { unverified: true as const } : {}),
   ...(state === "done" && !t.unverified && verified ? { checked: true as const } : {}),
 });
@@ -92,7 +111,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
   const steps = db.query<Stored, [string]>(`SELECT ${TASK_FIELDS} FROM tasks WHERE parent_id ${IN_LIST} ORDER BY created_at, id`).all(rowIds);
   const ids = JSON.stringify([...page, ...steps].map((t) => t.id));
   const history = grouped<TimelineHistoryInput & { taskId: number }>(db, TIMELINE_SQL.history, ids);
-  const runs = grouped<TimelineRunInput & { taskId: number; outcome: RunOutcome | null }>(db, TIMELINE_SQL.runs, ids);
+  const runs = grouped<StoredRun>(db, TIMELINE_SQL.runs, ids);
   const verified = (t: Stored): boolean => !!runs.get(t.id)?.some((r) => r.outcome === "verified");
   // Many rows share a manager; each chat is asked for once per read.
   const chats = new Map<string, ReturnType<ChatOf>>();
@@ -118,11 +137,13 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
       ...input(t), request, steps: mine.map(input), firstMessageAt: first.get(t.id) ?? null, now,
       ...(card ? { current: { state: card, since: null } } : {}),
     });
+    const progress = progressOf(t, mine);
     return {
-      ...barOf(t, card ?? stateOf(t, built.pieces), first.get(t.id) ?? t.createdAt, built, [t, ...mine].some(verified)),
+      ...barOf(t, card ?? stateOf(t, built.pieces), first.get(t.id) ?? t.createdAt, built, [t, ...mine].some(verified), roleOf([t, ...mine], runs)),
+      ...(progress ? { progress } : {}),
       managerId: t.managerId,
       ...(t.managerId && chat(t.managerId) !== null ? { chatOpen: true as const } : {}),
-      steps: mine.slice(0, TIMELINE_STEPS_MAX).map((s, i) => barOf(s, stateOf(s, built.steps[i]!.pieces), s.createdAt, built.steps[i]!, verified(s))),
+      steps: mine.slice(0, TIMELINE_STEPS_MAX).map((s, i) => barOf(s, stateOf(s, built.steps[i]!.pieces), s.createdAt, built.steps[i]!, verified(s), roleOf([s], runs))),
       moreSteps: Math.max(0, mine.length - TIMELINE_STEPS_MAX),
     };
   });
