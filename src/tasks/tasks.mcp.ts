@@ -1,4 +1,6 @@
 import { TARGET_CLOSED } from "./tasks.inbox.ts";
+import { configuredLanguage, listenLang } from "../telegram/telegram.lang.ts";
+import { ownerLangOf } from "../voice/voice.lint.ts";
 import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
@@ -27,6 +29,34 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim
 const rowLine = (r: InboxItem, now: number): string =>
   `#${r.id} [${r.channel}, ${Math.max(0, Math.round((now - r.at) / 60_000))} min ago] ${r.text.replace(/\s+/g, " ").slice(0, EXCERPT_MAX)}`;
 
+const LANGUAGE_NAMES = { id: "Indonesian", en: "English" } as const;
+
+type RequestDeps = Pick<ToolDeps, "managerId" | "call"> & {
+  /** The configured `ownerLanguage`; read from the config by default. */
+  language?: () => string | null;
+};
+
+/**
+ * The owner's language when `title` is clearly written in the other one, else null. The configured language first; with
+ * none, the language of his own words in the inbox rows being filed (so call it before they are filed).
+ */
+async function otherThan(d: RequestDeps, title: string, ids: number[]): Promise<keyof typeof LANGUAGE_NAMES | null> {
+  const written = ownerLangOf(title);
+  if (!written) return null;
+  const configured = d.language ? d.language() : configuredLanguage((line) => console.error(line));
+  let owner: keyof typeof LANGUAGE_NAMES | "" | null = listenLang(configured);
+  if (!configured) {
+    try {
+      const { items } = (await d.call({ verb: "tasks.inbox", args: { managerId: d.managerId, limit: PENDING_MAX } })) as { items: InboxItem[] };
+      owner = ownerLangOf(items.filter((r) => ids.includes(r.id)).map((r) => r.text).join("\n"));
+    } catch (err) {
+      // Only the hint is lost: the filing still runs and reports a host that is down.
+      console.error(`request_file: owner language not read from inbox rows ${ids.join(",")}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return owner && owner !== written ? owner : null;
+}
+
 /** The host's answer to a filing: a 409 about a duplicate says which task, so the manager can merge into it. */
 function failure(err: unknown): ToolResult {
   if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was filed.`);
@@ -40,7 +70,7 @@ function failure(err: unknown): ToolResult {
   return toolError(`request_file failed: ${err.message}. Nothing was filed.`);
 }
 
-export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[] {
+export function requestTools(d: RequestDeps): McpTool[] {
   const by = `manager:${d.managerId}`;
   return [
     {
@@ -60,7 +90,7 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
     {
       name: "request_file",
       description:
-        "File owner requests from the inbox (requests_pending, or the number a nudge gave): action task = a new task (a one-line standalone title, 12-120 characters, at least 3 words), " +
+        "File owner requests from the inbox (requests_pending, or the number a nudge gave): action task = a new task (a one-line standalone title in the owner's language, 12-120 characters, at least 3 words), " +
         "merge = add them to an open task (into: its number), question = the owner only asked something. A request that repeats an open task is refused with its T-n: merge into it. " +
         "The task number goes into your briefs as `task: T-n`. A request the app filed by itself may be renamed (action task with its inbox number) or merged.",
       inputSchema: {
@@ -68,7 +98,7 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
         properties: {
           ids: { type: "array", items: { type: "integer" }, minItems: 1, maxItems: FILE_MAX, description: "Inbox numbers; rows that say one thing go together." },
           action: { enum: [...ACTIONS] },
-          title: { type: "string", maxLength: 120, description: "For task: what is wanted, in your words, standing alone." },
+          title: { type: "string", maxLength: 120, description: "For task: what is wanted, in your words and the owner's language, standing alone." },
           label: { type: "string", description: "For task or merge: the request's short name, 2-3 words in the owner's language." },
           body: { type: "string", maxLength: 4000 },
           into: { type: "integer", description: "For merge: the task number (the n of T-n)." },
@@ -83,8 +113,11 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
         const args = { ids: a.ids, action: a.action as Action, by, ...(str(a.title) ? { title: str(a.title)! } : {}), ...(str(a.body) ? { body: str(a.body)! } : {}), ...(str(a.label) ? { label: str(a.label)! } : {}),
           ...(Number.isInteger(a.into) ? { into: a.into as number } : {}), ...(typeof a.priority === "number" ? { priority: a.priority as 0 | 1 | 2 | 3 } : {}), ...(a.force === true ? { force: true } : {}) };
         try {
+          const reads = args.action === "task" && args.title ? await otherThan(d, args.title, args.ids) : null;
           const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null };
-          return toolOk(r.task ? `Filed as ${r.state}: T-${r.task.id} "${r.task.title}". Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.`: `Marked ${r.state}.`);
+          if (!r.task) return toolOk(`Marked ${r.state}.`);
+          const hint = reads ? `\nThe owner reads ${LANGUAGE_NAMES[reads]}: rename it with \`claude-manager app change tasks.rename ${r.task.id} --title "<title in ${LANGUAGE_NAMES[reads]}>"\`.` : "";
+          return toolOk(`Filed as ${r.state}: T-${r.task.id} "${r.task.title}". Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.${hint}`);
         } catch (err) {
           return failure(err);
         }

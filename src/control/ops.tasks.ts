@@ -17,6 +17,8 @@ export const TASK_OPS: readonly Op[] = [
       { name: "into", type: "int" }, text("priority", { values: PRIORITY_WORDS }), { name: "force", type: "bool" }],
     // "new" reads better than the route's "task" next to merge and question; priority goes as its number.
     body: ({ row, action, priority, ...rest }) => ({ ...rest, action: action === "new" ? "task" : action, ids: [row], ...(priority === undefined ? {} : { priority: PRIORITY_WORDS.indexOf(priority as string) }) }) },
+  { id: "tasks.rename", method: "POST", path: `${T}/:id/rename`, summary: "Retitle an owner request of your own project (the old title stays in its history; a title the owner typed stays)",
+    fields: [text("title", { required: true }), text("label", { hint: "short-name" })] },
   { id: "tasks.doc-new", method: "POST", path: `${T}/docs`, summary: "Create a research or plan file under docs/ and its board card",
     fields: [text("cwd", { required: true, hint: "dir" }), text("kind", { required: true, values: ["research", "plan"] }), text("title", { required: true })] },
   { id: "tasks.promote", method: "POST", path: `${T}/:id/promote`, summary: "Turn a research card into a plan file", body: () => ({}) },

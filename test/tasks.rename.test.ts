@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { CliError } from "../src/cli.error.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
 import { makeTasksModule } from "../src/server/tasks.api.ts";
+import { markActor } from "../src/server/access.guard.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { getTask, listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
@@ -66,5 +67,18 @@ describe("tasks.rename", () => {
     expect((await post({ title: "Add a sign-out button" }, true)).status).toBeGreaterThanOrEqual(400);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toEqual({ verb: "tasks.rename", args: { id: 7, title: "Add a sign-out button", label: undefined, by: "owner:loopback" } });
+  });
+
+  test("a manager's `app change tasks.rename` reaches the host as that manager, not as the owner", async () => {
+    const PORT = 5758;
+    const origin = `http://127.0.0.1:${PORT}`; // test-only
+    const token = "t".repeat(64); // test-only
+    const sent: unknown[] = [];
+    const mod = makeTasksModule(async (r) => { sent.push(r); return {}; });
+    const path = "/api/tasks/7/rename";
+    const req = new Request(`${origin}${path}`, { method: "POST", headers: { host: `127.0.0.1:${PORT}`, origin, "x-cm-token": token, "content-type": "application/json" }, body: JSON.stringify({ title: "Tambah tombol keluar" }) });
+    markActor(req, "manager:m1");
+    expect((await mod.write(req, undefined as never, path, { readOnly: false, token }, PORT)).status).toBe(200);
+    expect(sent[0]).toMatchObject({ verb: "tasks.rename", args: { id: 7, by: "manager:m1" } });
   });
 });

@@ -21,6 +21,7 @@ test("the other task operations reach their routes", () => {
   expect(plan("tasks.doc-new", { cwd: "/p", kind: "plan", title: "Ship it" })).toMatchObject({ path: "/api/tasks/docs", body: { cwd: "/p", kind: "plan", title: "Ship it" } });
   expect(plan("tasks.show", { task: "T-12" })).toMatchObject({ method: "GET", path: "/api/tasks/T-12/brief" });
   expect(plan("tasks.show", { task: 12 })).toMatchObject({ method: "GET", path: "/api/tasks/12/brief" });
+  expect(plan("tasks.rename", { id: 5, title: "Tambah mode gelap", label: "Mode gelap" })).toEqual({ method: "POST", path: "/api/tasks/5/rename", body: { title: "Tambah mode gelap", label: "Mode gelap" } });
   expect(plan("tasks.promote", { id: "5" })).toMatchObject({ method: "POST", path: "/api/tasks/5/promote" });
   expect(plan("tasks.close", { id: "5", reason: "not needed" })).toMatchObject({ path: "/api/tasks/5/close", body: { reason: "not needed" } });
 });

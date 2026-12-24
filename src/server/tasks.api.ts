@@ -3,6 +3,7 @@ import type { HostCall } from "../host/host.types.ts";
 import { TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
+import { callerOfRequest } from "./access.guard.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { projectKeyOf } from "../host/pins.ts";
@@ -26,7 +27,8 @@ const REQUEST_ITEM = /^\/api\/tasks\/requests\/(\d{1,9})$/;
 const ITEM = /^\/api\/tasks\/(\d{1,9})$/;
 /** One task in short, by its number as people write it (`T-12` or `12`); any other word reaches the 400 that says so. */
 const BRIEF = /^\/api\/tasks\/([^/]{1,40})\/brief$/;
-const WRITE = /^\/api\/tasks(\/\d{1,9}\/(priority|status|comments|decide|rename))?$/;
+// `\w`, as DOC_ACTION: the route parity scan has no all-digit ids; the host refuses a number that is none.
+const WRITE = /^\/api\/tasks(\/(\w{1,9})\/(priority|status|comments|decide|rename))?$/;
 const NOT_FOUND = 404;
 /** Analytics window when `since` is not given: 30 days. */
 const ANALYTICS_DEFAULT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -154,7 +156,10 @@ export function makeTasksModule(call: TasksHostCaller): ApiModule {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWritePath(pathname) });
       if (!checked.ok) return checked.res;
       // The host verbs take the owner's actor as `owner:<device id|loopback>`.
-      const plan = writePlan(clean(pathname), checked.body, `owner:${actedBy(req)}`);
+      // A manager renames as itself (`app change tasks.rename`): the history names it and the host holds it to its own project.
+      const sender = callerOfRequest(req);
+      const by = sender?.agent && clean(pathname).endsWith("/rename") ? sender.by : `owner:${actedBy(req)}`;
+      const plan = writePlan(clean(pathname), checked.body, by);
       return plan instanceof Response ? plan : send(call, plan.verb, plan.args);
     },
   };
