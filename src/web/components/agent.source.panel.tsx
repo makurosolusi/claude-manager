@@ -52,7 +52,7 @@ function upstreamText(a: AgentDetail, market: MarketByName): ReactNode {
   const t = SAY();
   const m = market.get(a.name);
   if (m?.revoked) return <ToneBadge tone="danger">{t.revoked(m.revoked.reason)}</ToneBadge>;
-  if (m) return m.update ? <ToneBadge tone="info">{t.available(m.latest)}</ToneBadge> : t.upToDate;
+  if (m) return m.update ? <ToneBadge tone="info">{t.available(m.latest!)}</ToneBadge> : t.upToDate;
   if (a.upstream_gone) return t.gone;
   return a.upstream_changed ? <ToneBadge tone="warning">{t.changed}</ToneBadge> : t.same;
 }
@@ -77,7 +77,7 @@ export function SourcePanel({ agent: a, market }: SourceProps) {
     );
   } else if (sourceKey(a) === "preset") facts.push([t.shipsWith, t.shipsWithNote]);
   else if (a.kind === "custom") facts.push([t.madeBy, t.madeByNote]);
-  const action = m ? <a href={hashHref("/market", { agent: m.id })} className={cn(buttonVariants({ variant: m.update ? "default" : "outline", size: "sm" }))}><ExternalLink aria-hidden />{m.update ? t.updateTo(m.latest) : t.viewInMarket}</a>
+  const action = m ? <a href={hashHref("/market", { agent: m.id })} className={cn(buttonVariants({ variant: m.update ? "default" : "outline", size: "sm" }))}><ExternalLink aria-hidden />{m.update ? t.updateTo(m.latest!) : t.viewInMarket}</a>
     : owner ? <a href={owner.href} className={buttonVariants({ variant: "outline", size: "sm" })}><ExternalLink aria-hidden />{owner.label}</a> : undefined;
   return (
     <Panel title={t.source} action={action}>

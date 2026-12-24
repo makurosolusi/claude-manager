@@ -40,7 +40,7 @@ const SAY = words(
   {
     agents: "Agent", loading: "Memuat agent", notFound: (name) => `Agent "${name}" tidak ditemukan.`, back: "Kembali ke daftar agent",
     failed: (why) => `Agent ini tidak bisa dimuat. ${why}`, retry: "Coba lagi", edit: "Ubah", editTitle: (name) => `Ubah ${name}`,
-    noEdit: (why) => `Tidak bisa diubah sekarang. ${why}`, region: (tab, name) => `${DETAIL_TABS.find((t) => t.id === tab)!.label} ${name}`,
+    noEdit: (why) => `Tidak bisa diubah sekarang. ${why}`, region: (tab, name) => `${DETAIL_TABS.find((t) => t.id === tab)?.label ?? tab} ${name}`,
   },
 );
 

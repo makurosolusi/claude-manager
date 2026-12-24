@@ -23,7 +23,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    warnings: "Warnings", pinned: (pin: string) => `Pinned to ${pin}`, tierRouted: "Tier-routed: changes when you run ",
+    warnings: "Warnings", pinned: (pin: string) => `Pinned to ${pin}`, tierRouted: "Tier-routed: changes when you run ", tierCommand: (tier: string) => `claude-manager tier set ${tier} <model-id>`,
     modelTitle: "Model & effort", effort: "Effort: ", effortByFile: "set by its file, if at all", effortSame: "same as the session that starts it",
     unknownTools: "Not known, its file was not found.", noToolList: "Claude Code does not publish its tool list.",
     builtinNothing: "It is part of Claude Code, so there is nothing to show here.", noFile: "Its file was not found.",
@@ -35,7 +35,7 @@ const SAY = words(
     usageTitle: "Usage, last 30 days", byModel: "View usage by model",
   },
   {
-    warnings: "Peringatan", pinned: (pin) => `Dikunci ke ${pin}`, tierRouted: "Mengikuti tier: berubah saat Anda menjalankan ",
+    warnings: "Peringatan", pinned: (pin) => `Dikunci ke ${pin}`, tierRouted: "Mengikuti tier: berubah saat Anda menjalankan ", tierCommand: (tier) => `claude-manager tier set ${tier} <model-id>`,
     modelTitle: "Model & tingkat usaha", effort: "Tingkat usaha: ", effortByFile: "diatur oleh filenya, kalau ada", effortSame: "sama dengan sesi yang menjalankannya",
     unknownTools: "Tidak diketahui, filenya tidak ditemukan.", noToolList: "Claude Code tidak menerbitkan daftar alatnya.",
     builtinNothing: "Ini bagian dari Claude Code, jadi tidak ada yang bisa ditampilkan di sini.", noFile: "Filenya tidak ditemukan.",
@@ -63,7 +63,7 @@ export function WarningsPanel({ warnings }: { warnings: string[] }) {
 /** What decides this agent's model, in words. */
 function modelNote(a: AgentDetail): ReactNode {
   if (a.pin) return SAY().pinned(a.pin);
-  if (a.tier) return <>{SAY().tierRouted}<code className="font-mono">claude-manager tier set {a.tier} &lt;model-id&gt;</code></>;
+  if (a.tier) return <>{SAY().tierRouted}<code className="font-mono">{SAY().tierCommand(a.tier)}</code></>;
   return modelText(a);
 }
 

@@ -81,7 +81,7 @@ describe("prompt panel", () => {
     expect(out).toContain(">Role<");
     expect(out).toContain(">Checks<");
     expect(out).not.toMatch(/<nav[^>]*>.*Working rules.*<\/nav>/s);
-    expect(out).toMatch(/<details(?![^>]*\sopen)[^>]*>.*Shared by all workers/s);
+    expect(out).toMatch(/<details(?![^>]*\sopen)[^>]*>.*Shared by all helpers/s);
     expect(out).toContain("words · about");
   });
   test("an agent without a prompt says so", () => {
@@ -124,7 +124,7 @@ describe("editor effort and hints", () => {
     expect(out).toMatch(/<option value="high" selected/);
     expect(out).not.toContain("Session default");
     expect(out).toContain("when not to (who instead)");
-    expect(out).toContain("300–900 words works best for workers");
+    expect(out).toContain("300–900 words works best for helpers");
   });
   test("a custom agent without effort offers the session default", () => {
     expect(html(<EditorFixture agent={detail({ name: "my-bot", kind: "custom", effort: null, defaults: null })} />)).toContain("Session default");

@@ -3,7 +3,7 @@ import { words } from "../../lang/lang.ts";
 /** Heading that starts the block every preset worker shares (`WORKER_RULES` in roles/prompts/shared.rules.ts). */
 export const SHARED_HEADING = "## Working rules";
 /** Word range the presets are written to; shown as a hint, never enforced. */
-export const PROMPT_WORDS_HINT = "300–900 words works best for workers";
+export const PROMPT_WORDS_HINT = "300–900 words works best for helpers";
 /** Rough English tokens per word. */
 const TOKENS_PER_WORD = 1.3;
 

@@ -11,7 +11,7 @@ const SAY = words(
     source: { default: "Default", config: "Edited by you", file: "From file" },
     title: "System prompt", copy: "Copy system prompt", none: "No prompt available.",
     size: (count: string, tokens: string) => `${count} words · about ${tokens} tokens`, hint: PROMPT_WORDS_HINT,
-    sections: "Prompt sections", shared: "Shared by all workers", sharedNote: "· working rules and report format",
+    sections: "Prompt sections", shared: "Shared by all helpers", sharedNote: "· working rules and report format",
   },
   {
     source: { default: "Bawaan", config: "Anda ubah", file: "Dari file" },
