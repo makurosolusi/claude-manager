@@ -32,14 +32,14 @@ Existing words stay where a page has them; use one source for new ones (`words({
 - **Mark beside words** (`ActMark`, 14 px, 12 px in small rows): the picture alone in the tone colour. `role="img"` with a name
   when it stands alone, else `aria-hidden`.
 - **Now line** (`NowLine`, replaces "Working…"): 24 px chip (soft tone background, picture in the tone colour), **what it does** in
-  bold, then the detail in muted text (the command's own description, the file name, the helpers' names), then the time this
+  bold, then the detail in muted text (what is waited for, the helpers' names), then the time this
   activity has lasted, ticking, from 3 s on. One line; the detail is what gets cut, never the time.
 
 ## The now line in a chat
 Stays in one place at the end of the reply for as long as the turn runs, so it never jumps or leaves a moment that looks dead.
 Hidden only while answer text is streaming (the text and its caret show the work). First match wins:
 1. a permission, question or plan of this chat is open → `you`, what it waits for
-2. a step runs → its act; detail as the step row says it
+2. a step runs → its act and time, no detail (the step's row right above says what), except a question or plan
 3. no step runs, helpers work → `helpers`, count and names
 4. else → `think`; detail "preparing the next step" / "menyiapkan langkah berikutnya" once a step was made
 The running step's own row keeps its words and time and shows the same picture instead of the spinner.

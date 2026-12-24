@@ -3,7 +3,6 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import { words } from "../../lang/lang.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { Presence } from "./bot.persona.ts";
-import { toolLine } from "./chat.tool.line.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt, plural } from "./format.ts";
 import type { ToolCall } from "./managers.model.ts";
@@ -86,7 +85,6 @@ export interface TurnFacts {
   calls: readonly ToolCall[];
   workers: readonly WorkerView[] | null;
   pool?: readonly PoolAgent[];
-  hidePaths?: boolean;
 }
 
 function asked(a: Approval): string {
@@ -95,20 +93,20 @@ function asked(a: Approval): string {
   return a.kind === "terminal" ? SAY().terminal : SAY().permission(actWords(actOfTool(a.tool)).toLowerCase());
 }
 
-function stepDetail(t: ToolCall, hidePaths?: boolean): string {
-  if (actOfTool(t.name) === "you") return t.name === "ExitPlanMode" ? SAY().plan : SAY().question;
-  const said = (t.input as { description?: unknown } | null)?.description;
-  return typeof said === "string" && said ? said : toolLine(t, hidePaths).text;
+/** A running step's own row says what it does; only a question or plan adds what is waited for. */
+function stepNow(t: ToolCall): Now {
+  const act = actOfTool(t.name);
+  return { act, ...(act === "you" ? { detail: t.name === "ExitPlanMode" ? SAY().plan : SAY().question } : {}), since: t.startedAt };
 }
 
 /** What a running turn is doing; first match wins: it waits for the owner, a step, the helpers, thinking. */
-export function nowOf({ writing, approvals = [], calls, workers, pool, hidePaths }: TurnFacts): Now | null {
+export function nowOf({ writing, approvals = [], calls, workers, pool }: TurnFacts): Now | null {
   if (writing) return null;
   const open = approvals.find((a) => a.status === "pending");
   if (open) return { act: "you", detail: asked(open), since: Date.parse(open.createdAt) };
   const running = calls.filter((c) => c.status === "running");
   const step = running.findLast((c) => !delegationOf(c));
-  if (step) return { act: actOfTool(step.name), detail: stepDetail(step, hidePaths), since: step.startedAt };
+  if (step) return stepNow(step);
   const helpers = workingNow(workers);
   if (helpers.length) {
     return { act: "helpers", count: helpers.length, names: helpers.map((w) => personaFor(w.type, pool).nickname), since: Math.min(...helpers.map((w) => Date.parse(w.startedAt))) };

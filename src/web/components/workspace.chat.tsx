@@ -202,7 +202,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const words = (text: string) => <PictureText text={text}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</PictureText>;
   // One sign while it works: the now line at the end of the reply. The face only says how a turn ended.
   const moodOf = (r: unknown) => (r === lastReply && !running && (crew.mood === "done" || crew.mood === "stopped" || crew.mood === "failed") ? crew.mood : undefined);
-  const doing = running && nowOf({ writing: streaming.some(([, s]) => s.text), approvals: sys?.approvals, calls: lastReply ? callsOf(lastReply, chat) : [], workers: view.workerViews, pool: crew.pool, hidePaths: crew.hidePaths });
+  const doing = running && nowOf({ writing: streaming.some(([, s]) => s.text), approvals: sys?.approvals, calls: lastReply ? callsOf(lastReply, chat) : [], workers: view.workerViews, pool: crew.pool });
   const { at: answeredAt, rest: answeredLoose } = placeAnswered(answered, chat, liveRuns.folded);
   const answeredWords = (list: readonly Approval[] | undefined) => list?.map((a) => ({ id: a.id, text: settledText(a, sys?.deviceNames ?? {}), at: a.answeredAt }));
   const footerAt = useMemo(() => Map.groupBy(view.footers, (f) => f.afterId), [view.footers]);

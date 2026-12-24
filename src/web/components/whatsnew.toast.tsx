@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { words } from "../../lang/lang.ts";
 import type { WhatsnewView } from "../../whatsnew/whatsnew.types.ts";
 import { Toast } from "@/components/toaster.tsx";
 import { useBuildWatch } from "@/lib/build.watch.ts";
@@ -49,12 +50,16 @@ export function WhatsnewToast({ dataVersion }: { dataVersion?: number }) {
   );
 }
 
-/** The banner text while a newer build waits for its safe moment. */
-export const RELOAD_TEXT = "A new version is ready";
+/** The banner's words while a newer build waits for its safe moment. */
+export const RELOAD_WORDS = words(
+  { text: "A new version is ready", action: "Reload" },
+  { text: "Versi baru sudah siap", action: "Muat ulang" },
+);
 
 /** The banner itself, without data hooks (tests render it): one Reload button; X hides it, the reload still comes later. */
 export function ReloadNotice({ onReload, onClose }: { onReload: () => void; onClose: () => void }) {
-  return <Toast tone="info" autoDismissMs={0} action={{ label: "Reload", onClick: onReload }} onClose={onClose}><span className="font-medium">{RELOAD_TEXT}</span></Toast>;
+  const say = RELOAD_WORDS();
+  return <Toast tone="info" autoDismissMs={0} action={{ label: say.action, onClick: onReload }} onClose={onClose}><span className="font-medium">{say.text}</span></Toast>;
 }
 
 /** Follows the server's build (lib/build.watch.ts) and shows the Reload banner when this tab runs an older one. */
