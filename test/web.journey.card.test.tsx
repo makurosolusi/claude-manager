@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 import type { Journey } from "../src/board/journey.types.ts";
 import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
-import { etaText, minutesText, orderJourneys, progressOf, stepsText } from "../src/web/lib/workspace.journey.ts";
+import { etaText, minutesText, orderJourneys, progressOf, revealDelta, stepsText } from "../src/web/lib/workspace.journey.ts";
 import { focusTopic } from "../src/web/lib/topic.focus.ts";
 
 const NOW = Date.now();
@@ -63,6 +67,29 @@ describe("JourneyCard", () => {
     expect(html).toContain("The app stopped the helper, which hung or was cut off");
     expect(html).not.toMatch(/>[^<]*watchdog/);
   });
+  test("opening another row moves the details there", async () => {
+    const restore = installTinyDom();
+    const box = tinyBox();
+    const root = createRoot(box);
+    type Node = { childNodes: Node[] };
+    const all = (n: Node): Node[] => [n, ...n.childNodes.flatMap(all)];
+    const propsOf = (n: Node) => Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { "aria-label"?: string; onClick?: () => void } | undefined;
+    const rows = () => markupOf(box).split("<LI ").slice(1);
+    try {
+      flushSync(() => root.render(createElement(JourneyCard, { journeys: [journey({ updatedAt: NOW + 1 }), journey({ requestId: 2, title: "Fix the footer" })], hidePaths: false })));
+      const open = (name: string) => flushSync(() => propsOf(all(box as unknown as Node).find((n) => propsOf(n)?.["aria-label"] === `Details of ${name}`)!)!.onClick!());
+      open("Add a login page");
+      expect(rows()[0]).toContain("You asked:");
+      expect(rows()[1]).not.toContain("You asked:");
+      open("Fix the footer");
+      expect(rows()[0]).not.toContain("You asked:");
+      expect(rows()[1]).toContain("You asked:");
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20); // React's scheduler still reads `window` after the last unmount
+      restore();
+    }
+  });
   test("collapsed by default: a row with the name, the state word and how far it is; the details are hidden", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} />);
     expect(html).toContain('aria-expanded="false"');
@@ -94,7 +121,7 @@ describe("JourneyCard", () => {
   });
   test("percent counts finished steps only; without a step under way the state is named", () => {
     const j = journey({ steps: [{ title: "A", state: "done" }, { title: "B", state: "done" }, { title: "C", state: "next" }], done: 2, state: "paused" });
-    expect(progressOf(j)).toEqual({ percent: 67, text: "67% · step 3 of 3 · Paused" });
+    expect(progressOf(j)).toEqual({ percent: 67, text: "67% · 2 of 3 done" });
   });
   test("the chosen request is pressed", () => {
     focusTopic("chat-row", 1);
@@ -119,7 +146,38 @@ describe("JourneyCard", () => {
   });
   test("shorter on phones: the opened card caps at 30vh below sm, 45vh above", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} defaultOpen />);
-    expect(html).toContain("max-h-[30vh] sm:max-h-[45vh]");
+    expect(html).toContain("max-h-[45vh] sm:max-h-[60vh]");
+  });
+  test("details open inside the clicked row, before the next one", () => {
+    const html = renderToStaticMarkup(<JourneyCard journeys={[journey({ updatedAt: NOW + 1 }), journey({ requestId: 2, title: "Fix the footer" })]} hidePaths={false} defaultOpen />);
+    const [first, second] = html.split('<li class="flex min-w-0 flex-col').slice(1);
+    expect(first).toContain("Build the form</span>");
+    expect(first).toContain("Asked 10m ago");
+    expect(second).toContain("Fix the footer");
+    expect(second).not.toContain("You asked:");
+    expect(html.match(/aria-expanded="true" aria-controls=/g)).toHaveLength(1);
+  });
+  test("a request without steps says what happens, what he asked and when, and repeats no title", () => {
+    const own = (over: Partial<Journey>) => renderToStaticMarkup(<JourneyCard journeys={[journey({ steps: [{ title: "Add a login page", state: "next" }], done: 0, total: 1, eta: null, events: [], state: "next", ...over })]} hidePaths={false} defaultOpen />);
+    const html = own({});
+    expect(html).toContain("Not started yet: it waits its turn.");
+    expect(html).toContain("You asked:");
+    expect(html).toContain("Asked 10m ago");
+    expect(html).not.toContain("0 of 1 done");
+    expect(html).not.toContain('aria-label="Steps"');
+    expect(html).not.toContain(">Add a login page</p>");
+    expect(own({ state: "paused" })).toContain("Nobody is working on it right now.");
+    expect(own({ steps: [], total: 0 })).not.toContain("of 0");
+    const long = "Add a login page with a password reset and a remember me box";
+    expect(own({ title: long, steps: [{ title: long, state: "next" }] })).toContain(`>${long}</p>`);
+    const named = renderToStaticMarkup(<JourneyCard journeys={[journey({ steps: [], total: 0, done: 0 })]} topics={[{ id: 1, name: "Login", hue: 0, steps: [], runs: [] }]} hidePaths={false} defaultOpen />);
+    expect(named).toContain(">Add a login page</p>");
+  });
+  test("the card scrolls the least that shows an opened row, else puts it at the top", () => {
+    expect(revealDelta(0, 100, 300)).toBe(0);
+    expect(revealDelta(250, 100, 300)).toBe(50);
+    expect(revealDelta(250, 400, 300)).toBe(250);
+    expect(revealDelta(-20, 100, 300)).toBe(-20);
   });
   test("no measured time: no time text; partial reads at least", () => {
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ eta: null })]} hidePaths={false} />)).not.toMatch(/(?:About|At least) .* left/);

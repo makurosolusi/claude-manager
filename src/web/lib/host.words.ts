@@ -93,9 +93,26 @@ const TASK_SAY = words(
     "worker failed": "Pembantu berhenti karena error",
   },
 );
+/** "Not closed: <reason>" (STUCK_WHY in src/tasks/tasks.types.ts, the reasons of GuardFail in src/tasks/tasks.machine.ts). */
+const STUCK_SAY = words(
+  {
+    "Not closed: running": "Not closed yet: a helper is still on it",
+    "Not closed: no evidence": "Not closed yet: no proof of the result",
+    "Not closed: unverified": "Not closed yet: the result has not been double-checked",
+    "Not closed: uncommitted": "Not closed yet: the change is not saved yet",
+    "Not closed: merge not detected": "Not closed yet: the change is not in the main version yet",
+  },
+  {
+    "Not closed: running": "Belum ditutup: pembantu masih mengerjakannya",
+    "Not closed: no evidence": "Belum ditutup: belum ada bukti hasilnya",
+    "Not closed: unverified": "Belum ditutup: hasilnya belum diperiksa ulang",
+    "Not closed: uncommitted": "Belum ditutup: perubahannya belum disimpan",
+    "Not closed: merge not detected": "Belum ditutup: perubahannya belum masuk ke versi utama",
+  },
+);
 /** That reason in plain words; any other one as it is. */
 export function taskWhy(why: string): string {
-  const t: Record<string, string> = TASK_SAY();
+  const t: Record<string, string> = { ...TASK_SAY(), ...STUCK_SAY() };
   return Object.hasOwn(t, why) ? t[why]! : why;
 }
 

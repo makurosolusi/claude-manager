@@ -76,7 +76,7 @@ function checkRow(s: Step, his: boolean): Row {
   const said = t.finished(who(s.owner));
   if (his) return { key: s.id, step: s, tone: "warning", reason: t.see(said) }; // the row opens the task, where the result is
   // The ticker's flag on a Review task that did not close for hours (merge not detected, unverified, …).
-  return { key: s.id, step: s, reason: s.why?.startsWith(`${STUCK_WHY}:`) ? `${said}. ${s.why}.` : t.checks(said) };
+  return { key: s.id, step: s, reason: s.why?.startsWith(`${STUCK_WHY}:`) ? `${said}. ${taskWhy(s.why)}.` : t.checks(said) };
 }
 
 /** One task row, a link to the Tasks tab. `live`: the working picture (in progress). */

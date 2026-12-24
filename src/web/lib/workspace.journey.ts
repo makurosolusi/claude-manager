@@ -25,21 +25,34 @@ const SAY = words(
   },
 );
 
+/** A request with no steps of its own: none yet, or itself as the only one. */
+export const isOwnStep = (j: Pick<Journey, "total" | "steps" | "title">): boolean => j.total === 0 || (j.total === 1 && j.steps[0]?.title === j.title);
+
+/**
+ * How far the card's scroll box moves to show an opened row: the least that shows all of it, else its top to the box's top.
+ * `top` is the row's place under the box's top edge, `room` the box's height.
+ */
+export const revealDelta = (top: number, height: number, room: number): number => (top < 0 || height > room ? top : Math.max(0, top + height - room));
+
 /**
  * The second line of a request's row. `percent` counts finished steps only and always stands beside "step n of m"; a request that is
  * its own only step (or has none yet) has no share to show (null), only what happens now.
  */
 export function progressOf(j: Journey): { percent: number | null; text: string } {
-  const own = j.total === 0 || (j.total === 1 && j.steps[0]?.title === j.title);
-  if (own) {
+  if (isOwnStep(j)) {
     const step = j.steps[0];
     const now = j.waiting[0] ?? (step?.why ? taskWhy(step.why) : undefined) ?? j.work?.detail ?? step?.who;
     return { percent: null, text: now ?? (j.total === 0 ? SAY().notStarted : journeyWord(j.state)) };
   }
   const percent = Math.round((j.done / j.total) * 100);
   const current = j.steps.find((s) => s.state === "now") ?? j.steps.find((s) => s.state === "checking");
-  return { percent, text: `${percent}% · ${SAY().stepOf(Math.min(j.done + 1, j.total), j.total)} · ${current?.title ?? journeyWord(j.state)}` };
+  // With nothing under way the row's badge already says the state: the line says how much is finished.
+  return { percent, text: `${percent}% · ${current ? `${SAY().stepOf(Math.min(j.done + 1, j.total), j.total)} · ${current.title}` : SAY().progress(j.done, j.total)}` };
 }
+
+/** The name on a request's row: a given short name, else the whole title (the host's fallback name is its first words, cut mid-phrase). */
+export const rowName = (title: string, name: string | undefined): string =>
+  !name || title.replace(/\s+/g, " ").trim().startsWith(name) ? title : name;
 
 export const stepWord = (state: JourneyStepState): string => SAY().step[state];
 export const journeyWord = (state: Journey["state"]): string => SAY().journey[state];

@@ -71,7 +71,7 @@ describe("the Work widget is the team's queue", () => {
     const b = board([step("T-1", "review", { owner: "coder" }), step("T-2", "review"), step("T-3", "review", { why: "Not closed: merge not detected" })]);
     const before = text(work(b, "check"));
     expect(before).toContain("Item 1 Coder finished. The manager checks it.");
-    expect(before).toContain("Item 3 Finished. Not closed: merge not detected.");
+    expect(before).toContain("Item 3 Finished. Not closed yet: the change is not in the main version yet.");
     expect(before).not.toContain("Check it.");
     const view = { at: 1, count: 1, later: 0, partial: [], closed: [], items: [{ key: "finished:2:9", keys: ["finished:2:9"], kind: "finished", title: "x", at: 1, managerId: "m1", taskId: 2, tone: "warning", canSnooze: true }] } as NeedsView;
     stop = subscribeNeeds({ you: "x", on: () => () => {} } as unknown as ManagersSocket, () => {}, { fetch: async () => view, readOnly: () => false, doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear() {} } });
