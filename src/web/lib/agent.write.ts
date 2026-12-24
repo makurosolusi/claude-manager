@@ -3,13 +3,23 @@ import { ApiWriteError, getSession, loadSession } from "./api.write.ts";
 import { fieldForError, type FormErrors } from "./agent.form.ts";
 import { words } from "../../lang/lang.ts";
 
-export const READ_ONLY_REASON = "Started with --read-only. Restart without it to make changes.";
-const READ_ONLY = words(
-  { reason: READ_ONLY_REASON },
-  { reason: "Dijalankan dengan --read-only. Jalankan ulang tanpa itu untuk membuat perubahan." },
+const SAY = words(
+  {
+    reason: "Started with --read-only. Restart without it to make changes.",
+    noEdit: (why: string) => `Editing is unavailable. ${why}`,
+    changed: (why: string) => `This agent changed since you opened it (${why}).`,
+    applied: (what: string, n: number) => `${what} · applied to ${n} install${n === 1 ? "" : "s"}.`,
+  },
+  {
+    reason: "Dijalankan dengan --read-only. Jalankan ulang tanpa itu untuk membuat perubahan.",
+    noEdit: (why) => `Mengedit sedang tidak bisa. ${why}`,
+    changed: (why) => `Agent ini berubah sejak Anda membukanya (${why}).`,
+    applied: (what, n) => `${what} · diterapkan ke ${n} pemasangan.`,
+  },
 );
-/** `READ_ONLY_REASON` as shown, in the interface's language. */
-export const readOnlyReason = (): string => READ_ONLY().reason;
+/** Why nothing can be changed on a read-only dashboard. */
+export const readOnlyReason = (): string => SAY().reason;
+export const editUnavailable = (): string => SAY().noEdit(readOnlyReason());
 
 export interface Notice { tone: "success" | "danger" | "info"; text: string; /** Append the "running sessions pick this up" note. */ live?: boolean; /** Takes the write back; shown as "Undo". */ undo?: () => void; /** A second button (e.g. "Show in Finder"). */ action?: { label: string; run: () => void } }
 
@@ -70,9 +80,9 @@ export interface WriteFailure { field: keyof FormErrors | null; text: string; re
 export function toFailure(err: unknown): WriteFailure {
   if (!(err instanceof ApiWriteError)) return { field: null, text: err instanceof Error ? err.message : String(err), reload: false };
   if (err.status === 400) return { field: fieldForError(err.serverMessage), text: err.serverMessage, reload: false };
-  if (err.status === 412) return { field: null, text: `This agent changed since you opened it (${err.serverMessage}).`, reload: true };
+  if (err.status === 412) return { field: null, text: SAY().changed(err.serverMessage), reload: true };
   return { field: null, text: err.serverMessage, reload: false };
 }
 
 /** "Saved x · applied to N installs." */
-export const appliedText = (verb: string, name: string, applied: number): string => `${verb} ${name} · applied to ${applied} install${applied === 1 ? "" : "s"}.`;
+export const appliedText = (verb: string, name: string, applied: number): string => SAY().applied(`${verb} ${name}`, applied);

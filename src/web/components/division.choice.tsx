@@ -1,11 +1,17 @@
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { defaultFirst } from "@/lib/divisions.view.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { install: "Install", installAndAdd: "Install and add to team" },
+  { install: "Pasang", installAndAdd: "Pasang dan tambahkan ke tim" },
+);
 
 /** Teams an agent can join when it is installed: every division, Default first. */
 export const pickableDivisions = (items: readonly DivisionView[]) => defaultFirst(items);
 
 /** Label of the install button: "Install", or "Install and add to team" once a team is ticked. */
-export const installLabel = (picked: readonly string[]): string => (picked.length ? "Install and add to team" : "Install");
+export const installLabel = (picked: readonly string[]): string => (picked.length ? SAY().installAndAdd : SAY().install);
 
 /** Divisions as an install request sends them: omitted when none is ticked. */
 export const divisionsBody = (picked: readonly string[]): { divisions?: string[] } => (picked.length ? { divisions: [...picked] } : {});

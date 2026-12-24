@@ -26,7 +26,7 @@ import { CostCell } from "@/components/cost.cell.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { SleepBannerBar } from "@/components/sleep.banner.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
-import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
+import { holdNotice, useNotice, useWriteMode, readOnlyReason } from "@/lib/agent.write.ts";
 import { divisionIdsOf, marketByName, runAgents, type AgentsCtx } from "@/lib/agents.facets.ts";
 import { AGENTS_CHANGED_EVENT } from "@/lib/agentfile.drop.ts";
 import { useLiveBots } from "@/lib/agents.live.ts";
@@ -92,7 +92,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const newParam = params.get("new") === "1";
   const creating = newParam && write === true;
   const [notice, setNotice] = useNotice(AGENTS_PATH, String(params));
-  useEffect(() => { if (newParam && write === false) { holdNotice({ tone: "info", text: SAY().noCreate(READ_ONLY_REASON) }, AGENTS_PATH); location.replace(`#${AGENTS_PATH}`); } }, [newParam, write]);
+  useEffect(() => { if (newParam && write === false) { holdNotice({ tone: "info", text: SAY().noCreate(readOnlyReason()) }, AGENTS_PATH); location.replace(`#${AGENTS_PATH}`); } }, [newParam, write]);
   const { data, error, loading, stale } = useApi<AgentsResponse>("/api/agents", {}, tick);
   const use = useApi<AgentUseResponse>("/api/agent-use", {}, tick);
   const policy = usePolicy(tick).data;

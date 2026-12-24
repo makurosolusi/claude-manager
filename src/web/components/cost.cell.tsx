@@ -3,12 +3,18 @@ import { fmtInt, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { unpriced: (n: number) => `${plural(n, "request")} with unknown pricing excluded` },
-  { unpriced: (n) => `${fmtInt(n)} permintaan tanpa harga tidak dihitung` },
+  {
+    unpriced: (n: number) => `${plural(n, "request")} with unknown pricing excluded`,
+    note: "Costs · Estimated at public API list prices. This is not your subscription bill.",
+  },
+  {
+    unpriced: (n) => `${fmtInt(n)} permintaan tanpa harga tidak dihitung`,
+    note: "Biaya · Perkiraan dari harga daftar API publik. Ini bukan tagihan langganan Anda.",
+  },
 );
 
 /** Disclaimer attached to every cost figure. */
-export const COST_NOTE = "Estimated at public API list prices. This is not your subscription bill.";
+export const costNote = (): string => SAY().note;
 
 /** Estimated USD amount; an asterisk + tooltip flags unpriced requests. "est." lives in the column header. */
 export function CostCell({ usd, unpriced = 0 }: { usd: number; unpriced?: number }) {

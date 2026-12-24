@@ -25,7 +25,7 @@ import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
 import { AGENT_LIVE_NOTE } from "@/lib/agent.copy.ts";
-import { holdNotice, nextFrozen, useNotice, type Notice, useWriteStatus, READ_ONLY_REASON, type WriteStatus } from "@/lib/agent.write.ts";
+import { holdNotice, nextFrozen, useNotice, type Notice, useWriteStatus, editUnavailable, type WriteStatus } from "@/lib/agent.write.ts";
 import { detailTab, marketByName, type DetailTab, type MarketByName } from "@/lib/agents.facets.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
@@ -139,7 +139,7 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
   };
   useEffect(() => {
     if (!editParam || write !== "read-only") return;
-    holdNotice({ tone: "info", text: `Editing is unavailable. ${READ_ONLY_REASON}` }, path);
+    holdNotice({ tone: "info", text: editUnavailable() }, path);
     location.replace(`#${path}`);
   }, [editParam, write, path]);
   const form = editing && frozen ? (list.data

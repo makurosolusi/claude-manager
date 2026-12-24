@@ -9,7 +9,7 @@ import { DivisionProjects } from "@/components/division.projects.tsx";
 import { DivisionSettings } from "@/components/division.settings.tsx";
 import { DivisionTeam } from "@/components/division.team.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { holdNotice, READ_ONLY_REASON, type Notice, useNotice, useWriteMode } from "@/lib/agent.write.ts";
+import { holdNotice, readOnlyReason, type Notice, useNotice, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { divisionFailure, duplicateDivision, type DivisionWrite } from "@/lib/divisions.client.ts";
 import { tabOf, type DivisionTab } from "@/lib/divisions.list.ts";
@@ -120,7 +120,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
       {tab === "projects" && <DivisionProjects division={d} editable={write === true} busy={busy} onWrite={onWrite} />}
       {tab === "settings" && (editable
         ? <DivisionSettings key={d.id} division={d} otherNames={data.items.filter((x) => x.id !== d.id).map((x) => x.name)} busy={busy} onWrite={onWrite} onDelete={() => setDeleting(true)} />
-        : write === false && <p className="text-sm text-muted-foreground">{READ_ONLY_REASON}</p>)}
+        : write === false && <p className="text-sm text-muted-foreground">{readOnlyReason()}</p>)}
       {editable && <DivisionDeleteDialog name={d.name} fromPack={!!d.pack} open={deleting} busy={busy} onCancel={() => setDeleting(false)} onConfirm={(fire) => void remove(fire)} />}
     </div>
   );
