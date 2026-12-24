@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { TimelineKind, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
 import { TimelineDays } from "@/components/journey.timeline.days.tsx";
-import { drawn, STATE_ICON, TimelineRowView, type TimelineContext } from "@/components/journey.timeline.row.tsx";
+import { drawn, STATE_ICON, timelineColumns, TimelineRowView, type TimelineContext } from "@/components/journey.timeline.row.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -30,11 +30,45 @@ export interface JourneyTimelineProps {
   renderDetails?: (row: TimelineRow) => ReactNode;
   /** Undefined for a row: no Ask on it. */
   onAskFor?: (row: TimelineRow) => (() => void) | undefined;
+  /** Given: pressing a row calls it; the arrow still opens the steps. */
+  onOpen?: (row: TimelineRow) => void;
+  /** False: the caller draws the `RangeBar` itself. */
+  bar?: false;
+}
+
+export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" | "onRange">) {
+  const t = TIMELINE_WORDS();
+  const now = Date.now();
+  const tz = timeZone();
+  const span = spanOf(range, now, tz);
+  const nav = "max-sm:h-11 max-sm:min-w-11";
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
+      <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
+        {SCALES.map((s) => (
+          <button key={s} type="button" aria-pressed={s === range.scale} onClick={() => onRange({ scale: s, at: range.at })}
+            className={cn("min-h-6 cursor-pointer rounded-md border px-2 text-xs max-sm:min-h-11 max-sm:px-3", s === range.scale ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{t.scale[s]}</button>
+        ))}
+      </div>
+      <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
+      <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={() => onRange(step(range, 1, now, tz))}><ChevronRight aria-hidden /></Button>
+      {range.at !== null && <Button type="button" size="xs" variant="outline" className={nav} onClick={() => onRange({ scale: range.scale, at: null })}>{t.today}</Button>}
+      <span className="text-xs text-muted-foreground tabular-nums">{range.scale === "day" ? longDay(span.from) : `${shortDay(span.from)} – ${shortDay(span.to - 1)}`}</span>
+    </div>
+  );
+}
+
+export function TimelineFailed({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <p role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+      <span>{TIMELINE_WORDS().failed} {message}</span>
+      <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={retry}>{REQUEST_WORDS().retry}</Button>
+    </p>
+  );
 }
 
 export function JourneyTimeline(props: JourneyTimelineProps) {
   const { project, kind, range, onRange } = props;
-  const t = TIMELINE_WORDS();
   const now = Date.now();
   const tz = timeZone();
   const span = spanOf(range, now, tz);
@@ -49,21 +83,9 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
     seen.observe(el);
     return () => seen.disconnect();
   }, []);
-  const nav = "max-sm:h-11 max-sm:min-w-11";
   return (
     <div ref={box} className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
-        <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
-          {SCALES.map((s) => (
-            <button key={s} type="button" aria-pressed={s === range.scale} onClick={() => onRange({ scale: s, at: range.at })}
-              className={cn("min-h-6 cursor-pointer rounded-md border px-2 text-xs max-sm:min-h-11 max-sm:px-3", s === range.scale ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{t.scale[s]}</button>
-          ))}
-        </div>
-        <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
-        <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={() => onRange(step(range, 1, now, tz))}><ChevronRight aria-hidden /></Button>
-        {range.at !== null && <Button type="button" size="xs" variant="outline" className={nav} onClick={() => onRange({ scale: range.scale, at: null })}>{t.today}</Button>}
-        <span className="text-xs text-muted-foreground tabular-nums">{range.scale === "day" ? longDay(span.from) : `${shortDay(span.from)} – ${shortDay(span.to - 1)}`}</span>
-      </div>
+      {props.bar !== false && <RangeBar range={range} onRange={onRange} />}
       {/* A new stretch is a new read: nothing of the last one stays on screen. */}
       <Rows key={`${project}|${kind}|${span.from}|${span.to}`} {...props} span={span} now={now} narrow={narrow} />
     </div>
@@ -73,7 +95,7 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
 const match = (r: TimelineRow, filter: RequestFilter): boolean =>
   r.state === "unknown" ? filter === "all" || (filter === "open" && r.closedAt === null) : matches({ state: r.state }, filter);
 
-function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, span, now, narrow }: JourneyTimelineProps & { span: Span; now: number; narrow: boolean }) {
+function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen, span, now, narrow }: JourneyTimelineProps & { span: Span; now: number; narrow: boolean }) {
   const t = TIMELINE_WORDS();
   const words = REQUEST_WORDS();
   const read = useTimeline(project, kind, span, includesNow(span, now));
@@ -81,16 +103,10 @@ function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, span, 
   const [steps, setSteps] = useState<ReadonlySet<number>>(new Set());
   const [details, setDetails] = useState<number | null>(null);
   const buttons = useRef(new Map<number, HTMLButtonElement>());
-  const failed = (message: string, retry: () => void) => (
-    <p role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-      <span>{t.failed} {message}</span>
-      <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={retry}>{words.retry}</Button>
-    </p>
-  );
   const { page } = read;
-  if (!page) return read.fail ? failed(read.fail.message, () => void read.reload()) : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
+  if (!page) return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
 
-  const ctx: TimelineContext = { span, now, hidePaths, renderDetails, onAskFor };
+  const ctx: TimelineContext = { span, now, hidePaths, renderDetails, onAskFor, onOpen };
   const counts = Object.fromEntries(FILTERS.map((f) => [f, page.rows.filter((r) => match(r, f)).length])) as Record<RequestFilter, number>;
   const rows = page.rows.filter((r) => match(r, filter));
   const states = new Set<TimelineState>(rows.flatMap((r) => [r, ...(steps.has(r.id) ? r.steps : [])]).flatMap((bar) => drawn(bar, ctx).map((p) => p.state)));
@@ -100,17 +116,15 @@ function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, span, 
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {read.fail && failed(read.fail.message, () => void read.reload())}
+      {read.fail && <TimelineFailed message={read.fail.message} retry={() => void read.reload()} />}
       {page.rows.length > 0 && <FilterChips counts={counts} filter={filter} onPick={setFilter} />}
       {!page.rows.length && <p className="text-sm text-muted-foreground">{t.empty}</p>}
       {page.rows.length > 0 && !rows.length && <p className="text-sm text-muted-foreground">{words.noMatch}</p>}
       {rows.length > 0 && narrow && <TimelineDays rows={rows} ctx={ctx} />}
       {rows.length > 0 && !narrow && (
         <div data-timeline="bars" className="min-w-0">
-          <div aria-hidden className="flex min-w-0 gap-1 text-[11px] text-muted-foreground">
-            <span className="w-7 shrink-0" />
-            <span className="w-1/4 shrink-0" />
-            <span className="relative h-4 min-w-0 flex-1 overflow-hidden">
+          <div aria-hidden className={cn(timelineColumns(!!onAskFor), "text-[11px] text-muted-foreground")}>
+            <span className="relative col-start-4 h-4 min-w-0 overflow-hidden">
               {ticks(range.scale, span, timeZone(), words.locale).map((tick) => <span key={tick.at} className="absolute whitespace-nowrap" style={{ left: `${percent(tick.at, span)}%` }}>{tick.label}</span>)}
             </span>
           </div>
@@ -137,7 +151,7 @@ function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, span, 
           })}
         </ul>
       )}
-      {read.moreFail && failed(read.moreFail.message, () => void read.more())}
+      {read.moreFail && <TimelineFailed message={read.moreFail.message} retry={() => void read.more()} />}
       {page.next && !read.moreFail && <Button type="button" size="xs" variant="outline" className="self-start max-sm:h-11" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button>}
       <p className="text-xs text-muted-foreground">{t.notRecorded}{page.knownFrom !== null && ` ${t.since(shortDay(page.knownFrom))}`}</p>
     </div>

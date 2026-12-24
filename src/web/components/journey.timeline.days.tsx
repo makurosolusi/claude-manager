@@ -1,5 +1,6 @@
 // The timeline on a narrow screen: under each day what changed that day, newest day first. No bars, no sideways scrolling.
 import { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import type { TimelineRow } from "../../tasks/timeline.types.ts";
 import { STATE_ICON, type TimelineContext } from "@/components/journey.timeline.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -32,20 +33,27 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
   const onAsk = ctx.onAskFor?.(row);
   return (
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("flex min-h-11 min-w-0 cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
-        <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
-        {note && <span className="text-xs text-muted-foreground">{note}</span>}
-        {lines.map((c) => {
-          const Icon = c.icon && STATE_ICON[c.icon];
-          return (
-            <span key={`${c.at}:${c.text}`} className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="tabular-nums">{timeOf(c.at)}</span>
-              {Icon && <Icon aria-hidden className="size-3 shrink-0" />}
-              <span className="min-w-0 break-words">{c.text}</span>
-            </span>
-          );
-        })}
-      </button>
+      <div className="flex min-w-0 items-start">
+        {ctx.onOpen && (
+          <button type="button" aria-label={t.steps(name)} aria-expanded={open} onClick={() => setOpen(!open)} className={cn("flex size-11 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-surface-hover", FOCUS)}>
+            <ChevronRight aria-hidden className={cn("size-4 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
+          </button>
+        )}
+        <button type="button" aria-expanded={ctx.onOpen ? undefined : open} onClick={() => (ctx.onOpen ? ctx.onOpen(row) : setOpen(!open))} className={cn("flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
+          <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
+          {note && <span className="text-xs text-muted-foreground">{note}</span>}
+          {lines.map((c) => {
+            const Icon = c.icon && STATE_ICON[c.icon];
+            return (
+              <span key={`${c.at}:${c.text}`} className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="tabular-nums">{timeOf(c.at)}</span>
+                {Icon && <Icon aria-hidden className="size-3 shrink-0" />}
+                <span className="min-w-0 break-words">{c.text}</span>
+              </span>
+            );
+          })}
+        </button>
+      </div>
       {open && (
         <div className="flex min-w-0 flex-col gap-1 px-1 pb-1.5">
           <ul className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
@@ -54,7 +62,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
             {!row.steps.length && !row.moreSteps && <li>{t.noSteps}</li>}
           </ul>
           {onAsk && <Button type="button" size="xs" variant="outline" className="h-11 self-start" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(row.id, row.title); onAsk(); }}>{REQUEST_WORDS().ask}</Button>}
-          {ctx.renderDetails && <div className="min-w-0 rounded-md border">{ctx.renderDetails(row)}</div>}
+          {!ctx.onOpen && ctx.renderDetails && <div className="min-w-0 rounded-md border">{ctx.renderDetails(row)}</div>}
         </div>
       )}
     </li>
