@@ -2,7 +2,8 @@
 import type { FateState, MessageFate, RequestCost } from "../../board/journey.types.ts";
 import { fmtInt, fmtUsd, plural } from "./format.ts";
 import { words } from "../../lang/lang.ts";
-import { journeyWord, stepWord } from "./workspace.journey.ts";
+import { REQUEST_WORDS } from "./requests.words.ts";
+import { journeyWord } from "./workspace.journey.ts";
 
 /** A message nobody filed for this long is not picked up yet. */
 export const NOT_PICKED_UP_MS = 10 * 60_000;
@@ -22,7 +23,7 @@ const SAY = words(
 function wordOf(state: FateState): string {
   if (state === "unfiled" || state === "next") return SAY().noted;
   if (state === "cancelled") return SAY().cancelled;
-  return state === "checking" ? stepWord(state) : journeyWord(state);
+  return state === "checking" ? REQUEST_WORDS().state.checking : journeyWord(state);
 }
 
 /** `answering`: the turn that runs now is this message's. */

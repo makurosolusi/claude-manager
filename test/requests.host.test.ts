@@ -105,6 +105,17 @@ describe("tasks.requests", () => {
     expect(JSON.stringify(b)).not.toContain("jargon");
   });
 
+  test("page one totals the closed requests of all pages; later pages do not", async () => {
+    const s = setup();
+    for (let day = 0; day < 6; day++) for (let i = 0; i < 9; i++) s.ask(`request ${day} number ${i}`, NOW - day * DAY - i * 60_000);
+    s.ask("a finished one elsewhere", NOW, LIVE, "-other");
+    s.db.run("UPDATE tasks SET status = 'done' WHERE title LIKE '%number 1' OR title LIKE '%elsewhere'");
+    s.db.run("UPDATE tasks SET status = 'cancelled' WHERE title LIKE 'request 5 number 2'");
+    const first = await s.page();
+    expect(first.closed).toEqual({ done: 6, cancelled: 1 });
+    expect((await s.page({ before: first.next })).closed).toBeUndefined();
+  });
+
   test("checked only when a run ended verified: closing by hand is not a check", async () => {
     const s = setup();
     const byHand = s.ask("close this one by hand", NOW - 3000);

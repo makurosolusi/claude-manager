@@ -68,7 +68,7 @@ describe("the store", () => {
   test("still open from earlier days counts each request once", () => {
     takePage("/p", { ...page(), openEarlier: [row("T:2", { askedAt: NOW - DAY }), row("T:7", { askedAt: NOW - 30 * DAY })] }, today);
     expect(openFromEarlier(requestsState("/p"), today).map((r) => r.key)).toEqual(["T:2", "T:7"]);
-    expect(text(view())).toStartWith("2 still open from earlier days");
+    expect(text(view())).toContain("2 still open from earlier days");
   });
 });
 

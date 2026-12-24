@@ -2,6 +2,7 @@
 // only: it never drops older days, moves the open row or folds anything.
 import { useSyncExternalStore } from "react";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage } from "../../tasks/requests.types.ts";
+import type { RequestFilter } from "./requests.filter.ts";
 // The task reads check the page token: a bare getJson is refused with 403.
 import { getJsonWithToken } from "@/lib/workspace.files.ts";
 
@@ -34,9 +35,13 @@ export interface RequestsState {
   loaded: boolean;
   /** The last read of page one failed. */
   failed: boolean;
+  /** Which state he filtered on; not kept over a page load. */
+  filter: RequestFilter;
+  /** All closed requests of the project; absent from an older host. */
+  closed?: RequestsPage["closed"];
 }
 
-const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false };
+const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all" };
 const states = new Map<string, RequestsState>();
 const subs = new Set<() => void>();
 
@@ -45,7 +50,9 @@ export function patchRequests(project: string, patch: Partial<RequestsState>): v
   states.set(project, { ...requestsState(project), ...patch });
   subs.forEach((f) => f());
 }
-export const resetRequests = (): void => states.clear();
+/** The older page on its way, per project. */
+const loading = new Map<string, Promise<void>>();
+export const resetRequests = (): void => { states.clear(); loading.clear(); };
 
 export function useRequestsState(project: string): RequestsState {
   const sub = (fn: () => void) => { subs.add(fn); return () => void subs.delete(fn); };
@@ -69,7 +76,7 @@ export function takePage(project: string, page: RequestsPage, today = dayOf(Date
   const fresh = new Map(openEarlier.map((r) => [r.key, r]));
   const kept = s.days.filter((d) => d.day < from).map((d) => ({ ...d, rows: d.rows.map((r) => fresh.get(r.key) ?? r) }));
   const days = [...page.days, ...kept];
-  patchRequests(project, { loaded: true, failed: false, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today) } });
+  patchRequests(project, { loaded: true, failed: false, closed: page.closed, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today) } });
 }
 
 /** An older page joins at the bottom; its days are folded unless one is already the newest earlier day. */
@@ -93,10 +100,18 @@ export async function readPageOne(project: string): Promise<RequestsPage> {
   }
 }
 
-/** "Show older": the next page, once at a time. */
-export async function loadOlder(project: string): Promise<void> {
-  const { next, busy } = requestsState(project);
-  if (!next || busy) return;
+/** "Show older": the next page, once at a time; a second call waits for the same one. */
+export function loadOlder(project: string): Promise<void> {
+  const running = loading.get(project);
+  if (running) return running;
+  const { next } = requestsState(project);
+  if (!next) return Promise.resolve();
+  const run = readOlder(project, next).finally(() => loading.delete(project));
+  loading.set(project, run);
+  return run;
+}
+
+async function readOlder(project: string, next: string): Promise<void> {
   patchRequests(project, { busy: true, moreFail: false });
   try {
     takeOlder(project, await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone(), before: next }));
