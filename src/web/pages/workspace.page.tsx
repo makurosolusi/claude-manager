@@ -4,7 +4,7 @@ import { ActiveChat } from "@/components/workspace.active.tsx";
 import { handOver } from "@/components/workspace.next.chat.tsx";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
-import type { ComposerInsert } from "@/components/workspace.composer.tsx";
+import { usePanelLink, useQuoteInsert, useSignIn } from "@/lib/chat.page.use.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { managerHash } from "@/lib/continue.session.ts";
 import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
@@ -23,7 +23,6 @@ import { TerminalChat } from "@/components/workspace.terminal.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { useAuth } from "@/lib/claude.auth.ts";
 import { chatHeader, isCentralChat } from "@/lib/central.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
@@ -31,7 +30,6 @@ import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
-import { QUOTE_EVENT } from "@/lib/selection.actions.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem } from "@/lib/workspace.model.ts";
@@ -101,26 +99,11 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // A read-only dashboard has no token for the files routes (decision 2): no panel there.
   const showPanel = !readOnly && !!root && !!roots;
   const changes = useChanges(root?.id, showPanel);
-  const [mention, setMention] = useState<ComposerInsert>();
-  // Quote from the selection toolbar lands in the open composer like a mention does.
-  useEffect(() => {
-    const on = (e: Event) => setMention((m) => ({ text: (e as CustomEvent<string>).detail, n: (m?.n ?? 0) + 1 }));
-    window.addEventListener(QUOTE_EVENT, on);
-    return () => window.removeEventListener(QUOTE_EVENT, on);
-  }, []);
+  const [mention, setMention] = useQuoteInsert();
+  usePanelLink(ctl, root?.id, params);
   // Who answers a new chat: the link's `agent`, the owner's pick for this project, its default team, else Manager (never plain by fallback).
   const { agent, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
-  const auth = useAuth();
-  // Sign-in sheet: offered once up front when Claude cannot answer (so a first message is never lost), and from a signed-out card.
-  const [signIn, setSignIn] = useState<{ retry?: () => void } | null>(null);
-  const offered = useRef(false);
-  const authState = auth.view?.state;
-  useEffect(() => {
-    if (readOnly || offered.current || (authState !== "signed-out" && authState !== "missing")) return;
-    offered.current = true;
-    setSignIn({});
-  }, [authState, readOnly]);
-  const openSignIn = readOnly ? undefined : (retry?: () => void) => setSignIn({ retry });
+  const { auth, signIn, setSignIn, openSignIn } = useSignIn(readOnly);
   // Open folder… / New project…: web dialogs; in the macOS app Open folder… is the native panel (its menu owns ⌘O).
   const [folder, setFolder] = useState<FolderDialogKind | null>(null);
   const onFolder = readOnly ? undefined : setFolder;

@@ -5,13 +5,13 @@ import { words } from "../../lang/lang.ts";
 
 /** The left bar's own names, in the page's language when drawn. */
 const SAY = words(
-  { work: "Work", workspace: "Workspace", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", hire: "Hire",
+  { work: "Work", workspace: "Workspace", central: "Central", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", hire: "Hire",
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
     connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live", roles: "Roles", market: "Market", notFound: "Not found" },
   {
     reminders: "Pengingat", jobs: "Tugas terjadwal", notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh",
     connect: "Hubungkan perangkat", faces: "Wajah bot", whatsnew: "Yang baru", workOverview: "Ringkasan kerja", needsYou: "Menunggu Anda", brain: "Otak", global: "Global", live: "Langsung", roles: "Peran", market: "Pasar", notFound: "Tidak ditemukan",
-    work: "Kerja", workspace: "Ruang kerja", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
+    work: "Kerja", workspace: "Ruang kerja", central: "Central",inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
 );
 
 /** `labels` (as drawn now) in both languages, so the quick search finds a page by either name. */
@@ -56,6 +56,7 @@ export function inboxRedirect(path: string, params: URLSearchParams): string | n
 export const NAV_GROUPS: NavGroup[] = [
   { id: "work", get label() { return SAY().work; }, items: [
     { path: "/workspace", get label() { return SAY().workspace; }, icon: NAV_ICON.workspace },
+    { path: "/central", get label() { return SAY().central; }, icon: NAV_ICON.central },
     { path: "/browser", label: "Browser", icon: NAV_ICON.browser },
     { path: INBOX_PATH, get label() { return SAY().inbox; }, icon: NAV_ICON.messages },
   ] },

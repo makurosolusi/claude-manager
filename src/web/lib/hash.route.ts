@@ -12,6 +12,9 @@ export function parseHash(hash: string): Route {
   return { path: path || "/", params: new URLSearchParams(qs) };
 }
 
+/** The two pages that are a chat over the whole window (icon sidebar, no top bar): the Workspace and Central's own. */
+export const isChatPath = (path: string): boolean => path === "/workspace" || path === "/central";
+
 /** Param values: a string, or a string[] written as repeated keys (`family=a&family=b`). */
 export type ParamValue = string | string[] | undefined;
 
