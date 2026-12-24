@@ -3,6 +3,7 @@ import { autopilotOn, driveOn, recordAutopilot } from "../policy/autopilot.recor
 import { DRIVE_GAP_MIN, driveDecision, driveWakeText, emptyDriveState, nextGapMs, OWNER_ASSIGNEE, stoppedExit, taskSig, type DriveInput, type DriveState, type DriveTask } from "./drive.rules.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { projectRootOf } from "./pins.ts";
+import { heldSql } from "../tasks/tasks.decide.ts";
 import type { WakeDeps } from "./autopilot.wake.ts";
 import type { WaitingOn } from "./waiting.on.ts";
 
@@ -22,6 +23,7 @@ export function drivableTasks(db: Database, managerId: string): DriveTask[] {
   const rows = db.query<Row, [string, string]>(
     `SELECT id, ext_id, title, status, priority, updated_at, assignee_name FROM tasks
      WHERE manager_id = ? AND status IN ('todo','in_progress') AND COALESCE(assignee_name, '') <> ?
+     AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = tasks.parent_id AND (p.status = 'cancelled' OR ${heldSql("p")}))
      ORDER BY priority ASC, updated_at DESC LIMIT ${DRIVABLE_LIMIT}`,
   ).all(managerId, OWNER_ASSIGNEE);
   return rows.map((r) => ({ id: r.id, extId: r.ext_id, title: r.title, status: r.status, priority: r.priority, updatedAt: r.updated_at, assignee: r.assignee_name }));

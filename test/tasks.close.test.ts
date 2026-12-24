@@ -84,6 +84,22 @@ describe("tasks.close (host verb)", () => {
     expect(listHistory(s.db, done).items).toHaveLength(1); // only "created"
   });
 
+  test("refuses a request the owner put off or kept, not one the manager held itself", () => {
+    const s = setup();
+    const later = s.add("todo");
+    const kept = s.add("review");
+    const mine = s.add("todo");
+    s.call("tasks.decide", { id: later, act: "later", from: "todo", until: 5000 + 86_400_000, by: "owner:loopback" });
+    s.call("tasks.decide", { id: kept, act: "keep", from: "review", by: "owner:loopback" });
+    s.call("tasks.decide", { id: mine, act: "keep", from: "todo", why: "blocked on design", by: `manager:${MID}` });
+    const e = fails(() => s.call("tasks.close", { managerId: MID, ids: [later, kept, mine], as: "cancelled", reason: "stale" }));
+    expect(e.message).toContain(`T-${later} was put off by the owner`);
+    expect(e.message).toContain(`T-${kept} was put off by the owner`);
+    expect(e.message).not.toContain(`T-${mine} `);
+    expect([later, kept, mine].map((id) => getTask(s.db, id)!.status)).toEqual(["backlog", "backlog", "backlog"]);
+    expect(s.call("tasks.close", { managerId: MID, ids: [mine], as: "cancelled", reason: "stale" }).tasks[0]!.status).toBe("cancelled");
+  });
+
   test("reason is required; evidence is required for done", () => {
     const s = setup();
     const id = s.add("review");

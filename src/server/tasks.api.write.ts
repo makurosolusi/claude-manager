@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
-import type { TaskPriority } from "../tasks/tasks.types.ts";
+import { TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { pathOfId } from "./privacy.state.ts";
 
 // The inbox and document writes of /api/tasks: file, merge or question an owner request, create a research or plan file,
@@ -55,6 +55,17 @@ function fileArgs(b: Record<string, unknown>, by: string): Plan | Response {
   if (b.priority !== undefined && (typeof b.priority !== "number" || !PRIORITIES.includes(b.priority))) return fail("priority: expected 0 (urgent) to 3 (low)");
   if (b.force !== undefined && typeof b.force !== "boolean") return fail("force: expected true or false");
   return { verb: "tasks.file", args: { ids, action: b.action, title: b.title, body: b.body, into: b.into, priority: b.priority as TaskPriority | undefined, force: b.force, by } };
+}
+
+const DECISIONS = ["later", "keep", "continue", "drop", "reopen", "undo"] as const;
+
+/** `tasks.decide` args of POST /api/tasks/:id/decide, or a 400. `by` is the server's; one in the body is ignored. */
+export function decidePlan(id: number, b: Record<string, unknown>, by: string): Plan | Response {
+  if (!DECISIONS.includes(b.act as (typeof DECISIONS)[number])) return fail(`act: expected one of ${DECISIONS.join(", ")}`);
+  if (!TASK_STATUSES.includes(b.from as TaskStatus)) return fail(`from: expected one of ${TASK_STATUSES.join(", ")}`);
+  if (b.until !== undefined && !Number.isSafeInteger(b.until)) return fail("until: expected epoch milliseconds");
+  if (b.why !== undefined && typeof b.why !== "string") return fail("why: expected a string");
+  return { verb: "tasks.decide", args: { id, act: b.act, from: b.from, until: b.until, why: b.why, by } };
 }
 
 /** The id segment is any short word here so the route reaches its 400 for a non-number; the number is checked in the plan. */

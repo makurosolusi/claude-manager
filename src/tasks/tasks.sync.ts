@@ -5,6 +5,7 @@ import type { WorkerView } from "../host/workers.types.ts";
 import { expectedMs } from "../supervise/watchdog.expect.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { ridOf, type ReportRecord } from "../verify/verify.types.ts";
+import { holdOf } from "./tasks.decide.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { linkLaunch } from "./tasks.link.ts";
 import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
@@ -251,7 +252,8 @@ export async function syncRemoved(s: SyncCtx, known: ReadonlySet<string>): Promi
   for (const id of gone) {
     for (const run of openRuns(s.db, id)) {
       endRun(s.db, id, run.runKey, { outcome: "stopped", endedAt: s.now(), tokens: null });
-      await fire(s, run.taskId, { kind: "removed" }, "host");
+      // A move would void the hold and lose a put-off or kept request for good.
+      if (!holdOf(s.db, run.taskId)) await fire(s, run.taskId, { kind: "removed" }, "host");
     }
   }
 }

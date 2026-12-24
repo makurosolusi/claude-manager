@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
+import { holdOf } from "./tasks.decide.ts";
 import { cleanText } from "./tasks.owner.ts";
 import { applyStep, getTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
@@ -38,6 +39,7 @@ export function closeTasks(d: { db: Database; host: Pick<TasksHost, "list">; now
     if (!t) problems.push(`${taskRef(id)} does not exist`);
     else if (t.project !== m.projectKey) problems.push(`${taskRef(id)} belongs to another project`);
     else if (!OPEN_STATUSES.includes(t.status)) problems.push(`${taskRef(id)} is ${t.status} already`);
+    else if (holdOf(d.db, id)?.by.startsWith("owner:")) problems.push(`${taskRef(id)} was put off by the owner`);
     else tasks.push(t);
   }
   if (problems.length) throw new CliError(`nothing closed: ${problems.join("; ")}. A manager closes only open tasks of its own project.`, 1, "conflict");

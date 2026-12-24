@@ -1,6 +1,6 @@
 // What "Your requests" says, in both languages. Pure.
 import type { JourneyEvent } from "../../board/journey.types.ts";
-import type { RequestRow, RequestState } from "../../tasks/requests.types.ts";
+import type { RequestDecision, RequestRow, RequestState } from "../../tasks/requests.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
 import { words } from "../../lang/lang.ts";
@@ -27,6 +27,23 @@ export const REQUEST_WORDS = words(
       started: (who: string, what: string) => `${who} started: ${what}`,
     },
     who: { Checker: "Checker", Builder: "Builder", Helper: "Helper" },
+    act: { first: "Do first", later: "Put off", keep: "Keep", continue: "Continue", drop: "Drop", reopen: "Not right yet" },
+    actOn: (label: string, name: string) => `${label}: ${name}`, more: "More", moreFor: (name: string) => `More actions: ${name}`,
+    tomorrow: "Tomorrow", nextWeek: "Next week", pickDate: "Pick a date", back: "Back", undo: "Undo",
+    said: {
+      first: "It goes first now.", later: (until: string) => `Put off until ${until}.`, keep: "Kept for later.",
+      continue: "The manager goes on with it.", drop: "Dropped.", reopen: "Opened again.", undone: "Undone.",
+      finishing: (n: number) => (n === 1 ? "1 helper is still finishing." : `${fmtInt(n)} helpers are still finishing.`),
+    },
+    changed: "It changed meanwhile; look again.", actFailed: "That didn't work, so nothing changed. Try again.",
+    by: { owner: "by you", manager: "by the manager", host: "by itself, on its date" },
+    untilWord: (until: string) => `Put off until ${until}`,
+    decided: {
+      owner: { later: "You put it off", keep: "You kept it for later", continue: "You told the manager to continue", drop: "You dropped it", reopen: "You said it is not right yet", undo: "You took back your last decision" },
+      manager: { later: "The manager put it off", keep: "The manager kept it for later", continue: "The manager continued it", drop: "The manager dropped it", reopen: "The manager opened it again", undo: "The manager took back the last decision" },
+      host: { later: "It was put off", keep: "It was kept for later", continue: "It came back on its date", drop: "It was dropped", reopen: "It was opened again", undo: "The last decision was taken back" },
+    },
+    until: (date: string) => `until ${date}`, why: (why: string) => `Why: ${why}`, decisions: "Decisions",
   },
   {
     locale: "id-ID", today: "Hari ini", yesterday: "Kemarin",
@@ -49,8 +66,35 @@ export const REQUEST_WORDS = words(
       started: (who, what) => `${who} mulai: ${what}`,
     },
     who: { Checker: "Pemeriksa", Builder: "Pembangun", Helper: "Pembantu" },
+    act: { first: "Dahulukan", later: "Tunda", keep: "Simpan dulu", continue: "Lanjutkan", drop: "Hentikan", reopen: "Belum beres" },
+    actOn: (label, name) => `${label}: ${name}`, more: "Lainnya", moreFor: (name) => `Tindakan lain: ${name}`,
+    tomorrow: "Besok", nextWeek: "Minggu depan", pickDate: "Pilih tanggal", back: "Kembali", undo: "Batalkan",
+    said: {
+      first: "Sekarang dikerjakan lebih dulu.", later: (until) => `Ditunda sampai ${until}.`, keep: "Disimpan dulu.",
+      continue: "Manager melanjutkannya.", drop: "Dihentikan.", reopen: "Dibuka lagi.", undone: "Sudah dibatalkan.",
+      finishing: (n) => `${fmtInt(n)} agent masih menyelesaikan pekerjaannya.`,
+    },
+    changed: "Sudah berubah sementara itu; coba lihat lagi.", actFailed: "Tidak berhasil, jadi tidak ada yang berubah. Coba lagi.",
+    by: { owner: "oleh Anda", manager: "oleh manager", host: "sendiri, pada tanggalnya" },
+    untilWord: (until) => `Ditunda sampai ${until}`,
+    decided: {
+      owner: { later: "Anda menundanya", keep: "Anda menyimpannya dulu", continue: "Anda meminta manager melanjutkan", drop: "Anda menghentikannya", reopen: "Anda bilang belum beres", undo: "Anda membatalkan keputusan terakhir" },
+      manager: { later: "Manager menundanya", keep: "Manager menyimpannya dulu", continue: "Manager melanjutkannya", drop: "Manager menghentikannya", reopen: "Manager membukanya lagi", undo: "Manager membatalkan keputusan terakhir" },
+      host: { later: "Ditunda", keep: "Disimpan dulu", continue: "Kembali pada tanggalnya", drop: "Dihentikan", reopen: "Dibuka lagi", undo: "Keputusan terakhir dibatalkan" },
+    },
+    until: (date) => `sampai ${date}`, why: (why) => `Alasan: ${why}`, decisions: "Keputusan",
   },
 );
+
+/** "2 Jan" in the page's language. No year: a request is put off a year at most. */
+export const dateText = (ms: number): string => new Date(ms).toLocaleDateString(REQUEST_WORDS().locale, { day: "numeric", month: "short" });
+
+/** One decision in plain words: "You put it off until 2 Jan. Why: …". */
+export function decisionText(d: { act: RequestDecision["act"] | "undo"; by: RequestDecision["by"]; until?: number; why?: string }): string {
+  const t = REQUEST_WORDS();
+  const what = `${t.decided[d.by][d.act]}${d.until ? ` ${t.until(dateText(d.until))}` : ""}.`;
+  return d.why ? `${what} ${t.why(d.why)}` : what;
+}
 
 export const REQUEST_TONE: Record<RequestState, ToneKey> = {
   working: "info", checking: "info", waiting: "warning", done: "success", stuck: "danger",

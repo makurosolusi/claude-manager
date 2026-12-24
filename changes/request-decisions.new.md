@@ -1,0 +1,1 @@
+"Your requests" has buttons to decide about each request in one click, with Undo: Continue, Put off (it comes back by itself on its date), Keep, Do first, Drop and Not right yet. Each decision is kept with who made it.

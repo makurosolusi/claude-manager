@@ -4,6 +4,7 @@ import type { NeedsVerbs, NeedsView } from "../needs/needs.types.ts";
 import { waitsOnAnswer } from "./questions.store.ts";
 import type { GitCheck } from "./tasks.git.ts";
 import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts";
+import { heldSql } from "./tasks.decide.ts";
 import { statusNote } from "./tasks.owner.ts";
 import { answerIn, changeInMain, countedFiles, lastSaid, projectFiles, readTurns, type Turn } from "./tasks.proof.ts";
 import { applyStep, getTask, runsOf, subtasksOf } from "./tasks.store.ts";
@@ -51,7 +52,7 @@ const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
  * SQL: he said it is not finished, by any move of his but to done or cancelled, a comment, or a message of his that the manager merged
  * into it (`fileRows` in tasks.inbox.ts writes that `why`). Taking back his own close says nothing about the work.
  */
-const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS} AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%') OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
+const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS} AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') NOT IN ('decide:later','decide:keep','decide:continue','decide:undo')) OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
 
 /** Why a request is not proven; `not looked` = the check itself broke. */
 type Unproven = GuardFail | "a step without a run" | "the last report is not a finished one" | "no change in the main branch yet" | "no answer in the chat yet" | "not looked";
@@ -143,7 +144,7 @@ export function startFinish(s: SyncCtx): Finish {
   const read = new Map<string, Turn[] | null>();
 
   const num = (sql: string, ...binds: SQLQueryBindings[]): number | null => db.query<{ n: number | null }, SQLQueryBindings[]>(sql).get(...binds)?.n ?? null;
-  const openIds = (): number[] => db.query<{ id: number }, SQLQueryBindings[]>(`SELECT id FROM tasks WHERE kind = 'request' AND source = 'owner' AND status IN (${marks(OPEN_STATUSES.length)}) ORDER BY id`)
+  const openIds = (): number[] => db.query<{ id: number }, SQLQueryBindings[]>(`SELECT id FROM tasks WHERE kind = 'request' AND source = 'owner' AND status IN (${marks(OPEN_STATUSES.length)}) AND NOT ${heldSql("tasks")} ORDER BY id`)
     .all(...OPEN_STATUSES).map((r) => r.id);
 
   /** The open owner request `id` with all it stands on; null when it is none. */
