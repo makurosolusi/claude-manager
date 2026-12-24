@@ -12,7 +12,7 @@ const SAY = words(
   {
     helper: "Helper", manager: "Manager", chat: "Chat", lastActive: "Last active", failed: (n: number) => `${n} failed`, steps: "See steps",
     model: "Background AI call", state: { running: "Running", ok: "Done", failed: "Failed", unknown: "Result unknown" },
-    problem: (n: number) => (n === 1 ? "Small problem" : `Small problem, ${n} times`),
+    problem: (n: number) => (n === 1 ? "Small problem" : `Small problem, ${n} times`), note: "Technical note",
     purpose: {
       memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
       contact_reply: "Answering a contact's message", side_question: "Answering your side question", away_summary: "Summing up what happened while you were away",
@@ -28,7 +28,7 @@ const SAY = words(
   {
     helper: "Pembantu", manager: "Manager", chat: "Chat", lastActive: "Terakhir aktif", failed: (n) => `${n} gagal`, steps: "Lihat langkah",
     model: "Panggilan AI di latar", state: { running: "Berjalan", ok: "Selesai", failed: "Gagal", unknown: "Hasil tidak diketahui" },
-    problem: (n) => (n === 1 ? "Kendala kecil" : `Kendala kecil, ${n} kali`),
+    problem: (n) => (n === 1 ? "Kendala kecil" : `Kendala kecil, ${n} kali`), note: "Catatan teknis",
     purpose: {
       memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
       contact_reply: "Menjawab pesan dari kontak", side_question: "Menjawab pertanyaan sampingan Anda", away_summary: "Merangkum yang terjadi selagi Anda pergi",
@@ -80,7 +80,14 @@ export function WorkRow({ item, onOpen }: { item: WorkItem; onOpen: (row: WorkRo
         {item.kind === "model" && <ToneBadge>{SAY().state[item.state]}</ToneBadge>}
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={item.at} /></span>
       </span>
-      <span className="break-words">{item.kind === "model" ? (SAY().purpose[item.purpose as AiPurpose] ?? SAY().otherPurpose) : item.text}</span>
+      {item.kind === "model" ? (
+        <span className="break-words">{SAY().purpose[item.purpose as AiPurpose] ?? SAY().otherPurpose}</span>
+      ) : (
+        <span className="flex flex-col text-xs text-muted-foreground">
+          <span>{SAY().note}</span>
+          <span className="break-words [overflow-wrap:anywhere]">{item.text}</span>
+        </span>
+      )}
       {item.kind === "model" && (
         <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
           {item.model && <span>{FAMILY_LABEL[modelFamily(item.model)]}</span>}

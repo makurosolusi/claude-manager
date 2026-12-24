@@ -51,8 +51,9 @@ test("model calls and problems draw in both languages", () => {
   const problem: WorkItem = { kind: "problem", id: "p", at: row.at, where: "host", text: "disk slow", times: 3 };
   expect(html(model)).toContain("Background AI call");
   expect(html(model)).toContain("Haiku");
-  expect(html(problem)).toContain("Small problem, 3 times");
+  for (const t of ["Small problem, 3 times", "Technical note", "disk slow"]) expect(html(problem)).toContain(t);
   setLang("id");
+  expect(html(problem)).toContain("Catatan teknis");
   expect(html(model)).toContain("Hasil tidak diketahui");
   expect(html(problem)).toContain("Kendala kecil, 3 kali");
 });
