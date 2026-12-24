@@ -67,7 +67,7 @@ describe("telegram notifications", () => {
     const manager = { exit: { code: 1, signal: null, at: "t1", reason: "crash" } } as ManagerRecord;
     n.onEvent({ type: "status", managerId: "m1", status: "exited", manager });
     n.onEvent({ type: "status", managerId: "m1", status: "exited", manager: { exit: { code: 0, signal: null, at: "t2", reason: "owner" } } as ManagerRecord });
-    expect(sent).toEqual([{ kind: "failed", text: "Failed: chat-m1 stopped (crash).", urgent: false, dedupe: "failed:m1:t1", managerId: "m1" }]);
+    expect(sent).toEqual([{ kind: "failed", text: "Failed: chat-m1 stopped (crash).", urgent: false, dedupe: "failed:m1:t1", managerId: "m1", why: "emergency" }]);
   });
 
   test("a manager suspended mid-work, not by the owner, is reported as failed; the owner's suspend is not", () => {
@@ -105,7 +105,7 @@ describe("telegram notifications", () => {
     expect(away.sent).toEqual([]);
     away.advance(31 * 60_000);
     away.n.tick(() => "summary");
-    expect(away.sent).toEqual([{ kind: "summary", text: "summary", urgent: false }]);
+    expect(away.sent).toEqual([{ kind: "summary", text: "summary", urgent: false, why: "order" }]);
   });
 
   test("policy requests are announced without buttons (dashboard-only, M11)", () => {

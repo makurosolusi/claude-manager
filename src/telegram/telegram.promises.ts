@@ -104,7 +104,7 @@ export function createPromises(d: PromiseDeps): TelegramPromises {
           const key = `reminder:${r.id}:${r.notifiedAt}`;
           if (!r.notifiedAt || Date.parse(r.notifiedAt) < since || d.follow.seen(mgr, key)) continue;
           d.follow.sent(mgr, [key]);
-          d.push({ kind: "other", urgent: true, text: `Reminder the manager set for you (${r.id}): ${quote(r.text)}`, dedupe: `promise:${key}` });
+          d.push({ kind: "other", urgent: true, text: `Reminder the manager set for you (${r.id}): ${quote(r.text)}`, dedupe: `promise:${key}`, why: "order" });
           continue;
         }
         // Any other reminder with a time: the owner asked for it, so it is urgent, on the same path as a promised one.
@@ -112,7 +112,7 @@ export function createPromises(d: PromiseDeps): TelegramPromises {
         const key = `${r.id}:${r.due}`;
         if (!d.remindAll() || !openReminder(r) || r.due === NEXT_SESSION || r.fromNextSession || Number.isNaN(at) || at > now || at < since || d.reminded.seen(key)) continue;
         d.reminded.add(key);
-        d.push({ kind: "other", urgent: true, text: reminderText(r), dedupe: `reminder:${key}` });
+        d.push({ kind: "other", urgent: true, text: reminderText(r), dedupe: `reminder:${key}`, why: "order" });
       }
       const unseen = (await tasks({ status: ["done"] })).filter((t) => t.managerId && t.doneAt && t.doneAt >= since && ours(t.origin, ref) && !d.follow.seen(t.managerId, `task:${t.id}`));
       const done: Task[] = [];

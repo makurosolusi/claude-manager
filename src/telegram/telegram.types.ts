@@ -169,6 +169,12 @@ export interface OutItem {
   urgent: boolean;
   /** Who it comes from, for the history (telegram.context.ts): a manager id, APP_SENDER or ROUTER_SENDER; absent = not known. */
   managerId?: string;
+  /** Why it goes straight to him even with a Central (telegram.gate.ts); absent = news. */
+  why?: "ask" | "emergency" | "answer" | "order";
+  /** Kept on the Central page and never bundled: his own change. */
+  held?: "own";
+  /** "machine · project" of news from elsewhere (a node's report); absent = from the sender manager here. */
+  project?: string;
 }
 
 /** The sender of host alerts and notices. */

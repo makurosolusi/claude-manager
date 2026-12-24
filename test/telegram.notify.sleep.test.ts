@@ -82,7 +82,7 @@ describe("a friend's message waiting for review", () => {
   test("goes out at once as an unverified question notice, one line, deduped per message", () => {
     const { n, sent } = setup();
     n.onMessageWaiting(msg("m1", "line one\n\nline two"));
-    expect(sent).toEqual([{ kind: "questions", urgent: false, dedupe: "peers:A1B2:m1", text: `[from outside, unverified] ${FROM} → kambing: line one line two Open Inbox to answer.` }]);
+    expect(sent).toEqual([{ kind: "questions", urgent: false, dedupe: "peers:A1B2:m1", text: `[from outside, unverified] ${FROM} → kambing: line one line two Open Inbox to answer.`, why: "ask" }]);
   });
 
   test("says why it needs the owner; an answer that turns out to be a request is told again", () => {

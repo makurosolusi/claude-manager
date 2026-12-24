@@ -39,6 +39,8 @@ const NODE_URGENT: ReadonlySet<Kind> = new Set(["approval", "ask", "blocker"]);
 
 export interface NotifyDeps {
   push: (item: OutItem) => boolean;
+  /** The gate keeps this item for the Central page (telegram.gate.ts), so quiet hours need not. Default: never. */
+  keeps?: (item: OutItem) => boolean;
   /** The Listen button of a long follow-up report (telegram.voice.send.ts `answer`). Default: none. */
   listen?: (text: string) => Pick<OutItem, "buttons">;
   issue: (action: CallbackAction, target: string, ttlMs: number) => string;
@@ -155,8 +157,9 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   /** Sends `item` when wanted; holds non-urgent items in quiet hours for the digest. */
   function send(kind: TgKind, managerId: string | null, item: Omit<OutItem, "kind">): void {
     if (!wanted(kind, managerId)) return;
-    if (!item.urgent && d.inQuiet(d.now())) return hold(item.text);
-    d.push({ kind, ...(managerId ? { managerId } : {}), ...item });
+    const out: OutItem = { kind, ...(managerId ? { managerId } : {}), ...item };
+    if (!item.urgent && d.inQuiet(d.now()) && !d.keeps?.(out)) return hold(item.text);
+    d.push(out);
   }
 
   function onApproval(a: Approval): void {
@@ -166,24 +169,24 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     const btn = (text: string, action: CallbackAction, target = a.id): TgButton => ({ text, callback_data: d.issue(action, target, ttl) });
     const who = a.agentId ? `a worker of ${name}` : name;
     if (a.kind === "terminal") {
-      return send("approvals", a.managerId, { text: `${who} waits for you in the terminal: ${a.tool}. Answer it there.`, urgent: true, dedupe: `approval:${a.id}` });
+      return send("approvals", a.managerId, { text: `${who} waits for you in the terminal: ${a.tool}. Answer it there.`, urgent: true, why: "ask", dedupe: `approval:${a.id}` });
     }
     if (a.kind === "question") {
       const q = singleQuestion(a.input);
       const text = q ? `${who} asks: ${q.question}` : `${who} asks you a question. Answer it in the dashboard.`;
       const buttons = q ? [...q.labels.map((l, i) => [btn(l, "approval.allow", `${a.id}#${i}`)]), [btn("Skip", "approval.deny")]] : [[btn("Skip", "approval.deny")]];
-      return send("questions", a.managerId, { text, buttons, urgent: true, dedupe: `approval:${a.id}` });
+      return send("questions", a.managerId, { text, buttons, urgent: true, why: "ask", dedupe: `approval:${a.id}` });
     }
     const what = a.kind === "plan" ? "wants to start its plan" : `asks to use ${a.tool}`;
     const text = `Approval needed: ${who} ${what}.${a.kind === "plan" ? "" : `\n${inputPreview(a.input)}`}`;
-    send("approvals", a.managerId, { text, buttons: [[btn("Allow once", "approval.allow"), btn("Deny", "approval.deny")]], urgent: true, dedupe: `approval:${a.id}` });
+    send("approvals", a.managerId, { text, buttons: [[btn("Allow once", "approval.allow"), btn("Deny", "approval.deny")]], urgent: true, why: "ask", dedupe: `approval:${a.id}` });
   }
 
   /** A question filed with `owner_question`; one found in a reply is not sent, he got that reply. */
   function onQuestion(q: OwnerQuestion): void {
     if (q.source !== "tool" || !wanted("questions", q.managerId)) return; // no button nonces for nothing
     if (d.inQuiet(d.now()) || d.sleeping?.()) return void heldAsks.push(q);
-    send("questions", q.managerId, questionNotice(q, { nameOf: d.nameOf, issue: d.issue, redact: d.redact ?? redactShapes, target: d.target, unroutable: d.unroutable }));
+    send("questions", q.managerId, { ...questionNotice(q, { nameOf: d.nameOf, issue: d.issue, redact: d.redact ?? redactShapes, target: d.target, unroutable: d.unroutable }), why: "ask" });
   }
 
   /** Sends the held questions that are still open; those of a chat that cannot be read stay held, logged once until it can. */
@@ -206,13 +209,13 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   /** Sleep mode changed: told once per event id. A manager's change is urgent (quiet hours do not hold it), the owner's own is a summary line. */
   function onSleep(s: SleepEvent): void {
     // The timer ended it: nobody changed it, so no "You".
-    if (s.action === "expire") return send("summary", null, { text: `Sleep mode ended${s.until ? ` at ${clockOf(s.until)}` : ""}.`, urgent: false, dedupe: `sleep:${s.id}` });
+    if (s.action === "expire") return send("summary", null, { text: `Sleep mode ended${s.until ? ` at ${clockOf(s.until)}` : ""}.`, urgent: false, held: "own", dedupe: `sleep:${s.id}` });
     const manager = byManager(s);
     const who = manager ? `Manager ${d.nameOf(s.by.slice("manager:".length))}` : "You";
     const verb = s.action === "on" ? "turned sleep mode on" : s.action === "extend" ? "extended sleep mode" : "turned sleep mode off";
     const end = s.action !== "off" && s.until ? ` until ${s.until === SLEEP_NO_END ? SLEEP_NO_END_TEXT : clockOf(s.until)}` : "";
     const why = s.reason ? `\nReason: ${maskPaths(s.reason.slice(0, SLEEP_REASON_MAX))}` : "";
-    send("summary", null, { text: `${who} ${verb}${end}.${why}`, urgent: manager, dedupe: `sleep:${s.id}` });
+    send("summary", null, { text: `${who} ${verb}${end}.${why}`, urgent: manager, ...(manager ? { why: "emergency" as const } : { held: "own" as const }), dedupe: `sleep:${s.id}` });
   }
 
   const morningState = (): ReturnType<MorningGate["state"]> => {
@@ -222,12 +225,12 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   };
 
   return {
-    morning: { state: morningState, send: (text, day) => morningState() === "go" && d.push({ kind: "summary", text, urgent: false, dedupe: morningKey(day) }) },
+    morning: { state: morningState, send: (text, day) => morningState() === "go" && d.push({ kind: "summary", text, urgent: false, why: "order", dedupe: morningKey(day) }) },
     onEvent(e) {
       if (e.type === "approval") return onApproval(e.approval as Approval);
       if (e.type === "inbox") {
         // Policy changes are dashboard-only (M11): the owner is told, with no buttons.
-        if (e.count > inbox) send("approvals", null, { text: `${e.count} policy request(s) wait for you in the dashboard. Policy changes are answered there only.`, urgent: false });
+        if (e.count > inbox) send("approvals", null, { text: `${e.count} policy request(s) wait for you in the dashboard. Policy changes are answered there only.`, urgent: false, why: "ask" });
         inbox = e.count;
         return;
       }
@@ -243,7 +246,9 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       const cut = e.type === "status" && e.status === "suspended" && e.manager.exit?.problem === "interrupted";
       if (e.type === "status" && ((e.status === "exited" && failedExit(e.manager)) || cut)) {
         const exit = e.manager.exit!;
-        send("failed", e.managerId, { text: `Failed: ${d.nameOf(e.managerId)} stopped (${exit.reason}${exit.detail ? `: ${exit.detail}` : ""}).`, urgent: false, dedupe: `failed:${e.managerId}:${exit.at}` });
+        // A plain crash restarts by itself only when crash.resume.ts scheduled it (`resumeAt`).
+        const stays = ["crash-loop", "startup-failed", "crash-unsafe"].includes(exit.reason) || (exit.reason === "crash" && !e.manager.resumeAt);
+        send("failed", e.managerId, { text: `Failed: ${d.nameOf(e.managerId)} stopped (${exit.reason}${exit.detail ? `: ${exit.detail}` : ""}).`, urgent: false, ...(stays ? { why: "emergency" as const } : {}), dedupe: `failed:${e.managerId}:${exit.at}` });
       }
     },
     onNodeReports(node, items) {
@@ -261,11 +266,13 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
         // The relay names the node it came from (line 2): its registry is not this host's, so only the id the report carries is shown.
         const h = senderHeader({ machine: node, project: it.project, managerId: it.managerId, remote: true }, d.log);
-        send(kind, null, { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), dedupe: `node:${node}:${it.id}` });
+        const why = it.kind === "approval" || it.kind === "ask" ? { why: "ask" as const } : {};
+        send(kind, null, { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), ...why, project: h.prefix, dedupe: `node:${node}:${it.id}` });
       }
       if (more && now - rate.moreAt >= HOUR_MS) {
         rate.moreAt = now;
-        send("summary", null, { text: `[${senderPrefix({ machine: node, project: items.find((i) => i.project)?.project }, d.log)}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false });
+        const from = senderPrefix({ machine: node, project: items.find((i) => i.project)?.project }, d.log);
+        send("summary", null, { text: `[${from}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false, project: from });
       }
     },
     followUp(item) {
@@ -274,7 +281,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     onBrowserNeedsYou(n) {
       // As a permission question: urgent (quiet hours do not hold it), and quiet while the owner watches that manager
       // unless AFK. The reason is the agent's words; the outbox redacts it.
-      send("questions", n.managerId, { text: `${n.agent}'s browser needs you: ${n.reason}\nOpen the Browser page in the dashboard to take over.`, urgent: true, dedupe: `browser:${n.session}:${n.at}` });
+      send("questions", n.managerId, { text: `${n.agent}'s browser needs you: ${n.reason}\nOpen the Browser page in the dashboard to take over.`, urgent: true, why: "ask", dedupe: `browser:${n.session}:${n.at}` });
     },
     onMessageWaiting(m) {
       // A friend's words: labelled unverified, one line, no buttons (it is answered in the Inbox); the outbox redacts it.
@@ -283,11 +290,13 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       const chars = Array.from(words); // code points: an emoji is never cut in half
       const preview = chars.length <= MESSAGE_PREVIEW_MAX ? words : `${chars.slice(0, MESSAGE_PREVIEW_MAX - 1).join("")}…`;
       const text = `[from outside, unverified] ${m.from} → ${m.to}: ${preview}${m.kind ? MESSAGE_WHY[m.kind] : ""} Open Inbox to answer.`;
-      if (d.sleeping?.()) {
+      // An answer is news; anything else needs him.
+      const item = { text, urgent: false, ...(m.kind === "answer" ? {} : { why: "ask" as const }), dedupe: `peers:${m.id}${m.kind === "request" ? ":request" : ""}` }; // an answer may turn out to be a request
+      if (d.sleeping?.() && !d.keeps?.({ kind: "questions", ...item })) {
         heldAsleep = true;
         return hold(text);
       }
-      send("questions", null, { text, urgent: false, dedupe: `peers:${m.id}${m.kind === "request" ? ":request" : ""}` }); // an answer may turn out to be a request
+      send("questions", null, item);
     },
     tick(summary) {
       const now = d.now();
@@ -300,7 +309,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         // Every held item passed its own kind's check, so the owner wants it: with the summary kind off the digest goes as a question
         // notice instead of being dropped. Held items live in memory only: a host restart in quiet hours or sleep loses them (the
         // Inbox and the dashboard still list what waits).
-        send(wanted("summary", null) ? "summary" : "questions", null, { text: `${head}\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true });
+        send(wanted("summary", null) ? "summary" : "questions", null, { text: `${head}\n${held.map((h) => `• ${h}`).join("\n")}${more}`, urgent: true, why: "order" });
         held.length = 0;
         heldDropped = 0;
       }
@@ -316,7 +325,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       if (!every || now - lastSummary < every * 60_000) return;
       lastSummary = now;
       const text = d.afk() ? summary() : null;
-      if (text) send("summary", null, { text, urgent: false });
+      if (text) send("summary", null, { text, urgent: false, why: "order" });
     },
   };
 }

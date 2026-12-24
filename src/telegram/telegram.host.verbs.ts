@@ -139,7 +139,7 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
       await warnOwner();
       if (svc.pairing.candidate()?.userId !== a.userId) throw new CliError("the pairing request changed; check who it is and confirm again", 1, "conflict", "candidate-changed");
       svc.pairing.confirm();
-      push({ kind: "other", text: PAIRED_TEXT, urgent: true });
+      push({ kind: "other", text: PAIRED_TEXT, urgent: true, why: "order" });
       return status(true);
     },
     "telegram.unpair": async (a) => {
