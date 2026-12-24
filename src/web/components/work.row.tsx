@@ -17,6 +17,7 @@ const SAY = words(
       memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
       contact_reply: "Answering a contact's message", side_question: "Answering your side question", away_summary: "Summing up what happened while you were away",
       voice_summary: "Preparing what to say out loud", connection_check: "Checking that an AI connection works",
+      vision_check: "Checked whether the model can read pictures",
     } satisfies Record<AiPurpose, string>,
     otherPurpose: "Other AI work",
     why: {
@@ -32,6 +33,7 @@ const SAY = words(
       memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
       contact_reply: "Menjawab pesan dari kontak", side_question: "Menjawab pertanyaan sampingan Anda", away_summary: "Merangkum yang terjadi selagi Anda pergi",
       voice_summary: "Menyiapkan ucapan suara", connection_check: "Memeriksa apakah sambungan AI berfungsi",
+      vision_check: "Mengecek apakah model bisa membaca gambar",
     },
     otherPurpose: "Pekerjaan AI lain",
     why: {
@@ -48,14 +50,14 @@ function Done({ item, onOpen }: { item: WorkRowItem; onOpen: (row: WorkRowItem) 
   return (
     <li className="py-1">
       <button type="button" onClick={() => onOpen(item)} aria-label={`${SAY().steps}: ${item.title || role}`}
-        className="focus-ring-inset flex w-full flex-col gap-1 rounded-md py-1.5 text-left text-sm hover:bg-accent">
+        className="focus-ring-inset flex w-full flex-col gap-1 rounded-md py-1.5 text-left text-sm hover:bg-accent max-sm:min-h-11">
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <BotIdentity name={item.who} size="sm" manager={!item.agentId && !!item.managerId} />
+          <BotIdentity name={item.who} size="sm" manager={!item.agentId && !!item.managerId} label={item.callName} />
           <ToneBadge>{role}</ToneBadge>
           <span className="ml-auto text-xs text-muted-foreground">{SAY().lastActive} <RelativeTime iso={item.at} /></span>
         </span>
-        {item.title && <span className="break-words">{item.title}</span>}
-        <span className="flex flex-wrap gap-x-3 break-words text-xs text-muted-foreground">
+        {item.title && <span className="[overflow-wrap:anywhere]">{item.title}</span>}
+        <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {item.task && <span>{item.task}</span>}
           {item.project && <span>{item.project}</span>}
           <span>{countsLine(item.counts)}</span>

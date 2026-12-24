@@ -275,7 +275,8 @@ export abstract class RegistryCondense extends TerminalLedger {
   }
 
   /** An event of the host's own for the chat page, also for one that opens later. */
-  private tellChat(id: string, ev: UiEvent, out: (e: HostEvent) => void): void {
+  private tellChat(id: string, event: UiEvent, out: (e: HostEvent) => void): void {
+    const ev = "at" in event ? event : { ...event, at: this.now().getTime() }; // the page tells a replayed one by it
     this.live.get(id)?.child.ring.push(ev);
     out({ type: "ev", managerId: id, ev });
   }

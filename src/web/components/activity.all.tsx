@@ -35,7 +35,7 @@ const SAY = words(
     workLine: "What each manager and helper did shows here.",
   },
   {
-    source: { work: "Pekerjaan", notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
+    source: { work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
     show: "Tampilkan", all: "Semua", decision: "Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka pengingat",
     load: (source) => `memuat ${source.toLowerCase()}`, skipped: "Dilewati di sini.", retry: "Coba lagi", loading: "Memuat…", more: "Tampilkan lebih banyak",
     quiet: "Sedang tenang", quietLine: "Yang dilakukan agent, keputusan manager, jawaban Anda, dan perubahan pengingat muncul di sini.",

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang as setLang } from "../src/lang/lang.ts";
 import { StepList } from "../src/web/components/work.panel.tsx";
 import { WorkRow } from "../src/web/components/work.row.tsx";
+import type { WorkRowItem } from "../src/web/lib/work.client.ts";
 import type { WorkItem } from "../src/work/work.types.ts";
 
 afterEach(() => setLang("en"));
@@ -26,6 +27,14 @@ test("a helper's row in both languages, with no cost when none is known and no i
   for (const t of ["Pembantu", "12 perintah, 5 aksi file, 2 web", "Terakhir aktif", "1 gagal"]) expect(id).toContain(t);
 });
 
+test("a manager's row shows its call name, else the role's name", () => {
+  const manager: WorkRowItem = { ...(row as WorkRowItem), agentId: undefined, managerId: "m1", who: "manager", callName: "parrot" };
+  expect(html(manager)).toContain("parrot");
+  expect(html(manager)).not.toContain(">Max<");
+  delete manager.callName;
+  expect(html(manager)).toContain("Max");
+});
+
 test("model calls and problems draw in both languages", () => {
   const model: WorkItem = { kind: "model", id: "x", at: row.at, purpose: "memory_tidy", model: "claude-haiku-4-5", costUsd: null, state: "unknown" };
   const failed: WorkItem = { ...model, state: "failed", why: "limit" };
@@ -36,6 +45,7 @@ test("model calls and problems draw in both languages", () => {
   expect(html(newer)).not.toContain("newer_version");
   setLang("id");
   expect(html(failed)).toContain("Batas pemakaian tercapai");
+  expect(html({ ...model, purpose: "vision_check" })).toContain("Mengecek apakah model bisa membaca gambar");
   expect(html(model)).toContain("Merapikan ingatan proyek");
   setLang("en");
   const problem: WorkItem = { kind: "problem", id: "p", at: row.at, where: "host", text: "disk slow", times: 3 };

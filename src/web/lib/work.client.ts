@@ -5,7 +5,8 @@ import { getJson } from "./api.client.ts";
 export const WORK_API = "/api/work";
 export const fetchWork = (before?: string): Promise<WorkResponse> => getJson<WorkResponse>(WORK_API, { before });
 
-export type WorkRowItem = Extract<WorkItem, { kind: "work" }>;
+/** `callName`: what the owner calls the row's manager; unset for one he gave no name. */
+export type WorkRowItem = Extract<WorkItem, { kind: "work" }> & { callName?: string };
 export const fetchSteps = (row: WorkRowItem, before?: string): Promise<WorkStepsResponse> =>
   getJson<WorkStepsResponse>(`${WORK_API}/steps`, { session: row.sessionId, agent: row.agentId, day: row.day, before });
 

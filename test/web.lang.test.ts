@@ -455,6 +455,7 @@ const DONE: readonly string[] = [
   "lib/workspace.tree.ignored.ts",
   "lib/workspace.tree.ts",
   "lib/workspace.worktree.ts",
+  "pages/logs.page.tsx",
   "pages/workspace.page.tsx",
 ];
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
