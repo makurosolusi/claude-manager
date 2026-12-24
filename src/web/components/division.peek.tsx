@@ -41,7 +41,7 @@ export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPe
                     return (
                       <li key={name} className="flex min-h-12 items-center justify-between gap-3 py-1.5">
                         <BotIdentity name={name} presence={p} line={botName(name) !== name ? name : undefined} href={agentHref(name)} />
-                        {p && p !== "offline" && <StatusPill status={p} variant="dot" className="text-xs" />}
+                        {p && p !== "offline" && <StatusPill status={p} variant="dot" mark={false} className="text-xs" />}
                       </li>
                     );
                   })}

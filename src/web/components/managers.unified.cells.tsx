@@ -4,7 +4,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { managerFace } from "@/components/managers.persona.ts";
-import { StatusPill } from "@/components/status.pill.tsx";
+import { actOfStatus, StatusPill } from "@/components/status.pill.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -24,12 +24,12 @@ export const SOURCE_TIP: Record<Source, string> = {
 };
 export const ITEM = "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
 
-/** The manager as a bot: face, persona nickname and "Frontend manager · shop-web" (the folder path only in the tooltip), with a presence ring. */
+/** The manager as a bot: face, persona nickname and "Frontend manager · shop-web" (the folder path only in the tooltip), with its activity badge. */
 export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: readonly DivisionView[]; size?: "md" | "lg" }) {
   const f = managerFace(r.agent, r.name, teams, r.division);
   return (
     <span className="flex min-w-0" title={r.path || undefined}>
-      <BotIdentity name={f.role} manager label={r.m ? callNameOf(r.m, f.nickname) : f.nickname} line={f.line} size={size} presence={presenceOf(r.status.key)} />
+      <BotIdentity name={f.role} manager label={r.m ? callNameOf(r.m, f.nickname) : f.nickname} line={f.line} size={size} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
     </span>
   );
 }
@@ -57,7 +57,7 @@ export function TeamChip({ name, team, className }: { name: string | null; team?
 }
 
 /** Status in the one vocabulary (StatusPill); `pending` ("Stopping…") replaces the label while a row action runs. */
-export const StatusDot = ({ r, pending }: { r: Pick<UnifiedRow, "status">; pending?: string }) => <StatusPill status={r.status} pending={pending} variant="dot" />;
+export const StatusDot = ({ r, pending }: { r: Pick<UnifiedRow, "status">; pending?: string }) => <StatusPill status={r.status} pending={pending} variant="dot" mark={false} />;
 
 /** "Dashboard chat" or "Terminal", with what that means. */
 export function SourceBadge({ source }: { source: Source }) {
