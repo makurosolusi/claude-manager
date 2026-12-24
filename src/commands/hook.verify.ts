@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { appendAlert, drainAlerts } from "../alerts/alerts.queue.ts";
 import { readOwned } from "../host/host.owned.ts";
+import { takeMarks } from "../managers/topic.mark.ts";
 import { beatKey, hasBeat, validBeatId } from "../policy/heartbeat.ts";
 import type { HookInput } from "../policy/policy.types.ts";
 import { asksIn } from "../tasks/questions.detect.ts";
@@ -105,14 +106,15 @@ async function stop(input: Input, env: Env, main: string | undefined): Promise<s
     }
     if (g.block) return JSON.stringify({ decision: "block", reason: g.block });
   }
-  await closeBoard(key, input, asksIn(str(input.last_assistant_message)));
+  // The gate above reads the reply raw; what reaches the owner from here on has no task markers.
+  await closeBoard(key, input, asksIn(takeMarks(str(input.last_assistant_message)).text));
   nudgeVoice(key, input);
   return "";
 }
 
 /** Queues one plain-words nudge for the next prompt when the reply is full of ids or jargon, or not in the owner's language. Never blocks. */
 function nudgeVoice(key: string, input: Input): void {
-  const reply = str(input.last_assistant_message);
+  const reply = takeMarks(str(input.last_assistant_message)).text;
   if (!reply) return;
   let found = lintVoice(reply);
   if (!found.fires) {

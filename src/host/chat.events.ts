@@ -5,6 +5,7 @@
  * The task and `/compact` parts live in `chat.events.tasks.ts`; worker, stream and user lines in `chat.events.map.ts`.
  */
 import { apiStatusOf, callUsageOf, contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
+import { takeBlockMarks, type TopicMark } from "../managers/topic.mark.ts";
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
 import type { TurnParts } from "../managers/turn.parts.ts";
@@ -49,7 +50,8 @@ export type UiEvent =
   | { type: "lifecycle"; commandUuid: string; state: string }
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
   /** `status`: the HTTP status of the API failure an `error` message reports (`apiStatusOf`). */
-  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; status?: number; model?: string }
+  /** `marks`: where each task's part of `text` begins (topic.mark.ts); absent when none. */
+  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; status?: number; model?: string; marks?: TopicMark[] }
   /** `images`: a tool's screenshots and other images; their base64 `data` is host-only (see `publicEvent`). */
   | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string; images?: EventImage[] }
   /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). `parts`: who wrote which part of `text`, for drawing it only. */
@@ -111,6 +113,8 @@ export type UiEvent =
  */
 export interface MapState {
   msgId: string;
+  /** The start of the streamed line, held while it may still be a task marker; null past it; unset at a line's start. */
+  held?: string | null;
   unknown: number;
   model?: string;
   compact?: { postTokens?: number };
@@ -295,7 +299,10 @@ function mapAny(m: unknown, st: MapState): UiEvent | null {
       return mapStream(j, st);
     case "assistant": {
       const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
-      const e: UiEvent = { type: "message", msgId: str(j.message?.id), text: textOf(content), toolUses: toolUsesOf(content) };
+      const { text, marks } = takeBlockMarks(content.map((b) => textOf([b])), "");
+      const e: UiEvent = { type: "message", msgId: str(j.message?.id), text, toolUses: toolUsesOf(content), ...(marks.length ? { marks } : {}) };
+      // The message holds the whole block: what is still held must not be streamed after it.
+      if (content.some((b) => b?.type === "text")) st.held = undefined;
       if (typeof j.error === "string") e.error = j.error;
       const status = apiStatusOf(j);
       if (status) e.status = status;

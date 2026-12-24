@@ -4,7 +4,10 @@ import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { explicitRef } from "../tasks/tasks.link.ts";
+import { parentOf } from "../tasks/tasks.mirror.ts";
 import { peerText } from "./peer.message.ts";
+import { takeBlockMarks, type TopicMark } from "./topic.mark.ts";
 import { IMAGE_MARK, toolImagesOf, userImagesOf } from "./transcript.images.ts";
 
 /** Bytes read per backwards step; a page never needs the whole file in memory. */
@@ -26,6 +29,8 @@ export interface UiMessage {
   role: "user" | "assistant";
   ts: string | null;
   text: string;
+  /** Where each task's part of `text` begins (topic.mark.ts); absent when none. */
+  marks?: TopicMark[];
   /** Names of the tools the assistant called in this entry. */
   tools: string[];
   /** Its Agent/Task calls (hand-offs to a worker), so a reloaded chat still shows who got which task; absent when none. */
@@ -39,7 +44,7 @@ export interface UiMessage {
 }
 
 /** One non-Agent tool call as a reloaded chat lists it. */
-export interface TranscriptStep { id: string; name: string; input: Record<string, string>; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[] }
+export interface TranscriptStep { id: string; name: string; input: Record<string, string>; /** The task the call names (`taskOf`). */ task?: number; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[] }
 /** Input fields a step line may show, first match wins (never a file's content or a prompt). */
 const STEP_KEYS = ["command", "file_path", "notebook_path", "pattern", "description", "url", "query"] as const;
 const STEP_INPUT_MAX = 300;
@@ -48,6 +53,8 @@ const STEP_INPUT_MAX = 300;
 export interface TranscriptAgentCall {
   id: string;
   input: { subagent_type?: string; description?: string; name?: string };
+  /** The task the call names (`taskOf`); read from the brief, which the page never gets. */
+  task?: number;
 }
 
 export interface TranscriptPage {
@@ -126,16 +133,25 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
   }
   if (e.type !== "assistant" || e.message?.model === "<synthetic>") return null;
   const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
-  const text = blocks.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n");
+  const { text, marks } = takeBlockMarks(blocks.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")), "\n");
   const uses = blocks.filter((b) => b?.type === "tool_use" && str(b.name));
   const tools = uses.map((b) => b.name as string);
-  const agents = uses.filter((b) => (b.name === "Agent" || b.name === "Task") && str(b.id)).map((b) => ({ id: b.id as string, input: agentInput(b.input) }));
+  const agents = uses.filter((b) => (b.name === "Agent" || b.name === "Task") && str(b.id)).map((b) => ({ id: b.id as string, input: agentInput(b.input), ...taskOf(b) }));
   const steps = uses.filter((b) => b.name !== "Agent" && b.name !== "Task" && str(b.id)).map((b): TranscriptStep => {
     const i: Json = b.input && typeof b.input === "object" ? b.input : {};
     const k = STEP_KEYS.find((x) => typeof i[x] === "string" && i[x]);
-    return { id: b.id as string, name: b.name as string, input: k ? { [k]: String(i[k]).slice(0, STEP_INPUT_MAX) } : {} };
+    return { id: b.id as string, name: b.name as string, input: k ? { [k]: String(i[k]).slice(0, STEP_INPUT_MAX) } : {}, ...taskOf(b) };
   });
-  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), tools, ...(agents.length ? { agents } : {}), ...(steps.length ? { steps } : {}) } : null;
+  const kept = marks.filter((m) => m.at < MAX_TEXT_CHARS);
+  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), ...(kept.length ? { marks: kept } : {}), tools,...(agents.length ? { agents } : {}), ...(steps.length ? { steps } : {}) } : null;
+}
+
+/** `{ task }` when a tool call names one: `task: T-n` or `parent: T-n` in what it says, else the task a filing merges into. */
+function taskOf(call: Json): { task?: number } {
+  const i = (call.input && typeof call.input === "object" ? call.input : {}) as Json;
+  const said = [i.description, i.prompt, i.message].filter((v) => typeof v === "string").join("\n");
+  for (const ref of [explicitRef(said), parentOf(said)]) if (ref && "id" in ref) return { task: ref.id };
+  return String(call.name).endsWith("__request_file") && Number.isInteger(i.into) ? { task: i.into } : {};
 }
 
 /** The card fields of an Agent/Task input (never the prompt, which can be long and private), each cut like message text. */
