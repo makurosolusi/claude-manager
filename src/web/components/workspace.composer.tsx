@@ -317,7 +317,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
-        {managerId && <PointingChip onRemoved={focusComposer} />}
+        {/* A quick question leaves the draft and the attachments in the box, and is filed as a question, not as a new request. */}
+        {managerId && <PointingChip onRemoved={focusComposer} onAsk={starting || blockedReason || readOnly ? undefined : (q) => { void onSend(q, [], true); focusComposer(); }} />}
         {managerId && (
           <div className="flex flex-col gap-2 px-3 pt-3 empty:hidden">
             <AcceptAllOf chat={managerId} open={accepting} onClose={(done) => { setAccepting(false); if (done) setText(""); focusComposer(); }} />

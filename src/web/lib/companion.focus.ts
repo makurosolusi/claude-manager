@@ -105,12 +105,12 @@ export function pickFocus(cands: readonly Pick0[], route: string, doc?: DocLike)
 export const focusLine = (c: FocusContext, sure = true): string => `Owner ${sure ? "is" : "may be"} pointing at: ${c.role} "${c.label.replace(/"/g, "'")}" on ${c.route} (ref ${c.ref})`;
 
 /** focusLine() as sendWorkspaceMessage puts it: bracketed, last in the message. */
-const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: [^"\n]+ "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
+const TRAILING_LINE = /(?:^|\n\n)\[(Owner (is|may be) pointing at: ([^"\n]+) "([^"\n]*)" on \/\S* \(ref [^\n]*\))\]$/;
 
 /** A sent message as the owner's own words and, apart, the pointing line that was added to it (null when there is none). */
-export function splitPointing(text: string): { text: string; pointing: { line: string; label: string; sure: boolean } | null } {
+export function splitPointing(text: string): { text: string; pointing: { line: string; role: string; label: string; sure: boolean } | null } {
   const m = TRAILING_LINE.exec(text);
-  return m ? { text: text.slice(0, m.index), pointing: { line: m[1]!, label: m[3]!, sure: m[2] === "is" } } : { text, pointing: null };
+  return m ? { text: text.slice(0, m.index), pointing: { line: m[1]!, role: m[3]!, label: m[4]!, sure: m[2] === "is" } } : { text, pointing: null };
 }
 
 const ASKS_SCREEN = /\b(?:(?:yang|tombol|bagian|tab|kotak|menu|kartu|baris|angka|tulisan|gambar|ikon|halaman) ini|di ?sini|what(?: is|'s) this|this (?:button|part|one|section|card|row|tab|icon|number|field|page|menu|chart)|here)\b/i;
@@ -153,6 +153,11 @@ export function setFocusPick(next: FocusContext | null): void {
 export function onFocusPick(fn: () => void): () => void {
   pickSubs.add(fn);
   return () => void pickSubs.delete(fn);
+}
+
+/** Points at a request from the progress card: it goes with his next message like any deliberate pick, replacing the one before. */
+export function pickTask(requestId: number, title: string): void {
+  setFocusPick({ ref: `task:T-${requestId}`, role: "task", label: clip(mask(squash(title))), route: routeNow(), from: "alt" });
 }
 
 let held: { guess: FocusContext | null; at: number } | null = null;

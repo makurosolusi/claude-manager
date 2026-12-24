@@ -8,13 +8,16 @@ import { TOPIC_COLOR, TopicTag } from "@/components/topic.tag.tsx";
 import { JourneyTimeline } from "@/components/workspace.journey.timeline.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import type { Act } from "@/lib/act.ts";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
+import { pickTask } from "@/lib/companion.focus.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { requestCostText } from "@/lib/message.fate.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { toggleTopic, useTopicFocus } from "@/lib/topic.focus.ts";
-import { JOURNEY_TONE, journeyWord, orderJourneys, progressOf, readFolded, saveFolded, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
+import { JOURNEY_TONE, journeyWord, orderJourneys, progressOf, readFolded, rowName, saveFolded, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -24,12 +27,14 @@ const SAY = words(
     asked: "You asked:", waiting: "Waiting on you", answer: "Answer below", steps: "Steps", more: "More below",
     details: (name: string) => `Details of ${name}`, moreRows: (n: number) => `${n} more`, fewer: "Show fewer",
     minimise: "Minimise to one line", expand: "Show the running requests",
+    ask: "Ask", askAbout: (name: string) => `Ask about: ${name}`,
   },
   {
     region: "Permintaan Anda", cost: "Perkiraan dari harga token, termasuk pembantu. Bukan tagihan Anda.",
     asked: "Anda meminta:", waiting: "Menunggu Anda", answer: "Jawab di bawah", steps: "Langkah", more: "Masih ada di bawah",
     details: (name) => `Rincian ${name}`, moreRows: (n) => `${n} lagi`, fewer: "Tampilkan lebih sedikit",
     minimise: "Kecilkan jadi satu baris", expand: "Tampilkan lagi permintaan yang berjalan",
+    ask: "Tanya", askAbout: (name) => `Tanya tentang: ${name}`,
   },
 );
 
@@ -73,7 +78,7 @@ function RowText({ j, topic, word, hidePaths }: { j: Journey; topic: Topic | und
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="flex min-w-0 items-center gap-2">
-        <TopicTag topic={topic ?? { name: j.title }} hidePaths={hidePaths} className="flex-1 text-sm" />
+        <TopicTag topic={{ ...topic, name: rowName(j.title, topic?.name) }} hidePaths={hidePaths} className="flex-1 text-sm" />
         <StateMark j={j} />
         <ToneBadge tone={waiting ? "warning" : JOURNEY_TONE[j.state]} className="shrink-0">{waiting ? journeyWord("waiting") : word ?? journeyWord(j.state)}</ToneBadge>
       </span>
@@ -95,9 +100,10 @@ function RowText({ j, topic, word, hidePaths }: { j: Journey; topic: Topic | und
  * measured time left and what waits on him. Text is masked in privacy mode (the host does not). Nothing live, nothing drawn.
  * Only his click minimises it to one line or opens it again (remembered in this browser): its size never follows scroll or pointer.
  * `team` (phones): how many work, in place of the state word, and the team under the steps; `onShown` says whether the card is there to hold it.
+ * `onAsk` offers "Ask" per request (on phones in its details): the request is pointed at for his next message and `onAsk` opens the box.
  */
-export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, defaultOpen = false, team, onShown }: {
-  journeys: readonly Journey[] | undefined; topics?: readonly Topic[]; hidePaths: boolean | undefined; onAnswer?: () => void; chatId?: string;
+export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chatId, defaultOpen = false, team, onShown }: {
+  journeys: readonly Journey[] | undefined; topics?: readonly Topic[]; hidePaths: boolean | undefined; onAnswer?: () => void; onAsk?: () => void; chatId?: string;
   defaultOpen?: boolean; team?: { word: string; node: ReactNode }; onShown?: (shown: boolean) => void;
 }) {
   const list = orderJourneys(journeys);
@@ -114,6 +120,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
   const checkMore = () => { const el = body.current; setMore(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > END_SLACK_PX); };
   const [folded, setFolded] = useState(readFolded);
   const toggle = useRef<HTMLButtonElement>(null);
+  const readOnly = useWriteMode() === false;
   useEffect(checkMore, [open, folded, j, allEvents, allRows]);
   const shown = !!j;
   useEffect(() => { onShown?.(shown); return () => onShown?.(false); }, [onShown, shown]);
@@ -122,6 +129,10 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
   const mask = (t: string) => taskText(t, hidePaths);
   const eta = timeText(j);
   const topicOf = (o: Journey) => topics?.find((t) => t.id === o.requestId);
+  const nameOf = (o: Journey) => rowName(o.title, topicOf(o)?.name);
+  const askButton = (o: Journey, className: string) => onAsk && !readOnly && (
+    <Button type="button" size="xs" variant="outline" className={className} aria-label={tx.askAbout(mask(nameOf(o)))} onClick={() => { pickTask(o.requestId, o.title); onAsk(); }}>{tx.ask}</Button>
+  );
   // The button he pressed is gone after the change: the keyboard focus moves to the one that undoes it.
   const fold = (next: boolean) => {
     flushSync(() => setFolded(next));
@@ -135,7 +146,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
         <button ref={toggle} type="button" aria-expanded={false} aria-label={tx.expand} title={tx.expand} onClick={() => fold(false)}
           className={cn("flex min-w-0 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", THIN, FOCUS, "focus-visible:-outline-offset-2")}>
           <StateMark j={first} />
-          <TopicTag topic={topicOf(first) ?? { name: first.title }} hidePaths={hidePaths} className="flex-1 text-xs text-muted-foreground" />
+          <TopicTag topic={{ ...topicOf(first), name: nameOf(first) }} hidePaths={hidePaths} className="flex-1 text-xs text-muted-foreground" />
           {list.length > 1 && <span className="shrink-0 text-xs text-muted-foreground">+{list.length - 1}</span>}
           <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </button>
@@ -159,7 +170,8 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
                 className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 min-h-11 text-left hover:bg-surface-hover", focus === o.requestId && "bg-accent", FOCUS, "focus-visible:-outline-offset-2")}>
                 <RowText j={o} topic={topicOf(o)} hidePaths={hidePaths} word={team && list.length === 1 && o.state === "working" ? team.word : undefined} />
               </button>
-              <button type="button" aria-expanded={open && o === j} aria-controls={bodyId} aria-label={tx.details(mask(topicOf(o)?.name ?? o.title))} onClick={() => toggleDetails(o)} className={SIDE_BUTTON}>
+              {askButton(o, "max-sm:hidden")}
+              <button type="button" aria-expanded={open && o === j} aria-controls={bodyId} aria-label={tx.details(mask(nameOf(o)))} onClick={() => toggleDetails(o)} className={SIDE_BUTTON}>
                 <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", open && o === j && "rotate-90")} />
               </button>
               {i === 0
@@ -180,7 +192,10 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
         )}
         <div id={bodyId} hidden={!open} aria-live="polite" className="border-t">
           <div className="flex flex-col gap-3 px-3 py-3">
-            <p className="text-sm font-medium break-words">{mask(j.title)}</p>
+            <div className="flex min-w-0 items-start gap-2">
+              <p className="min-w-0 flex-1 text-sm font-medium break-words">{mask(j.title)}</p>
+              {askButton(j, "max-sm:min-w-11")}
+            </div>
             <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
               <span>{stepsText(j)}</span>
               {eta && <span><span aria-hidden>· </span>{eta}</span>}

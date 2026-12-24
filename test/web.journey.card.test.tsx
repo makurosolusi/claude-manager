@@ -94,7 +94,7 @@ describe("JourneyCard", () => {
   });
   test("percent counts finished steps only; without a step under way the state is named", () => {
     const j = journey({ steps: [{ title: "A", state: "done" }, { title: "B", state: "done" }, { title: "C", state: "next" }], done: 2, state: "paused" });
-    expect(progressOf(j)).toEqual({ percent: 67, text: "67% · step 3 of 3 · Paused" });
+    expect(progressOf(j)).toEqual({ percent: 67, text: "67% · 2 of 3 done" });
   });
   test("the chosen request is pressed", () => {
     focusTopic("chat-row", 1);

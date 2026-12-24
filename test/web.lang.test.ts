@@ -212,6 +212,7 @@ const DONE: readonly string[] = [
   "components/panel.section.tsx",
   "components/people.list.tsx",
   "components/people.view.tsx",
+  "components/pointing.chip.tsx",
   "components/policy.authority.scope.tsx",
   "components/policy.authority.tsx",
   "components/policy.decisions.tsx",

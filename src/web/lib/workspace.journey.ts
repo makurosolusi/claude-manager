@@ -38,8 +38,13 @@ export function progressOf(j: Journey): { percent: number | null; text: string }
   }
   const percent = Math.round((j.done / j.total) * 100);
   const current = j.steps.find((s) => s.state === "now") ?? j.steps.find((s) => s.state === "checking");
-  return { percent, text: `${percent}% · ${SAY().stepOf(Math.min(j.done + 1, j.total), j.total)} · ${current?.title ?? journeyWord(j.state)}` };
+  // With nothing under way the row's badge already says the state: the line says how much is finished.
+  return { percent, text: `${percent}% · ${current ? `${SAY().stepOf(Math.min(j.done + 1, j.total), j.total)} · ${current.title}` : SAY().progress(j.done, j.total)}` };
 }
+
+/** The name on a request's row: a given short name, else the whole title (the host's fallback name is its first words, cut mid-phrase). */
+export const rowName = (title: string, name: string | undefined): string =>
+  !name || title.replace(/\s+/g, " ").trim().startsWith(name) ? title : name;
 
 export const stepWord = (state: JourneyStepState): string => SAY().step[state];
 export const journeyWord = (state: Journey["state"]): string => SAY().journey[state];
