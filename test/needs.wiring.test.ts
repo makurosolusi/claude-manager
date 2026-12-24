@@ -66,6 +66,7 @@ const telegram = (p: Phone) => ({
       callbacks: {
         issue: (action, target) => { const nonce = `n${p.grants.size}`; p.grants.set(nonce, { nonce, action, target, chatId: 42, messageId: 1 } as CallbackGrant); return nonce; }, bind: () => undefined,
         redeem: (q) => { const g = p.grants.get(q.data ?? "") ?? null; p.grants.delete(q.data ?? ""); return g; },
+        peek: (q) => p.grants.get(q.data ?? "") ?? null,
       },
       token: { state: () => "ok", read: async () => `123456789:${"A".repeat(35)}`, set: async () => { throw new Error("not used"); }, remove: async () => false, markDead: () => undefined },
       outbox: { push: (i) => (p.got.push(i), true), start: () => undefined, stop: async () => undefined, size: () => 0 },

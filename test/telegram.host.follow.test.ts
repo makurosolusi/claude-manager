@@ -31,7 +31,7 @@ function start(o: { afk?: boolean; settings?: Partial<TelegramSettings> } = {}) 
         enqueue: () => 1, due: () => [], retry: () => undefined, finish: () => undefined, sent: () => null, size: () => 0, prune: () => undefined, close: () => undefined },
       pairing: { open: () => { throw new Error("not used"); }, offer: () => null, claim: () => null, candidate: () => null, confirm: () => OWNER, owner: () => OWNER, unpair: () => null,
         isOwner: (f, chat) => f?.id === OWNER.userId && chat.id === OWNER.chatId },
-      callbacks: { issue: (a, t) => `${a}:${t}`, bind: () => undefined, redeem: () => null },
+      callbacks: { issue: (a, t) => `${a}:${t}`, bind: () => undefined, redeem: () => null, peek: () => null },
       token: { state: () => "ok", read: async () => FAKE_TOKEN, set: async () => { throw new Error("not used"); }, remove: async () => false, markDead: () => undefined },
       outbox: { push: (i) => (pushed.push({ ...i, text: i.text.replace(MD_MARK, "") }), true), start: () => undefined, stop: async () => undefined, size: () => pushed.length },
       poller: { start: () => undefined, stop: async () => undefined, lastPollAt: () => null, conflict: () => false },

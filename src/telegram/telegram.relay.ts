@@ -65,6 +65,8 @@ export interface RelayDeps {
   resend?: (managerId: string, text: string, uuid: string) => void | Promise<void>;
   log?: (line: string) => void;
   persist?: Pick<PendingStore, "save" | "remove">;
+  /** The Listen button and spoken-note key of an answer (telegram.voice.send.ts). */
+  voice?: (text: string, spoken: boolean) => Pick<OutItem, "buttons" | "dedupe">;
 }
 
 /** A tracked owner message that is still waiting for its answer (for the silence watchdog). */
@@ -79,6 +81,8 @@ interface Track {
   question: string;
   /** The question was already sent again once. */
   asked: boolean;
+  /** He sent it as a voice note: the answer is also spoken. */
+  spoken?: boolean;
   uuid: string;
   /** The turn of this message started (its `user` event was seen). */
   active: boolean;
@@ -100,7 +104,7 @@ interface Track {
 
 export interface TelegramRelay extends RelayRecovery {
   /** Follows the turn of message `uuid` (the owner's `question`), just sent to `managerId`; `prior` = it was stored before a host restart (no ack). */
-  track(managerId: string, uuid: string, question?: string, prior?: { key: string; since: number; asked: boolean }): void;
+  track(managerId: string, uuid: string, question?: string, prior?: { key: string; since: number; asked: boolean; spoken?: boolean }, spoken?: boolean): void;
   /** Owner messages still waiting for an answer. */
   pending(): PendingMessage[];
   /** What the manager's running turn is about (its prompt, shortened); null when idle or unknown. */
@@ -186,9 +190,9 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     if (!keep) d.persist?.remove(t.key);
     if (t.active) d.follow?.turn(t.managerId, false);
   };
-  const finish = (t: Track, text: string) => {
+  const finish = (t: Track, text: string, voice?: Pick<OutItem, "buttons" | "dedupe">) => {
     drop(t);
-    d.push(reply(text));
+    d.push({ ...reply(text), ...voice });
   };
   const ofManager = (id: string) => [...tracks.values()].filter((t) => t.managerId === id);
 
@@ -201,6 +205,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   /** Turn `uuid` of `managerId` brings kept messages again (`of` = the uuids they had): the first one is followed there, its answer is the others' too. */
   function comeBack(managerId: string, uuid: string, of: readonly string[]): void {
     const [t, ...rest] = of.flatMap((u) => tracks.get(u) ?? []);
+    if (t && rest.some((x) => x.spoken)) t.spoken = true;
     rest.forEach((x) => drop(x));
     if (!t) return;
     tracks.delete(t.uuid);
@@ -236,7 +241,8 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     if (t.prior && last.length <= REFUSAL_MAX_CHARS && TOO_LONG_RE.test(last)) return keep(t), true; // read back from the transcript: a refusal, not an answer
     if (!answer && !t.asked && t.question && d.resend) return askAgain(t, name), true;
     if (answer) remember(managerId, answer, t.msgs);
-    finish(t, answer ? phone(relayText(answer, lang())) : say().noAnswer(name));
+    if (answer) finish(t, phone(relayText(answer, lang())), d.voice?.(relayText(answer, lang()), t.spoken === true));
+    else finish(t, say().noAnswer(name));
     return true;
   }
 
@@ -257,10 +263,10 @@ export function createRelay(d: RelayDeps): TelegramRelay {
   }
 
   return {
-    track(managerId, uuid, question = "", prior) {
+    track(managerId, uuid, question = "", prior, spoken = prior?.spoken) {
       rest = null; // a new turn: the old answer's rest is stale
       if (question) lastOwner = question;
-      const t: Track = { managerId, key: prior?.key ?? uuid, since: prior?.since ?? now(), question, asked: prior?.asked ?? false, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ...(prior ? { prior: true as const } : {}), ack: undefined, giveUp: undefined };
+      const t: Track = { managerId, key: prior?.key ?? uuid, since: prior?.since ?? now(), question, asked: prior?.asked ?? false, uuid, active: false, msgs: [], events: [], tools: [], retried: false, ...(prior ? { prior: true as const } : {}), ...(spoken ? { spoken } : {}), ack: undefined, giveUp: undefined };
       // Unanswered after RELAY_ACK_MS: say what the manager is busy with (the turn that was running when the message came in).
       if (!prior) t.ack = setTimer(() => {
         if (tracks.get(t.uuid) !== t) return;

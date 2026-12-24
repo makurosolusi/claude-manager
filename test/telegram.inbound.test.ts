@@ -38,6 +38,7 @@ function setup(o: { target?: string | null; recordOrder?: (session: string, text
   const callbacks: TelegramCallbacks = {
     issue: (action, target) => { const n = `n${issued.size + 1}`; issued.set(n, { action, target, used: false }); return n; },
     bind: () => undefined,
+    peek: () => null,
     redeem: (q) => {
       const g = q.data ? issued.get(q.data) : undefined;
       if (!g || g.used) return null;

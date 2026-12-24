@@ -37,7 +37,7 @@ function fakes(o: { token?: string | null; paired?: boolean; offer?: boolean } =
         enqueue: () => 1, due: () => [], retry: () => undefined, finish: () => undefined, sent: () => null, size: () => 0, prune: () => undefined, close: () => undefined },
       pairing: { open: (bot) => ({ code: "c", link: `https://t.me/${bot}?start=c`, expiresAt: 5 }), offer: () => (o.offer ? OFFER : null), claim: () => null,
         candidate: () => (o.offer ? CANDIDATE : null), confirm: () => ((confirmed = true), owner), owner: () => (paired ? owner : null), unpair: () => (order.push("unpair"), (paired = false), owner), isOwner: (f) => paired && f?.id === owner.userId },
-      callbacks: { issue: (a, t) => `${a}:${t}`, bind: (nonces, _c, messageId) => void bound.push({ nonces, messageId }), redeem: () => null },
+      callbacks: { issue: (a, t) => `${a}:${t}`, bind: (nonces, _c, messageId) => void bound.push({ nonces, messageId }), redeem: () => null, peek: () => null },
       token: { state: () => (token ? "ok" : "missing"), read: async () => token, set: async () => ((token = FAKE_TOKEN), { id: 1, username: "my_bot", name: "Bot" }),
         remove: async () => (order.push("remove"), (token = null), true), markDead: () => state.set("tokenState", "dead") },
       outbox: { push: (i) => (pushed.push(i), true), start: () => void loops.outbox++, stop: async () => void loops.stopped++, size: () => pushed.length },
