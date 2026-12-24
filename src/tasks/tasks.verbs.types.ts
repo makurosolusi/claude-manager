@@ -1,7 +1,7 @@
 import type { DecisionAct, RequestDecision, RequestDetail, RequestsPage } from "./requests.types.ts";
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 import type { HostSample } from "./tasks.usual.ts";
-import type { TimelineKind, TimelinePage, TimelineProject } from "./timeline.types.ts";
+import type { TimelineFilter, TimelineKind, TimelinePage, TimelineProject } from "./timeline.types.ts";
 
 /** Filters and keyset cursor of `tasks.list`; `agent` matches the assignee name or role, `q` the title. */
 export interface TasksListArgs {
@@ -28,7 +28,7 @@ export interface RequestsVerbs {
   /** Every request the owner gave in the project (a DB key), or with `all` in every project not hidden, in whole days of `tz`; `before` is the previous page's `next`. */
   "tasks.requests": { args: { project?: string; all?: true; tz: string; before?: string }; result: RequestsPage };
   /** One project's requests or tasks with their whole life, of the rows that lived in `from`..`to`; `cursor` is the previous page's `next`. */
-  "tasks.timeline": { args: { project: string; kind: TimelineKind; from: number; to: number; cursor?: string }; result: TimelinePage };
+  "tasks.timeline": { args: { project: string; kind: TimelineKind; from: number; to: number; cursor?: string; state?: TimelineFilter }; result: TimelinePage };
   /** One summary line per project not hidden. */
   "tasks.timeline.projects": { args: { kind: TimelineKind; from: number; to: number }; result: { projects: TimelineProject[] } };
   /** One owner request's journey and messages; 404 for any other task. */

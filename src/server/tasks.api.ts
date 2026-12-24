@@ -1,6 +1,7 @@
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
+import { TIMELINE_FILTERS } from "../tasks/timeline.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
 import { callerOfRequest } from "./access.guard.ts";
@@ -89,7 +90,9 @@ function timelinePlan(path: string, q: URLSearchParams): { verb: string; args: u
   const to = uint(q.get("to"));
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from! >= to!) return fail("from and to must be whole epoch milliseconds with from before to");
   if (path === TIMELINE_PROJECTS) return { verb: "tasks.timeline.projects", args: { kind, from, to } };
-  return { verb: "tasks.timeline", args: { project, kind, from, to, cursor: q.get("cursor") ?? undefined } };
+  const state = q.get("state") ?? undefined;
+  if (state !== undefined && !TIMELINE_FILTERS.some((s) => s === state)) return fail("state must be open, done or cancelled");
+  return { verb: "tasks.timeline", args: { project, kind, from, to, cursor: q.get("cursor") ?? undefined, state } };
 }
 
 function readPlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {

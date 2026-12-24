@@ -18,6 +18,8 @@ export interface TimelineTaskInput {
   /** When a closed task was closed, null while open; only read when there is no history. */
   closedAt: number | null;
   assigneeName: string | null;
+  /** The status now; speaks for the present when the history does not reach it. */
+  status?: TaskStatus;
   /** Oldest first. */
   history: TimelineHistoryInput[];
   runs: TimelineRunInput[];
@@ -94,20 +96,34 @@ interface Replayed { input: TimelineTaskInput; snaps: Snap[] }
 const replayed = (input: TimelineTaskInput): Replayed => ({ input, snaps: replay(input) });
 const snapAt = (r: Replayed, at: number): Snap => r.snaps.findLast((s) => s.at <= at) ?? r.snaps[0]!;
 
+/** The state of a step or a plain task that is open in `status`. */
+function plainState(input: TimelineTaskInput, status: TaskStatus, { assigneeName, held }: Snap, at: number): TimelineState | null {
+  if (held && status === "backlog") return held;
+  const word = stepState({ status, parked: isParked({ assigneeName }) || askedAt(input, at) > 0 }, input.runs.some((r) => liveAt(r, at)));
+  return word && STEP_WORD[word];
+}
+
+/** For an open task whose history never says its status: what it is now. Its past stays unknown. */
+function presentOf(task: Replayed, now: number): TimelineCurrentInput | undefined {
+  const { status } = task.input;
+  const snap = snapAt(task, now);
+  if (snap.status !== null || !status || !isOpen(status)) return undefined;
+  const state = plainState(task.input, status, snap, now);
+  return state ? { state, since: null } : undefined;
+}
+
 /** The state from `at` on; null = closed, so the bar has a gap there. `steps` is null for a step or a plain task. */
 function stateAt(task: Replayed, steps: Replayed[] | null, at: number): TimelineState | null {
-  const { status, assigneeName, held } = snapAt(task, at);
+  const snap = snapAt(task, at);
+  const { status, assigneeName, held } = snap;
   if (status === null) {
     const closed = task.input.history.length === 0 && task.input.closedAt !== null && task.input.closedAt <= at;
     return closed ? null : "unknown";
   }
   if (!isOpen(status)) return null;
+  if (!steps) return plainState(task.input, status, snap, at);
   if (held && status === "backlog") return held;
   const live = task.input.runs.some((r) => liveAt(r, at));
-  if (!steps) {
-    const word = stepState({ status, parked: isParked({ assigneeName }) || askedAt(task.input, at) > 0 }, live);
-    return word && STEP_WORD[word];
-  }
   const there = steps.filter((s) => s.input.createdAt <= at);
   const facts = there.flatMap((s) => {
     const snap = snapAt(s, at);
@@ -172,7 +188,8 @@ function lifeOf(task: Replayed, steps: Replayed[] | null, now: number, firstMess
     const state = stateAt(task, steps, from);
     if (state !== null) add(pieces, from, bounds[i + 1] ?? null, state);
   });
-  if (input.current) applyCurrent(pieces, input.current, now);
+  const current = input.current ?? (steps ? undefined : presentOf(task, now));
+  if (current) applyCurrent(pieces, current, now);
   return { pieces, marks: marksOf(input.history) };
 }
 

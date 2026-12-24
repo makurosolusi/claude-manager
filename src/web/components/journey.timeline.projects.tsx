@@ -1,9 +1,10 @@
 // The timeline of all projects: one summary line per project, which opens to that project's timeline.
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { TimelineProject, TimelineRow } from "../../tasks/timeline.types.ts";
+import type { TimelineProject, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
 import type { ProjectPlace } from "../../tasks/requests.types.ts";
-import { JourneyTimeline, RangeBar, TimelineFailed, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
+import { STATE_ICON } from "@/components/journey.timeline.row.tsx";
+import { JourneyTimeline, Legend, RangeBar, TimelineFailed, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { readTimelineProjects, TIMELINE_POLL_MS } from "@/lib/journey.timeline.client.ts";
@@ -68,6 +69,12 @@ function Projects(props: JourneyProjectsProps & Choices & { span: Span; live: bo
         const open = chosen.get(root) ?? first.includes(root);
         return <Project key={root} {...props} project={project} open={open} onToggle={() => onChoose(root, !open)} />;
       })}
+      {read.data.length > 0 && (
+        <>
+          <p className="text-xs text-muted-foreground">{t.notRecorded}</p>
+          <Legend states={Object.keys(STATE_ICON) as TimelineState[]} />
+        </>
+      )}
     </div>
   );
 }
@@ -92,7 +99,7 @@ function Project({ project, open, onToggle, kind, range, onRange, hidePaths, ren
       </div>
       <div id={id} hidden={!open} className="min-w-0">
         {open && (
-          <JourneyTimeline project={place.root} kind={kind} range={range} onRange={onRange} hidePaths={hidePaths} bar={false}
+          <JourneyTimeline project={place.root} kind={kind} range={range} onRange={onRange} hidePaths={hidePaths} bar={false} notes={false}
             renderDetails={renderDetails && ((row) => renderDetails(row, place))}
             onAskFor={onAskFor && ((row) => onAskFor(row, place))}
             onOpen={onOpen && ((row) => onOpen(row, place))} />
