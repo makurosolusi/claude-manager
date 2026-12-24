@@ -25,12 +25,12 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
   const leave = <A extends unknown[]>(fn?: (...a: A) => void) => fn && ((...a: A) => { layer?.close(); fn(...a); });
   const run = { ...data.run, onOpenShell: leave(data.run.onOpenShell), onOpenWorker: leave(data.run.onOpenWorker) };
   const team = data.team && { ...data.team, onOpenWorker: leave(data.team.onOpenWorker), onJump: leave(data.team.onJump) };
+  const onAsk = data.onAsk && (() => { flushSync(() => layer?.close()); data.onAsk!(); });
   switch (id) {
     case "now": return <><NowBody run={run} team={team} panel />{team && <TeamView {...team} className="w-full rounded-lg border" />}</>;
-    case "requests": return <RequestsView project={data.root} hidePaths={data.hidePaths} readOnly={data.run.readOnly === true}
-      onAsk={data.onAsk && (() => { flushSync(() => layer?.close()); data.onAsk!(); })} />;
+    case "requests": return <RequestsView project={data.root} hidePaths={data.hidePaths} readOnly={data.run.readOnly === true} onAsk={onAsk} />;
     case "browser": return <BrowserPanel />;
-    case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} roomy />;
+    case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} onAsk={data.run.readOnly ? undefined : onAsk} roomy />;
     case "people": return <PeoplePanel />;
     case "coming": return <ComingPanel />;
     case "learning": return <LearningPanel />;

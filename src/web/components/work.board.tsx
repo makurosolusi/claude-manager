@@ -4,6 +4,9 @@ import type { Board, Debt, NowRow, Step, StepState } from "../../board/board.typ
 import { WorkCard } from "@/components/work.card.tsx";
 import { DebtLine, debtLine } from "@/components/work.card.debt.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { pickTask } from "@/lib/companion.focus.ts";
+import { words } from "../../lang/lang.ts";
 import { timeTone } from "@/components/worker.watch.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -66,15 +69,30 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
 
 const taskMeta = (s: Step) => [s.owner, s.state === "blocked" ? s.why : undefined].filter(Boolean).join(" · ");
 
-/** One task as a link to the Tasks tab: state badge, id, text, owner and why it is blocked. */
-export function StepItem({ step: s }: { step: Step }) {
+const ASK_SAY = words(
+  { ask: "Ask", askAbout: (title: string) => `Ask about: ${title}` },
+  { ask: "Tanya", askAbout: (title) => `Tanya tentang: ${title}` },
+);
+
+/** Points his next message at this task and opens the message box. Nothing without `onAsk` (read-only, no open chat) or a task number. */
+export function AskTask({ step, onAsk }: { step: Pick<Step, "id" | "text">; onAsk?: () => void }) {
+  const id = Number(/^(?:T-)?(\d+)$/.exec(step.id)?.[1]);
+  if (!onAsk || !id) return null;
+  const t = ASK_SAY();
+  const title = stripTaskId(step.text);
+  return <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={t.askAbout(title)} onClick={() => { pickTask(id, title); onAsk(); }}>{t.ask}</Button>;
+}
+
+/** One task as a link to the Tasks tab (state badge, id, text, owner and why it is blocked), with Ask beside it. */
+export function StepItem({ step: s, onAsk }: { step: Step; onAsk?: () => void }) {
   const taskHref = useTaskHref();
   return (
-    <li className="min-w-0">
-      <a href={taskHref(s.id)} className={`flex min-h-8 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
+    <li className="flex min-w-0 items-center gap-1.5">
+      <a href={taskHref(s.id)} className={`flex min-h-8 min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11 ${FOCUS}`}>
         <span className="flex min-w-0 items-center gap-1.5"><ToneBadge tone={STATE_LABEL[s.state].tone} className="shrink-0">{STATE_LABEL[s.state].label}</ToneBadge><span title={stripTaskId(s.text)} className={`min-w-0 truncate ${s.state === "done" ? "text-muted-foreground line-through" : ""}`}>{stripTaskId(s.text)}</span></span>
         {(s.owner || (s.state === "blocked" && s.why)) && <span title={taskMeta(s)} className="truncate pl-1 text-xs text-muted-foreground">{taskMeta(s)}</span>}
       </a>
+      <AskTask step={s} onAsk={onAsk} />
     </li>
   );
 }
@@ -116,7 +134,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
 }
 
 /** The board's sections: Now, Tasks, Debt and the last card. `roomy` (the expanded panel) lays them out in two columns where there is room. */
-export function BoardBody({ board, loading, error, shells = [], onOpenShell, roomy = false }: Pick<Props, "board" | "loading" | "error" | "shells" | "onOpenShell"> & { roomy?: boolean }) {
+export function BoardBody({ board, loading, error, shells = [], onOpenShell, roomy = false, onAsk }: Pick<Props, "board" | "loading" | "error" | "shells" | "onOpenShell"> & { roomy?: boolean; onAsk?: () => void }) {
   return (
     <>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the board: {error}</p>}
@@ -125,7 +143,7 @@ export function BoardBody({ board, loading, error, shells = [], onOpenShell, roo
         <div className={roomy ? "grid gap-6 lg:grid-cols-2" : "contents"}>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
             <Section title="Now" count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">Nothing is running.</p>}</Section>
-            <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
+            <Section title="Tasks" count={board.steps.length}>{board.steps.length ? <ul className="flex flex-col">{board.steps.map((s) => <StepItem key={s.id} step={s} onAsk={onAsk} />)}</ul> : <p className="text-sm text-muted-foreground">No tasks yet.</p>}</Section>
           </div>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
             <Section title="Debt" count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => (d.kind === "unverified" ? <DebtLine key={i} debt={d} at={board.at} /> : <li key={i} className="text-sm break-words">{labelled(d)}</li>))}</ul> : <p className="text-sm text-muted-foreground">No debt.</p>}</Section>

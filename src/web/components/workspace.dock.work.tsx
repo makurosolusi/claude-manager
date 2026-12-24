@@ -5,7 +5,8 @@ import { ActMark } from "@/components/act.mark.tsx";
 import { TopicTag, topicOfStep } from "@/components/topic.tag.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { useTaskHref } from "@/components/work.board.tsx";
+import { AskTask, useTaskHref } from "@/components/work.board.tsx";
+import { rowName } from "@/lib/workspace.journey.ts";
 import { cardCount, countedWords, type CardCount } from "@/components/workspace.dock.cards.tsx";
 import { type DoneRow, loadWorkPart, saveWorkPart, useDoneTasks, WORK_PARTS, type WorkPart } from "@/components/workspace.dock.work.tabs.ts";
 import { cn } from "@/lib/cn.ts";
@@ -80,21 +81,22 @@ function checkRow(s: Step, his: boolean): Row {
 }
 
 /** One task row, a link to the Tasks tab. `live`: the working picture (in progress). */
-function WorkRow({ step, reason, tone, live = false, topic }: Omit<Row, "key">) {
+function WorkRow({ step, reason, tone, live = false, topic, onAsk }: Omit<Row, "key"> & { onAsk?: () => void }) {
   const taskHref = useTaskHref();
   const Icon = tone && TONE_ICON[tone];
   const title = stripTaskId(step.text);
   return (
-    <li className="min-w-0">
-      <a href={taskHref(step.id)} className={cn("flex min-h-8 min-w-0 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11", FOCUS)}>
+    <li className="flex min-w-0 items-center gap-1 pr-2">
+      <a href={taskHref(step.id)} className={cn("flex min-h-8 min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11", FOCUS)}>
         <span title={title} className="line-clamp-2 min-w-0 break-words">{title}</span>
-        {topic && <TopicTag topic={topic} hidePaths={undefined} className="text-xs" />}
+        {topic && <TopicTag topic={topic} hidePaths={undefined} className="text-xs" dotOnly={rowName(title, topic.name) === title} />}
         <span className={cn("flex min-w-0 items-center gap-1 text-xs", tone ? TONE_CLASSES[tone].text : "text-muted-foreground")}>
           {Icon && <Icon aria-hidden className="size-3.5 shrink-0 self-start" />}
           {live && <><ActMark act="think" size={12} /><span className="sr-only">{SAY().live}</span></>}
           <span title={reason} className={cn("min-w-0", tone ? "line-clamp-2 break-words" : "truncate")}>{reason}</span>
         </span>
       </a>
+      <AskTask step={step} onAsk={onAsk} />
     </li>
   );
 }
@@ -107,11 +109,11 @@ export const endedLine = (d: Pick<DoneRow, "cancelled" | "at">, now: number) => 
 };
 
 /** A capped list of rows with "Show more (N left)" under it. */
-function RowList({ label, rows }: { label: string; rows: Row[] }) {
+function RowList({ label, rows, onAsk }: { label: string; rows: Row[]; onAsk?: () => void }) {
   const list = useShowMore(rows, { initial: PART_TOP, step: SHOW_MORE_WIDGET });
   return (
     <>
-      <ul aria-label={label} className="-mx-2 flex min-w-0 flex-col">{list.visible.map(({ key, ...r }) => <WorkRow key={key} {...r} />)}</ul>
+      <ul aria-label={label} className="-mx-2 flex min-w-0 flex-col">{list.visible.map(({ key, ...r }) => <WorkRow key={key} {...r} onAsk={onAsk} />)}</ul>
       <ShowMore left={list.left} onMore={list.more} className="-mx-2" />
     </>
   );
@@ -125,7 +127,7 @@ const CHIP = "inline-flex h-7 items-center rounded-full border px-2.5 text-xs ta
 const firstPart = (w: ReturnType<typeof workSummary>): WorkPart | null => WORK_PARTS.find((id) => w[id].length > 0) ?? null;
 
 /** Work: one line on the team's queue, then its parts as buttons that wrap (none is ever cut off); the open one lists its tasks. */
-export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => void }) {
+export function WorkBody({ board, onAsk }: { board: Board | null; onOpenBoard?: () => void; onAsk?: () => void }) {
   const [chosen, setPart] = useState(loadWorkPart);
   const tasksLink = useTasksLink();
   const his = finishedIds(useNeeds().view);
@@ -158,7 +160,7 @@ export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => v
           </button>
         ))}
       </div>
-      {open && (rows[open].length ? <RowList key={open} label={t.parts[open]} rows={tagged(rows[open])} />
+      {open && (rows[open].length ? <RowList key={open} label={t.parts[open]} rows={tagged(rows[open])} onAsk={onAsk} />
         : <p className="text-xs text-muted-foreground">{fetched.error ? t.failed(fetched.error) : t.nothing}</p>)}
       {open && <a href={tasksLink({ status: WORK_STATUSES[open] })} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>{t.all}</a>}
     </>
