@@ -6,6 +6,9 @@ import { dbPath } from "../app.paths.ts";
 /** One migration step: SQL, or code when it needs a conditional SQLite cannot express (no ADD COLUMN IF NOT EXISTS). */
 type Migration = string | ((db: Database) => void);
 
+/** Days a tool call keeps its `detail` (as the policy audit keeps its rows). */
+export const CALL_DETAIL_DAYS = 30;
+
 // Append-only: entry i migrates user_version i -> i+1. Never edit a shipped entry.
 const MIGRATIONS: Migration[] = [
   `
@@ -110,6 +113,17 @@ const MIGRATIONS: Migration[] = [
   );
   CREATE INDEX IF NOT EXISTS forgotten_spend_session ON forgotten_spend(session_id, ts);
   `,
+  (db) => {
+    // v3.32.0: the work log could not say what a call touched or whether it failed. `detail` (JSON of project, target,
+    // redacted command; NULL = not recorded) follows `logDetail`; `failed` is 0, 1 or NULL = unknown. Only files changed in
+    // the last CALL_DETAIL_DAYS are marked for re-reading (ino = -1); sync spreads that over several ticks.
+    // Rollback: binaries older than 3.32.0 refuse a schema v9 DB (guard in openDb); ALTER TABLE tool_calls DROP COLUMN detail,
+    // DROP COLUMN failed plus PRAGMA user_version = 8 downgrades, losing only those two.
+    const has = (name: string) => db.query("SELECT 1 FROM pragma_table_info('tool_calls') WHERE name = ?").get(name);
+    if (!has("detail")) db.run("ALTER TABLE tool_calls ADD COLUMN detail TEXT");
+    if (!has("failed")) db.run("ALTER TABLE tool_calls ADD COLUMN failed INTEGER");
+    db.query("UPDATE files SET ino = -1 WHERE mtime_ms >= ?").run(Date.now() - CALL_DETAIL_DAYS * 86_400_000);
+  },
 ];
 /** Latest `user_version` after all migrations; tests use it instead of hardcoding a number. */
 export const SCHEMA_VERSION = MIGRATIONS.length;

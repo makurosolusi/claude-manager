@@ -2,12 +2,13 @@ import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
-import { loadConfig, type Config } from "../config/config.store.ts";
+import { loadConfig, logDetailOf, type Config } from "../config/config.store.ts";
+import { CALL_DETAIL_DAYS } from "../db/db.schema.ts";
 import { forgottenIds } from "../db/sessions.archive.repository.ts";
 import { loadState } from "../host/host.state.ts";
 import { readJson } from "../storage/json.file.ts";
 import { withWriteLock } from "./ingest.lock.ts";
-import { isCandidate, parseEntry, type ParseContext, type RequestRow } from "./ingest.parser.ts";
+import { isCandidate, isResultLine, parseEntry, toolResults, type ParseContext, type RequestRow } from "./ingest.parser.ts";
 import { listLogFiles, readLines, type LogFile } from "./ingest.scanner.ts";
 import { ingestPolicyAudit, type PolicyAuditResult } from "./policy.audit.ingest.ts";
 import { loadPricing, ratesFor, requestCost, type Pricing } from "./pricing.service.ts";
@@ -62,8 +63,12 @@ const SQL = {
       cost_usd = excluded.cost_usd, pricing_version = excluded.pricing_version,
       stop_reason = COALESCE(excluded.stop_reason, requests.stop_reason),
       requested_model = COALESCE(excluded.requested_model, requests.requested_model)`,
-  tool: `INSERT OR IGNORE INTO tool_calls (tool_use_id, message_id, session_id, agent_id, ts, name, subagent_type, model)
-    VALUES ($tool_use_id, $message_id, $session_id, $agent_id, $ts, $name, $subagent_type, $model)`,
+  // A re-read only fills what is still NULL (rows from before v9, or recorded while `logDetail` was off).
+  tool: `INSERT INTO tool_calls (tool_use_id, message_id, session_id, agent_id, ts, name, subagent_type, model, detail)
+    VALUES ($tool_use_id, $message_id, $session_id, $agent_id, $ts, $name, $subagent_type, $model, $detail)
+    ON CONFLICT(tool_use_id) DO UPDATE SET detail = excluded.detail WHERE tool_calls.detail IS NULL`,
+  failed: "UPDATE tool_calls SET failed = $failed WHERE tool_use_id = $tool_use_id AND failed IS NULL",
+  expireDetail: "UPDATE tool_calls SET detail = NULL WHERE detail IS NOT NULL AND ts < ?",
   prompt: `INSERT OR IGNORE INTO prompts (uuid, prompt_id, session_id, agent_id, ts, source, text)
     VALUES ($uuid, $prompt_id, $session_id, $agent_id, $ts, $source, $text)`,
   compaction: `INSERT OR IGNORE INTO compactions (uuid, session_id, agent_id, ts, trigger, pre_tokens, post_tokens)
@@ -95,13 +100,18 @@ function statOrSkip(path: string) {
   }
 }
 
-/** Ingests one transcript in one transaction; call it under withWriteLock. Rows of forgotten sessions are never inserted again. */
-async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: ParseContext): Promise<{ changed: boolean; bad: number }> {
+/**
+ * Ingests one transcript in one transaction; call it under withWriteLock. Rows of forgotten sessions are never inserted again.
+ * `backlog` marks a file only a migration asked to read again (`ino = -1`, nothing new in it): it waits when `reread` is false.
+ */
+async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: ParseContext, reread: boolean): Promise<{ changed: boolean; bad: number; backlog?: boolean }> {
   const st = statOrSkip(f.path);
   if (!st) return { changed: false, bad: 0 };
   const prev = db.query<{ size: number; mtime_ms: number; ino: number; offset: number }, [string]>(SQL.file).get(f.path);
   const mtime = Math.trunc(st.mtimeMs);
   if (prev && prev.size === st.size && prev.mtime_ms === mtime && prev.ino === st.ino) return { changed: false, bad: 0 };
+  const backlog = prev?.ino === -1 && prev.size === st.size && prev.mtime_ms === mtime;
+  if (backlog && !reread) return { changed: false, bad: 0 };
   // Truncated or replaced file: start over (all inserts are idempotent).
   const reset = !prev || prev.ino !== st.ino || st.size < prev.offset;
   const start = reset ? 0 : prev.offset;
@@ -113,9 +123,11 @@ async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: Parse
     // Read inside this file's transaction, not once per sync: a forget committed since the last file (this process's
     // dashboard, or `sessions forget` from another process) must be honoured here.
     const forgotten = forgottenIds(db);
-    const q = { request: db.query(SQL.request), tool: db.query(SQL.tool), prompt: db.query(SQL.prompt), compaction: db.query(SQL.compaction) };
+    const q = { request: db.query(SQL.request), tool: db.query(SQL.tool), failed: db.query(SQL.failed), prompt: db.query(SQL.prompt), compaction: db.query(SQL.compaction) };
     const offset = await readLines(f.path, start, st.size, (line) => {
-      if (!isCandidate(line)) return;
+      const candidate = isCandidate(line);
+      const result = isResultLine(line);
+      if (!candidate && !result) return;
       let entry;
       try {
         entry = JSON.parse(line);
@@ -123,6 +135,9 @@ async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: Parse
         bad++; // counted and surfaced by `sync`/`doctor`, never silently dropped
         return;
       }
+      if (result) for (const r of toolResults(entry)) q.failed.run(r);
+      // A line that is only a result (`toolUseResult`) adds nothing else.
+      if (!candidate) return;
       const p = parseEntry(entry, ctx);
       // Every row of an entry carries the entry's sessionId, so one check covers request, tools, prompt, compaction and session.
       const sid = p.session?.id ?? p.request?.session_id ?? p.prompt?.session_id ?? p.compaction?.session_id;
@@ -141,7 +156,7 @@ async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: Parse
     db.run("ROLLBACK");
     throw new Error(`ingest ${f.path}: ${(err as Error).message}`, { cause: err });
   }
-  return { changed: true, bad };
+  return { changed: true, bad, backlog };
 }
 
 function mergeSession(map: Map<string, SessionAgg>, p: ReturnType<typeof parseEntry>["session"] & {}) {
@@ -250,8 +265,23 @@ function generatedSessionNames(warnings: string[]): ReadonlySet<string> | null {
   }
 }
 
-/** Incrementally ingests every Claude Code transcript, then the policy audit, into the analytics DB; `config` spares a re-read. */
-export async function sync(db: Database, opts: { config?: Config } = {}): Promise<SyncResult> {
+/** Time one sync may spend re-reading files a migration marked, so neither the dashboard's start nor a tick waits for all of them. */
+const REREAD_BUDGET_MS = 1_500;
+const EXPIRE_EVERY_MS = 3_600_000;
+/** Per connection: when old call detail was last cleared (it is a full scan, so not every tick). */
+const expiredAt = new WeakMap<Database, number>();
+
+async function expireDetail(db: Database, since: string) {
+  if (Date.now() - (expiredAt.get(db) ?? 0) < EXPIRE_EVERY_MS) return;
+  await withWriteLock(db, () => db.query(SQL.expireDetail).run(since));
+  expiredAt.set(db, Date.now());
+}
+
+/**
+ * Incrementally ingests every Claude Code transcript, then the policy audit, into the analytics DB; `config` spares a re-read.
+ * `rereadMs` caps the migration backlog done now (at least one file); the rest waits for later syncs.
+ */
+export async function sync(db: Database, opts: { config?: Config; rereadMs?: number } = {}): Promise<SyncResult> {
   const t0 = performance.now();
   const [pricing, config] = await Promise.all([loadPricing(), opts.config ?? loadConfig()]);
   const root = join(claudeDir(), "projects");
@@ -261,9 +291,14 @@ export async function sync(db: Database, opts: { config?: Config } = {}): Promis
   const generatedNames = generatedSessionNames(warnings);
   let changed = 0;
   let badLines = 0;
+  let rereadSpent = 0;
+  const detailSince = new Date(Date.now() - CALL_DETAIL_DAYS * 86_400_000).toISOString();
+  const shared = { storePromptText: config.storePromptText, generatedNames, logDetail: logDetailOf(config), detailSince };
   for (const f of files) {
     // One lock turn per file, so a dashboard write waits for at most one file's commit, never the whole sync.
-    const r = await withWriteLock(db, () => ingestFile(db, f, pricing, { agentId: f.agentId, storePromptText: config.storePromptText, generatedNames }));
+    const t = performance.now();
+    const r = await withWriteLock(db, () => ingestFile(db, f, pricing, { agentId: f.agentId, ...shared }, rereadSpent <= (opts.rereadMs ?? REREAD_BUDGET_MS)));
+    if (r.backlog) rereadSpent += performance.now() - t;
     if (r.changed) changed++;
     badLines += r.bad;
   }
@@ -271,5 +306,6 @@ export async function sync(db: Database, opts: { config?: Config } = {}): Promis
   const newRequests = changed ? insertedSince(db, before) : 0;
   const { recomputed, unpriced } = await repriceIfNeeded(db, pricing, newRequests, before);
   const policyAudit = await syncPolicyAudit(db, warnings);
+  await expireDetail(db, detailSince);
   return { files: files.length, changed, newRequests, badLines, recomputed, unpriced, policyAudit, warnings, ms: Math.round(performance.now() - t0) };
 }
