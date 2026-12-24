@@ -94,6 +94,15 @@ describe("minimising the journey card", () => {
     expect(line()).toContain("Fix the footer");
   });
 
+  test("there is no close button, and a mark left by the old one no longer hides the card", () => {
+    store.set("cm-journey-dismissed:a", "99");
+    draw("a");
+    expect(markupOf(box)).toContain("Add a login page");
+    expect(markupOf(box)).toContain("lucide-minus");
+    const labels = nodes().filter((n) => propsOf(n)?.onClick).map((n) => propsOf(n)!["aria-label"]).filter(Boolean);
+    expect(labels).toEqual(["Details of Add a login page", "Minimise to one line", "Details of Fix the footer"]);
+  });
+
   test("a store that cannot be read leaves it open", () => {
     useStore({ getItem: () => { throw new Error("blocked"); } });
     expect(renderToStaticMarkup(<JourneyCard journeys={journeys} hidePaths={false} />)).toContain("Fix the footer");
