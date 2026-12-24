@@ -43,7 +43,8 @@ import { nowOf } from "@/lib/act.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { MESSAGE_ATTR } from "@/lib/chat.keys.ts";
 import { toolRuns } from "@/lib/chat.runs.ts";
-import { isForManager } from "@/lib/chat.system.ts";
+import { QuietNote } from "@/components/chat.quiet.note.tsx";
+import { quietRuns } from "@/lib/chat.system.ts";
 import { BLOCKED_PREFIX, blockedReason, messagesById, type ChatState } from "@/lib/managers.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
@@ -52,9 +53,6 @@ import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, 
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
-
-/** The tool that puts a question to him. */
-const ASK_TOOL = "AskUserQuestion";
 
 const PENDING_ACT = "ml-2 underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 
@@ -172,6 +170,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const keep = (key: string, from: unknown[], draw: () => ReactNode) => kept(key, [lang, ...from], draw);
   const byId = messagesById(chat.messages);
   const older = useMemo(() => olderThanLive(earlier.items, chat), [earlier.items, chat.messages]);
+  const quiet = quietRuns([...older, ...chat.messages]);
+  const quietRow = (key: string, id: string) => !quiet.skip.has(id) && row(key, id, false, <QuietNote notes={quiet.at.get(id)!} />);
   // Every earlier item, not only the rows shown: the memo then changes only with the page of history or the worker list.
   const earlierCards = useMemo(() => earlierCalls(earlier.items, view.workerViews), [earlier.items, view.workerViews]);
   // Worker notifications attach to their card; one no card claims shows as a single event line, never an owner bubble.
@@ -268,7 +268,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       )}
       {older.map((m) => {
         const key = `t:${m.id}`;
-        if (isForManager(m)) return null;
+        if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(key, m.id);
         if (m.role === "user" && isStopMark(m.text)) return <li key={key} className={ROW}><StoppedLine /></li>;
         if (m.role === "user" && !m.own && isInjected(m.text)) return keep(key, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={key} className={ROW}>{row}</li>; });
         if (olderRuns.folded.has(m.id)) return null;
@@ -281,7 +281,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
-        if (isForManager(m)) return null;
+        if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
         if (m.role === "user" && !m.own && isInjected(m.text)) return keep(m.id, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={m.id} className={ROW}>{row}</li>; });
         if (liveRuns.folded.has(m.id)) return null;
         const reply = replyOf.get(m.id);
@@ -293,7 +293,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const foot = end ? totalsOf(footersOf(end.ids), end.ids) : {};
         const failedId = reply && brokeOn(reply);
         const mine = [m.id, ...(liveRuns.extra.get(m.id) ?? [])];
-        const stays = !!m.error || !!failedId || answeredAt.has(m.id) || mine.some((id) => byId.get(id)?.toolIds.some((t) => chat.tools[t]?.name === ASK_TOOL));
+        const stays = !!m.error || !!failedId || answeredAt.has(m.id) || mine.some((id) => byId.get(id)?.toolIds.some((t) => chat.tools[t]?.name === "AskUserQuestion")); // a question to him
         if (m.role === "assistant" && !stays && offTask(mine, m.text)) return null;
         const isLast = reply !== undefined && reply === lastReply && !running;
         const card = isLast ? crew.card : null;

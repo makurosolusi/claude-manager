@@ -2,7 +2,7 @@ import type { Approval } from "../../host/approvals.ts";
 import type { Capability, PolicyChange } from "../../policy/policy.types.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
-import { summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
+import { decidedByManager, summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
 import { fmtProject, fmtTime } from "@/lib/format.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { NOT_RECORDED, UNKNOWN_AGENT } from "@/lib/notice.detail.ts";
@@ -40,7 +40,7 @@ decision: DECISION_LABEL, session: agentLabel("main"), otherAgent: agentLabel("u
     saved: "Saved as a Claude Code permission rule of this project", seeRule: "See or remove it on the Claude page", usedOnce: "Used once; nothing stays allowed", nothingAllowed: "Nothing was allowed",
     workerOf: "A helper of this manager", theManager: "The manager", aWorker: "A helper",
     agent: "Agent", why: "Why unrecognised", askedBy: "Asked by", what: "What", rule: "Rule", blocked: "Blocked tool", reason: "Reason given", times: "Times asked",
-    yours: "Your answer", applies: "Applies to", note: "Your note", manager: "Manager", worker: "Helper", tool: "Tool", answeredBy: "Answered by", asked: "Asked", answered: "Answered",
+    decided: "Answer", yours: "Your answer", applies: "Applies to", note: "Your note", manager: "Manager", worker: "Helper", tool: "Tool", answeredBy: "Answered by", asked: "Asked", answered: "Answered",
     chat: "Chat", status: "Status",
   },
   {
@@ -62,7 +62,7 @@ decision: DECISION_LABEL, session: agentLabel("main"), otherAgent: agentLabel("u
     saved: "Disimpan sebagai aturan izin Claude Code di proyek ini", seeRule: "Lihat atau hapus di halaman Claude", usedOnce: "Dipakai sekali; tidak ada yang tetap diizinkan", nothingAllowed: "Tidak ada yang diizinkan",
     workerOf: "Pembantu dari manager ini", theManager: "Manager", aWorker: "Pembantu",
     agent: "Agen", why: "Kenapa tidak dikenali", askedBy: "Diminta oleh", what: "Apa", rule: "Aturan", blocked: "Alat yang diblokir", reason: "Alasan yang diberikan", times: "Berapa kali ditanya",
-    yours: "Jawaban Anda", applies: "Berlaku untuk", note: "Catatan Anda", manager: "Manager", worker: "Pembantu", tool: "Alat", answeredBy: "Dijawab oleh", asked: "Ditanyakan", answered: "Dijawab",
+    decided: "Jawaban", yours: "Jawaban Anda", applies: "Berlaku untuk", note: "Catatan Anda", manager: "Manager", worker: "Pembantu", tool: "Alat", answeredBy: "Dijawab oleh", asked: "Ditanyakan", answered: "Dijawab",
     chat: "Chat", status: "Status",
   },
 );
@@ -99,6 +99,8 @@ export interface AnswerRow {
   partial: boolean;
   /** A policy request answered "Allow for 24 h": the row offers "Revoke now" while it runs. */
   temporary?: NonNullable<RequestView["temporary"]>;
+  /** "Decided by Manager parrot" when a manager answered, not the owner. */
+  decidedBy?: string;
 }
 
 /** The agent a change is about, as a person reads it. */
@@ -172,15 +174,16 @@ export function approvalAnswer(a: Approval, names: Record<string, string>): Answ
   const effect: Effect = a.always
     ? { text: t.saved, active: true, href: CLAUDE_RULES_HREF, linkText: t.seeRule }
     : { text: a.status === "allowed" ? t.usedOnce : t.nothingAllowed, active: null };
+  const decidedBy = decidedByManager(a.by, names);
   const fields: [string, string | undefined][] = [
     [t.askedBy, a.agentId ? t.workerOf : t.theManager], [t.worker, a.agentId], [t.tool, a.tool], [t.what, object || undefined],
-    [t.yours, answer], [t.answeredBy, whoAnswered(a.by, names)], [t.applies, scope], [t.note, a.message], [t.manager, a.managerId],
+    [decidedBy ? t.decided : t.yours, answer], [t.answeredBy, whoAnswered(a.by, names)], [t.applies, scope], [t.note, a.message], [t.manager, a.managerId],
     [t.asked, fmtTime(a.createdAt)], [t.answered, a.answeredAt && fmtTime(a.answeredAt)],
   ];
   return {
     id: a.id, kind: "approval", who: { face: a.agentId ? "unknown" : "main", name: a.agentId ? t.aWorker : t.manager }, what, answer,
     answerTone: a.status === "denied" ? "danger" : quiet ? "warning" : "success", scope, effect, managerId: a.managerId, at: a.answeredAt, askedAt: a.createdAt,
-    fields: fields.filter((f): f is [string, string] => !!f[1]), partial: !object && a.kind === "tool",
+    fields: fields.filter((f): f is [string, string] => !!f[1]), partial: !object && a.kind === "tool", ...(decidedBy ? { decidedBy } : {}),
   };
 }
 

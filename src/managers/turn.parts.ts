@@ -1,5 +1,5 @@
 import { withoutBriefing } from "../control/message.mark.ts";
-import { shownNote } from "../web/lib/chat.system.ts";
+import { quietNotes, shownNote } from "../web/lib/chat.system.ts";
 
 // Who wrote which part of a user turn, for showing it only. The host joins its notes and the owner's words into the one text Claude Code
 // gets and stores; the text alone cannot say where one ends (a note may hold a blank line, his words may look like a note), so the host
@@ -35,11 +35,12 @@ function split(text: string, parts: TurnParts | undefined, cutAt: number | undef
 }
 
 /**
- * The user message `m` as the chat draws it: the app's note that went ahead of it (none when it is only for the manager) as a message of
- * its own, then what was written, `own` when that is the owner's whatever it looks like. `cutAt`: the reader keeps only so many characters.
+ * The user message `m` as the chat draws it: the app's notes that went ahead of it as messages of their own (each note only for the manager
+ * apart, then the rest), then what was written, `own` when that is the owner's whatever it looks like. `cutAt`: the reader keeps only so many characters.
  */
 export function turnMessages<T extends { id: string; text: string; images?: unknown }>(m: T, parts?: TurnParts, cutAt?: number): (T & { own?: true })[] {
   const s = split(m.text, parts, cutAt);
   const note = s.note && shownNote(s.note);
-  return [...(note ? [{ ...m, id: `${m.id}:note`, text: note, images: undefined }] : []), { ...m, text: s.text, ...(s.his ? { own: true as const } : {}) }];
+  const quiet = quietNotes(s.note).map((text, i) => ({ ...m, id: `${m.id}:auto${i}`, text, images: undefined }));
+  return [...quiet, ...(note ? [{ ...m, id: `${m.id}:note`, text: note, images: undefined }] : []),{ ...m, text: s.text, ...(s.his ? { own: true as const } : {}) }];
 }

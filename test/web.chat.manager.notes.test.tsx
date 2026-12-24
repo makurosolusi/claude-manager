@@ -7,6 +7,7 @@ import { nudgeNote } from "../src/tasks/tasks.inbox.ts";
 import { MessageList } from "../src/web/components/manager.chat.list.tsx";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
+import { quietLine } from "../src/web/lib/chat.system.ts";
 
 // F25: notes the host writes only to steer the manager are not shown to the owner. The texts come from the code that writes them, so a
 // reworded note fails here instead of coming back into the chat.
@@ -21,13 +22,15 @@ const props = { onLoadEarlier: noop, hasTranscript: true, pending: [], onDismiss
 const thread = (live: string[], old: string[] = []) => renderToStaticMarkup(<ChatThread {...props} view={viewOf(...live)} earlier={earlier(...old)} />);
 const list = (live: string[], old: string[] = []) => renderToStaticMarkup(<MessageList {...props} view={viewOf(...live)} earlier={earlier(...old)} />);
 
-describe("F25: notes for the manager stay out of the chat", () => {
-  test("in new and in older messages, in both chat pages, with no empty row left behind", () => {
+describe("F25: notes for the manager are one quiet line in the chat, not the note", () => {
+  test("in new and in older messages, in both chat pages", () => {
     for (const draw of [thread, list]) for (const note of [NUDGE, DRIVE, CUT]) {
-      const without = draw(["hello"]);
-      expect(without).toContain("hello");
-      expect(draw(["hello", note])).toBe(without);
-      expect(draw(["hello"], [note])).toBe(without);
+      for (const html of [draw(["hello", note]), draw(["hello"], [note])]) {
+        expect(html).toContain('aria-expanded="false"');
+        expect(html).toContain(quietLine([note]).replaceAll("'", "&#x27;"));
+        expect(html).not.toContain("claude-manager]");
+      }
+      expect(draw(["hello", NUDGE, note])).toContain("(2×)");
     }
   });
   test("a note about the owner's work stays, and so do his own words behind a manager note", () => {
