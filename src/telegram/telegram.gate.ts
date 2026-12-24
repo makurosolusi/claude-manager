@@ -53,8 +53,11 @@ export interface GateDeps {
 }
 
 export interface TelegramGate {
-  /** Decides and records; photos call it before they upload. "direct": send `item`, which names its sender. */
-  route(item: OutItem): { via: "direct"; item: OutItem } | { via: "central" };
+  /**
+   * Decides and records; photos call it before they upload. "direct": send `item`, which names its sender. `asking`: he
+   * is only asked whether to send it, so a direct one is not recorded.
+   */
+  route(item: OutItem, asking?: boolean): { via: "direct"; item: OutItem } | { via: "central" };
   /** `route` plus the outbox; a direct item is recorded only once the outbox took it, so a retry is decided the same way. */
   offer(item: OutItem): PushResult | "central";
   /** `offer` as the outbox's answer: true when queued or kept for Central. */
@@ -173,11 +176,11 @@ export function createGate(d: GateDeps): TelegramGate {
   }
 
   return {
-    route(item) {
+    route(item, asking) {
       const v = verdictOf(item);
       if (!v) return { via: "direct", item };
       if (v.state !== "direct" && keep(item, v)) return { via: "central" };
-      if (v.state === "direct") recordDirect(item, v);
+      if (v.state === "direct" && !asking) recordDirect(item, v);
       return { via: "direct", item: named(item, v.from) };
     },
     offer,

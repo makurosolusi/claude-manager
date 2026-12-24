@@ -125,7 +125,7 @@ export function createPhotos(d: PhotoDeps & { route?: TelegramGate["route"] }): 
     // One line, so the bundle shows the caption with the file's name.
     const line = [f.name, caption.replace(/\s+/g, " ").trim()].filter(Boolean).join(": ");
     const item: OutItem = { kind: "done", managerId: m.id, urgent: true, text: line };
-    const routed = d.route?.(item) ?? { via: "direct" as const, item };
+    const routed = d.route?.(item, !send) ?? { via: "direct" as const, item };
     if (routed.via === "central") {
       recent.push(now);
       d.log(`telegram: ${video ? "video" : "screenshot"} ${f.name} kept for Central, not uploaded, for ${d.nameOf(m.id)}`);

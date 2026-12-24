@@ -41,6 +41,7 @@ export { originOrNull, turnOriginFor } from "./telegram.follow.ts"; // for host.
 import type { FollowUpItem } from "./telegram.followup.gate.ts";
 import { ownerAlert, startMilestones, type PushResult } from "./telegram.milestone.ts";
 import { wireNews } from "./telegram.gate.wiring.ts";
+import { centralOf } from "../host/central.rules.ts";
 import { createPromises } from "./telegram.promises.ts";
 import { isQuestionKey, questionKey } from "./telegram.questions.ts";
 import { createReminded } from "./telegram.reminded.ts";
@@ -340,7 +341,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   }, TELEGRAM_TICK_MS);
   timer.unref?.(); // never what keeps the host (or a test) alive
   const channel = { sendable, push: gate.queue, now };
-  const milestones = startMilestones({ ...channel, log: d.log, pollMs: d.milestonePollMs });
+  const milestones = startMilestones({ ...channel, hasCentral: () => !!centralOf(d.reg.list()), log: d.log, pollMs: d.milestonePollMs });
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
