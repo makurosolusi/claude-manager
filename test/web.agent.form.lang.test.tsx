@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { AgentForm } from "../src/web/components/agent.form.tsx";
+import { AgentFormHeader } from "../src/web/components/agent.form.header.tsx";
 import { ResetMark } from "../src/web/components/agent.form.reset.tsx";
 import { DivisionChoice, installLabel } from "../src/web/components/division.choice.tsx";
 import { ModelChain } from "../src/web/components/model.chain.tsx";
@@ -21,6 +22,14 @@ describe("agent form in the page's language", () => {
     const id = form();
     for (const text of ["Kapan dipakai", "Prompt sistem", "Kunci satu model", "Semua alat kecuali Agent", "Memuat skill…", "Memuat…","Tidak jadi", "Pasang"]) expect(id).toContain(text);
     for (const text of ["When to use", "System prompt", "Pin a model", "Cancel", "Loading"]) expect(id).not.toContain(text);
+  });
+
+  test("the sentence about creating shows only on the create form", () => {
+    setCurrentLang("id");
+    const header = (creating: boolean) => renderToStaticMarkup(<AgentFormHeader backHref="#/agents" backLabel="Agent" title="Judul" creating={creating} />);
+    expect(header(true)).toContain("Buat pembantu");
+    expect(header(false)).toContain("Judul");
+    expect(header(false)).not.toContain("Buat pembantu");
   });
 
   test("validation messages follow the language and say what to do", () => {

@@ -146,7 +146,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {creating
-        ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel={say.agents} title={say.newAgent} />
+        ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel={say.agents} title={say.newAgent} creating />
         : <PageHeader title={say.agents} icon={NAV_ICON.agents} description={AGENT_TABS.find((x) => x.id === tab)!.about}
             actions={<>
               <a href="#/market" className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><NAV_ICON.market aria-hidden />{say.market}</a>

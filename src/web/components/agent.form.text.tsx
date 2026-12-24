@@ -34,7 +34,7 @@ export function TextFields({ id, name, cur, set, touch, shown, descriptionMark, 
   const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Field id={`${id}-name`} label={t.name} hint={t.nameHint} error={shown("name")}>
+      <Field id={`${id}-name`} label={t.name} hint={name === undefined ? t.nameHint : undefined} error={shown("name")}>
         {name === undefined
           ? <Input id={`${id}-name`} value={cur.name} maxLength={40} pattern="[a-z][a-z0-9\-]*" required spellCheck={false} autoComplete="off" className="font-mono"
               aria-invalid={!!shown("name")} aria-describedby={describe(`${id}-name`, shown("name"))} onBlur={() => touch("name")} onChange={(e) => { touch("name"); set({ name: e.target.value }); }} />

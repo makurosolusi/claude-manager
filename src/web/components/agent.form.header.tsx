@@ -6,14 +6,14 @@ const SAY = words(
   { subtitle: "Buat pembantu yang bisa diberi tugas oleh Claude Code." },
 );
 
-/** Header for the create/edit form: a "‹ back" link above the title and subtitle. */
-export function AgentFormHeader({ backHref, backLabel, title }: { backHref: string; backLabel: string; title: string }) {
+/** Header for the create/edit form: a "‹ back" link above the title; the subtitle about creating shows only with `creating`. */
+export function AgentFormHeader({ backHref, backLabel, title, creating }: { backHref: string; backLabel: string; title: string; creating?: boolean }) {
   return (
     <>
       <a href={backHref} className="inline-flex w-fit items-center gap-1 max-sm:min-h-11 rounded-sm text-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
         <span aria-hidden>‹</span>{backLabel}
       </a>
-      <PageHeader title={title} description={SAY().subtitle} />
+      <PageHeader title={title} description={creating ? SAY().subtitle : undefined} />
     </>
   );
 }
