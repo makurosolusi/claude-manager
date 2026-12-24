@@ -86,17 +86,17 @@ export function AnalyticsSummaryLine({ a, onDetails, links }: { a: TaskAnalytics
 }
 
 /** Collapsed analytics above the board: a one-line summary; the tables open in a drawer, so the board stays in view. */
-export function AnalyticsStrip({ project, now, rev, links }: { project: string | undefined; now: number; rev: number; links?: AnalyticsLinks }) {
+export function AnalyticsStrip({ project, visible, now, rev, links }: { project: string | undefined; visible?: boolean; now: number; rev: number; links?: AnalyticsLinks }) {
   const [a, setA] = useState<TaskAnalytics | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let alive = true;
-    fetchAnalytics(now - ANALYTICS_DAYS * DAY_MS, project).then((r) => { if (alive) { setA(r); setError(null); } }, (e: unknown) => { if (alive) setError(whyFailed(e)); });
+    fetchAnalytics(now - ANALYTICS_DAYS * DAY_MS, project, visible).then((r) => { if (alive) { setA(r); setError(null); } }, (e: unknown) => { if (alive) setError(whyFailed(e)); });
     return () => { alive = false; };
     // `now` moves every render; the window re-reads on a project change and when the board refreshes (`rev`).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project, rev]);
+  }, [project, visible, rev]);
   if (error) return <p role="alert" className="text-xs text-tone-danger-fg">{SAY().unavailable(error)}</p>;
   if (!a || (a.roles.length === 0 && a.tasks.length === 0)) return null;
   return (

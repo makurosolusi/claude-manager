@@ -123,3 +123,21 @@ describe("requests_pending", () => {
     expect((await setup(() => { throw new Error("down"); }).run("requests_pending", {})).error).toBe(true);
   });
 });
+
+describe("request_file retitle hint", () => {
+  const title = "Add a dark mode to the settings page of the app";
+  const file = async (args: Record<string, unknown>, reply: Record<string, unknown>) => {
+    const tools = requestTools({ managerId: "m1", language: () => "id", call: async () => ({ state: "filed", task: { id: 7, title }, ...reply }) });
+    return (await tools.find((t) => t.name === "request_file")!.handler({ ids: [3], action: "task", title, ...args })).content[0]!.text;
+  };
+
+  test("asks for a short name when one was given or the request has one", async () => {
+    expect(await file({ label: "Dark mode" }, {})).toContain('--label "<short name>"');
+    expect(await file({}, { label: "Dark mode" })).toContain('--label "<short name>"');
+    expect(await file({}, {})).not.toContain("--label");
+  });
+
+  test("no hint when the owner's title was kept", async () => {
+    expect(await file({}, { kept: true })).not.toContain("The owner reads");
+  });
+});

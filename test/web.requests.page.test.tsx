@@ -48,6 +48,10 @@ describe("every project", () => {
     expect(requestHref(row({ place }), roots)).toContain("chat=m1");
     expect(requestHref(row({ managerId: null, place }), roots)).toContain("root=r1");
     expect(requestHref(row({ managerId: null }), roots)).toBeUndefined();
+    const gone = requestHref(row({ chatOpen: false, place }), roots)!;
+    expect(gone).toContain("root=r1");
+    expect(gone).not.toContain("m1");
+    expect(requestHref(row({ chatOpen: false }), roots)).toBeUndefined();
   });
 
   test("failed read shows Retry", () => {

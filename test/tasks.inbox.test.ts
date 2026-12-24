@@ -7,6 +7,10 @@ import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, lis
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
+import { saveConfig } from "../src/config/config.store.ts";
+import { HOST_FILER } from "../src/tasks/tasks.autofile.ts";
+import { baseConfig } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -294,5 +298,44 @@ describe("nudge and prune", () => {
     expect(pruneInbox(d, NOW + INBOX_ROW_KEEP_MS + 1, (l) => logs.push(l))).toBe(2);
     expect(listInbox(d, {})).toHaveLength(0);
     expect(logs).toEqual(["tasks: pruned 1 unfiled inbox row(s) older than 365 days"]);
+  });
+});
+
+describe("refiling a title the owner typed", () => {
+  const typed = "Make the settings page dark";
+  function renamedByOwner() {
+    const d = db();
+    cap(d, "u1", "add dark mode to the settings page", NOW);
+    const id = fileRows({ db: d, now: () => NOW }, { ids: [1], action: "task", title: "Add dark mode to settings", by: HOST_FILER }).task!.id;
+    renameVerb({ db: d, host: fakeReg([]), now: () => NOW }, { id, title: typed, by: "owner:loopback" });
+    const refile = (by: string) => fileRows({ db: d, now: () => NOW }, { ids: [1], action: "task", title: "Dark theme for the settings", label: "Dark theme", priority: 1, by });
+    return { d, id, refile };
+  }
+
+  test("a manager keeps it and still sets status, label and priority", () => {
+    for (const by of [BY, `owner:${BY}`]) {
+      const s = renamedByOwner();
+      s.d.run("UPDATE tasks SET status = 'backlog' WHERE id = ?", [s.id]);
+      const res = s.refile(by);
+      expect(res).toMatchObject({ state: "filed", label: "Dark theme", kept: true });
+      expect(res.task).toMatchObject({ title: typed, status: "todo", priority: 1 });
+    }
+  });
+
+  test("the owner replaces it", () => {
+    expect(renamedByOwner().refile("owner:loopback").task!.title).toBe("Dark theme for the settings");
+  });
+});
+
+describe("visible: hidden projects", () => {
+  useTempHome();
+
+  test("the inbox leaves them out only when asked", async () => {
+    await saveConfig({ ...baseConfig(), hiddenProjects: ["/q"] });
+    const d = db();
+    cap(d, "u1", "add dark mode to the settings page", NOW);
+    capture(d, { managerId: MID, project: "-q", cwd: "/q", uuid: "u2", text: "rename the export button to Download", channel: "web" }, NOW);
+    expect(listInbox(d, { visible: true }).map((r) => r.project)).toEqual(["-p"]);
+    expect(listInbox(d, {})).toHaveLength(2);
   });
 });

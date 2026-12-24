@@ -68,6 +68,20 @@ describe("GET /api/tasks", () => {
     expect(sent[0]).toEqual({ verb: "tasks.analytics", args: { since: 1000, project: "p" } });
     expect((await get(mod, "/api/tasks/analytics?since=x")).status).toBe(400);
   });
+  test("inbox and analytics take visible=1", async () => {
+    const { sent, mod } = fakeHost();
+    await get(mod, "/api/tasks/inbox?visible=1");
+    await get(mod, "/api/tasks/analytics?since=1&visible=1");
+    await get(mod, "/api/tasks/inbox");
+    expect(sent.map((s) => s.args.visible)).toEqual([true, true, undefined]);
+  });
+  test("a task number that is not all digits is a 400, never its leading digits", async () => {
+    const { sent, mod } = fakeHost();
+    for (const action of ["priority", "status", "comments", "decide", "rename"]) {
+      expect((await post(mod, `/api/tasks/12a/${action}`, { priority: 1, status: "done", from: "review", text: "x", title: "Add a sign-out button" })).status).toBe(400);
+    }
+    expect(sent).toEqual([]);
+  });
   test("requests takes all=1 only without a project; visible=1 limits the list", async () => {
     const { sent, mod } = fakeHost(() => ({ items: [], next: null, counts: {} }));
     await get(mod, "/api/tasks/requests?all=1&tz=UTC");

@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as analytics from "../src/web/components/tasks.analytics.tsx";
 import { TasksView } from "../src/web/components/tasks.view.tsx";
 import * as client from "../src/web/lib/tasks.client.ts";
 import { queryOf, type TaskFilters } from "../src/web/lib/tasks.view.ts";
@@ -67,4 +68,35 @@ test("a project's Tasks view is unchanged", () => {
   expect(html).toContain("All projects");
   expect(html).not.toContain(">blog</span>");
   expect(html).toContain('href="#/workspace?view=tasks&amp;mode=list&amp;task=T-1"');
+});
+
+test("global page leaves hidden projects out of the unfiled requests and the analytics", () => {
+  for (const global of [true, false]) {
+    const inbox = spyOn(client, "useInbox").mockImplementation(() => ({ items: [], error: null, reload() {} }));
+    const strip = spyOn(analytics, "AnalyticsStrip").mockImplementation(() => null);
+    page("", global);
+    expect(inbox.mock.calls.at(-1)![1]).toBe(global);
+    expect(strip.mock.calls.at(-1)![0].visible).toBe(global);
+    inbox.mockRestore();
+    strip.mockRestore();
+    spy?.mockRestore();
+  }
+});
+
+test("the inbox and analytics reads send visible=1 only when asked", async () => {
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked.push(String(input));
+    return Response.json({ items: [] });
+  }) as typeof fetch;
+  try {
+    await client.fetchInbox(undefined, true);
+    await client.fetchAnalytics(1, undefined, true);
+    await client.fetchInbox("p");
+    await client.fetchAnalytics(1, "p");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  expect(asked.filter((u) => u.includes("/api/tasks/")).map((u) => u.includes("visible=1"))).toEqual([true, true, false, false]);
 });

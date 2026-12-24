@@ -25,7 +25,7 @@ export { whyFailed };
 
 export const fetchTasks = (q: Record<string, string | number | undefined>) => apiJson<TaskPage>("GET", withQuery(TASKS_PATH, q));
 export const fetchTask = (id: number, historyBefore?: number) => apiJson<TaskDetail>("GET", withQuery(`${TASKS_PATH}/${id}`, { historyBefore }));
-export const fetchAnalytics = (since: number, project?: string) => apiJson<TaskAnalytics>("GET", withQuery(`${TASKS_PATH}/analytics`, { since, project }));
+export const fetchAnalytics = (since: number, project?: string, visible?: boolean) => apiJson<TaskAnalytics>("GET", withQuery(`${TASKS_PATH}/analytics`, { since, project, visible: visible ? 1 : undefined }));
 export const fetchUsual = (project: string) => apiJson<{ usual: UsualByKind }>("GET", withQuery(`${TASKS_PATH}/usual`, { project }));
 
 /** The stores have no etag, so If-Match is the wildcard the header check needs (as in jobs.client). */
@@ -50,7 +50,7 @@ export async function sendBack(id: number, note: string): Promise<void> {
   }
 }
 
-export const fetchInbox = (project?: string) => apiJson<{ items: InboxItem[] }>("GET", withQuery(`${TASKS_PATH}/inbox`, { project }));
+export const fetchInbox = (project?: string, visible?: boolean) => apiJson<{ items: InboxItem[] }>("GET", withQuery(`${TASKS_PATH}/inbox`, { project, visible: visible ? 1 : undefined }));
 /** What the owner does with unfiled requests: a new task (`title`), a merge into an open task (`into`), "question" (no task) or drop. A 409 names the open task a new one repeats; `force` files it anyway. */
 export interface FileInboxInput { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; into?: number; force?: boolean }
 export const fileInbox = (input: FileInboxInput) => write<{ state: InboxState; task: Task | null }>(`${TASKS_PATH}/inbox/file`, input);
@@ -60,16 +60,16 @@ export const promoteTask = (id: number) => write<{ task: Task }>(`${TASKS_PATH}/
 export const closeTask = (id: number, reason: string) => write<{ task: Task }>(`${TASKS_PATH}/${id}/close`, { reason });
 
 /** The project's unfiled owner requests, read again every poll while the tab is visible and on demand. */
-export function useInbox(project: string | undefined): { items: InboxItem[]; error: string | null; reload: () => void } {
+export function useInbox(project: string | undefined, visible?: boolean): { items: InboxItem[]; error: string | null; reload: () => void } {
   const [state, setState] = useState<{ items: InboxItem[]; error: string | null }>({ items: [], error: null });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    const load = () => fetchInbox(project).then((r) => { if (alive) setState({ items: r.items, error: null }); }, (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e) })); });
+    const load = () => fetchInbox(project, visible).then((r) => { if (alive) setState({ items: r.items, error: null }); }, (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e) })); });
     void load();
     const stop = startVisiblePoll(load, TASKS_TICK_MS);
     return () => { alive = false; stop(); };
-  }, [project, tick]);
+  }, [project, visible, tick]);
   return { ...state, reload: () => setTick((t) => t + 1) };
 }
 

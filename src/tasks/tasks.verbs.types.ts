@@ -43,17 +43,17 @@ export interface TasksVerbs {
   "tasks.status": { args: { id: number; status: TaskStatus; from: TaskStatus; by: string }; result: { task: Task } };
   "tasks.comment": { args: { id: number; text: string; by: string }; result: { history: TaskHistory } };
   /** `since` in epoch ms. */
-  "tasks.analytics": { args: { since: number; project?: string }; result: TaskAnalytics };
+  "tasks.analytics": { args: { since: number; project?: string; visible?: true }; result: TaskAnalytics };
   "tasks.digest": { args: Record<string, never>; result: TaskDigest };
   /** An owner message becomes an inbox row, unless it is a question, an acknowledgement or a slash command, or its `uuid` is known. */
   "tasks.capture": { args: { managerId: string; uuid: string; text: string; channel: InboxChannel; question?: boolean }; result: { captured: boolean; id?: number } };
-  "tasks.inbox": { args: { managerId?: string; project?: string; limit?: number }; result: { items: InboxItem[] } };
+  "tasks.inbox": { args: { managerId?: string; project?: string; limit?: number; visible?: true }; result: { items: InboxItem[] } };
   /** The tasks filed from these owner messages (at most 200 uuids); a message not filed yet is absent. Read-only. */
   "tasks.byMessage": { args: { uuids: string[] }; result: { items: MessageTask[] } };
   /** What the finished requests of a project took, for the range of their kind; `costRefs` stay between host and server. Read-only. */
   "tasks.usual": { args: { project: string }; result: { samples: HostSample[] } };
   /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
-  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null } };
+  "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null; label?: string; kept?: true } };
   /** A new title (and short name) for an owner request; the old one stays in its history (tasks.inbox.ts `renameRequest`). */
   "tasks.rename": { args: { id: number; title: string; label?: string; by: string }; result: { task: Task } };
   /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */

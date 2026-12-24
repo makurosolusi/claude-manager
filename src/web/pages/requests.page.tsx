@@ -6,9 +6,9 @@ import { useRoots } from "@/lib/workspace.use.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 
-/** A request's own chat, else its project's workspace; undefined when it has neither. */
+/** A request's own chat while it is there, else its project's workspace; undefined when it has neither. */
 export function requestHref(row: RequestRow, roots: readonly WorkspaceRoot[] | undefined): string | undefined {
-  if (row.managerId) return workspaceHref(undefined, row.managerId);
+  if (row.managerId && row.chatOpen) return workspaceHref(undefined, row.managerId);
   const root = roots?.find((r) => r.path_display === row.place?.root);
   return root && workspaceHref(root.id);
 }
