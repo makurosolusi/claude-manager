@@ -13,7 +13,7 @@ import { otherWordScore, PAGE_WORDS } from "./palette.words.ts";
 import { bothNames, INBOX_PARTS, INBOX_PATH, inboxPartHref, NAV_GROUPS, OFF_NAV_PAGES, SETTINGS_NAV } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
-export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Projects", "Chats", "Tasks", "Notes", "Reminders", "Files", "Managers", "Agents", "Divisions"] as const;
+export const PALETTE_GROUPS = ["Actions", "Pages", "Settings", "Projects", "Chats", "Tasks", "Notes", "Documents", "Memory", "Reminders", "Files", "Managers", "Agents", "Divisions"] as const;
 export type PaletteGroup = (typeof PALETTE_GROUPS)[number];
 export interface PaletteItem {
   id: string;
