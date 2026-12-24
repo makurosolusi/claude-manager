@@ -3,7 +3,7 @@ import { FileText, List } from "lucide-react";
 import { CreateTask, type ManagerChoice } from "@/components/tasks.create.tsx";
 import { AnalyticsStrip } from "@/components/tasks.analytics.tsx";
 import { LastActivity } from "@/components/tasks.activity.tsx";
-import { NeedsSection } from "@/components/needs.list.tsx";
+import { NeedsSection, useProjectNeeds } from "@/components/needs.list.tsx";
 import { AttentionStrip } from "@/components/tasks.attention.tsx";
 import { TasksBoard } from "@/components/tasks.board.tsx";
 import { TaskDrawer } from "@/components/tasks.drawer.tsx";
@@ -15,7 +15,6 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
-import { useNeeds } from "@/lib/needs.store.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { pageKey } from "@/lib/tasks.board.keys.ts";
 import { useLastActivity } from "@/lib/tasks.activity.ts";
@@ -99,7 +98,9 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
   const managerIds = useMemo(() => distinct([...t.items.map((i) => i.managerId), f.manager]), [t.items, f.manager]);
   const agents = useMemo(() => distinct([...t.items.map((i) => i.assigneeName), f.agent]), [t.items, f.agent]);
-  const { count } = useNeeds();
+  const taskIds = useMemo(() => new Set(t.items.map((i) => i.id)), [t.items]);
+  const project = f.thisProject && root ? { root: root.id, tasks: taskIds } : undefined;
+  const { count } = useProjectNeeds(project);
   const needs = f.tab === "needs";
   const remote = f.allMachines && local === true && !needs && f.tab !== "docs" ? remoteRows(t.remotes, f) : [];
   const toggle = (s: TaskStatus) => go({ ...f, statuses: f.statuses.includes(s) ? f.statuses.filter((x) => x !== s) : [...f.statuses, s] });
@@ -124,7 +125,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
           </div>
         </ScrollFade>
       )}
-      {f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} />}
+      {f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
       {f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}

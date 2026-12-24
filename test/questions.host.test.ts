@@ -11,6 +11,7 @@ import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { startQuestions, type QuestionsHost } from "../src/tasks/questions.host.ts";
+import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
 import { MID } from "./tasks.fixture.ts";
@@ -588,6 +589,38 @@ describe("safety", () => {
     clock += 5000;
     await h.tick();
     expect(sent[0]!.text).not.toContain("@");
+  });
+});
+
+describe("a host start judges the open questions from replies again", () => {
+  const report = "ada lima usulan pembaruan pustaka di GitHub. Empat lulus pemeriksaan, satu gagal. Saya masukkan ke laporan, tidak saya sentuh.";
+  const add = (text: string, source: "prose" | "tool" = "prose", recommend: string | null = null) =>
+    addQuestion(db, { managerId: MID, project: PROJECT, taskId: null, text, recommend, options: [], source, askedAt: clock }).id;
+
+  test("a stored report is closed with the reason, and nobody is woken or told", async () => {
+    const id = add(report);
+    boot();
+    expect(row(id)).toMatchObject({ state: "closed", by: "host", why: "it was a report, not a question", answer: null, delivery_uuid: null });
+    clock += 5000;
+    await h.tick();
+    expect([sent, notes, asked, changed, timers]).toEqual([[], [], [], [], []]);
+    expect(alertsPending(MID)).toBe(false);
+  });
+
+  test("a question, an advised entry, a tool question and a settled one stay as they are", () => {
+    const kept = [add("Saya sudah siapkan rilisnya. Boleh saya rilis?"), add(report, "prose", "biarkan"), add(report, "tool")];
+    const answered = add(report);
+    answerQuestion(db, answered, "ya", OWNER, clock);
+    boot();
+    for (const id of kept) expect(row(id).state).toBe("open");
+    expect(row(answered)).toMatchObject({ state: "answered", by: OWNER });
+  });
+
+  test("a failure is logged and the host still starts", () => {
+    add(report);
+    db.run("CREATE TRIGGER no_close BEFORE UPDATE ON owner_questions BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    expect(() => boot()).not.toThrow();
+    expect(logs.join()).toContain("judging the stored questions from replies again failed: disk full");
   });
 });
 

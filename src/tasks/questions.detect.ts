@@ -71,6 +71,9 @@ const OWN_DEED = new RegExp("(?:^|[.!;]\\s+)(?:saya\\s+(?:(?:sudah|telah|juga|ha
 /** An entry that only tells what happened: nothing asked, advised or wanted, and no word to him. */
 const isReport = (entry: string, first: string): boolean => OWN_DEED.test(first) && !entry.includes("?") && !TO_HIM.test(entry) && !WANTING.test(entry) && !ADVICE.test(entry);
 
+/** The same rule for a stored question, whose text is all that is left of its entry; a kept advice means it advised. */
+export const isStoredReport = (q: Pick<OwnerQuestion, "text" | "recommend">): boolean => !q.recommend && isReport(q.text, q.text);
+
 /** One entry under a heading: its first line without the advice. */
 function itemOf(raw: string): Ask | null {
   if (DONE_ITEM.test(raw)) return null;
