@@ -52,13 +52,15 @@ export interface TasksVerbs {
   "tasks.usual": { args: { project: string }; result: { samples: HostSample[] } };
   /** Files inbox rows. 409 `conflict` (the message names the T-n) when a new task repeats an open one and `force` is not set. */
   "tasks.file": { args: { ids: number[]; action: "task" | "merge" | "question" | "drop"; title?: string; label?: string; body?: string; into?: number; priority?: TaskPriority; force?: boolean; by: string }; result: { state: InboxState; task: Task | null } };
+  /** A new title (and short name) for an owner request; the old one stays in its history (tasks.inbox.ts `renameRequest`). */
+  "tasks.rename": { args: { id: number; title: string; label?: string; by: string }; result: { task: Task } };
   /** Creates docs/research/<slug>.md or docs/plans/<slug>.md from its template; 409 when it exists. */
   "tasks.doc.new": { args: { cwd: string; kind: "research" | "plan"; title: string }; result: { path: string; task: Task } };
   /** Creates the plan file of a research card and marks the research promoted. */
   "tasks.doc.promote": { args: { id: number }; result: { task: Task } };
   "tasks.doc.close": { args: { id: number; reason: string }; result: { task: Task } };
   /** A manager closes open tasks of its own project (tasks.close.ts); all or nothing, 409 naming each task it refused. */
-  "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string }; result: { tasks: Task[] } };
+  "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string; result?: string }; result: { tasks: Task[] } };
   /**
    * A decision about one owner request (tasks.decide.ts). `from` is the status the caller saw: 409 when it moved since. `until`
    * (epoch ms) only with `later`. `by` = `owner:<…>` or `manager:<id>`; a manager needs `why` and cannot override the owner.

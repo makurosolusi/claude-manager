@@ -118,6 +118,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/managers/:id/shells/:taskId/stop", reason: "dashboard only: the owner's Stop on a background shell drawer ends that one command (the session keeps running); a manager stops its own shell with TaskStop" },
   { method: "POST", path: "/api/managers/:id/shells/:taskId/dismiss", reason: "dashboard only: the owner's Dismiss on a finished background shell row removes that row; nothing runs or stops" },
   { method: "POST", path: "/api/tasks/:id/comments", reason: "dashboard only: the owner's own comment on a task, sent to the manager as a note; a manager's notes live in the task's history through its worker reports" },
+  { method: "POST", path: "/api/tasks/:id/rename", reason: "dashboard only: the owner corrects a request's title; a manager renames one the app filed with request_file or `app change tasks.file`" },
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
   { method: "POST", path: "/api/agents/:name/upstream", reason: "dashboard only in v1: keep mine / take upstream is a review of a diff the owner reads on the agent page" },
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },

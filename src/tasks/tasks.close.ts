@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { cleanText } from "./tasks.owner.ts";
 import { applyStep, getTask } from "./tasks.store.ts";
@@ -15,6 +16,18 @@ export const CLOSE_AS = ["done", "cancelled"] as const;
 export const CLOSE_IDS_MAX = 50;
 export const CLOSE_REASON_MAX = 500;
 export const CLOSE_EVIDENCE_MAX = 300;
+export const CLOSE_RESULT_MAX = 200;
+/** A word that says nothing to the owner: a task number, a bare number or a commit hash. */
+const ID_ONLY = /^(t-\d+|#?\d+|(?=[a-f]*\d)[0-9a-f]{7,64})$/i;
+export const RESULT_HELP = "Give `result`: one plain sentence in the owner's language saying what he got, not an id or a commit hash";
+
+/** What he reads on the closed request: one line, secrets masked; null when none was given. */
+function resultOf(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  const s = cleanText(raw, "result", CLOSE_RESULT_MAX, true);
+  if (s.split(/[\s,.;:()]+/).every((w) => !w || ID_ONLY.test(w))) throw new CliError(`${RESULT_HELP}. Nothing was closed.`);
+  return redactSecrets(s);
+}
 
 type Args = TasksVerbs["tasks.close"]["args"];
 
@@ -32,6 +45,7 @@ export function closeTasks(d: { db: Database; host: Pick<TasksHost, "list">; now
   const reason = cleanText(a.reason, "reason", CLOSE_REASON_MAX, true);
   const evidence = a.evidence === undefined || a.evidence === null || a.evidence === "" ? null : cleanText(a.evidence, "evidence", CLOSE_EVIDENCE_MAX, true);
   if (a.as === "done" && !evidence) throw new CliError("evidence is required to close as done: the merge commit or the check that passed");
+  const result = resultOf(a.result);
   const tasks: Task[] = [];
   const problems: string[] = [];
   for (const id of [...new Set(a.ids)]) {
@@ -48,7 +62,7 @@ export function closeTasks(d: { db: Database; host: Pick<TasksHost, "list">; now
   const why = closeWhy(reason, evidence);
   d.db.transaction(() => {
     for (const t of tasks) {
-      const step = { status: a.as, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: a.as, why, ref: evidence }] };
+      const step = { status: a.as, why: null, ...(result ? { result } : {}), history: [{ kind: "status" as const, field: "status", old: t.status, new: a.as, why, ref: evidence }] };
       if (!applyStep(d.db, t, step, by, at)) throw new CliError(`nothing closed: ${taskRef(t.id)} changed meanwhile; try again`, 1, "conflict");
     }
   }).immediate();

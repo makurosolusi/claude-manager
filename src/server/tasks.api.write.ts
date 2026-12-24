@@ -68,6 +68,13 @@ export function decidePlan(id: number, b: Record<string, unknown>, by: string): 
   return { verb: "tasks.decide", args: { id, act: b.act, from: b.from, until: b.until, why: b.why, by } };
 }
 
+/** `tasks.rename` args of POST /api/tasks/:id/rename, or a 400. The title's shape is the host's rule. */
+export function renamePlan(id: number, b: Record<string, unknown>, by: string): Plan | Response {
+  if (!str(b.title, 100_000)) return fail("title: expected a non-empty string");
+  if (b.label !== undefined && typeof b.label !== "string") return fail("label: expected a string");
+  return { verb: "tasks.rename", args: { id, title: b.title, label: b.label, by } };
+}
+
 /** The id segment is any short word here so the route reaches its 400 for a non-number; the number is checked in the plan. */
 const DOC_ACTION = /^\/api\/tasks\/(\w{1,9})\/(promote|close)$/;
 /** True for POST /api/tasks/inbox/file, /api/tasks/docs and /api/tasks/:id/(promote|close). */

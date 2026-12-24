@@ -9,7 +9,9 @@ import { statusNote } from "./tasks.owner.ts";
 import { answerIn, changeInMain, countedFiles, lastSaid, projectFiles, readTurns, type Turn } from "./tasks.proof.ts";
 import { applyStep, getTask, runsOf, subtasksOf } from "./tasks.store.ts";
 import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks.sync.ts";
-import { BOUNCE_WHY, isOpen, OPEN_STATUSES, taskRef, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
+import { HOST_FILER } from "./tasks.autofile.ts";
+import { RENAMED } from "./tasks.inbox.ts";
+import { BOUNCE_WHY, isOpen, OPEN_STATUSES, taskRef, type ResultCode, type Task, type TaskRun, type TaskStatus } from "./tasks.types.ts";
 
 // Finished owner requests (docs/plans/improve-backbone.md §4). One that is proven finished closes by itself, with Undo for a day; one
 // that looks finished but cannot be proven is offered once in the "Needs you" list. Proof is strict: every run ended, was checked and
@@ -162,10 +164,10 @@ export function startFinish(s: SyncCtx): Finish {
     const asked = waitsOnAnswer(db, ids, [...chats], s.now() - ASK_QUIET_MS);
     return {
       t, steps: family.slice(1), runs,
-      moved: Math.max(num(`SELECT MAX(at) AS n FROM task_history WHERE kind <> 'held' AND COALESCE(ref, '') NOT LIKE '${ASKED}%' AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND task_id IN (${marks(ids.length)})`, ...ids) ?? t.updatedAt, ...flat.map((r) => Math.max(r.startedAt, r.endedAt ?? 0))),
+      moved: Math.max(num(`SELECT MAX(at) AS n FROM task_history WHERE kind <> 'held' AND COALESCE(ref, '') NOT LIKE '${ASKED}%' AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') <> '${RENAMED}' AND task_id IN (${marks(ids.length)})`, ...ids) ?? t.updatedAt, ...flat.map((r) => Math.max(r.startedAt, r.endedAt ?? 0))),
       held: asked || flat.some((r) => r.endedAt === null) || family.some((x) => isOpen(x.status) && x.assigneeName === "owner") || [...chats].some((c) => s.host.workNow?.(c).working === true),
       takenBackAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id = ? AND ref LIKE '${TAKEN_BACK}%'`, t.id) ?? 0,
-      unread: num(`SELECT 1 AS n FROM task_inbox WHERE manager_id IN (${marks(chats.size)}) AND state = 'open' AND at > ? LIMIT 1`, ...chats, s.now() - UNREAD_MS) !== null,
+      unread: num(`SELECT 1 AS n FROM task_inbox WHERE manager_id IN (${marks(chats.size)}) AND (state = 'open' OR filed_by = '${HOST_FILER}') AND at > ? LIMIT 1`, ...chats, s.now() - UNREAD_MS) !== null,
       sentBackAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id IN (${marks(ids.length)}) AND ${SENT_BACK}`, ...ids),
     };
   }
@@ -274,8 +276,8 @@ export function startFinish(s: SyncCtx): Finish {
     return { id: f.t.id, moved: f.moved, answered: c.answered };
   };
 
-  function closeOne(t: Task, by: string, why: string, ref: string): Task | null {
-    if (!applyStep(db, t, { status: "done", why: null, history: [{ kind: "status", field: "status", old: t.status, new: "done", why, ref }] }, by, s.now())) return null;
+  function closeOne(t: Task, by: string, why: string, ref: string, result?: ResultCode): Task | null {
+    if (!applyStep(db, t, { status: "done", why: null, ...(result ? { result } : {}), history: [{ kind: "status", field: "status", old: t.status, new: "done", why, ref }] }, by, s.now())) return null;
     settleOutcomes(db, t.id);
     return getTask(db, t.id);
   }
@@ -288,7 +290,7 @@ export function startFinish(s: SyncCtx): Finish {
       for (const p of list) {
         const f = factsOf(p.id);
         const stillSaid = !f || p.answered === null || lastSaid(db, f.t.managerId!) <= p.answered;
-        if (f && f.moved === p.moved && stillSaid && mayClose(f, s.now())) closeOne(f.t, "host", CLOSED_WHY, ref);
+        if (f && f.moved === p.moved && stillSaid && mayClose(f, s.now())) closeOne(f.t, "host", CLOSED_WHY, ref, p.answered === null ? "checked" : "answered");
       }
     }).immediate();
   }

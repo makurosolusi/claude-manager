@@ -13,20 +13,20 @@ import { withTaskCost } from "./tasks.cost.ts";
 import type { HostSample } from "../tasks/tasks.usual.ts";
 import { briefOf } from "../tasks/tasks.brief.ts";
 import type { TaskDetail, TaskPage } from "../tasks/tasks.types.ts";
-import { cwdOf, decidePlan, fail,ID_MAX, INBOX, inboxArgs, inboxWritePlan, isDocWrite, isObject, str } from "./tasks.api.write.ts";
+import { cwdOf, decidePlan, fail, ID_MAX, INBOX, inboxArgs, inboxWritePlan, isDocWrite, isObject, renamePlan, str } from "./tasks.api.write.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics, /usual, /inbox,
-// /requests, /requests/:id, /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, /:id/decide, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
+// /requests, /requests/:id, /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, /:id/decide, /:id/rename, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
 // The host validates lengths; this boundary checks shapes only.
 
 const BASE = "/api/tasks";
 const USUAL = `${BASE}/usual`;
 const REQUESTS = `${BASE}/requests`;
 const REQUEST_ITEM = /^\/api\/tasks\/requests\/(\d{1,9})$/;
-const ITEM =/^\/api\/tasks\/(\d{1,9})$/;
+const ITEM = /^\/api\/tasks\/(\d{1,9})$/;
 /** One task in short, by its number as people write it (`T-12` or `12`); any other word reaches the 400 that says so. */
 const BRIEF = /^\/api\/tasks\/([^/]{1,40})\/brief$/;
-const WRITE = /^\/api\/tasks(\/\d{1,9}\/(priority|status|comments|decide))?$/;
+const WRITE = /^\/api\/tasks(\/\d{1,9}\/(priority|status|comments|decide|rename))?$/;
 const NOT_FOUND = 404;
 /** Analytics window when `since` is not given: 30 days. */
 const ANALYTICS_DEFAULT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -122,6 +122,7 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
     return { verb: "tasks.status", args: { id, status: b.status, from: b.from, by } };
   }
   if (path.endsWith("/decide")) return decidePlan(id, b, by);
+  if (path.endsWith("/rename")) return renamePlan(id, b, by);
   if (path.endsWith("/comments")) return str(b.text, 100_000) ? { verb: "tasks.comment", args: { id, text: b.text, by } } : fail("text: expected a non-empty string");
   if (isDocWrite(path)) return inboxWritePlan(path, body, by);
   const cwd = cwdOf(b.cwd);

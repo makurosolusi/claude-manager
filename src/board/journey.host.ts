@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { HOST_FILER } from "../tasks/tasks.autofile.ts";
 import { holdOf } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, runsOf, subtasksOf } from "../tasks/tasks.store.ts";
 import { OPEN_STATUSES, type Task, type TaskHistory, type TaskRun } from "../tasks/tasks.types.ts";
@@ -48,9 +49,9 @@ export const openAsks = (db: Database, managerId: string, now: number): { taskId
   db.query<{ taskId: number | null; text: string }, [string, number]>(`SELECT task_id AS taskId, text FROM owner_questions q WHERE state = 'open' AND manager_id = ?
     AND NOT EXISTS (SELECT 1 FROM needs_snooze s WHERE s.key = 'question:' || q.id AND s.until > ?) ORDER BY asked_at, id`).all(managerId, now);
 
-/** The task the owner's last filed message went to: what the chat's open turn works on. */
+/** The task the owner's last filed message went to: what the chat's open turn works on. What the host filed says nothing about that. */
 const lastFiledTask = (db: Database, managerId: string): number | null =>
-  db.query<{ taskId: number }, [string]>("SELECT task_id AS taskId FROM task_inbox WHERE manager_id = ? AND state IN ('filed','merged') AND task_id IS NOT NULL ORDER BY at DESC, id DESC LIMIT 1").get(managerId)?.taskId ?? null;
+  db.query<{ taskId: number }, [string]>(`SELECT task_id AS taskId FROM task_inbox WHERE manager_id = ? AND state IN ('filed','merged') AND task_id IS NOT NULL AND COALESCE(filed_by, '') <> '${HOST_FILER}' ORDER BY at DESC, id DESC LIMIT 1`).get(managerId)?.taskId ?? null;
 
 /** What the chat itself does now, gathered by the board. */
 export interface JourneyChat {

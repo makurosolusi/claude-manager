@@ -18,6 +18,8 @@ export interface StepResult {
   status: TaskStatus;
   why: string | null;
   unverified?: boolean;
+  /** What a close came to; without it applyStep stores a code. */
+  result?: string;
   history: HistoryDraft[];
 }
 

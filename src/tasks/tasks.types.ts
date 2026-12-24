@@ -55,7 +55,16 @@ export interface Task {
   kind?: TaskKind | null;
   /** The repo-relative doc path a research/plan/step row is indexed from (a step adds `#<key>`). */
   doc?: string | null;
+  /** Once closed: one plain sentence for the owner, or a ResultCode the web words. Null while open. */
+  result?: string | null;
 }
+
+/**
+ * `result` of a close nobody described: merged = into another request; checked = its changes are in the main branch; answered =
+ * the manager's answer in the chat; finished / dropped = by the app or a manager; *_by_you = the owner's own close.
+ */
+export const RESULT_CODES = ["merged", "checked", "answered", "finished", "dropped", "closed_by_you", "dropped_by_you"] as const;
+export type ResultCode = (typeof RESULT_CODES)[number];
 
 /** What a task is: null = a plain task, else an owner request, a research or plan document, a plan step, or a checklist line of a note (`item`). */
 export type TaskKind = "request" | "research" | "plan" | "step" | "item";

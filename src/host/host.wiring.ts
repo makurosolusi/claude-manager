@@ -199,7 +199,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const projects = new Projects({ log });
   const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   // The "Needs you" list and the stored questions start after the tasks; events before that change nothing they show.
-  let needs: Needs | undefined, needAsks: NeedAsks | undefined, questions: Questions | undefined,tasksTick: (() => Promise<void>) | undefined;
+  let needs: Needs | undefined, needAsks: NeedAsks | undefined, questions: Questions | undefined, tasksTick: (() => Promise<void>) | undefined, turnEnded: ((managerId: string) => void) | undefined;
   const hearWork = (e: HostEvent) => {
     if (e.type === "approval" || e.type === "resolved" || e.type === "status" || e.type === "question") needs?.changed(e.managerId ? [e.managerId] : []);
     if (e.type === "inbox") needs?.changed([]);
@@ -236,6 +236,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     if (e.type === "ev" && (e.ev as UiEvent).type === "turn_end") {
       vaultCopy(e.managerId);
       notify("turn_end", e.managerId);
+      if (!(e.ev as Extract<UiEvent, { type: "turn_end" }>).isError) turnEnded?.(e.managerId);
     }
   };
   const facts: HostFacts = { claudeVersion: null, crashMaxResumes: settings.crashMaxResumes };
@@ -311,6 +312,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const itemAsks = (needAsks = startNeedAsks({ db: tasks.db, reg, view: list.view, budgetPaused: (id) => budget?.paused(id) ?? false, waiting: (id) => approvals.pending().some((a) => a.managerId === id), onChanged: (ids) => list.changed(ids), log }));
   const away = startSince({ db: tasks.db, reg, needs: list.view, telegram: () => tg?.morning, language: () => configuredLanguage(log), changed: () => list.changed([]), log });
   tasksTick = tasks.tick;
+  turnEnded = tasks.turnEnded;
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is

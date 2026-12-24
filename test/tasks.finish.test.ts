@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { addQuestion, answerQuestion, closeQuestion } from "../src/tasks/questions.store.ts";
+import { renameRequest } from "../src/tasks/tasks.inbox.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import {
   ASK_QUIET_MS, ASK_STALE_MS, BOOT_QUIET_MS, CHECKS_PER_TICK, FINISH_CHECK_MS, FINISH_QUIET_MS, FINISH_UNDO_MS, FINISHED_SWEEP, startFinish,
@@ -90,6 +91,20 @@ const code = (fn: () => unknown): string => {
 };
 
 describe("a proven request closes by itself", () => {
+  test("a message the host filed holds it for a day, and a rename is no change", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0);
+    r.db.run("INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at, state, filed_by) VALUES (?,?,'/tmp/proj','web','u-host','masih rusak',?,'question','host')", [MID, PROJECT, T0]);
+    r.wait(FINISH_QUIET_MS);
+    renameRequest(r.db, { id: request.id, title: "Tidy the whole page", by: BY }, r.now());
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("in_progress");
+    r.wait(24 * 3_600_000 - FINISH_QUIET_MS);
+    renameRequest(r.db, { id: request.id, title: "Tidy the page again", by: BY }, r.now()); // would restart the quiet time if it counted
+    await r.finish.tick();
+    expect(r.status(request.id)).toBe("done");
+  });
+
   test("ten minutes after the last change, as the host, with the batch in its history", async () => {
     const r = await setup();
     const { request } = finished(r.db, T0);
@@ -102,6 +117,7 @@ describe("a proven request closes by itself", () => {
     const row = listHistory(r.db, request.id).items[0]!;
     const [shown] = r.finish.closed();
     expect(row).toMatchObject({ kind: "status", by: "host", old: "in_progress", new: "done", why: "every step checked and merged", ref: `auto:${shown!.batch}` });
+    expect(getTask(r.db, request.id)!.result).toBe("checked");
     expect(shown).toMatchObject({ at: r.now(), tasks: [{ id: request.id, title: "tidy the page" }] });
     expect(r.finish.asks().items).toEqual([]);
   });
@@ -762,7 +778,9 @@ describe("what the host saw of the result: an answer, for a request without edit
   test("an answered question closes, and can be undone", async () => {
     const x = await asked([note(), said(T0 + 2000)]);
     expect(await judge(x)).toBe("done");
+    expect(getTask(x.r.db, x.id)!.result).toBe("answered");
     x.r.finish.handle({ batch: x.r.finish.closed()[0]!.batch, undo: true, by: BY });
+    expect(getTask(x.r.db, x.id)!.result).toBeNull();
     x.r.wait(FINISH_CHECK_MS);
     await x.r.finish.tick();
     expect(x.r.status(x.id)).toBe("in_progress"); // his Undo stays

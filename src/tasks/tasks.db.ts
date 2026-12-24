@@ -83,14 +83,14 @@ function addOriginColumn(db: Database): void {
 }
 
 /**
- * Owner requests and research/plan docs on the board: `kind`, `doc` and `label` (a request's short name) columns on tasks, the
- * owner-message inbox and the doc index.
+ * Owner requests and research/plan docs on the board: `kind`, `doc`, `label` (a request's short name) and `result` (what a closed
+ * one came to) columns on tasks, the owner-message inbox and the doc index.
  * Added on every open like addOriginColumn, without a version bump, so an older binary still opens the db and ignores them (the
  * `source` CHECK cannot be widened without rebuilding the table, so requests and docs reuse the existing source values).
  */
 function addRequestsAndDocs(db: Database): void {
   const cols = new Set(db.query<{ name: string }, []>("PRAGMA table_info(tasks)").all().map((c) => c.name));
-  for (const c of ["kind", "doc", "label"]) if (!cols.has(c)) db.run(`ALTER TABLE tasks ADD COLUMN ${c} TEXT`);
+  for (const c of ["kind", "doc", "label", "result"]) if (!cols.has(c)) db.run(`ALTER TABLE tasks ADD COLUMN ${c} TEXT`);
   db.run("CREATE INDEX IF NOT EXISTS tasks_doc ON tasks(doc) WHERE doc IS NOT NULL");
   db.run(`CREATE TABLE IF NOT EXISTS task_inbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT, manager_id TEXT NOT NULL, project TEXT NOT NULL, cwd TEXT NOT NULL,
@@ -98,6 +98,7 @@ function addRequestsAndDocs(db: Database): void {
     state TEXT NOT NULL DEFAULT 'open', task_id INTEGER REFERENCES tasks(id), nudged_at INTEGER, filed_at INTEGER, filed_by TEXT
   )`);
   db.run("CREATE INDEX IF NOT EXISTS task_inbox_open ON task_inbox(manager_id, state, at)");
+  db.run("CREATE TABLE IF NOT EXISTS task_turns (manager_id TEXT PRIMARY KEY, ended_at INTEGER NOT NULL)");
   db.run("CREATE TABLE IF NOT EXISTS task_docs (project TEXT NOT NULL, path TEXT NOT NULL, mtime_ms INTEGER NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 0, indexed_at INTEGER NOT NULL DEFAULT 0, task_id INTEGER, PRIMARY KEY (project, path))");
   // `hash`: content hash kept only for a file indexed within the racy window of its mtime (see tasks.docs.ts); older binaries ignore it.
   const docCols = db.query<{ name: string }, []>("PRAGMA table_info(task_docs)").all();
