@@ -34,6 +34,8 @@ export interface SupervisorDeps {
   /** Jitter source in [0,1). */
   random?: () => number;
   log?: (line: string) => void;
+  /** Whether this principal's Central speaks for its nodes (null = Telegram still starting); absent = nodes are not told. */
+  centralSpeaks?: () => boolean | null;
   onIngest?: (node: string, res: IngestResult) => void;
   onState?: (node: string, state: StreamState, error: string | null) => void;
 }
@@ -41,6 +43,8 @@ export interface SupervisorDeps {
 interface Entry {
   name: string; alias: string; state: StreamState; error: string | null; attempt: number; gen: number;
   child?: StreamChild; cancel: (() => void)[]; streamingAt: number | null; seenWrittenAt: number; envelopes: number;
+  /** What this connection was last told about the Central; undefined = nothing yet. */
+  central?: boolean | null;
 }
 
 /** Keeps one `nodes outbox --follow` ssh stream per node, reconnecting with backoff and after a laptop sleep. */
@@ -91,6 +95,19 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     e.cancel.push(setTimer(() => connect(e), delay));
   }
 
+  /** Writes `{"central":…}` first on a connection, then on change; an older node ignores the line. */
+  function tellCentral(e: Entry): void {
+    if (!d.centralSpeaks) return;
+    try {
+      const central = d.centralSpeaks();
+      if (central === e.central) return;
+      e.child?.stdin.write(`${JSON.stringify({ central })}\n`);
+      e.central = central;
+    } catch (err) {
+      log(`${e.name}: could not tell it whether Central speaks: ${(err as Error).message}`);
+    }
+  }
+
   function onEnvelope(e: Entry, gen: number, env: Envelope): void {
     if (Array.isArray(env.items) && env.items.length > BATCH_MAX) return fail(e, gen, `envelope with ${env.items.length} items (max ${BATCH_MAX})`);
     const t = now();
@@ -98,6 +115,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     // A bare heartbeat (no items, no reset/gap) on an already-ingested stream only proves liveness.
     const heartbeat = !first && Array.isArray(env.items) && env.items.length === 0 && !env.reset && !env.gap && SUPPORTED_PROTOCOLS.includes(env.protocol);
     if (heartbeat) {
+      tellCentral(e);
       if (t - e.seenWrittenAt >= SEEN_WRITE_MS) {
         try { d.db.run("UPDATE nodes SET lastSeenAt=? WHERE name=?", [t, e.name]); e.seenWrittenAt = t; } catch (err) { log(`${e.name}: could not record last seen: ${(err as Error).message}`); }
       }
@@ -112,6 +130,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
       }
       e.seenWrittenAt = t;
       try { d.onIngest?.(e.name, res); } catch (err) { log(`${e.name}: ingest hook failed: ${(err as Error).message}`); }
+      tellCentral(e);
       try { e.child?.stdin.write(`${JSON.stringify({ ack: res.cursor })}\n`); } catch (err) { log(`${e.name}: ack write failed: ${(err as Error).message}`); }
     }
     if (e.state === "connecting") { e.streamingAt = t; setState(e, "streaming"); }
@@ -157,6 +176,7 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     const gen = ++e.gen;
     clearTimers(e);
     e.envelopes = 0;
+    e.central = undefined;
     let row: { cursor: number; instanceId: string | null } | null;
     try {
       row = d.db.query<{ cursor: number; instanceId: string | null }, [string]>("SELECT cursor, instanceId FROM nodes WHERE name=?").get(e.name);
