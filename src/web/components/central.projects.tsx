@@ -1,0 +1,75 @@
+import { StatusPill } from "@/components/status.pill.tsx";
+import { PROJECT_STATES, projectState, type ProjectState } from "@/lib/central.overview.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import type { RowStatus } from "@/lib/managers.status.ts";
+import type { CentralProject } from "../../host/host.types.ts";
+import type { NeedItem } from "../../needs/needs.types.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import { words } from "../../lang/lang.ts";
+
+// Projects at a glance on Central's page (#490): what needs him first, a row opens that project's manager.
+
+const SAY = words(
+  {
+    projects: "Projects", none: "No projects yet.", noManager: "No manager yet",
+    tasks: (n: number) => (n === 1 ? "1 open task" : `${n} open tasks`), more: (n: number) => (n === 1 ? "1 more project not shown" : `${n} more projects not shown`),
+    state: { stuck: "Stuck", needs_you: "Needs you", working: "Working", idle: "Idle", off: "Off" },
+  },
+  {
+    projects: "Proyek", none: "Belum ada proyek.", noManager: "Belum ada manager",
+    tasks: (n) => `${fmtInt(n)} tugas terbuka`, more: (n) => `${fmtInt(n)} proyek lain tidak ditampilkan`,
+    state: { stuck: "Macet", needs_you: "Menunggu Anda", working: "Bekerja", idle: "Menganggur", off: "Mati" },
+  },
+);
+
+const LOOK: Record<ProjectState, Pick<RowStatus, "key" | "tone">> = {
+  stuck: { key: "stuck", tone: "danger" }, needs_you: { key: "needs_you", tone: "warning" }, working: { key: "working", tone: "info" },
+  idle: { key: "idle", tone: "success" }, off: { key: "stopped", tone: "neutral" },
+};
+
+const ROW = "flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left sm:min-h-10";
+
+interface Props {
+  projects: readonly CentralProject[];
+  /** Projects the answer left out. */
+  more: number;
+  rows: readonly ManagerRow[];
+  needs: readonly NeedItem[];
+  now: number;
+  onNavigate: () => void;
+}
+
+export function CentralProjects({ projects, more, rows, needs, now, onNavigate }: Props) {
+  const t = SAY();
+  const list = projects
+    .map((p) => ({ p, state: projectState(p, rows, needs, now) }))
+    .sort((a, b) => PROJECT_STATES.indexOf(a.state) - PROJECT_STATES.indexOf(b.state));
+  return (
+    <section aria-label={t.projects} className="flex min-w-0 flex-col gap-1">
+      <h2 className="px-2 text-sm font-semibold">{t.projects}</h2>
+      {list.length === 0 && <p className="px-2 text-xs text-muted-foreground">{t.none}</p>}
+      <ul className="flex min-w-0 flex-col">
+        {list.map(({ p, state }) => {
+          const body = (
+            <>
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-sm font-medium">{p.project}</span>
+                <span className="truncate text-xs text-muted-foreground">{p.manager ? t.tasks(p.openTasks) : t.noManager}</span>
+              </span>
+              <StatusPill status={{ ...LOOK[state], label: t.state[state] }} />
+            </>
+          );
+          return (
+            <li key={p.cwd} className="min-w-0">
+              {p.manager
+                ? <a href={hashHref("/workspace", { chat: p.manager.id })} onClick={onNavigate} className={`${ROW} focus-ring hover:bg-surface-hover`}>{body}</a>
+                : <div className={ROW}>{body}</div>}
+            </li>
+          );
+        })}
+      </ul>
+      {more > 0 && <p className="px-2 text-xs text-muted-foreground">{t.more(more)}</p>}
+    </section>
+  );
+}
