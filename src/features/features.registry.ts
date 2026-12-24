@@ -49,7 +49,7 @@ export const FEATURES: Feature[] = [
     line: (s) => `Sleep: \`claude-manager sleep on --for 8h --reason "<why>"\` (max 24 h), \`sleep off\`. Now: ${s.sleep ?? "unknown"}.` },
   { id: "workspace", words: ["workspace", "chat", "ruang kerja", "obrolan", "home", "beranda", "central"], commands: [], pages: ["/workspace", "/central"],
     line: () => "Chat: `claude-manager open workspace|central`." },
-  { id: "tasks", words: ["task", "tugas", "pekerjaan", "worker", "pekerja", "manager", "manajer", "progress"], commands: ["managers", "workers", "tasks"], pages: ["/managers"],
+  { id: "tasks", words: ["task", "tugas", "pekerjaan", "worker", "pekerja", "manager", "manajer", "progress"], commands: ["managers", "workers", "tasks"], pages: ["/managers", "/tasks"],
     line: () => "Tasks: `claude-manager open work`; `claude-manager managers list`." },
   { id: "usage", words: ["biaya", "cost", "costs", "token", "tokens", "usage", "pemakaian", "pengeluaran", "tagihan", "spend", "budget", "anggaran"], commands: ["usage", "stats", "sessions", "projects", "budget"], pages: ["/analytics", "/projects", "/sessions"],
     line: () => "Cost, tokens: `claude-manager usage --since 7d`." },

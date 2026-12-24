@@ -36,6 +36,8 @@ export interface TaskFilters {
   mode: TasksMode;
   /** True: only the open project's tasks; false: every project. */
   thisProject: boolean;
+  /** The all-projects page: leave out hidden projects. Set by the view, never read from the URL. */
+  visibleOnly?: boolean;
   /** True: this machine plus the open tasks of the remote machines. */
   allMachines: boolean;
   manager: string;
@@ -100,7 +102,7 @@ export function paramsOf(f: TaskFilters, task?: string | null): Record<string, s
 
 /** The query of GET /api/tasks for `f` (the Docs tab reads only research/plan documents, every other tab none of them); `project` is the open project's id (the API filters on it). */
 export function queryOf(f: TaskFilters, project: string | undefined, limit: number, cursor?: string): Record<string, string | number | undefined> {
-  return { project: f.thisProject ? project : undefined, manager: f.manager, agent: f.agent, status: f.statuses.join(","), q: f.q.trim(), docs: f.tab === "docs" ? "only" : "hide", limit, cursor };
+  return { project: f.thisProject ? project : undefined, visible: f.visibleOnly ? 1 : undefined, manager: f.manager, agent: f.agent, status: f.statuses.join(","), q: f.q.trim(), docs: f.tab === "docs" ? "only" : "hide", limit, cursor };
 }
 
 /** The filters the host is asked with: the Active tab reads only the open statuses unless a status filter is set. */

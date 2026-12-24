@@ -64,6 +64,7 @@ interface Props {
   onMoved?: () => void;
   /** The status columns shown, in order (default: all of them). */
   columns?: readonly TaskStatus[];
+  showProject?: boolean;
 }
 
 /**
@@ -71,7 +72,7 @@ interface Props {
  * count per column, Cancelled folded under them. The owner moves a card by dragging it (across: status; up or down: priority)
  * or with Alt+arrows on a focused card; arrows move the focus.
  */
-export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, onMoved, columns = BOARD_COLUMNS }: Props) {
+export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, onMoved, columns = BOARD_COLUMNS, showProject }: Props) {
   const cols = useMemo(() => boardColumns(items, columns), [items, columns]);
   const cancelled = useMemo(() => columnOrder(items.filter((t) => t.status === "cancelled")), [items]);
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -178,7 +179,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
                 : (s === "done" ? doneGroups(all, now) : [{ label: null, cards: all }]).map((g) => (
                   <div key={g.label ?? s} role="group" aria-label={g.label ? t.done[g.label] : undefined} className="flex flex-col gap-2">
                     {g.label && <h4 className="px-1 pt-1 text-xs font-medium text-muted-foreground">{t.done[g.label]}</h4>}
-                    {g.cards.map((c) => <TaskCard key={c.id} t={c} href={href(c.id)} now={now} tabbable={c.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}
+                    {g.cards.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={c.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}
                   </div>))}
               {nexts?.[s] && <button type="button" onClick={() => onMore?.(s)} className="min-h-8 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">{t.more(Math.max(n - all.length, 0))}</button>}
             </section>
@@ -189,7 +190,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0 || !readOnly) && (
         <details {...dropOn("cancelled")} className={cn("rounded-lg border p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
           <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">{t.cancelled(counts?.cancelled ?? cancelled.length)}{!readOnly && <span className="ml-2 font-normal text-muted-foreground">{t.drop}</span>}</summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}</div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}</div>
         </details>
       )}
     </div>

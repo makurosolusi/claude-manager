@@ -55,7 +55,6 @@ const base = baseName;
 
 /** Pages with no sidebar row of their own; `hint` is the row they open under. */
 const HIDDEN_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
-  { path: "/workspace?view=tasks", label: "Tasks", hint: "Workspace", keywords: "board todo" },
   { path: "/roles", label: "Roles", hint: "Team" }, ...OFF_NAV_PAGES,
   { path: "/market", label: "Hire agents", hint: "Team", keywords: "market marketplace hire" },
   // Settings, and the two pages that were sidebar rows before they moved into it.

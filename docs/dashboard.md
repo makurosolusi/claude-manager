@@ -50,6 +50,8 @@ The **Tasks** tab of the Workspace is a board with a column per stage. **Inbox**
 
 Research and plans are files in the project (`docs/research/` and `docs/plans/`) shown as cards. **New task** in the tab also makes a **Research** or a **Plan**. A plan card shows its progress ("3/7" with a bar) and each step is its own task linked to the plan (the card names its **Plan** or **Research** above it). In the drawer, an open research has **Promote to plan** and every open research or plan has **Close…**, which asks for a reason.
 
+**Tasks** in the main menu (`#/tasks`) is the same board and list for all projects at once, hidden projects left out; every row and card names its project. It has no project switch and no **New task** button: a new task belongs to one project, so create it in that project's **Tasks** tab.
+
 ## Colours
 
 Colours carry meaning. Opus is blue, sonnet is orange, haiku is teal and fable is plum. Each role has its own colour and icon: preset roles are solid badges, while custom roles (person icon) and external agents such as `general-purpose`, `Explore` or `fork` (bot icon) are outlined. The Kind column in By role says which is which (preset, custom or external). Status, cache hit rate, context level and stop reason have colours too.

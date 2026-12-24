@@ -40,9 +40,19 @@ export const placeHref = (p: URLSearchParams, place: Exclude<TasksPlace, "off">)
 /** The sidebar entry: opens the panel beside the chat (in the default Board view); when Tasks shows, closes it back to the chat. */
 export const toggleHref = (p: URLSearchParams): string => (tasksPlace(p) === "off" ? hashHref("/workspace", { ...base(p), tasks: "1" }) : closeHref(p));
 
-/** A Tasks link with the view's own `extra` params (filters, open task; any `view` in it is replaced by the current place). */
-export function tasksHref(p: URLSearchParams, extra: Record<string, string>): string {
+/** The page with the tasks of all projects. */
+export const TASKS_ROUTE = "/tasks";
+
+/**
+ * A Tasks link with the view's own `extra` params (filters, open task; any `view` in it is replaced by the current place).
+ * With `path` = TASKS_ROUTE it stays on the all-projects page, which has no project, chat, place or scope to carry.
+ */
+export function tasksHref(p: URLSearchParams, extra: Record<string, string>, path?: string): string {
   const { view: _view, ...rest } = extra;
+  if (path === TASKS_ROUTE) {
+    const { scope: _scope, ...own } = rest;
+    return hashHref(TASKS_ROUTE, own);
+  }
   const place = tasksPlace(p);
   return hashHref("/workspace", { ...base(p), ...marker(place === "off" ? "full" : place), ...rest });
 }

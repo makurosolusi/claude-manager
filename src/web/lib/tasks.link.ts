@@ -11,5 +11,8 @@ const hashNow = () => (typeof location === "undefined" ? "" : location.hash);
  */
 export function useTasksLink(): (extra?: Record<string, string>) => string {
   const hash = useSyncExternalStore(onHash, hashNow, hashNow);
-  return (extra = {}) => tasksHref(parseHash(hash).params, extra);
+  return (extra = {}) => {
+    const { path, params } = parseHash(hash);
+    return tasksHref(params, extra, path);
+  };
 }
