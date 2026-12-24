@@ -52,7 +52,7 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
           {result && <span className="line-clamp-1 max-w-full text-xs break-all text-muted-foreground">{t.resultLine(taskText(result, ctx.hidePaths))}</span>}
           {turnShown && <span title={turnShown} className={cn("max-w-full text-xs", row.next!.who === "owner" ? "line-clamp-5 font-medium break-words text-foreground" : "line-clamp-2 break-words text-muted-foreground")}>{turnShown}</span>}
         </span>
-        <span className="flex max-w-full min-w-0 flex-col items-start gap-1 @[40rem]:w-3/5 @[40rem]:flex-row @[40rem]:items-center @[40rem]:justify-end @[40rem]:gap-3">
+        <span className="flex max-w-full min-w-0 flex-col items-start gap-1 @[40rem]:w-3/5 @[40rem]:flex-row @[56rem]:w-2/5 @[40rem]:items-center @[40rem]:justify-end @[40rem]:gap-3">
           {filed && (
             <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 @[40rem]:shrink-0">
               <span className={cn("rounded border px-1.5 text-[11px] leading-5", TONE_CLASSES[REQUEST_TONE[row.state]].badge)}>{row.state === "later" && row.decision?.until ? heldWord(row.decision.until) : stateWord(row)}</span>

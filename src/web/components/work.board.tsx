@@ -30,7 +30,7 @@ const SAY = words(
     failed: (why: string) => `Could not read the board: ${why}`, loading: "Loading…",
     shell: "shell", manager: "manager", thinking: "thinking", background: "background task",
     openShell: (cmd: string) => `Background command: ${cmd}. Open details`, minutes: (used: number, expected: number) => `${used} / ${expected} min`, stalled: "stalled",
-    ask: "Ask", askAbout: (title: string) => `Ask about: ${title}`,
+    you: "you", ask: "Ask", askAbout: (title: string) => `Ask about: ${title}`,
   },
   {
     state: { doing: "Dikerjakan", review: "Perlu dicek", next: "Berikutnya", blocked: "Macet", done: "Selesai" },
@@ -40,7 +40,7 @@ const SAY = words(
     failed: (why) => `Papan kerja tidak bisa dibaca: ${why}`, loading: "Memuat…",
     shell: "perintah latar", manager: "manager", thinking: "sedang berpikir", background: "tugas latar",
     openShell: (cmd) => `Perintah latar: ${cmd}. Buka rincian`, minutes: (used, expected) => `${fmtInt(used)} / ${fmtInt(expected)} mnt`, stalled: "tidak bergerak",
-    ask: "Tanya", askAbout: (title) => `Tanya tentang: ${title}`,
+    you: "Anda", ask: "Tanya", askAbout: (title) => `Tanya tentang: ${title}`,
   },
 );
 const STATE_TONE: Record<StepState, ToneKey> = { doing: "info", review: "warning", next: "neutral", blocked: "danger", done: "success" };
@@ -89,7 +89,7 @@ export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens it
   );
 }
 
-const taskMeta = (s: Step) => [s.owner, s.state === "blocked" && s.why ? taskWhy(s.why) : undefined].filter(Boolean).join(" · ");
+const taskMeta = (s: Step) => [s.owner === "owner" ? SAY().you : s.owner, s.state === "blocked" && s.why ? taskWhy(s.why) : undefined].filter(Boolean).join(" · ");
 
 /** Points his next message at this task and opens the message box. Nothing without `onAsk` (read-only, no open chat) or a task number. */
 export function AskTask({ step, onAsk }: { step: Pick<Step, "id" | "text">; onAsk?: () => void }) {
