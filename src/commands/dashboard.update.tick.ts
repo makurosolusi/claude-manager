@@ -7,9 +7,11 @@ import { RESTART_EXIT_CODE } from "../service/service.units.ts";
 import { pendingDashboardUpdate } from "../server/dashboard.update.ts";
 import { HOLD_MS, isHeld } from "../server/dashboard.update.hold.ts";
 import { shells } from "../server/workspace.shells.ts";
-import { type AutoDecision, type AutoFacts, type AutoMarker, decideAutoUpdate, readMarker, writeMarker } from "../update/update.auto.ts";
+import { realPath } from "../storage/path.real.ts";
+import { type AutoDecision, type AutoFacts, type AutoMarker, type AutoWait, decideAutoUpdate, readMarker, writeMarker } from "../update/update.auto.ts";
+import { prepareRelease } from "../update/update.prepared.ts";
 import { probeUrlFor, realRunDeps, startUpdateRun, updateInstallable } from "../update/update.run.ts";
-import { fetchLatestRelease, type LatestRelease } from "../update/update.service.ts";
+import { assetName, fetchLatestRelease, type LatestRelease } from "../update/update.service.ts";
 
 /** First check 10 minutes after start, then every 30. */
 export const UPDATE_FIRST_MS = 10 * 60_000;
@@ -24,6 +26,8 @@ export interface UpdateTickDeps {
   openTerminals: () => number;
   /** Starts the Update button's run; returns the helper's pid. */
   start: () => Promise<number>;
+  /** Downloads a newer release ahead of its install (update.prepared.ts). */
+  prepare: (tag: string) => Promise<void>;
   readMarker: () => AutoMarker;
   writeMarker: (m: AutoMarker) => void;
   now: () => number;
@@ -42,7 +46,10 @@ function trackWaiting(m: AutoMarker, d: AutoDecision, latestTag: string | null, 
   return m.waitingVersion === version && m.waitingSince !== undefined ? m : { ...m, waitingSince: now, waitingVersion: version, waitNotified: false };
 }
 
-/** One check: installs by itself when decideAutoUpdate says so. Never throws. */
+/** Reasons to wait that only come up for a newer release this copy can install: it is downloaded ahead meanwhile. */
+const PREPARE_WHILE: readonly AutoWait[] = ["soak", "failed-before", "busy", "terminals"];
+
+/** One check: installs by itself when decideAutoUpdate says so, else downloads a newer release ahead. Never throws. */
 export async function updateTick(d: UpdateTickDeps): Promise<AutoDecision | null> {
   try {
     if (!(await d.enabled())) return { act: "wait", why: "off" };
@@ -66,7 +73,10 @@ export async function updateTick(d: UpdateTickDeps): Promise<AutoDecision | null
       const pid = await d.start();
       d.writeMarker({ ...d.readMarker(), pid });
       d.log(`auto-update: installing v${decision.version} (from v${d.current})`);
-    } else if (JSON.stringify(next) !== JSON.stringify(marker)) d.writeMarker(next);
+    } else {
+      if (JSON.stringify(next) !== JSON.stringify(marker)) d.writeMarker(next);
+      if (facts.latestTag !== null && PREPARE_WHILE.includes(decision.why)) await d.prepare(facts.latestTag);
+    }
     return decision;
   } catch (err) {
     d.log(`auto-update: ${err instanceof Error ? err.message : String(err)}`);
@@ -137,6 +147,7 @@ export function startUpdateLoop(readOnly: boolean, supervised: boolean, bind: st
     busyChats: async () => (await busyChats()).length,
     openTerminals: () => shells.openCount(),
     start: async () => (await startUpdateRun(probeUrlFor(bind, port), realRunDeps(supervised))).pid,
+    prepare: (tag) => prepareRelease(tag, assetName(), realPath(process.execPath), undefined, (line) => console.log(line)),
     readMarker: () => readMarker(),
     writeMarker: (m) => writeMarker(m),
     now: Date.now,

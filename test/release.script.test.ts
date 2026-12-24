@@ -60,6 +60,12 @@ describe("asset verification", () => {
   test("matching digests pass; install.sh may be absent from SHA256SUMS", () => {
     expect(verifyAssets(assets(H), sums(H))).toEqual([]);
   });
+  test("every binary must come with its .parts", () => {
+    const without = assets(H).filter((a) => !a.name.endsWith(".parts"));
+    expect(verifyAssets(without, sums(H)).filter((p) => p.startsWith("missing asset"))).toEqual(
+      EXPECTED_ASSETS.filter((n) => /^claude-manager-(darwin|linux|windows)-(x64|arm64)(\.exe)?$/.test(n)).map((n) => `missing asset ${n}.parts`),
+    );
+  });
   test("reports digest mismatch, missing asset and missing digest", () => {
     expect(verifyAssets(assets("b".repeat(64)), sums(H)).join("\n")).toContain("claude-manager-linux-x64 digest");
     expect(verifyAssets(assets(H).slice(1), sums(H))[0]).toBe("missing asset claude-manager-darwin-arm64");

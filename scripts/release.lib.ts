@@ -20,6 +20,13 @@ export const EXPECTED_ASSETS = [
   "claude-manager-linux-arm64",
   "claude-manager-windows-x64.exe",
   "claude-manager-windows-arm64.exe",
+  // one per binary: the pieces a small update downloads (scripts/build.parts.ts)
+  "claude-manager-darwin-arm64.parts",
+  "claude-manager-darwin-x64.parts",
+  "claude-manager-linux-x64.parts",
+  "claude-manager-linux-arm64.parts",
+  "claude-manager-windows-x64.exe.parts",
+  "claude-manager-windows-arm64.exe.parts",
   "install.sh",
   "install.ps1",
   "SHA256SUMS",

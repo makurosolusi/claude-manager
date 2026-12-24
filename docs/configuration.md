@@ -19,7 +19,7 @@
 | `storePromptText` | `true` | Store prompt text in `data.db`. `false` keeps metadata only. |
 | `dashboardPort` | `5757` | Port for `dashboard`. `--port` overrides it. |
 | `dashboardPrivacy` | `false` | Start `dashboard` in privacy mode (same as `--privacy`). |
-| `autoUpdate` | `true` | Install a new release by itself, only when it is safe: a supervised dashboard, a plain release at least 24 h old that is newer than the running version, no busy chats, no open dashboard terminals. A rolled-back version is not tried again. A missing key reads as on. |
+| `autoUpdate` | `true` | Install a new release by itself, only when it is safe: a supervised dashboard, a plain release at least 24 h old that is newer than the running version, no busy chats, no open dashboard terminals. A rolled-back version is not tried again. While it is on, a newer release is also downloaded ahead, before it may be installed. A missing key reads as on. |
 | `dashboardHost` | `127.0.0.1` | Address `dashboard` binds to. `--host` overrides it. |
 | `allowedHosts` | none | Extra Host header names to accept (VPN, proxy such as Caddy). Works on a loopback bind too; proxied requests must pair. |
 | `allowedOrigins` | none | Extra `http(s)://` origins to accept. |
