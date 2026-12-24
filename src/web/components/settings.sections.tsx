@@ -36,6 +36,12 @@ import { StatusLineCard } from "@/components/claude.statusline.tsx";
 import { parseProject } from "@/lib/claude.params.ts";
 import { ClaudePage } from "@/pages/claude.page.tsx";
 import { PolicyPage } from "@/pages/policy.page.tsx";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { failed: "Couldn't load settings. ", retry: "Retry", loading: "Loading…" },
+  { failed: "Pengaturan gagal dimuat. ", retry: "Coba lagi", loading: "Memuat…" },
+);
 
 /** What every section gets from the page: the shell's props, the loaded config and who may change it. */
 export interface SectionProps {
@@ -66,8 +72,8 @@ function ConfigRows({ entries, config, write }: { entries: SettingEntry[] } & Pi
   const shown = useShown(entries, view);
   if (!view) {
     return error
-      ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">Couldn't load settings. {error.message}<Button size="xs" variant="outline" onClick={reload}>Retry</Button></p>
-      : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
+      ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">{SAY().failed}{error.message}<Button size="xs" variant="outline" onClick={reload}>{SAY().retry}</Button></p>
+      : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{SAY().loading}</p>;
   }
   const rows = shown.flatMap((e) => { const row = view.settings.find((r) => r.key === e.configKey); return row ? [{ e, row }] : []; });
   const locked = rows.filter(({ row }) => row.lock === ON_COMPUTER);

@@ -1,5 +1,19 @@
 import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    value: "Enter a value.", whole: "Enter a whole number.", number: "Enter a number.",
+    between: (from: number, to: number) => `Enter a number from ${from} to ${to}.`,
+    applies: (when: string) => `Applies after ${when === "next start" ? "the next start" : `a ${when}`}.`,
+  },
+  {
+    value: "Isi nilainya.", whole: "Isi angka bulat.", number: "Isi angka.",
+    between: (from, to) => `Isi angka dari ${from} sampai ${to}.`,
+    applies: (when) => `Berlaku setelah ${when === "next start" ? "dijalankan lagi" : when === "host restart" ? "host dimulai ulang" : when}.`,
+  },
+);
 
 // Client of GET/PUT /api/config (src/server/config.api.ts) and the read-only update check, for the Settings page.
 
@@ -44,17 +58,17 @@ export const draftOf = (row: Pick<ConfigRowView, "type" | "value">): string =>
 /** The text field's draft as the value to send, or why it cannot be sent. Empty means none for a nullable key. */
 export function parseDraft(row: Pick<ConfigRowView, "key" | "type" | "range" | "nullable">, text: string): { value: unknown } | { error: string } {
   const t = text.trim();
-  if (!t) return row.nullable ? { value: null } : row.type === "list" ? { value: [] } : { error: "Enter a value." };
+  if (!t) return row.nullable ? { value: null } : row.type === "list" ? { value: [] } : { error: SAY().value };
   if (row.type === "list") return { value: t.split("\n").map((s) => s.trim()).filter(Boolean) };
   if (row.type !== "int" && row.type !== "number") return { value: t };
   const n = Number(t);
-  if (!Number.isFinite(n) || (row.type === "int" && !Number.isInteger(n))) return { error: row.type === "int" ? "Enter a whole number." : "Enter a number." };
-  if (row.range && (n < row.range[0] || n > row.range[1])) return { error: `Enter a number from ${row.range[0]} to ${row.range[1]}.` };
+  if (!Number.isFinite(n) || (row.type === "int" && !Number.isInteger(n))) return { error: row.type === "int" ? SAY().whole : SAY().number };
+  if (row.range && (n < row.range[0] || n > row.range[1])) return { error: SAY().between(row.range[0], row.range[1]) };
   return { value: n };
 }
 
 /** "Applies after a host restart." for anything that does not apply at once. */
-export const appliesNote = (applies: string): string | null => (applies === "now" ? null : `Applies after ${applies === "next start" ? "the next start" : `a ${applies}`}.`);
+export const appliesNote = (applies: string): string | null => (applies === "now" ? null : SAY().applies(applies));
 
 /** Same value, compared by content (lists are arrays). */
 export const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

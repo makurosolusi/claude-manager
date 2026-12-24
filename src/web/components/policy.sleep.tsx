@@ -10,6 +10,22 @@ import { AUTHORITY_PATH, type AuthorityResponse } from "@/lib/authority.client.t
 import { isReportRead, markReportRead } from "@/lib/policy.status.ts";
 import { startSleep, wakeUp } from "@/lib/policy.write.ts";
 import type { PolicyResponse, SleepScope } from "../../server/policy.types.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    tonight: (n: number) => `Allowed tonight (${n})`, title: "Sleep mode", off: "Sleep mode is off.",
+    awake: "Awake. Agents ask you again, and the settings are back to how they were.",
+    onUntil: (at: string | null) => `Sleep mode is on until ${at ?? "you wake it"}. Wake now any time to undo it.`,
+    onFor: (span: string) => `Sleep mode is on for ${span}. Wake now any time to undo it.`,
+  },
+  {
+    tonight: (n) => `Diizinkan malam ini (${n})`, title: "Mode tidur", off: "Mode tidur mati.",
+    awake: "Sudah bangun. Agent bertanya kepada Anda lagi, dan pengaturan kembali seperti semula.",
+    onUntil: (at) => `Mode tidur menyala sampai ${at ?? "Anda bangunkan"}. Bangunkan kapan saja untuk membatalkannya.`,
+    onFor: (span) => `Mode tidur menyala selama ${span.replace("h", " jam").replace("d", " hari")}. Bangunkan kapan saja untuk membatalkannya.`,
+  },
+);
 
 interface Props {
   policy: PolicyResponse;
@@ -30,7 +46,7 @@ export function NightOverlays({ tick }: { tick: number }) {
   return (
     <details className="text-sm">
       <summary className="min-h-11 cursor-pointer py-2 text-muted-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0">
-        Allowed tonight ({night.length})
+        {SAY().tonight(night.length)}
       </summary>
       <TemporaryList overlays={night} readOnly />
     </details>
@@ -49,17 +65,18 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
     setBusy(true);
     try { await fn(); onDone(text); } catch (e) { onFailure(e); } finally { setBusy(false); }
   };
-  const wake = () => run(() => wakeUp(policy.etag), "Awake. Agents ask you again, and the settings are back to how they were.");
+  const t = SAY();
+  const wake = () => run(() => wakeUp(policy.etag), t.awake);
   const start = (when: SleepWhen, maxContinues: number, scope: SleepScope) =>
-    run(() => startSleep({ ...when, maxContinues, scope }, policy.etag), `Sleep mode is on${"until" in when ? ` until ${when.until === "off" ? "you wake it" : when.until}` : ` for ${when.for}`}. Wake now any time to undo it.`);
+    run(() => startSleep({ ...when, maxContinues, scope }, policy.etag), "until" in when ? t.onUntil(when.until === "off" ? null : when.until) : t.onFor(when.for));
 
   return (
-    <Panel title="Sleep mode" action={<Moon aria-hidden className="size-3.5 text-muted-foreground" />}>
+    <Panel title={t.title} action={<Moon aria-hidden className="size-3.5 text-muted-foreground" />}>
       {s && active && <SleepActive s={s} writable={writable} busy={busy} onWake={wake} />}
       {s && active && <NightOverlays tick={Date.parse(s.since)} />}
       {s && unread && <SleepEnded s={s} onRead={() => { markReportRead(s.since); setRead(s.since); }} />}
       {!active && (writable ? <SleepForm policy={policy} busy={busy} onStart={start} />
-        : <p className="text-sm text-muted-foreground">Sleep mode is off.</p>)}
+        : <p className="text-sm text-muted-foreground">{t.off}</p>)}
       {reportOpen && s && <SleepReportView since={s.since} refresh={s} />}
     </Panel>
   );

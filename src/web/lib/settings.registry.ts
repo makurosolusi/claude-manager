@@ -1,6 +1,40 @@
 import { TIER_ORDER } from "@/lib/model.tier.ts";
 import { EVENTS, soundSpot } from "@/lib/sounds.api.ts";
 import { SOUND_KEYS } from "../../sounds/sounds.types.ts";
+import { words } from "../../lang/lang.ts";
+
+// Section names and the Protection entries follow the page's language; the other entries are English still.
+const SAY = words(
+  {
+    sections: {
+      general: "General", notifications: "Notifications", messages: "Messages", voice: "Voice", managers: "Managers", protection: "Protection",
+      budget: "Budget", models: "Models", "claude-code": "Claude Code", market: "Market", feedback: "Feedback", system: "System",
+    },
+    protectionAbout: "What Claude does by itself and what it asks you first.",
+    protection: { label: "Protection", help: "Presets, mode, cells, sleep and authority." },
+    managerApprovals: { label: "Manager answers helpers", help: "A manager may answer its own helpers' permission prompts, with a reason. Each answer is logged; you can still answer first." },
+    managerApprovalGraceMin: { label: "Manager answer window", help: "Minutes a helper's prompt waits for its manager while you sleep before it is denied (1 to 10)." },
+    logDetail: { label: "Log detail", help: "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome)." },
+    logValues: { full: "full", basic: "basic", off: "off" },
+  },
+  {
+    sections: {
+      general: "Umum", notifications: "Notifikasi", messages: "Pesan", voice: "Suara", managers: "Manager", protection: "Perlindungan",
+      budget: "Anggaran", models: "Model", "claude-code": "Claude Code", market: "Market", feedback: "Masukan", system: "Sistem",
+    },
+    protectionAbout: "Apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.",
+    protection: { label: "Perlindungan", help: "Preset, mode, pilihan per tindakan, tidur, dan wewenang." },
+    managerApprovals: { label: "Manager menjawab pembantu", help: "Manager boleh menjawab permintaan izin pembantunya sendiri, disertai alasan. Setiap jawaban dicatat; Anda tetap bisa menjawab lebih dulu." },
+    managerApprovalGraceMin: { label: "Waktu tunggu jawaban manager", help: "Berapa menit permintaan pembantu menunggu manager-nya saat Anda tidur sebelum ditolak (1 sampai 10)." },
+    logDetail: { label: "Rincian log", help: "Yang dicatat Log untuk tiap tindakan: lengkap, dasar (nama saja), atau mati (hanya siapa, jenisnya, dan hasilnya)." },
+    logValues: { full: "lengkap", basic: "dasar", off: "mati" },
+  },
+);
+type SaidId = "protection" | "managerApprovals" | "managerApprovalGraceMin" | "logDetail";
+/** An entry whose label and help are read in the current language each time. */
+const said = (id: SaidId, e: SettingEntry): SettingEntry =>
+  Object.defineProperties(e, { label: { get: () => SAY()[id].label, enumerable: true }, help: { get: () => SAY()[id].help, enumerable: true } });
+const section = <I extends keyof ReturnType<typeof SAY>["sections"]>(id: I, description: string) => ({ id, description, get label(): string { return SAY().sections[id]; } });
 
 // Settings hub (PLAN/plan.settings.md, docs/plans/settings-cleanup-t654.md): its sections and every entry in them. Type, range and default of a config.json key
 // come from GET /api/config; this file only says where a setting lives on the page and how to find it.
@@ -14,21 +48,24 @@ export const visibleValues = (key: string, values: readonly string[], current: u
   !PHONE_UI_ENABLED && key === "terminalInput" ? values.filter((v) => v !== "paired" || v === current) : values;
 
 /** The words shown for a config choice whose stored value is a code ("en"); other choices show as stored. */
-export const valueLabel = (key: string, value: string): string => (key === "nameStyle" ? ({ en: "English (default)", id: "Indonesian" }[value] ?? value) : value);
+export const valueLabel = (key: string, value: string): string => {
+  if (key === "nameStyle") return { en: "English (default)", id: "Indonesian" }[value] ?? value;
+  return key === "logDetail" ? ((SAY().logValues as Readonly<Record<string, string>>)[value] ?? value) : value;
+};
 
 export const SECTIONS = [
-  { id: "general", label: "General", description: "Appearance, language, privacy and updates." },
-  { id: "notifications", label: "Notifications", description: "How you hear from managers: Telegram, sounds and alerts." },
-  { id: "messages", label: "Messages", description: "Your managers may talk with people you connected about projects you share; work, files, commands, secrets and money always need your Do it." },
-  { id: "voice", label: "Voice", description: "Talk to your managers: the mic, conversation mode, spoken replies and the services behind them." },
-  { id: "managers", label: "Managers", description: "How managers run and recover." },
-  { id: "protection", label: "Protection", description: "What Claude does by itself and what it asks you first." },
-  { id: "budget", label: "Budget", description: "Spend limits and routing." },
-  { id: "models", label: "Models", description: "The model behind each tier, kept on the newest unless you pin one." },
-  { id: "claude-code", label: "Claude Code", description: "The Claude Code program, its settings and its library." },
-  { id: "market", label: "Market", description: "The markets you trust for agents." },
-  { id: "feedback", label: "Feedback", description: "Where bug reports and ideas go, the reports still waiting and an optional inbox." },
-  { id: "system", label: "System", description: "The background service and who may reach the dashboard." },
+  section("general", "Appearance, language, privacy and updates."),
+  section("notifications", "How you hear from managers: Telegram, sounds and alerts."),
+  section("messages", "Your managers may talk with people you connected about projects you share; work, files, commands, secrets and money always need your Do it."),
+  section("voice", "Talk to your managers: the mic, conversation mode, spoken replies and the services behind them."),
+  section("managers", "How managers run and recover."),
+  { id: "protection" as const, get label(): string { return SAY().sections.protection; }, get description(): string { return SAY().protectionAbout; } },
+  section("budget", "Spend limits and routing."),
+  section("models", "The model behind each tier, kept on the newest unless you pin one."),
+  section("claude-code", "The Claude Code program, its settings and its library."),
+  section("market", "The markets you trust for agents."),
+  section("feedback", "Where bug reports and ideas go, the reports still waiting and an optional inbox."),
+  section("system", "The background service and who may reach the dashboard."),
 ] as const;
 
 export type SectionId = (typeof SECTIONS)[number]["id"];
@@ -154,10 +191,10 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("managers", "hostMaxManagers", "Managers at once", "How many managers may run at the same time. Auto for this machine.", ["limit", "concurrency"], ADV),
   cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory"], ADV),
 
-  { id: "protection", section: "protection", label: "Protection", help: "Presets, mode, cells, sleep and authority.", keywords: ["policy", "preset", "sleep", "authority", "permissions"], store: "policy", scope: "machine", gate: "write" },
-  cfg("protection", "managerApprovals", "Manager answers workers", "A manager may answer its own workers' permission prompts, with a reason. Each answer is logged; you can still answer first.", ["approve", "approval", "permission", "worker", "sleep"]),
-  cfg("protection", "managerApprovalGraceMin", "Manager answer window", "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1 to 10).", ["grace", "timeout", "sleep"], ADV),
-  cfg("protection", "logDetail", "Log detail", "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome).", ["audit", "logs", "record", "command"], ADV),
+  said("protection", { id: "protection", section: "protection", label: "", help: "", keywords: ["policy", "preset", "sleep", "authority", "permissions", "izin", "tidur", "wewenang", "kebijakan"], store: "policy", scope: "machine", gate: "write" }),
+  said("managerApprovals", cfg("protection", "managerApprovals", "", "", ["approve", "approval", "permission", "worker", "helper", "sleep", "setuju", "izin", "pembantu", "tidur"])),
+  said("managerApprovalGraceMin", cfg("protection", "managerApprovalGraceMin", "", "", ["grace", "timeout", "sleep", "tunggu", "tidur"], ADV)),
+  said("logDetail", cfg("protection", "logDetail", "", "", ["audit", "logs", "record", "command", "catatan", "rekam", "perintah"], ADV)),
 
   { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, whether cut work goes on by itself, subagent routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard", "go on", "pause", "midnight"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.goOn.afterAdd", "smart.goOn.newDay", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },
 
@@ -218,7 +255,9 @@ export function searchSettings(q: string, rows: readonly { key: string; summary:
   return ENTRIES.filter((e) => {
     if (!entryShown(e, remotes, e.configKey ? value.get(e.configKey) : undefined, typeof autopilot === "boolean" ? autopilot : undefined)) return false;
     const keys = keysOf(e);
-    const hay = [e.label, e.help, sectionOf(e.section).label, ...(e.keywords ?? []), ...keys, ...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
+    // Both languages' names match, whatever the page shows.
+    const names = [SAY("en"), SAY("id")].flatMap((t) => [t.sections[e.section], ...(e.id in t ? [t[e.id as SaidId].label, t[e.id as SaidId].help] : [])]);
+    const hay = [e.label, e.help, ...names, ...(e.keywords ?? []), ...keys,...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
     return words.every((w) => wordStart(hay, w));
   });
 }
