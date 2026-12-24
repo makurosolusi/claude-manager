@@ -184,6 +184,14 @@ describe("Browser widget", () => {
       expect(out).not.toContain(">Detected<");
     }
   });
+  test("the small picture of our own and of a detected browser is a button that enlarges it", () => {
+    const own = renderToStaticMarkup(createElement(OwnedRow, { session: owned("a"), feed: null, connected: false, now: 2000, onStopped: () => {} }));
+    const detected = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
+    const tile = renderToStaticMarkup(createElement(SeenTile, { seen: seen(), feed: null, connected: true, now: 61_000 }));
+    expect(own).toContain('aria-label="Enlarge example.com" title="Double-click to enlarge"');
+    for (const out of [detected, tile]) expect(out).toContain('aria-label="Enlarge the page" title="Double-click to enlarge"');
+    for (const out of [own, detected, tile]) expect(out).not.toContain("<dialog");
+  });
   test("a view that ended leaves a sentence, not an empty box", () => {
     const feed = { state: () => ({ tabs: [], url: "", stream: "ended" }), on: () => () => {} } as unknown as BrowserFeed;
     const row = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), feed, now: 61_000, onStopped: () => {} }));

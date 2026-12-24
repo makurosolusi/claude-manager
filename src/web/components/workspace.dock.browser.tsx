@@ -10,6 +10,8 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { tileWatch } from "@/components/browser.tile.tsx";
+import { BrowserZoom, useZoom, ZoomTrigger } from "@/components/browser.zoom.tsx";
 import { cardPlace, CloseThere, NoPicture, SeenPicture, seenCanWatch, seenStartedText, seenStarterText, useSeenWatch } from "@/components/browser.seen.tile.tsx";
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
@@ -108,19 +110,29 @@ function usePageRatio(feed: BrowserFeed | null, id: string, on: boolean): string
   return ratio;
 }
 
-/** The thumbnail of an owned session: subscribes only while on screen. */
+/** The thumbnail of an owned session: subscribes only while on screen or shown large. */
 function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session: BrowserSession; connected: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const zoom = useZoom();
   const visible = useOnScreen(ref);
-  const ratio = usePageRatio(feed, session.id, visible);
+  const { watch, mode } = tileWatch(visible, zoom.open);
+  const ratio = usePageRatio(feed, session.id, watch);
   useEffect(() => {
-    if (!feed || !visible) return;
-    feed.subscribe(session.id, "thumb");
+    if (!feed || !watch) return;
     return () => feed.unsubscribe(session.id);
-  }, [feed, session.id, visible]);
+  }, [feed, session.id, watch]);
+  useEffect(() => {
+    if (feed && watch) feed.subscribe(session.id, mode);
+  }, [feed, session.id, watch, mode]);
+  const place = cardPlace(session.url);
+  const label = SAY().live(place || SAY().page);
+  const placeholder = session.url ? SAY().waiting : SAY().blank;
   return (
     <div ref={ref} style={{ aspectRatio: ratio }} className={THUMB_BOX}>
-      <BrowserCanvas feed={feed} id={session.id} connected={connected} input={false} variant="thumb" label={SAY().live(cardPlace(session.url) || SAY().page)} placeholder={session.url ? SAY().waiting : SAY().blank} />
+      <ZoomTrigger zoom={zoom} site={place.split("/")[0] || session.title || ""}>
+        <BrowserCanvas feed={feed} id={session.id} connected={connected} input={false} variant="thumb" label={label} placeholder={placeholder} />
+      </ZoomTrigger>
+      {zoom.open && <BrowserZoom feed={feed} id={session.id} connected={connected} title={liveTitle(session)} place={place} label={label} placeholder={placeholder} watch={watchHref(session.id)} opener={zoom.opener} onClose={zoom.close} />}
     </div>
   );
 }
@@ -245,7 +257,8 @@ export const seenMeta = (b: Pick<SeenView, "starter" | "copy" | "firstSeen">, no
  */
 export function SeenRow({ seen: b, now, onStopped, feed = null, connected = false }: { seen: SeenView; now: number; onStopped: () => void; feed?: BrowserFeed | null; connected?: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
-  const page = useSeenWatch(feed, b, ref);
+  const zoom = useZoom();
+  const page = useSeenWatch(feed, b, ref, zoom.open);
   const t = SAY();
   const name = t.detected([page.title ? ownedHead({ title: page.title, url: page.url }) : "", seenStarterText(b)].filter(Boolean).join(", "));
   const watchable = seenCanWatch(b);
@@ -255,7 +268,7 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
   return (
     <li ref={ref} className="@container/brow min-w-0 p-2">
       <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
-        {watchable && <div style={{ aspectRatio: ratio }} className={page.outside ? "hidden" : THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} className="relative size-full" /></div>}
+        {watchable && <div style={{ aspectRatio: ratio }} className={page.outside ? "hidden" : THUMB_BOX}><SeenPicture seen={b} feed={feed} connected={connected} page={page} zoom={zoom} className="relative size-full" /></div>}
         <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
           <Truncate className="min-w-0 text-sm font-medium">{page.title ? ownedHead({ title: page.title, url: page.url }) : (b.program ?? t.fallback)}</Truncate>
           <p className="line-clamp-3 min-w-0 break-words text-muted-foreground tabular-nums" title={`${meta}. ${t.notOurs}`}>{meta}<span className="sr-only">. {t.notOurs}</span></p>
