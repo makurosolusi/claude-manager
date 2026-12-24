@@ -1,0 +1,215 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { requestsPage, type ChatOf } from "../src/board/requests.host.ts";
+import { TIMELINE_SQL, timelineHandlers, timelinePage, timelineProjects } from "../src/board/timeline.host.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { capture, fileRows } from "../src/tasks/tasks.inbox.ts";
+import { addHistory, endRun, upsertRun,upsertTask } from "../src/tasks/tasks.store.ts";
+import type { TaskStatus } from "../src/tasks/tasks.types.ts";
+import { TIMELINE_PAGE, TIMELINE_STEPS_MAX } from "../src/tasks/timeline.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+const home = useTempHome();
+const LIVE = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
+const P = "-p";
+const DAY = 86_400_000;
+const NOW = Date.parse("2026-12-20T12:00:00Z"); // test-only
+const RANGE = { kind: "requests" as const, from: NOW - 30 * DAY, to: NOW + DAY };
+const chatOf: ChatOf = () => null;
+
+function setup() {
+  const db = openTasksDb(join(home.app, "tasks", "tasks.db"));
+  let n = 0;
+  const ask = (words: string, when = NOW - DAY, project = P, cwd = "/p") => {
+    // A request title has a shortest length and word count.
+    const title = words.length < 12 || words.split(" ").length < 3 ? `${words} for the app` : words;
+    const id = capture(db, { managerId: LIVE, project, cwd, uuid: `u${++n}`, text: title, channel: "web" }, when).id!;
+    return fileRows({ db, now: () => when + 1000 }, { ids: [id], action: "task", title, force: true, by: "manager:test" }).task!;
+  };
+  const add = (title: string, when = NOW - DAY, extra: Partial<Parameters<typeof upsertTask>[1]> = {}) =>
+    upsertTask(db, { project: P, cwd: "/p", title, source: "manager", ...extra }, "test", when).task;
+  const move = (id: number, status: TaskStatus, when = NOW - 1000) => {
+    const old = db.query<{ status: string }, [number]>("SELECT status FROM tasks WHERE id = ?").get(id)!.status;
+    db.run("UPDATE tasks SET status = ?, updated_at = ?, done_at = ? WHERE id = ?", [status, when, status === "done" ? when : null, id]);
+    addHistory(db, id, { kind: "status", old, new: status }, "test", when);
+  };
+  const run = (taskId: number, started: number, ended: number | null) => {
+    const runKey = `r${++n}`;
+    upsertRun(db, { managerId: LIVE, runKey, taskId, agentId: null, name: null, role: "coder", model: null, wstatus: "working", link: "explicit", rid: null, startedAt: started });
+    if (ended !== null) endRun(db, LIVE, runKey, { outcome: "verified", endedAt: ended, tokens: null });
+  };
+  const page = (extra: Record<string, unknown> = {}) => timelinePage(db, chatOf, { project: P, ...RANGE, ...extra }, NOW);
+  return { db, ask, add, move, run, page };
+}
+
+describe("tasks.timeline", () => {
+  test("the last state equals the card's", () => {
+    const s = setup();
+    const ids = Object.fromEntries(["next", "later", "kept", "waiting", "stuck", "checking", "working", "done", "cancelled"].map((k) => [k, s.ask(`make it ${k}`).id]));
+    for (const [key, until] of [["later", NOW + DAY], ["kept", null]] as const) {
+      s.move(ids[key]!, "backlog");
+      s.db.run("INSERT INTO task_holds (task_id, until, from_status, by, at) VALUES (?,?,'todo','owner',?)", [ids[key]!, until, NOW - 500]);
+      addHistory(s.db, ids[key]!, { kind: "field", field: "decision", new: key === "kept" ? "keep" : "later" }, "owner", NOW - 500);
+    }
+    s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [ids.waiting!]);
+    s.move(ids.stuck!, "blocked");
+    s.move(ids.checking!, "review");
+    s.move(ids.working!, "in_progress");
+    s.run(ids.working!, NOW - 500, null);
+    s.move(ids.done!, "done");
+    s.move(ids.cancelled!, "cancelled");
+
+    const cards = requestsPage(s.db, chatOf, { project: P, tz: "UTC" }, NOW).days.flatMap((d) => d.rows);
+    const expected = Object.fromEntries(cards.map((r) => [r.id!, r.state]));
+    expect(new Set(Object.values(expected)).size).toBeGreaterThanOrEqual(8);
+    for (const kind of ["requests", "tasks"]) {
+      const { rows } = s.page({ kind });
+      expect(Object.fromEntries(rows.map((r) => [r.id, r.state]))).toEqual(expected);
+      for (const r of rows) {
+        const last = r.pieces.at(-1)!;
+        if (r.closedAt === null) expect([r.id, last.state, last.to]).toEqual([r.id, r.state, null]);
+        else expect(last.to).not.toBeNull();
+      }
+    }
+  });
+
+  test("a row holds his first message, its steps and the history's start", () => {
+    const s = setup();
+    const request = s.ask("add the export button (T-9)", NOW - DAY);
+    const steps = Array.from({ length: TIMELINE_STEPS_MAX + 2 }, (_, i) => s.add(`step ${i}`, NOW - DAY + 2000 + i, { parentId: request.id }));
+    s.move(steps.at(-1)!.id, "blocked");
+    s.move(steps[0]!.id, "done");
+    const p = s.page();
+    const row = p.rows[0]!;
+    expect(row).toMatchObject({ title: "add the export button", askedAt: NOW - DAY, managerId: LIVE, moreSteps: 2 });
+    expect(row.pieces[0]).toEqual({ from: NOW - DAY, to: NOW - DAY + 1000, state: "received" });
+    // The stuck step is past the sent ones and still counts in the request's replay.
+    expect(row.pieces.map((x) => x.state)).toContain("stuck");
+    expect(row.steps.map((b) => b.id)).toEqual(steps.slice(0, TIMELINE_STEPS_MAX).map((t) => t.id));
+    expect(row.steps[0]).toMatchObject({ state: "done", closedAt: NOW - 1000 });
+    expect(row.steps[1]).toMatchObject({ state: "next", closedAt: null });
+    expect(p.knownFrom).toBe(NOW - DAY + 1000);
+    expect(p.place).toEqual({ root: "/p", name: "p" });
+  });
+
+  test("tasks leaves out research, plans and steps, and requests only holds his own", () => {
+    const s = setup();
+    const own = s.ask("mine");
+    const plain = s.add("the team's");
+    s.add("a study", NOW - DAY, { kind: "research" });
+    s.add("a plan", NOW - DAY, { kind: "plan" });
+    s.add("a step", NOW - DAY, { parentId: plain.id });
+    expect(s.page({ kind: "tasks" }).rows.map((r) => r.id)).toEqual([plain.id, own.id]);
+    expect(s.page().rows.map((r) => r.id)).toEqual([own.id]);
+  });
+
+  test("the range keeps unfinished rows from before it", () => {
+    const s = setup();
+    const old = s.add("still open", NOW - 200 * DAY);
+    const longGone = s.add("closed long ago", NOW - 200 * DAY);
+    s.move(longGone.id, "done", NOW - 100 * DAY);
+    const closedInside = s.add("closed inside", NOW - 200 * DAY);
+    s.move(closedInside.id, "cancelled", NOW - DAY);
+    s.add("made after the range", NOW + 2 * DAY);
+    expect(s.page({ kind: "tasks" }).rows.map((r) => r.id)).toEqual([old.id, closedInside.id]);
+  });
+
+  test("pages do not repeat or skip", () => {
+    const s = setup();
+    const total = TIMELINE_PAGE * 2 + 30;
+    s.db.transaction(() => {
+      for (let i = 0; i < total; i++) {
+        const t = s.add(`task ${i}`);
+        if (i % 2) s.move(t.id, "done");
+      }
+    })();
+    const seen: number[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const p = s.page({ kind: "tasks", cursor });
+      seen.push(...p.rows.map((r) => r.id));
+      cursor = p.next ?? undefined;
+      pages++;
+    } while (cursor);
+    expect(pages).toBe(3);
+    expect(new Set(seen).size).toBe(total);
+    const open = seen.slice(0, total / 2);
+    const closed = seen.slice(total / 2);
+    for (const part of [open, closed]) expect(part).toEqual([...part].sort((a, b) => b - a));
+    expect(open.every((id) => (id - 1) % 2 === 0)).toBe(true);
+  });
+
+  test("bad arguments are refused and an absent database is not_found", async () => {
+    const s = setup();
+    for (const bad of [{ project: "" }, { kind: "all" }, { from: NOW, to: NOW }, { from: "1" }, { to: Infinity }, { from: NOW - 95 * DAY }, { cursor: "2:1" }]) {
+      expect(() => s.page(bad)).toThrow();
+    }
+    expect(s.page({ from: NOW - 92 * DAY, to: NOW + 3_600_000 }).rows).toEqual([]);
+    await expect(timelineHandlers(null, chatOf, () => NOW)["tasks.timeline"]({ project: P })).rejects.toMatchObject({ reason: "not_found" });
+  });
+
+  test("100 requests with 8 steps each answer within a second", () => {
+    const s = setup();
+    s.db.transaction(() => {
+      for (let i = 0; i < TIMELINE_PAGE; i++) {
+        const request = s.ask(`request ${i}`);
+        for (let k = 0; k < 8; k++) {
+          const step = s.add(`step ${i} ${k}`, NOW - DAY + 2000, { parentId: request.id });
+          s.move(step.id, "in_progress", NOW - 50_000);
+          s.run(step.id, NOW - 50_000, NOW - 40_000);
+          s.move(step.id, k % 2 ? "done" : "review", NOW - 40_000);
+        }
+      }
+    })();
+    const start = performance.now();
+    const p = s.page();
+    const ms = performance.now() - start;
+    console.log(`timeline of 100 requests x 8 steps: ${ms.toFixed(0)} ms`);
+    expect(p.rows).toHaveLength(TIMELINE_PAGE);
+    expect(p.rows[0]!.steps).toHaveLength(8);
+    expect(ms).toBeLessThan(1000);
+  });
+
+  test("the batched reads use indexes", () => {
+    const { db } = setup();
+    for (const sql of Object.values(TIMELINE_SQL)) {
+      const plan = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${sql}`).all("[1]").map((r) => r.detail).join("\n");
+      expect(plan).toMatch(/SEARCH (task_history|task_runs|owner_questions|h) /);
+      expect(plan).not.toMatch(/SCAN (task_history|task_runs|owner_questions|h)\b/);
+    }
+  });
+});
+
+describe("tasks.timeline.projects", () => {
+  test("counts each project, latest activity first, and leaves out the idle ones", () => {
+    const s = setup();
+    s.ask("asked and open", NOW - 3 * DAY);
+    const done = s.ask("finished", NOW - 60 * DAY);
+    s.move(done.id, "done", NOW - 2 * DAY);
+    s.ask("newer elsewhere", NOW - DAY, "-q", "/q");
+    const idle = s.ask("long over", NOW - 90 * DAY, "-idle", "/idle");
+    s.move(idle.id, "done", NOW - 80 * DAY);
+    s.ask("open from before", NOW - 90 * DAY, "-old", "/old");
+    expect(timelineProjects(s.db, RANGE, []).projects).toEqual([
+      { place: { root: "/q", name: "q" }, asked: 1, finished: 0, open: 1 },
+      { place: { root: "/p", name: "p" }, asked: 1, finished: 1, open: 1 },
+      { place: { root: "/old", name: "old" }, asked: 0, finished: 0, open: 1 },
+    ]);
+  });
+
+  test("hidden project never appears", () => {
+    const s = setup();
+    s.ask("shown");
+    s.ask("secret work", NOW - DAY, "-secret", "/secret");
+    expect(timelineProjects(s.db, RANGE, ["/secret"]).projects.map((p) => p.place.name)).toEqual(["p"]);
+  });
+
+  test.if(process.platform === "darwin" || process.platform === "win32")("two spellings of one folder are one project", () => {
+    const s = setup();
+    s.ask("one", NOW - DAY, "-Work-App", "/Work/App");
+    s.ask("two", NOW - DAY, "-work-app", "/work/app");
+    expect(timelineProjects(s.db, RANGE, []).projects).toMatchObject([{ asked: 2, open: 2 }]);
+    expect(s.page({ project: "-work-app" }).rows).toHaveLength(2);
+  });
+});

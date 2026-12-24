@@ -24,7 +24,7 @@ export type ChatOf = (managerId: string) => JourneyChat | null;
 
 const IDLE: JourneyChat = { view: { state: "idle", reason: "ready", since: null, workers: 0, asks: 0 }, turnOpen: false, approvals: [] };
 /** Owner requests: filed from his own words or made by him; a step of another task is not one. */
-const OWNER_REQUEST = "source = 'owner' AND parent_id IS NULL AND (kind = 'request' OR kind IS NULL)";
+export const OWNER_REQUEST = "source = 'owner' AND parent_id IS NULL AND (kind = 'request' OR kind IS NULL)";
 
 /** One thing that happened on a day: a task, an unfiled message or a question. */
 interface Entry { kind: "task" | "open" | "question"; id: number; at: number; project: string }
