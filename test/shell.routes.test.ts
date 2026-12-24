@@ -22,7 +22,7 @@ afterAll(() => { if (!hadLocation) delete g.location; });
 
 // Every route renderPage in app.routes.tsx handles, with the nav item that must be highlighted.
 const ROUTES: [string, string | undefined][] = [
-  ["/", "/workspace"], ["/workspace", "/workspace"], ["/central", "/central"],["/browser", "/browser"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/notes"], ["/memory/proj", "/notes"], ["/memory/_global", "/notes"],
+  ["/", "/workspace"], ["/workspace", "/workspace"], ["/central", "/central"], ["/browser", "/browser"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/notes"], ["/memory/proj", "/notes"], ["/memory/_global", "/notes"],
   ["/notes", "/notes"], ["/projects", "/analytics"], ["/sessions", "/analytics"], ["/sessions/abc-123", "/analytics"],
   ["/roles", "/managers"], ["/agents", "/managers"], ["/agents/reviewer", "/managers"], ["/divisions", "/managers"], ["/divisions/frontend", "/managers"], ["/market", "/managers"],
   ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/reminders"], ["/jobs/j3", "/reminders"],

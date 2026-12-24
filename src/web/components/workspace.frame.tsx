@@ -122,7 +122,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
     <div className={FRAME} data-night-surface="">
       <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-(--z-toast) focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>{t.skip}</button>
       {/* With the panel open below 1280 px the chat needs the room: the rail steps aside until the panel closes. */}
-      {wide && railShown && !(panel?.open && panel.max) && <ResizableRail className={panel?.open || tasks ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
+      {wide && railShown && !(panel?.open && panel.max) && <ResizableRail label={railAs?.label} className={panel?.open || tasks ? "max-[1279px]:hidden" : ""}>{rail(close)}</ResizableRail>}
       {shown && (
         <div className={`fixed inset-0 ${Z.overlay}`}>
           <button type="button" aria-label={closeLabel} tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
@@ -148,7 +148,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
             </div>
           </div>
           {!railAs && <div className="-mr-2 flex flex-none items-center sm:hidden"><PhoneButtons needs={needs} newChatHref={newChatHref} onNew={() => { if (needs?.shown) needs.toggle(); }} /></div>}
-          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onMinimize: railAs ? undefined : tray.minimize,onRename: onRename && (() => setEditing(true)) }} panel={panel} />
+          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onMinimize: railAs ? undefined : tray.minimize, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
         </header>
         <SleepStrip />
         <ChatHeadContext.Provider value={setHead}>{children}</ChatHeadContext.Provider>
