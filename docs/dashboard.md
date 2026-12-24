@@ -46,7 +46,7 @@ The browser tab shows agent activity: while agents work, the favicon animates (a
 
 ## My requests
 
-**My requests** in the main menu (`#/requests`) lists what you asked for in every project, grouped by day, each row naming its project; **Ask** opens that request's chat, or its project, with the request pointed at. Inside a project the **My requests** button beside **Tasks** shows the same list for that project on a full page (`view=requests`), and **Back to chat** returns to the chat you came from. A list that could not be read says why and offers **Try again**.
+**My requests** in the main menu (`#/requests`) lists what you asked for in every project, grouped by day, each row naming its project; **Ask** opens that request's chat, or its project, with the request pointed at. Inside a project the **My requests** button beside **Tasks** shows the same list for that project on a full page (`view=requests`), and **Back to chat** returns to the chat you came from. A list that could not be read says why and offers **Try again**. The **List** / **Timeline** switch beside the heading shows the same requests as bars over time, coloured by state, with a day, week or month scale and arrows to step back and forward; a row opens its details. In the main menu's page the timeline has one line per project, which opens to that project's requests.
 
 ## The Work board
 
@@ -55,6 +55,8 @@ The **Tasks** tab of the Workspace is a board with a column per stage. **Inbox**
 Research and plans are files in the project (`docs/research/` and `docs/plans/`) shown as cards. **New task** in the tab also makes a **Research** or a **Plan**. A plan card shows its progress ("3/7" with a bar) and each step is its own task linked to the plan (the card names its **Plan** or **Research** above it). In the drawer, an open research has **Promote to plan** and every open research or plan has **Close…**, which asks for a reason.
 
 **Tasks** in the main menu (`#/tasks`) is the same board and list for all projects at once, hidden projects left out; every row and card names its project. It has no project switch and no **New task** button: a new task belongs to one project, so create it in that project's **Tasks** tab.
+
+Beside **Board** and **List**, **Timeline** shows every top-level task as a bar over time, coloured by state, with a day, week or month scale and arrows to step back and forward; a row opens the task. It belongs to the tab **All**, and in all projects it has one line per project, which opens to that project's tasks. The address keeps the view, so a link shows the same stretch.
 
 ## Colours
 

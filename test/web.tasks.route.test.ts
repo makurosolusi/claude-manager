@@ -6,11 +6,26 @@ import { WorkBoard } from "../src/web/components/work.board.tsx";
 import { WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
-import { chatActionsShown, closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref, tasksHref, tasksPlace, toggleHref } from "../src/web/lib/tasks.route.ts";
+import { chatActionsShown, closeHref, closeTasks, escClosesTasks, OVERLAY_OPEN, placeHref, rangeOf, rangeParams,tasksHref, tasksPlace, toggleHref } from "../src/web/lib/tasks.route.ts";
 
 // test-only: page params as the hash router hands them over
 const at = (hash: string) => parseHash(hash).params;
 const esc = { key: "Escape", defaultPrevented: false };
+
+describe("the timeline's stretch", () => {
+  test("round trip; defaults are left out and bad values fall back", () => {
+    expect(rangeOf(at("#/tasks?scale=month&at=1700000000000"))).toEqual({ scale: "month", at: 1_700_000_000_000 });
+    expect(rangeParams({ scale: "day", at: 5 })).toEqual({ scale: "day", at: "5" });
+    expect(rangeParams({ scale: "week", at: null })).toEqual({});
+    for (const bad of ["scale=year&at=-1", "scale=&at=1.5", "at=1e99", "at=99999999999999999", "at=soon"]) expect(rangeOf(new URLSearchParams(bad))).toEqual({ scale: "week", at: null });
+  });
+
+  test("panel and full view keep it, closing drops it", () => {
+    const p = at("#/workspace?root=r&chat=c&tasks=1&mode=timeline&scale=day&at=5");
+    expect(placeHref(p, "full")).toBe("#/workspace?root=r&chat=c&view=tasks&mode=timeline&scale=day&at=5");
+    expect(closeHref(p)).toBe("#/workspace?root=r&chat=c");
+  });
+});
 
 describe("where Tasks shows", () => {
   test("off, panel (tasks=1) or full (view=tasks, older links too)", () => {

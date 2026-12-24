@@ -87,6 +87,15 @@ test("an empty filtered list offers Clear filters, then New task; unfiltered onl
   expect(emptyActions(f, () => {}).secondary).toBeUndefined();
 });
 
+test("the timeline is kept in the address on the tab All only", () => {
+  const f = filtersOf(p("view=tasks&mode=timeline"));
+  expect(f.mode).toBe("timeline");
+  expect(filtersOf(new URLSearchParams(paramsOf(f)))).toEqual(f);
+  expect(filtersOf(p("tab=needs&mode=timeline")).mode).toBe("board");
+  expect(filtersOf(p("mode=gantt")).mode).toBe("board");
+  expect(paramsOf({ ...f, tab: "docs" }).mode).toBeUndefined();
+});
+
 test("the tab survives a panel/full switch (it is one of the view's own URL params)", () => {
   const href = placeHref(p("tasks=1&tab=docs&mode=list"), "full");
   expect(href).toContain("tab=docs");

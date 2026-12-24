@@ -1,7 +1,10 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as allTimeline from "../src/web/components/journey.timeline.projects.tsx";
+import * as projectTimeline from "../src/web/components/journey.timeline.view.tsx";
 import * as analytics from "../src/web/components/tasks.analytics.tsx";
+import type { TimelineRow } from "../src/tasks/timeline.types.ts";
 import { TasksView } from "../src/web/components/tasks.view.tsx";
 import * as client from "../src/web/lib/tasks.client.ts";
 import { queryOf, type TaskFilters } from "../src/web/lib/tasks.view.ts";
@@ -81,6 +84,79 @@ test("global page leaves hidden projects out of the unfiled requests and the ana
     strip.mockRestore();
     spy?.mockRestore();
   }
+});
+
+function timelinePage(query: string, global: boolean) {
+  const one = spyOn(projectTimeline, "JourneyTimeline").mockImplementation(() => createElement("i"));
+  const every = spyOn(allTimeline, "JourneyProjects").mockImplementation(() => createElement("i"));
+  let asked: TaskFilters | undefined;
+  spy = spyOn(client, "useTasks").mockImplementation((f: TaskFilters) => {
+    asked = f;
+    return { items, counts: emptyCounts(), next: null, columnNext: {}, remotes: [], loading: false, error: "host is down", reload() {}, loadMore() {}, loadMoreColumn() {} };
+  });
+  const roots = [{ id: "r1", name: "shop", path_display: "/work/shop" }];
+  const html = renderToStaticMarkup(createElement(TasksView, { params: new URLSearchParams(query), root: global ? undefined : root, recents, readOnly: false, global, roots }));
+  const shown = { one: one.mock.calls.at(-1)?.[0], every: every.mock.calls.at(-1)?.[0] };
+  one.mockRestore();
+  every.mockRestore();
+  return { html, asked: asked!, ...shown };
+}
+
+/** Runs `what` with a location that only remembers where it was sent. */
+function moves(what: () => void): string[] {
+  const old = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const sent: string[] = [];
+  Object.defineProperty(globalThis, "location", { configurable: true, value: { replace: (h: string) => sent.push(h), set hash(h: string) { sent.push(h); } } });
+  try {
+    what();
+  } finally {
+    if (old) Object.defineProperty(globalThis, "location", old);
+    else delete (globalThis as { location?: unknown }).location;
+  }
+  return sent;
+}
+
+const bar = (over: Partial<TimelineRow>): TimelineRow => ({
+  id: 4, title: "Task 4", state: "working", status: "in_progress", askedAt: 0, closedAt: null, pieces: [], marks: [], managerId: "m1", chatOpen: true, steps: [], moreSteps: 0, ...over,
+});
+
+test("Timeline shows the project's tasks and leaves out what does not act on it", () => {
+  const { html, one, every, asked } = timelinePage("view=tasks&mode=timeline&status=todo&q=x", false);
+  expect(one).toMatchObject({ kind: "tasks", project: "/work/shop", range: { scale: "week", at: null } });
+  expect(every).toBeUndefined();
+  expect(asked).toMatchObject({ q: "", statuses: [] });
+  expect(html).toContain('aria-pressed="true" aria-label="Timeline"');
+  expect(html).toContain("All projects");
+  for (const gone of ["Search tasks", "All managers", "All agents", "Could not read", "Insights", "Task 1"]) expect(html).not.toContain(gone);
+});
+
+test("Timeline of all projects links each known project to its own", () => {
+  for (const [query, global] of [["mode=timeline&scale=day", true], ["view=tasks&mode=timeline&scope=all&scale=day", false]] as const) {
+    const { one, every } = timelinePage(query, global);
+    expect(one).toBeUndefined();
+    expect(every!.projectHref!({ root: "/work/shop", name: "shop" })).toBe("#/workspace?root=r1&view=tasks&mode=timeline&scale=day");
+    expect(every!.projectHref!({ root: "/gone", name: "gone" })).toBeUndefined();
+  }
+});
+
+test("Timeline: Ask only with an open chat, a row opens the drawer, and the address keeps the stretch", () => {
+  const { one } = timelinePage("view=tasks&mode=timeline&at=7", false);
+  expect(one!.onAskFor!(bar({ chatOpen: undefined }))).toBeUndefined();
+  expect(one!.onAskFor!(bar({ managerId: null }))).toBeUndefined();
+  const sent = moves(() => {
+    one!.onAskFor!(bar({}))!();
+    one!.onOpen!(bar({}));
+    one!.onRange({ scale: "month", at: null });
+  });
+  expect(sent).toEqual(["#/workspace?chat=m1", "#/workspace?view=tasks&mode=timeline&task=T-4&at=7", "#/workspace?view=tasks&mode=timeline&scale=month"]);
+  const beside = timelinePage("tasks=1&chat=m1&mode=timeline", false).one!;
+  expect(moves(() => beside.onAskFor!(bar({}))!())).toEqual([]);
+});
+
+test("Timeline is for the tab All: another tab in the address reads as Board", () => {
+  const { html, one, every } = timelinePage("view=tasks&tab=active&mode=timeline", false);
+  expect(one ?? every).toBeUndefined();
+  expect(html).toContain('aria-pressed="true" aria-label="Board"');
 });
 
 test("the inbox and analytics reads send visible=1 only when asked", async () => {

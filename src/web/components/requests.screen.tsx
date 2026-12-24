@@ -1,3 +1,6 @@
+import { JourneyProjects } from "@/components/journey.timeline.projects.tsx";
+import { JourneyTimeline } from "@/components/journey.timeline.view.tsx";
+import { RequestDetails } from "@/components/requests.details.tsx";
 import { REQUESTS_NAME, REQUESTS_REGION_ID } from "@/components/requests.toggle.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -5,29 +8,48 @@ import { REQUESTS_POLL_MS, RequestsView } from "@/components/workspace.dock.requ
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
-import { readPageOne, useRequestsState } from "@/lib/requests.store.ts";
+import { ALL_PROJECTS, readPageOne, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { SELECTED } from "@/lib/selected.style.ts";
+import { rangeOf, rangeParams } from "@/lib/tasks.route.ts";
+import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
+import type { ProjectPlace } from "../../tasks/requests.types.ts";
+import type { TimelineRow } from "../../tasks/timeline.types.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { words } from "../../lang/lang.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 
-const SAY = words({ back: "Back to chat" }, { back: "Kembali ke chat" });
+const SAY = words(
+  { back: "Back to chat", layout: "Layout", list: "List", timeline: "Timeline" },
+  { back: "Kembali ke chat", layout: "Tata letak", list: "Daftar", timeline: "Garis waktu" },
+);
+
+/** The fields the Ask destination is chosen from; a timeline row plus its place has them too. */
+export type AskRow = Pick<RequestRow, "managerId" | "chatOpen" | "place">;
 
 interface Props {
   /** A project folder, or `ALL_PROJECTS`; undefined while it is not known yet. */
   project: string | undefined;
   readOnly: boolean;
   /** The chat Ask leads to for a row; undefined: that row has no Ask. */
-  askHref: (row: RequestRow) => string | undefined;
+  askHref: (row: AskRow) => string | undefined;
   /** Shown as "Back to chat". */
   backHref?: string;
+  /** The page's params: List or Timeline, and the timeline's stretch. */
+  params: URLSearchParams;
+  /** This page with those view params. */
+  viewHref: (extra: Record<string, string>) => string;
+  /** Where a project's own timeline is, from the all-projects one; undefined: no link. */
+  projectHref?: (place: ProjectPlace, range: JourneyRange) => string | undefined;
 }
 
-/** "My requests" on a full page: the heading, a failed read with Retry, and the list. */
-export function RequestsScreen({ project, readOnly, askHref, backHref }: Props) {
+/** "My requests" on a full page: the heading with List or Timeline, a failed read with Retry, and the list or the timeline. */
+export function RequestsScreen({ project, readOnly, askHref, backHref, params, viewHref, projectHref }: Props) {
   const key = project ?? "";
+  const timeline = params.get("mode") === "timeline";
+  const range = rangeOf(params);
   const s = useRequestsState(key);
-  const read = useDockRead(() => readPageOne(key), { on: !!project, ms: REQUESTS_POLL_MS, key });
+  const read = useDockRead(() => readPageOne(key), { on: !!project && !timeline, ms: REQUESTS_POLL_MS, key });
   const hidePaths = usePrivacy();
   const t = REQUEST_WORDS();
   const askFor = (row: RequestRow) => {
@@ -35,19 +57,38 @@ export function RequestsScreen({ project, readOnly, askHref, backHref }: Props) 
     // Pointed at after the move, so the message carries the page it is written on.
     return href === undefined ? undefined : () => { location.hash = href; pickTask(row.id!, row.title); };
   };
+  const show = (on: boolean, next: JourneyRange = range) => location.replace(viewHref(on ? { mode: "timeline", ...rangeParams(next) } : {}));
+  // The timeline's row has already pointed at the request when this runs.
+  const askOn = (row: TimelineRow, place?: ProjectPlace) => {
+    const href = askHref({ managerId: row.managerId, chatOpen: !!row.chatOpen, place });
+    return href === undefined ? undefined : () => { location.hash = href; };
+  };
+  const details = (row: TimelineRow, root: string) => <RequestDetails row={row} hidePaths={hidePaths} now={Date.now()} project={root} />;
+  const shared = { kind: "requests", range, onRange: (next: JourneyRange) => show(true, next), hidePaths } as const;
+  const tab = (on: boolean, label: string) => (
+    <button type="button" aria-pressed={timeline === on} onClick={() => show(on)} className={cn("min-h-9 cursor-pointer rounded-md border px-3 text-sm max-sm:min-h-11", timeline === on ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent", FOCUS)}>{label}</button>
+  );
   return (
     <section id={REQUESTS_REGION_ID} aria-label={REQUESTS_NAME().requests} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-medium">{REQUESTS_NAME().requests}</h2>
+        <div role="group" aria-label={SAY().layout} className="ml-auto flex gap-1">{tab(false, SAY().list)}{tab(true, SAY().timeline)}</div>
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}
       </div>
-      {s.failed && (
+      {timeline && project && (
+        <div className="mx-auto w-full max-w-5xl min-w-0">
+          {project === ALL_PROJECTS
+            ? <JourneyProjects {...shared} renderDetails={(row, place) => details(row, place.root)} onAskFor={askOn} projectHref={projectHref && ((place) => projectHref(place, range))} />
+            : <JourneyTimeline {...shared} project={project} renderDetails={(row) => details(row, project)} onAskFor={(row) => askOn(row)} />}
+        </div>
+      )}
+      {!timeline && s.failed && (
         <div role="alert" className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
           <span className="min-w-0 break-words">{t.failed} {read.fail?.message}</span>
           <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>
         </div>
       )}
-      {(s.days.length > 0 || !s.failed) && <RequestsView project={key} hidePaths={hidePaths} readOnly={readOnly} askFor={askFor} />}
+      {!timeline && (s.days.length > 0 || !s.failed) && <RequestsView project={key} hidePaths={hidePaths} readOnly={readOnly} askFor={askFor} />}
     </section>
   );
 }

@@ -1,12 +1,18 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { TimelineRow } from "../src/tasks/timeline.types.ts";
+import type { AskRow } from "../src/web/components/requests.screen.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 import type { RequestRow, RequestsPage as Page } from "../src/tasks/requests.types.ts";
 import { RequestsScreen } from "../src/web/components/requests.screen.tsx";
 import { requestsShown, requestsToggleHref } from "../src/web/components/requests.toggle.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
-import { requestHref } from "../src/web/pages/requests.page.tsx";
-import { parseHash } from "../src/web/lib/hash.route.ts";
+import { requestHref, requestsTimelineHref } from "../src/web/pages/requests.page.tsx";
+import { hashHref, parseHash } from "../src/web/lib/hash.route.ts";
 import { ALL_PROJECTS, dayOf, patchRequests, readPageOne, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
 import { closeHref } from "../src/web/lib/tasks.route.ts";
 
@@ -18,6 +24,7 @@ const row = (over: Partial<RequestRow> = {}): RequestRow => ({
 });
 const page = (rows: RequestRow[]): Page => ({ days: [{ day: today, rows, talks: [] }], next: null });
 const params = (hash: string) => parseHash(hash).params;
+const viewHref = (extra: Record<string, string>) => hashHref("/requests", extra);
 
 const realFetch = globalThis.fetch;
 afterEach(() => { resetRequests(); globalThis.fetch = realFetch; });
@@ -56,9 +63,85 @@ describe("every project", () => {
 
   test("failed read shows Retry", () => {
     patchRequests(ALL_PROJECTS, { failed: true });
-    const html = renderToStaticMarkup(createElement(RequestsScreen, { project: ALL_PROJECTS, readOnly: false, askHref: () => undefined }));
+    const html = renderToStaticMarkup(createElement(RequestsScreen, { project: ALL_PROJECTS, readOnly: false, askHref: () => undefined, params: params("#/requests"), viewHref }));
     expect(html).toContain("Try again");
     expect(html).not.toContain("No requests yet");
+  });
+});
+
+describe("the timeline", () => {
+  let restore = () => {};
+  let root: Root | null = null;
+  let moved: string[] = [];
+  beforeAll(() => { restore = installTinyDom(); });
+  afterAll(async () => { await Bun.sleep(20); restore(); });
+  afterEach(() => { root?.unmount(); root = null; moved = []; resetSession(); });
+
+  const timelineRow = (id: number, over: Partial<TimelineRow> = {}): TimelineRow => ({
+    id, title: `Request ${id}`, state: "working", status: "in_progress", askedAt: NOW - 1000, closedAt: null,
+    pieces: [{ from: NOW - 1000, to: null, state: "working" }], marks: [], managerId: "m1", chatOpen: true, steps: [], moreSteps: 0, ...over,
+  });
+  async function mount(project: string, query: string, askHref: (r: AskRow) => string | undefined = () => undefined) {
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      if (url === "/api/session") return Response.json({ token: "tok" });
+      asked.push(url);
+      if (url.includes("/timeline/projects")) return Response.json({ projects: [] });
+      if (url.includes("/timeline?")) return Response.json({ place: { root: "/p", name: "p" }, rows: [timelineRow(1), timelineRow(2, { managerId: null, chatOpen: undefined })], next: null, knownFrom: null });
+      if (url.includes("/api/tasks/requests/")) return Response.json({ error: "gone" }, { status: 404 });
+      return Response.json(page([]));
+    }) as unknown as typeof fetch;
+    Object.assign(location, { replace: (href: string) => moved.push(href) });
+    const box = tinyBox();
+    root = createRoot(box);
+    flushSync(() => root!.render(createElement(RequestsScreen, { project, readOnly: false, askHref, params: params(query), viewHref })));
+    await Bun.sleep(20);
+    flushSync(() => {});
+    return { box, asked };
+  }
+
+  test("the switch moves between List and Timeline, keeping the stretch", async () => {
+    const list = await mount("/p", "#/requests?scale=day&at=5");
+    press(list.box, "Timeline");
+    expect(moved).toEqual(["#/requests?mode=timeline&scale=day&at=5"]);
+    press(list.box, "List");
+    expect(moved[1]).toBe("#/requests");
+    const html = renderToStaticMarkup(createElement(RequestsScreen, { project: "/p", readOnly: false, askHref: () => undefined, params: params("#/requests?mode=timeline"), viewHref }));
+    expect(html).toContain('aria-pressed="true" class="');
+    expect(html.indexOf('aria-pressed="false"')).toBeLessThan(html.indexOf('aria-pressed="true"'));
+  });
+
+  test("it replaces the list: each place reads its own timeline and not the list", async () => {
+    patchRequests("/p", { failed: true });
+    const one = await mount("/p", "#/requests?mode=timeline");
+    expect(one.asked.some((u) => u.includes("/api/tasks/timeline?project=%2Fp&kind=requests"))).toBe(true);
+    expect(one.asked.some((u) => u.includes("/api/tasks/requests"))).toBe(false);
+    expect(one.box.textContent).not.toContain("Try again");
+    root!.unmount();
+    const every = await mount(ALL_PROJECTS, "#/requests?mode=timeline");
+    expect(every.asked.some((u) => u.includes("/api/tasks/timeline/projects?kind=requests"))).toBe(true);
+    expect(every.asked.some((u) => u.includes("/api/tasks/requests"))).toBe(false);
+  });
+
+  test("Ask follows the list's rule and a row opens its details", async () => {
+    const roots = [{ id: "r1", name: "shop", path_display: "/p" }];
+    const { box, asked } = await mount("/p", "#/requests?mode=timeline", (r) => requestHref(r, roots));
+    expect(box.textContent.split("Ask").length - 1).toBe(1);
+    press(box, "Ask");
+    expect(location.hash).toContain("chat=m1");
+    const nodes = (n: Node): Node[] => [n, ...[...n.childNodes].flatMap(nodes)];
+    const main = nodes(box).find((n) => (n as Element).getAttribute?.("aria-label")?.startsWith("Request 1."))!;
+    const key = Object.keys(main).find((k) => k.startsWith("__reactProps$"))!;
+    flushSync(() => (main as unknown as Record<string, { onClick: () => void }>)[key]!.onClick());
+    await Bun.sleep(20);
+    expect(asked.some((u) => u.includes("/api/tasks/requests/") && u.includes("1"))).toBe(true);
+    location.hash = "";
+  });
+
+  test("a project's link in the all-projects timeline is that project's own timeline", () => {
+    const roots = [{ id: "r1", name: "shop", path_display: "~/shop" }];
+    expect(requestsTimelineHref({ root: "~/shop", name: "shop" }, { scale: "month", at: null }, roots)).toBe("#/workspace?root=r1&view=requests&mode=timeline&scale=month");
+    expect(requestsTimelineHref({ root: "~/gone", name: "gone" }, { scale: "week", at: null }, roots)).toBeUndefined();
   });
 });
 

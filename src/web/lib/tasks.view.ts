@@ -18,7 +18,8 @@ const SAY = words(
   },
 );
 
-export type TasksMode = "board" | "list";
+/** `timeline` shows all top-level tasks over time, so it exists on the tab All only. */
+export type TasksMode = "board" | "list" | "timeline";
 /** The view tabs: what needs the owner, open work, all work, or the research/plan documents. */
 export type TasksTab = "needs" | "active" | "all" | "docs";
 export const TASKS_TABS: readonly TasksTab[] = ["needs", "active", "all", "docs"];
@@ -73,9 +74,11 @@ const isStatus = (s: string): s is TaskStatus => (TASK_STATUSES as readonly stri
 /** Filters from the page's `?view=tasks&…` params. */
 export function filtersOf(p: URLSearchParams): TaskFilters {
   const tab = p.get("tab") as TasksTab | null;
+  const known = tab && TASKS_TABS.includes(tab) ? tab : DEFAULT_FILTERS.tab;
+  const mode = p.get("mode");
   return {
-    tab: tab && TASKS_TABS.includes(tab) ? tab : DEFAULT_FILTERS.tab,
-    mode: p.get("mode") === "list" ? "list" : "board",
+    tab: known,
+    mode: mode === "list" || (mode === "timeline" && known === "all") ? mode : "board",
     thisProject: p.get("scope") !== "all",
     allMachines: p.get("machines") === "all",
     manager: p.get("manager") ?? "",
@@ -89,7 +92,7 @@ export function filtersOf(p: URLSearchParams): TaskFilters {
 export function paramsOf(f: TaskFilters, task?: string | null): Record<string, string> {
   const out: Record<string, string> = { view: "tasks" };
   if (f.tab !== DEFAULT_FILTERS.tab) out.tab = f.tab;
-  if (f.mode === "list") out.mode = "list";
+  if (f.mode === "list" || (f.mode === "timeline" && f.tab === "all")) out.mode = f.mode;
   if (!f.thisProject) out.scope = "all";
   if (f.allMachines) out.machines = "all";
   if (f.manager) out.manager = f.manager;

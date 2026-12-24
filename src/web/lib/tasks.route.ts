@@ -2,11 +2,26 @@
 // full view (`view=tasks`, also the target of older links). Both keep `chat=`, so closing returns to that chat. Pure, no React.
 import { parseTaskRef, taskRef } from "../../tasks/tasks.types.ts";
 import { hashHref } from "./hash.route.ts";
+import { SCALES, type JourneyRange, type TimelineScale } from "./journey.timeline.scale.ts";
+
+/** Latest moment a link may name (end of the year 9999); later ones are no date. */
+const AT_MAX = 253_402_214_400_000;
+
+/** The timeline's stretch from the page params (`scale`, `at`); anything bad is the default: the week that ends today. */
+export function rangeOf(p: URLSearchParams): JourneyRange {
+  const scale = p.get("scale") as TimelineScale;
+  const at = p.get("at") ?? "";
+  return { scale: SCALES.includes(scale) ? scale : "week", at: /^\d+$/.test(at) && Number(at) <= AT_MAX ? Number(at) : null };
+}
+
+/** The params that carry a stretch; defaults are left out. */
+export const rangeParams = ({ scale, at }: JourneyRange): Record<string, string> =>
+  ({ ...(scale === "week" ? {} : { scale }), ...(at === null ? {} : { at: String(at) }) });
 
 export type TasksPlace = "off" | "panel" | "full";
 
 /** The params the Tasks view owns (its filters, open task and where it shows); closing drops them all. */
-const TASK_KEYS = ["view", "tasks", "tab", "mode", "scope", "machines", "manager", "agent", "status", "q", "task"] as const;
+const TASK_KEYS = ["view", "tasks", "tab", "mode", "scope", "machines", "manager", "agent", "status", "q", "task", "scale", "at"] as const;
 const FILTER_KEYS = TASK_KEYS.filter((k) => k !== "view" && k !== "tasks");
 
 /** The task a link opens: `task=T-42`, or the plain `task=42` that notes write; null without one. */
