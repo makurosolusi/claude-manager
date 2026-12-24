@@ -44,6 +44,8 @@ export interface CentralDeps extends Pick<OverviewDeps, "folders" | "notes" | "l
   /** Central's own folder (its brain key); default `<appDir>/central`. */
   dir?: () => string;
   now?: () => number;
+  /** Masks vault values before a report is kept as news (the store masks known shapes itself). */
+  redact?: (text: string) => string;
 }
 
 const one = (s: unknown) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "");
@@ -167,7 +169,7 @@ export function centralVerbs(d: CentralDeps) {
       // "done" goes in the next bundle; so does a wake Central will not see now. Central judges the rest first.
       const keep = (state: "waiting" | "held") => record(`news of ${from.id} not recorded`, (db) => addNews(db, {
         at, projectKey: from.projectKey, project: basename(projectRootOf(from.cwd)), managerId: from.id, kind: a.kind,
-        text: body ? `${title}\n${body}` : title, state, reason: state === "waiting" ? "waiting" : "central",
+        text: (d.redact ?? String)(body ? `${title}\n${body}` : title), state, reason: state === "waiting" ? "waiting" : "central",
         dedupe: `report:${from.id}:${at}:${head}`,
       }));
       const urgent = WAKE_KINDS.has(a.kind);
@@ -175,9 +177,18 @@ export function centralVerbs(d: CentralDeps) {
         keep(urgent || a.kind === "done" ? "waiting" : "held");
         return { delivered: hold(c.id, text) };
       }
-      const got = await wake(c.id, text);
+      let got: Awaited<ReturnType<typeof wake>>;
+      try {
+        got = await wake(c.id, text);
+      } catch (err) {
+        keep("waiting");
+        d.log(`central: report of ${from.id} did not wake Central, kept for the next bundle: ${err instanceof Error ? err.message : String(err)}`);
+        throw err;
+      }
       if (got !== "held") wakes.set(from.id, [...recent, at]); // a held one woke nothing, so it doesn't count
-      keep(got === "held" ? "waiting" : "held");
+      // The injector wakes a suspended Central with a turn; a note to an exited one has no turn to read it soon.
+      const unread = got === "held" || (got === "note" && c.status === "exited");
+      keep(unread ? "waiting" : "held");
       return { delivered: got };
     },
     "central.overview": (a: V<"central.overview">["args"]): V<"central.overview">["result"] => {

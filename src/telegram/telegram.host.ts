@@ -148,6 +148,8 @@ export interface TelegramHost extends VoiceHost {
   morning: MorningGate;
   /** Whether the message of the filed question `id` reached the paired chat (telegram.store.ts keeps that for 7 days, as long as its buttons work). */
   questionShown(id: number): boolean;
+  /** The vault-aware masker the gate uses. */
+  redact(text: string): string;
   /** Settles once the stored token was read and the loops started. */
   ready: Promise<void>;
   /** Stops the timer and the loops: the long poll is aborted, a send in flight finishes; resolves once both loops returned. */
@@ -174,7 +176,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", closesApps: () => false, ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", closesApps: () => false, ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, redact: createRedactor(() => []), ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -264,7 +266,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     reminded: createReminded(d.log), remindAll: () => settings().reminders, chatRef, now });
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
-    push, keeps: gate.keeps, listen: (text) => voiceSend.answer(text, false), issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now, unroutable: (id) => !svc.history || !!d.reg.list().find((m) => m.id === id)?.unattended,
+    push, keeps: gate.keeps, hasCentral: () => !!centralOf(d.reg.list()), listen: (text) => voiceSend.answer(text, false), issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now, unroutable: (id) => !svc.history || !!d.reg.list().find((m) => m.id === id)?.unattended,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)), sleeping: d.sleeping, target, redact, followState, log: d.log,
     openQuestions,
   });
@@ -345,7 +347,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const links = nodeLinkVerbs({ svc, dashKey, now, log: d.log, ...d.nodeLink });
   const verbs = telegramVerbs({ svc, dashKey, settings, target, afk, api: () => api, useToken, push, now, log: d.log, noticeMs: d.changeNoticeMs, remotes: links, secretStore: d.secretStore ?? (d.services ? undefined : () => secretStoreStatus()) });
   return {
-    handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, push: gate.text, redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers, ...historyVerbs({ svc, dashKey, push }) },
+    handlers: { ...verbs, ...photos.handlers, ...createTextSend({ ...channel, push: gate.text, keeps: (managerId) => gate.keeps({ kind: "done", text: "", urgent: true, managerId }), redact, log: d.log, managers: () => d.reg.list(), state: { load: () => svc.store.get("textSends"), save: (v) => svc.store.set("textSends", v) } }).handlers, ...links.handlers, ...historyVerbs({ svc, dashKey, push }) },
     ownerAlert: (title, body, news) => ownerAlert({ ...channel, log: d.log }, title, body, news),
     closesApps: () => channel.sendable() && !readRole() && closeAppsOn(),
     ownerText: (text, dedupe) => (channel.sendable() ? channel.push(redact(text), dedupe, APP_SENDER, "order") : "off"),
@@ -386,6 +388,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     },
     ownerActiveAt: () => ownerAt,
     questionShown: (id) => { const o = owner(); return o !== null && svc.store.sent(questionKey(id))?.chatId === o.chatId; },
+    redact,
     ready,
     async dispose() {
       clearInterval(timer);

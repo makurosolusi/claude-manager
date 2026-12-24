@@ -15,7 +15,7 @@ import { APP_SENDER, ROUTER_SENDER, type OutItem } from "./telegram.types.ts";
 // Central everything passes untouched. A store failure sends directly: a message is never lost.
 
 /** How the app names itself on a direct message no manager sent. */
-const APP_NAME = "claude-manager";
+export const APP_NAME = "claude-manager";
 
 export interface NewsStore {
   add(n: NewNews): number | null;
@@ -140,15 +140,15 @@ export function createGate(d: GateDeps): TelegramGate {
 
   /** A direct item that went out: Central's copy, and the exchange of a manager he waits on. Never fails the send. */
   function recordDirect(item: OutItem, v: Verdict): void {
-    if (!v.from || !v.reason) return;
+    if (!v.reason) return;
     try {
       record(item, v);
-      if (v.awaited) {
+      if (v.awaited && v.from) {
         const text = words(item);
         d.follow.sent(v.from.id, [text], text);
       }
     } catch (err) {
-      d.log(`telegram gate: the ${item.kind} message of ${v.from.id} was sent but not recorded: ${msg(err)}`);
+      d.log(`telegram gate: the ${item.kind} message of ${item.managerId ?? "the app"} was sent but not recorded: ${msg(err)}`);
     }
   }
 

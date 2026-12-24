@@ -10,7 +10,7 @@ import type { CentralNews, CentralNewsReason, CentralNewsState } from "./host.ty
 export const NEWS_TEXT_MAX = 500;
 export const NEWS_KEEP_MS = 30 * 24 * 3_600_000;
 /** Newest rows in the owner's page. */
-export const NEWS_PAGE_MAX = 30;
+export const NEWS_PAGE_MAX = 100;
 /** Lines per project Central reads. */
 export const NEWS_HEADS_MAX = 5;
 
@@ -28,10 +28,19 @@ function prune(db: Database, now: number): void {
   db.query("DELETE FROM central_news WHERE state <> 'waiting' AND COALESCE(sent_at, at) < ?").run(now - NEWS_KEEP_MS);
 }
 
-/** Stores one item; returns its id, or null when its dedupe key is stored already. */
+/**
+ * Stores one item; returns its id, or null when its dedupe key is stored already. A direct item whose manager has the same
+ * text still waiting takes that row over, so the bundle does not repeat it.
+ */
 export function addNews(db: Database, n: NewNews): number | null {
   prune(db, n.at);
   const text = maskText(n.text.trim(), { prose: true }).text.slice(0, NEWS_TEXT_MAX);
+  if (n.state === "direct") {
+    const taken = db.query<{ id: number }, [number, string | null, string, string]>(`UPDATE central_news SET state = 'direct', at = ?, reason = ?
+      WHERE id = (SELECT id FROM central_news WHERE state = 'waiting' AND manager_id = ? AND text = ? ORDER BY id DESC LIMIT 1) RETURNING id`)
+      .get(n.at, n.reason ?? null, n.managerId, text);
+    if (taken) return taken.id;
+  }
   const row = db.query<{ id: number }, [number, string, string, string, string, string, string, string | null, string | null]>(`INSERT INTO central_news
     (at, project_key, project, manager_id, kind, text, state, reason, dedupe) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(dedupe) DO NOTHING RETURNING id`)
     .get(n.at, n.projectKey, shortLine(n.project), n.managerId, n.kind, text, n.state, n.reason ?? null, n.dedupe ?? null);
@@ -71,23 +80,34 @@ export const lastBundleAt = (db: Database): number | null =>
   db.query<{ at: number | null }, []>("SELECT MAX(sent_at) AS at FROM central_news").get()!.at;
 
 const NEGATED = /\b(jangan|don['’]?t|do not)\b/i;
+/** "Don't forget" asks, it does not refuse. */
+const REMINDER = /\b(jangan\s+lupa|(don['’]?t|do not)\s+forget)\b/gi;
 
-const ASKING = /\b(kirim|kirimkan|kirimi|kirimin|kabari|kabarkan|laporkan|lapor|beritahu|beri\s+tahu|bagikan|tes|coba|send|share|tell|notify|ping|post|test)\b/i;
+// "-an" nouns ("laporan", "kiriman") ask nothing.
+const SENDING = String.raw`(?:(?:kirim|kabar|lapor)(?!an\b)\w*|beritahu\w*|beri\s+tahu|bagikan|send|share|tell|notify|ping|post)`;
+/** Words that may stand between the verb or preposition and "telegram". */
+const SMALL = String.raw`(?:(?:my|the|a|an|our|me|us|saya|aku|gue|gw|akun|chat)\s+){0,2}`;
+const SENDS = new RegExp(String.raw`\b${SENDING}\b`, "i");
+const DESTINATION = new RegExp(String.raw`\b(?:ke|di|lewat|via|to|on|over|through|by|in)\s+${SMALL}telegram\b`, "i");
+const NEXT_TO = new RegExp(String.raw`\b${SENDING}\s+${SMALL}telegram\b`, "i");
+const TRY_OUT = new RegExp(String.raw`\b(?:tes|test|coba)\s+(?:(?:kirim|send)\s+)?(?:(?:ke|to)\s+)?${SMALL}telegram\b`, "i");
+const asks = (clause: string) => NEXT_TO.test(clause) || TRY_OUT.test(clause) || (SENDS.test(clause) && DESTINATION.test(clause));
+const refuses = (clause: string) => NEGATED.test(clause.replace(REMINDER, ""));
 /** Newest mentions of Telegram read per question. */
 const ASKED_ROWS_MAX = 50;
 
 /**
- * Did the owner ask this manager to send something to Telegram? A clause of his captured messages asks when it names Telegram
- * with an asking word, and refuses when it names Telegram with "jangan"/"don't". The newest message of the follow window that
- * does either decides; merely mentioning Telegram does neither.
+ * Did the owner ask this manager to send something to Telegram? A clause of his captured messages asks when a sending word
+ * comes with Telegram as the destination, and refuses when it names Telegram with "jangan"/"don't". The newest message of the
+ * follow window that does either decides; merely mentioning Telegram does neither.
  */
 export function ownerAsked(db: Database, managerId: string, now: number): boolean {
   const rows = db.query<{ text: string }, [string, number, number]>(`SELECT text FROM task_inbox
     WHERE manager_id = ? AND at >= ? AND text LIKE '%telegram%' ORDER BY at DESC, id DESC LIMIT ?`).all(managerId, now - FOLLOW_WINDOW_MS, ASKED_ROWS_MAX);
   for (const { text } of rows) {
     const clauses = text.split(/[.,;!?\n]+/).filter((c) => /telegram/i.test(c));
-    if (clauses.some((c) => ASKING.test(c) && !NEGATED.test(c))) return true;
-    if (clauses.some((c) => NEGATED.test(c))) return false;
+    if (clauses.some((c) => asks(c) && !refuses(c))) return true;
+    if (clauses.some(refuses)) return false;
   }
   return false;
 }

@@ -37,7 +37,7 @@ export interface FollowUpDeps {
   save: (json: string) => void;
   log: (line: string) => void;
   /** "send" now, "wait" (quiet hours: keep it held) or "drop" (the channel or the done kind is off). */
-  sendable: () => "send" | "wait" | "drop";
+  sendable: (item: FollowUpItem) => "send" | "wait" | "drop";
   /** Queues the text; false when the outbox did not take it (kept held). */
   push: (text: string, dedupe: string | undefined, managerId: string) => boolean;
   /** The manager's Telegram thread is still followed (a `window` item is dropped otherwise). */
@@ -95,30 +95,29 @@ export function createFollowUps(d: FollowUpDeps): FollowUps {
     if (why) d.log(`telegram: a held follow-up of ${h.managerId} was dropped: ${why}`);
   };
 
-  /** Sends at most one held item per manager; false when sending must wait for everyone (quiet hours). */
-  function flushManager(managerId: string): boolean {
+  /** Sends at most one held item per manager; one that must wait (quiet hours) stays held. */
+  function flushManager(managerId: string): void {
     for (const h of doc.held.filter((x) => x.managerId === managerId)) {
       const v = verdict(managerId, h.text);
       if (v === "status") { drop(h, ""); continue; }
       if (v === "repeat") { drop(h, ""); d.onSent(h); continue; } // it went out before: its keys count as sent
       if (h.window && !d.active(managerId)) { drop(h, "the Telegram thread is no longer followed"); continue; }
-      if (v === "capped") return true;
-      const s = d.sendable();
-      if (s === "wait") return false;
+      if (v === "capped") return;
+      const s = d.sendable(h);
+      if (s === "wait") continue;
       if (s === "drop") { drop(h, ""); continue; }
-      if (!d.push(h.text, h.dedupe, h.managerId)) return true; // the outbox did not take it: kept for the next tick
+      if (!d.push(h.text, h.dedupe, h.managerId)) return; // the outbox did not take it: kept for the next tick
       record(managerId, h.text);
       drop(h, "");
       d.onSent(h);
-      return true;
+      return;
     }
-    return true;
   }
 
   function flush(): void {
     const now = d.now();
     for (const h of doc.held.filter((x) => now - x.at > HELD_MAX_MS)) drop(h, "held too long");
-    for (const id of [...new Set(doc.held.map((h) => h.managerId))]) if (!flushManager(id)) break;
+    for (const id of new Set(doc.held.map((h) => h.managerId))) flushManager(id);
     save();
   }
 

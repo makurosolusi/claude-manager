@@ -42,6 +42,8 @@ export interface NotifyDeps {
   push: (item: OutItem) => boolean;
   /** The gate keeps this item for the Central page (telegram.gate.ts), so quiet hours need not. Default: never. */
   keeps?: (item: OutItem) => boolean;
+  /** A Central is on the host: node reports that need him are counted apart from news. Default: never. */
+  hasCentral?: () => boolean;
   /** The Listen button of a long follow-up report (telegram.voice.send.ts `answer`). Default: none. */
   listen?: (text: string) => Pick<OutItem, "buttons">;
   issue: (action: CallbackAction, target: string, ttlMs: number) => string;
@@ -134,12 +136,14 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
   let heldAsleep = false;
   let lastSummary = d.now();
   let inbox = 0;
-  const nodeSent = new Map<string, { at: number[]; moreAt: number }>();
+  /** `need`: with a Central, what needs him has a cap of its own. */
+  const nodeSent = new Map<string, { at: number[]; need: number[]; moreAt: number }>();
   const fs = d.followState ?? { chatRef: () => null, load: () => null, save: () => undefined, active: () => true, onSent: () => undefined };
   // Follow-ups pass the "done" kind and quiet hours here, never the dashboard-watching check (managerId null).
   const followUps = createFollowUps({
     ...fs, now: d.now, log: d.log ?? (() => undefined),
-    sendable: () => (!wanted("done", null) ? "drop" : d.inQuiet(d.now()) ? "wait" : "send"),
+    // Quiet hours hold only what would reach him: what the gate keeps goes to it at once.
+    sendable: (h) => (!wanted("done", null) ? "drop" : d.inQuiet(d.now()) && !d.keeps?.({ kind: "done", text: h.text, urgent: false, managerId: h.managerId }) ? "wait" : "send"),
     push: (text, dedupe, managerId) => d.push({ kind: "done", text, urgent: false, managerId, ...d.listen?.(text), ...(dedupe ? { dedupe } : {}) }),
   });
 
@@ -271,22 +275,27 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
     },
     onNodeReports(node, items) {
       const now = d.now();
-      const rate = nodeSent.get(node) ?? { at: [], moreAt: 0 };
+      const rate = nodeSent.get(node) ?? { at: [], need: [], moreAt: 0 };
       nodeSent.set(node, rate);
       rate.at = rate.at.filter((t) => now - t < HOUR_MS);
+      rate.need = rate.need.filter((t) => now - t < HOUR_MS);
       let more = 0;
       for (const it of items) {
         const kind = NODE_KIND[it.kind];
         if (!kind || it.tgSentAt !== undefined || it.tg === "node") continue;
-        const on = wanted(kind, null);
-        if (on && rate.at.length >= NODE_REPORTS_PER_HOUR) { more++; continue; }
-        if (on) rate.at.push(now);
         const body = it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
         // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
         // The relay names the node it came from (line 2): its registry is not this host's, so only the id the report carries is shown.
         const h = senderHeader({ machine: node, project: it.project, managerId: it.managerId, remote: true }, d.log);
         const why = it.kind === "approval" || it.kind === "ask" ? { why: "ask" as const } : isHostAlert(it) ? { why: "emergency" as const } : {};
-        send(kind, null, { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), ...why, project: h.prefix, dedupe: `node:${node}:${it.id}` });
+        const item = { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${it.kind}: ${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), ...why, project: h.prefix, dedupe: `node:${node}:${it.id}` };
+        // What is off or only stored for Central is not capped.
+        if (wanted(kind, null) && !d.keeps?.({ kind, ...item })) {
+          const window = "why" in why && d.hasCentral?.() ? rate.need : rate.at;
+          if (window.length >= NODE_REPORTS_PER_HOUR) { more++; continue; }
+          window.push(now);
+        }
+        send(kind, null, item);
       }
       if (more && now - rate.moreAt >= HOUR_MS) {
         rate.moreAt = now;
