@@ -39,7 +39,7 @@ const SAY = words(
     hired: (from) => `Direkrut dari ${from}`, hiredBy: (market, author) => `Direkrut dari ${market} (${author})`, fromFile: "Dari sebuah file",
     yours: "Milik Anda", plugin: (name) => `Plugin: ${name}`, project: (name) => `Proyek: ${name}`, unknownOwner: "Pemilik tidak diketahui",
     noBuiltinText: "Claude Code tidak memberi deskripsi", noFileText: "Filenya tidak punya deskripsi",
-    always: (model) => `Selalu ${model}`, tierModel: (model, tier) => `${model}, model tingkat ${tier}`,
+    always: (model) => `Selalu ${model}`, tierModel: (model, tier) => `${model}, model tier ${tier}`,
     modelUnknown: "Tidak diketahui, filenya tidak ditemukan", sameModel: "Sama dengan model sesi yang menjalankannya",
     status: { Active: "Aktif", Off: "Mati", Unknown: "Tidak diketahui" },
     offHere: "dimatikan di claude-manager", offSettings: "diblokir di pengaturan Claude Code Anda", offMissing: "filenya belum terpasang, jalankan claude-manager install",
@@ -50,7 +50,7 @@ const SAY = words(
     editHired: "ini salinan rekrutan Anda. Perubahan menandainya sudah diubah, lalu pembaruan dari market akan menanyakan Pertahankan milik saya atau Ambil pembaruan",
     madeByYou: "Anda yang membuatnya", editPreset: "ini preset claude-manager dan perubahan Anda tetap disimpan", keepPreset: "ini bawaan claude-manager. Matikan saja", fire: "memberhentikannya menghapus salinan rekrutan Anda",
     openPlugin: "Buka di plugin", openProject: "Buka di proyek",
-    routed: (routing, model, tier) => `Di sesi manager, routing ${routing} menjalankannya dengan ${model} (tingkat ${tier}), bukan model sesi. Ubah di halaman Budget.`,
+    routed: (routing, model, tier) => `Di sesi manager, routing ${routing} menjalankannya dengan ${model} (tier ${tier}), bukan model sesi. Ubah di halaman Budget.`,
   },
 );
 

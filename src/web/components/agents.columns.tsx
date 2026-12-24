@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn.ts";
 import { purposeText } from "@/lib/agents.owner.ts";
 import { chainText } from "@/lib/agents.table.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { REROUTE_COLUMN_NOTE, agentRerouteNote } from "@/lib/reroute.ts";
+import { agentRerouteNote, rerouteColumnNote } from "@/lib/reroute.ts";
 import type { Tiers } from "@/lib/model.tier.ts";
 import { rowForAgent } from "@/lib/policy.use.ts";
 import { CAP_PLAIN, DECISION_LABEL, handSet } from "@/lib/protection.text.ts";
@@ -82,6 +82,6 @@ export function agentColumns(roles: readonly RoleMeta[] | undefined, tiers: Tier
     { id: "cost", header: t.costEst, align: "right", sortKey: "cost", hideBelow: "md", width: "w-24", cell: (r) => <CostCell usd={r.usage.cost_usd} unpriced={r.usage.unpriced} /> },
     { id: "last", header: t.last, align: "right", sortKey: "last", hideBelow: "lg", width: "w-20", cell: (r) => <RelativeTime iso={r.usage.last_ts} /> },
   ];
-  if (rerouted) cols.push({ id: "rerouted", header: <span title={REROUTE_COLUMN_NOTE}>{t.rerouted}</span>, align: "right", hideBelow: "2xl", width: "w-20", cell: (r) => <Rerouted row={r} /> });
+  if (rerouted) cols.push({ id: "rerouted", header: <span title={rerouteColumnNote()}>{t.rerouted}</span>, align: "right", hideBelow: "2xl", width: "w-20", cell: (r) => <Rerouted row={r} /> });
   return cols;
 }

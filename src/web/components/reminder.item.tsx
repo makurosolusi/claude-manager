@@ -6,7 +6,7 @@ import { words } from "../../lang/lang.ts";
 import { MENU_ITEM, SnoozeMenu } from "@/components/reminder.snooze.menu.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { READ_ONLY_REASON } from "@/lib/agent.write.ts";
+import { readOnlyReason } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
 import type { Reminder } from "@/lib/reminders.client.ts";
 import type { Author } from "@/lib/reminders.view.ts";
@@ -39,7 +39,7 @@ function CompleteBox({ r, canWrite, onComplete }: Pick<RowProps, "r" | "canWrite
   const done = r.status === "done";
   const label = done ? SAY().reopen(r.text) : SAY().complete(r.text);
   return (
-    <button type="button" role="checkbox" aria-checked={done} aria-label={label} aria-disabled={!canWrite || undefined} title={canWrite ? label : READ_ONLY_REASON}
+    <button type="button" role="checkbox" aria-checked={done} aria-label={label} aria-disabled={!canWrite || undefined} title={canWrite ? label : readOnlyReason()}
       onClick={(e) => { e.stopPropagation(); if (canWrite) onComplete(r); }}
       className="group/box -m-2 inline-flex size-9 shrink-0 items-center justify-center rounded-full outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11 aria-disabled:cursor-not-allowed">
       <span className={cn("inline-flex size-5 items-center justify-center rounded-full border-2 motion-safe:transition-colors",
@@ -75,7 +75,7 @@ export function ReminderItem({ r, now, author, canWrite, selected, expanded, act
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-0.5 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 motion-safe:transition-opacity" onClick={(e) => e.stopPropagation()}>
-        {!canWrite ? <LockTip text={READ_ONLY_REASON} /> : <>
+        {!canWrite ? <LockTip text={readOnlyReason()} /> : <>
           {!done && <SnoozeMenu label={t.snoozeId(r.id)} onPick={(at, label) => onSnooze(r, at, label)}
             trigger={(menu) => <Button size="icon-sm" variant="ghost" aria-label={t.snoozeText(r.text)} title={t.snooze} className={ICON_BTN} {...menu}><AlarmClock aria-hidden /></Button>} />}
           <Button size="icon-sm" variant="ghost" aria-label={t.editText(r.text)} title={t.editKey} className="max-sm:hidden" onClick={() => onAct("edit", r)}><Pencil aria-hidden /></Button>

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button.tsx";
 import {
   customizedOf, emptyForm, fromDefaults, fromDetail, isDirty, resetFields, toInput, toPatch, validate, type FormErrors, type FormState, type ResettableField,
 } from "@/lib/agent.form.ts";
-import { appliedText, holdNotice, toFailure, useFrozenEtag, type WriteFailure } from "@/lib/agent.write.ts";
+import { appliedText, savedVerb, holdNotice, toFailure, useFrozenEtag, type WriteFailure } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -89,7 +89,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
       const res = isCreate
         ? await sendJson<AgentWriteResult>("POST", "/api/agents", { ...toInput(cur), ...divisionsBody(picked) }, etag)
         : await sendJson<AgentWriteResult>("PATCH", `/api/agents/${encodeURIComponent(agent.name)}`, toPatch(initial, cur, kind), etag);
-      holdNotice({ tone: "success", text: appliedText("Saved", res.agent.name, res.applied), live: true }, `/agents/${encodeURIComponent(res.agent.name)}`);
+      holdNotice({ tone: "success", text: appliedText(savedVerb(), res.agent.name, res.applied), live: true }, `/agents/${encodeURIComponent(res.agent.name)}`);
       setDone(true);
     } catch (err) {
       const f = toFailure(err);

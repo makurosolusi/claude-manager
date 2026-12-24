@@ -1,14 +1,10 @@
 import { fmtInt, fmtModel } from "./format.ts";
 import { words } from "../../lang/lang.ts";
 
-/** Why a request can be served by another model, and what to do about it (shared tail of every rerouted tooltip). */
-export const REROUTE_HINT = "A proxy or gateway (ANTHROPIC_BASE_URL) may be remapping models. Run `claude-manager doctor`.";
-/** Header tooltip of the Rerouted column. */
-export const REROUTE_COLUMN_NOTE = "Share of requests answered by another model than asked for";
-
 const SAY = words(
   {
-    hint: REROUTE_HINT, columnNote: REROUTE_COLUMN_NOTE,
+    hint: "A proxy or gateway (ANTHROPIC_BASE_URL) may be remapping models. Run `claude-manager doctor`.",
+    columnNote: "Share of requests answered by another model than asked for",
     served: (requested: string, served: string) => `Requested ${requested}, served by ${served}.`,
     of: (count: number, total: number) => `${fmtInt(count)} of ${fmtInt(total)} rerouted`,
     mark: (count: number, total: number) => `${fmtInt(count)} of ${fmtInt(total)} requests rerouted.`,
@@ -26,7 +22,7 @@ const SAY = words(
   },
 );
 
-/** `REROUTE_HINT` and `REROUTE_COLUMN_NOTE` as shown, in the interface's language. */
+/** Why a request can be served by another model and what to do about it (shared tail of every rerouted tooltip), and the Rerouted column's header tooltip. */
 export const rerouteHint = (): string => SAY().hint;
 export const rerouteColumnNote = (): string => SAY().columnNote;
 

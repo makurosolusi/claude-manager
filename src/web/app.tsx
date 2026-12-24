@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
-import { COST_NOTE } from "@/components/cost.cell.tsx";
+import { costNote } from "@/components/cost.cell.tsx";
 import { FeedbackBanner } from "@/components/feedback.banner.tsx";
 import { OfflineNotice } from "@/components/install.app.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
@@ -107,7 +107,7 @@ export function App() {
         </main>
         {!full && !fill && <footer className="mt-auto border-t">
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
-            {showsCost(path, params) ? <span>Costs · {COST_NOTE}</span> : <span />}
+            {showsCost(path, params) ? <span>{costNote()}</span> : <span />}
             <span>{bindNote(location.hostname, location.port)}</span>
           </div>
         </footer>}

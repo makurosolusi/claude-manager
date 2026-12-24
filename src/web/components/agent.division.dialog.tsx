@@ -7,6 +7,20 @@ import { defaultFirst } from "@/lib/divisions.view.ts";
 import { plural } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    none: "No divisions yet.", create: "Create a division", first: "first.", list: "Divisions", size: (n: number) => plural(n, "agent"),
+    titleFor: (who: string) => `Divisions for ${who}`, many: (n: number) => plural(n, "agent"),
+    failed: (why: string) => `Couldn't load divisions. ${why}`, loading: "Loading divisions", cancel: "Cancel", save: "Save", saving: "Saving…",
+  },
+  {
+    none: "Belum ada divisi.", create: "Buat divisi", first: "dulu.", list: "Divisi", size: (n) => `${n} agent`,
+    titleFor: (who) => `Divisi untuk ${who}`, many: (n) => `${n} agent`,
+    failed: (why) => `Divisi gagal dimuat. ${why}`, loading: "Memuat divisi", cancel: "Tidak jadi", save: "Simpan", saving: "Menyimpan…",
+  },
+);
 
 /** One roster change as `POST /api/divisions/:id/roster` takes it. */
 export type RosterChange = { id: string; assign: string[]; unassign: string[] };
@@ -22,9 +36,10 @@ interface BodyProps { divisions: readonly DivisionView[]; names: readonly string
 /** Checkbox list of every division (Default first) with its size. */
 export function DivisionChecklist({ divisions, names, want, onToggle }: BodyProps) {
   const list = defaultFirst(divisions);
-  if (!list.length) return <p>No divisions yet. <a href="#/divisions" className="underline underline-offset-2">Create a division</a> first.</p>;
+  const t = SAY();
+  if (!list.length) return <p>{t.none} <a href="#/divisions" className="underline underline-offset-2">{t.create}</a> {t.first}</p>;
   return (
-    <ul aria-label="Divisions" className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+    <ul aria-label={t.list} className="flex max-h-72 flex-col gap-1 overflow-y-auto">
       {list.map((d) => {
         const now = membership(d, names);
         const on = want.get(d.id) ?? now === "all";
@@ -36,7 +51,7 @@ export function DivisionChecklist({ divisions, names, want, onToggle }: BodyProp
                 onChange={(e) => onToggle(d.id, e.target.checked)} />
               <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-foreground">{d.name}</span>
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{plural(d.roster.length, "agent")}</span>
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{t.size(d.roster.length)}</span>
             </label>
           </li>
         );
@@ -71,19 +86,20 @@ export function AgentDivisionDialog({ names, onCancel, onSave }: Props) {
     setBusy(true);
     try { await onSave(plan, data!.items, data!.etag); } finally { setBusy(false); }
   };
-  const who = names.length === 1 ? names[0] : plural(names.length, "agent");
+  const t = SAY();
+  const who = names.length === 1 ? names[0]! : t.many(names.length);
   return (
     <dialog ref={ref} aria-labelledby={`${id}-t`} onCancel={(e) => { e.preventDefault(); if (!busy) onCancel(); }}
       className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50">
-      <h2 id={`${id}-t`} className="text-base font-semibold">Divisions for {who}</h2>
+      <h2 id={`${id}-t`} className="text-base font-semibold">{t.titleFor(who)}</h2>
       <div className="mt-2 flex flex-col gap-3 text-sm text-muted-foreground">
-        {error ? <p role="alert" className="text-tone-danger-fg">Couldn't load divisions. {error.message}</p>
-          : !data ? <div role="status" aria-label="Loading divisions" className="flex flex-col gap-2">{[0, 1, 2].map((i) => <div key={i} className="h-9 rounded-md bg-muted motion-safe:animate-pulse" />)}</div>
+        {error ? <p role="alert" className="text-tone-danger-fg">{t.failed(error.message)}</p>
+          : !data ? <div role="status" aria-label={t.loading} className="flex flex-col gap-2">{[0, 1, 2].map((i) => <div key={i} className="h-9 rounded-md bg-muted motion-safe:animate-pulse" />)}</div>
           : <DivisionChecklist divisions={data.items} names={names} want={want} onToggle={(d, on) => setWant((w) => new Map(w).set(d, on))} />}
       </div>
       <div className="mt-5 flex justify-end gap-2">
-        <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className="max-sm:min-h-11">Cancel</Button>
-        <Button type="button" disabled={busy || !plan.length} onClick={() => void save()} className="max-sm:min-h-11">{busy ? "Saving…" : "Save"}</Button>
+        <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className="max-sm:min-h-11">{t.cancel}</Button>
+        <Button type="button" disabled={busy || !plan.length} onClick={() => void save()} className="max-sm:min-h-11">{busy ? t.saving : t.save}</Button>
       </div>
     </dialog>
   );

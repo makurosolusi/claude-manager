@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RoleMeta } from "../src/web/lib/color.tokens.ts";
 import { CUSTOM_ROLE_ICON, ROLE_ICON } from "../src/web/lib/icon.map.ts";
-import { REROUTE_HINT, rerouteChipLabel, rerouteMarkNote } from "../src/web/lib/reroute.ts";
+import { rerouteChipLabel, rerouteHint, rerouteMarkNote } from "../src/web/lib/reroute.ts";
 import { roleIcon } from "../src/web/lib/role.icon.ts";
 import { sumRerouted } from "../src/web/lib/roles.aggregate.ts";
 
@@ -15,8 +15,8 @@ describe("rerouteMarkNote", () => {
     expect(rerouteMarkNote(0, 40)).toBeNull();
   });
   test("tooltip names the counts and carries the shared hint", () => {
-    expect(rerouteMarkNote(3, 1200)).toBe(`3 of 1,200 requests rerouted. ${REROUTE_HINT}`);
-    expect(REROUTE_HINT).toContain("claude-manager doctor");
+    expect(rerouteMarkNote(3, 1200)).toBe(`3 of 1,200 requests rerouted. ${rerouteHint()}`);
+    expect(rerouteHint()).toContain("claude-manager doctor");
   });
   test("chip label", () => expect(rerouteChipLabel(1500)).toBe("1,500 rerouted"));
 });

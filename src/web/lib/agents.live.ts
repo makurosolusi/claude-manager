@@ -53,12 +53,12 @@ const SAY = words(
     workingFor: (who: string, project: string) => `Working for ${who} on ${project}`,
   },
   {
-    working: "Bekerja", needs: "Menunggu Anda", idle: "Diam", on: (state, project) => `${state} di ${project}`,
+    working: "Bekerja", needs: "Menunggu Anda", idle: "Menganggur", on: (state, project) => `${state} di ${project}`,
     workingFor: (who, project) => `Bekerja untuk ${who} di ${project}`,
   },
 );
 
-/** "Working for Max on proj/shop-web","Idle on proj/shop-web" (a manager), or null when the bot is not live. */
+/** "Working for Max on proj/shop-web", "Idle on proj/shop-web" (a manager), or null when the bot is not live. */
 export function liveLine(name: string, live: LiveBot | undefined): string | null {
   if (!live || live.presence === "offline") return null;
   const t = SAY();

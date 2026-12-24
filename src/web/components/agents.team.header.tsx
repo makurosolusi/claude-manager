@@ -56,20 +56,20 @@ export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: Age
   const teams = divisions.filter((d) => d.roster.length > 0);
   const t = SAY();
   return (
-    <section aria-label={t.yourTeam}className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:gap-6">
+    <section aria-label={t.yourTeam} className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:gap-6">
       <div className="flex min-w-0 shrink-0 flex-col gap-2">
         <BotIdentity name="manager" manager size="lg" presence={live.get("manager")?.presence} href={manager ? hashHref("/agents/manager") : undefined} line={t.managerLine} className={TAP_LINKS} />
         {!manager && <ToneBadge tone="warning">{t.notInstalled}</ToneBadge>}
       </div>
       {teams.length > 0 && (
-        <ul aria-label={t.teams}className="flex min-w-0 flex-1 flex-wrap gap-2 sm:border-l sm:pl-6">
+        <ul aria-label={t.teams} className="flex min-w-0 flex-1 flex-wrap gap-2 sm:border-l sm:pl-6">
           {teams.map((d) => {
             const bots = d.roster.map((name) => ({ name, icon: kind.get(name)?.icon, from: kind.get(name)?.kind, presence: live.get(name)?.presence }));
             return (
               <li key={d.id} className={cn("flex min-w-0 items-center gap-3 rounded-lg border py-2 pr-3 pl-2.5")}>
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", accentDot(d))} />
                 <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={LINK}>{d.name}</a>
-                <FaceStack bots={bots} label={t.team(d.name)}max={TEAM_FACES} size={24} />
+                <FaceStack bots={bots} label={t.team(d.name)} max={TEAM_FACES} size={24} />
               </li>
             );
           })}

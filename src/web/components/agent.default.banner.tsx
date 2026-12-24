@@ -18,6 +18,7 @@ const SAY = words(
     reloaded: (why: string) => `${why} Reloaded the latest version; try again.`,
     newer: "Newer default prompt", newerText: "A newer default prompt is available. Your edited prompt is still in use.",
     hide: "Hide changes", compare: "Compare", useNew: "Use new default", diffLabel: "Your prompt compared with the new default",
+    tookUpstream: "Took upstream for", keptCopy: "Kept your copy of", resetPrompt: "Reset prompt of", keptPrompt: "Kept your prompt of",
   },
   {
     gone: (from) => `Sumbernya sudah dihapus: ${from} tidak ada lagi. Salinan Anda tetap bekerja.`,
@@ -26,10 +27,11 @@ const SAY = words(
     reloaded: (why) => `${why} Versi terbaru sudah dimuat; coba lagi.`,
     newer: "Prompt bawaan lebih baru", newerText: "Ada prompt bawaan yang lebih baru. Prompt yang Anda ubah masih dipakai.",
     hide: "Sembunyikan perubahan", compare: "Bandingkan", useNew: "Pakai bawaan baru", diffLabel: "Prompt Anda dibandingkan dengan bawaan baru",
+    tookUpstream: "Sumber sudah diambil untuk", keptCopy: "Salinan Anda dipertahankan untuk", resetPrompt: "Prompt dikembalikan ke bawaan untuk", keptPrompt: "Prompt Anda dipertahankan untuk",
   },
 );
 
-const MARK ={ "+": "bg-tone-success-bg text-tone-success-fg", "-": "bg-tone-danger-bg text-tone-danger-fg", " ": "text-muted-foreground" } as const;
+const MARK = { "+": "bg-tone-success-bg text-tone-success-fg", "-": "bg-tone-danger-bg text-tone-danger-fg", " ": "text-muted-foreground" } as const;
 
 interface Props {
   agent: Pick<AgentDetail, "name" | "etag" | "prompt" | "defaults" | "default_changed">;
@@ -57,7 +59,7 @@ export function UpstreamBanner({ agent, write, onNotice, onReload }: Omit<Props,
       }
       const r = await sendJson<AgentWriteResult>("POST", url, { action }, agent.etag);
       setAdds(null);
-      onNotice({ tone: "success", text: appliedText(action === "take" ? "Took upstream for" : "Kept your copy of", agent.name, r.applied), live: true });
+      onNotice({ tone: "success", text: appliedText(action === "take" ? SAY().tookUpstream : SAY().keptCopy, agent.name, r.applied), live: true });
     } catch (err) {
       const f = toFailure(err);
       onNotice({ tone: "danger", text: f.reload ? SAY().reloaded(f.text) : f.text });
@@ -110,12 +112,12 @@ export function DefaultBanner({ agent, write, onNotice, onReload }: Props) {
         <p className="min-w-0 flex-1 break-words font-medium">{t.newerText}</p>
         <div className="flex flex-wrap gap-2 max-sm:w-full [&>button]:max-sm:min-h-11 [&>button]:max-sm:flex-1">
           {agent.defaults && <Button type="button" size="sm" variant="outline" aria-expanded={diff} onClick={() => setDiff((d) => !d)}>{diff ? t.hide : t.compare}</Button>}
-          {write && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => send({ reset: ["prompt"] }, "Reset prompt of")}>{t.useNew}</Button>}
-          {write && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => send({ based_on: true }, "Kept your prompt of")}>{t.keepMine}</Button>}
+          {write && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => send({ reset: ["prompt"] }, t.resetPrompt)}>{t.useNew}</Button>}
+          {write && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => send({ based_on: true }, t.keptPrompt)}>{t.keepMine}</Button>}
         </div>
       </div>
       {diff && (lines
-        ? <pre aria-label={t.diffLabel}className="max-h-96 overflow-auto rounded-md border bg-background p-2 font-mono text-xs text-foreground">{lines.map((l, i) => <span key={i} className={cn("block whitespace-pre-wrap break-words", MARK[l.op])}>{l.op} {l.text}</span>)}</pre>
+        ? <pre aria-label={t.diffLabel} className="max-h-96 overflow-auto rounded-md border bg-background p-2 font-mono text-xs text-foreground">{lines.map((l, i) => <span key={i} className={cn("block whitespace-pre-wrap break-words", MARK[l.op])}>{l.op} {l.text}</span>)}</pre>
         : <p className="text-xs">{TOO_LARGE_TEXT}</p>)}
     </section>
   );

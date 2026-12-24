@@ -50,7 +50,7 @@ export function AgentsCompare({ names, items, write, usesOf, onRemove, onClear }
                 <>
                   <div className="flex flex-wrap gap-1.5"><OwnerBadge row={row} /><AgentStatus row={row} /></div>
                   <p className="text-sm text-muted-foreground">{purposeText(row)}</p>
-                  <FactList facts={[...agentFacts(row, write), [t.tools, row.source === "unknown" || (row.source === "plugin" && !row.origin) ? t.noToolList : toolsLabel(row).replace(/^—$/, t.noToolList)], [t.usedBy,<UsedBy uses={usesOf(name)} requests={row.usage.requests} />]]} />
+                  <FactList facts={[...agentFacts(row, write), [t.tools, row.source === "unknown" || (row.source === "plugin" && !row.origin) ? t.noToolList : toolsLabel(row).replace(/^—$/, t.noToolList)], [t.usedBy, <UsedBy uses={usesOf(name)} requests={row.usage.requests} />]]} />
                 </>
               )}
             </section>
