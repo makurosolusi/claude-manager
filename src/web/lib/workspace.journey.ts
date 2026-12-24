@@ -75,20 +75,6 @@ const foldedCard = dismissedMark("browser", "cm-journey-folded");
 export const readFolded = (): boolean => foldedCard.get() === "1";
 export const saveFolded = (folded: boolean): void => void foldedCard.set(folded ? "1" : "0");
 
-/** The newest request he dismissed the card for, per chat. */
-const dismissedCard = (chatId: string) => dismissedMark("browser", `cm-journey-dismissed:${chatId}`);
-
-/** The newest request id the card was dismissed at in this chat (0 = never). */
-export function readDismissed(chatId: string): number {
-  const v = Number(dismissedCard(chatId).get());
-  return Number.isFinite(v) && v > 0 ? v : 0;
-}
-export const saveDismissed = (chatId: string, requestId: number): void => void dismissedCard(chatId).set(String(requestId));
-
-/** Dismissed until a request newer than the one it was dismissed at starts in the chat. */
-export const isDismissed = (journeys: readonly Journey[], dismissedAt: number): boolean =>
-  dismissedAt > 0 && journeys.every((j) => j.requestId <= dismissedAt);
-
 /** The time line under the head: paused while waiting on the owner, the measured time left while it runs, else nothing. */
 export function timeText(j: Pick<Journey, "state" | "eta" | "waiting">): string | null {
   if (j.state === "done") return null;

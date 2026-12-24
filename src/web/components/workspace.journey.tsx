@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Circle, CircleCheck, CirclePause, ScanSearch, X, type LucideIcon } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Circle, CircleCheck, CirclePause, Minus, ScanSearch, type LucideIcon } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
@@ -13,20 +13,20 @@ import { cn } from "@/lib/cn.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { requestCostText } from "@/lib/message.fate.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
-import { focusTopic, toggleTopic, useTopicFocus } from "@/lib/topic.focus.ts";
-import { isDismissed, JOURNEY_TONE, journeyWord, orderJourneys, progressOf, readDismissed, readFolded, saveDismissed, saveFolded, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
+import { toggleTopic, useTopicFocus } from "@/lib/topic.focus.ts";
+import { JOURNEY_TONE, journeyWord, orderJourneys, progressOf, readFolded, saveFolded, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    region: "Your request", hide: "Hide for this chat", hideTip: "Hide for this chat (back when a new request starts)", cost: "Estimated from token prices, helpers included. Not your bill.",
+    region: "Your request", cost: "Estimated from token prices, helpers included. Not your bill.",
     asked: "You asked:", waiting: "Waiting on you", answer: "Answer below", steps: "Steps", more: "More below",
     details: (name: string) => `Details of ${name}`, moreRows: (n: number) => `${n} more`, fewer: "Show fewer",
     minimise: "Minimise to one line", expand: "Show the running requests",
   },
   {
-    region: "Permintaan Anda", hide: "Sembunyikan di chat ini", hideTip: "Sembunyikan di chat ini (muncul lagi saat permintaan baru dimulai)", cost: "Perkiraan dari harga token, termasuk pembantu. Bukan tagihan Anda.",
+    region: "Permintaan Anda", cost: "Perkiraan dari harga token, termasuk pembantu. Bukan tagihan Anda.",
     asked: "Anda meminta:", waiting: "Menunggu Anda", answer: "Jawab di bawah", steps: "Langkah", more: "Masih ada di bawah",
     details: (name) => `Rincian ${name}`, moreRows: (n) => `${n} lagi`, fewer: "Tampilkan lebih sedikit",
     minimise: "Kecilkan jadi satu baris", expand: "Tampilkan lagi permintaan yang berjalan",
@@ -92,8 +92,7 @@ function RowText({ j, topic, word, hidePaths }: { j: Journey; topic: Topic | und
 /**
  * The owner's live requests above the chat, one row each: name, colour, state, and how far (bar, percent, "step 2 of 3", the step).
  * A row click chooses that request (`lib/topic.focus.ts`, again to clear); its chevron opens the details: full title, steps, the
- * measured time left and what waits on him. × hides the card for this chat until a new request starts there (`chatId`). Text is
- * masked in privacy mode (the host does not). Nothing live, nothing drawn.
+ * measured time left and what waits on him. Text is masked in privacy mode (the host does not). Nothing live, nothing drawn.
  * Only his click minimises it to one line or opens it again (remembered in this browser): its size never follows scroll or pointer.
  * `team` (phones): how many work, in place of the state word, and the team under the steps; `onShown` says whether the card is there to hold it.
  */
@@ -103,7 +102,6 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
 }) {
   const list = orderJourneys(journeys);
   const [open, setOpen] = useState(defaultOpen);
-  const [dismissedAt, setDismissedAt] = useState(() => (chatId ? readDismissed(chatId) : 0));
   const [pick, setPick] = useState<number>();
   const [allRows, setAllRows] = useState(false);
   const [allEvents, setAllEvents] = useState(false);
@@ -117,9 +115,9 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
   const [folded, setFolded] = useState(readFolded);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(checkMore, [open, folded, j, allEvents, allRows]);
-  const shown = !!j && !isDismissed(list, dismissedAt);
+  const shown = !!j;
   useEffect(() => { onShown?.(shown); return () => onShown?.(false); }, [onShown, shown]);
-  if (!j || !shown) return null;
+  if (!j) return null;
   const tx = SAY();
   const mask = (t: string) => taskText(t, hidePaths);
   const eta = timeText(j);
@@ -145,13 +143,6 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
     );
   }
   const rows = allRows ? list : list.slice(0, MAX_ROWS);
-  const dismiss = () => {
-    if (!chatId) return;
-    const newest = Math.max(...list.map((x) => x.requestId));
-    saveDismissed(chatId, newest);
-    setDismissedAt(newest);
-    focusTopic(chatId, null);
-  };
   const toggleDetails = (o: Journey) => {
     setOpen(!(open && o === j));
     setPick(o.requestId);
@@ -172,11 +163,8 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, chatId, def
                 <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", open && o === j && "rotate-90")} />
               </button>
               {i === 0
-                ? <button ref={toggle} type="button" aria-expanded aria-label={tx.minimise} title={tx.minimise} onClick={() => fold(true)} className={SIDE_BUTTON}><ChevronsDownUp aria-hidden className="size-4" /></button>
+                ? <button ref={toggle} type="button" aria-expanded aria-label={tx.minimise} title={tx.minimise} onClick={() => fold(true)} className={SIDE_BUTTON}><Minus aria-hidden className="size-4" /></button>
                 : <span aria-hidden className={SIDE} />}
-              {chatId && (i === 0
-                ? <button type="button" aria-label={tx.hide} title={tx.hideTip} onClick={dismiss} className={SIDE_BUTTON}><X aria-hidden className="size-4" /></button>
-                : <span aria-hidden className={SIDE} />)}
             </li>
           ))}
         </ul>
