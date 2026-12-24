@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { ApiError } from "../../server/dashboard.types.ts";
+import { peek, read, subscribe } from "./api.store.ts";
 
 /** Rows per page for every paginated table (server caps pageSize at 200). */
 export const PAGE_SIZE = 50;
@@ -29,8 +30,12 @@ export class ApiRequestError extends Error {
 export const isNotFound = (err: unknown): boolean => err instanceof ApiRequestError && err.status === 404;
 
 /** GETs a dashboard API path and parses JSON; non-2xx responses throw with the server's `{error}` message. */
-export async function getJson<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
-  const url = withQuery(path, query);
+export function getJson<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
+  return getUrl<T>(withQuery(path, query), path, signal);
+}
+
+/** `getJson` for a URL already built; errors name `path`. */
+export async function getUrl<T>(url: string, path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, { signal });
@@ -94,51 +99,51 @@ export function viewOf<S extends { key: string; path: string; data: unknown; err
   return { cur: held ? state : undefined, stale: held };
 }
 
-/** Fetches `path` whenever it, `query`, or `tick` changes (stale-while-revalidate): a refresh of the same resource (identity ignores the sliding `since`) keeps the old data silently; a new query on the same endpoint keeps it flagged `stale` until the new data lands; another endpoint drops it. A `null` path skips the fetch. */
+/** Fetches `path` whenever it, `query`, or `tick` changes (stale-while-revalidate): a refresh of the same resource (identity ignores the sliding `since`) keeps the old data silently; a new query on the same endpoint keeps it flagged `stale` until the new data lands; another endpoint drops it. The data is shared (api.store.ts), so a resource read before shows at once. A `null` path skips the fetch. */
 export function useApi<T>(path: string | null, query: Query = {}, tick = 0): ApiState<T> {
   const url = path === null ? "" : withQuery(path, query);
   const key = identityOf(url);
-  const [state, setState] = useState<{ key: string; path: string; data: T | undefined; error: Error | undefined }>({ key, path: path ?? "", data: undefined, error: undefined });
-  const ok = useRef<{ key: string; at: number }>(undefined);
+  const listen = useCallback((cb: () => void) => (key ? subscribe(key, cb) : () => {}), [key]);
+  const entry = useSyncExternalStore(listen, () => peek(key), () => undefined);
+  const asked = useRef<{ key: string; url: string; tick: number }>(undefined);
   useEffect(() => {
     if (path === null) return;
-    const ctrl = new AbortController();
-    getJson<T>(path, query, ctrl.signal).then(
-      (data) => {
-        ok.current = { key, at: Date.now() };
-        setState((s) => {
-          const d = keepRef(s.key === key ? s.data : undefined, data);
-          return s.key === key && !s.error && d === s.data ? s : { key, path: path!, data: d, error: undefined };
-        });
-      },
-      (error: unknown) => {
-        if (ctrl.signal.aborted) return; // superseded by a newer request; its result will land instead
-        setState((s) => ({ key, path: path!, data: s.key === key ? s.data : undefined, error: error instanceof Error ? error : new Error(String(error)) }));
-      },
-    );
-    return () => ctrl.abort();
+    const last = asked.current;
+    asked.current = { key, url, tick };
+    // Coming to a resource may reuse what is held; a tick or retry on it always reads.
+    read(url, { force: last?.key === key && (last.url !== url || last.tick !== tick) });
   }, [url, tick]);
-  // The effect runs after the render that changed the key; hide the old resource's data in that render too.
-  const { cur, stale } = path === null ? { cur: undefined, stale: false } : viewOf(state, key, path);
-  return { data: cur?.data, error: cur?.error, loading: isLoading(cur, path !== null), stale, okAt: ok.current?.key === key ? ok.current.at : undefined };
+  // The last thing shown, held for the stale view while a new query loads.
+  const shown = useRef<{ key: string; path: string; data: unknown; error: Error | undefined }>(undefined);
+  if (path !== null && entry && (entry.data !== undefined || entry.error)) shown.current = { key, path, data: entry.data, error: entry.error };
+  const { cur, stale } = path === null || !shown.current ? { cur: undefined, stale: false } : viewOf(shown.current, key, path);
+  return { data: cur?.data as T | undefined, error: cur?.error, loading: isLoading(cur, path !== null), stale, okAt: entry?.okAt };
 }
 
-/** Fetches every full URL (results keyed by URL; an Error value marks a failed one, a missing key is still loading). Results of resources no longer requested are dropped; the rest stay (even across a sliding `since`) until the refetch replaces them. */
+/** Fetches every full URL (results keyed by URL; an Error value marks a failed one, a missing key is still loading). Resources already held show at once. */
 export function useApiMany<T>(urls: readonly string[], tick = 0): Record<string, T | Error> {
-  const [res, setRes] = useState<Record<string, T | Error>>({}); // keyed by identityOf(url)
   const sig = urls.join("\n");
+  const listen = useCallback((cb: () => void) => {
+    const offs = urls.map((u) => subscribe(identityOf(u), cb));
+    return () => offs.forEach((off) => off());
+  }, [sig]);
+  // Empty on the server render, which never shows held data.
+  const revs = useSyncExternalStore(listen, () => urls.map((u) => peek(identityOf(u))?.rev ?? 0).join(), () => "");
+  const asked = useRef(new Map<string, { url: string; tick: number }>());
   useEffect(() => {
-    const ctrl = new AbortController();
-    const ids = new Set(urls.map(identityOf));
-    setRes((r) => (Object.keys(r).every((k) => ids.has(k)) ? r : Object.fromEntries(Object.entries(r).filter(([k]) => ids.has(k)))));
+    const before = asked.current;
+    asked.current = new Map(urls.map((u) => [identityOf(u), { url: u, tick }]));
     for (const u of urls) {
-      const id = identityOf(u);
-      const put = (v: T | Error) => setRes((r) => { const k = keepRef(r[id], v); return k === r[id] ? r : { ...r, [id]: k }; });
-      getJson<T>(u, {}, ctrl.signal).then(put, (e: unknown) => {
-        if (!ctrl.signal.aborted) put(e instanceof Error ? e : new Error(String(e)));
-      });
+      const last = before.get(identityOf(u));
+      read(u, { force: !!last && (last.url !== u || last.tick !== tick) });
     }
-    return () => ctrl.abort();
   }, [sig, tick]);
-  return Object.fromEntries(urls.filter((u) => identityOf(u) in res).map((u) => [u, res[identityOf(u)]!]));
+  const results: Record<string, T | Error> = {};
+  if (revs === "") return results;
+  for (const u of urls) {
+    const entry = peek(identityOf(u));
+    const value = entry?.error ?? (entry?.data as T | undefined);
+    if (value !== undefined) results[u] = value;
+  }
+  return results;
 }
