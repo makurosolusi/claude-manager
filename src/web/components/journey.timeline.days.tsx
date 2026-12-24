@@ -1,0 +1,88 @@
+// The timeline on a narrow screen: under each day what changed that day, newest day first. No bars, no sideways scrolling.
+import { useState } from "react";
+import type { TimelineRow } from "../../tasks/timeline.types.ts";
+import { STATE_ICON, type TimelineContext } from "@/components/journey.timeline.row.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { cn } from "@/lib/cn.ts";
+import { pickTask } from "@/lib/companion.focus.ts";
+import { dayStart, daysIn } from "@/lib/journey.timeline.scale.ts";
+import { longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timeOf } from "@/lib/journey.timeline.words.ts";
+import { timeZone } from "@/lib/requests.store.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { taskText } from "@/lib/workspace.team.ts";
+
+interface Change { at: number; text: string; icon?: keyof typeof STATE_ICON }
+
+/** What happened to a row from `from` up to `to`, in time order. A state that only carried over is not a change. */
+function changes(row: TimelineRow, from: number, to: number): Change[] {
+  const t = TIMELINE_WORDS();
+  const all: Change[] = [
+    { at: row.askedAt, text: t.asked },
+    ...row.pieces.map((p) => ({ at: p.from, text: timelineStateWord(p.state), icon: p.state })),
+    ...row.marks.map((m) => ({ at: m.at, text: t.marks[m.kind] })),
+  ];
+  return all.filter((c) => c.at >= from && c.at < to).sort((a, b) => a.at - b.at);
+}
+
+function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; note?: string; ctx: TimelineContext }) {
+  const t = TIMELINE_WORDS();
+  const [open, setOpen] = useState(false);
+  const name = taskText(row.title, ctx.hidePaths);
+  const onAsk = ctx.onAskFor?.(row);
+  return (
+    <li className="flex min-w-0 flex-col border-t first:border-t-0">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("flex min-h-11 min-w-0 cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
+        <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
+        {note && <span className="text-xs text-muted-foreground">{note}</span>}
+        {lines.map((c) => {
+          const Icon = c.icon && STATE_ICON[c.icon];
+          return (
+            <span key={`${c.at}:${c.text}`} className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="tabular-nums">{timeOf(c.at)}</span>
+              {Icon && <Icon aria-hidden className="size-3 shrink-0" />}
+              <span className="min-w-0 break-words">{c.text}</span>
+            </span>
+          );
+        })}
+      </button>
+      {open && (
+        <div className="flex min-w-0 flex-col gap-1 px-1 pb-1.5">
+          <ul className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
+            {row.steps.map((s) => <li key={s.id} className="break-words">{taskText(s.title, ctx.hidePaths)} · {timelineStateWord(s.state)} · {shortDay(s.askedAt)} {timeOf(s.askedAt)}</li>)}
+            {row.moreSteps > 0 && <li>{t.moreSteps(row.moreSteps)}</li>}
+            {!row.steps.length && !row.moreSteps && <li>{t.noSteps}</li>}
+          </ul>
+          {onAsk && <Button type="button" size="xs" variant="outline" className="h-11 self-start" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(row.id, row.title); onAsk(); }}>{REQUEST_WORDS().ask}</Button>}
+          {ctx.renderDetails && <div className="min-w-0 rounded-md border">{ctx.renderDetails(row)}</div>}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function TimelineDays({ rows, ctx }: { rows: readonly TimelineRow[]; ctx: TimelineContext }) {
+  const tz = timeZone();
+  const days = daysIn(ctx.span, tz).reverse()
+    .map((day) => ({ day, entries: rows.map((row) => ({ row, lines: changes(row, day, dayStart(day, tz, 1)) })).filter((e) => e.lines.length) }))
+    .filter((d) => d.entries.length);
+  const seen = new Set(days.flatMap((d) => d.entries.map((e) => e.row.id)));
+  // Unfinished work is always there, also when nothing happened to it in this stretch.
+  const quiet = rows.filter((r) => !seen.has(r.id));
+  return (
+    <div data-timeline="days" className="flex min-w-0 flex-col gap-3">
+      {quiet.length > 0 && (
+        <section className="min-w-0">
+          <h3 className="text-xs font-semibold text-muted-foreground">{TIMELINE_WORDS().unchanged}</h3>
+          <ul>{quiet.map((row) => <Entry key={row.id} row={row} lines={[]} note={`${timelineStateWord(row.state)} · ${TIMELINE_WORDS().startedOn(shortDay(row.askedAt))}`} ctx={ctx} />)}</ul>
+        </section>
+      )}
+      {days.map(({ day, entries }) => (
+        <section key={day} className="min-w-0">
+          <h3 className="text-xs font-semibold text-muted-foreground">{longDay(day)}</h3>
+          <ul>{entries.map(({ row, lines }) => <Entry key={row.id} row={row} lines={lines} ctx={ctx} />)}</ul>
+        </section>
+      ))}
+    </div>
+  );
+}

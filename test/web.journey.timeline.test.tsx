@@ -1,0 +1,172 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { JourneyTimeline } from "../src/web/components/journey.timeline.view.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { daysIn, percent, spanOf, step, ticks } from "../src/web/lib/journey.timeline.scale.ts";
+import { installTinyDom, press, tinyBox }from "./tiny.dom.helpers.ts";
+
+const HOUR = 3_600_000;
+const NOW = Date.now();
+const piece = (hoursAgo: number, to: number | null, state: TimelineRow["state"]) => ({ from: NOW - hoursAgo * HOUR, to: to === null ? null : NOW - to * HOUR, state });
+const row = (id: number, over: Partial<TimelineRow> = {}): TimelineRow => ({
+  id, title: `Request ${id}`, state: "working", status: "in_progress", askedAt: NOW - 2 * HOUR, closedAt: null,
+  pieces: [piece(2, 1, "stuck"), piece(1, null, "working")], marks: [], managerId: "m1", steps: [], moreSteps: 0, ...over,
+});
+const page = (over: Partial<TimelinePage> = {}): TimelinePage => ({ place: { root: "/p", name: "p" }, rows: [row(1), row(2)], next: null, knownFrom: null, ...over });
+
+describe("scale", () => {
+  const TZ = "Europe/Berlin"; // the clock jumps on 29 March 2026
+  const at = Date.parse("2026-03-31T10:00:00Z");
+
+  test("a week across a clock change keeps midnights and has one short day", () => {
+    const span = spanOf({ scale: "week", at }, at, TZ);
+    expect(new Date(span.from).toISOString()).toBe("2026-03-24T23:00:00.000Z");
+    expect(new Date(span.to).toISOString()).toBe("2026-03-31T22:00:00.000Z");
+    const days = daysIn(span, TZ);
+    expect(days).toHaveLength(7);
+    expect(days.map((d, i) => ((days[i + 1] ?? span.to) - d) / HOUR)).toEqual([24, 24, 24, 24, 23, 24, 24]);
+    expect(percent(days[5]!, span)).toBeCloseTo((119 / 167) * 100, 5);
+    expect(percent(span.from - HOUR, span)).toBe(0);
+  });
+
+  test("day ticks follow the wall clock on the short day", () => {
+    const span = spanOf({ scale: "day", at: Date.parse("2026-03-29T10:00:00Z") }, at, TZ);
+    expect((span.to - span.from) / HOUR).toBe(23);
+    expect((ticks("day", span, TZ, "en-GB")[1]!.at - span.from) / HOUR).toBe(2);
+  });
+
+  test("back and forward return to today, month is the calendar month", () => {
+    const back = step({ scale: "week", at: null }, -1, at, TZ);
+    expect(spanOf(back, at, TZ).to).toBe(spanOf({ scale: "week", at: null }, at, TZ).from);
+    expect(step(back, 1, at, TZ)).toEqual({ scale: "week", at: null });
+    const month = spanOf({ scale: "month", at }, at, TZ);
+    expect(daysIn(month, TZ)).toHaveLength(31);
+    expect(spanOf(step({ scale: "month", at: null }, -1, at, TZ), at, TZ).to).toBe(month.from);
+  });
+});
+
+type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null; textContent: string };
+type Props = { onClick?: () => void; onKeyDown?: (e: { key: string; preventDefault: () => void }) => void };
+const all = (n: Node, hit: (n: Node) => boolean): Node[] => [...(hit(n) ? [n] : []), ...n.childNodes.flatMap((c) => all(c, hit))];
+const byAttr = (box: HTMLElement, attr: string, value: (v: string) => boolean = () => true) => all(box as unknown as Node, (n) => { const v = n.getAttribute?.(attr); return typeof v === "string" && value(v); });
+const propsOf = (n: Node): Props => Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as Props;
+const rowButtons = (box: HTMLElement) => byAttr(box, "aria-label", (v) => /^Request \d\./.test(v));
+
+const realFetch = globalThis.fetch;
+let restore = () => {};
+let width = 900;
+let focused: Node | null = null;
+const proto = () => Object.getPrototypeOf(tinyBox()) as { focus?: () => void; getBoundingClientRect: () => { width: number } };
+let realRect: () => { width: number };
+beforeAll(() => {
+  restore = installTinyDom();
+  realRect = proto().getBoundingClientRect;
+  proto().getBoundingClientRect = () => ({ width });
+  proto().focus = function (this: Node) { focused = this; };
+});
+afterAll(async () => {
+  await Bun.sleep(20); // React's scheduler still looks at `window` once after the last unmount
+  delete proto().focus;
+  proto().getBoundingClientRect = realRect;
+  restore();
+});
+let root: Root | null = null;
+afterEach(() => {
+  root?.unmount();
+  root = null;
+  width = 900; focused = null;
+  resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch;
+});
+
+const settle = async () => { await Bun.sleep(20); flushSync(() => {}); };
+/** Answers each timeline read from `pages` in turn, the last one again; "fail" is a lost connection. */
+function serve(...pages: (TimelinePage | "fail")[]): string[] {
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    if (url === "/api/session") return Response.json({ token: "tok" });
+    asked.push(url);
+    const next = pages.length > 1 ? pages.shift()! : pages[0]!;
+    if (next === "fail") throw new TypeError("Failed to fetch");
+    return Response.json(next);
+  }) as unknown as typeof fetch;
+  return asked;
+}
+async function mount(): Promise<HTMLElement> {
+  const box = tinyBox();
+  root = createRoot(box);
+  flushSync(() => root!.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "week", at: null }, onRange: () => {}, hidePaths: true })));
+  await settle();
+  return box;
+}
+const key = async (node: Node, name: string) => { propsOf(node).onKeyDown!({ key: name, preventDefault: () => {} }); await settle(); };
+
+describe("view", () => {
+  test("a bar that began earlier shows its date; rows say their pieces in words; the legend names only drawn states", async () => {
+    const asked = NOW - 30 * 24 * HOUR;
+    serve(page({ rows: [row(1, { askedAt: asked, pieces: [{ from: asked, to: null, state: "unknown" }] })], knownFrom: asked }));
+    const box = await mount();
+    const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(asked);
+    expect(box.textContent).toContain(date);
+    const name = rowButtons(box)[0]!.getAttribute!("aria-label")!;
+    expect(name).toContain(`Not recorded from ${date}`);
+    expect(name).toContain(`Started ${date}`);
+    expect(byAttr(box, "aria-label", (v) => v === "Colours and icons")[0]!.textContent).toBe("Not recorded");
+    expect(box.textContent).toContain(`History exists since ${date}.`);
+    expect(byAttr(box, "data-today").length).toBe(1);
+  });
+
+  test("Up and Down move between rows, Right and Left open and close the steps, which show only then", async () => {
+    serve(page({ rows: [row(1, { steps: [row(9, { title: "A small step" })], moreSteps: 2 }), row(2)] }));
+    const box = await mount();
+    const [first, second] = rowButtons(box);
+    await key(first!, "ArrowDown");
+    expect(focused).toBe(second!);
+    await key(second!, "ArrowUp");
+    expect(focused).toBe(first!);
+    expect(box.textContent).not.toContain("A small step");
+    await key(first!, "ArrowRight");
+    expect(box.textContent).toContain("A small step");
+    expect(box.textContent).toContain("2 more steps not shown");
+    await key(first!, "ArrowLeft");
+    expect(box.textContent).not.toContain("A small step");
+  });
+
+  test("a narrow box lists the changes per day instead of bars, and keeps unfinished rows without a change", async () => {
+    width = 390;
+    const old = NOW - 40 * 24 * HOUR;
+    serve(page({ rows: [row(1), row(2, { askedAt: old, pieces: [{ from: old, to: null, state: "waiting" }] })] }));
+    const box = await mount();
+    expect(byAttr(box, "data-timeline", (v) => v === "days")).toHaveLength(1);
+    expect(byAttr(box, "data-piece")).toHaveLength(0);
+    expect(box.textContent).toContain("Stuck");
+    expect(box.textContent).toContain("Nothing changed in this range");
+    expect(box.textContent).toContain("Request 2");
+  });
+
+  test("a failed read is an error with Retry, in Indonesian too, and Retry reads again", async () => {
+    setCurrentLang("id");
+    serve("fail", page({ rows: [] }));
+    const box = await mount();
+    expect(box.textContent).toContain("Garis waktu tidak bisa dimuat.");
+    expect(box.textContent).not.toContain("Tidak ada kejadian");
+    press(box, "Coba lagi");
+    await settle();
+    expect(box.textContent).toContain("Tidak ada kejadian pada rentang ini.");
+    expect(box.textContent).toContain("Persetujuan dan kegagalan chat yang sudah lewat tidak tercatat.");
+    expect(box.textContent).toContain("Minggu");
+  });
+
+  test("Show more reads the next page and goes when none is left", async () => {
+    const asked = serve(page({ rows: [row(1)], next: "c2" }), page({ rows: [row(1), row(3)] }));
+    const box = await mount();
+    press(box, "Show more");
+    await settle();
+    expect(asked[1]).toContain("cursor=c2");
+    expect(rowButtons(box)).toHaveLength(2);
+    expect(box.textContent).not.toContain("Show more");
+  });
+});
