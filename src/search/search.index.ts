@@ -37,6 +37,8 @@ const SCHEMA = `
 /** Messages per full-text table: tidying one up takes as long as it is big, and the pages wait for it. */
 const PART_MESSAGES = 100_000;
 const partTable = (n: number): string => `said_fts_${n}`;
+/** Narrows a match to those folders; inside the match, so the others are never walked. */
+const scopeMatch = (scopes: readonly string[]): string => ` AND scope : (${scopes.join(" OR ")})`;
 
 export interface ChatRow { n: number; session: string; path: string; inode: number; offset: number; cwd: string | null; near: string | null; outside: number }
 export interface Found { id: number; message: string; near: string | null; role: "user" | "assistant"; text: string; session: string; path: string; cwd: string | null; /** How well it matches; lower is better. */ tier: number }
@@ -274,10 +276,9 @@ export class ChatIndex {
     if (!words.length) return [];
     let scope = "";
     if (folders) {
-      const inside = this.db.query<{ n: number }, [string]>(
-        "SELECT DISTINCT f.n FROM folders f, json_each(?) r WHERE f.cwd = r.value OR substr(f.cwd, 1, length(r.value) + 1) = r.value || '/'").all(JSON.stringify(folders));
+      const inside = this.scopesIn(folders);
       if (!inside.length) return [];
-      scope = ` AND scope : (${inside.map((f) => `p${f.n}`).join(" OR ")})`;
+      scope = scopeMatch(inside);
     }
     // Inside the match, not after it: the newest hits of all chats would crowd the asked ones out.
     const only = sessions ? " AND rowid IN (SELECT s.id FROM chats c JOIN said s ON s.chat = c.n WHERE c.gone = 0 AND c.session IN (SELECT value FROM json_each(?3)))" : "";
@@ -299,6 +300,46 @@ export class ChatIndex {
     if (words.length === 2 && seen >= LOOK_BACK) take(`"${words.join(" ")}"`, limit, 1);
     if (out.size < limit) take(words.map((w) => this.starting(w)).join(" AND "), limit, 2);
     return [...out.values()].sort((a, b) => a.tier - b.tier || b.id - a.id).slice(0, limit);
+  }
+
+  /** The search tokens of the chats' folders that are one of `folders` or inside one. */
+  private scopesIn(folders: readonly string[]): string[] {
+    return this.db.query<{ n: number }, [string]>(
+      "SELECT DISTINCT f.n FROM folders f, json_each(?) r WHERE f.cwd = r.value OR substr(f.cwd, 1, length(r.value) + 1) = r.value || '/'")
+      .all(JSON.stringify(folders)).map((f) => `p${f.n}`);
+  }
+
+  /** How many messages the chats of these folders hold. */
+  count(folders: readonly string[]): number {
+    return this.db.query<{ n: number }, [string]>(
+      `SELECT count(*) AS n FROM chats c JOIN said s ON s.chat = c.n WHERE c.gone = 0 AND EXISTS (
+        SELECT 1 FROM json_each(?) r WHERE c.cwd = r.value OR substr(c.cwd, 1, length(r.value) + 1) = r.value || '/')`).get(JSON.stringify(folders))!.n;
+  }
+
+  /** The ids of ALL messages of these folders with a word beginning like one of `starts`, oldest first. */
+  holding(starts: readonly string[], folders: readonly string[]): Float64Array {
+    const inside = this.scopesIn(folders);
+    if (!inside.length || !starts.length) return new Float64Array();
+    const match = `text : (${starts.map((w) => this.starting(w)).join(" OR ")})${scopeMatch(inside)}`;
+    const left = this.db.query("SELECT 1 FROM chats WHERE gone = 1").get()
+      ? " AND rowid NOT IN (SELECT s.id FROM chats c JOIN said s ON s.chat = c.n WHERE c.gone = 1)" : "";
+    // As one string per table: a row object for each of a hundred thousand ids costs more than the search itself.
+    const lists = this.parts().map((n) => this.db.query<{ ids: string | null }, [string]>(
+      `SELECT group_concat(rowid) AS ids FROM ${partTable(n)} WHERE ${partTable(n)} MATCH ?${left}`).get(match)!.ids);
+    return Float64Array.from(JSON.parse(`[${lists.filter(Boolean).join(",")}]`) as number[]).sort();
+  }
+
+  /** The ids of everything one side said, in any folder: what `holding` found is narrowed by it before any text is read. */
+  saidBy(role: Found["role"]): Set<number> {
+    const { ids } = this.db.query<{ ids: string | null }, [string]>("SELECT group_concat(id) AS ids FROM said WHERE role = ?").get(role)!;
+    return new Set(JSON.parse(`[${ids ?? ""}]`) as number[]);
+  }
+
+  /** The messages with these ids that are in chats of these folders, in no particular order. */
+  read(ids: readonly number[], folders: readonly string[]): Found[] {
+    return this.db.query<Found, [string, string]>(
+      `SELECT s.id, s.message, s.near, s.role, s.text, c.session, c.path, c.cwd, 2 AS tier FROM json_each(?1) f JOIN said s ON s.id = f.value
+        JOIN chats c ON c.n = s.chat WHERE c.gone = 0 AND s.scope IN (SELECT value FROM json_each(?2))`).all(JSON.stringify(ids), JSON.stringify(this.scopesIn(folders)));
   }
 
   /** `w` as the start of a word, in FTS5's terms. */
