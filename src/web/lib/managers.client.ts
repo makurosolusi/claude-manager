@@ -10,7 +10,8 @@ import type { DeviceView } from "../../server/devices.store.ts";
 import type { RestartStatus, RestartView } from "../../server/host.restart.api.ts";
 import type { DivisionChoices, ManagerDetail, ManagersList } from "../../server/managers.types.ts";
 import { withQuery } from "./api.client.ts";
-import { ApiWriteError, getSession, loadSession } from "./api.write.ts";
+import { whenFresh } from "./api.store.ts";
+import { ApiWriteError, getSession, loadSession, WRITE_WAIT_MS, writeRequest } from "./api.write.ts";
 
 const BASE = "/api/managers";
 
@@ -43,15 +44,17 @@ type Method ="GET" | "POST" | "PUT" | "DELETE";
 interface ErrBody { error?: string; code?: string; action?: string; hostStoppedByOwner?: boolean; existing?: ExistingManager }
 
 async function once(method: Method, path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  if (method !== "GET") await whenFresh(WRITE_WAIT_MS);
   const token = method === "GET" ? null : (getSession() ?? (await loadSession())).token;
+  const send = () => fetch(path, {
+    method,
+    ...(method === "GET" ? { cache: "no-store" as const } : {}),
+    headers: { ...(token ? { "X-CM-Token": token } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
   try {
-    return await fetch(path, {
-      method,
-      ...(method === "GET" ? { cache: "no-store" as const } : {}),
-      headers: { ...(token ? { "X-CM-Token": token } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      ...(signal ? { signal } : {}),
-    });
+    return await (method === "GET" ? send() : writeRequest(send));
   } catch (err) {
     if (!signal?.aborted) console.warn(`${method} ${path} failed: network error (${(err as Error).message})`);
     throw new ManagersApiError(method, path, 0, NO_ANSWER);

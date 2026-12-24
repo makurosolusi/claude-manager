@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
+import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import pkg from "../package.json" with { type: "json" };
 import { ALLOW_BUN_MISMATCH_ENV, checkBunPin, pinnedBunVersion } from "./test.bun.version.ts";
@@ -81,6 +82,9 @@ globalThis.fetch = Object.assign((input: Parameters<typeof fetch>[0], init?: Par
 // resetSession() leaked its token into whichever file ran next (CI file order differs from local), so every test starts clean.
 beforeEach(resetSession);
 afterEach(resetSession);
+// The web client's shared data too, or one test would be shown what another test's server answered.
+beforeEach(resetStore);
+afterEach(resetStore);
 
 const startPpid = process.ppid;
 // Monotonic: a test's `setSystemTime` freezes Date.now at any wall time, which read as hours elapsed and killed the run.
