@@ -1,0 +1,20 @@
+{"id":"q01","q":"gambar video tersendat","lang":"id","wordings":["video patah-patah","pemutaran video lambat","video stutters","choppy playback","dropped frames","video freezes"],"want":[{"source":"note","ref":"b1"}]}
+{"id":"q02","q":"login session expires","lang":"en","wordings":["logged out automatically","session timeout","sesi masuk berakhir","keluar otomatis","masa berlaku sesi"],"want":[{"source":"note","ref":"b3"}]}
+{"id":"q03","q":"database backup schedule","lang":"en","wordings":["nightly backup","how long are backups kept","jadwal cadangan basis data","pencadangan data","backup retention"],"want":[{"source":"note","ref":"b2"}]}
+{"id":"q04","q":"batas ukuran unggahan","lang":"id","wordings":["ukuran berkas maksimal","upload size limit","maximum file size","file terlalu besar","too large to upload"],"want":[{"source":"note","ref":"b4"}]}
+{"id":"q05","q":"payment webhook retries","lang":"en","wordings":["failed payment callback","retry delay","percobaan ulang pembayaran","webhook pembayaran gagal"],"want":[{"source":"note","ref":"b5"}]}
+{"id":"q06","q":"kapan boleh rilis","lang":"id","wordings":["jadwal rilis","hari terlarang merilis","when to release","release on Friday","publish a release"],"want":[{"source":"note","ref":"g2"}]}
+{"id":"q07","q":"delete user files","lang":"en","wordings":["ask before removing files","hapus berkas pengguna","menghapus file","remove without asking"],"want":[{"source":"note","ref":"g3"}]}
+{"id":"q08","q":"kata sandi minimal","lang":"id","wordings":["panjang password","syarat kata sandi","minimum password length","password rules"],"want":[{"source":"note","ref":"b10"}]}
+{"id":"q09","q":"zona waktu tanggal","lang":"id","wordings":["penyimpanan tanggal","jam pengunjung","time zone","dates stored UTC","timezone handling"],"want":[{"source":"note","ref":"b9"}]}
+{"id":"q10","q":"email notifications queue","lang":"en","wordings":["how are emails sent","mail worker","notifikasi surel","antrean email","kirim surel"],"want":[{"source":"note","ref":"b8"}]}
+{"id":"q11","q":"reply language","lang":"en","wordings":["answer in Indonesian","bahasa balasan","balas pakai bahasa apa","tone of answers"],"want":[{"source":"note","ref":"g1"}]}
+{"id":"q12","q":"log server disimpan","lang":"id","wordings":["lama penyimpanan log","log dihapus otomatis","log retention","how long are logs kept"],"want":[{"source":"note","ref":"b14"}]}
+{"id":"q13","q":"offline sync","lang":"en","wordings":["no network changes","mobile sync","sinkron tanpa jaringan","perubahan luring"],"want":[{"source":"note","ref":"b13"}]}
+{"id":"q14","q":"cara mencopot aplikasi","lang":"id","wordings":["hapus instalasi","uninstall","remove claude-manager","copot pemasangan"],"want":[{"source":"document","ref":"docs/install.md"}]}
+{"id":"q15","q":"install on Windows","lang":"en","wordings":["Windows setup","pasang di Windows","instalasi Windows","PowerShell install"],"want":[{"source":"document","ref":"docs/install.md"}]}
+{"id":"q16","q":"menghubungkan komputer lain","lang":"id","wordings":["tambah mesin","node jarak jauh","connect another machine","nodes set up","remote node"],"want":[{"source":"document","ref":"docs/nodes.md"}]}
+{"id":"q17","q":"port forwarding","lang":"en","wordings":["forward a remote port","teruskan port","akses port mesin lain","tunnel"],"want":[{"source":"document","ref":"docs/nodes.md"}]}
+{"id":"q18","q":"data apa yang dikirim keluar","lang":"id","wordings":["privasi","telemetri","what leaves my machine","privacy","data collection"],"want":[{"source":"document","ref":"docs/privacy.md"}]}
+{"id":"q19","q":"dashboard pages","lang":"en","wordings":["list of screens","halaman dasbor","menu dasbor","web UI pages"],"want":[{"source":"document","ref":"docs/dashboard.md"}]}
+{"id":"q20","q":"spreadsheet export row limit","lang":"en","wordings":["export truncated","maximum rows","batas baris ekspor","unduh ke lembar kerja"],"want":[{"source":"note","ref":"b17"}]}

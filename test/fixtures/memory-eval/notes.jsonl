@@ -1,0 +1,25 @@
+{"id":"g1","text":"Reply to me in Indonesian, short and without jargon."}
+{"id":"g2","text":"Never publish a release on a Friday afternoon."}
+{"id":"g3","text":"Jangan pernah menghapus berkas pengguna tanpa bertanya dulu."}
+{"id":"g4","text":"Use metric units and 24-hour time in every report."}
+{"id":"g5","text":"Laporan biaya ditulis dalam dolar, dibulatkan dua angka."}
+{"id":"g6","text":"Prefer one small pull request per change."}
+{"id":"g7","text":"Rapat mingguan diadakan setiap Senin pagi."}
+{"id":"g8","text":"Dark theme is the default for every new screen."}
+{"id":"b1","text":"Video playback stutters when the hardware decoder is off; turn it on before testing."}
+{"id":"b2","text":"Basis data dicadangkan setiap malam pukul dua, disimpan selama tiga puluh hari."}
+{"id":"b3","text":"The login session expires after twelve hours of inactivity."}
+{"id":"b4","text":"Ukuran unggahan dibatasi 25 MB per berkas."}
+{"id":"b5","text":"The payment webhook retries five times with a growing delay."}
+{"id":"b6","text":"Gambar kecil dibuat di latar belakang, jadi halaman galeri tidak menunggu."}
+{"id":"b7","text":"Search results are cached for sixty seconds."}
+{"id":"b8","text":"Notifikasi surel dikirim lewat antrean, bukan langsung dari permintaan."}
+{"id":"b9","text":"Dates are stored in UTC and shown in the visitor's time zone."}
+{"id":"b10","text":"Kata sandi minimal dua belas karakter."}
+{"id":"b11","text":"Feature flags are removed within two weeks after full rollout."}
+{"id":"b12","text":"Tes ujung ke ujung hanya dijalankan di CI, tidak di laptop."}
+{"id":"b13","text":"The mobile app keeps offline changes and syncs them when the network returns."}
+{"id":"b14","text":"Log server disimpan empat belas hari lalu dihapus otomatis."}
+{"id":"b15","text":"Images wider than 2000 pixels are resized on upload."}
+{"id":"b16","text":"Migrasi skema harus bisa dibatalkan."}
+{"id":"b17","text":"The export to spreadsheet stops at ten thousand rows."}
