@@ -87,7 +87,7 @@ export function announcement(name: string, prev: TurnSignal, next: TurnSignal, w
 }
 
 /** A bot at work, as the strip shows it. */
-export interface ActiveBot { taskId: string; name: string; nickname: string; step: string; since: string; toolUseId?: string; task?: string }
+export interface ActiveBot { taskId: string; name: string; nickname: string; step: string; since: string; toolUseId?: string; task?: string; /** Its last tool, for the picture on its face. */ tool?: string | null }
 
 const STEP: [string[], "reading" | "editing" | "running" | "searching" | "online" | "planning" | "handing"][] = [
   [["Read", "NotebookRead"], "reading"], [["Edit", "MultiEdit", "Write", "NotebookEdit"], "editing"],
@@ -107,8 +107,8 @@ export function stepWords(tool: string | null | undefined): string {
 export function activityOf(running: boolean, workers: readonly WorkerView[] | null, turnWorkers: readonly WorkerView[], pool: readonly PoolAgent[] = [], groups: readonly { parentToolUseId: string; lastTool?: string }[] = []): { mood: Mood; label: string; bots: ActiveBot[] } {
   const now = workingNow(workers);
   // The live step comes from the worker's own events when the page saw them; the host's list is as of its last refetch.
-  const step = (w: WorkerView) => stepWords(groups.find((g) => g.parentToolUseId === w.toolUseId)?.lastTool ?? w.lastTool);
-  const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: personaFor(w.type, pool).nickname, step: step(w), since: w.startedAt, toolUseId: w.toolUseId, ...(w.description ? { task: w.description } : {}) }));
+  const tool = (w: WorkerView) => groups.find((g) => g.parentToolUseId === w.toolUseId)?.lastTool ?? w.lastTool;
+  const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: personaFor(w.type, pool).nickname, step: stepWords(tool(w)), tool: tool(w), since: w.startedAt,toolUseId: w.toolUseId, ...(w.description ? { task: w.description } : {}) }));
   const t = SAY();
   if (now.length) return { mood: "waiting", label: t.waiting(now.length), bots };
   if (!running) return { mood: "done", label: t.done, bots };

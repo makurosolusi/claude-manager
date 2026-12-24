@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { CircleHelp, ListTodo } from "lucide-react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { toolIcon } from "../src/web/lib/icon.map.ts";
 import { DiffBlock, OUTPUT_FOLD_LINES, OutputBlock } from "../src/web/components/chat.tool.blocks.tsx";
 import { ToolGroup } from "../src/web/components/chat.tool.group.tsx";
 import { copyOf, diffOf, groupSummary, toolLine } from "../src/web/lib/chat.tool.line.ts";
@@ -37,6 +40,18 @@ describe("toolLine", () => {
     expect(toolLine(call("mcp__cm__brain_edit", {})).text).toBe("Edited a brain note");
     expect(toolLine(call("mcp__srv__lookup", { query: "q" })).text).toBe("lookup (srv) q");
     expect(toolLine(call("Mystery", { path: "/x" })).text).toBe("Mystery /x");
+  });
+  test("a question and a plan read as words with their own icon, a failed one never as a success", () => {
+    expect(toolLine(call("AskUserQuestion", {})).text).toBe("Asked you a question");
+    expect(toolLine(call("ExitPlanMode", {})).text).toBe("Showed you its plan");
+    expect([toolIcon("AskUserQuestion"), toolIcon("ExitPlanMode")]).toEqual([CircleHelp, ListTodo]);
+    setCurrentLang("id");
+    try {
+      expect(toolLine(call("AskUserQuestion", {})).text).toBe("Bertanya kepada Anda");
+      expect(toolLine(call("ExitPlanMode", {}, { status: "error" })).text).toBe("Gagal menunjukkan rencananya");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 });
 

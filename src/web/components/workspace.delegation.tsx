@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronRight, FileDiff, LoaderCircle, PanelRight } from "lucide-react";
+import { Check, ChevronRight, FileDiff, PanelRight } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
@@ -11,6 +11,7 @@ import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
 import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
+import { actOfTool } from "@/lib/act.ts";
 import type { Handoff } from "@/lib/answer.shape.ts";
 import { fmtInt, fmtTokens, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -105,7 +106,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
     <details id={delegationAnchor(call.id)} onToggle={(e) => setOpen(e.currentTarget.open)} className="min-w-0 scroll-mt-24 rounded-xl border bg-card shadow-xs motion-safe:transition-colors">
       <summary className={SUMMARY}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
-        <Face role={d.bot} size={26} working={state === "working"} />
+        <Face role={d.bot} size={26} act={state === "working" ? actOfTool(steps?.lastTool ?? worker?.lastTool) : undefined} />
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
           <span className="truncate"><span className="sr-only">{t.delegated} </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}{d.worker && <span className="text-muted-foreground"> · {d.worker}</span>}</span>
           {task && <span className="truncate text-xs text-muted-foreground">{task}</span>}
@@ -116,7 +117,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{t.files(entry.files.length)}</span>}
           {took !== null && took >= 0 && <span className="max-sm:hidden">{fmtSpan(took)}</span>}
           {worker?.tokens !== undefined && <span className="max-sm:hidden">{t.tokens(fmtTokens(worker.tokens))}</span>}
-          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? t.waitingOn(waiting) : t.waiting) : state !== "working" || !worker ? s.label : phone ? <span className="inline-flex items-center gap-1"><LoaderCircle aria-hidden className="size-3 animate-spin motion-reduce:animate-none" /><span className="sr-only">{s.label} </span><Elapsed since={worker.startedAt} /></span> :<>{s.label} · <Elapsed since={worker.startedAt} /></>}</ToneBadge>}
+          {state === "done" ? <DoneStatus manager={ctx.manager} /> : <ToneBadge tone={s.tone}>{own === "done" ? (waiting > 0 ? t.waitingOn(waiting) : t.waiting) : state !== "working" || !worker ? s.label : phone ? <><span className="sr-only">{s.label} </span><Elapsed since={worker.startedAt} /></> :<>{s.label} · <Elapsed since={worker.startedAt} /></>}</ToneBadge>}
           {worker && ctx.onOpenWorker && <button type="button" aria-label={t.openLive(nick)} onClick={(e) => { e.preventDefault(); ctx.onOpenWorker!(worker.taskId); }} className={`inline-flex size-7 items-center justify-center rounded-md hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}><PanelRight aria-hidden className="size-4" /></button>}
         </span>
       </summary>

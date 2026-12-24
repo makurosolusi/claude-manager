@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, ArrowRightLeft, ExternalLink, X } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -117,7 +118,7 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
       {m && (
         <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground tabular-nums max-sm:hidden">
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className={busyBots ? "size-2 rounded-full bg-tone-info-fg motion-safe:animate-pulse" : "size-2 rounded-full bg-muted-foreground/40"} />
+            {busyBots ? <ActMark act="think" size={12} /> : <span aria-hidden className="size-2 rounded-full bg-muted-foreground/40" />}
             {busyBots ? t.busyNowCount(busyBots) : t.free}
           </span>
           {spendUsd !== undefined && <span>{t.spent(fmtUsd(spendUsd))}</span>}

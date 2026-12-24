@@ -4,7 +4,7 @@ import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import type { Act } from "@/lib/act.ts";
+import { actOfTool, type Act } from "@/lib/act.ts";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -75,7 +75,7 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
     <li className="flex min-w-0 flex-col">
       <button type="button" onClick={open} aria-expanded={b.state === "working" ? undefined : menu} aria-label={b.state === "working" ? SAY().liveLabel(label) : SAY().actions(label, s.label)}
         className={`flex min-w-0 items-start gap-3 px-3 py-2.5 text-left hover:bg-accent/60 ${FOCUS}`}>
-        <Face role={b.name} size={32} working={b.state === "working"} />
+        <Face role={b.name} size={32} act={b.state === "working" ? actOfTool(w?.lastTool) : undefined} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <Truncate className="text-sm font-medium">{label}</Truncate>

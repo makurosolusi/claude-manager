@@ -1,7 +1,6 @@
 import type { ShellInfo } from "../../host/shells.types.ts";
 import type { NowHints } from "../../since/since.types.ts";
 import { divisionHref } from "@/components/division.card.tsx";
-import { LiveDot } from "@/components/live.dot.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ShellChip } from "@/components/shell.chip.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
@@ -71,7 +70,7 @@ export const nowMeta = (n: { working: number; waiting: number }, count?: CardCou
 function WaitingRow({ bot: b, onOpen }: { bot: WaitingBot; onOpen?: (taskId: string) => void }) {
   const body = (
     <>
-      <Face role={b.name} size={22} />
+      <Face role={b.name} size={22} act="you" />
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span className="truncate font-medium">{b.label}</span>
         <span className="line-clamp-2 text-xs break-words"><span className={TONE_CLASSES.warning.text}>{SAY().waits}</span>{b.task && <span className="text-muted-foreground"> · {b.task}</span>}</span>
@@ -98,12 +97,12 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
   return (
     <>
       {clash && <p role="status" className={cn("text-xs [overflow-wrap:anywhere]", TONE_CLASSES.warning.text)}>{clash}</p>}
-      {/* px-1: the face's mood ring is drawn outside its box and must not spill past the card's edge. */}
+      {/* px-1: the face's badge is drawn outside its box and must not spill past the card's edge. */}
       {managerRow(r) && (
         <p className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm">
-          <SpeakerFace speaker={r.speaker} size={22} mood={r.waiting ? undefined : r.mood} />
+          <SpeakerFace speaker={r.speaker} size={22} mood={r.waiting ? undefined : r.mood} act={r.waiting ? "you" : undefined} />
           <span className="min-w-0 flex-1 break-words">{r.waiting ? <>{speakerName(r.speaker)} <span className={TONE_CLASSES.warning.text}>{t.waits}</span></> : t.doing(speakerName(r.speaker), step(r.label))}</span>
-          <LiveDot tone={r.waiting ? "warning" : "info"} label={r.waiting ? t.waitsName : t.workingDot} />
+          <span className="sr-only">{r.waiting ? t.waitsName : t.workingDot}</span>
         </p>
       )}
       {visible.length > 0 && (

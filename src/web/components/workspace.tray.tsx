@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { ChevronUp, X } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { closeMenu } from "@/components/workspace.header.tsx";
+import type { Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { badgeOf, splitTray, type TrayItem, type TrayStatus } from "@/lib/workspace.tray.ts";
@@ -23,10 +25,13 @@ const SAY = words(
 /** Fade-and-rise on appearing (150 ms); none under prefers-reduced-motion. */
 const ENTER = "motion-safe:transition motion-safe:duration-150 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0";
 const SECTION = "flex-none border-t bg-background";
-const DOT: Record<TrayStatus, string> = { working: "bg-tone-info-fg", needs: "bg-tone-warning-fg motion-safe:animate-pulse", idle: "bg-tone-success-fg" };
+const ACT: Partial<Record<TrayStatus, Act>> = { working: "think", needs: "you" };
 
-/** The words are in the button's name, so the dot is decoration. */
-const StatusDot = ({ status, className }: { status: TrayStatus; className?: string }) => <span aria-hidden data-status={status} className={cn("size-2 flex-none rounded-full", DOT[status], className)} />;
+/** The words are in the button's name, so the mark is decoration; an idle chat has a plain dot. */
+const StatusDot = ({ status, className }: { status: TrayStatus; className?: string }) => {
+  const act = ACT[status];
+  return <span aria-hidden data-status={status} className={cn("flex-none", act ? "inline-flex" : "size-2 rounded-full bg-tone-success-fg", className)}>{act && <ActMark act={act} size={12} />}</span>;
+};
 
 /** "Needs you" or "New" beside the name; absent when there is nothing to tell. */
 function Badge({ item }: { item: TrayItem }) {
