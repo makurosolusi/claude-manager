@@ -11,7 +11,7 @@ const SAY = words(
   {
     reminders: "Pengingat", jobs: "Tugas terjadwal", notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh",
     connect: "Hubungkan perangkat", faces: "Wajah bot", whatsnew: "Yang baru", workOverview: "Ringkasan kerja", needsYou: "Menunggu Anda", brain: "Otak", global: "Global", live: "Langsung", roles: "Peran", market: "Pasar", notFound: "Tidak ditemukan",
-    work: "Kerja", workspace: "Ruang kerja", central: "Central",inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
+    work: "Kerja", workspace: "Ruang kerja", central: "Central", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
 );
 
 /** `labels` (as drawn now) in both languages, so the quick search finds a page by either name. */
