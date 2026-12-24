@@ -3,6 +3,7 @@ import type { Journey, JourneyEta, JourneyStepState } from "../../board/journey.
 import { dismissedMark } from "./dismissed.ts";
 import { fmtInt, fmtRelative } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
+import { taskWhy } from "./host.words.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -12,7 +13,7 @@ const SAY = words(
     minutes: (m: number) => `${m} min`, hours: (h: number) => `${h} h`, hoursMinutes: (h: number, m: number) => `${h} h ${m} min`,
     range: (lo: number, hi: number) => `${lo}–${hi} min`, left: (range: string, atLeast: boolean) => `${atLeast ? "At least" : "About"} ${range} left`,
     allDone: (total: number) => `All ${total} ${total === 1 ? "step" : "steps"} done`, notStarted: "Not started", progress: (done: number, total: number) => `${done} of ${total} done`,
-    paused: "Paused until you answer",
+    paused: "Paused until you answer", stepOf: (n: number, total: number) => `step ${n} of ${total}`,
   },
   {
     step: { done: "Selesai", now: "Sedang berjalan", checking: "Sedang diperiksa", next: "Berikutnya", waiting: "Menunggu Anda", stuck: "Macet" },
@@ -20,9 +21,25 @@ const SAY = words(
     minutes: (m) => `${fmtInt(m)} mnt`, hours: (h) => `${fmtInt(h)} jam`, hoursMinutes: (h, m) => `${fmtInt(h)} jam ${fmtInt(m)} mnt`,
     range: (lo, hi) => `${fmtInt(lo)}–${fmtInt(hi)} mnt`, left: (range, atLeast) => `${atLeast ? "Paling tidak" : "Sekitar"} ${range} lagi`,
     allDone: (total) => `Semua ${fmtInt(total)} langkah selesai`, notStarted: "Belum dimulai", progress: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)} selesai`,
-    paused: "Dijeda sampai Anda menjawab",
+    paused: "Dijeda sampai Anda menjawab", stepOf: (n, total) => `langkah ${fmtInt(n)} dari ${fmtInt(total)}`,
   },
 );
+
+/**
+ * The second line of a request's row. `percent` counts finished steps only and always stands beside "step n of m"; a request that is
+ * its own only step (or has none yet) has no share to show (null), only what happens now.
+ */
+export function progressOf(j: Journey): { percent: number | null; text: string } {
+  const own = j.total === 0 || (j.total === 1 && j.steps[0]?.title === j.title);
+  if (own) {
+    const step = j.steps[0];
+    const now = j.waiting[0] ?? (step?.why ? taskWhy(step.why) : undefined) ?? j.work?.detail ?? step?.who;
+    return { percent: null, text: now ?? (j.total === 0 ? SAY().notStarted : journeyWord(j.state)) };
+  }
+  const percent = Math.round((j.done / j.total) * 100);
+  const current = j.steps.find((s) => s.state === "now") ?? j.steps.find((s) => s.state === "checking");
+  return { percent, text: `${percent}% · ${SAY().stepOf(Math.min(j.done + 1, j.total), j.total)} · ${current?.title ?? journeyWord(j.state)}` };
+}
 
 export const stepWord = (state: JourneyStepState): string => SAY().step[state];
 export const journeyWord = (state: Journey["state"]): string => SAY().journey[state];

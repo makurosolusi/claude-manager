@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { AlertTriangle, Ban } from "lucide-react";
-import type { Board, Step } from "../../board/board.types.ts";
+import type { Board, Step, Topic } from "../../board/board.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
+import { TopicTag, topicOfStep } from "@/components/topic.tag.tsx";
 import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
@@ -67,7 +68,7 @@ export function workMeta(board: Board | null, count?: CardCount): string {
 const TONE_ICON = { warning: AlertTriangle, danger: Ban } as const;
 
 /** One row of a part: a task (its title, 2 lines at most) and one line on who has it, why it stands still or when it ended. */
-interface Row { key: string; step: Step; reason: string; tone?: keyof typeof TONE_ICON; live?: boolean }
+interface Row { key: string; step: Step; reason: string; tone?: keyof typeof TONE_ICON; live?: boolean; topic?: Topic }
 
 /** Why a task waits to be checked. Only one in the "Needs you" list (`his`) is the owner's to look at. */
 function checkRow(s: Step, his: boolean): Row {
@@ -79,7 +80,7 @@ function checkRow(s: Step, his: boolean): Row {
 }
 
 /** One task row, a link to the Tasks tab. `live`: the working picture (in progress). */
-function WorkRow({ step, reason, tone, live = false }: Omit<Row, "key">) {
+function WorkRow({ step, reason, tone, live = false, topic }: Omit<Row, "key">) {
   const taskHref = useTaskHref();
   const Icon = tone && TONE_ICON[tone];
   const title = stripTaskId(step.text);
@@ -87,6 +88,7 @@ function WorkRow({ step, reason, tone, live = false }: Omit<Row, "key">) {
     <li className="min-w-0">
       <a href={taskHref(step.id)} className={cn("flex min-h-8 min-w-0 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11", FOCUS)}>
         <span title={title} className="line-clamp-2 min-w-0 break-words">{title}</span>
+        {topic && <TopicTag topic={topic} hidePaths={undefined} className="text-xs" />}
         <span className={cn("flex min-w-0 items-center gap-1 text-xs", tone ? TONE_CLASSES[tone].text : "text-muted-foreground")}>
           {Icon && <Icon aria-hidden className="size-3.5 shrink-0 self-start" />}
           {live && <><ActMark act="think" size={12} /><span className="sr-only">{SAY().live}</span></>}
@@ -141,7 +143,8 @@ export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => v
     doing: w.doing.map((s) => ({ key: s.id, step: s, live: true, reason: t.working(who(s.owner)) })),
     done: done.map((d) => ({ key: d.id, step: { id: d.id, text: d.title, state: "done" }, reason: endedLine(d, now) })),
   };
-  const toggle = (id: WorkPart) => { const next = part === id ? null : id; setPart(next); saveWorkPart(next); };
+  const tagged = (list: Row[]) => list.map((r) => ({ ...r, topic: topicOfStep(board?.topics, r.step.id) }));
+  const toggle =(id: WorkPart) => { const next = part === id ? null : id; setPart(next); saveWorkPart(next); };
   // A part that ran empty closes by itself; Done is always there to look back.
   const parts = WORK_PARTS.filter((id) => id === "done" || rows[id].length > 0);
   const open = parts.find((id) => id === part);
@@ -155,7 +158,7 @@ export function WorkBody({ board }: { board: Board | null; onOpenBoard?: () => v
           </button>
         ))}
       </div>
-      {open && (rows[open].length ? <RowList key={open} label={t.parts[open]} rows={rows[open]} />
+      {open && (rows[open].length ? <RowList key={open} label={t.parts[open]} rows={tagged(rows[open])} />
         : <p className="text-xs text-muted-foreground">{fetched.error ? t.failed(fetched.error) : t.nothing}</p>)}
       {open && <a href={tasksLink({ status: WORK_STATUSES[open] })} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>{t.all}</a>}
     </>

@@ -1,4 +1,6 @@
+import type { Topic } from "../../board/board.types.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
+import { TopicTag, topicOfRun } from "@/components/topic.tag.tsx";
 import type { NowHints } from "../../since/since.types.ts";
 import { divisionHref } from "@/components/division.card.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
@@ -43,14 +45,15 @@ export interface RunData {
   ended?: readonly ShellInfo[]; managerId?: string; readOnly?: boolean;
   onOpenShell?: (taskId: string) => void; onOpenWorker?: (taskId: string) => void;
   /** Helpers on one file, and those that take long for their role. */ hints?: NowHints | null;
+  /** The requests, to say which one each helper works on. */ topics?: readonly Topic[];
 }
 
 /** A helper that stopped and goes on only when the owner says so. */
-interface WaitingBot { taskId: string; name: string; label: string; task: string }
+interface WaitingBot { taskId: string; toolUseId?: string; name: string; label: string; task: string }
 
 /** The paused workers of the team: each waits for the owner, as the strip above the chat says too. */
 export const waitingBots = (team: Pick<TeamProps, "workers" | "hidePaths"> | undefined): WaitingBot[] =>
-  (team?.workers ?? []).filter((w) => w.status === "paused").map((w) => ({ taskId: w.taskId, name: w.type, label: botLabel(w.type), task: plainTaskTitle(taskText(w.description, team?.hidePaths)) }));
+  (team?.workers ?? []).filter((w) => w.status === "paused").map((w) => ({ taskId: w.taskId, toolUseId: w.toolUseId, name: w.type, label: botLabel(w.type), task: plainTaskTitle(taskText(w.description, team?.hidePaths)) }));
 
 /** The manager's own row: it waits for the owner, or it works by itself (a team or a command at work has rows of its own). */
 const managerRow = (r: RunData) => !!r.waiting || (r.live && r.mood !== "waiting");
@@ -67,12 +70,13 @@ export function nowFacts(r: RunData, waits: readonly WaitingBot[]) {
 export const nowMeta = (n: { working: number; waiting: number }, count?: CardCount): string =>
   [n.waiting ? countedWords(n.waiting, SAY().waitsCount(n.waiting), count) : "", n.working ? countedWords(n.working, SAY().working, count) : ""].filter(Boolean).join(" · ") || SAY().nobody;
 
-function WaitingRow({ bot: b, onOpen }: { bot: WaitingBot; onOpen?: (taskId: string) => void }) {
+function WaitingRow({ bot: b, topic, hidePaths, onOpen }: { bot: WaitingBot; topic?: Topic; hidePaths?: boolean; onOpen?: (taskId: string) => void }) {
   const body = (
     <>
       <Face role={b.name} size={22} act="you" />
       <span className="flex min-w-0 flex-1 flex-col text-left">
         <span className="truncate font-medium">{b.label}</span>
+        {topic && <TopicTag topic={topic} hidePaths={hidePaths} className="text-xs" />}
         <span className="line-clamp-2 text-xs break-words"><span className={TONE_CLASSES.warning.text}>{SAY().waits}</span>{b.task && <span className="text-muted-foreground"> · {b.task}</span>}</span>
       </span>
     </>
@@ -107,8 +111,8 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
       )}
       {visible.length > 0 && (
         <ul aria-label={t.list}className="flex flex-col gap-2">
-          {visible.map((v) => ("waits" in v ? <li key={v.waits.taskId} className="min-w-0"><WaitingRow bot={v.waits} onOpen={r.onOpenWorker} /></li>
-            : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} onOpenWorker={r.onOpenWorker} layout="row" />{slow.has(v.bot.taskId) && <p className="pt-0.5 pl-9 text-xs text-muted-foreground">{slow.get(v.bot.taskId)}</p>}</li>
+          {visible.map((v) => ("waits" in v ? <li key={v.waits.taskId} className="min-w-0"><WaitingRow bot={v.waits} topic={topicOfRun(r.topics, v.waits.toolUseId, v.waits.taskId)} hidePaths={team?.hidePaths} onOpen={r.onOpenWorker} /></li>
+            : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} topic={topicOfRun(r.topics, v.bot.toolUseId, v.bot.taskId)} hidePaths={team?.hidePaths} onOpenWorker={r.onOpenWorker} layout="row" />{slow.has(v.bot.taskId) && <p className="pt-0.5 pl-9 text-xs text-muted-foreground">{slow.get(v.bot.taskId)}</p>}</li>
             : "shell" in v ? <li key={v.shell.taskId}><ShellChip shell={v.shell} info={r.shellInfos.find((i) => i.taskId === v.shell.taskId)} onOpen={r.onOpenShell} layout="row" /></li>
             : <li key={v.ended.taskId}><EndedShellRow info={v.ended} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>))}
         </ul>

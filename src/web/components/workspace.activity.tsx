@@ -1,4 +1,6 @@
+import type { Topic } from "../../board/board.types.ts";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
+import { TopicTag, topicAbout } from "@/components/topic.tag.tsx";
 import { ENDED } from "@/components/activity.outcome.tsx";
 import { TeamStrip, type TeamStripProps } from "@/components/activity.team.tsx";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
@@ -37,7 +39,7 @@ const CHIP_ROW = "flex min-h-8 max-sm:min-h-11 w-full min-w-0 items-center gap-2
 const who = (b: ActiveBot) => `${b.nickname}${b.task ? `, ${plainTaskTitle(b.task)}` : ""}, ${b.step}`;
 const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
 /** A working bot's face, name, task (else step) and time. A strip chip folds to its face on a phone; a dock row has the width and keeps its text. */
-const BotChip = ({ bot: b, row }: { bot: ActiveBot; row?: boolean }) => {
+const BotChip = ({ bot: b, row, topic, hidePaths }: { bot: ActiveBot; row?: boolean; topic?: Topic; hidePaths?: boolean }) => {
   if (row) {
     // Line 1: "Rita (coder)" and the time (never wraps). Line 2: what it works on, two lines at most (the full text is the tooltip).
     return (
@@ -48,6 +50,7 @@ const BotChip = ({ bot: b, row }: { bot: ActiveBot; row?: boolean }) => {
             <span className="min-w-0 flex-1 truncate font-medium">{b.nickname} <span className="font-normal text-muted-foreground">({b.name})</span></span>
             <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">· <Elapsed since={b.since} /></span>
           </span>
+          {topic && <TopicTag topic={topic} hidePaths={hidePaths} className="text-xs" />}
           <span className="line-clamp-2 break-words text-xs text-muted-foreground">{b.task ? SAY().working(plainTaskTitle(b.task)) : b.step}</span>
         </span>
       </>
@@ -63,14 +66,20 @@ const BotChip = ({ bot: b, row }: { bot: ActiveBot; row?: boolean }) => {
   );
 };
 
-/** One working bot as a chip (a strip) or a full-width row (the dock): a click opens its live view, else jumps to its card, else it is plain text. */
-export function WorkerChip({ bot: b, onOpenWorker, layout = "chip" }: { bot: ActiveBot; onOpenWorker?: (taskId: string) => void; layout?: "chip" | "row" }) {
+/**
+ * One working bot as a chip (a strip) or a full-width row (the dock): a click opens its live view, else jumps to its card, else it is
+ * plain text. `topic` (rows): the request it works on.
+ */
+export function WorkerChip({ bot: b, onOpenWorker, layout = "chip", topic, hidePaths }: { bot: ActiveBot; onOpenWorker?: (taskId: string) => void; layout?: "chip" | "row"; topic?: Topic; hidePaths?: boolean }) {
   const row = layout === "row";
   const cls = `${row ? CHIP_ROW : CHIP} `;
-  if (onOpenWorker) return <button type="button" onClick={() => onOpenWorker(b.taskId)} aria-label={SAY().openLive(who(b))} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}><BotChip bot={b} row={row} /></button>;
-  if (b.toolUseId) return <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={SAY().showCard(who(b))} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}><BotChip bot={b} row={row} /></button>;
+  const face = <BotChip bot={b} row={row} topic={topic} hidePaths={hidePaths} />;
+  // The label replaces the row's own text for screen readers, so it names the request too.
+  const said = topic ? `${who(b)}. ${topicAbout(topic, hidePaths)}` : who(b);
+  if (onOpenWorker) return <button type="button" onClick={() => onOpenWorker(b.taskId)} aria-label={SAY().openLive(said)} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}>{face}</button>;
+  if (b.toolUseId) return <button type="button" onClick={() => jumpToDelegation(b.toolUseId!)} aria-label={SAY().showCard(said)} title={tip(b)} className={`${cls}${CHIP_CLICKABLE}`}>{face}</button>;
   // No card to jump to: plain text, not a dead button.
-  return <span role="img" aria-label={who(b)} title={tip(b)} className={cls}><BotChip bot={b} row={row} /></span>;
+  return <span role="img" aria-label={said} title={tip(b)} className={cls}>{face}</span>;
 }
 
 interface Props {
