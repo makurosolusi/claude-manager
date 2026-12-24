@@ -25,7 +25,7 @@ const SAY = words(
     protectionAbout: "Apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.",
     protection: { label: "Perlindungan", help: "Preset, mode, pilihan per tindakan, tidur, dan wewenang." },
     managerApprovals: { label: "Manager menjawab pembantu", help: "Manager boleh menjawab permintaan izin pembantunya sendiri, disertai alasan. Setiap jawaban dicatat; Anda tetap bisa menjawab lebih dulu." },
-    managerApprovalGraceMin: { label: "Waktu tunggu jawaban manager", help: "Berapa menit permintaan pembantu menunggu manager-nya saat Anda tidur sebelum ditolak (1 sampai 10)." },
+    managerApprovalGraceMin: { label: "Waktu tunggu jawaban manager", help: "Berapa menit permintaan pembantu menunggu managernya saat Anda tidur sebelum ditolak (1 sampai 10)." },
     logDetail: { label: "Rincian log", help: "Yang dicatat Log untuk tiap tindakan: lengkap, dasar (nama saja), atau mati (hanya siapa, jenisnya, dan hasilnya)." },
     logValues: { full: "lengkap", basic: "dasar", off: "mati" },
   },

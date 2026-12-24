@@ -2,7 +2,7 @@ import { useRef, type KeyboardEvent } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { byLines, cardText } from "@/lib/presets.text.ts";
+import { byLines, cardText, noteText } from "@/lib/presets.text.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import type { PresetView } from "../../server/presets.types.ts";
 import { words } from "../../lang/lang.ts";
@@ -42,7 +42,7 @@ function Card({ preset: p, checked, tabIndex, locked, onPick }: CardProps) {
       <span className="text-xs"><strong className="font-medium">{say.itself}</strong> {text.itself}</span>
       <span className="text-xs"><strong className="font-medium">{say.asks}</strong> {text.asks}</span>
       <span className="text-xs"><strong className="font-medium">{say.never}</strong> {text.never}</span>
-      {p.disabled && <span className="text-xs text-tone-warning-fg">{t.unavailable} {p.disabled}</span>}
+      {p.disabled && <span className="text-xs text-tone-warning-fg">{t.unavailable} {noteText(p.disabled)}</span>}
     </button>
   );
 }

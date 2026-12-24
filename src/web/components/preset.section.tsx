@@ -5,7 +5,7 @@ import { PresetCards } from "@/components/preset.cards.tsx";
 import { PresetEditor } from "@/components/preset.editor.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { create, duplicate, edit, pick, type PresetChange, type PresetDraft, remove } from "@/lib/presets.use.ts";
-import { currentMode, skipRisk, whyText } from "@/lib/presets.text.ts";
+import { currentMode, noteText, skipRisk, whyText } from "@/lib/presets.text.ts";
 import { MODE_TEXT, NAME_MAX, nameProblem } from "../../policy/preset.builtin.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import type { PresetsResponse, PresetView } from "../../server/presets.types.ts";
@@ -66,11 +66,12 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
   const can = writable && data.can_apply;
   const t = SAY();
   const skipLabel = MODE_TEXT.bypassPermissions.label;
+  const blocked = Object.fromEntries(Object.entries(data.blocked).map(([mode, why]) => [mode, noteText(why)]));
   return (
     <Panel title={t.title}>
       <p className="text-sm text-muted-foreground">{t.intro}</p>
       {!data.active && <p className="text-sm"><strong className="font-medium">{t.yours}</strong> {t.inEffect(currentMode(current))}</p>}
-      {data.notes.map((n) => <p key={n} className="text-sm text-tone-warning-fg">{n}</p>)}
+      {data.notes.map((n) => <p key={n} className="text-sm text-tone-warning-fg">{noteText(n)}</p>)}
       <PresetCards presets={data.presets} active={data.active} writable={writable} canApply={data.can_apply} busy={busy} onPick={choose}
         onEdit={(p) => setEditing({ kind: "edit", id: p.id, draft: draftOf(p, p.name) })}
         onDuplicate={(p) => setEditing({ kind: "duplicate", id: p.id, draft: draftOf(p, freeName(t.copyName(p.name), names)) })}
@@ -79,7 +80,7 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
       {data.projects.length > 0 && (
         <div className="text-sm">
           <p className="font-medium">{t.projects}</p>
-          <ul className="flex flex-col gap-1 text-xs text-muted-foreground">{data.projects.map((p) => <li key={p.path} className="break-words">{p.name} (<code className="font-mono break-all">{p.path}</code>): {p.effect}</li>)}</ul>
+          <ul className="flex flex-col gap-1 text-xs text-muted-foreground">{data.projects.map((p) => <li key={p.path} className="break-words">{p.name} (<code className="font-mono break-all">{p.path}</code>): {noteText(p.effect)}</li>)}</ul>
         </div>
       )}
       {can && (
@@ -92,7 +93,7 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
       {editing && (
         <PresetEditor title={editing.kind === "edit" ? t.editTitle : editing.kind === "create" ? t.create : t.duplicateTitle}
           saveLabel={editing.kind === "edit" ? t.save : editing.kind === "create" ? t.createUse : t.createOnly}
-          start={editing.draft} others={editing.kind === "edit" ? custom.filter((p) => p.id !== editing.id).map((p) => p.name) : names} blocked={data.blocked} policy={policy} busy={busy} error={error}
+          start={editing.draft} others={editing.kind === "edit" ? custom.filter((p) => p.id !== editing.id).map((p) => p.name) : names} blocked={blocked} policy={policy} busy={busy} error={error}
           activates={(editing.kind === "create" || (editing.kind === "edit" && editing.id === data.active)) && current.mode !== "bypassPermissions"} onSave={(d, c) => void save(d, c)} onCancel={() => setEditing(null)} />
       )}
     </Panel>

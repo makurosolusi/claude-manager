@@ -58,6 +58,70 @@ const SAY = words(
   },
 );
 
+/** The server's notes (preset.facts.ts, presets.api.ts). Mode names, paths, versions, models and setting keys are kept as sent. */
+const NOTE = words(
+  {
+    org: "your organization",
+    managed: (mode: string) => `Your organization set the starting mode to ${mode}.`,
+    managedWins: (mode: string) => `Your organization set the starting mode to ${mode}; it wins over the preset.`,
+    offBy: (who: string, key: string) => `Turned off by ${who} (${key}).`,
+    autoOff: (reason: string) => `Auto isn't available here: ${reason}. Sessions you open start in Manual.`,
+    reasonOff: (who: string) => `turned off by ${who}`,
+    reasonOld: (version: string) => `Claude Code ${version} is too old`,
+    reasonModel: (model: string) => `your model ${model} doesn't support it`,
+    planOnly: "With no mode set, your Claude Code version starts in Auto only on some plans. Pick Auto to set it.",
+    startsIn: (mode: string) => `Sessions there start in ${mode}.`,
+    ignoresAuto: "Claude Code ignores Auto set there and uses its built-in default.",
+    ignoresSkip: (mode: string) => `Claude Code ignores ${mode} set there and starts in Manual.`,
+  },
+  {
+    org: "organisasi Anda",
+    managed: (mode) => `Organisasi Anda menetapkan mode awal ke ${mode}.`,
+    managedWins: (mode) => `Organisasi Anda menetapkan mode awal ke ${mode}; itu mengalahkan preset.`,
+    offBy: (who, key) => `Dimatikan oleh ${who} (${key}).`,
+    autoOff: (reason) => `Auto tidak tersedia di sini: ${reason}. Sesi yang Anda buka mulai dalam mode Manual.`,
+    reasonOff: (who) => `dimatikan oleh ${who}`,
+    reasonOld: (version) => `Claude Code ${version} terlalu lama`,
+    reasonModel: (model) => `model Anda ${model} tidak mendukungnya`,
+    planOnly: "Bila mode tidak diatur, versi Claude Code Anda hanya mulai dalam Auto pada paket tertentu. Pilih Auto untuk mengaturnya.",
+    startsIn: (mode) => `Sesi di sana mulai dalam mode ${mode}.`,
+    ignoresAuto: "Claude Code mengabaikan Auto yang diatur di sana dan memakai bawaannya sendiri.",
+    ignoresSkip: (mode) => `Claude Code mengabaikan ${mode} yang diatur di sana dan mulai dalam mode Manual.`,
+  },
+);
+
+type Note = ReturnType<typeof NOTE>;
+const who = (name: string, t: Note): string => (/^your organization$/.test(name) ? t.org : name);
+const REASONS: readonly [RegExp, (m: string[], t: Note) => string][] = [
+  [/^turned off by (.+)$/, ([, by], t) => t.reasonOff(who(by!, t))],
+  [/^Claude Code (\S+) is too old$/, ([, version], t) => t.reasonOld(version!)],
+  [/^your model (.+) doesn't support it$/, ([, model], t) => t.reasonModel(model!)],
+];
+/** The first rule that fits `text`, or null. */
+function matched(rules: typeof REASONS, text: string, t: Note): string | null {
+  for (const [re, say] of rules) {
+    const m = re.exec(text);
+    if (m) return say(m, t);
+  }
+  return null;
+}
+const NOTES: typeof REASONS = [
+  [/^Your organization set the starting mode to (.+); it wins over the preset\.$/, ([, mode], t) => t.managedWins(mode!)],
+  [/^Your organization set the starting mode to (.+)\.$/, ([, mode], t) => t.managed(mode!)],
+  [/^Turned off by (.+) \((disableBypassPermissionsMode|disableAutoMode)\)\.$/, ([, by, key], t) => t.offBy(who(by!, t), key!)],
+  [/^Auto isn't available here: (.+)\. Sessions you open start in Manual\.$/, ([text, reason], t) => {
+    const said = matched(REASONS, reason!, t);
+    return said ? t.autoOff(said) : text!;
+  }],
+  [/^With no mode set, your Claude Code version starts in Auto only on some plans\. Pick Auto to set it\.$/, (_, t) => t.planOnly],
+  [/^Sessions there start in (.+)\.$/, ([, mode], t) => t.startsIn(mode!)],
+  [/^Claude Code ignores Auto set there and uses its built-in default\.$/, (_, t) => t.ignoresAuto],
+  [/^Claude Code ignores Skip permissions set there and starts in Manual\.$/, (_, t) => t.ignoresSkip(MODE_TEXT.bypassPermissions.label)],
+];
+
+/** A note the server sent, in the page's language; one it doesn't know is shown as sent. */
+export const noteText = (text: string): string => (currentLang() === "id" ? (matched(NOTES, text, NOTE()) ?? text) : text);
+
 export const skipRisk = (): string => SAY().risk;
 export const byLines = (): { itself: string; asks: string; never: string } => SAY();
 

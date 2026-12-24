@@ -224,6 +224,9 @@ const DONE: readonly string[] = [
   "components/turn.error.line.tsx",
   "components/usage.chips.tsx",
   "components/whatsnew.entry.tsx",
+  "components/whatsnew.item.tsx",
+  "components/whatsnew.release.tsx",
+  "components/whatsnew.toast.tsx",
   "components/work.card.debt.tsx",
   "components/work.card.tsx",
   "components/workspace.active.body.tsx",
@@ -450,6 +453,8 @@ const DONE: readonly string[] = [
   "lib/tasks.view.ts",
   "lib/telegram.history.client.ts",
   "lib/voice.replies.ts",
+  "lib/whatsnew.client.ts",
+  "lib/whatsnew.filter.ts",
   "lib/workspace.agent.ts",
   "lib/workspace.attach.text.ts",
   "lib/workspace.autosave.ts",
@@ -513,6 +518,7 @@ const DONE: readonly string[] = [
   "pages/agents.page.tsx",
   "pages/logs.page.tsx",
   "pages/policy.page.tsx",
+  "pages/whatsnew.page.tsx",
   "pages/workspace.page.tsx",
 ];
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
