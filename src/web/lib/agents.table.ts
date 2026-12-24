@@ -3,6 +3,18 @@ import type { AgentRow } from "../../server/agents.types.ts";
 import { pinTier, TIER_ALIAS } from "@/lib/agents.hierarchy.ts";
 import { runClientTable, type ClientTableOptions, type ClientTableResult, type ClientTableState } from "@/lib/table.client.ts";
 import { NO_GROUP, type TableSpec } from "@/lib/table.query.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    main: "Main agent", pinned: "Pinned", unmanaged: "Not managed",
+    readOnly: "Read-only", all: "All tools", allExcept: (list: string) => `All except ${list}`, none: "None", readOnlyCount: (n: number) => `Read-only · ${n}`,
+  },
+  {
+    main: "Agent utama", pinned: "Dikunci", unmanaged: "Tidak dikelola",
+    readOnly: "Hanya baca", all: "Semua alat", allExcept: (list) => `Semua kecuali ${list}`, none: "Tidak ada", readOnlyCount: (n) => `Hanya baca · ${n}`,
+  },
+);
 
 /** Hash route of the Agents page. */
 export const AGENTS_PATH = "/agents";
@@ -60,9 +72,9 @@ export const levelKey = (r: Pick<AgentRow, "main_agent" | "kind" | "tier" | "pin
 
 /** Group header text of a level key: `Think · opus → claude-opus-5-5` when the tier's model is known. */
 export function levelLabel(key: string, tiers?: Partial<Record<keyof typeof TIER_ALIAS, string>>): string {
-  if (key === LEVEL_MAIN) return "Main agent";
-  if (key === TIER_PINNED) return "Pinned";
-  if (key === TIER_NONE) return "Not managed";
+  if (key === LEVEL_MAIN) return SAY().main;
+  if (key === TIER_PINNED) return SAY().pinned;
+  if (key === TIER_NONE) return SAY().unmanaged;
   const t = key as keyof typeof TIER_ALIAS;
   const model = tiers?.[t];
   return `${key.charAt(0).toUpperCase()}${key.slice(1)} · ${TIER_ALIAS[t]}${model ? ` → ${model}` : ""}`;
@@ -100,26 +112,26 @@ export function chainSegments(r: ChainInput): string[] {
 export const chainText = (r: ChainInput): string => chainSegments(r).join(" → ");
 
 const READ_ONLY_TOOLS = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite"]);
-const BUILTIN_TOOLS = { "read-only": "Read-only", all: "All tools" } as const;
 const SHOWN_TOOLS = 2;
 
 type ToolsInput = Pick<AgentRow, "name" | "source" | "tools" | "disallowed_tools">;
 
 /** Short Tools cell text: built-ins from the catalog, "All tools", "Read-only · N", or the first two names + "+N". */
 export function toolsLabel(r: ToolsInput): string {
+  const say = SAY();
   if (r.source === "builtin") {
     const t = BUILTIN_AGENT_INFO[r.name]?.tools;
-    return t ? BUILTIN_TOOLS[t] : "—";
+    return t ? (t === "all" ? say.all : say.readOnly) : "—";
   }
-  if (!r.tools) return r.disallowed_tools?.length ? `All except ${r.disallowed_tools.join(", ")}` : "All tools";
-  if (!r.tools.length) return "None";
-  if (r.tools.every((t) => READ_ONLY_TOOLS.has(t))) return `Read-only · ${r.tools.length}`;
+  if (!r.tools) return r.disallowed_tools?.length ? say.allExcept(r.disallowed_tools.join(", ")) : say.all;
+  if (!r.tools.length) return say.none;
+  if (r.tools.every((t) => READ_ONLY_TOOLS.has(t))) return say.readOnlyCount(r.tools.length);
   const extra = r.tools.length - SHOWN_TOOLS;
   return `${r.tools.slice(0, SHOWN_TOOLS).join(", ")}${extra > 0 ? ` +${extra}` : ""}`;
 }
 
 /** Full tool list for the cell's tooltip. */
-export const toolsTitle = (r: ToolsInput): string => (r.tools ? r.tools.join(", ") || "None" : toolsLabel(r));
+export const toolsTitle = (r: ToolsInput): string => (r.tools ? r.tools.join(", ") || SAY().none : toolsLabel(r));
 
 /** Card view order: the managed main agent (the manager) first, everyone else keeps their sort. */
 export function runCards(rows: AgentRow[], s: ClientTableState, opts: ClientTableOptions<AgentRow> = agentTableOptions): ClientTableResult<AgentRow> {
