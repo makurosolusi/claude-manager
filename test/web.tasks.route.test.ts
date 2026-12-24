@@ -56,6 +56,11 @@ describe("links inside Tasks keep where it shows", () => {
     expect(tasksHref(at("#/workspace?root=r&view=tasks"), { view: "tasks", q: "auth" })).toBe("#/workspace?root=r&view=tasks&q=auth");
   });
 
+  test("on the all-projects page they stay there, without a view or scope", () => {
+    expect(tasksHref(at("#/tasks"), { view: "tasks", scope: "all", task: "T-4" }, "/tasks")).toBe("#/tasks?task=T-4");
+    expect(tasksHref(at("#/tasks?q=auth"), {}, "/tasks")).toBe("#/tasks");
+  });
+
   test("Full view and back to the side keep chat and filters", () => {
     const p = at("#/workspace?root=r&chat=c&tasks=1&mode=list&agent=coder");
     expect(placeHref(p, "full")).toBe("#/workspace?root=r&chat=c&view=tasks&mode=list&agent=coder");

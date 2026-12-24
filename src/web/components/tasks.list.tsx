@@ -3,12 +3,13 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { fmtRelative } from "@/lib/format.ts";
+import { baseName } from "@/lib/palette.sources.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
 import { PRIORITY_TONE, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText, type RemoteRow } from "@/lib/tasks.view.ts";
 import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
 import { words } from "../../lang/lang.ts";
 
-interface ListProps { items: TaskListItem[]; href: (id: number) => string; now: number; more: boolean; onMore: () => void }
+interface ListProps { items: TaskListItem[]; href: (id: number) => string; now: number; more: boolean; onMore: () => void; showProject?: boolean }
 
 const SAY = words(
   {
@@ -22,16 +23,17 @@ const SAY = words(
 );
 
 /** One row per task: a table from `sm` up, stacked lines on a phone. */
-export function TasksList({ items, href, now, more, onMore }: ListProps) {
+export function TasksList({ items, href, now, more, onMore, showProject = false }: ListProps) {
   const say = SAY();
   return (
     <div className="flex flex-col gap-2">
       <ul aria-label={say.tasks}className="flex flex-col divide-y rounded-lg border">
         {items.map((t) => (
           <li key={t.id}>
-            <a href={href(t.id)} aria-label={`${taskRef(t.id)} ${cardTitle(t)}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40">
+            <a href={href(t.id)} aria-label={[`${taskRef(t.id)} ${cardTitle(t)}`, showProject && baseName(t.cwd)].filter(Boolean).join(", ")} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40">
               <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span>
               <span className="min-w-0 flex-1 basis-40 font-medium break-words">{cardTitle(t)}</span>
+              {showProject && <span className="max-w-full truncate text-xs text-muted-foreground" title={t.cwd}>{baseName(t.cwd)}</span>}
               <ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge>
               <span className="flex flex-wrap gap-1"><TaskChips t={t} now={now} /></span>
               <span className="ml-auto text-xs text-muted-foreground">{t.tokens != null ? say.tok(tokensText(t.tokens)) : ""}{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>

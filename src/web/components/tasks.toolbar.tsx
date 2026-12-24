@@ -25,6 +25,8 @@ interface Props {
   /** "Needs you" count on its tab; null hides it. */
   needs: number | null;
   projectName: string;
+  /** The all-projects page: no project switch. */
+  allProjects?: boolean;
   managerIds: string[];
   labelOf: (id: string) => string;
   agents: string[];
@@ -46,8 +48,8 @@ const SAY = words(
 );
 
 /** The Tasks command row: view tabs, search (`/`), one Filters popover, Board or List, and New task (`n`). Wraps on a phone. */
-export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, managerIds, labelOf, agents, machines, onNew }: Props) {
-  const n = filterCount(f);
+export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, allProjects = false, managerIds, labelOf, agents, machines, onNew }: Props) {
+  const n = filterCount(allProjects ? { ...f, thisProject: true } : f);
   const say = SAY();
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -70,9 +72,9 @@ export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, ma
           <SlidersHorizontal aria-hidden className="size-4" />{say.filters}{n > 0 && <span className="tabular-nums">({n})</span>}
         </summary>
         <div className={cn(Z.raised, "absolute right-0 mt-1 flex w-72 max-w-[calc(100vw-1.5rem)] flex-col gap-2 rounded-md border bg-popover p-3 shadow-md max-sm:fixed max-sm:inset-x-3 max-sm:right-auto max-sm:w-auto")}>
-          <Select label={say.project} value={f.thisProject ? "this" : "all"} onChange={(e) => go({ ...f, thisProject: e.target.value === "this" })}>
+          {!allProjects && <Select label={say.project} value={f.thisProject ? "this" : "all"} onChange={(e) => go({ ...f, thisProject: e.target.value === "this" })}>
             <option value="this">{projectName}</option><option value="all">{say.allProjects}</option>
-          </Select>
+          </Select>}
           <Select label={say.manager} value={f.manager} onChange={(e) => go({ ...f, manager: e.target.value })}>
             <option value="">{say.allManagers}</option>{managerIds.map((id) => <option key={id} value={id}>{labelOf(id)}</option>)}
           </Select>

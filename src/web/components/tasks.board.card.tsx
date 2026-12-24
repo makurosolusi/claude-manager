@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtInt, fmtRelative, fmtUsd } from "@/lib/format.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { cardTitle, kindLabel, planProgress } from "@/lib/tasks.docs.ts";
+import { baseName } from "@/lib/palette.sources.ts";
 import { mergeNotDetected, priorityLabel, PRIORITY_TONE, STATUS_LABEL, tokensText } from "@/lib/tasks.view.ts";
 import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
 import { words } from "../../lang/lang.ts";
@@ -41,10 +42,13 @@ interface Props {
   /** The owner may drag it (never on a read-only dashboard). */
   draggable: boolean;
   onFocus: () => void;
+  /** The all-projects page: name the task's project. */
+  showProject?: boolean;
 }
 
 /** A board card: a large link to the task with its assignee, role, priority, flags and usage; draggable to move it. */
-export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) {
+export function TaskCard({ t, href, now, tabbable, draggable, onFocus, showProject = false }: Props) {
+  const project = showProject ? baseName(t.cwd) : null;
   const usage = usageText(t);
   const prog = planProgress(t);
   const title = cardTitle(t);
@@ -52,7 +56,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
   return (
     <a href={href} data-task-id={t.id} tabIndex={tabbable ? 0 : -1} draggable={draggable} onFocus={onFocus}
       onDragStart={(e) => { e.dataTransfer.setData(TASK_DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = "move"; }}
-      aria-label={`${taskRef(t.id)} ${title},${[kindLabel(t), prog && say.steps(prog.text), STATUS_LABEL()[t.status], say.priority(priorityLabel(t.priority)), t.assigneeName].filter(Boolean).join(", ")}`}
+      aria-label={`${taskRef(t.id)} ${title},${[kindLabel(t), prog && say.steps(prog.text), STATUS_LABEL()[t.status], say.priority(priorityLabel(t.priority)), t.assigneeName, project].filter(Boolean).join(", ")}`}
       aria-roledescription={draggable ? say.movable : undefined} aria-keyshortcuts={draggable && t.status === "review" ? "a b" : undefined}
       className={cn("flex min-h-16 flex-col gap-2 rounded-lg border bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
         draggable && "cursor-grab active:cursor-grabbing")}>
@@ -62,6 +66,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus }: Props) 
         <span className="ml-auto">{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
       </span>
       <span className="font-medium break-words" title={title === t.title ? undefined : t.title}>{title}</span>
+      {project && <span className="truncate text-xs text-muted-foreground" title={t.cwd}>{project}</span>}
       {(t.kind || t.parentId != null) && <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><KindChip t={t} /><ParentChip t={t} /></span>}
       <OwnerQuote t={t} />
       <PlanProgress t={t} />

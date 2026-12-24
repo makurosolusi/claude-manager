@@ -20,7 +20,7 @@ import { pageKey } from "@/lib/tasks.board.keys.ts";
 import { useLastActivity } from "@/lib/tasks.activity.ts";
 import { useInbox, useTasks } from "@/lib/tasks.client.ts";
 import { attention } from "@/lib/tasks.signals.ts";
-import { taskOf, tasksHref } from "@/lib/tasks.route.ts";
+import { TASKS_ROUTE, taskOf, tasksHref } from "@/lib/tasks.route.ts";
 import { distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
 import { chatTitle, useWide, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -53,11 +53,16 @@ export function emptyActions(f: TaskFilters, go: (next: TaskFilters) => void, on
   return { action: { label: SAY().clear,onClick: () => go({ ...f, q: "", statuses: [], manager: "", agent: "" }) }, secondary: create };
 }
 
-interface Props { params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean }
+interface Props {
+  params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean;
+  /** The `#/tasks` page: every visible project, each item named, links stay on that page. */
+  global?: boolean;
+}
 
 /** The Workspace Tasks tab: view tabs, what needs the owner, what the team has to look at, Board or List, Insights (activity and analytics), the New task form and the task drawer. */
-export function TasksView({ params, root, recents, readOnly }: Props) {
-  const f = filtersOf(params);
+export function TasksView({ params, root, recents, readOnly, global = false }: Props) {
+  const f: TaskFilters = global ? { ...filtersOf(params), thisProject: false, visibleOnly: true } : filtersOf(params);
+  const hrefOf = (extra: Record<string, string>) => tasksHref(params, extra, global ? TASKS_ROUTE : undefined);
   const taskId = taskOf(params);
   const { local } = useDashboardPlace();
   const t = useTasks(readFilters(f), root?.id);
@@ -66,14 +71,14 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const now = Date.now();
   const signals = useMemo(() => attention(t.items, inbox.items, now), [t.items, inbox.items, Math.floor(now / 60_000)]);
   // Filters and closing a task replace the history entry, so browser Back leaves Tasks instead of stepping through filter changes.
-  const go = (next: TaskFilters, task: number | null = taskId) => location.replace(tasksHref(params, paramsOf(next, task == null ? null : taskRef(task))));
-  const taskHref = (id: number) => tasksHref(params, paramsOf(f, taskRef(id)));
-  const needsHref = tasksHref(params, paramsOf({ ...f, tab: "needs" }));
+  const go = (next: TaskFilters, task: number | null = taskId) => location.replace(hrefOf(paramsOf(next, task == null ? null : taskRef(task))));
+  const taskHref = (id: number) => hrefOf(paramsOf(f, taskRef(id)));
+  const needsHref = hrefOf(paramsOf({ ...f, tab: "needs" }));
   const [q, setQ] = useState(f.q);
   useEffect(() => setQ(f.q), [f.q]);
   useEffect(() => {
     if (q === f.q) return;
-    const h = setTimeout(() => { location.replace(tasksHref(params, paramsOf({ ...f, q }, taskId == null ? null : taskRef(taskId)))); }, SEARCH_DEBOUNCE_MS);
+    const h = setTimeout(() => { location.replace(hrefOf(paramsOf({ ...f, q }, taskId == null ? null : taskRef(taskId)))); }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(h);
   }, [q]);
   const [creating, setCreating] = useState(false);
@@ -114,7 +119,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
   const say = SAY();
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
-      <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={count || null} projectName={root ? root.name : say.thisProject}
+      <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={count || null} projectName={root ? root.name : say.thisProject} allProjects={global}
         managerIds={managerIds} labelOf={labelOf} agents={agents} machines={local !== false} onNew={canCreate ? () => setCreating(true) : undefined} />
       {f.mode === "list" && !needs && (
         <ScrollFade className="-mx-1 shrink-0 px-1 py-0.5">
@@ -133,7 +138,7 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
         <PanelSection title={say.insights}collapsible defaultOpen={wide} className="shrink-0">
           <LastActivity rows={activity} />
           <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length}
-            links={{ list: tasksHref(params, paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
+            links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
         </PanelSection>
       )}
       {t.error && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(t.error)} <button type="button" onClick={t.reload} className="underline">{say.retry}</button></p>}
@@ -143,8 +148,8 @@ export function TasksView({ params, root, recents, readOnly }: Props) {
         : <EmptyState size="compact" icon={List} title={say.noTasks} line={filtered ? say.filtered : say.tasksLine}
             {...acts} />)}
       {!needs && t.items.length > 0 && (f.mode === "board"
-        ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} />
-        : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} />)}
+        ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} showProject={global} />
+        : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} showProject={global} />)}
       <RemoteTasks rows={remote} now={now} />
       <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now} />
       {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}
