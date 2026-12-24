@@ -6,12 +6,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TimelineRowView } from "../src/web/components/journey.timeline.row.tsx";
 import { TimelineDays } from "../src/web/components/journey.timeline.days.tsx";
 import { timeOf } from "../src/web/lib/journey.timeline.words.ts";
+import { REQUEST_WORDS } from "../src/web/lib/requests.words.ts";
 import { timeZone } from "../src/web/lib/requests.store.ts";
 import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { JourneyTimeline, type JourneyTimelineProps } from "../src/web/components/journey.timeline.view.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { daysIn, percent, spanOf, step, ticks } from "../src/web/lib/journey.timeline.scale.ts";
+import { dayStart, daysIn, percent, spanOf, step, ticks } from "../src/web/lib/journey.timeline.scale.ts";
+import { useTimeline, type TimelineRead } from "../src/web/lib/journey.timeline.client.ts";
 import { installTinyDom, press, tinyBox }from "./tiny.dom.helpers.ts";
 
 const HOUR = 3_600_000;
@@ -46,6 +48,20 @@ describe("scale", () => {
     const span = spanOf({ scale: "day", at: Date.parse("2026-03-29T10:00:00Z") }, at, TZ);
     expect((span.to - span.from) / HOUR).toBe(23);
     expect((ticks("day", span, TZ, "en-GB")[1]!.at - span.from) / HOUR).toBe(2);
+  });
+
+  test.each(["America/Santiago", "America/Havana", "Asia/Beirut", "Europe/Berlin", "Asia/Makassar"])("every day of a year starts once and in order in %s", (tz) => {
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+    let day = dayStart(Date.parse("2026-01-01T12:00:00Z"), tz);
+    for (let i = 0; i < 365; i++) {
+      const wanted = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+      // The first moment of the date: the one before it belongs to the day before.
+      expect([date.format(day), date.format(day - 1) < wanted]).toEqual([wanted, true]);
+      const next = dayStart(day, tz, 1);
+      expect((next - day) / HOUR).toBeGreaterThanOrEqual(20);
+      expect((next - day) / HOUR).toBeLessThanOrEqual(28);
+      day = next;
+    }
   });
 
   test("back and forward return to today, month is the calendar month", () => {
@@ -299,6 +315,90 @@ describe("view", () => {
     expect(box.textContent).toContain("Tidak ada kejadian pada rentang ini.");
     expect(box.textContent).toContain("Persetujuan dan kegagalan chat yang sudah lewat tidak tercatat.");
     expect(box.textContent).toContain("Minggu");
+  });
+
+  /** The hook alone, over answers by "state:cursor" that a test may change between polls. */
+  async function hook(answers: Record<string, TimelinePage | "fail">, state?: "done") {
+    const asked: string[] = [];
+    const held: { gate: Promise<void> | null } = { gate: null };
+    globalThis.fetch = (async (url: string) => {
+      if (url === "/api/session") return Response.json({ token: "tok" });
+      const q = new URL(url, "http://x").searchParams;
+      const key = `${q.get("state") ?? ""}:${q.get("cursor") ?? ""}`;
+      asked.push(key);
+      const answer = answers[key]!;
+      await held.gate;
+      return answer === "fail" ? Response.json({ error: "boom" }, { status: 500 }) : Response.json(answer);
+    }) as unknown as typeof fetch;
+    let read!: TimelineRead;
+    const span = { from: 0, to: NOW };
+    function Probe() { read = useTimeline("/p", "tasks", span, false, state); return null; }
+    root = createRoot(tinyBox());
+    flushSync(() => root!.render(createElement(Probe)));
+    await settle();
+    const ids = () => read.page?.rows.map((r) => r.id);
+    return { asked, held, ids, read: () => read };
+  }
+
+  test("a poll reads the further pages again, so a row pushed off page one stays", async () => {
+    const answers: Record<string, TimelinePage | "fail"> = { ":": page({ rows: [row(3), row(2)], next: "c2" }), ":c2": page({ rows: [row(1)] }) };
+    const h = await hook(answers);
+    await h.read().more();
+    await settle();
+    expect(h.ids()).toEqual([3, 2, 1]);
+    answers[":"] = page({ rows: [row(4), row(3)], next: "c3" });
+    answers[":c3"] = page({ rows: [row(2), row(1)] });
+    await h.read().reload();
+    await settle();
+    expect(h.ids()).toEqual([4, 3, 2, 1]);
+    answers[":"] = page({ rows: [row(5), row(4)], next: "c4" });
+    answers[":c4"] = "fail";
+    await h.read().reload();
+    await settle();
+    expect(h.ids()).toEqual([4, 3, 2, 1]);
+    expect(h.read().fail).not.toBeNull();
+  });
+
+  test("Show more during a poll neither loses nor doubles rows", async () => {
+    const answers: Record<string, TimelinePage | "fail"> = { ":": page({ rows: [row(5), row(4)], next: "c4" }), ":c4": page({ rows: [row(3), row(2)], next: "c2" }), ":c2": page({ rows: [row(1)] }) };
+    const h = await hook(answers);
+    await h.read().more();
+    await settle();
+    let open!: () => void;
+    h.held.gate = new Promise<void>((done) => { open = done; });
+    const poll = h.read().reload();
+    const more = h.read().more();
+    await Bun.sleep(5);
+    open();
+    await Promise.all([poll, more]);
+    await settle();
+    expect(h.ids()).toEqual([5, 4, 3, 2, 1]);
+    expect(h.read().page!.next).toBeNull();
+  });
+
+  test("with a state picked, every poll reads the rows without a state too", async () => {
+    const answers: Record<string, TimelinePage | "fail"> = { "done:": page({ rows: [] }), ":": page({ rows: [row(1)] }) };
+    const h = await hook(answers, "done");
+    answers[":"] = page({ rows: [row(1), row(2)] });
+    await h.read().reload();
+    await settle();
+    expect(h.read().unfiltered.map((r) => r.id)).toEqual([1, 2]);
+  });
+
+  test.each(["en", "id"] as const)("done rows and steps say and show whether they were double-checked (%s)", (lang) => {
+    setCurrentLang(lang);
+    const words = REQUEST_WORDS();
+    const done = (id: number, over: Partial<TimelineRow>) => row(id, { state: "done", status: "done", closedAt: NOW, pieces: [], ...over });
+    for (const [over, word] of [[{ unverified: true as const }, words.unchecked], [{ checked: true as const }, words.checked]] as const) {
+      const ctx = { span: { from: NOW - 24 * HOUR, to: NOW + HOUR }, now: NOW, hidePaths: true };
+      const html = renderToStaticMarkup(createElement(TimelineRowView, {
+        row: done(1, { ...over, steps: [done(2, over)] }), ctx, stepsOpen: true, detailsOpen: false, onSteps: () => {}, onDetails: () => {}, onMove: () => {}, buttonRef: () => {},
+      }));
+      // Shown and spoken, for the row and for its step.
+      expect(html.split(`>${word}</span>`)).toHaveLength(3);
+      expect(html).toContain(`aria-label="Request 1. ${word}`);
+      expect(html).toContain(`>Request 2. ${word}`);
+    }
   });
 
   test("Show more reads the next page and goes when none is left", async () => {

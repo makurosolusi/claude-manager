@@ -9,6 +9,7 @@ export interface JourneyRange { scale: TimelineScale; at: number | null }
 /** The stretch itself: from the first midnight up to (not including) the last one. */
 export interface Span { from: number; to: number }
 
+const DAY_MS = 86_400_000;
 const WEEK_DAYS = 7;
 const DAY_TICK_HOURS = 3;
 const MONTH_TICK_DAYS = 7;
@@ -32,10 +33,16 @@ const offset = (ms: number, tz: string): number => {
   return Date.UTC(w.y, w.m - 1, w.d, w.h, w.min, w.s) - Math.floor(ms / 1000) * 1000;
 };
 
-/** The moment the wall clock in `tz` shows this; days and months past their end roll over. */
+/**
+ * The first moment the wall clock in `tz` shows this; days and months past their end roll over. A time the clock skips (some zones
+ * jump at midnight) is the moment of the jump.
+ */
 function atWall(y: number, m: number, d: number, h: number, tz: string): number {
   const utc = Date.UTC(y, m - 1, d, h);
-  return utc - offset(utc - offset(utc, tz), tz);
+  // The offsets a day before and after are the two sides of any clock change near this time.
+  const tries = [-DAY_MS, DAY_MS].map((by) => utc - offset(utc + by, tz));
+  const shown = tries.filter((t) => t + offset(t, tz) === utc);
+  return shown.length ? Math.min(...shown) : Math.max(...tries);
 }
 
 /** Midnight of the day `days` after the day of `ms`. */

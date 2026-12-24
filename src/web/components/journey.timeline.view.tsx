@@ -59,6 +59,9 @@ export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" 
   const tz = timeZone();
   const span = spanOf(range, now, tz);
   const nav = "max-sm:h-11 max-sm:min-w-11";
+  const previous = useRef<HTMLButtonElement>(null);
+  // A button that is about to be disabled or removed would drop the keyboard focus to the page.
+  const keepFocus = (button: HTMLElement) => { if (document.activeElement === button) previous.current?.focus(); };
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1">
       <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
@@ -67,9 +70,9 @@ export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" 
             className={cn("min-h-6 cursor-pointer rounded-md border px-2 text-xs max-sm:min-h-11 max-sm:px-3", s === range.scale ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{t.scale[s]}</button>
         ))}
       </div>
-      <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
-      <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={() => onRange(step(range, 1, now, tz))}><ChevronRight aria-hidden /></Button>
-      {range.at !== null && <Button type="button" size="xs" variant="outline" className={nav} onClick={() => onRange({ scale: range.scale, at: null })}>{t.today}</Button>}
+      <Button ref={previous} type="button" size="xs" variant="outline" className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
+      <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={(e) => { const to = step(range, 1, now, tz); if (spanOf(to, now, tz).to > now) keepFocus(e.currentTarget); onRange(to); }}><ChevronRight aria-hidden /></Button>
+      {range.at !== null && <Button type="button" size="xs" variant="outline" className={nav} onClick={(e) => { keepFocus(e.currentTarget); onRange({ scale: range.scale, at: null }); }}>{t.today}</Button>}
       <span className="text-xs text-muted-foreground tabular-nums">{range.scale === "day" ? longDay(span.from) : `${shortDay(span.from)} – ${shortDay(span.to - 1)}`}</span>
     </div>
   );

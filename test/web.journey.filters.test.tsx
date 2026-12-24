@@ -72,7 +72,7 @@ describe("timeline filter chips", () => {
     expect(box.textContent).toContain("Done161");
     expect(box.textContent).toContain("Open2");
     await pick(box, "Done161");
-    expect(asked).toEqual(["", "done"]);
+    expect(asked).toEqual(["", "done", ""]);
     expect(box.textContent).toContain("Row 9");
     expect(box.textContent).not.toContain("Row 1");
     expect(box.textContent).toContain("Done161");

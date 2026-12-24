@@ -8,7 +8,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { includesNow, percent, type Span } from "@/lib/journey.timeline.scale.ts";
-import { barText, markText, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
+import { barStateWord, barText, markText, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -51,12 +51,13 @@ export function closingOf(bar: TimelineBar) {
 }
 
 /** The state now, in words. */
-export function StateLine({ state }: { state: TimelineState }) {
+export function StateLine({ bar }: { bar: TimelineBar }) {
+  const { state } = bar;
   const Icon = STATE_ICON[state];
   return (
     <span data-state={state} className={cn("flex max-w-full min-w-0 items-center gap-1 text-[11px] font-normal", TONE_CLASSES[timelineTone(state)].text)}>
       <Icon aria-hidden className="size-3 shrink-0" />
-      <span className="truncate">{timelineStateWord(state)}</span>
+      <span className="truncate">{barStateWord(bar)}</span>
     </span>
   );
 }
@@ -151,7 +152,7 @@ export function TimelineRowView({ row, ctx, stepsOpen, detailsOpen, onSteps, onD
           className={cn("col-span-3 grid min-h-11 min-w-0 cursor-pointer grid-cols-subgrid items-center rounded-md py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
           <span className="min-w-0">
             <span className="line-clamp-2 text-sm font-medium break-words">{name}</span>
-            <span aria-hidden className="flex min-w-0"><StateLine state={row.state} /></span>
+            <span aria-hidden className="flex min-w-0"><StateLine bar={row} /></span>
           </span>
           <Track bar={row} ctx={ctx} />
         </button>
@@ -164,7 +165,7 @@ export function TimelineRowView({ row, ctx, stepsOpen, detailsOpen, onSteps, onD
               <li key={s.id} className={cn(columns, "py-1")}>
                 <span aria-hidden className="col-start-2 min-w-0 pl-2">
                   <span className="line-clamp-2 text-xs break-words text-muted-foreground">{taskText(s.title, ctx.hidePaths)}</span>
-                  <StateLine state={s.state} />
+                  <StateLine bar={s} />
                 </span>
                 <span className="sr-only">{barText(taskText(s.title, ctx.hidePaths), s)}</span>
                 <Track bar={s} ctx={ctx} />

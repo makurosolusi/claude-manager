@@ -34,6 +34,10 @@ export interface TimelineBar {
   /** Whole life, not cut to the range that was asked for. */
   pieces: TimelinePiece[];
   marks: TimelineMark[];
+  /** Closed with a labelled-unverified report. */
+  unverified?: true;
+  /** Done and double-checked. */
+  checked?: true;
 }
 /** `chatOpen` is set only while the chat of `managerId` still exists. */
 export interface TimelineRow extends TimelineBar { managerId: string | null; chatOpen?: true; steps: TimelineBar[]; moreSteps: number }
@@ -49,5 +53,5 @@ export interface TimelinePage {
   /** Every row of this project, kind and range, whatever the picked state and the cursor are. */
   counts: Record<TimelineFilter, number>;
 }
-/** One project in the all-projects view, counted over the range that was asked for; `open` is as of now. */
+/** One project in the all-projects view, counted over the range that was asked for; `open` is still open now, of what existed in it. */
 export interface TimelineProject { place: ProjectPlace; asked: number; finished: number; open: number }
