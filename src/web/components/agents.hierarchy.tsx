@@ -14,6 +14,20 @@ import { TIER_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { modelFamily, tierFamily, type Tier } from "@/lib/model.tier.ts";
 import { newerSuggestion, normalizeModelId } from "@/lib/tier.models.ts";
 import { personaOf } from "../../roles/roles.persona.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    mainIn: "Main agent in at least one install", unmanaged: (n: number) => `Not managed (${n})`, title: "Hierarchy", you: "You (owner)",
+    noMain: "No main agent. Sessions start as plain Claude Code and delegate to agents by their description. To start a project's sessions as its manager, set a default division there, then run plain",
+    loadTiers: "load tier models", retry: "Try again", tiersFailed: "Tier models failed to load", tiersLoading: "Loading tier models…", pinned: "Pinned (not affected by tier edits)",
+  },
+  {
+    mainIn: "Agent utama di setidaknya satu pemasangan", unmanaged: (n) => `Tidak dikelola (${n})`, title: "Susunan", you: "Anda (pemilik)",
+    noMain: "Tidak ada agent utama. Sesi mulai sebagai Claude Code biasa dan menyerahkan tugas ke agent menurut deskripsinya. Agar sesi sebuah proyek mulai sebagai manager-nya, atur divisi default di sana, lalu jalankan",
+    loadTiers: "memuat model tier", retry: "Coba lagi", tiersFailed: "Model tier gagal dimuat", tiersLoading: "Memuat model tier…", pinned: "Dikunci (tidak terpengaruh perubahan tier)",
+  },
+);
 
 interface Props {
   items: AgentRow[];
@@ -43,7 +57,7 @@ function MainNode({ a, multiple }: { a: AgentRow; multiple: boolean }) {
   const Icon = a.tier ? TIER_ICON[a.tier] : TIER_ICON.other;
   const family = FAMILY_CLASSES[a.model_id ? modelFamily(a.model_id) : tierFamily(a.tier ?? "other")];
   return (
-    <div className={NODE} title={multiple ? "Main agent in at least one install" : undefined}>
+    <div className={NODE} title={multiple ? SAY().mainIn : undefined}>
       <UI_ICON.crown aria-hidden className="size-4 shrink-0" />
       <BotLink a={a} />
       <Icon aria-hidden className={cn("size-4 shrink-0", family.text)} />
@@ -79,7 +93,7 @@ function Unmanaged({ agents }: { agents: AgentRow[] }) {
   return (
     <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="flex flex-col gap-1.5">
       <summary className="cursor-pointer rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
-        <h3 className="inline text-xs font-medium text-muted-foreground">Not managed ({agents.length})</h3>
+        <h3 className="inline text-xs font-medium text-muted-foreground">{SAY().unmanaged(agents.length)}</h3>
       </summary>
       <div className="mt-1.5"><Chips agents={agents} /></div>
     </details>
@@ -91,25 +105,26 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
   const id = useId();
   const h = buildHierarchy(items);
   const loading = !tiers && !tiersError && items.length === 0;
+  const say = SAY();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="text-base font-semibold">Hierarchy</h2>
+      <h2 id={id} className="text-base font-semibold">{say.title}</h2>
       <div className="flex flex-wrap items-center gap-3">
-        <div className={NODE}><UserRound aria-hidden className="size-4 shrink-0" />You (owner)</div>
+        <div className={NODE}><UserRound aria-hidden className="size-4 shrink-0" />{say.you}</div>
         <ArrowRight aria-hidden className="size-4 text-muted-foreground" />
         {h.mains.length ? (
           <div className="flex flex-col gap-2">{h.mains.map((a) => <MainNode key={a.name} a={a} multiple={h.mains.length > 1} />)}</div>
         ) : (
           <div className="rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
-            <p>No main agent. Sessions start as plain Claude Code and delegate to agents by their description. To start a project's sessions as its manager, set a default division there, then run plain <code className="font-mono text-xs">claude</code>:</p>
+            <p>{say.noMain} <code className="font-mono text-xs">claude</code>:</p>
             <code className="font-mono text-xs">claude-manager divisions default default</code>
           </div>
         )}
       </div>
       {tiersError && !tiers && (
         <p role="alert" className={cn("flex items-center gap-2 rounded-md border p-2 text-sm", TONE_CLASSES.danger.badge)}>
-          <span className="min-w-0 flex-1">{couldnt("load tier models", tiersError.message)}</span>
-          {onRetry && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>Try again</Button>}
+          <span className="min-w-0 flex-1">{couldnt(say.loadTiers, tiersError.message)}</span>
+          {onRetry && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{say.retry}</Button>}
         </p>
       )}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
@@ -127,13 +142,13 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
               price={price ? { input: price.input_usd, output: price.output_usd } : undefined}
               newer={summary && tiers ? newerSuggestion(summary.model, tiers.models) : null}
               write={write}
-              editBlocked={tiers ? undefined : tiersError ? "Tier models failed to load" : "Loading tier models…"}
+              editBlocked={tiers ? undefined : tiersError ? say.tiersFailed : say.tiersLoading}
               onEdit={onEdit}
             />
           );
         })}
       </div>
-      {h.pinned.length > 0 && <Lane title="Pinned (not affected by tier edits)" agents={h.pinned} />}
+      {h.pinned.length > 0 && <Lane title={say.pinned}agents={h.pinned} />}
       {h.unmanaged.length > 0 && <Unmanaged agents={h.unmanaged} />}
     </section>
   );

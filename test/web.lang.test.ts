@@ -27,6 +27,7 @@ const DONE: readonly string[] = [
   "components/agents.bulk.bar.tsx",
   "components/agents.columns.tsx",
   "components/agents.compare.tsx",
+  "components/agents.hierarchy.tsx",
   "components/agents.insight.tsx",
   "components/agents.list.tsx",
   "components/agents.tabs.tsx",
@@ -345,6 +346,7 @@ const DONE: readonly string[] = [
   "lib/activity.feed.ts",
   "lib/activity.strip.ts",
   "lib/agents.facets.ts",
+  "lib/agents.hierarchy.ts",
   "lib/agents.insight.ts",
   "lib/agents.live.ts",
   "lib/agents.table.ts",
@@ -482,12 +484,13 @@ const DONE: readonly string[] = [
   "lib/workspace.tree.ignored.ts",
   "lib/workspace.tree.ts",
   "lib/workspace.worktree.ts",
+  "pages/agents.page.tsx",
   "pages/logs.page.tsx",
   "pages/workspace.page.tsx",
 ];
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
-  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "Meta+, Control+,", "Ctrl+,", "Ctrl+\\\\", "Ctrl K", "claude-manager run", "claude-manager dashboard", "claude auth login", "claude --resume 9", "claude-manager install",
+  "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "Meta+, Control+,", "Ctrl+,", "Ctrl+\\\\", "Ctrl K", "claude-manager run", "claude-manager dashboard", "claude auth login", "claude --resume 9", "claude-manager install", "claude-manager divisions default default",
   "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite",
   // The brain note managers read: saved as it is, so shown as it is (lib/agents.insight.ts).
   "For coding work, prefer the coder agent over general-purpose."]);
