@@ -2,6 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TimelineRowView } from "../src/web/components/journey.timeline.row.tsx";
 import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { JourneyTimeline, type JourneyTimelineProps } from "../src/web/components/journey.timeline.view.tsx";
@@ -104,7 +106,61 @@ async function mount(over: Partial<JourneyTimelineProps> = {}): Promise<HTMLElem
 }
 const key = async (node: Node, name: string) => { propsOf(node).onKeyDown!({ key: name, preventDefault: () => {} }); await settle(); };
 
+/** One wide row with its steps open, over the last 100 hours up to `ahead` hours from now. */
+function wide(over: Partial<TimelineRow>, ahead = 0): string {
+  const ctx = { span: { from: NOW - (100 - ahead) * HOUR, to: NOW + ahead * HOUR }, now: NOW, hidePaths: true };
+  return renderToStaticMarkup(createElement(TimelineRowView, { row: row(1, over), ctx, stepsOpen: true, detailsOpen: false, onSteps: () => {}, onDetails: () => {}, onMove: () => {}, buttonRef: () => {} }));
+}
+const tags = (html: string, attr: string): string[] => html.match(new RegExp(`<span ${attr}="[^>]*>`, "g")) ?? [];
+const finished = (hoursAgo: number, over: Partial<TimelineRow> = {}): Partial<TimelineRow> =>
+  ({ state: "done", status: "done", closedAt: NOW - hoursAgo * HOUR, pieces: [piece(50, hoursAgo, "working")], marks: [{ at: NOW - hoursAgo * HOUR, kind: "finished" }], ...over });
+
+describe("wide row", () => {
+  test("a row and each step say their state in words", () => {
+    const html = wide({ state: "waiting", steps: [row(9, { state: "stuck" })] });
+    expect(tags(html, "data-state").map((t) => t.match(/data-state="(\w+)"/)![1])).toEqual(["waiting", "stuck"]);
+    expect(html).toContain(">Waiting for you</span>");
+    expect(html).toContain(">Stuck</span>");
+  });
+
+  test("a finished bar ends in a check that stays in the track, instead of the small mark", () => {
+    const html = wide(finished(10));
+    expect(tags(html, "data-cap")).toHaveLength(1);
+    expect(tags(html, "data-cap")[0]).toContain('data-cap="done" title="Finished ');
+    expect(tags(html, "data-cap")[0]).toContain("left-[max(0px,calc(var(--at)-1rem))]");
+    expect(tags(html, "data-cap")[0]).toContain('style="--at:90%"');
+    expect(html.match(/title="Finished /g)).toHaveLength(1);
+  });
+
+  test("closed without history still gets its cap; a reopened earlier finish keeps its small mark", () => {
+    expect(tags(wide(finished(10, { state: "cancelled", marks: [] })), "data-cap")[0]).toContain('data-cap="cancelled" title="Dropped ');
+    const again = wide(finished(10, { pieces: [piece(50, 40, "working"), piece(30, 10, "working")], marks: [{ at: NOW - 40 * HOUR, kind: "finished" }, { at: NOW - 10 * HOUR, kind: "finished" }] }));
+    expect(again.match(/title="Finished /g)).toHaveLength(2);
+    expect(tags(wide(finished(200, { marks: [] })), "data-cap")).toHaveLength(0);
+  });
+
+  test("a short piece is not widened; only the running one is, and it ends at now", () => {
+    const html = wide({ pieces: [piece(2, 1.9, "checking"), piece(0.1, null, "working")] }, 50);
+    const [short, open] = tags(html, "data-piece");
+    expect(html).toContain('style="--now:50%"');
+    expect(short).toContain("left-[max(0px,min(var(--at),calc(var(--now)-2px)))] min-w-0.5");
+    expect(short).toContain("--at:48%");
+    expect(short).not.toContain("min-w-4");
+    expect(open).toContain("left-[max(0px,min(var(--at),calc(var(--now)-1rem)))] min-w-4");
+    expect(open).toContain("--at:49.9%");
+  });
+});
+
 describe("view", () => {
+  test("a narrow list says the state now, and a closing the history lacks, once", async () => {
+    width = 390;
+    const closed: Partial<TimelineRow> = { state: "done", status: "done", closedAt: NOW - HOUR, pieces: [piece(2, 1, "working")] };
+    serve(page({ rows: [row(1, closed), row(2, { ...closed, marks: [{ at: NOW - HOUR, kind: "finished" }] })] }));
+    const box = await mount();
+    expect(byAttr(box, "data-state", (v) => v === "done")).toHaveLength(2);
+    expect(box.textContent.split("Finished").length - 1).toBe(2);
+  });
+
   test("a bar that began earlier shows its date; rows say their pieces in words; the legend names only drawn states", async () => {
     const asked = NOW - 30 * 24 * HOUR;
     serve(page({ rows: [row(1, { askedAt: asked, pieces: [{ from: asked, to: null, state: "unknown" }] })], knownFrom: asked }));
