@@ -102,6 +102,21 @@ describe("tasks.requests", () => {
     expect(JSON.stringify(b)).not.toContain("jargon");
   });
 
+  test("checked only when a run ended verified: closing by hand is not a check", async () => {
+    const s = setup();
+    const byHand = s.ask("close this one by hand", NOW - 3000);
+    const verified = s.ask("verify this request", NOW - 2000);
+    const doubted = s.ask("verify and then doubt it", NOW - 1000);
+    for (const t of [verified, doubted]) {
+      upsertRun(s.db, { taskId: t.id, managerId: LIVE, runKey: `r${t.id}`, role: "tester", startedAt: NOW - 500, agentId: null, name: null, model: null, wstatus: "done", link: "explicit", rid: null });
+      s.db.run("UPDATE task_runs SET outcome = 'verified' WHERE task_id = ?", [t.id]);
+    }
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id IN (?, ?, ?)", [byHand.id, verified.id, doubted.id]);
+    s.db.run("UPDATE tasks SET unverified = 1 WHERE id = ?", [doubted.id]);
+    const rows = (await s.page()).days[0]!.rows;
+    expect(rows.map((r) => [r.title, r.state, r.checked])).toEqual([["verify and then doubt it", "done", false], ["verify this request", "done", true], ["close this one by hand", "done", false]]);
+  });
+
   test("the detail has the journey and every message, and the pointing line is never sent", async () => {
     const s = setup();
     const t = s.ask("make the save button blue", NOW - 5000, LIVE, P, `make it blue\n\n${LINE}`);

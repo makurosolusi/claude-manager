@@ -7,7 +7,7 @@ import { dayCounts, dayName } from "../src/web/components/requests.day.tsx";
 import { Asked, bare } from "../src/web/components/requests.details.tsx";
 import { JourneyDetails } from "../src/web/components/workspace.journey.details.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
-import { dayOf, openFromEarlier, patchRequests, requestsState, resetRequests, takeOlder, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, loadOlder, openFromEarlier, patchRequests, readDetail, readPageOne, requestsState, resetRequests, takeOlder, takePage } from "../src/web/lib/requests.store.ts";
 import { sayText, stateWord } from "../src/web/lib/requests.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 
@@ -17,13 +17,14 @@ const today = dayOf(NOW);
 const ago = (days: number) => dayOf(NOW - days * DAY);
 const row = (key: string, over: Partial<RequestRow> = {}): RequestRow => ({
   key, id: Number(key.slice(2)), managerId: "m1", chatOpen: true, title: `Request ${key.slice(2)}`, label: null, state: "working", status: null,
-  askedAt: NOW, updatedAt: NOW, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, last: null, ...over,
+  askedAt: NOW, updatedAt: NOW, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null, ...over,
 });
 const day = (d: string, rows: RequestRow[], talks: RequestsPage["days"][number]["talks"] = []) => ({ day: d, rows, talks });
 const view = (over: { readOnly?: boolean } = {}) => renderToStaticMarkup(createElement(RequestsView, { project: "/p", hidePaths: true, readOnly: false, onAsk: () => {}, ...over }));
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
-afterEach(() => { resetRequests(); setCurrentLang("en"); });
+const realFetch = globalThis.fetch;
+afterEach(() => { resetRequests(); setCurrentLang("en"); globalThis.fetch = realFetch; });
 
 describe("what it says", () => {
   test("an event is worded from its key, else the host's sentence", () => {
@@ -35,11 +36,13 @@ describe("what it says", () => {
     expect(sayText({ text: "Something new", say: { key: "later-key", what: "a" } })).toBe("Something new");
     expect(sayText({ text: "Old host" })).toBe("Old host");
   });
-  test("done says whether it was double-checked", () => {
-    expect(stateWord({ state: "done", unverified: false })).toBe("done, checked");
-    expect(stateWord({ state: "done", unverified: true })).toBe("done, not double-checked");
+  test("done says checked only when it was", () => {
+    expect(stateWord({ state: "done", unverified: false, checked: true })).toBe("done, checked");
+    expect(stateWord({ state: "done", unverified: true, checked: false })).toBe("done, not double-checked");
+    expect(stateWord({ state: "done", unverified: false, checked: false })).toBe("Done");
     setCurrentLang("id");
-    expect(stateWord({ state: "waiting", unverified: false })).toBe("Menunggu Anda");
+    expect(stateWord({ state: "done", unverified: false, checked: false })).toBe("Selesai");
+    expect(stateWord({ state: "waiting", unverified: false, checked: false })).toBe("Menunggu Anda");
   });
   test("a day header counts only what is above zero", () => {
     expect(dayCounts([row("T:1", { state: "done" }), row("T:2")])).toEqual(["2 requests", "1 done", "1 running"]);
@@ -89,7 +92,7 @@ describe("the list", () => {
     resetRequests();
     takePage("/p", { days: [day(today, [row("M:34", { id: null, state: "received", title: "Please look" })])], next: null }, today);
     const out = view();
-    expect(text(out)).toContain("Please look just received");
+    expect(text(out)).toContain("Please look Received · ");
     expect(out).not.toContain("Ask about");
     expect(out.match(/aria-expanded/g)).toHaveLength(1); // the day header only
   });
@@ -100,8 +103,28 @@ describe("the list", () => {
     expect(seen.indexOf("Loading…")).toBeGreaterThan(seen.indexOf("Request 1"));
     expect(seen.indexOf("Loading…")).toBeLessThan(seen.indexOf("Request 2"));
   });
-  test("empty says what will appear", () => {
+  test("empty says what will appear, only after a read that worked", async () => {
+    expect(text(view())).toBe("Loading…");
+    globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
+    await expect(readPageOne("/p")).rejects.toThrow();
+    expect(text(view())).toBe("Couldn&#x27;t load your requests.");
+    takePage("/p", { days: [], next: null }, today);
     expect(text(view())).toBe("No requests yet. What you ask in the chat appears here.");
+  });
+});
+
+describe("the reads", () => {
+  test("page one, the older page and details all carry the page token", async () => {
+    const seen: [string, string | null][] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/session") return Response.json({ token: "tok" });
+      seen.push([url.split("?")[0]!, new Headers(init?.headers).get("X-CM-Token")]);
+      return Response.json({ days: [], next: "7" });
+    }) as unknown as typeof fetch;
+    await readPageOne("/p");
+    await loadOlder("/p");
+    await readDetail(5);
+    expect(seen).toEqual([["/api/tasks/requests", "tok"], ["/api/tasks/requests", "tok"], ["/api/tasks/requests/5", "tok"]]);
   });
 });
 

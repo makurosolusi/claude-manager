@@ -3,8 +3,7 @@ import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
-import { getJson } from "@/lib/api.client.ts";
-import { REQUESTS_PATH } from "@/lib/requests.store.ts";
+import { readDetail } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -38,7 +37,7 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
 /** What opens under a row: loading, the error with Retry, or his messages, the steps and the journey. */
 export function RequestDetails({ row, hidePaths, now }: { row: RequestRow; hidePaths: boolean | undefined; now: number }) {
   const [allEvents, setAllEvents] = useState(false);
-  const read = useDockRead(() => getJson<RequestDetail>(`${REQUESTS_PATH}/${row.id}`), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
+  const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
   const t = REQUEST_WORDS();
   const d = read.data;
   if (!d) {

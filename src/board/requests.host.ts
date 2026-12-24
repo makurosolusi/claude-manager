@@ -85,7 +85,8 @@ function reading(db: Database, chatOf: ChatOf, now: number) {
     const built = buildJourney({ ...rows, now, history, times: new Map() });
     // A cancelled request with no steps was never done, though its own single step reads so.
     const journey: Journey = request.status === "cancelled" && !rows.steps.some((s) => s.status !== "cancelled") ? { ...built, steps: [], done: 0, total: 0 } : built;
-    return { journey, open, state: fateOf(request, viewOf(rows)) as RequestRow["state"] };
+    const verified = [...rows.runs.values()].some((runs) => runs.some((r) => r.outcome === "verified"));
+    return { journey, open, verified, state: fateOf(request, viewOf(rows)) as RequestRow["state"] };
   };
 }
 
@@ -96,16 +97,16 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       const m = db.query<{ managerId: string; text: string }, [number]>("SELECT manager_id AS managerId, text FROM task_inbox WHERE id = ?").get(e.id)!;
       return {
         key: `M:${e.id}`, id: null, managerId: m.managerId, chatOpen: chatOf(m.managerId) !== null, title: words(m.text), label: null, state: "received", status: null,
-        askedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, last: null,
+        askedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
       };
     }
     const task = getTask(db, e.id)!;
-    const { journey, open, state } = read(task, true);
+    const { journey, open, verified, state } = read(task, true);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     return {
       key: `T:${task.id}`, id: task.id, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
-      done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, last: journey.events[0] ?? null,
+      done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null,
     };
   };
 }

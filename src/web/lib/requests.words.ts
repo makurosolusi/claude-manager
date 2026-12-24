@@ -18,7 +18,7 @@ export const REQUEST_WORDS = words(
     open: (n: number) => `${fmtInt(n)} open`,
     state: {
       working: "Working", waiting: "Waiting for you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next",
-      received: "just received", checking: "Being checked", cancelled: "Stopped", later: "Put off", kept: "Kept for later",
+      received: "Received", checking: "Being checked", cancelled: "Stopped", later: "Put off", kept: "Kept for later",
     },
     checked: "done, checked", unchecked: "done, not double-checked",
     say: {
@@ -40,7 +40,7 @@ export const REQUEST_WORDS = words(
     open: (n) => `${fmtInt(n)} belum selesai`,
     state: {
       working: "Bekerja", waiting: "Menunggu Anda", done: "Selesai", stuck: "Macet", paused: "Dijeda", next: "Berikutnya",
-      received: "baru diterima", checking: "Sedang diperiksa", cancelled: "Dibatalkan", later: "Ditunda", kept: "Disimpan",
+      received: "Diterima", checking: "Sedang diperiksa", cancelled: "Dibatalkan", later: "Ditunda", kept: "Disimpan",
     },
     checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang",
     say: {
@@ -57,9 +57,10 @@ export const REQUEST_TONE: Record<RequestState, ToneKey> = {
   paused: "neutral", next: "neutral", received: "neutral", cancelled: "neutral", later: "neutral", kept: "neutral",
 };
 
-export const stateWord = (r: Pick<RequestRow, "state" | "unverified">): string => {
+export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked">): string => {
   const t = REQUEST_WORDS();
-  return r.state === "done" ? (r.unverified ? t.unchecked : t.checked) : t.state[r.state];
+  if (r.state !== "done") return t.state[r.state];
+  return r.unverified ? t.unchecked : r.checked ? t.checked : t.state.done;
 };
 
 /** An event in the page's language; the host's English sentence when it sends no key this page knows. */

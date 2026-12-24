@@ -1,10 +1,13 @@
 // What "Your requests" has read, one copy per project for the card, the drawer and the expanded view. A refresh reads page one
 // only: it never drops older days, moves the open row or folds anything.
 import { useSyncExternalStore } from "react";
-import type { RequestDay, RequestRow, RequestsPage } from "../../tasks/requests.types.ts";
-import { getJson } from "@/lib/api.client.ts";
+import type { RequestDay, RequestDetail, RequestRow, RequestsPage } from "../../tasks/requests.types.ts";
+// The task reads check the page token: a bare getJson is refused with 403.
+import { getJsonWithToken } from "@/lib/workspace.files.ts";
 
-export const REQUESTS_PATH = "/api/tasks/requests";
+const REQUESTS_PATH = "/api/tasks/requests";
+
+export const readDetail = (id: number): Promise<RequestDetail> => getJsonWithToken<RequestDetail>(`${REQUESTS_PATH}/${id}`);
 
 export const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** `YYYY-MM-DD` of a moment in the browser's time zone, as the host groups days. */
@@ -25,9 +28,13 @@ export interface RequestsState {
   earlierOpen: boolean;
   busy: boolean;
   moreFail: boolean;
+  /** Page one was read at least once: only then "no requests" is true. */
+  loaded: boolean;
+  /** The last read of page one failed. */
+  failed: boolean;
 }
 
-const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, busy: false, moreFail: false };
+const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, busy: false, moreFail: false, loaded: false, failed: false };
 const states = new Map<string, RequestsState>();
 const subs = new Set<() => void>();
 
@@ -60,7 +67,7 @@ export function takePage(project: string, page: RequestsPage, today = dayOf(Date
   const fresh = new Map(openEarlier.map((r) => [r.key, r]));
   const kept = s.days.filter((d) => d.day < from).map((d) => ({ ...d, rows: d.rows.map((r) => fresh.get(r.key) ?? r) }));
   const days = [...page.days, ...kept];
-  patchRequests(project, { days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today) } });
+  patchRequests(project, { loaded: true, failed: false, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today) } });
 }
 
 /** An older page joins at the bottom; its days are folded unless one is already the newest earlier day. */
@@ -72,13 +79,25 @@ export function takeOlder(project: string, page: RequestsPage, today = dayOf(Dat
   patchRequests(project, { days, next: page.next, older: true, opened: { ...s.opened, ...decide(s.opened, days, today) } });
 }
 
+/** Reads page one into the store; a failure is noted there and thrown on. */
+export async function readPageOne(project: string): Promise<RequestsPage> {
+  try {
+    const page = await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone() });
+    takePage(project, page);
+    return page;
+  } catch (err) {
+    patchRequests(project, { failed: true });
+    throw err;
+  }
+}
+
 /** "Show older": the next page, once at a time. */
 export async function loadOlder(project: string): Promise<void> {
   const { next, busy } = requestsState(project);
   if (!next || busy) return;
   patchRequests(project, { busy: true, moreFail: false });
   try {
-    takeOlder(project, await getJson<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone(), before: next }));
+    takeOlder(project, await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone(), before: next }));
     patchRequests(project, { busy: false });
   } catch (err) {
     console.warn(`requests: older page before ${next} failed: ${err instanceof Error ? err.message : String(err)}`);
