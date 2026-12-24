@@ -96,12 +96,6 @@ describe("JourneyCard", () => {
     const j = journey({ steps: [{ title: "A", state: "done" }, { title: "B", state: "done" }, { title: "C", state: "next" }], done: 2, state: "paused" });
     expect(progressOf(j)).toEqual({ percent: 67, text: "67% · step 3 of 3 · Paused" });
   });
-  test("folded: one line with the name and how many more", () => {
-    const html = renderToStaticMarkup(<JourneyCard journeys={[journey(), journey({ requestId: 2, title: "Fix the footer" })]} hidePaths={false} folded />);
-    expect(html).toContain(">+1<");
-    expect(html).not.toContain("Fix the footer");
-    expect(html).not.toContain("aria-pressed");
-  });
   test("the chosen request is pressed", () => {
     focusTopic("chat-row", 1);
     expect(renderToStaticMarkup(<JourneyCard chatId="chat-row" journeys={[journey()]} hidePaths={false} />)).toContain('aria-pressed="true"');

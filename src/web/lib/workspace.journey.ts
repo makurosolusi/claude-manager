@@ -70,6 +70,11 @@ export const stepsText = (j: Pick<Journey, "done" | "total" | "state">): string 
 /** Live work only: not finished, or still waiting on the owner. Also guards against an older host that still sends finished requests. */
 export const isLiveJourney = (j: Journey): boolean => j.waiting.length > 0 || (j.state !== "done" && !(j.total > 0 && j.done >= j.total));
 
+/** Whether he minimised the card to one line: one choice for every chat in this browser, open until he says otherwise. */
+const foldedCard = dismissedMark("browser", "cm-journey-folded");
+export const readFolded = (): boolean => foldedCard.get() === "1";
+export const saveFolded = (folded: boolean): void => void foldedCard.set(folded ? "1" : "0");
+
 /** The newest request he dismissed the card for, per chat. */
 const dismissedCard = (chatId: string) => dismissedMark("browser", `cm-journey-dismissed:${chatId}`);
 
