@@ -21,13 +21,13 @@ test("the view is selected only while Central's chat is open", () => {
 });
 
 test("the row is a labelled button with the title, subtitle and tint when selected", () => {
-  const html = renderToStaticMarkup(<CentralRow managers={LIST} chatId="c1" onNavigate={() => {}} editable />);
+  const html = renderToStaticMarkup(<CentralRow managers={LIST} chatId="c1" onNavigate={() => {}} />);
   expect(html).toContain("<button");
   expect(html).toContain(`>${CENTRAL_TITLE}<`);
   expect(html).toContain(CENTRAL_SUBTITLE);
   expect(html).toContain('aria-current="page"');
   expect(html).toContain(SELECTED);
-  const idle = renderToStaticMarkup(<CentralRow managers={[rec("m1")]} chatId="m1" onNavigate={() => {}} editable />);
+  const idle = renderToStaticMarkup(<CentralRow managers={[rec("m1")]} chatId="m1" onNavigate={() => {}} />);
   expect(idle).toContain('aria-label="Open Central (starts it)"');
   expect(idle).not.toContain("aria-current");
   expect(idle).not.toContain(SELECTED);

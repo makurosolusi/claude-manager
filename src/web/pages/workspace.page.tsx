@@ -4,7 +4,7 @@ import { ActiveChat } from "@/components/workspace.active.tsx";
 import { handOver } from "@/components/workspace.next.chat.tsx";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
-import { usePanelLink, useQuoteInsert, useSignIn } from "@/lib/chat.page.use.ts";
+import { useCentralRedirect, usePanelLink, useQuoteInsert, useSignIn } from "@/lib/chat.page.use.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { managerHash } from "@/lib/continue.session.ts";
 import { deleteBlock } from "@/lib/workspace.chats.clean.ts";
@@ -23,7 +23,7 @@ import { TerminalChat } from "@/components/workspace.terminal.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { chatHeader, isCentralChat } from "@/lib/central.ts";
+import { chatHeader, isCentralChat, isCentralRow } from "@/lib/central.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
@@ -80,19 +80,24 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const recents = useRecents(root?.id);
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   const restoring = !!lastChat && !recents.loaded;
+  // Central has its own page: a link to its chat goes there, and it is never remembered as a project's chat.
+  const managers = recents.all ?? recents.live;
+  const central = isCentralChat(chat, managers);
+  // Until the list is read, a link that jumps to a message waits: the chat would use the jump up before the page changes.
+  const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !recents.loaded);
   // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
-  const linkOnly = !!chat && !!roots && !roots.some((r) => r.id === rootId);
+  const linkOnly = !!chat && !central && !!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
   const finding = linkOnly && (!recents.loaded || !!ownRoot);
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
     if (!root || !roots || finding) return;
-    if (!bare) { rememberRoot(root.id); rememberChat(root.id, chat ?? null); return; }
+    if (!bare) { rememberRoot(root.id); rememberChat(root.id, central ? null : chat ?? null); return; }
     if (!lastChat || !recents.loaded) return;
-    // A chat that was deleted since is forgotten instead of opened.
-    if (recents.live.some((m) => m.id === lastChat)) location.replace(workspaceHref(root.id, lastChat));
+    // A chat that was deleted since is forgotten instead of opened, and so is Central's.
+    if (recents.live.some((m) => m.id === lastChat && !isCentralRow(m))) location.replace(workspaceHref(root.id, lastChat));
     else rememberChat(root.id, null);
-  }, [root?.id, roots, bare, chat, lastChat, recents.loaded, finding]);
+  }, [root?.id, roots, bare, chat, central, lastChat, recents.loaded, finding]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
@@ -150,7 +155,6 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const tidyAct: Act = (what, run, then) => { setHeaderFailure(null); void settle(run, { onChanged: recents.reload, then, onFail: (e) => setHeaderFailure(SAY().couldnt(what, whyOf(e))) }); };
   const tidy = useChatCleanup(tidyAct, { root: root?.id, chatId: chat, onChanged: recents.reload, fail: setHeaderFailure, leave: () => { location.hash = workspaceHref(root?.id); } });
   const { doc: sidebar, apply } = useSidebarDoc();
-  const central = isCentralChat(chat, recents.all ?? recents.live);
   const chatMenu = (): ComponentProps<typeof WorkspaceFrame>["chat"] => {
     if (!chat || termId || !chatActionsShown(place)) return undefined;
     const details = managerHash(chat);
@@ -175,7 +179,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
-  else if (!roots || restoring || finding || awaitingOpen) body = <ConnectingSkeleton />;
+  else if (!roots || restoring || finding || awaitingOpen || toCentral) body = <ConnectingSkeleton />;
   else if (tasksTab) body = <TasksPanel place="full" params={params}>{tasksView}</TasksPanel>;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.

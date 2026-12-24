@@ -1,7 +1,7 @@
 import { words } from "../../lang/lang.ts";
 import { centralOf } from "../../host/central.rules.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
-import { hashHref } from "./hash.route.ts";
+import { hashHref, withParams } from "./hash.route.ts";
 import { apiJson } from "./workspace.files.ts";
 
 // Client side of Central (T-854): find it in the managers list, open it (POST /api/central finds or starts it), and its chat link.
@@ -29,6 +29,15 @@ export const isCentralRow = (m: { central?: true; agent?: string } | null | unde
 /** True when `chatId` is Central's chat in `managers`. */
 export const isCentralChat = (chatId: string | null | undefined, managers: readonly { id: string; central?: true; agent?: string }[]): boolean =>
   !!chatId && managers.some((m) => m.id === chatId && isCentralRow(m));
+
+/** What only the Workspace shows (the Tasks view, the files panel): an address that asks for one of these stays there. */
+const WORKSPACE_ONLY = ["view", "tasks", "file", "entry"];
+
+/** Where a Workspace address that names Central's chat belongs (Central's page, same params without the project), or null to stay. */
+export function centralRedirect(params: URLSearchParams, managers: Parameters<typeof isCentralChat>[1]): string | null {
+  if (!isCentralChat(params.get("chat"), managers) || WORKSPACE_ONLY.some((k) => params.has(k))) return null;
+  return withParams({ path: "/central", params }, { root: undefined });
+}
 
 /** The Workspace header of a chat: Central's reads "Central" with no project before it (it belongs to none); others keep theirs. */
 export const chatHeader = (central: boolean, title: string, project: string | undefined): { title: string; project: string | undefined } =>

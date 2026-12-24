@@ -25,7 +25,6 @@ export function centralRowView(managers: readonly ManagerRecord[], chatId: strin
 interface Props {
   managers: readonly ManagerRecord[]; chatId: string | undefined;
   /** Called after the hash changed to Central's page (closes the drawer on a phone). */ onNavigate: () => void;
-  /** Not read: Central's page says when a read-only dashboard cannot start it. */ editable: boolean;
 }
 
 export function CentralRow({ managers, chatId, onNavigate }: Props) {
