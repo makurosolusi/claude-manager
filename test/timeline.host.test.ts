@@ -234,6 +234,8 @@ describe("tasks.timeline", () => {
       expect(plan).toMatch(/SEARCH (task_history|task_runs|owner_questions|h) /);
       expect(plan).not.toMatch(/SCAN (task_history|task_runs|owner_questions|h)\b/);
     }
+    const cancelled = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${TIMELINE_SQL.closedAt}`).all("[1]").map((r) => r.detail).join("\n");
+    expect(cancelled).toContain("SEARCH h USING INDEX task_history_task (task_id=?)");
   });
 });
 
@@ -259,6 +261,55 @@ describe("tasks.timeline.projects", () => {
     s.ask("shown");
     s.ask("secret work", NOW - DAY, "-secret", "/secret");
     expect(timelineProjects(s.db, RANGE, ["/secret"]).projects.map((p) => p.place.name)).toEqual(["p"]);
+  });
+
+  test("still open counts only what existed in the range", () => {
+    const s = setup();
+    s.add("in the range", NOW - DAY);
+    s.add("made after it", NOW + 2 * DAY);
+    expect(timelineProjects(s.db, { ...RANGE, kind: "tasks" }, []).projects).toMatchObject([{ open: 1 }]);
+    expect(s.page({ kind: "tasks" }).counts.open).toBe(1);
+  });
+
+  test("a project whose timeline has rows is never left out", () => {
+    const s = setup();
+    const range = { kind: "tasks" as const, from: NOW - 30 * DAY, to: NOW - 10 * DAY };
+    const dropped = s.add("dropped inside", NOW - 60 * DAY, { project: "-a", cwd: "/a" });
+    s.move(dropped.id, "cancelled", NOW - 20 * DAY);
+    const through = s.add("closed after", NOW - 60 * DAY, { project: "-b", cwd: "/b" });
+    s.move(through.id, "done", NOW - DAY);
+    const gone = s.add("closed before", NOW - 60 * DAY, { project: "-c", cwd: "/c" });
+    s.move(gone.id, "cancelled", NOW - 40 * DAY);
+    expect(timelineProjects(s.db, range, []).projects).toEqual([
+      { place: { root: "/a", name: "a" }, asked: 0, finished: 0, open: 0 },
+      { place: { root: "/b", name: "b" }, asked: 0, finished: 0, open: 0 },
+    ]);
+  });
+
+  test("a cancelled row keeps its cancel time after a later edit", () => {
+    const s = setup();
+    const t = s.add("dropped early", NOW - 90 * DAY);
+    s.move(t.id, "cancelled", NOW - 60 * DAY);
+    s.db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [NOW - DAY, t.id]);
+    expect(s.page({ kind: "tasks" })).toMatchObject({ rows: [], counts: { cancelled: 0 } });
+    expect(timelineProjects(s.db, { ...RANGE, kind: "tasks" }, []).projects).toEqual([]);
+    const then = s.page({ kind: "tasks", from: NOW - 70 * DAY, to: NOW - 50 * DAY });
+    expect(then.rows.map((r) => r.closedAt)).toEqual([NOW - 60 * DAY]);
+  });
+
+  test("done rows say whether the work was double-checked", () => {
+    const s = setup();
+    const unchecked = s.add("unchecked");
+    const checked = s.add("checked");
+    const step = s.add("its step", NOW - DAY, { parentId: checked.id });
+    const bare = s.add("bare");
+    s.run(step.id, NOW - 500, NOW - 400);
+    for (const t of [unchecked, checked, step, bare]) s.move(t.id, "done");
+    s.db.run("UPDATE tasks SET unverified = 1 WHERE id = ?", [unchecked.id]);
+    const rows = new Map(s.page({ kind: "tasks" }).rows.map((r) => [r.id, r]));
+    const said = (b: { unverified?: true; checked?: true }) => [b.unverified, b.checked];
+    expect([unchecked, checked, bare].map((t) => said(rows.get(t.id)!))).toEqual([[true, undefined], [undefined, true], [undefined, undefined]]);
+    expect(said(rows.get(checked.id)!.steps[0]!)).toEqual([undefined, true]);
   });
 
   test.if(process.platform === "darwin" || process.platform === "win32")("two spellings of one folder are one project", () => {

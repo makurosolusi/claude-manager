@@ -28,13 +28,15 @@ export interface TimelineRead {
   more: () => Promise<void>;
 }
 
-type Further = { rows: TimelineRow[]; next: string | null };
+/** The pages read after page one, and how many they are. */
+type Further = { rows: TimelineRow[]; next: string | null; pages: number };
 
-/** A row that moved between pages shows once, as page one has it now. */
+/** A row that moved between pages shows once, as the earlier page has it. */
 function joined(page: TimelinePage, further: Further | undefined): TimelinePage {
   if (!further) return page;
-  const fresh = new Set(page.rows.map((r) => r.id));
-  return { ...page, rows: [...page.rows, ...further.rows.filter((r) => !fresh.has(r.id))], next: further.next };
+  const seen = new Set<number>();
+  const rows = [...page.rows, ...further.rows].filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  return { ...page, rows, next: further.next };
 }
 
 /** For one project, kind and span: the caller remounts (by `key`) when any of them changes. `live`: the span holds now. */
@@ -42,22 +44,45 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
   const key = state ?? "";
   // Page one per state: a late answer for a state he has left never shows under the one he picked.
   const pages = useRef(new Map<string, TimelinePage>());
-  const first = useDockRead(async () => {
-    // A narrowed answer holds no open rows: a stretch first read with a state picked reads the whole page once as well.
-    const [page, whole] = await Promise.all([
-      readTimeline(project, kind, span, undefined, state),
-      state && !pages.current.has("") ? readTimeline(project, kind, span) : null,
-    ]);
-    if (whole) pages.current.set("", whole);
-    pages.current.set(key, page);
-    return page;
-  }, { on: true, ms: live ? TIMELINE_POLL_MS : 0, key });
-  const [further, setFurther] = useState<ReadonlyMap<string, Further>>(new Map());
+  const further = useRef(new Map<string, Further>());
+  // A poll and `more` take turns: each starts from the pages the other left.
+  const turns = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = <T,>(run: () => Promise<T>): Promise<T> => {
+    const mine = turns.current.then(run, run);
+    turns.current = mine;
+    return mine;
+  };
+  /** Page one of a state, and as many further pages as were loaded for it, from its new cursor on. */
+  const readState = async (picked: TimelineFilter | undefined) => {
+    const page = await readTimeline(project, kind, span, undefined, picked);
+    const loaded = further.current.get(picked ?? "")?.pages ?? 0;
+    const under: Further = { rows: [], next: page.next, pages: 0 };
+    while (under.pages < loaded && under.next) {
+      const got = await readTimeline(project, kind, span, under.next, picked);
+      under.rows.push(...got.rows);
+      under.next = got.next;
+      under.pages++;
+    }
+    return { key: picked ?? "", page, under };
+  };
+  const first = useDockRead(() => inTurn(async () => {
+    // A narrowed answer holds no open rows: with a state picked the rows without one are read as well.
+    const read = await Promise.all([readState(state), ...(state ? [readState(undefined)] : [])]);
+    // Swapped only once all of it is read, so a row never drops out in between.
+    for (const r of read) {
+      pages.current.set(r.key, r.page);
+      if (r.under.pages) further.current.set(r.key, r.under);
+      else further.current.delete(r.key);
+    }
+    return read[0]!.page;
+  }), { on: true, ms: live ? TIMELINE_POLL_MS : 0, key });
+  // The pages live in refs, so `more` says when they grew.
+  const [, setGrown] = useState(0);
   const [moreFail, setMoreFail] = useState<{ key: string; fail: ReadFail } | null>(null);
   const [loading, setLoading] = useState(false);
   const of = (k: string): TimelinePage | null => {
     const page = pages.current.get(k);
-    return page ? joined(page, further.get(k)) : null;
+    return page ? joined(page, further.current.get(k)) : null;
   };
   const page = of(key);
   const more = async () => {
@@ -65,8 +90,14 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
     setLoading(true);
     setMoreFail(null);
     try {
-      const got = await readTimeline(project, kind, span, page.next, state);
-      setFurther((f) => new Map(f).set(key, { rows: [...(f.get(key)?.rows ?? []), ...got.rows], next: got.next }));
+      await inTurn(async () => {
+        const cursor = of(key)?.next;
+        if (!cursor) return;
+        const got = await readTimeline(project, kind, span, cursor, state);
+        const under = further.current.get(key);
+        further.current.set(key, { rows: [...(under?.rows ?? []), ...got.rows], next: got.next, pages: (under?.pages ?? 0) + 1 });
+        setGrown((n) => n + 1);
+      });
     } catch (e) {
       setMoreFail({ key, fail: failOf(e) });
     } finally {
