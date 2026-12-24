@@ -22,6 +22,11 @@ export interface KnownFile {
   hash: string;
 }
 
+/** What the index holds: its projects, each document's piece count and each task's `hash:count`, the last two by `idOf`. */
+export interface Held { projects: Set<string>; files: Map<string, number>; tasks: Map<string, string> }
+
+export const idOf = (project: string, ref: string): string => `${project}\0${ref}`;
+
 export interface MemoryQuery {
   /** Each word matches the start of a word of the title or the text. One wording per query: each is ranked as its own list. */
   words: readonly string[];

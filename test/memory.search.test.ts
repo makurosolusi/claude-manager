@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,11 +6,14 @@ import { addNote } from "../src/brain/brain.memory.ts";
 import { applyOps } from "../src/brain/brain.ops.ts";
 import { readBrain, writeBrain } from "../src/brain/brain.store.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
-import { MemoryIndex, memoryDbPath } from "../src/memory/memory.index.ts";
+import { MemoryIndex, memoryDbPath, memoryKey } from "../src/memory/memory.index.ts";
 import { fuse, type Candidate, type HitSource } from "../src/memory/memory.rank.ts";
 import { memorySearch, type MemorySearchRequest } from "../src/memory/memory.search.ts";
+import { MemoryService } from "../src/memory/memory.service.ts";
 import { ChatIndex, chatsDbPath } from "../src/search/search.index.ts";
 import { SAID_START } from "../src/search/search.said.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { upsertTask } from "../src/tasks/tasks.store.ts";
 
 let root = "";
 let project = "";
@@ -41,7 +44,7 @@ const said = (session: string, cwd: string, role: "user" | "assistant", text: st
 
 const task = (cwd: string, ref: string, title: string, text: string) => {
   const index = MemoryIndex.open()!;
-  index.replaceTask(cwd, ref, [{ title, text, at: 1, cwd, state: "open", hash: ref }]);
+  index.replaceTask(memoryKey(cwd), ref, [{ title, text, at: 1, cwd, state: "open", hash: ref }]);
   index.close();
 };
 
@@ -110,6 +113,56 @@ test("without or with a broken document index the other sources answer and it sa
   writeFileSync(memoryDbPath(), "not a database ".repeat(500));
   writeFileSync(chatsDbPath(), "not a database ".repeat(500));
   expect(ask("kettle")).toMatchObject({ hits: [{ ref: id }], reading: true });
+});
+
+test("what the reader of another process read is found under the same project, and only then is it complete", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q", project]).exitCode).toBe(0);
+  mkdirSync(join(project, "docs"));
+  writeFileSync(join(project, "docs", "a.md"), "# Kettle\ndescale the kettle");
+  const tasks = join(root, "tasks.db");
+  const db = openTasksDb(tasks);
+  const { id } = upsertTask(db, { project: projectKeyOf(project), cwd: project, title: "Buy a kettle", source: "owner" }, "owner", 10).task;
+  db.close();
+  MemoryIndex.open()!.close();
+  expect(ask("kettle")).toEqual({ hits: [], reading: true });
+  const service = new MemoryService({ folders: () => [project], hidden: () => [], path: memoryDbPath(), tasks });
+  try {
+    await service.pass();
+  } finally {
+    service.stop();
+  }
+  // Where the file system ignores letter case, the folder may be asked for spelled differently.
+  const asked = process.platform === "darwin" ? project.replace(/project$/, "Project") : project;
+  const result = ask("kettle", { projects: [asked] });
+  expect(result.reading).toBeUndefined();
+  expect(result.hits.map((h) => [h.source, h.ref, h.project]).sort()).toEqual([["document", "docs/a.md", asked], ["task", `T-${id}`, asked]]);
+});
+
+test("a finished reading with nothing to hold is complete", () => {
+  const index = MemoryIndex.open()!;
+  expect(index.markRead()).toBe(true);
+  index.close();
+  expect(ask("kettle")).toEqual({ hits: [] });
+});
+
+test("with chats off nothing said in a chat comes back, the owner's words included", async () => {
+  const id = await note("the kettle note");
+  said("s1", project, "user", "the kettle of the owner");
+  said("s2", project, "assistant", "the kettle of the agent");
+  expect(refs("kettle").sort()).toEqual([id, "s1/m1", "s2/m1"].sort());
+  expect(refs("kettle", { chats: false })).toEqual([id]);
+  expect(refs("kettle", { chats: false, sources: ["owner", "chat"] })).toEqual([id]);
+  const logged = spyOn(console, "error");
+  writeFileSync(chatsDbPath(), "not a database ".repeat(500));
+  ask("kettle", { chats: false });
+  expect(logged.mock.calls.flat().join("\n")).not.toContain("chats");
+  logged.mockRestore();
+});
+
+test("narrowing the kinds still fills the limit", async () => {
+  for (let i = 0; i < 3; i++) said(`a${i}`, project, "assistant", "kettle boils");
+  for (let i = 0; i < 50; i++) said(`b${i}`, project, "user", "kettle boils");
+  expect(refs("kettle boils", { sources: ["chat"], limit: 3 }).sort()).toEqual(["a0/m1", "a1/m1", "a2/m1"]);
 });
 
 test("odd text is only words", async () => {

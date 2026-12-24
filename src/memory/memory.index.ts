@@ -2,9 +2,10 @@ import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
+import { projectKeyOf } from "../host/pins.ts";
 import { isBusy, remove } from "../search/search.index.ts";
 import { searchWords } from "../search/search.types.ts";
-import type { KnownFile, MemoryFound, MemoryQuery, MemorySource, Piece } from "./memory.types.ts";
+import { idOf, type Held, type KnownFile, type MemoryFound, type MemoryQuery, type MemorySource, type Piece } from "./memory.types.ts";
 
 // memory.db: a search index over project documents and tasks, never the truth. Delete it and it is built again.
 
@@ -13,7 +14,7 @@ const FILE_MODE = 0o600;
 const BUSY_MS = 50;
 /** A tool call asks from its own process, where no page waits. */
 const ASK_BUSY_MS = 1000;
-const VERSION = 1;
+const VERSION = 2;
 /** A match in the title counts this many times one in the text. */
 const TITLE_WEIGHT = 5;
 /** Words of one query that are looked for. */
@@ -31,9 +32,19 @@ const SCHEMA = [
     INSERT INTO items_fts (items_fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text); END`,
   `CREATE TABLE IF NOT EXISTS files (
     project TEXT NOT NULL, path TEXT NOT NULL, mtime INTEGER NOT NULL, size INTEGER NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (project, path))`,
+  "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 ];
+/** The `meta` row saying everything was read once. */
+const READ_MARK = "read";
 
 export const memoryDbPath = (): string => join(appDir(), "memory.db");
+
+/** The project of a folder as memory.db names it, for the writer and every reader. */
+export function memoryKey(folder: string): string {
+  const key = projectKeyOf(folder);
+  // These file systems ignore letter case, and the same folder arrives spelled both ways.
+  return process.platform === "darwin" || process.platform === "win32" ? key.toLowerCase() : key;
+}
 
 const versionOf = (db: Database): number => db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version;
 
@@ -158,6 +169,31 @@ export class MemoryIndex {
       }
     }
     return removed;
+  }
+
+  /** Records that everything was read once; false while another process writes. */
+  markRead(): boolean {
+    return this.write("mark the first full pass", () => {
+      this.db.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [READ_MARK, new Date().toISOString()]);
+    });
+  }
+
+  /** Whether a full pass ever finished for this file; without it a missing hit is no proof. */
+  isRead(): boolean {
+    return this.db.query("SELECT 1 FROM meta WHERE key = ?").get(READ_MARK) !== null;
+  }
+
+  held(): Held {
+    const out: Held = { projects: new Set(), files: new Map(), tasks: new Map() };
+    for (const r of this.db.query<{ project: string }, []>("SELECT project FROM items UNION SELECT project FROM files").all()) out.projects.add(r.project);
+    const rows = this.db.query<{ project: string; source: MemorySource; ref: string; n: number; hash: string }, []>(
+      "SELECT project, source, ref, count(*) AS n, min(hash) AS hash FROM items GROUP BY project, source, ref",
+    ).all();
+    for (const r of rows) {
+      if (r.source === "task") out.tasks.set(idOf(r.project, r.ref), `${r.hash}:${r.n}`);
+      else out.files.set(idOf(r.project, r.ref), r.n);
+    }
+    return out;
   }
 
   /** The refs of the tasks held for a project. */
