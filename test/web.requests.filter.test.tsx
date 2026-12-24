@@ -124,6 +124,21 @@ describe("the filtered view", () => {
     load();
     expect(requestsState("/p").filter).toBe("working");
   });
+  test("another chip starts the list at its top; a refresh keeps the place", async () => {
+    globalThis.fetch = (async () => session()) as unknown as typeof fetch;
+    load();
+    const box = mount();
+    await settle();
+    const list = (box.firstChild as HTMLElement).lastChild as HTMLElement;
+    list.scrollTop = 80;
+    flushSync(load);
+    await settle();
+    expect(list.scrollTop).toBe(80);
+    flushSync(() => press(box, "Working1"));
+    await settle();
+    expect(requestsState("/p").filter).toBe("working");
+    expect(list.scrollTop).toBe(0);
+  });
   test("when nothing matches: one line and Show all, the chosen chip stays", () => {
     load();
     chooseFilter("/p", "stuck");

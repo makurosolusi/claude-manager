@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
 import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
@@ -38,6 +38,11 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
   const [notice, setNotice] = useState<ReturnType<typeof nextNotice> | null>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
   const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
+  const scroller = useRef<HTMLDivElement>(null);
+  // Another filter is another list: it starts at its top.
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [s.filter]);
   const write = !readOnly && !noWrite;
   const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
   const filtered = s.filter !== "all";
@@ -54,7 +59,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && <FilterChips counts={counts} filter={s.filter} onPick={(f) => chooseFilter(project, f)} />}
-      <div className={cn("@container flex min-w-0 flex-col gap-2", scroll && "max-h-112 overflow-y-auto")}>
+      <div ref={scroller} className={cn("@container flex min-w-0 flex-col gap-2", scroll && "max-h-112 overflow-y-auto")}>
         {earlier.length > 0 && (
           <div className="min-w-0 text-xs font-medium">
             <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}>{t.earlier(earlier.length)}</Fold>
