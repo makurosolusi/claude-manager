@@ -56,7 +56,7 @@ describe("settings registry", () => {
     expect(at("copy-select").section).toBe("general");
     expect(at("managerApprovals").section).toBe("protection");
     expect(ENTRIES.filter((e) => e.advanced).map((e) => e.id).sort()).toEqual(
-      ["allowedHosts", "allowedOrigins", "brainMirrorToAutoMemory", "browserHistoryDays", "dashboardHost", "dashboardPort", "feedbackUrl", "hostMaxManagers", "logDetail", "managerApprovalGraceMin", "nodes.escalateAfterMin", "notifyCommand", "terminalInput"]);
+      ["allowedHosts", "allowedOrigins", "brainMirrorToAutoMemory", "browserHistoryDays", "dashboardHost", "dashboardPort", "feedbackUrl", "hostMaxManagers", "logDetail", "managerApprovalGraceMin", "memoryLatelyHidden", "nodes.escalateAfterMin", "notifyCommand", "terminalInput"]);
     expect(at("hostMaxManagers").help).toContain("Auto for this machine");
     expect(at("ownerLanguage").label).toBe("Managers write to me in");
   });

@@ -3,7 +3,7 @@ import { SOUND_ID_RE, SOUND_KEYS, SOUND_VOLUME_RANGE } from "../sounds/sounds.ty
 import { NAME_STYLES, type NameStyle } from "./config.namestyle.ts";
 import type { Config } from "./config.store.ts";
 import {
-  MANAGERS_DEFAULTS, MANAGERS_RANGES, OWNER_CALLED_RE, OWNER_LANGUAGE_RE, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
+  LATELY_KINDS, MANAGERS_DEFAULTS, MANAGERS_RANGES, OWNER_CALLED_RE, OWNER_LANGUAGE_RE, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type LatelyKind, type ManagersSettings, type TerminalInput,
 } from "./config.managers.ts";
 
 // Validation of the managers keys; re-exported by config.managers.ts. Only used inside functions, so the import cycle is safe.
@@ -31,7 +31,7 @@ const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isS
 export function managersSettings(config: Partial<Config>): { settings: ManagersSettings; warnings: string[] } {
   const raw = config as Record<string, unknown>;
   const warnings: string[] = [];
-  const settings: ManagersSettings = { ...MANAGERS_DEFAULTS, allowedHosts: [], allowedOrigins: [] };
+  const settings: ManagersSettings = { ...MANAGERS_DEFAULTS, allowedHosts: [], allowedOrigins: [], memoryLatelyHidden: [] };
   const bad = (key: string, why: string) => warnings.push(`${key}: ${why}; using ${JSON.stringify(MANAGERS_DEFAULTS[key as keyof ManagersSettings])}`);
 
   for (const key of Object.keys(MANAGERS_RANGES) as NumKey[]) {
@@ -89,5 +89,10 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   }
   const approvals = raw.managerApprovals;
   if (approvals !== undefined) typeof approvals === "boolean" ? (settings.managerApprovals = approvals) : bad("managerApprovals", "must be a boolean");
+  const lately = raw.memoryLatelyHidden;
+  if (lately !== undefined) {
+    if (Array.isArray(lately) && lately.every((k) => LATELY_KINDS.includes(k as LatelyKind))) settings.memoryLatelyHidden = lately as LatelyKind[];
+    else bad("memoryLatelyHidden", `must be an array of ${LATELY_KINDS.join(", ")}`);
+  }
   return { settings, warnings };
 }

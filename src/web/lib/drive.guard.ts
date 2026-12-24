@@ -14,7 +14,7 @@ export const OWNER_ROUTES = [
  * server code (node:fs), so the dashboard keeps this copy; test/web.drive.guard.test.ts fails when the two differ.
  */
 export const OWNER_ONLY_KEYS: readonly string[] = [
-  "logDetail", "autoUpdate", "claudePath", "notifyCommand", "managerApprovals", "managerApprovalGraceMin", "nodes.escalateAfterMin", "feedbackUrl",
+  "logDetail", "autoUpdate", "claudePath", "notifyCommand", "managerApprovals", "managerApprovalGraceMin", "memoryLatelyHidden", "nodes.escalateAfterMin", "feedbackUrl",
   "telegram.enabled", "telegram.kinds", "telegram.quietHours", "telegram.summaryEveryMin", "telegram.managerId", "telegram.screenshots",
   "telegram.screenshotDirs", "telegram.screenshotDefaults", "telegram.reminders", "telegram.morning", "voice.enabled", "voice.baseUrl", "voice.model",
   "speech.auto", "speech.listen", "speech.speak", "speech.live", "speech.monthlyCapUsd", "speech.primary.listen", "speech.primary.speak", "speech.models.listen.openai",

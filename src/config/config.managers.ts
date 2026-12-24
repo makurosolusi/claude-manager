@@ -58,7 +58,12 @@ export interface ManagersSettings {
   browserHistoryDays: number;
   /** Which pool new generated names come from: English (default) or Indonesian. Existing names stay. */
   nameStyle: NameStyle;
+  /** Lines of "what the owner did lately" he removed (src/brain/brain.lately.ts). */
+  memoryLatelyHidden: LatelyKind[];
 }
+
+export const LATELY_KINDS = ["projects", "requests", "questions", "answer"] as const;
+export type LatelyKind = (typeof LATELY_KINDS)[number];
 
 export type TerminalInput = "loopback" | "paired";
 
@@ -93,6 +98,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   managerApprovalGraceMin: 2,
   browserHistoryDays: 30,
   nameStyle: "en",
+  memoryLatelyHidden: [],
 };
 
 /** 2-40 letters, spaces or hyphens: a BCP-47 tag or a plain name, never text that could carry instructions. */

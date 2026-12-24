@@ -190,6 +190,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("managers", "drive", "Keep going", "A manager that stops with open tasks and nothing running is nudged to continue (at most every 20 minutes).", ["drive", "idle", "tasks", "nudge", "wake", "keep managers going"]),
   cfg("managers", "hostMaxManagers", "Managers at once", "How many managers may run at the same time. Auto for this machine.", ["limit", "concurrency"], ADV),
   cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory"], ADV),
+  cfg("managers", "memoryLatelyHidden", "Lately lines left out", "Lines of what you did lately that managers are not told.", ["brain", "memory", "lately"], ADV),
 
   said("protection", { id: "protection", section: "protection", label: "", help: "", keywords: ["policy", "preset", "sleep", "authority", "permissions", "izin", "tidur", "wewenang", "kebijakan"], store: "policy", scope: "machine", gate: "write" }),
   said("managerApprovals", cfg("protection", "managerApprovals", "", "", ["approve", "approval", "permission", "worker", "helper", "sleep", "setuju", "izin", "pembantu", "tidur"])),

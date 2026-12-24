@@ -62,6 +62,7 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   browserHistoryDays: { type: "int", summary: "Days a closed browser session's log and page thumbnails are kept (1-365)", applies: "now" },
   nameStyle: { type: "text", values: ["en", "id"], summary: "Language of new generated names (manager call names, terminal names): en English (default) or id Indonesian; existing names stay", applies: "now" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
+  memoryLatelyHidden: { type: "list", summary: "Lines of what you did lately that managers are not told: projects, requests, questions, answer", applies: "now", ownerOnly: "the dashboard" },
 };
 /** What a managers key is now; a sound as the event really plays it. */
 function managersValue(c: Config, key: keyof typeof MANAGER_KEYS): unknown {
