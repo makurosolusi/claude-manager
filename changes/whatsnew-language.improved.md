@@ -1,1 +1,1 @@
-[Open What's new](#/whatsnew), the update notice and the notes on Protection now speak your language.
+**What's new speaks your language.** So do the update notice and the notes on Protection. [Open What's new](#/whatsnew)

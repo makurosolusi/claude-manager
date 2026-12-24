@@ -1,1 +1,1 @@
-Your managers ask once, in the chat, what to call you (a title, your first name, or just "you") and never guess; change it any time in [Settings](#/settings/general?focus=ownerAddress).
+**Your managers ask what to call you.** Once, in the chat: a title, your first name, or just "you"; they never guess, and you can change it any time. [Open Settings](#/settings/general?focus=ownerAddress)

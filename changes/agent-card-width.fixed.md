@@ -1,1 +1,1 @@
-[Agent cards](#/agents) use their full width: the short description and the "Preset" mark are no longer cut off.
+**Agent cards use their full width.** The short description and the "Preset" mark are no longer cut off. [Open Agents](#/agents)

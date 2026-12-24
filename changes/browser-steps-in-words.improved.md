@@ -1,1 +1,1 @@
-The browser card and the search box ([Open Workspace](#/workspace)) now speak your language, the card says in words what an agent last did in the browser, the Activity page says what each browser step did and where, and a normal shutdown no longer shows up as a problem.
+**Browser steps are told in words.** The browser card says what an agent last did, Activity says what each step did and where, the card and the search box speak your language, and a normal shutdown no longer shows up as a problem. [Open Workspace](#/workspace)

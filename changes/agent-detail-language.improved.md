@@ -1,1 +1,1 @@
-[Open Agents](#/agents) and click one: its page now speaks your language too.
+**The page of an agent speaks your language.** Click any agent to see it. [Open Agents](#/agents)
