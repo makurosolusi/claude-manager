@@ -1,0 +1,1 @@
+A browser that is still running stays listed as yours: closing one no longer starts it again unseen, a browser that lost its entry is picked up again, and your own browsers are no longer labelled as a test copy.

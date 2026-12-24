@@ -1,12 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditBrowser, driverOf } from "./browser.audit.ts";
-import { closeSession, sweepLeftovers } from "./browser.close.ts";
+import { closeSession, DAEMON_MARK, sweepLeftovers } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { sweepDownloads } from "./browser.downloads.ts";
 import { purgeHistory } from "./browser.history.ts";
-import { browserDir, shotsDir } from "./browser.paths.ts";
-import { readSessions, type StoredSession } from "./browser.registry.ts";
+import { OWNER_AGENT } from "./browser.owner.ts";
+import { binDir, browserDir, shotsDir } from "./browser.paths.ts";
+import { adoptSession, readSession, readSessions, type StoredSession } from "./browser.registry.ts";
+import { BLANK_URL, OWNER_KEY } from "./browser.session.ts";
 
 /** A session with no action for this long, and the owner not in control (or owner-started with no agent attached), is closed. */
 export const IDLE_CLOSE_MS = 15 * 60_000;
@@ -58,6 +60,43 @@ function daemonRunning(id: string, deps: BrowserDeps): boolean {
   if (!existsSync(file)) return false;
   const pid = Number.parseInt(readFileSync(file, "utf8").trim(), 10);
   return Number.isInteger(pid) && pid > 0 && deps.pidAlive(pid);
+}
+
+const PID_FILE_RE = /^(b-[a-z0-9]{1,8}-\d+)\.pid$/;
+/** What a daemon that died without a close leaves besides .lock and .target. */
+const DEAD_FILES = ["pid", "sock", "config", "version"];
+
+/** The record of a recovered daemon: what is not known is left at the careful default, and idle closes it as usual. */
+function recovered(id: string, daemonPid: number, startedAt: number, now: number): StoredSession {
+  const own = id.startsWith(`b-${OWNER_KEY}-`);
+  return {
+    id, owner: { callerId: null, agent: own ? OWNER_AGENT : "agent", task: "" }, profile: "default", clone: null, streamPort: null, daemonPid,
+    createdAt: startedAt, lastBeat: now, lastAction: "open", acting: null, url: BLANK_URL, control: own ? "owner" : "agent", attention: null, headed: false, adopted: true,
+    ...(own && { startedBy: "owner" as const, attached: null, controlBy: "dashboard:recovered", ownerSince: now }),
+  };
+}
+
+/**
+ * Daemons in our runtime folder with no session record. A live one that runs our own binary gets its record back under
+ * its own id; a dead one has its files removed. One just started is left for a later pass.
+ */
+async function recoverOrphans(deps: BrowserDeps): Promise<void> {
+  if (!existsSync(deps.abHome())) return;
+  for (const f of readdirSync(deps.abHome())) {
+    const id = PID_FILE_RE.exec(f)?.[1];
+    if (!id || /^b-(?:probe|check)-/.test(id) || readSession(id)) continue;
+    const file = join(deps.abHome(), f);
+    const startedAt = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (startedAt === undefined) continue;
+    const pid = Number.parseInt(readFileSync(file, "utf8").trim(), 10);
+    if (!daemonRunning(id, deps)) {
+      for (const ext of DEAD_FILES) rmSync(join(deps.abHome(), `${id}.${ext}`), { force: true });
+      sweepLeftovers(id, deps);
+    } else if (deps.now() - startedAt >= LAUNCH_GRACE_MS && (await deps.psCommand(pid)).includes(join(binDir(), DAEMON_MARK))) {
+      const rec = recovered(id, pid, startedAt, deps.now());
+      if (adoptSession(rec)) auditBrowser({ verb: "open", decision: "allow", session: id, profile: rec.profile, agent: rec.owner.agent, target: rec.url, callerId: null, by: driverOf(rec), note: "recovered" });
+    }
+  }
 }
 
 /** agent-browser's .lock and .target files for sessions of ours that are no longer registered (a close leaves them). */
@@ -113,6 +152,7 @@ export async function reap(deps: BrowserDeps, o: { throttleSweeps?: boolean } = 
     }
   }
   if (o.throttleSweeps && sweptRecently(deps.now())) return { closed, failed, shots: 0, downloads: 0, history: 0 };
+  await recoverOrphans(deps);
   const live = readSessions().map((s) => s.id);
   sweepOrphanFiles(new Set(live), deps);
   await deps.profiles.sweepClones(live);
