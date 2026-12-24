@@ -95,6 +95,7 @@ const DONE: readonly string[] = [
   "components/browser.tile.tsx",
   "components/browser.zoom.tsx",
   "components/central.handoffs.tsx",
+  "components/central.news.tsx",
   "components/central.projects.tsx",
   "components/central.side.tsx",
   "components/chat.attachments.delete.tsx",
