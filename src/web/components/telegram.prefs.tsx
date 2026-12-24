@@ -7,6 +7,7 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { managerLabel } from "@/lib/needs.group.ts";
+import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { managerChoices, putTelegramSetting, recoveryText, setAfk, TELEGRAM_HOST_DOWN_TEXT, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
 
 // The Telegram channel once it is set up: who gets the owner's messages, which kinds go out, quiet hours, AFK, Unpair and Replace token.
@@ -31,7 +32,8 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
   const [error, setError] = useState<string | null>(null);
   const [confirmUnpair, setConfirmUnpair] = useState(false);
   const [quiet, setQuiet] = useState<readonly string[]>(settings.quietHours?.split("-") ?? DEFAULT_QUIET);
-  const ids = { target: useId(), from: useId(), to: useId(), afk: useId() };
+  const ids = { target: useId(), from: useId(), to: useId(), afk: useId(), apps: useId() };
+  const { local } = useDashboardPlace();
   const choices = managerChoices(useApi<ManagersReply>("/api/managers").data);
   const managers = choices === "host-down" ? [] : choices;
   const save = (fn: () => Promise<unknown>) => fn().then(onChange, (err: unknown) => setError(recoveryText(err)));
@@ -79,6 +81,14 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
           aria-describedby={`${ids.afk}-help`} onChange={(e) => save(() => setAfk(e.target.checked))} />
       </Row>
       <p id={`${ids.afk}-help`} className="pb-2 text-xs text-muted-foreground">While away, every kind you picked goes to Telegram even with the dashboard open.</p>
+      <Row label="Close idle apps from Telegram" id={ids.apps}>
+        <input id={ids.apps} type="checkbox" role="switch" className="size-5 accent-primary" disabled={disabled || local !== true} checked={settings.closeApps}
+          aria-describedby={`${ids.apps}-help`} onChange={(e) => save(() => putTelegramSetting("closeApps", e.target.checked))} />
+      </Row>
+      <p id={`${ids.apps}-help`} className="pb-2 text-xs text-muted-foreground">
+        Two taps in your private chat close an idle app on this computer; never forced, unsaved work may be lost.
+        {local === false && " You can change this only on the computer that runs claude-manager."}
+      </p>
       <div className="flex flex-wrap gap-2 pt-3">
         <Button type="button" variant="outline" disabled={disabled} onClick={onReplaceToken}>Replace token</Button>
         {status.owner && <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirmUnpair(true)}>Unpair</Button>}
