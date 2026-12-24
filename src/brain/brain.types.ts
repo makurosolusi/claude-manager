@@ -40,10 +40,26 @@ export interface BrainItem {
   refs?: BrainRef[];
   /** Id of the first piece of the note this item was split from: a continuation, never a task card on its own. */
   cont?: string;
+  /** Calendar days (YYYY-MM-DD) the note holds from and until, both included. */
+  since?: string;
+  until?: string;
+  /** Where it came from: `inbox#<n>`, `T-<n>` or `chat:<session id>/<message id>`. */
+  from?: string;
 }
 
-/** A note rolled out of `section`. */
-export type ArchivedItem = BrainItem & { section: BrainSectionId };
+/** A note rolled out of `section`. `replacedBy` is set when another note replaced it; only this archived copy has it. */
+export type ArchivedItem = BrainItem & { section: BrainSectionId; replacedBy?: string };
+
+export const isDay = (s: unknown): boolean => {
+  if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const at = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(s);
+};
+
+export const isNoteFrom = (s: unknown): boolean => typeof s === "string" && /^(inbox#\d+|T-\d+|chat:[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64})$/.test(s);
+
+/** Whether a note still holds on `today` (YYYY-MM-DD): not replaced and not past its `until`. */
+export const isValid = (note: { until?: string; replacedBy?: string }, today: string): boolean => !note.replacedBy && !(note.until && note.until < today);
 
 export type BrainSections = Record<BrainSectionId, BrainItem[]>;
 
@@ -56,15 +72,17 @@ export interface Brain {
 /**
  * One change. `add`/`update`/`remove`/`done` come from models and owners; `pin` and `restore` are owner-only
  * (`restore` puts an exact item back at `index`, replacing one with the same id: it is how inverses undo).
+ * `replace` archives note `id` as replaced by the current note `by` of the same project.
  * `why` on a decision `add` is appended as ": why <why>". `section` on id ops is optional and only checked when given.
  */
 export type BrainOp =
-  | { op: "add"; section: BrainSectionId; text: string; why?: string; /** Owner only. */ pinned?: boolean; /** Summarizer: suggest it for every project. */ global?: boolean; by?: string; refs?: BrainRef[]; /** Honored for the owner, or with a resolved record id in `rid`. */ ver?: boolean; rid?: string }
+  | { op: "add"; section: BrainSectionId; text: string; why?: string; /** Owner only. */ pinned?: boolean; /** Summarizer: suggest it for every project. */ global?: boolean; by?: string; refs?: BrainRef[]; /** Honored for the owner, or with a resolved record id in `rid`. */ ver?: boolean; rid?: string; since?: string; until?: string; from?: string }
+  | { op: "replace"; id: string; by: string; section?: BrainSectionId }
   | { op: "update"; id: string; text: string; section?: BrainSectionId }
   | { op: "remove"; id: string; section?: BrainSectionId }
   | { op: "done"; id: string; section?: BrainSectionId }
   | { op: "pin"; id: string; pinned: boolean; section?: BrainSectionId }
-  | { op: "restore"; section: BrainSectionId; item: BrainItem; index: number };
+  | { op: "restore"; section: BrainSectionId; item: BrainItem; index: number; /** Undo of a `replace`: undoing this restore replaces the note again. */ replacedBy?: string };
 
 export interface BrainOpRejection {
   op: BrainOp;

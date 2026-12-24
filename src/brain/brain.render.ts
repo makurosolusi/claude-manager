@@ -1,6 +1,6 @@
 // brain.md <-> Brain. Node-free. Item text never holds a newline or a comment marker (brain.ops sanitizes it),
 // so one line per bullet with a trailing `<!-- ... -->` parses back exactly.
-import { BRAIN_SECTIONS, BRAIN_TITLES, emptySections, type Brain, type BrainItem, type BrainItemSrc, type BrainSectionId } from "./brain.types.ts";
+import { BRAIN_SECTIONS, BRAIN_TITLES, emptySections, isDay, isNoteFrom, type Brain, type BrainItem, type BrainItemSrc, type BrainSectionId } from "./brain.types.ts";
 
 const HEADER_RE = /^<!-- claude-manager brain v1 seq:(\d+) -->$/;
 const BULLET_RE = /^- (.*?)(?: <!-- (.*?) -->)?$/;
@@ -14,6 +14,9 @@ function meta(item: BrainItem): string {
   if (item.by) parts.push(`by:${item.by}`);
   if (item.ver) parts.push("ver:y");
   if (item.cont) parts.push(`cont:${item.cont}`);
+  if (item.since) parts.push(`since:${item.since}`);
+  if (item.until) parts.push(`until:${item.until}`);
+  if (item.from) parts.push(`from:${item.from}`);
   for (const r of item.refs ?? []) parts.push(`ref:${r.p}@${r.h}`);
   return parts.join(" ");
 }
@@ -40,6 +43,9 @@ function parseMeta(raw: string | undefined): Partial<BrainItem> {
     else if (tok.startsWith("by:")) m.by = tok.slice(3);
     else if (tok === "ver:y") m.ver = true;
     else if (/^cont:b\d+$/.test(tok)) m.cont = tok.slice(5);
+    else if (tok.startsWith("since:") && isDay(tok.slice(6))) m.since = tok.slice(6);
+    else if (tok.startsWith("until:") && isDay(tok.slice(6))) m.until = tok.slice(6);
+    else if (tok.startsWith("from:") && isNoteFrom(tok.slice(5))) m.from = tok.slice(5);
     else if (tok.startsWith("ref:") && tok.lastIndexOf("@") > 4) m.refs = [...(m.refs ?? []), { p: tok.slice(4, tok.lastIndexOf("@")), h: tok.slice(tok.lastIndexOf("@") + 1) }];
   }
   return m;
@@ -76,6 +82,9 @@ export function parseBrain(text: string): Brain {
     if (m.by) item.by = m.by;
     if (m.ver) item.ver = true;
     if (m.cont) item.cont = m.cont;
+    if (m.since) item.since = m.since;
+    if (m.until) item.until = m.until;
+    if (m.from) item.from = m.from;
     if (m.refs) item.refs = m.refs;
     if (item.id) seen.add(item.id);
     else pending.push(item);

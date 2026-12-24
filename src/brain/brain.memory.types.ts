@@ -26,6 +26,13 @@ export interface MemoryItem {
   /** Project notes: checked by the owner or a resolved record. */
   ver?: true;
   refs?: BrainRef[];
+  /** Calendar days (YYYY-MM-DD) the note holds from and until, both included. */
+  since?: string;
+  until?: string;
+  /** Where it came from: `inbox#<n>`, `T-<n>` or `chat:<session id>/<message id>`. */
+  from?: string;
+  /** Id of the note that replaced this one. */
+  replacedBy?: string;
   /** Set at injection time only: a ref's file changed since the note was written. */
   stale?: true;
   /** Set at injection time only: tasks this pending note names that are no longer open. */
