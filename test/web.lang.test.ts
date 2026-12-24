@@ -584,6 +584,7 @@ const DONE: readonly string[] = [
   "lib/workspace.worktree.ts",
   "pages/agent-detail.page.tsx",
   "pages/agents.page.tsx",
+  "pages/job-detail.page.tsx",
   "pages/jobs.page.tsx",
   "pages/logs.page.tsx",
   "pages/notes.page.tsx",
