@@ -1,5 +1,6 @@
-import { Circle, CircleCheck, ListChecks, LoaderCircle } from "lucide-react";
+import { Circle, CircleCheck, ListChecks } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Face } from "@/components/workspace.team.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -11,9 +12,9 @@ const SAY = words(
   { plan: "Plan", owner: (who: string) => `Owner: ${who}`, pending: "To do", in_progress: "In progress", completed: "Done" },
   { plan: "Rencana", owner: (who) => `Pemilik: ${who}`, pending: "Belum dikerjakan", in_progress: "Sedang dikerjakan", completed: "Selesai" },
 );
-const STATUS: Record<PlanStatus, { icon: typeof Circle; tone: string }> = {
+/** The step in progress has the activity picture instead. */
+const STATUS: Record<Exclude<PlanStatus, "in_progress">, { icon: typeof Circle; tone: string }> = {
   pending: { icon: Circle, tone: "text-muted-foreground" },
-  in_progress: { icon: LoaderCircle, tone: "text-tone-info-fg motion-safe:animate-spin" },
   completed: { icon: CircleCheck, tone: "text-tone-success-fg" },
 };
 
@@ -33,14 +34,15 @@ export function PlanCard({ items, speaker, working, pool }: { items: PlanItem[];
       </header>
       <ol className="flex flex-col divide-y">
         {items.map((it) => {
-          const s = STATUS[it.status];
+          const s = it.status === "in_progress" ? null : STATUS[it.status];
           const owner = it.owner ? personaFor(it.owner, pool).nickname : speakerName(speaker);
           return (
             <li key={it.id} className="flex min-w-0 items-start gap-2.5 px-3 py-2 text-sm">
-              <s.icon aria-label={t[it.status]}className={cn("mt-0.5 size-4 shrink-0", s.tone)} />
+              {s ? <s.icon aria-label={t[it.status]}className={cn("mt-0.5 size-4 shrink-0", s.tone)} />
+                : <span role="img" aria-label={t.in_progress} className="mt-0.5 inline-flex shrink-0"><ActMark act="think" size={16} /></span>}
               <span className={cn("min-w-0 flex-1 break-words", it.status === "completed" && "text-muted-foreground line-through decoration-muted-foreground/50")}>{it.text}</span>
               <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" title={t.owner(owner)}>
-                {it.owner ? <Face role={it.owner} size={20} working={working.has(it.owner)} /> : <SpeakerFace speaker={speaker} size={20} />}
+                {it.owner ? <Face role={it.owner} size={20} working={!!s && working.has(it.owner)} /> : <SpeakerFace speaker={speaker} size={20} />}
                 <span className="max-sm:sr-only">{owner}</span>
               </span>
             </li>

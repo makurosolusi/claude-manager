@@ -11,6 +11,7 @@ import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
 import { WorkerTree } from "@/components/workspace.worker.tree.tsx";
 import { WorkerRelay } from "@/components/workspace.worker.relay.tsx";
+import { actOfTool } from "@/lib/act.ts";
 import { noteReason } from "@/lib/chat.tool.line.ts";
 import { fmtTokens } from "@/lib/format.ts";
 import { listWorkers, workerAction, workerErrorText } from "@/lib/workers.client.ts";
@@ -107,7 +108,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
   return (
     <SideView place={place} label={t.view(nick)} overlayWidth="w-[min(480px,100vw)]">
       <header className="flex items-start gap-3 border-b p-3">
-        <Face role={w.type} size={32} working={state === "working"} />
+        <Face role={w.type} size={32} act={state === "working" ? actOfTool(group?.lastTool ?? w.lastTool) : undefined} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 className="truncate text-sm font-semibold">{nick} <span className="font-normal text-muted-foreground">· {w.type}</span></h2>
           <p className="truncate text-xs text-muted-foreground">{taskText(workerLabel(w), hidePaths)}</p>

@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Circle, CircleAlert, CircleCheck, CirclePause, LoaderCircle, ScanSearch, X, type LucideIcon } from "lucide-react";
+import { ChevronRight, Circle, CircleCheck, CirclePause, ScanSearch, X, type LucideIcon } from "lucide-react";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { JourneyTimeline } from "@/components/workspace.journey.timeline.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import type { Act } from "@/lib/act.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { taskWhy } from "@/lib/host.words.ts";
@@ -24,15 +26,17 @@ const SAY = words(
   },
 );
 
-/** Icon and tone per step state; the word beside it carries the meaning, the colour only backs it up. */
-const STEP: Record<JourneyStepState, { icon: LucideIcon; tone: string }> = {
+/** The picture per step state: an activity's own, else an icon; the word beside it carries the meaning. */
+const STEP: Record<JourneyStepState, { act: Act } | { icon: LucideIcon; tone: string }> = {
   done: { icon: CircleCheck, tone: "text-tone-success-fg" },
-  now: { icon: LoaderCircle, tone: "text-tone-info-fg motion-safe:animate-spin" },
+  now: { act: "think" },
   checking: { icon: ScanSearch, tone: "text-tone-info-fg" },
   next: { icon: Circle, tone: "text-muted-foreground" },
-  waiting: { icon: CirclePause, tone: "text-tone-warning-fg" },
-  stuck: { icon: CircleAlert, tone: "text-tone-danger-fg" },
+  waiting: { act: "you" },
+  stuck: { act: "failed" },
 };
+/** The activity of the whole request, for its slim line; other states keep a plain dot. */
+const HEAD_ACT: Partial<Record<Journey["state"], Act>> = { working: "think", waiting: "you", stuck: "failed" };
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 /** The card never grows past this share of the screen (less on phones); a long journey scrolls inside it. */
@@ -83,6 +87,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
   const eta = timeText(j);
   const tone = JOURNEY_TONE[j.state];
   const waiting = j.waiting.length > 0;
+  const headAct = waiting ? "you" : HEAD_ACT[j.state];
   const others = list.filter((x) => x !== j);
   const dismiss = () => {
     if (!chatId) return;
@@ -98,7 +103,8 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
         <button type="button" aria-expanded={open && !thin} aria-controls={bodyId} onClick={() => (thin ? setPeek(true) : setOpen((o) => !o))}
           className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", thin ? THIN : "min-h-9 py-1 max-sm:min-h-11", FOCUS, "focus-visible:-outline-offset-2")}>
           <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && !thin && "rotate-90")} />
-          <LiveDot tone={tone} pulse={j.state === "working"} label={journeyWord(j.state)} />
+          {headAct ? <span role="img" aria-label={journeyWord(waiting ? "waiting" : j.state)} className="inline-flex shrink-0"><ActMark act={headAct} size={12} /></span>
+            : <LiveDot tone={tone} pulse={false} label={journeyWord(j.state)} />}
           <span className={cn("min-w-0 flex-1 truncate", thin ? "text-xs text-muted-foreground" : "text-sm")}>{mask(j.title)}</span>
           {!thin && (
             <>
@@ -138,7 +144,7 @@ export function JourneyCard({ journeys, hidePaths, onAnswer, chatId, defaultOpen
               const v = STEP[s.state];
               return (
                 <li key={`${i}:${s.title}`} aria-current={s.state === "now" ? "step" : undefined} className={cn("flex min-w-0 items-start gap-2 text-sm", s.state === "next" && "text-muted-foreground")}>
-                  <v.icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", v.tone)} />
+                  {"act" in v ? <ActMark act={v.act} size={16} className="mt-0.5" /> : <v.icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", v.tone)} />}
                   <span className="min-w-0 flex-1 break-words">
                     <span className={cn(s.state === "now" && "font-medium")}>{mask(s.title)}</span>
                     <span className="text-xs text-muted-foreground"> · {stepWord(s.state)}{s.who ? ` · ${s.who}` : ""}</span>
