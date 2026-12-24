@@ -28,7 +28,7 @@ const publish = (next: StoreRows) => {
 const patch = (list: readonly ManagerRow[], m: ManagerRow): ManagerRow[] =>
   list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? { ...x, ...m } : x)) : [...list, m];
 
-/** Starts the one fetch + visible-only poll for the first subscriber and stops them with the last; `status` frames patch rows and a waiting one refetches at once. */
+/** Starts the one fetch + visible-only poll for the first subscriber and stops them with the last; `status` frames patch rows and a waiting one refetches at once. The rows stay after the last one, so the next page shows them while it reads. */
 export function subscribeManagerRows(socket: ManagersSocket, listener: () => void, deps: StoreDeps = {}): () => void {
   listeners.add(listener);
   if (!stop) {
@@ -50,7 +50,7 @@ export function subscribeManagerRows(socket: ManagersSocket, listener: () => voi
   }
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) { stop?.(); stop = null; rows = null; gen++; }
+    if (listeners.size === 0) { stop?.(); stop = null; gen++; }
   };
 }
 
@@ -60,5 +60,6 @@ export const getManagerRows = (): StoreRows => rows;
 export function useManagerRows(): StoreRows {
   const socket = useManagersSocket();
   const sub = useCallback((fn: () => void) => subscribeManagerRows(socket, fn), [socket]);
-  return useSyncExternalStore(sub, getManagerRows, getManagerRows);
+  // A server render has no page before it: held rows only while somebody is reading them.
+  return useSyncExternalStore(sub, getManagerRows, () => (listeners.size ? rows : null));
 }
