@@ -69,6 +69,16 @@ const DONE: readonly string[] = [
   "components/approval.question.tsx",
   "components/bgshell.drawer.tsx",
   "components/break.button.tsx",
+  "components/browser.downloads.tsx",
+  "components/browser.history.detail.tsx",
+  "components/browser.history.filters.tsx",
+  "components/browser.history.list.tsx",
+  "components/browser.history.steps.tsx",
+  "components/browser.history.timeline.tsx",
+  "components/browser.history.tsx",
+  "components/browser.profiles.tsx",
+  "components/browser.record.tsx",
+  "components/browser.steps.tsx",
   "components/chat.attachments.delete.tsx",
   "components/chat.attachments.select.tsx",
   "components/chat.bubble.tsx",
@@ -406,6 +416,8 @@ const DONE: readonly string[] = [
   "lib/approval.shell.ts",
   "lib/approval.summary.ts",
   "lib/brain.model.ts",
+  "lib/browser.activity.ts",
+  "lib/browser.history.view.ts",
   "lib/browser.labels.ts",
   "lib/chat.draft.saver.ts",
   "lib/chat.draft.use.ts",
@@ -560,6 +572,8 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 const ALLOWED: Record<string, readonly string[]> = {
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
+  // A CSS media query, never shown.
+  "components/browser.history.detail.tsx": ["not all and (min-width: 64rem)"],
   // Status words the code compares (shown through `status` in the table), and the name of the hash.
   "lib/agents.owner.ts": ["Active", "Off", "Unknown", "sha256 9"],
   // "port" is the Indonesian word too.

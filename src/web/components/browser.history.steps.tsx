@@ -6,6 +6,12 @@ import { collapseRows, stepFacts } from "@/components/browser.steps.tsx";
 import { stepLabel } from "@/lib/browser.labels.ts";
 import { cn } from "@/lib/cn.ts";
 import { stillsOf } from "@/lib/use.browser.steps.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { none: "This session saved no steps.", steps: "Steps", openAfter: (label: string) => `Open the page after: ${label}` },
+  { none: "Sesi ini tidak menyimpan langkah apa pun.", steps: "Langkah", openAfter: (label) => `Buka halaman setelah: ${label}` },
+);
 
 const DOT = { ok: "bg-tone-success", error: "bg-tone-danger", denied: "bg-tone-warning" } as const;
 const TINT = { ok: "", error: "bg-tone-danger-bg/50", denied: "bg-tone-warning-bg/50" } as const;
@@ -15,10 +21,11 @@ export function HistorySteps({ rows }: { rows: readonly StepRow[] }) {
   const [open, setOpen] = useState<number | null>(null);
   const stills = stillsOf(rows);
   const show = (r: StepRow) => { const i = stills.findIndex((s) => s.n === r.n); if (i >= 0) setOpen(i); };
-  if (rows.length === 0) return <p className="text-sm text-muted-foreground">This session saved no steps.</p>;
+  const t = SAY();
+  if (rows.length === 0) return <p className="text-sm text-muted-foreground">{t.none}</p>;
   return (
     <>
-      <ol aria-label="Steps" className="flex flex-col">
+      <ol aria-label={t.steps} className="flex flex-col">
         {collapseRows(rows).map(({ row, count }) => {
           const label = stepLabel(row);
           const facts = stepFacts({ ms: row.ms, net: row.net, pageErr: row.pageErr });
@@ -31,7 +38,7 @@ export function HistorySteps({ rows }: { rows: readonly StepRow[] }) {
                 <p className="text-xs text-muted-foreground tabular-nums"><time dateTime={new Date(row.ts).toISOString()}>{clock(row.ts)}</time>{facts && ` · ${facts}`}</p>
               </div>
               {row.thumb && (
-                <button type="button" onClick={() => show(row)} aria-label={`Open the page after: ${label}`} className="flex-none rounded focus-ring">
+                <button type="button" onClick={() => show(row)} aria-label={t.openAfter(label)} className="flex-none rounded focus-ring">
                   <Thumb url={thumbUrl(row.session, row.thumb)} alt="" />
                 </button>
               )}

@@ -6,8 +6,20 @@ import { dayGroups, OUTCOME_TONE } from "@/lib/browser.history.view.ts";
 import { driverOf, type BrowserDriver } from "@/lib/browser.who.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { fmtDuration, fmtTime, plural } from "@/lib/format.ts";
+import { fmtDuration, fmtInt, fmtTime, plural } from "@/lib/format.ts";
 import { clock } from "@/components/browser.history.timeline.tsx";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    requests: (n: number) => plural(n, "failed request"), errors: (n: number) => plural(n, "page error"), loops: (n: number) => `loop stopped ${n}×`,
+    noPage: "No page", steps: (n: number) => plural(n, "step"), pictures: (n: number) => plural(n, "picture"), lastActivity: "Last activity",
+  },
+  {
+    requests: (n) => `${fmtInt(n)} permintaan gagal`, errors: (n) => `${fmtInt(n)} error halaman`, loops: (n) => `perulangan dihentikan ${n}×`,
+    noPage: "Tanpa halaman", steps: (n) => `${fmtInt(n)} langkah`, pictures: (n) => `${fmtInt(n)} gambar`, lastActivity: "Aktivitas terakhir",
+  },
+);
 
 /** A listed session: the saved summary plus whether it is open now. */
 export type Listed = HistorySession & { live: boolean };
@@ -15,8 +27,10 @@ export type Listed = HistorySession & { live: boolean };
 export type HistoryManager = Pick<ManagerRow, "id" | "callName" | "agent" | "animal" | "cwd">;
 
 /** What went wrong in a session, in a few words: "2 failed requests", "1 page error", "loop stopped 3×"; empty when nothing did. */
-export const problems = (s: Pick<HistorySession, "net" | "pageErr" | "loops">): string[] =>
-  [s.net > 0 && plural(s.net, "failed request"), s.pageErr > 0 && plural(s.pageErr, "page error"), s.loops > 0 && `loop stopped ${s.loops}×`].filter((v): v is string => !!v);
+export const problems = (s: Pick<HistorySession, "net" | "pageErr" | "loops">): string[] => {
+  const t = SAY();
+  return [s.net > 0 && t.requests(s.net), s.pageErr > 0 && t.errors(s.pageErr), s.loops > 0 && t.loops(s.loops)].filter((v): v is string => !!v);
+};
 
 /** The date-time of a moment in the dashboard's one date format. */
 export const whenText = (ts: number): string => fmtTime(new Date(ts).toISOString());
@@ -45,6 +59,7 @@ interface ListProps { sessions: readonly Listed[]; managers: readonly HistoryMan
 
 /** The sessions by day, one button each: outcome, driver, first place, last-activity time (the day groups and order follow it), length and step count, and what went wrong. */
 export function HistoryList({ sessions, managers, openId, onOpen, now }: ListProps) {
+  const t = SAY();
   return (
     <div className="flex flex-col gap-3">
       {dayGroups(sessions, now).map((g) => (
@@ -54,15 +69,15 @@ export function HistoryList({ sessions, managers, openId, onOpen, now }: ListPro
             {g.sessions.map((s) => {
               const bad = problems(s);
               const driver = driverOf(s.by, managers, s.agent);
-              const place = placeLabel(s.firstTarget || s.lastTarget) || "No page";
+              const place = placeLabel(s.firstTarget || s.lastTarget) || t.noPage;
               return (
                 <li key={s.id}>
                   <button type="button" aria-pressed={openId === s.id} onClick={() => onOpen(s.id)}
-                    aria-label={`${driver.call}, ${outcomeLabel(s.outcome)}, ${place}, ${plural(s.actions, "step")}, ${fmtDuration(s.durationMs)}`}
+                    aria-label={`${driver.call}, ${outcomeLabel(s.outcome)}, ${place}, ${t.steps(s.actions)}, ${fmtDuration(s.durationMs)}`}
                     className="flex min-h-11 w-full min-w-0 flex-col gap-1 px-3 py-2.5 text-left hover:bg-accent/60 aria-pressed:bg-tone-info-bg focus-ring-inset">
-                    <span className="flex min-w-0 items-center gap-2 text-sm"><DriverName driver={driver} className="flex-1" /><span className="flex-none text-xs text-muted-foreground tabular-nums" title="Last activity">{clock(s.lastTs)}</span></span>
+                    <span className="flex min-w-0 items-center gap-2 text-sm"><DriverName driver={driver} className="flex-1" /><span className="flex-none text-xs text-muted-foreground tabular-nums" title={t.lastActivity}>{clock(s.lastTs)}</span></span>
                     <span className="flex min-w-0 items-center gap-2"><OutcomePill outcome={s.outcome} /><span className="truncate text-xs text-foreground">{place}</span></span>
-                    <span className="text-xs text-muted-foreground tabular-nums">{plural(s.actions, "step")} · {fmtDuration(s.durationMs)}{s.thumbs > 0 && ` · ${plural(s.thumbs, "picture")}`}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{t.steps(s.actions)} · {fmtDuration(s.durationMs)}{s.thumbs > 0 && ` · ${t.pictures(s.thumbs)}`}</span>
                     {bad.length > 0 && <span className="text-xs font-medium text-tone-danger-fg">{bad.join(" · ")}</span>}
                   </button>
                 </li>

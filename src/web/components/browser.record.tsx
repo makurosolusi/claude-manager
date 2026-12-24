@@ -2,6 +2,12 @@ import { useState } from "react";
 import { Video } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { call, whyOf } from "@/lib/managers.client.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { length: "Recording length", secs: (n: number) => `${n} s`, busy: (n: number) => `Recording ${n} s…`, record: "Record", saved: (summary: string) => `Saved: ${summary}` },
+  { length: "Lama rekaman", secs: (n) => `${n} dtk`, busy: (n) => `Merekam ${n} dtk…`, record: "Rekam", saved: (summary) => `Tersimpan: ${summary}` },
+);
 
 /** The lengths the picker offers, in seconds; the owner's click is the order, so 60 needs no more (the CLI allows 120). */
 export const RECORD_CHOICES: readonly number[] = [5, 10, 30, 60];
@@ -34,13 +40,14 @@ export function RecordButton({ id, disabled }: { id: string; disabled?: boolean 
       setBusy(false);
     }
   };
+  const t = SAY();
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <select aria-label="Recording length" value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))} className="h-8 rounded-md border border-input bg-background px-1 text-xs max-sm:h-11">
-        {RECORD_CHOICES.map((n) => <option key={n} value={n}>{n} s</option>)}
+      <select aria-label={t.length} value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))} className="h-8 rounded-md border border-input bg-background px-1 text-xs max-sm:h-11">
+        {RECORD_CHOICES.map((n) => <option key={n} value={n}>{t.secs(n)}</option>)}
       </select>
-      <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden />{busy ? `Recording ${seconds} s…` : "Record"}</Button>
-      {clip && <a href={clipHref(clip.path)} target="_blank" rel="noreferrer" className="text-xs underline">Saved: {clip.summary}</a>}
+      <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden />{busy ? t.busy(seconds) : t.record}</Button>
+      {clip && <a href={clipHref(clip.path)} target="_blank" rel="noreferrer" className="text-xs underline">{t.saved(clip.summary)}</a>}
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
     </span>
   );
