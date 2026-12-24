@@ -73,14 +73,14 @@ async function serve(key: string, thumb: ThumbFor | null): Promise<Response> {
   if (!path) return fail(HTTP.notFound, MISSING.removed);
   const line = lineAt(path, Number(m[2]));
   if (!line) return fail(HTTP.notFound, MISSING.unreadable);
-  let entry: { message?: { content?: unknown } };
+  let entry: { message?: { content?: unknown }; attachment?: { prompt?: unknown } }; // a message read mid-turn keeps its pictures in `attachment.prompt`
   try {
     entry = JSON.parse(line.toString("utf8"));
   } catch (err) {
     console.error(`attachments: transcript ${m[1]} line at ${m[2]} is not JSON: ${(err as Error).message}`);
     return fail(HTTP.notFound, MISSING.unreadable);
   }
-  const found = imagesOfContent(entry.message?.content)[Number(m[3])];
+  const found = imagesOfContent(entry.message?.content ?? entry.attachment?.prompt)[Number(m[3])];
   return found ? image(new Uint8Array(Buffer.from(found.data, "base64")), CACHE.transcript) : fail(HTTP.notFound, MISSING.removed);
 }
 

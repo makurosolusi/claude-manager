@@ -9,6 +9,7 @@ import { explicitRef } from "../tasks/tasks.link.ts";
 import { parentOf } from "../tasks/tasks.mirror.ts";
 import { peerText } from "./peer.message.ts";
 import { takeBlockMarks, type TopicMark } from "./topic.mark.ts";
+import { queuedTurn } from "./transcript.queued.ts";
 import { IMAGE_MARK, toolImagesOf, userImagesOf } from "./transcript.images.ts";
 
 /** Bytes read per backwards step; a page never needs the whole file in memory. */
@@ -27,6 +28,8 @@ const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export interface UiMessage {
   /** Entry uuid, or `offset:<n>` when the entry has none. */
   id: string;
+  /** On an assistant row: the API's `message.id`, the same live and after a reload. */
+  mid?: string;
   /** `notice`: a row nobody said (a compaction); readers of what was said leave it out. */
   role: "user" | "assistant" | "notice";
   ts: string | null;
@@ -137,6 +140,10 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
   const queued = e.attachment?.type === "queued_command";
   const peer = e.type === "user" || queued ? peerText(queued ? e.attachment.origin : e.origin, cut) : null;
   if (peer) return showUserText ? { id, role: "user", ts, text: peer, tools: [] } : null;
+  if (queued) {
+    const turn = queuedTurn(e);
+    return turn ? toMessage(turn, offset, showUserText, sessionId) : null;
+  }
   if (e.type === "user") {
     const said = userText(e);
     if (said === null || LOCAL_OUTPUT_RE.test(said)) return null;
@@ -161,7 +168,8 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
     return { id: b.id as string, name: b.name as string, input: k ? { [k]: String(i[k]).slice(0, STEP_INPUT_MAX) } : {}, ...taskOf(b) };
   });
   const kept = marks.filter((m) => m.at < MAX_TEXT_CHARS);
-  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), ...(kept.length ? { marks: kept } : {}), tools,...(agents.length ? { agents } : {}), ...(steps.length ? { steps } : {}) } : null;
+  const mid = str(e.message?.id);
+  return text || tools.length ? { id, ...(mid ? { mid } : {}), role: "assistant", ts, text: cut(text),...(kept.length ? { marks: kept } : {}), tools,...(agents.length ? { agents } : {}), ...(steps.length ? { steps } : {}) } : null;
 }
 
 /** `{ task }` when a tool call names one: `task: T-n` or `parent: T-n` in what it says, else the task a filing merges into. */
@@ -221,6 +229,7 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
     // Tool results come after their call in the file, so reading backwards meets them first; their images wait here for the step.
     const toolImages = new Map<string, AttachmentRef[]>();
     let skipped = 0;
+    const userIds = new Set<string>(); // a message that waited and also has a user line shows once
     let cursor: number | null = end;
     let carry = Buffer.alloc(0); // bytes of a line whose start is further back
     let pos = end;
@@ -234,8 +243,10 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
       } catch {
         msg = null; // a bad line is counted in `skipped`, not fatal
       }
-      if (msg) found.push(msg);
-      else skipped++;
+      if (msg && !(msg.role === "user" && userIds.has(msg.id))) {
+        if (msg.role === "user") userIds.add(msg.id);
+        found.push(msg);
+      } else skipped++;
       cursor = offset;
       return found.length >= limit;
     };
