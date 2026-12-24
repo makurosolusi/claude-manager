@@ -54,6 +54,7 @@ export const UI_ICON = {
 const TOOL_ICON: Record<string, LucideIcon> = {
   Read: FileText, Edit: FilePen, MultiEdit: FilePen, Write: FilePlus, NotebookEdit: NotebookPen, Bash: SquareTerminal,
   Agent: Bot, Task: Bot, WebSearch: Globe, WebFetch: Download, Grep: TextSearch, Glob: FolderSearch, TodoWrite: ListTodo,
+  AskUserQuestion: CircleHelp, ExitPlanMode: ListTodo,
 };
 const MCP_PREFIX = "mcp__";
 

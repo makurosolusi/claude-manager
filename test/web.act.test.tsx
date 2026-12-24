@@ -41,7 +41,8 @@ describe("the now line", () => {
   const all: TurnFacts = { writing: false, approvals: [approval], calls: [call("Bash", { description: "Run the tests" })], workers: [helper] };
   test("first match: you, then the step, then the helpers, then thinking", () => {
     expect(nowOf(all)).toMatchObject({ act: "you", detail: "permission: running a command" });
-    expect(nowOf({ ...all, approvals: [{ ...approval, status: "allowed" } as Approval] })).toEqual({ act: "run", detail: "Run the tests", since: 1000 });
+    expect(nowOf({ ...all, approvals: [{ ...approval, status: "allowed" } as Approval] })).toEqual({ act: "run", since: 1000 });
+    expect(nowOf({ ...all, approvals: [], calls: [call("ExitPlanMode")] })).toEqual({ act: "you", detail: "your OK on its plan", since: 1000 });
     expect(nowOf({ ...all, approvals: [], calls: [call("Agent", { subagent_type: "coder" })] })).toMatchObject({ act: "helpers", count: 1, names: ["Cody"] });
     expect(nowOf({ ...all, approvals: [], calls: [], workers: [] })).toEqual({ act: "think" });
     expect(nowOf({ ...all, approvals: [], calls: [call("Read", {}, "done")], workers: null })).toEqual({ act: "think", detail: "preparing the next step" });

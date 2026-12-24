@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
 import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
-import { ReloadNotice, RELOAD_TEXT } from "../src/web/components/whatsnew.toast.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { ReloadNotice } from "../src/web/components/whatsnew.toast.tsx";
 
 // test-only fakes: a server whose build the test sets, a clock, and a sessionStorage map.
 function fake(over: Partial<BuildEnv> = {}) {
@@ -198,7 +199,15 @@ describe("takeScroll", () => {
 });
 
 test("ReloadNotice shows the text and one Reload button", () => {
-  const html = renderToStaticMarkup(ReloadNotice({ onReload: () => {}, onClose: () => {} }));
-  expect(html).toContain(RELOAD_TEXT);
+  const render = () => renderToStaticMarkup(ReloadNotice({ onReload: () => {}, onClose: () => {} }));
+  const html = render();
+  expect(html).toContain("A new version is ready");
   expect(html.match(/>Reload</g)?.length).toBe(1);
+  setCurrentLang("id");
+  try {
+    expect(render()).toContain("Versi baru sudah siap");
+    expect(render()).toContain(">Muat ulang<");
+  } finally {
+    setCurrentLang("en");
+  }
 });

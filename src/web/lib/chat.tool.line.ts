@@ -34,7 +34,7 @@ function mcpLine(t: ToolCall, i: Record<string, unknown>): ToolLine {
 }
 
 /** The first words of the Indonesian labels below: each gets "Gagal" in front. */
-const ID_VERB_RE = /^(Menyimpan|Mencari|Menemukan|Mengedit|Menulis|Membaca|Mengambil|Memperbarui|Menghentikan) /;
+const ID_VERB_RE = /^(Menyimpan|Mencari|Menemukan|Mengedit|Menulis|Membaca|Mengambil|Memperbarui|Menghentikan|Bertanya|Menunjukkan) /;
 
 const SAY = words(
   {
@@ -60,6 +60,7 @@ const SAY = words(
     fetched: (host: string) => `Fetched ${host}`, searchedWeb: (query: string) => `Searched the web for "${query}"`,
     todos: (n: number) => `Updated the to-do list (${n} ${n === 1 ? "item" : "items"})`,
     steps: (n: number) => `${n} work ${n === 1 ? "step" : "steps"}`,
+    asked: "Asked you a question", planned: "Showed you its plan",
   },
   {
     failed: (text) => (ID_VERB_RE.test(text) ? `Gagal ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text),
@@ -74,6 +75,7 @@ const SAY = words(
     fetched: (host) => `Mengambil ${host}`, searchedWeb: (query) => `Mencari "${query}" di web`,
     todos: (n) => `Memperbarui daftar tugas (${fmtInt(n)} item)`,
     steps: (n) => `${fmtInt(n)} langkah kerja`,
+    asked: "Bertanya kepada Anda", planned: "Menunjukkan rencananya",
   },
 );
 
@@ -115,6 +117,8 @@ function successLine(t: ToolCall, hidePaths?: boolean): ToolLine {
       const description = str(i.description);
       return { text: hidePaths === true ? taskText(command, true) : command, mono: true, ...(description ? { title: description } : {}) };
     }
+    case "AskUserQuestion": return { text: say.asked, mono: false };
+    case "ExitPlanMode": return { text: say.planned, mono: false };
     case "BashOutput": return { text: say.shellRead, mono: false };
     case "KillShell": return { text: say.shellStopped, mono: false };
     case "Read": {
