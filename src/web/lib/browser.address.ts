@@ -1,9 +1,16 @@
+import { words } from "../../lang/lang.ts";
+
 /** Where a new dashboard browser starts, and what a plain-text search goes to. */
 export const GOOGLE_HOME = "https://www.google.com";
 export const GOOGLE_SEARCH = "https://www.google.com/search?q=";
 
-/** Shown when the address has a scheme other than http or https; the server checks again. */
-export const NAV_REFUSED = "Only http and https addresses work here.";
+const SAY = words(
+  { refused: "Only http and https addresses work here.", empty: "Type an address first." },
+  { refused: "Hanya alamat http dan https yang bisa dibuka di sini.", empty: "Ketik alamat dulu." },
+);
+
+/** The English text shown when the address has a scheme other than http or https; the server checks again. */
+export const NAV_REFUSED = SAY("en").refused;
 
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 /** "example.com:8080" is a host and port, not a scheme. */
@@ -41,10 +48,10 @@ export function startPageOf(text: string): string {
  */
 export function addressOf(text: string): { url: string } | { error: string } {
   const t = text.trim();
-  if (!t) return { error: "Type an address first." };
+  if (!t) return { error: SAY().empty };
   const scheme = HOST_PORT.test(t) ? undefined : SCHEME.exec(t)?.[1]?.toLowerCase();
   if (scheme === "http" || scheme === "https") return { url: t };
-  if (scheme !== undefined) return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || !/\s/.test(t) ? { error: NAV_REFUSED } : { url: GOOGLE_SEARCH + encodeURIComponent(t) };
+  if (scheme !== undefined) return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || !/\s/.test(t) ? { error: SAY().refused } : { url: GOOGLE_SEARCH + encodeURIComponent(t) };
   const host = HOST_OF.exec(t)?.[1] ?? "";
   if (/\s/.test(t) || !looksLikeHost(host)) return { url: GOOGLE_SEARCH + encodeURIComponent(t) };
   return { url: `${isLocalHost(host) ? "http" : "https"}://${t}` };

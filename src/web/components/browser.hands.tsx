@@ -4,9 +4,21 @@ import { Button } from "@/components/ui/button.tsx";
 import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, pointedLine, postGate, postPoint, type CursorSpot } from "@/lib/browser.hands.ts";
 import { scalePoint } from "@/lib/browser.view.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
+import { words } from "../../lang/lang.ts";
 
 // T-857: the manager cursor drawn over the live view (the same arrow and name chip as the dashboard drive cursor,
 // drive.layer.tsx), the owner's pointing (Alt-click or the Point toggle) and the Yes/No for a held action.
+
+const SAY = words(
+  {
+    looking: "Looking at what you pointed at…", unknown: (why: string) => `Could not tell what is there: ${why}`,
+    asks: "The manager asks before this step", yes: "Yes", no: "No",
+  },
+  {
+    looking: "Melihat yang Anda tunjuk…", unknown: (why) => `Tidak bisa mengenali yang ada di sana: ${why}`,
+    asks: "Manager bertanya dulu sebelum langkah ini", yes: "Ya", no: "Tidak",
+  },
+);
 
 /** The arrow, its name chip and a ring around the element, at a spot already mapped to the overlay. */
 export function ManagerCursorView({ spot, label, by }: { spot: CursorSpot; label: string; by: string }) {
@@ -80,10 +92,10 @@ export function useHands(id: string) {
   const [busy, setBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const point = (p: { x: number; y: number }) => {
-    setNote("Looking at what you pointed at…");
+    setNote(SAY().looking);
     postPoint(id, p.x, p.y).then(
       (r) => setNote(pointedLine(r.pointed.text)),
-      (err: Error) => setNote(`Could not tell what is there: ${err.message}`),
+      (err: Error) => setNote(SAY().unknown(err.message)),
     );
   };
   const answer = (allow: boolean) => {
@@ -99,13 +111,14 @@ export function useHands(id: string) {
 
 /** "Boleh saya klik <name>?" with Yes and No, over the live view. */
 export function GatePromptView({ name, busy, error, onAnswer }: { name: string; busy: boolean; error: string | null; onAnswer: (allow: boolean) => void }) {
+  const t = SAY();
   return (
-    <div role="alertdialog" aria-label="The manager asks before this step" className="absolute inset-x-0 top-2 z-10 mx-auto flex w-fit max-w-[90%] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
+    <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-fit max-w-[90%] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
       <p className="font-medium">{gateQuestion(name)}</p>
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       <div className="flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => onAnswer(true)}>Yes</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false)}>No</Button>
+        <Button size="sm" disabled={busy} onClick={() => onAnswer(true)}>{t.yes}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false)}>{t.no}</Button>
       </div>
     </div>
   );

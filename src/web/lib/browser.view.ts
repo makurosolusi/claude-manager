@@ -6,6 +6,36 @@ import type { RowStatus } from "./managers.status.ts";
 import { activityStatus } from "./browser.activity.ts";
 import { fmtRelative } from "./format.ts";
 import { liveCallName, type ManagerFields } from "./browser.who.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    loginWindow: "Login window", loggingIn: "Logging in", yours: "Yours", needsYou: "Needs you", paused: "Paused", working: "Working",
+    live: (n: number) => (n ? `${n} live` : "none live"),
+    waits: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`,
+    profiles: (n: number) => (n ? `${n} ${n === 1 ? "profile" : "profiles"}` : "no profiles"),
+    you: "You", yourBrowser: "Your browser", whose: (name: string) => `${name}'s browser`,
+    startedByYou: "Started by you", startedBy: (name: string) => `Started by ${name}`, attached: (name: string) => `${name} attached`,
+    copyOf: (profile: string) => `${profile} (copy)`,
+    copyHint: "This is a copy of a profile that was in use. Logins made in the last minute or so may be missing.",
+    inUseLive: (who: string | null) => `In use by ${who ?? "you"}. End that session on the Live tab first.`,
+    inUse: (who: string) => `In use by ${who}. End that session first.`,
+    lastLogin: (ago: string) => `Last login ${ago}`, neverLoggedIn: "Never logged in",
+  },
+  {
+    loginWindow: "Jendela login", loggingIn: "Sedang login", yours: "Milik Anda", needsYou: "Menunggu Anda", paused: "Dijeda", working: "Bekerja",
+    live: (n) => (n ? `${n} terbuka` : "tidak ada yang terbuka"),
+    waits: (n) => `${n} menunggu Anda`,
+    profiles: (n) => (n ? `${n} profil` : "belum ada profil"),
+    you: "Anda", yourBrowser: "Browser Anda", whose: (name) => `Browser ${name}`,
+    startedByYou: "Dimulai oleh Anda", startedBy: (name) => `Dimulai oleh ${name}`, attached: (name) => `dipakai ${name}`,
+    copyOf: (profile) => `${profile} (salinan)`,
+    copyHint: "Ini salinan dari profil yang sedang dipakai. Login sekitar semenit terakhir mungkin belum ikut.",
+    inUseLive: (who) => `Sedang dipakai ${who ?? "Anda"}. Akhiri dulu sesi itu di tab Langsung.`,
+    inUse: (who) => `Sedang dipakai ${who}. Akhiri dulu sesi itu.`,
+    lastLogin: (ago) => `Login terakhir ${ago}`, neverLoggedIn: "Belum pernah login",
+  },
+);
 
 // Pure view logic of the Browser page: what a tile says, how a stage click becomes a page coordinate, what the owner's input looks like on the wire.
 
@@ -100,24 +130,22 @@ export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(
 
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
 export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals">>, now?: number): RowStatus {
-  if (s.headed) return { key: "working", label: "Login window", tone: "info", act: null };
-  if (s.login) return { key: "working", label: "Logging in", tone: "info", act: null };
-  if (stageMode(s) === "own") return { key: "working", label: "Yours", tone: "info", act: null };
+  const t = SAY();
+  if (s.headed) return { key: "working", label: t.loginWindow, tone: "info", act: null };
+  if (s.login) return { key: "working", label: t.loggingIn, tone: "info", act: null };
+  if (stageMode(s) === "own") return { key: "working", label: t.yours, tone: "info", act: null };
   const needs = needsYouReason(s);
-  if (needs) return { key: "needs_you", label: "Needs you", tone: "warning", reason: needs };
-  if (s.control === "owner") return { key: "paused", label: "Paused", tone: "neutral" };
-  const status: RowStatus = now === undefined ? { key: "working", label: "Working", tone: "success" } : activityStatus(s, now);
+  if (needs) return { key: "needs_you", label: t.needsYou, tone: "warning", reason: needs };
+  if (s.control === "owner") return { key: "paused", label: t.paused, tone: "neutral" };
+  const status: RowStatus = now === undefined ? { key: "working", label: t.working, tone: "success" } : activityStatus(s, now);
   return status.key === "working" ? { ...status, act: "web" } : status;
 }
 
 /** The page's summary line: "2 live · 1 needs you · 3 profiles" ("none live" and "no profiles" when empty; the needs-you part only when one does). */
 export function browserSummary(sessions: readonly Parameters<typeof statusOf>[0][], profiles: number): string {
   const needs = sessions.filter((s) => statusOf(s).key === "needs_you").length;
-  return [
-    sessions.length ? `${sessions.length} live` : "none live",
-    needs > 0 && `${needs} ${needs === 1 ? "needs" : "need"} you`,
-    profiles ? `${profiles} ${profiles === 1 ? "profile" : "profiles"}` : "no profiles",
-  ].filter(Boolean).join(" · ");
+  const t = SAY();
+  return [t.live(sessions.length), needs > 0 && t.waits(needs), t.profiles(profiles)].filter(Boolean).join(" · ");
 }
 
 /** How the stage drives a session: `login` (the owner logs in, then Done), `own` (the owner started it and no agent is attached: Close only), `shared` (Take over / Hand back). */
@@ -130,22 +158,23 @@ export function stageMode(s: Pick<BrowserSession, "startedBy" | "attached" | "lo
 // `name` below is the driving agent's call name (browser.who.ts liveCallName); without it the agent type is shown.
 
 /** The name on a tile: "You" for a session the owner started, else the agent that started it. */
-export const whoOf = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? "You" : name);
+export const whoOf = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? SAY().you : name);
 
 /** "Your browser" or "parrot's browser". */
-export const browserName = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? "Your browser" : `${name}'s browser`);
+export const browserName = (s: Pick<BrowserSession, "startedBy" | "owner">, name = s.owner.agent): string => (s.startedBy === "owner" ? SAY().yourBrowser : SAY().whose(name));
 
 /** "Started by you", "Started by parrot", plus "· parrot attached" when an agent uses an owner-started session. */
 export function startedByText(s: Pick<BrowserSession, "startedBy" | "owner" | "attached">, name?: string): string {
-  const by = s.startedBy === "owner" ? "Started by you" : `Started by ${name ?? s.owner.agent}`;
-  return s.attached ? `${by} · ${name ?? s.attached.agent} attached` : by;
+  const t = SAY();
+  const by = s.startedBy === "owner" ? t.startedByYou : t.startedBy(name ?? s.owner.agent);
+  return s.attached ? `${by} · ${t.attached(name ?? s.attached.agent)}` : by;
 }
 
 /** "admin", or "admin (copy)" when the profile was busy and the session uses a copy. */
-export const profileLabel = (s: Pick<BrowserSession, "profile" | "clone">): string => (s.clone ? `${s.profile} (copy)` : s.profile);
+export const profileLabel = (s: Pick<BrowserSession, "profile" | "clone">): string => (s.clone ? SAY().copyOf(s.profile) : s.profile);
 
 /** Shown on a copy's badge: Chrome writes cookies lazily. */
-export const COPY_HINT = "This is a copy of a profile that was in use. Logins made in the last minute or so may be missing.";
+export const copyHint = (): string => SAY().copyHint;
 
 /** Mm:ss until the hand back, or null when none is pending. */
 export function handBackText(at: number | null | undefined, now: number): string | null {
@@ -157,12 +186,12 @@ export function handBackText(at: number | null | undefined, now: number): string
 /** Why a profile cannot be deleted right now, or null when it can. */
 export function deleteBlock(p: ProfileInfo, sessions: readonly BrowserSession[], managers: readonly ManagerFields[] = []): string | null {
   const live = sessions.find((s) => s.profile === p.name);
-  if (live) return `In use by ${liveCallName(live, managers) ?? "you"}. End that session on the Live tab first.`;
-  return p.heldBy ? `In use by ${p.heldBy}. End that session first.` : null;
+  if (live) return SAY().inUseLive(liveCallName(live, managers) ?? null);
+  return p.heldBy ? SAY().inUse(p.heldBy) : null;
 }
 
 /** "Last login 5m ago", or "Never logged in" for a profile nobody has logged into yet. */
-export const lastLoginText = (p: Pick<ProfileInfo, "lastLoginAt">, now: number): string => (p.lastLoginAt ? `Last login ${fmtRelative(p.lastLoginAt, now)}` : "Never logged in");
+export const lastLoginText = (p: Pick<ProfileInfo, "lastLoginAt">, now: number): string => (p.lastLoginAt ? SAY().lastLogin(fmtRelative(p.lastLoginAt, now)) : SAY().neverLoggedIn);
 
 /** The stage image is shown at another size than the page frame: map a point on the image to the frame's w×h. */
 export function scalePoint(client: { x: number; y: number }, rect: { left: number; top: number; width: number; height: number }, frame: { w: number; h: number }): { x: number; y: number } {

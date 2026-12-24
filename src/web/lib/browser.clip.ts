@@ -1,5 +1,9 @@
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ failed: "Could not copy from the page." }, { failed: "Tidak bisa menyalin dari halaman." });
+
 /** Shown when the page's text could not be put on the clipboard. */
-export const COPY_FAILED = "Could not copy from the page.";
+export const copyFailed = (): string => SAY().failed;
 
 /** The parts of the browser clipboard this uses; tests pass a fake. */
 export interface ClipboardLike {

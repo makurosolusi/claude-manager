@@ -6,11 +6,23 @@ import { cn } from "@/lib/cn.ts";
 import { chromeTone } from "@/lib/browser.tone.ts";
 import { addressOf, type NavAction } from "@/lib/browser.view.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    takeOverFirst: "Take over first", bar: "Address bar", back: "Back", forward: "Forward", reload: "Reload", address: "Address", loading: "Loading",
+    noNav: "The page did not navigate.", offline: "Not connected. Try again in a moment.",
+  },
+  {
+    takeOverFirst: "Ambil alih dulu", bar: "Bilah alamat", back: "Kembali", forward: "Maju", reload: "Muat ulang", address: "Alamat", loading: "Memuat",
+    noNav: "Halaman tidak berpindah.", offline: "Belum tersambung. Coba lagi sebentar lagi.",
+  },
+);
 
 /** How long a refused navigation is shown under the bar. */
 export const NAV_ERROR_MS = 5000;
-/** The tooltip of a bar the viewer cannot use yet. */
-export const TAKE_OVER_FIRST = "Take over first";
+/** The English tooltip of a bar the viewer cannot use yet. */
+export const TAKE_OVER_FIRST = SAY("en").takeOverFirst;
 
 export interface AddressBarViewProps {
   /** The page's current address (host and path only for a viewer without input rights). */
@@ -34,20 +46,21 @@ export interface AddressBarViewProps {
 export function AddressBarView({ url, loading, enabled, draft, error, inputRef, onNav, onDraft, onSubmit, onDark }: AddressBarViewProps) {
   const tone = chromeTone(onDark);
   const light = tone.ghost;
+  const t = SAY();
   return (
     <div className="flex flex-col gap-1">
       <form
         className="flex items-center gap-1"
         role="search"
-        aria-label="Address bar"
+        aria-label={t.bar}
         data-drive-url={url}
         onSubmit={(e) => { e.preventDefault(); onSubmit(draft ?? url); }}
       >
         {enabled && (
           <>
-            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label="Back" title="Back" onClick={() => onNav("back")}><ArrowLeft aria-hidden /></Button>
-            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label="Forward" title="Forward" onClick={() => onNav("forward")}><ArrowRight aria-hidden /></Button>
-            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label="Reload" title="Reload" onClick={() => onNav("reload")}>
+            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label={t.back} title={t.back} onClick={() => onNav("back")}><ArrowLeft aria-hidden /></Button>
+            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label={t.forward} title={t.forward} onClick={() => onNav("forward")}><ArrowRight aria-hidden /></Button>
+            <Button type="button" size="icon-sm" variant="ghost" className={light} aria-label={t.reload} title={t.reload} onClick={() => onNav("reload")}>
               {loading ? <Loader2 aria-hidden className="animate-spin" data-loading="true" /> : <RotateCw aria-hidden />}
             </Button>
           </>
@@ -56,8 +69,8 @@ export function AddressBarView({ url, loading, enabled, draft, error, inputRef, 
           ref={inputRef}
           type="text"
           inputMode="url"
-          aria-label="Address"
-          title={enabled ? undefined : TAKE_OVER_FIRST}
+          aria-label={t.address}
+          title={enabled ? undefined : t.takeOverFirst}
           readOnly={!enabled}
           value={draft ?? url}
           autoCapitalize="off"
@@ -70,7 +83,7 @@ export function AddressBarView({ url, loading, enabled, draft, error, inputRef, 
           onKeyDown={(e) => { if (e.key === "Escape" && draft !== null) { e.stopPropagation(); onDraft(null); e.currentTarget.blur(); } }}
           onBlur={() => onDraft(null)}
         />
-        {loading && <span role="status" className="sr-only">Loading</span>}
+        {loading && <span role="status" className="sr-only">{t.loading}</span>}
       </form>
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </div>
@@ -96,7 +109,7 @@ export function AddressBar({ feed, id, fallbackUrl, enabled, inputRef, onDark }:
   useEffect(() => {
     setState(feed?.state(id) ?? null);
     const offState = feed?.on("state", (s) => { if (s.id === id) setState(s); });
-    const offRes = feed?.on("navres", (r) => { if (r.id === id && !r.ok) setError(r.error || "The page did not navigate."); });
+    const offRes = feed?.on("navres", (r) => { if (r.id === id && !r.ok) setError(r.error || SAY().noNav); });
     return () => { offState?.(); offRes?.(); };
   }, [feed, id]);
   useEffect(() => {
@@ -104,7 +117,7 @@ export function AddressBar({ feed, id, fallbackUrl, enabled, inputRef, onDark }:
     const t = setTimeout(() => setError(null), NAV_ERROR_MS);
     return () => clearTimeout(t);
   }, [error]);
-  const sent = (ok: boolean | undefined) => { if (ok === false) setError("Not connected. Try again in a moment."); };
+  const sent = (ok: boolean | undefined) => { if (ok === false) setError(SAY().offline); };
   const submit = (text: string) => {
     if (!enabled) return;
     const a = addressOf(text);
