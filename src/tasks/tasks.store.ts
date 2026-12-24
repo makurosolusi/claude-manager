@@ -141,6 +141,11 @@ export function parseCursor(c: string): { at: number; id: number } | null {
   return m ? { at: Number(m[1]), id: Number(m[2]) } : null;
 }
 
+/** The keys of the projects that are not hidden, as one JSON array for `json_each`. */
+export function shownProjects(db: Database): string {
+  return JSON.stringify(projectScopes(db, { all: true }, loadConfigSync().hiddenProjects ?? []).flatMap((s) => s.keys));
+}
+
 /** WHERE clause and binds of the list filters; `withStatus` false leaves out the status filter (for the per-status counts). */
 function filters(a: TasksListArgs, withStatus: boolean, shown: string | null): { sql: string; binds: SQLQueryBindings[] } {
   const w: string[] = [];
@@ -162,8 +167,7 @@ function filters(a: TasksListArgs, withStatus: boolean, shown: string | null): {
  */
 export function listTasks(db: Database, a: TasksListArgs): TaskPage {
   const limit = Math.min(TASKS_PAGE_MAX, Math.max(1, a.limit ?? TASKS_PAGE_DEFAULT));
-  // The keys of the projects that are not hidden, as one JSON array; null when the list is not limited to them.
-  const shown = a.visible ? JSON.stringify(projectScopes(db, { all: true }, loadConfigSync().hiddenProjects ?? []).flatMap((s) => s.keys)) : null;
+  const shown = a.visible ? shownProjects(db) : null;
   const f = filters(a, true, shown);
   const cur = a.cursor ? parseCursor(a.cursor) : null;
   if (a.cursor && !cur) throw new Error(`tasks.list: bad cursor "${a.cursor}"`);

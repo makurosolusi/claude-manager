@@ -4,7 +4,7 @@ import { CliError } from "../cli.error.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { bestContained } from "./tasks.link.ts";
-import { addHistory, applyStep, getTask, listTasks, runsOf, setLabel, setOrigin, updateFields, upsertTask } from "./tasks.store.ts";
+import { addHistory, applyStep, getTask, listTasks, runsOf, setLabel, setOrigin, shownProjects, updateFields, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import type { MessageTask } from "./tasks.verbs.types.ts";
 import {
@@ -60,11 +60,12 @@ export const uncapture = (db: Database, managerId: string, uuid: string): boolea
   db.run("DELETE FROM task_inbox WHERE msg_uuid = ? AND manager_id = ? AND state = 'open'", [uuid, managerId]).changes > 0;
 
 /** Inbox rows, oldest first; `state` defaults to open. */
-export function listInbox(db: Database, a: { managerId?: string; project?: string; state?: InboxState; limit?: number }): InboxItem[] {
+export function listInbox(db: Database, a: { managerId?: string; project?: string; state?: InboxState; limit?: number; visible?: boolean }): InboxItem[] {
   const w = ["state = ?"];
   const binds: (string | number)[] = [a.state ?? "open"];
   if (a.managerId) { w.push("manager_id = ?"); binds.push(a.managerId); }
   if (a.project) { w.push("project = ?"); binds.push(a.project); }
+  if (a.visible) { w.push("project IN (SELECT value FROM json_each(?))"); binds.push(shownProjects(db)); }
   const limit = Math.min(50, Math.max(1, a.limit ?? 50));
   return db.query<InboxItem, (string | number)[]>(`SELECT ${COLS} FROM task_inbox WHERE ${w.join(" AND ")} ORDER BY at, id LIMIT ?`).all(...binds, limit);
 }
@@ -122,6 +123,16 @@ export function renameRequest(db: Database, a: { id: number; title: string; labe
   return { task: getTask(db, t.id)! };
 }
 
+/** A manager, also as `owner:manager:<id>`: it filed through `app change tasks.file`, not the owner. */
+const isManager = (by: string): boolean => /^(owner:)?manager:/.test(by);
+
+/** True when the title the task has now was typed by the owner. */
+function ownerTitled(db: Database, id: number): boolean {
+  const by = db.query<{ by: string }, [number]>(`SELECT by FROM task_history WHERE task_id = ?
+    AND (kind = 'created' OR (kind = 'field' AND field = 'title')) ORDER BY id DESC LIMIT 1`).get(id)?.by;
+  return !!by && by.startsWith("owner:") && !isManager(by);
+}
+
 /**
  * The `tasks.rename` verb. A manager renames only a request of its own project, and never over a title the owner typed;
  * the owner renames any request.
@@ -132,10 +143,7 @@ export function renameVerb(d: { db: Database; host: Pick<TasksHost, "list">; now
     if (!m) throw new CliError("only a manager the host runs renames requests", 1, "not_found");
     const t = Number.isSafeInteger(a.id) ? getTask(d.db, a.id) : null;
     if (t && t.project !== m.projectKey) throw conflict(`${taskRef(t.id)} belongs to another project; nothing was renamed`);
-    const titledBy = t && d.db.query<{ by: string }, [number]>(`SELECT by FROM task_history WHERE task_id = ?
-      AND (kind = 'created' OR (kind = 'field' AND field = 'title')) ORDER BY id DESC LIMIT 1`).get(t.id)?.by;
-    // `owner:manager:<id>` is a manager that filed through `app change tasks.file`, not the owner.
-    if (t && titledBy?.startsWith("owner:") && !titledBy.startsWith("owner:manager:")) throw conflict(`${taskRef(t.id)} has a title the owner typed, so it stays as it is`);
+    if (t && ownerTitled(d.db, t.id)) throw conflict(`${taskRef(t.id)} has a title the owner typed, so it stays as it is`);
   }
   return renameRequest(d.db, a, d.now());
 }
@@ -179,7 +187,7 @@ function openRows(db: Database, ids: unknown, action: FileArgs["action"]): Inbox
 }
 
 /** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
-export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null } {
+export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
   const rows = openRows(d.db, a.ids, a.action);
   const first = rows[0]!;
@@ -233,14 +241,15 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
  * `tasks.file` on rows the host filed: action task renames the host's task and makes it work (todo), merge moves the rows into
  * `into`. Other tasks the host made for these rows are cancelled as merged.
  */
-function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxState; task: Task } {
+function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxState; task: Task; label?: string; kept?: true } {
   const merge = a.action === "merge";
   const wanted = merge ? a.into : rows.find((r) => r.state === "filed")?.taskId;
   const target = typeof wanted === "number" ? getTask(d.db, wanted) : null;
   if (!target) throw new CliError(merge ? `no task ${typeof wanted === "number" ? taskRef(wanted) : "?"} to merge into` : "these rows are merged already; merge them", 1, "not_found");
   if (target.project !== rows[0]!.project) throw new CliError(`${taskRef(target.id)} belongs to another project; merge only within the request's project`);
   if (!OPEN_STATUSES.includes(target.status)) throw conflict(`${taskRef(target.id)} is ${target.status}; file a new task instead`, TARGET_CLOSED);
-  const title = merge ? null : checkTitle(a.title);
+  const kept = !merge && isManager(a.by) && ownerTitled(d.db, target.id);
+  const title = merge || kept ? null : checkTitle(a.title);
   const label = shortName(a.label);
   const now = d.now();
   d.db.transaction(() => {
@@ -264,7 +273,8 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
   }).immediate();
   const task = getTask(d.db, target.id)!;
   if (!merge) d.onFiled?.(rows[0]!.managerId, task.title);
-  return { state: merge ? "merged" : "filed", task };
+  const named = d.db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(target.id)?.label;
+  return { state: merge ? "merged" : "filed", task, ...(named ? { label: named } : {}), ...(kept ? { kept } : {}) };
 }
 
 /** The note a manager gets about its unfiled requests. */

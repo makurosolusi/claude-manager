@@ -1,4 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { saveConfig } from "../src/config/config.store.ts";
+import { baseConfig } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,5 +67,19 @@ describe("trackOutcome (TrackLine)", () => {
     expect(trackOutcome("stalled", false)).toBe("wrong");
     expect(trackOutcome("partial", false)).toBeNull();
     expect(trackOutcome(null, false)).toBeNull();
+  });
+});
+
+describe("visible: hidden projects", () => {
+  useTempHome();
+
+  test("are left out of every aggregate; without visible nothing changes", async () => {
+    await saveConfig({ ...baseConfig(), hiddenProjects: ["/a"] });
+    const db = seed();
+    const shown = taskAnalytics(db, 0, 60 * MIN, undefined, true);
+    expect(shown.tasks.map((t) => t.title)).toEqual(["three"]);
+    expect(shown.roles).toEqual([]);
+    expect(taskAnalytics(db, 0, 60 * MIN).tasks).toHaveLength(3);
+    expect(taskAnalytics(db, 0, 60 * MIN).roles).toHaveLength(2);
   });
 });

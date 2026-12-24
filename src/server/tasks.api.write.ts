@@ -41,7 +41,7 @@ export function inboxArgs(q: URLSearchParams, project: string | undefined): Plan
   if (limit !== undefined && !(limit >= 1 && limit <= 50)) return fail("limit must be 1 to 50");
   const manager = q.get("manager");
   if (manager && !isSafeSessionId(manager)) return fail("invalid manager id");
-  return { verb: "tasks.inbox", args: { managerId: manager || undefined, project, limit } };
+  return { verb: "tasks.inbox", args: { managerId: manager || undefined, project, limit, visible: q.get("visible") === "1" || undefined } };
 }
 
 function fileArgs(b: Record<string, unknown>, by: string): Plan | Response {

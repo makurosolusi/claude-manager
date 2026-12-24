@@ -239,7 +239,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.analytics": (a) => {
       if (typeof a?.since !== "number" || !Number.isFinite(a.since)) throw new CliError("since must be epoch milliseconds");
       if (a.project !== undefined && typeof a.project !== "string") throw new CliError("project must be a string");
-      return taskAnalytics(db, a.since, now(), a.project);
+      return taskAnalytics(db, a.since, now(), a.project, a.visible === true);
     },
     "tasks.digest": () => {
       const page = listTasks(db, { status: [...OPEN_STATUSES], limit: DIGEST_OPEN_MAX });
@@ -258,7 +258,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       if (channel !== "backfill") guarded(`reading the owner message ${uuid} of manager ${m.id}`, () => d.onOwnerText?.({ managerId: m.id, uuid, text, channel }));
       return res;
     },
-    "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: String(a.project) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}) }) }),
+    "tasks.inbox": (a) => ({ items: listInbox(db, { ...(a?.managerId ? { managerId: String(a.managerId) } : {}), ...(a?.project ? { project: String(a.project) } : {}), ...(typeof a?.limit === "number" ? { limit: a.limit } : {}), ...(a?.visible === true ? { visible: true } : {}) }) }),
     "tasks.byMessage": (a) => ({ items: tasksByMessage(db, a?.uuids) }),
     "tasks.usual": (a) => ({ samples: usualSamples(db, String(a?.project ?? ""), now()) }),
     "tasks.file": (a) => fileRows({ db, now, ...(d.originOf ? { originOf: d.originOf } : {}),

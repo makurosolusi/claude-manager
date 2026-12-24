@@ -85,7 +85,7 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
   if (path === `${BASE}/analytics`) {
     const since = uint(q.get("since")) ?? Date.now() - ANALYTICS_DEFAULT_MS;
     if (Number.isNaN(since)) return fail("since must be epoch milliseconds");
-    return { verb: "tasks.analytics", args: { since, project: projectParam(q.get("project")) } };
+    return { verb: "tasks.analytics", args: { since, project: projectParam(q.get("project")), visible: q.get("visible") === "1" || undefined } };
   }
   if (path === USUAL) {
     const project = projectParam(q.get("project"));
@@ -116,7 +116,9 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
   const b = isObject(body) ? body : {};
   const priority = b.priority;
   if (priority !== undefined && (typeof priority !== "number" || !PRIORITIES.includes(priority))) return fail("priority: expected 0 (urgent) to 3 (low)");
-  const id = Number(/^\/api\/tasks\/(\d+)/.exec(path)?.[1]);
+  const item = WRITE.exec(path)?.[2];
+  if (item !== undefined && !/^\d+$/.test(item)) return fail("task: expected its number, such as 12");
+  const id = Number(item);
   if (path.endsWith("/priority")) return priority === undefined ? fail("priority: required") : { verb: "tasks.priority", args: { id, priority: priority as TaskPriority, by } };
   if (path.endsWith("/status")) {
     const ok = (v: unknown) => TASK_STATUSES.includes(v as TaskStatus);

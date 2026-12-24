@@ -114,9 +114,10 @@ export function requestTools(d: RequestDeps): McpTool[] {
           ...(Number.isInteger(a.into) ? { into: a.into as number } : {}), ...(typeof a.priority === "number" ? { priority: a.priority as 0 | 1 | 2 | 3 } : {}), ...(a.force === true ? { force: true } : {}) };
         try {
           const reads = args.action === "task" && args.title ? await otherThan(d, args.title, args.ids) : null;
-          const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null };
+          const r = (await d.call({ verb: "tasks.file", args })) as { state: string; task: { id: number; title: string } | null; label?: string; kept?: true };
           if (!r.task) return toolOk(`Marked ${r.state}.`);
-          const hint = reads ? `\nThe owner reads ${LANGUAGE_NAMES[reads]}: rename it with \`claude-manager app change tasks.rename ${r.task.id} --title "<title in ${LANGUAGE_NAMES[reads]}>"\`.` : "";
+          const short = args.label || r.label ? ' --label "<short name>"' : "";
+          const hint = reads && !r.kept ? `\nThe owner reads ${LANGUAGE_NAMES[reads]}: rename it with \`claude-manager app change tasks.rename ${r.task.id} --title "<title in ${LANGUAGE_NAMES[reads]}>"${short}\`.` : "";
           return toolOk(`Filed as ${r.state}: T-${r.task.id} "${r.task.title}". Put \`task: T-${r.task.id}\` in the brief. Start a note about it with \`[T-${r.task.id}]\`.${hint}`);
         } catch (err) {
           return failure(err);

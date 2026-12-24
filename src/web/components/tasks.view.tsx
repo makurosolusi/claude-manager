@@ -66,7 +66,7 @@ export function TasksView({ params, root, recents, readOnly, global = false }: P
   const taskId = taskOf(params);
   const { local } = useDashboardPlace();
   const t = useTasks(readFilters(f), root?.id);
-  const inbox = useInbox(f.thisProject ? root?.id : undefined);
+  const inbox = useInbox(f.thisProject ? root?.id : undefined, f.visibleOnly === true);
   const openTasks = useMemo(() => t.items.filter((i) => i.status !== "done" && i.status !== "cancelled" && i.kind !== "step").map((i) => ({ id: i.id, title: i.title })), [t.items]);
   const now = Date.now();
   const signals = useMemo(() => attention(t.items, inbox.items, now), [t.items, inbox.items, Math.floor(now / 60_000)]);
@@ -137,7 +137,7 @@ export function TasksView({ params, root, recents, readOnly, global = false }: P
       {!needs && f.tab !== "docs" && t.items.length > 0 && (
         <PanelSection title={say.insights}collapsible defaultOpen={wide} className="shrink-0">
           <LastActivity rows={activity} />
-          <AnalyticsStrip project={f.thisProject ? root?.id : undefined} now={now} rev={t.items.length}
+          <AnalyticsStrip project={f.thisProject ? root?.id : undefined} visible={f.visibleOnly === true} now={now} rev={t.items.length}
             links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
         </PanelSection>
       )}
