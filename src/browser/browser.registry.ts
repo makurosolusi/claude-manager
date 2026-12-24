@@ -30,8 +30,6 @@ export type StoredSession = SessionRec & {
   narratedAt?: number | null;
   /** When a close began; until the record is gone, only `close` may be sent for it (browser.runner.ts). */
   closing?: number | null;
-  /** The record was lost and written again for its still-running daemon (browser.reap.ts); what it held is unknown. */
-  adopted?: boolean;
 };
 
 const ID_RE = /^b-[a-z0-9]{1,8}-\d+$/;
@@ -94,15 +92,8 @@ export function updateSession(id: string, fn: (rec: StoredSession) => void): Sto
   });
 }
 
-/** Writes a record under an id that has none; false when one is there already. */
-export function adoptSession(rec: StoredSession): boolean {
-  mkdirSync(sessionsDir(), { recursive: true });
-  return withLock(rec.id, () => {
-    if (existsSync(fileOf(rec.id))) return false;
-    writeAtomic(rec.id, rec);
-    return true;
-  });
-}
+/** True when the session has a file, readable or not. */
+export const hasSession = (id: string): boolean => existsSync(fileOf(id));
 
 /** Deletes the session file. */
 export function removeSession(id: string): void {

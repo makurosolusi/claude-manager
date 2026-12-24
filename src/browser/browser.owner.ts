@@ -61,8 +61,7 @@ export function claimAttach(id: string, caller: Caller): AttachedAgent | null {
   updateSession(id, (s) => {
     // A Log in session holds what the owner types (a password `get value` would read back): no agent ever attaches.
     // The video profile is private too: what the owner watches is his alone.
-    // A recovered record may have been either of those.
-    if (!isOwnerStarted(s) || s.login || s.adopted || s.profile === VIDEO_PROFILE) return;
+    if (!isOwnerStarted(s) || s.login || s.profile === VIDEO_PROFILE) return;
     if (!s.attached) s.attached = { callerId: caller.id, agent: caller.managerAgent ?? "agent" };
     if (s.attached.callerId === caller.id) got = s.attached;
   });

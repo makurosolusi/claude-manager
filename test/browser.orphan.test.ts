@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { closeSession } from "../src/browser/browser.close.ts";
-import { claimAttach } from "../src/browser/browser.owner.ts";
-import { binDir, browserDir } from "../src/browser/browser.paths.ts";
+import { binDir, browserDir, historySessionDir, sessionsDir } from "../src/browser/browser.paths.ts";
 import { LAUNCH_GRACE_MS, reap } from "../src/browser/browser.reap.ts";
 import { readSession, removeSession } from "../src/browser/browser.registry.ts";
 import { realRunner } from "../src/browser/browser.runner.ts";
@@ -73,27 +72,61 @@ describe("a daemon of ours without a record", () => {
   }
   const ours = () => `${join(binDir(), "agent-browser-1.0.0")}`;
 
-  test("gets its record back under its own id, held by the owner, and no agent may attach", async () => {
+  /** Every agent-browser call and signal of the passes that follow; `code` is what each call exits with. */
+  function watch(command: string, code = 0) {
+    const calls: string[][] = [];
+    const killed: number[] = [];
+    rig.deps.run = async (argv) => (calls.push(argv), { code, out: "", err: "" });
+    rig.deps.kill = (pid) => void killed.push(pid);
+    rig.deps.psCommand = async () => command;
+    return { calls, killed };
+  }
+
+  test("is closed by its exact id and leaves no record and no history", async () => {
     pidFile("b-owner-11", process.pid);
-    rig.deps.psCommand = async () => ours();
+    const lock = join(rig.deps.abHome(), "b-owner-11.lock");
+    writeFileSync(lock, "");
+    const seen = watch(ours());
     await reap(rig.deps);
-    expect(readSession("b-owner-11")).toMatchObject({ daemonPid: process.pid, control: "owner", startedBy: "owner", url: "about:blank" });
-    expect(claimAttach("b-owner-11", caller())).toBeNull();
-    await reap(rig.deps); // the recovered one stays
-    expect(readSession("b-owner-11")).not.toBeNull();
+    expect(seen.calls).toEqual([["--session", "b-owner-11", "close"]]);
+    expect(seen.killed).toEqual([]);
+    expect(existsSync(lock)).toBe(false);
+    expect(readSession("b-owner-11")).toBeNull();
+    expect(existsSync(historySessionDir("b-owner-11"))).toBe(false);
+  });
+
+  test("is not signalled when the close fails, and is tried again on the next pass", async () => {
+    const file = pidFile("b-owner-15", process.pid);
+    const seen = watch(ours(), 1);
+    await reap(rig.deps);
+    await reap(rig.deps);
+    expect(seen.calls.length).toBe(2);
+    expect(seen.killed).toEqual([]);
+    expect(existsSync(file)).toBe(true);
   });
 
   test("is left alone when its command is not our agent-browser, or it only just started", async () => {
     pidFile("b-owner-12", process.pid);
-    rig.deps.psCommand = async () => "/elsewhere/browser/bin/agent-browser-1.0.0";
+    const foreign = watch("/elsewhere/browser/bin/agent-browser-1.0.0");
     await reap(rig.deps);
-    expect(readSession("b-owner-12")).toBeNull();
     const fresh = pidFile("b-owner-13", process.pid);
     const now = new Date();
     utimesSync(fresh, now, now);
-    rig.deps.psCommand = async () => ours();
+    const mine = watch(ours());
     await reap(rig.deps);
-    expect(readSession("b-owner-13")).toBeNull();
+    expect(foreign.calls).toEqual([]);
+    expect(mine.calls).toEqual([["--session", "b-owner-12", "close"]]); // the old one only, now that it reads as ours
+  });
+
+  test("is not closed while its record exists, readable or not", async () => {
+    const s = await open();
+    pidFile(s.id, process.pid);
+    const seen = watch(ours());
+    await reap(rig.deps);
+    expect(seen.calls.filter((c) => c.includes("close"))).toEqual([]);
+    writeFileSync(join(sessionsDir(), `${s.id}.json`), "{half");
+    await expect(reap(rig.deps)).rejects.toThrow("unreadable");
+    expect(seen.calls.filter((c) => c.includes("close"))).toEqual([]);
   });
 
   test("has its run files removed once dead", async () => {
