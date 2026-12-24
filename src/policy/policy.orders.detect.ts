@@ -2,6 +2,7 @@
 // ("push ke origin", "buat release", "izinkan edit", "sleep on"). Conservative by design: questions, negations,
 // hypotheticals, long or quoted text and anything the host or Claude Code delivered order nothing. Pure, node-free.
 import { BRAIN_NOTICE } from "../brain/brain.inject.ts";
+import { splitReply } from "../tasks/reply.line.ts";
 import { APP_MARK } from "./policy.orders.delivered.ts";
 import { ORDER_CAPS, type OrderCap } from "./policy.orders.ts";
 
@@ -86,8 +87,9 @@ function partCaps(part: string): OrderCap[] {
  * own words doesn't hide them.
  */
 export function isDeliveredPrompt(prompt: string): boolean {
-  const low = prompt.toLowerCase();
-  const own = prompt.replace(PASTED_RE, "");
+  const words = splitReply(prompt).text; // a reply's quote is not this turn's text
+  const low = words.toLowerCase();
+  const own = words.replace(PASTED_RE, "");
   return own.trimStart().startsWith("/") || MACHINE_RE.test(own) || HOST_MARKERS.some((m) => low.includes(m));
 }
 
@@ -103,10 +105,10 @@ const CLAUSE_SPLIT_RE = /,|\s(?:but|tapi|tetapi|namun|kecuali|except)\s/;
  * with a negation (`jangan`, `don't`, `belum`) orders nothing, and in a short prompt (ORDER_SHORT_MAX_CHARS) a negation
  * or deferral anywhere voids every order ("stop. push"). Each `and`/`dan`/`lalu`/`then` part must open with the verb,
  * after fillers ("tolong", "please", "go ahead and"), a run word ("jalankan git push") or a make word ("buat release").
- * Pasted content and quoted text are dropped first.
+ * Pasted content, quoted text and a leading reply block are dropped first, so the length limits count his own words.
  */
 export function detectOrder(prompt: string): OrderCap[] {
-  const text = prompt.trim();
+  const text = splitReply(prompt).text.trim();
   if (!text || text.length > ORDER_PROMPT_MAX_CHARS || isDeliveredPrompt(text)) return [];
   const flat = flatten(text);
   if (flat.length <= ORDER_SHORT_MAX_CHARS && (NEGATION_RE.test(flat) || HYPOTHETICAL_RE.test(flat))) return [];
