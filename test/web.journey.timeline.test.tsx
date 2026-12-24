@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TimelineRowView } from "../src/web/components/journey.timeline.row.tsx";
 import { TimelineDays } from "../src/web/components/journey.timeline.days.tsx";
 import { timeOf } from "../src/web/lib/journey.timeline.words.ts";
+import { REQUEST_WORDS } from "../src/web/lib/requests.words.ts";
 import { timeZone } from "../src/web/lib/requests.store.ts";
 import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -382,6 +383,22 @@ describe("view", () => {
     await h.read().reload();
     await settle();
     expect(h.read().unfiltered.map((r) => r.id)).toEqual([1, 2]);
+  });
+
+  test.each(["en", "id"] as const)("done rows and steps say and show whether they were double-checked (%s)", (lang) => {
+    setCurrentLang(lang);
+    const words = REQUEST_WORDS();
+    const done = (id: number, over: Partial<TimelineRow>) => row(id, { state: "done", status: "done", closedAt: NOW, pieces: [], ...over });
+    for (const [over, word] of [[{ unverified: true as const }, words.unchecked], [{ checked: true as const }, words.checked]] as const) {
+      const ctx = { span: { from: NOW - 24 * HOUR, to: NOW + HOUR }, now: NOW, hidePaths: true };
+      const html = renderToStaticMarkup(createElement(TimelineRowView, {
+        row: done(1, { ...over, steps: [done(2, over)] }), ctx, stepsOpen: true, detailsOpen: false, onSteps: () => {}, onDetails: () => {}, onMove: () => {}, buttonRef: () => {},
+      }));
+      // Shown and spoken, for the row and for its step.
+      expect(html.split(`>${word}</span>`)).toHaveLength(3);
+      expect(html).toContain(`aria-label="Request 1. ${word}`);
+      expect(html).toContain(`>Request 2. ${word}`);
+    }
   });
 
   test("Show more reads the next page and goes when none is left", async () => {

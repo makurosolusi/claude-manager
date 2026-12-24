@@ -3,7 +3,7 @@ import type { TimelineBar, TimelineMark, TimelineState } from "../../tasks/timel
 import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
-import { REQUEST_TONE, REQUEST_WORDS } from "./requests.words.ts";
+import { REQUEST_TONE, REQUEST_WORDS, stateWord } from "./requests.words.ts";
 import { timeZone } from "./requests.store.ts";
 
 export const TIMELINE_WORDS = words(
@@ -53,6 +53,9 @@ export const TIMELINE_WORDS = words(
 
 export const timelineStateWord = (state: TimelineState): string => (state === "unknown" ? TIMELINE_WORDS().unknown : REQUEST_WORDS().state[state]);
 export const timelineTone = (state: TimelineState): ToneKey => (state === "unknown" ? "neutral" : REQUEST_TONE[state]);
+/** The state now, in the list's words: done work also says whether it was double-checked. */
+export const barStateWord = ({ state, unverified, checked }: Pick<TimelineBar, "state" | "unverified" | "checked">): string =>
+  state === "unknown" ? timelineStateWord(state) : stateWord({ state, unverified: !!unverified, checked: !!checked });
 
 const formatted = (ms: number, options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(REQUEST_WORDS().locale, { timeZone: timeZone(), ...options }).format(ms);
 export const shortDay = (ms: number): string => formatted(ms, { day: "numeric", month: "short" });
@@ -67,5 +70,5 @@ export const markText = (m: TimelineMark): string => `${TIMELINE_WORDS().marks[m
 export function barText(name: string, bar: TimelineBar): string {
   const t = TIMELINE_WORDS();
   const pieces = bar.pieces.map((p) => t.piece(timelineStateWord(p.state), dayTime(p.from), p.to === null ? t.untilNow : dayTime(p.to)));
-  return [name, timelineStateWord(bar.state), ...pieces, ...bar.marks.map(markText)].join(". ");
+  return [name, barStateWord(bar), ...pieces, ...bar.marks.map(markText)].join(". ");
 }

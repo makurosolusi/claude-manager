@@ -8,8 +8,8 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { includesNow, percent, type Span } from "@/lib/journey.timeline.scale.ts";
-import { barText, markText, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
-import { REQUEST_WORDS, stateWord } from "@/lib/requests.words.ts";
+import { barStateWord, barText, markText,shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
 export const STATE_ICON: Record<TimelineState, LucideIcon> = {
@@ -50,10 +50,7 @@ export function closingOf(bar: TimelineBar) {
   return { state, kind, at, records: (m: TimelineMark) => m.kind === kind && m.at > lastFrom };
 }
 
-/** The state now, in the list's words: done work also says whether it was double-checked. */
-export const barStateWord = ({ state, unverified, checked }: Pick<TimelineBar, "state" | "unverified" | "checked">): string =>
-  state === "unknown" ? timelineStateWord(state) : stateWord({ state, unverified: !!unverified, checked: !!checked });
-
+/** The state now, in words. */
 export function StateLine({ bar }: { bar: TimelineBar }) {
   const { state } = bar;
   const Icon = STATE_ICON[state];

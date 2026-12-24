@@ -2,13 +2,13 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { TimelineRow } from "../../tasks/timeline.types.ts";
-import { barStateWord, closingOf, STATE_ICON, StateLine, type TimelineContext } from "@/components/journey.timeline.row.tsx";
+import { closingOf,STATE_ICON, StateLine, type TimelineContext } from "@/components/journey.timeline.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { dayStart, daysIn } from "@/lib/journey.timeline.scale.ts";
-import { longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timeOf } from "@/lib/journey.timeline.words.ts";
+import { barStateWord, longDay,shortDay, TIMELINE_WORDS, timelineStateWord, timeOf } from "@/lib/journey.timeline.words.ts";
 import { timeZone } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
