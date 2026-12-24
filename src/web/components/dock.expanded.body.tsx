@@ -1,4 +1,6 @@
+import { flushSync } from "react-dom";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
+import { RequestsView } from "@/components/workspace.dock.requests.tsx";
 import { Results } from "@/components/workspace.dock.images.tsx";
 import type { DockData } from "@/components/workspace.dock.tsx";
 import { BrowserPanel } from "@/components/workspace.dock.browser.tsx";
@@ -25,6 +27,8 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
   const team = data.team && { ...data.team, onOpenWorker: leave(data.team.onOpenWorker), onJump: leave(data.team.onJump) };
   switch (id) {
     case "now": return <><NowBody run={run} team={team} panel />{team && <TeamView {...team} className="w-full rounded-lg border" />}</>;
+    case "requests": return <RequestsView project={data.root} hidePaths={data.hidePaths} readOnly={data.run.readOnly === true}
+      onAsk={data.onAsk && (() => { flushSync(() => layer?.close()); data.onAsk!(); })} />;
     case "browser": return <BrowserPanel />;
     case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} roomy />;
     case "people": return <PeoplePanel />;

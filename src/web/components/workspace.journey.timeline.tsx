@@ -1,6 +1,7 @@
 import type { JourneyEvent } from "../../board/journey.types.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { sayText } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { agoText } from "@/lib/workspace.journey.ts";
 import { words } from "../../lang/lang.ts";
@@ -25,7 +26,7 @@ export function JourneyTimeline({ events, now, hidePaths, all, onToggleAll }: { 
         {shown.map((e, i) => (
           <li key={`${e.at}:${i}`} className="relative flex min-w-0 items-baseline gap-2 text-xs">
             <span aria-hidden className={cn("absolute top-1.5 -left-[15.5px] size-1.5 rounded-full", TONE_CLASSES[e.tone === "info" ? "neutral" : e.tone].dot)} />
-            <span className="min-w-0 flex-1 break-words">{taskText(e.text, hidePaths)}</span>
+            <span className="min-w-0 flex-1 break-words">{taskText(sayText(e), hidePaths)}</span>
             <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">{agoText(e.at, now)}</span>
           </li>
         ))}

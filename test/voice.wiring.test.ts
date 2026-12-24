@@ -105,13 +105,13 @@ describe("startVoiceFor", () => {
     expect(r.withdrawn).toEqual([VOICE_NOTICE_CODE]);
   });
 
-  test("telegram is late-bound and read only for presence: null until it exists, then the owner's last message", () => {
+  test("telegram is late-bound, for presence and spoken notes: null until it exists, then the owner's last message", () => {
     let tg: VoiceDeps["telegram"] | undefined;
     const { r } = rig({ telegram: () => tg });
     expect(r.deps?.telegram.ownerActiveAt()).toBeNull();
     tg = { ownerActiveAt: () => 42 };
     expect(r.deps?.telegram.ownerActiveAt()).toBe(42);
-    expect(Object.keys(r.deps!.telegram)).toEqual(["ownerActiveAt"]);
+    expect(Object.keys(r.deps!.telegram)).toEqual(["ownerActiveAt", "speakNote"]);
   });
 });
 

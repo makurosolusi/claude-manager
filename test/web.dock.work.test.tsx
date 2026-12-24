@@ -8,6 +8,7 @@ import { WorkCard } from "../src/web/components/work.card.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { endedLine, WorkBody, workMeta, workSummary } from "../src/web/components/workspace.dock.work.tsx";
 import { doneRows, loadWorkPart, saveWorkPart, WORK_TAB_KEY, type WorkPart } from "../src/web/components/workspace.dock.work.tabs.ts";
+import { orderCards } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
@@ -184,7 +185,8 @@ describe("no ids for the owner", () => {
 
 describe("widget order and titles", () => {
   test("what waits on the owner first, what happened while he was away, then the queue, what runs, what comes next, people, and the rest", () => {
-    expect([...DOCK_CARD_IDS]).toEqual(["video", "needs","since", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
+    expect([...DOCK_CARD_IDS]).toEqual(["video", "needs","since", "work", "requests", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
+    expect(orderCards(["now", "work", "coming"]).slice(2, 7)).toEqual(["since", "now", "work", "requests", "coming"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
     expect(DOCK_CARD_TITLES.files).toBe("Results"); // pictures, and the pages and documents a turn made
   });

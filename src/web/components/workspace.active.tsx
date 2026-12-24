@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { words } from "../../lang/lang.ts";
 import { slimLabel } from "@/components/activity.team.compact.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
@@ -60,6 +61,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const dockData = {
     team: team ? { team, bots: botsOf(team, pool, workerViews, data.teamData.spend), managerId: id, workers: workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: showWorker, onJump: jumpToDelegation } : undefined,
     root: m.cwd, // the chat's own folder: a link without `root` leaves the page on another project
+    hidePaths,
+    // The drawer is modal: it closes before the message box can take the focus.
+    onAsk: () => { if (dock.drawerOpen) flushSync(dock.close); data.fold.write(); },
     run: { topics: board.board?.topics, speaker, live,waiting: waiting > 0, mood: facts.runMood, label: facts.runLabel, shells: facts.shells, shellInfos, ended: facts.endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: leave,

@@ -10,6 +10,7 @@ import { useNow } from "@/lib/now.ts";
 import { loadOlder, openFromEarlier, patchRequests, REQUESTS_PATH, takePage, timeZone, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import type { Journey } from "../../board/journey.types.ts";
 import type { RequestsPage } from "../../tasks/requests.types.ts";
 
 export const REQUESTS_POLL_MS = 30_000;
@@ -54,9 +55,10 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
   );
 }
 
-/** The widget as the column sees it. `states` changes when the board sees a request change, so it reads again at once. */
-export function useRequestsCard(on: boolean, states: string, props: RequestsViewProps): CardView {
+/** The widget as the column sees it. A request the board sees change makes it read again at once. */
+export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps): CardView {
   const { project = "" } = props;
+  const states = journeys?.map((j) => `${j.requestId}:${j.state}`).join() ?? "";
   const s = useRequestsState(project);
   const reading = on && !!project;
   const read = useDockRead(async () => {
