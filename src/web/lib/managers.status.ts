@@ -2,6 +2,7 @@ import type { WaitingOn } from "../../host/waiting.on.ts";
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
 import { GOES_ON, WENT_ON_ONCE } from "../../host/turn.error.classify.ts";
 import { words } from "../../lang/lang.ts";
+import type { Act } from "./act.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration, fmtInt, plural } from "./format.ts";
 import { crashWords, RESTART_SAY } from "./host.words.ts";
@@ -18,6 +19,8 @@ export interface RowStatus {
   tone: ToneKey;
   /** The line under the badge; undefined when the label says it all. */
   reason?: string;
+  /** The activity picture when the key alone does not tell it; null = not a robot's activity. */
+  act?: Act | null;
 }
 
 const SAY = words(

@@ -4,8 +4,10 @@ import { WorkingMenu } from "@/components/presence.menu.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { isRunning, livePresence, WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
+import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { FaceStack, type StackBot } from "@/components/face.stack.tsx";
+import { actOfPresence } from "@/lib/act.ts";
 import { botIcon, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
@@ -40,7 +42,7 @@ export function presenceSummary(managers: readonly ManagerRow[], now: number): {
   const t = SAY();
   const head = working ? t.working(working) : on.some((x) => x.presence === "waiting") ? t.needs : t.idle(on.length);
   return {
-    bots: on.map((x) => ({ name: x.m.agent || "manager", manager: true, presence: x.presence })),
+    bots: on.map((x) => ({ name: x.m.agent || "manager", manager: true, presence: x.running && x.presence !== "waiting" ? "working" : x.presence })),
     text: workers ? t.helpers(head, workers) : head,
     live: working > 0 || workers > 0,
   };
@@ -75,8 +77,14 @@ export function PresencePill() {
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}
       {s.bots.length > 0 && (
         <a href="#/managers" className={cn(ring, "min-h-11 min-w-11 justify-center px-1 sm:hidden", LINK)}>
-          <span aria-hidden className="flex items-center">
-            {s.bots.slice(0, PHONE_FACES).map((b, i) => <AgentAvatar key={i} role={b.name} manager icon={botIcon(b.name)} size={22} decorative className={cn("rounded-full ring-2 ring-background", i > 0 && "-ml-2")} />)}
+          <span aria-hidden className="isolate flex items-center">
+            {s.bots.slice(0, PHONE_FACES).map((b, i) => (
+              <span key={i} style={{ zIndex: PHONE_FACES - i }} className={cn("relative inline-flex", i > 0 && "-ml-2")}>
+                <ActFace act={b.presence === "working" || b.presence === "waiting" ? actOfPresence(b.presence) : undefined} size={22}>
+                  <AgentAvatar role={b.name} manager icon={botIcon(b.name)} size={22} decorative className="rounded-full ring-2 ring-background" />
+                </ActFace>
+              </span>
+            ))}
           </span>
           <span className="sr-only">{SAY().managers(s.text)}</span>
         </a>
@@ -86,7 +94,7 @@ export function PresencePill() {
           <Tooltip side="bottom" content={`${SAY().now} (${SHORTCUT})${minimized ? SAY().minimized : ""}`}>
             <button type="button" {...p} {...{ [WORKING_TRIGGER_ATTR]: "" }} {...dock} aria-keyshortcuts="Alt+Shift+W"
               className={cn(ring, "relative pr-3 pl-1 font-medium whitespace-nowrap text-foreground hover:bg-surface-hover", LINK)}>
-              {s.bots.length ? <FaceStack bots={s.bots} label={SAY().onNow} max={3} size={22} live={s.live} />
+              {s.bots.length ? <FaceStack bots={s.bots} label={SAY().onNow} max={3} size={22} />
                 : <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />}
               {s.text}
               {minimized && <span className="sr-only">{SAY().minimizedRead}</span>}

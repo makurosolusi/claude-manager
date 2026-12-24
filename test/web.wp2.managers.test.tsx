@@ -55,10 +55,10 @@ describe("managers list rows", () => {
     expect(h).toContain(">Manager<"); // the column is the manager, not the project
   });
 
-  test("live workers show as faces with a pulse; none is a dash", () => {
+  test("live workers show as faces with their activity; none is a dash", () => {
     const h = html({ workersOf: { shop: [worker(), worker({ taskId: "u", type: "tester", status: "completed" })] } });
     expect(h).toContain('aria-label="Working for shop: Cody"');
-    expect(h).toContain("animate-pulse");
+    expect(h).toContain('data-act="think"');
     expect(h).toContain(">—<");
   });
 

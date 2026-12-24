@@ -72,11 +72,11 @@ describe("division accents", () => {
 
 describe("division squad card and peek", () => {
   const live = liveByAgent([mgr()], { m1: [worker("coder")] }, NOW);
-  test("the manager leads with where it runs; working members pulse; peek is a button above the card link", () => {
+  test("the manager leads with where it runs; working members show the think mark; peek is a button above the card link", () => {
     const out = html(<DivisionCard division={division} limits={{ warn: 15, max: 30 }} live={live} onPeek={() => {}} active="2026-12-05T11:59:00Z" />);
     expect(out).toContain("Frontend manager · idle on proj/shop-web");
     expect(out).toContain('aria-label="Peek at Frontend"');
-    expect(out).toContain("motion-safe:animate-pulse");
+    expect(out).toContain('data-act="think"');
     expect(out).not.toMatch(/border-l-|border-l"/); // colour lives on the icon tile, not a left border
   });
   test("lead line: unknown, not running, or where it works", () => {

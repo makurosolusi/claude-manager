@@ -100,13 +100,14 @@ export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(
 
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
 export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals">>, now?: number): RowStatus {
-  if (s.headed) return { key: "working", label: "Login window", tone: "info" };
-  if (s.login) return { key: "working", label: "Logging in", tone: "info" };
-  if (stageMode(s) === "own") return { key: "working", label: "Yours", tone: "info" };
+  if (s.headed) return { key: "working", label: "Login window", tone: "info", act: null };
+  if (s.login) return { key: "working", label: "Logging in", tone: "info", act: null };
+  if (stageMode(s) === "own") return { key: "working", label: "Yours", tone: "info", act: null };
   const needs = needsYouReason(s);
   if (needs) return { key: "needs_you", label: "Needs you", tone: "warning", reason: needs };
   if (s.control === "owner") return { key: "paused", label: "Paused", tone: "neutral" };
-  return now === undefined ? { key: "working", label: "Working", tone: "success" } : activityStatus(s, now);
+  const status: RowStatus = now === undefined ? { key: "working", label: "Working", tone: "success" } : activityStatus(s, now);
+  return status.key === "working" ? { ...status, act: "web" } : status;
 }
 
 /** The page's summary line: "2 live · 1 needs you · 3 profiles" ("none live" and "no profiles" when empty; the needs-you part only when one does). */
