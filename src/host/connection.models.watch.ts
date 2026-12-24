@@ -141,7 +141,7 @@ export async function modelsTick(port: ConnectionsPort, store: WatchStore, send:
     const saved = e.models.opus;
     const top = suggestModels(ids).opus;
     if (saved && top && !gone.includes(saved) && newer(saved, top) && !cur.newTold.includes(top)) {
-      lines.push([`Penyedia ${e.name} punya model baru ${top} (lebih baru dari pilihan Bapak ${saved}). Ganti di Settings › Claude kalau mau.`, `model-conn:${e.id}:${top}`]);
+      lines.push([`Penyedia ${e.name} punya model baru ${top} (lebih baru dari pilihan Anda ${saved}). Ganti di Settings › Claude kalau mau.`, `model-conn:${e.id}:${top}`]);
       cur.newTold.push(top);
     }
   }

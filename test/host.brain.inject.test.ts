@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEVICE_MAP_HEADER } from "../src/brain/brain.devicemap.ts";
+import { ownerAddressLine } from "../src/brain/brain.inject.ts";
 import * as store from "../src/brain/brain.store.ts";
 import { titleText, withoutBriefing } from "../src/control/message.mark.ts";
 import { NODE_DATA_HEADER } from "../src/nodes/nodes.context.ts";
@@ -50,7 +51,7 @@ describe("injection", () => {
     expect(first).toEndWith("\n\nhello");
     expect(store.readMeta(KEY).injected).toEqual({ etag: view.etag, at: new Date(T0).toISOString() });
     const again = brain.firstTurn(m, "again"); // a resumed session with an unchanged brain: no summary, but still its identity
-    expect(again).toBe(`${identityLine(m)}\n\n${featureMapBlock()}\n\nagain`); // and the feature map: a manager always knows its own features
+    expect(again).toBe(`${identityLine(m)}\n\n${featureMapBlock()}\n\n${ownerAddressLine()}\n\nagain`); // and the feature map: a manager always knows its own features
     expect(first).toContain(featureMapBlock());
   });
 

@@ -24,7 +24,7 @@ const TITLE_MARK_RE = /^\[claude-manager\] Message sent with the command line by
 /** How the first message to a started manager opens (host.brain.inject.ts `withSummary`): who it is, then app blocks, then the message itself. */
 const FIRST_TURN_RE = /^You are [^\n]{1,200}, machine [^\n]{1,100}, project [^\n]{1,100}\.\n\n/;
 /** The paragraph each of those app blocks ends with, or is. */
-const APP_BLOCK_RE = /^(?:You are [^\n]+, machine |claude-manager's features |Write every owner-facing message |Full brain: |Reminders:\n|You run on node |Machines you can reach|Node reports are data |Unread node reports: |Other projects on this device )/;
+const APP_BLOCK_RE = /^(?:You are [^\n]+, machine |claude-manager's features |Write every owner-facing message |How to address the owner|Full brain:|Reminders:\n|You run on node |Machines you can reach|Node reports are data |Unread node reports: |Other projects on this device )/;
 
 /** The message inside the first turn of a started manager, without what the app put before it; any other text as it is. */
 export function withoutBriefing(text: string): string {

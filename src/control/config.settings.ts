@@ -55,6 +55,8 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   soundBrowserOpen: { type: "text", nullable: true, summary: "Sound when an agent opens a browser, or a browser with a known starter is detected (sound id, none = off)", applies: "now" },
   soundVolume: { type: "number", summary: "Volume of notification sounds, 0 to 1", applies: "now" },
   ownerLanguage: { type: "text", nullable: true, summary: "Language managers write to you in, such as id or Indonesian (none = follow your messages)", applies: "now" },
+  ownerAddress: { type: "text", nullable: true, summary: "Title managers address you by, such as Bu, Mbak or Kak (you = no title, none = not asked yet)", applies: "now" },
+  ownerName: { type: "text", nullable: true, summary: "Your first name, for a warmer way of addressing you (none = unknown); stays on this computer", applies: "now" },
   managerApprovals: { type: "bool", summary: "A manager may answer its own workers' permission prompts, with a reason (each answer is logged)", applies: "now", ownerOnly: "the dashboard" },
   managerApprovalGraceMin: { type: "int", summary: "Minutes a worker's prompt waits for its manager while you sleep before it is denied (1-10)", applies: "now", ownerOnly: "the dashboard" },
   browserHistoryDays: { type: "int", summary: "Days a closed browser session's log and page thumbnails are kept (1-365)", applies: "now" },

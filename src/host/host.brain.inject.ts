@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ownerLanguageLine, summaryFor } from "../brain/brain.inject.ts";
+import { ownerAddressLine, ownerLanguageLine, summaryFor } from "../brain/brain.inject.ts";
 import { upgradedGlobal } from "../brain/brain.global.store.ts";
 import { brainFile, ensureBrainDir } from "../brain/brain.paths.ts";
 import * as store from "../brain/brain.store.ts";
@@ -69,7 +69,7 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
   const source = rec.transcriptPath ? "resume" : "startup";
   const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(rec.brainKey), global: upgradedGlobal() });
   const reminders = remindersFor(rec);
-  const language = ownerLanguageLine();
+  const language = [ownerLanguageLine(), ownerAddressLine()].filter(Boolean).join("\n\n");
   const nodes = nodesBlock();
   const who = identityLine(rec);
   const features = featureMapBlock();
@@ -109,7 +109,7 @@ export function takeoverTurn(old: ManagerRecord, why: TakeoverWhy): { text: stri
   const last = lastMessages(old) || "(none saved)";
   const parts = [
     `[claude-manager] You are taking over as manager of ${basename(old.cwd)}; ${why === "full" ? "the owner goes on here because the memory of the previous chat was nearly full" : `the previous session ${old.id.slice(0, 8)} is unavailable`}.`,
-    ownerLanguageLine(), summary, `Open tasks:\n${tasks}`, `Last messages:\n${last}`, `${TAKEOVER_TEXT} Confirm in three lines what we're doing, then continue.`,
+    ownerLanguageLine(), ownerAddressLine(), summary, `Open tasks:\n${tasks}`, `Last messages:\n${last}`, `${TAKEOVER_TEXT} Confirm in three lines what we're doing, then continue.`,
   ];
   const full = parts.filter(Boolean).join("\n\n");
   // Too big: drop the summary; the full brain is still readable through --add-dir.

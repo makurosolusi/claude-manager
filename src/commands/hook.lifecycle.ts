@@ -1,6 +1,6 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
-import { INJECT_MAX_CHARS, ownerLanguageLine, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
+import { INJECT_MAX_CHARS, ownerAddressLine, ownerLanguageLine,summaryFor, type InjectSource } from "../brain/brain.inject.ts";
 import { readBrain } from "../brain/brain.store.ts";
 import { deviceMapBlock } from "../brain/brain.devicemap.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
@@ -168,7 +168,7 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
   // The feature map and the foundation ride in the protected tail with the identity, so a long brain never cuts them.
   const tail = [manager ? orNone("the feature map", featureMapBlock) : "", orNone("the identity", () => managerIdentity(loadSnapshot(), env)), FOUNDATION].filter(Boolean).join("\n\n");
   const resuming = orNone("the running workers", () => (resumes(input, env, manager) ? "yes" : "")) !== "";
-  const lead = [manager ? orNone("the name", () => identityLine({ cwd: cwdOf(input, env) })) : "", ownerLanguageLine()].filter(Boolean).join("\n\n");
+  const lead = [manager ? orNone("the name", () => identityLine({ cwd: cwdOf(input, env) })) : "", ownerLanguageLine(), manager ? ownerAddressLine() : ""].filter(Boolean).join("\n\n");
   // The carry-over is made to fit what the tail and the lead leave, so nothing cuts it: the notes behind it give way.
   const carry = resuming ? orNone("the carry-over", () => carryText(input, env, SESSION_CONTEXT_MAX_CHARS - [tail, lead].reduce((n, t) => n + t.length + BLOCK_GAP.length, 0))) : "";
   return startOutput(startTitle(input, env), fitContext([carry, lead, orNone("the notes", () => startBlocks(input, env, manager, resuming, carry !== ""))], tail));
