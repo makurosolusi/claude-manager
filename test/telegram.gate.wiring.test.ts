@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runTelegram } from "../src/commands/telegram.command.ts";
@@ -8,10 +8,10 @@ import type { Approval } from "../src/host/approvals.ts";
 import { listNews } from "../src/host/central.news.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { machineName } from "../src/host/manager.label.ts";
-import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { nodesDir, openNodesDb } from "../src/nodes/nodes.db.ts";
 import { setCentral } from "../src/nodes/nodes.news.ts";
 import { readSince } from "../src/nodes/nodes.outbox.ts";
-import { joinRole } from "../src/nodes/nodes.role.ts";
+import { joinRole, leaveRole } from "../src/nodes/nodes.role.ts";
 import { openTasksDb, tasksDir } from "../src/tasks/tasks.db.ts";
 import { BUNDLE_GAP_MS, BUNDLE_LINES, BUNDLE_WAIT_MS } from "../src/telegram/telegram.bundle.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
@@ -245,6 +245,25 @@ describe("a node under a principal's Central (#518)", () => {
     expect(sent[0]!.text).toStartWith("office · claude-manager\nNews from your projects:\n\nmy-app (chat-pm)\n• step 0");
     expect(sent[1]!.text).toContain(`• step ${BUNDLE_LINES}`);
     expect(outbox().map((r) => r.tgSentAt)).toEqual(Array(BUNDLE_LINES + 1).fill(now));
+    // Keyed by the row's id: rowids restart when nodes.db is recreated, and the old key would swallow the new batch.
+    expect(sent[1]!.dedupe).toBe(`nodenews:${outbox().at(-1)!.id}`);
+  });
+
+  test("news still waiting goes from here after the last principal was removed", () => {
+    node();
+    const news = wire();
+    news.queue("Wave 3 merged.", "d1", "pm");
+    expect(leaveRole("p1")).toBe(true);
+    now += BUNDLE_GAP_MS;
+    news.tick();
+    news.tick();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain("Wave 3 merged.");
+  });
+
+  test("a machine that never was a node opens no nodes.db on a tick", () => {
+    wire().tick();
+    expect(existsSync(join(nodesDir(), "nodes.db"))).toBe(false);
   });
 
   test("a bundle the chat already has counts as taken", () => {

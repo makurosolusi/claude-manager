@@ -74,7 +74,8 @@ export function wireNews(d: NewsWiringDeps): NewsWiring {
   /** Handed-over news the principal did not take in time goes out from here, BUNDLE_LINES to a message. */
   function sendOverdue(): void {
     try {
-      if (!readRole()) return;
+      // Rows still waiting go out after the last principal was removed; a machine that never was a node opens no nodes.db.
+      if (!readRole() && !nodes) return;
       if (unmarked.length) return mark(unmarked);
       if (d.quiet() || !d.linked()) return;
       const due = overdueNews(nodesDb(), d.now(), BUNDLE_GAP_MS);
@@ -85,7 +86,7 @@ export function wireNews(d: NewsWiringDeps): NewsWiring {
           return { projectKey: r.project ?? APP_SENDER, project, managerId: r.managerId ?? APP_SENDER, text: r.title };
         });
         const header = senderPrefix({ machine: machineName(), project: APP_NAME }, d.log);
-        const r = gate.offer({ kind: "summary", urgent: false, why: "order", managerId: APP_SENDER, dedupe: `nodenews:${part.at(-1)!.rowid}`, text: `${header}\n${bundleText(rows, d.nameOf, d.lang())}` });
+        const r = gate.offer({ kind: "summary", urgent: false, why: "order", managerId: APP_SENDER, dedupe: `nodenews:${part.at(-1)!.id}`, text: `${header}\n${bundleText(rows, d.nameOf, d.lang())}` });
         if (r !== "queued" && r !== "duplicate") return;
         mark(part.map((p) => p.rowid));
       }

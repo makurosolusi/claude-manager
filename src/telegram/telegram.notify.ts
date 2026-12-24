@@ -291,7 +291,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         const handed = it.tg === "central";
         const kind = handed ? "done" : NODE_KIND[it.kind];
         if (!kind || it.tgSentAt !== undefined || it.tg === "node") continue;
-        // Handed-over news is whole: the Central page is the only place its full words are.
+        // Handed-over news is not cut here; Central's news list keeps its first NEWS_TEXT_MAX characters.
         const body = !handed && it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
         // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
         // The relay names the node it came from (line 2): its registry is not this host's, so only the id the report carries is shown.
