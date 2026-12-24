@@ -48,7 +48,7 @@ describe("narration", () => {
     await narrate("Saya klik Next", deps(false));
     expect(calls.map((c) => c.verb)).toEqual(["voice.replies"]);
     await narrate("Saya klik Next", deps(true));
-    expect(calls.at(-1)).toEqual({ verb: "voice.speak", args: { managerId: "m1", text: "Saya klik Next" } });
+    expect(calls.at(-1)).toEqual({ verb: "voice.speak", args: { managerId: "m1", text: "Saya klik Next", webOnly: true } });
     calls.length = 0;
     await narrate("x", deps(true, {}));
     expect(calls).toEqual([]);

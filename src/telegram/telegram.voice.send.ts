@@ -4,6 +4,7 @@ import { plainLang, type PlainLang } from "../voice/voice.plain.ts";
 import type { SentMedia, TelegramCallbacks } from "./telegram.contracts.ts";
 import { pickLang, t } from "./telegram.lang.ts";
 import { sendNote } from "./telegram.outbox.ts";
+import { createRedactor } from "./telegram.redact.ts";
 import { clipText } from "./telegram.text.ts";
 import type { OutItem, TgApi, TgCallbackQuery } from "./telegram.types.ts";
 import { toVoiceFile } from "./telegram.voice.audio.ts";
@@ -31,6 +32,8 @@ export interface VoiceSendDeps {
   callbacks: Pick<TelegramCallbacks, "issue" | "peek" | "redeem">;
   push: (item: OutItem) => void;
   redact: (text: string) => string;
+  /** Vault values as they are now: `redact` knows only those of when Telegram started. */
+  secrets: () => Promise<readonly string[]>;
   /** The owner's quiet hours are on: the note is sent silently. */
   quiet: (now: number) => boolean;
   language: () => string | null;
@@ -84,10 +87,16 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
     }
   }
 
-  /** One note at a time, in the order asked. */
-  function note(text: string, lang: PlainLang, replyTo?: number): Promise<string | null> {
+  /** Masked with the values of now. It has to run before `spokenForm`, whose cleaning changes a secret beyond recognition. */
+  async function mask(text: string): Promise<string> {
+    const values = await d.secrets().catch((err: unknown) => (d.log(`telegram: vault values unreadable for a voice note, masking patterns only: ${msg(err)}`), [] as string[]));
+    return createRedactor(() => values)(d.redact(text));
+  }
+
+  /** One note at a time, in the order asked; `form` picks what is read from the freshly masked text. */
+  function note(text: string, form: (masked: string) => string, lang: PlainLang, replyTo?: number): Promise<string | null> {
     const what = replyTo === undefined ? "asked for" : `for message ${replyTo}`;
-    const job = queue.then(() => make(text, lang, replyTo)).then((why) => {
+    const job = queue.then(async () => make(form(await mask(text)), lang, replyTo)).then((why) => {
       if (why !== null) d.log(`telegram: voice note ${what} not sent: ${why}`);
       return why;
     });
@@ -101,7 +110,7 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
 
   async function listen(q: TgCallbackQuery, ownerUserId: number, text: string, messageId: number): Promise<void> {
     const say = t(pickLang(d.language(), text));
-    const job = note(text, plainLang(text), messageId);
+    const job = note(text, (masked) => spokenForm(masked).full, plainLang(text), messageId);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), d.pressAnswerMs ?? PRESS_ANSWER_MS); });
     let why = await Promise.race([job, late]);
@@ -120,13 +129,15 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
     answer(text, spoken) {
       if (!d.makeAudio) return {};
       try {
-        const form = spokenForm(d.redact(text));
+        // Kept uncleaned: the note masks it again with the values of then, and cleans only after that.
+        const masked = d.redact(text);
+        const form = spokenForm(masked);
         if (!form.full) return {};
         const out: Pick<OutItem, "buttons" | "dedupe"> = {};
-        if (form.full.length > LISTEN_MIN_CHARS) out.buttons = [[{ text: LISTEN_LABEL[form.lang], callback_data: d.callbacks.issue("voice.listen", form.full, LISTEN_TTL_MS) }]];
+        if (form.full.length > LISTEN_MIN_CHARS) out.buttons = [[{ text: LISTEN_LABEL[form.lang], callback_data: d.callbacks.issue("voice.listen", masked, LISTEN_TTL_MS) }]];
         if (spoken) {
           out.dedupe = `spoken:${randomUUID()}`;
-          pending.set(out.dedupe, { text: form.short, lang: form.lang });
+          pending.set(out.dedupe, { text: masked, lang: form.lang });
           if (pending.size > PENDING_MAX) pending.delete(pending.keys().next().value!);
         }
         return out;
@@ -139,9 +150,9 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
       const waiting = item.dedupe ? pending.get(item.dedupe) : undefined;
       if (!waiting || !ids.length) return;
       pending.delete(item.dedupe!);
-      void note(waiting.text, waiting.lang, ids[ids.length - 1]!);
+      void note(waiting.text, (masked) => spokenForm(masked).short, waiting.lang, ids[ids.length - 1]!);
     },
-    speak: (text) => note(text, plainLang(text)),
+    speak: (text) => note(text, (masked) => masked, plainLang(text)),
     press(q, ownerUserId) {
       const g = d.callbacks.peek(q, ownerUserId);
       if (g?.action !== "voice.listen") return false;

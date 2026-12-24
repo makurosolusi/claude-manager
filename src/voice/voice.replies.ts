@@ -211,6 +211,7 @@ export function createVoiceReplies(d: RepliesDeps): VoiceReplies {
     "voice.speak": async (a): Promise<SpeakResult> => {
       const o = fresh(a?.managerId);
       if (!o) return { spoken: false, where: null, why: "speak works only while the owner is talking to this manager (he wrote in the last 15 minutes)" };
+      if (a.webOnly && o.scope !== "web") return { spoken: false, where: null, why: "this is spoken in the dashboard only" };
       const x = d.explicit();
       if (!x) return { spoken: false, where: null, why: "the voice is not running" };
       const text = typeof a.text === "string" ? a.text.slice(0, SPEAK_MAX_CHARS) : "";

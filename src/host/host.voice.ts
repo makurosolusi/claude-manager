@@ -10,7 +10,7 @@ import { writeSummary } from "../notes/notes.rec.summary.ts";
 import { priceNow, type RecTextDeps, writeText } from "../notes/notes.rec.text.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { SPEECH_PROVIDERS } from "../speech/speech.catalog.ts";
-import { speechSettings } from "../speech/speech.config.ts";
+import { customOpen, speechSettings } from "../speech/speech.config.ts";
 import { SpeechHealth } from "../speech/speech.health.ts";
 import { type MacVoice, systemMacVoice } from "../speech/speech.mac.ts";
 import { type ModelsDeps, providerModels } from "../speech/speech.models.fetch.ts";
@@ -124,12 +124,13 @@ export function startVoiceFor(o: StartVoiceFor): VoiceHost {
       monthCapReached: async () => {
         const now = Date.now();
         const mine = monthRows(await readUsage(now - MONTH_MS), now).filter((r) => r.role === "speak" || r.role === "live" || r.rec);
-        return capReached(mine.reduce((n, r) => n + (r.usd ?? 0), 0), liveCapUsd(config()));
+        return capReached(mine.reduce((n, r) => n + (r.usd ?? r.countedUsd ?? 0), 0), liveCapUsd(config()));
       },
       volume: () => managersSettings(config()).settings.soundVolume,
       speech: {
         order: () => speechSettings(config()).speak, key: (id) => vault(SPEECH_PROVIDERS[id].keyName), usage: (row) => appendUsage(row),
         pick: (id, lang, key) => speakPickOf(config(), id, lang, key, (line) => o.log(`voice: ${line}`)),
+        customOpen: () => customOpen(config()),
         builtIn: o.builtIn !== undefined ? o.builtIn : o.token ? null : systemMacVoice(), // a test with a fake token never runs say
       },
     });

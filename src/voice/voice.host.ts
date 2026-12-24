@@ -282,17 +282,18 @@ export function startVoice(d: VoiceDeps): VoiceHost {
     try {
       const secrets = await (d.secrets ?? readableVaultValues)().catch(() => [] as string[]); // an unreadable vault still gets the pattern masking
       const input = createRedactor(() => secrets)(text);
+      const s = d.settings();
+      const code = s.lang && s.lang.toLowerCase() !== "auto" ? textLang(s, input) : lang; // a language he set wins, as in the dashboard
       // an unreadable ledger counts as reached: the machine's own voice costs nothing
       const capped = (await d.monthCapReached?.().catch((err) => (d.log(`voice: note: speech cost not read: ${err instanceof Error ? err.message : String(err)}`), true))) ?? false;
       if (capped) {
         const own = d.speech?.builtIn;
         if (!own) return { why: "this month's speech cost limit is reached and this machine has no voice of its own" };
-        return { audio: await own.speak(input, lang, ttsOptions()) };
+        return { audio: await own.speak(input, code, ttsOptions()) };
       }
-      const s = d.settings();
       const token = s.addressProblem ? ((await speaker.hasFallback()) ? "" : null) : await speakToken();
       if (token === null) return { why: s.addressProblem ? ADDRESS_PROBLEM_TEXT : NO_KEY_WHY };
-      return { audio: await tts(await ttsCfg(s, token, lang), input) };
+      return { audio: await tts(await ttsCfg(s, token, code), input) };
     } catch (err) {
       const why = (err instanceof Error ? err.message : String(err)).slice(0, 200);
       d.log(`voice: note failed: ${why}`);

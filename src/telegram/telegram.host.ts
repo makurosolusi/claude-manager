@@ -239,7 +239,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
   const chatRef = () => { const o = owner(); return o ? chatRefOf(o.chatId) : null; };
   const follow = createFollow({ now, redact, chatRef, log: d.log });
   const pending = createPending(svc.store, d.log);
-  const voiceSend = createVoiceSend({ makeAudio: d.makeAudio, api: () => api, chatId: () => owner()?.chatId ?? null, callbacks: svc.callbacks, push: (i) => void push(i), redact, quiet: wiring.quiet, language: () => configuredLanguage(d.log), record: (m) => void svc.history?.media(m), now, log: d.log });
+  const voiceSend = createVoiceSend({ makeAudio: d.makeAudio, api: () => api, chatId: () => owner()?.chatId ?? null, callbacks: svc.callbacks, push: (i) => void push(i), redact, secrets: d.secrets ?? readableVaultValues, quiet: wiring.quiet, language: () => configuredLanguage(d.log), record: (m) => void svc.history?.media(m), now, log: d.log });
   const relay = createRelay({
     voice: voiceSend.answer,
     push: (i) => void push(i), nameOf, chatId: () => owner()?.chatId ?? null, follow, followUp: (id, text, s) => notifier.followUp({ managerId: id, text, ...s, window: true }),

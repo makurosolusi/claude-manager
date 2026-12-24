@@ -22,7 +22,7 @@ export interface VoiceVerbs {
    *  stop frame. `stopped`: a reply was still being read out. */
   "voice.stop": { args: Record<string, never>; result: { stopped: boolean } };
   /** Speaks `text` now where the owner last wrote to `managerId`; only while he wrote to it in the last 15 minutes. */
-  "voice.speak": { args: { managerId: string; text: string }; result: SpeakResult };
+  "voice.speak": { args: { managerId: string; text: string; webOnly?: boolean }; result: SpeakResult };
   /** Reads (no `on`) or switches voice replies; turning on needs the 15-minute window. */
   "voice.replies": { args: { managerId?: string; scope?: VoiceScope; on?: boolean; by?: "owner" | "manager" }; result: RepliesState };
   /** Plays numbered voice samples (of the gender `match` names) where the owner last wrote to `managerId`. */

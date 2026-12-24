@@ -47,7 +47,8 @@ export async function narrate(line: string, d: NarrateDeps = realNarrate): Promi
   try {
     const state = (await d.call({ verb: "voice.replies", args: { managerId } })) as RepliesState | null;
     if (state?.web[managerId]?.on !== true) return;
-    await d.call({ verb: "voice.speak", args: { managerId, text: line } });
+    // webOnly: the host drops it when his voice would go to Telegram, where each step would be a paid voice note.
+    await d.call({ verb: "voice.speak", args: { managerId, text: line, webOnly: true } });
   } catch (err) {
     d.warn(`browser: the step was not spoken (voice.speak for ${managerId}): ${(err as Error).message}`);
   }
