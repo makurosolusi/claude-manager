@@ -9,7 +9,7 @@ import { ChatIndex, chatsDbPath, timeOf, type Found } from "../search/search.ind
 import { SEARCH_MAX_CHARS } from "../search/search.types.ts";
 import { realPath } from "../storage/path.real.ts";
 import { searchChats } from "./memory.chats.ts";
-import { MemoryIndex } from "./memory.index.ts";
+import { MemoryIndex, memoryKey } from "./memory.index.ts";
 import { noteEntries, searchNotes, type NoteEntry } from "./memory.notes.ts";
 import { fuse, type Candidate, type Hit, type HitSource } from "./memory.rank.ts";
 import type { MemoryFound, MemorySource } from "./memory.types.ts";
@@ -26,6 +26,8 @@ export interface MemorySearchRequest {
   /** Only results of these kinds; all when left out. */
   sources?: readonly HitSource[];
   limit?: number;
+  /** false where chat words may not go: the chats are then not even opened, the owner's words in them included. */
+  chats?: boolean;
 }
 
 /** `reading`: documents and tasks were not (all) read, so a missing hit is no proof. */
@@ -37,13 +39,17 @@ const PIECES = 40;
 
 const masked = (text: string, words: readonly string[]): string => around(redactSecrets(text), words);
 
-function noteLists(keys: ReadonlyMap<string, string>, asks: readonly string[][], shown: readonly string[], limit: number): Candidate[][] {
-  const entries = noteEntries([...keys.keys()]);
+const noteSource = ({ note }: NoteEntry): HitSource => (note.source.by === "owner" ? "owner" : note.section === "decisions" ? "decision" : "note");
+
+function noteLists(keys: ReadonlyMap<string, string>, asks: readonly string[][], shown: readonly string[], limit: number, wants: (s: HitSource) => boolean): Candidate[][] {
+  if (!(["owner", "decision", "note"] as const).some(wants)) return [];
+  const entries = noteEntries([...keys.keys()]).filter((e) => wants(noteSource(e)));
   const today = new Date().toISOString().slice(0, 10);
-  const candidate = ({ note, tokens }: NoteEntry, words: readonly string[]): Candidate => {
+  const candidate = (entry: NoteEntry, words: readonly string[]): Candidate => {
+    const { note, tokens } = entry;
     const project = keys.get(note.source.project ?? "");
     const own = note.scope === "project" ? project ?? "" : "";
-    const source = note.source.by === "owner" ? "owner" : note.section === "decisions" ? "decision" : "note";
+    const source = noteSource(entry);
     return {
       key: `note:${own}:${note.id}`, source, stale: !isValid(note, today), at: Date.parse(note.createdAt), held: held(tokens, words),
       hit: () => ({
@@ -55,9 +61,13 @@ function noteLists(keys: ReadonlyMap<string, string>, asks: readonly string[][],
   return asks.map((words) => searchNotes(entries, words, limit).map((e) => candidate(e, words)));
 }
 
-function chatLists(folders: ReadonlyMap<string, string>, asks: readonly string[][], shown: readonly string[], limit: number): Candidate[][] {
+const chatSource = (f: Found): HitSource => (f.role === "user" ? "owner" : "chat");
+
+function chatLists(folders: ReadonlyMap<string, string>, asks: readonly string[][], shown: readonly string[], limit: number, wants: (s: HitSource) => boolean): Candidate[][] {
+  if (!wants("owner") && !wants("chat")) return [];
+  const keep = wants("owner") && wants("chat") ? undefined : (f: Found) => wants(chatSource(f));
   const candidate = (f: Found, words: readonly string[]): Candidate => {
-    const source = f.role === "user" ? "owner" : "chat";
+    const source = chatSource(f);
     const ref = `${f.session}/${f.message}`;
     const inside = [...folders.keys()].filter((d) => f.cwd === d || f.cwd?.startsWith(`${d}/`)).sort((a, b) => b.length - a.length)[0];
     const project = folders.get(inside ?? "") ?? "";
@@ -69,7 +79,7 @@ function chatLists(folders: ReadonlyMap<string, string>, asks: readonly string[]
   let index: ChatIndex | null = null;
   try {
     index = ChatIndex.openExisting(chatsDbPath());
-    return index ? searchChats(index, asks, [...folders.keys()], limit).map((list, i) => list.map((f) => candidate(f, asks[i]!))) : [];
+    return index ? searchChats(index, asks, [...folders.keys()], limit, keep).map((list, i) => list.map((f) => candidate(f, asks[i]!))) : [];
   } catch (err) {
     console.error(`memory: the chats were not searched: ${(err as Error).message}`);
     return [];
@@ -78,7 +88,7 @@ function chatLists(folders: ReadonlyMap<string, string>, asks: readonly string[]
   }
 }
 
-function indexLists(projects: ReadonlyMap<string, string>, asks: readonly string[][], shown: readonly string[], limit: number): { lists: Candidate[][]; reading: boolean } {
+function indexLists(projects: ReadonlyMap<string, string>, asks: readonly string[][], shown: readonly string[], limit: number, wants: (s: HitSource) => boolean): { lists: Candidate[][]; reading: boolean } {
   const index = MemoryIndex.openExisting(undefined, (line) => console.error(line));
   if (!index) return { lists: [], reading: true };
   const candidate = (p: MemoryFound, words: readonly string[]): Candidate => ({
@@ -92,8 +102,10 @@ function indexLists(projects: ReadonlyMap<string, string>, asks: readonly string
       const any = new Set(all.map((p) => p.ref)).size >= limit ? [] : index.find({ ...query, match: "any" });
       return [...all, ...any].map((p) => candidate(p, words));
     };
-    const lists = asks.flatMap((words) => (["task", "document"] as const).map((source) => list(words, source)));
-    return { lists, reading: index.count() === 0 };
+    // Asked before the lists: a first pass ending between the two must not pass partial lists off as complete.
+    const reading = !index.isRead();
+    const lists = asks.flatMap((words) => (["task", "document"] as const).filter(wants).map((source) => list(words, source)));
+    return { lists, reading };
   } catch (err) {
     console.error(`memory: documents and tasks were not searched: ${(err as Error).message}`);
     return { lists: [], reading: true };
@@ -102,16 +114,18 @@ function indexLists(projects: ReadonlyMap<string, string>, asks: readonly string
   }
 }
 
-export function memorySearch({ query, wordings = [], projects, sources, limit = 5 }: MemorySearchRequest): MemorySearchResult {
+export function memorySearch({ query, wordings = [], projects, sources, limit = 5, chats = true }: MemorySearchRequest): MemorySearchResult {
   const asks = [query, ...wordings.slice(0, WORDINGS_MAX)].map((w) => queryWords(w.slice(0, SEARCH_MAX_CHARS))).filter((words) => words.length);
   if (!projects.length || !asks.length || limit < 1) return { hits: [] };
   const shown = [...new Set(asks.flat())];
-  // Each store names a project its own way (notes by key, chats by folder, the index by either): all of them lead back to the root.
+  // Each store names a project its own way (notes by key, chats by folder, the index by `memoryKey`): all lead back to the root.
   const keys = new Map(projects.map((root) => [projectKeyOf(root), root]));
   const folders = new Map(projects.flatMap((root) => [[root, root], [realPath(root), root]]));
-  const names = new Map([...folders, ...keys]);
-  const indexed = indexLists(names, asks, shown, limit);
-  const lists = [...noteLists(keys, asks, shown, limit), ...chatLists(folders, asks, shown, limit), ...indexed.lists];
-  const wanted = sources ? lists.map((list) => list.filter((c) => sources.includes(c.source))) : lists;
-  return { hits: fuse(wanted, limit).map((c) => c.hit()), ...(indexed.reading ? { reading: true as const } : {}) };
+  // The folders too: src/eval's stand-in for the reader names a project by its folder.
+  const indexNames = new Map([...folders, ...projects.map((root) => [memoryKey(root), root] as const)]);
+  const wants = (s: HitSource) => !sources || sources.includes(s);
+  // Each store is asked only for wanted kinds, so that it does not cut its list before the others are filtered out.
+  const indexed = indexLists(indexNames, asks, shown, limit, wants);
+  const lists = [...noteLists(keys, asks, shown, limit, wants), ...(chats ? chatLists(folders, asks, shown, limit, wants) : []), ...indexed.lists];
+  return { hits: fuse(lists, limit).map((c) => c.hit()), ...(indexed.reading ? { reading: true as const } : {}) };
 }

@@ -1,18 +1,15 @@
-import { Database } from "bun:sqlite";
-import { existsSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import type { Database } from "bun:sqlite";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { gitRoot } from "../claude/claude.paths.ts";
 import { knownFolders } from "../claude/claude.projects.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { isHidden } from "../projects/projects.hidden.ts";
 import { isBusy, remove } from "../search/search.index.ts";
-import { pathEnv } from "../server/project.env.ts";
-import { describeProject } from "../server/project.path.ts";
 import { cutDoc, holdsKey, listDocs, looksPrivate, statDoc } from "./memory.docs.ts";
 import { MemoryIndex, memoryDbPath } from "./memory.index.ts";
+import { memoryProjects, type Project } from "./memory.projects.ts";
 import { openTaskReader, taskHash, taskPieces, taskProjects, taskRef, tasksAfter, tasksPath } from "./memory.tasks.ts";
-import type { KnownFile, Piece } from "./memory.types.ts";
+import { idOf, type Held, type KnownFile, type Piece } from "./memory.types.ts";
 
 // Keeps memory.db filled from the dashboard's own thread, in steps so short that no page waits (as search.reader.ts).
 
@@ -38,36 +35,12 @@ export interface MemoryOptions {
 
 export interface PassStats { projects: number; files: number; read: number; pieces: number; steps: number; /** The longest the thread was held at once, in ms. */ longestMs: number; busy: boolean }
 
-interface Project { key: string; root: string; documents: boolean }
 interface Candidate { project: Project; realRoot: string; file: Omit<KnownFile, "hash">; known?: KnownFile }
-
-/** What the index holds: its projects, each document's piece count and each task's hash. */
-interface Held { projects: Set<string>; files: Map<string, number>; tasks: Map<string, string> }
 
 const STOPPED = Symbol("stopped");
 const isCorrupt = (err: Error) => /SQLITE_(CORRUPT|NOTADB)|malformed|not a database/i.test(`${(err as { code?: string }).code} ${err.message}`);
 const rest = () => new Promise<void>((done) => setTimeout(done, REST_MS));
 const fold = process.platform === "darwin" || process.platform === "win32" ? (s: string) => s.toLowerCase() : (s: string) => s;
-const idOf = (project: string, ref: string) => `${project}\0${ref}`;
-
-function held(path: string): Held {
-  const db = new Database(path, { readwrite: true });
-  try {
-    db.run("PRAGMA query_only = ON");
-    const out: Held = { projects: new Set(), files: new Map(), tasks: new Map() };
-    for (const r of db.query<{ project: string }, []>("SELECT project FROM items UNION SELECT project FROM files").all()) out.projects.add(r.project);
-    const rows = db.query<{ project: string; source: string; ref: string; n: number; hash: string }, []>(
-      "SELECT project, source, ref, count(*) AS n, min(hash) AS hash FROM items GROUP BY project, source, ref",
-    ).all();
-    for (const r of rows) {
-      if (r.source === "task") out.tasks.set(idOf(r.project, r.ref), `${r.hash}:${r.n}`);
-      else out.files.set(idOf(r.project, r.ref), r.n);
-    }
-    return out;
-  } finally {
-    db.close();
-  }
-}
 
 export class MemoryService {
   private ix: MemoryIndex | null = null;
@@ -143,10 +116,10 @@ export class MemoryService {
     try {
       this.ix ??= MemoryIndex.open(path, this.opts.log);
       if (!this.ix) return { ...this.stats, busy: true };
-      const index = held(path);
+      const index = this.open.held();
       const hidden = (this.opts.hidden ?? (() => loadConfigSync().hiddenProjects ?? []))().map(fold);
       const shown = (folder: string) => !isHidden(fold(folder), hidden);
-      const projects = await this.projects(shown);
+      const projects = await memoryProjects(this.opts.folders(), shown, (what, err) => this.fail(what, err), () => this.breathe());
       this.stats.projects = projects.size;
       for (const key of index.projects) {
         if (projects.has(key)) continue;
@@ -157,6 +130,7 @@ export class MemoryService {
       await this.documents(projects, index, shown, used);
       this.stats.pieces = this.open.count();
       await this.breathe(true);
+      if (!this.stats.busy && !this.open.isRead()) this.wrote(this.open.markRead());
       if (!this.stats.busy) this.done = true;
     } catch (err) {
       if (err === STOPPED) return this.stats;
@@ -164,29 +138,12 @@ export class MemoryService {
       if (isCorrupt(err as Error)) {
         this.ix?.close();
         this.ix = null;
+        this.done = false;
         remove(path); // only a cache: the next pass builds it again
       }
       throw err;
     }
     return this.stats;
-  }
-
-  private async projects(shown: (folder: string) => boolean): Promise<Map<string, Project>> {
-    const out = new Map<string, Project>();
-    const env = { ...pathEnv(), home: process.env.HOME || homedir() };
-    for (const cwd of this.opts.folders()) {
-      try {
-        const root = gitRoot(cwd);
-        if (!existsSync(cwd) || !shown(cwd) || !shown(root)) continue;
-        const key = root.replace(/[^a-zA-Z0-9]/g, "-");
-        // A linked worktree holds a copy of its project's documents: only its tasks are its own.
-        if (!out.has(key)) out.set(key, { key, root, documents: describeProject(root, env).kind !== "worktree" });
-      } catch (err) {
-        this.fail(`project ${cwd}`, err as Error);
-      }
-      await this.breathe();
-    }
-    return out;
   }
 
   /** One project's work: its failure is logged once and the others go on. */
@@ -211,7 +168,7 @@ export class MemoryService {
       for (const { key } of projects.values()) {
         await this.each(`tasks of ${key}`, async () => {
           const seen = new Set<string>();
-          for (const name of stored.filter((s) => fold(s) === fold(key))) {
+          for (const name of stored.filter((s) => fold(s) === key)) {
             for (let after = 0; ; ) {
               const rows = tasksAfter(db!, name, after, TASK_BATCH);
               if (!rows.length) break;

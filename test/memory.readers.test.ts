@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { cutDoc, listDocs, PIECE_CHARS } from "../src/memory/memory.docs.ts";
-import { MemoryIndex } from "../src/memory/memory.index.ts";
+import { MemoryIndex, memoryKey } from "../src/memory/memory.index.ts";
 import { memoryStatus, MemoryService, startMemory, type MemoryOptions } from "../src/memory/memory.service.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
@@ -44,7 +44,16 @@ const project = (name: string, git = true): string => {
   folders.push(root);
   return root;
 };
+/** As the tasks store names it; memory.db names it `memoryKey`. */
 const keyOf = (root: string) => root.replace(/[^a-zA-Z0-9]/g, "-");
+const marked = () => {
+  const index = MemoryIndex.openExisting(path)!;
+  try {
+    return index.isRead();
+  } finally {
+    index.close();
+  }
+};
 const service = (over: Partial<MemoryOptions> = {}) => {
   const s = new MemoryService({ folders: () => folders, hidden: () => hidden, path, tasks, log: (l) => logs.push(l), ...over });
   services.push(s);
@@ -169,7 +178,7 @@ describe("projects", () => {
     hidden = [c];
     const s = service();
     await s.pass();
-    expect(new Set(rows().map((r) => r.project))).toEqual(new Set([keyOf(a), keyOf(b)]));
+    expect(new Set(rows().map((r) => r.project))).toEqual(new Set([memoryKey(a), memoryKey(b)]));
     hidden = [a];
     folders = [a];
     await s.pass();
@@ -234,9 +243,11 @@ describe("service", () => {
     holder.run("BEGIN IMMEDIATE");
     expect((await s.pass()).busy).toBe(true);
     expect(s.status()).toEqual({ done: false });
+    expect(marked()).toBe(false);
     holder.run("COMMIT");
     holder.close();
     await s.pass();
+    expect(marked()).toBe(true);
     expect(refs()).toEqual(["docs/a.md"]);
     expect(logs).toEqual([]);
   });
