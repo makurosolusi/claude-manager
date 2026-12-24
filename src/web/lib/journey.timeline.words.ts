@@ -1,0 +1,62 @@
+// What the project timeline says, in both languages, and the sentences built from it. Pure.
+import type { TimelineBar, TimelineMark, TimelineState } from "../../tasks/timeline.types.ts";
+import { words } from "../../lang/lang.ts";
+import type { ToneKey } from "./color.tokens.ts";
+import { fmtInt } from "./format.ts";
+import { REQUEST_TONE, REQUEST_WORDS } from "./requests.words.ts";
+import { timeZone } from "./requests.store.ts";
+
+export const TIMELINE_WORDS = words(
+  {
+    scale: { day: "Day", week: "Week", month: "Month" }, scaleLabel: "Time scale",
+    previous: "Earlier", next: "Later", today: "Back to today", now: "Now",
+    unknown: "Not recorded",
+    marks: { sent_back: "Sent back", put_off: "Put off", decision: "Decision", finished: "Finished", cancelled: "Dropped" },
+    list: "Timeline", legend: "Colours and icons",
+    steps: (name: string) => `Steps: ${name}`, moreSteps: (n: number) => `${fmtInt(n)} more ${n === 1 ? "step" : "steps"} not shown`,
+    noSteps: "No steps recorded.",
+    startedOn: (date: string) => `Started ${date}`,
+    piece: (state: string, from: string, to: string) => `${state} from ${from} to ${to}`,
+    untilNow: "now", asked: "Asked", unchanged: "Nothing changed in this range",
+    more: "Show more",
+    empty: "Nothing happened here in this range.",
+    failed: "Couldn't load the timeline.",
+    notRecorded: "Past approvals and chat failures are not recorded.",
+    since: (date: string) => `History exists since ${date}.`,
+  },
+  {
+    scale: { day: "Hari", week: "Minggu", month: "Bulan" }, scaleLabel: "Skala waktu",
+    previous: "Sebelumnya", next: "Sesudahnya", today: "Kembali ke hari ini", now: "Sekarang",
+    unknown: "Tidak tercatat",
+    marks: { sent_back: "Dikembalikan", put_off: "Ditunda", decision: "Keputusan", finished: "Selesai", cancelled: "Dihentikan" },
+    list: "Garis waktu", legend: "Arti warna dan ikon",
+    steps: (name) => `Langkah: ${name}`, moreSteps: (n) => `${fmtInt(n)} langkah lain tidak ditampilkan`,
+    noSteps: "Tidak ada langkah yang tercatat.",
+    startedOn: (date) => `Mulai ${date}`,
+    piece: (state, from, to) => `${state} dari ${from} sampai ${to}`,
+    untilNow: "sekarang", asked: "Diminta", unchanged: "Tidak ada perubahan pada rentang ini",
+    more: "Tampilkan lebih banyak",
+    empty: "Tidak ada kejadian pada rentang ini.",
+    failed: "Garis waktu tidak bisa dimuat.",
+    notRecorded: "Persetujuan dan kegagalan chat yang sudah lewat tidak tercatat.",
+    since: (date) => `Riwayat ada sejak ${date}.`,
+  },
+);
+
+export const timelineStateWord = (state: TimelineState): string => (state === "unknown" ? TIMELINE_WORDS().unknown : REQUEST_WORDS().state[state]);
+export const timelineTone = (state: TimelineState): ToneKey => (state === "unknown" ? "neutral" : REQUEST_TONE[state]);
+
+const formatted = (ms: number, options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(REQUEST_WORDS().locale, { timeZone: timeZone(), ...options }).format(ms);
+export const shortDay = (ms: number): string => formatted(ms, { day: "numeric", month: "short" });
+export const longDay = (ms: number): string => formatted(ms, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+export const timeOf = (ms: number): string => formatted(ms, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const dayTime = (ms: number): string => `${shortDay(ms)} ${timeOf(ms)}`;
+
+export const markText = (m: TimelineMark): string => `${TIMELINE_WORDS().marks[m.kind]} ${dayTime(m.at)}`;
+
+/** A bar said aloud: its name, the state now, every stretch with its times, and every mark. */
+export function barText(name: string, bar: TimelineBar): string {
+  const t = TIMELINE_WORDS();
+  const pieces = bar.pieces.map((p) => t.piece(timelineStateWord(p.state), dayTime(p.from), p.to === null ? t.untilNow : dayTime(p.to)));
+  return [name, timelineStateWord(bar.state), ...pieces, ...bar.marks.map(markText)].join(". ");
+}
