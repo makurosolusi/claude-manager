@@ -1,22 +1,20 @@
 /**
  * One Telegram voice on linked computers (docs/plans/telegram-one-voice-nodes.md): while a principal's Central speaks for this
- * node, its news goes out as quiet progress rows (outbox.tg = "central") the principal bundles. A row the principal
- * confirmed becomes "taken"; an old unconfirmed one is the node's to send.
+ * node, its news goes out as quiet progress rows (outbox.tg = "central") the principal bundles. Each row is for one principal
+ * (outbox.tgTo), so no two bundle it. A row that principal says it filed becomes "taken"; an old unfiled one is the node's to send.
  */
 import type { Database } from "bun:sqlite";
 import { maskText } from "../claude/secret.mask.ts";
 import { CliError } from "../cli.error.ts";
 import { immediate } from "./nodes.db.ts";
-import { prune, toItem, type Row } from "./nodes.outbox.ts";
-import { readRole } from "./nodes.role.ts";
-import { BODY_MAX, PROTOCOL, TITLE_MAX, type OutboxItem } from "./nodes.types.ts";
+import { centralPrincipal, prune, toItem, type Row } from "./nodes.outbox.ts";
+import { BODY_MAX, PROTOCOL, TITLE_MAX, TOOK_MAX, type OutboxItem } from "./nodes.types.ts";
 
 const HASH_CHARS = 32;
-const listed = (): string => JSON.stringify((readRole()?.principals ?? []).map((p) => p.id));
 
 /** True when a principal role.json lists has said its Central speaks for this node. */
 export function centralAbove(db: Database): boolean {
-  return db.query("SELECT 1 FROM followers WHERE central = 1 AND principalId IN (SELECT value FROM json_each(?))").get(listed()) !== null;
+  return centralPrincipal(db) !== null;
 }
 
 /** Stores what one principal last said about its Central; the caller checks that role.json lists it. */
@@ -34,18 +32,19 @@ export function handOver(db: Database, n: News, now = Date.now()): void {
   const body = text.slice(title.length).trim().slice(0, BODY_MAX);
   const id = `news:${n.dedupe === undefined ? Bun.randomUUIDv7() : new Bun.CryptoHasher("sha256").update(n.dedupe).digest("hex").slice(0, HASH_CHARS)}`;
   immediate(db, () => {
-    db.run("INSERT OR IGNORE INTO outbox (id, v, kind, title, body, refs, managerId, project, createdAt, tg) VALUES (?, ?, 'progress', ?, ?, '[]', ?, ?, ?, 'central')",
-      [id, PROTOCOL, title, body, n.managerId ?? null, n.project ?? null, now]);
+    db.run("INSERT OR IGNORE INTO outbox (id, v, kind, title, body, refs, managerId, project, createdAt, tg, tgTo) VALUES (?, ?, 'progress', ?, ?, '[]', ?, ?, ?, 'central', ?)",
+      [id, PROTOCOL, title, body, n.managerId ?? null, n.project ?? null, now, centralPrincipal(db)]);
     prune(db, now);
   });
 }
 
-/** The principal confirmed everything up to `rowid`: its handed-over rows are no longer this node's to send. */
-export function takeNews(db: Database, rowid: number): void {
-  db.run("UPDATE outbox SET tg = 'taken' WHERE tg = 'central' AND rowid <= ?", [rowid]);
+/** The principal filed these rows: the ones handed to it are no longer this node's to send. `ids` comes off the wire. */
+export function takeNews(db: Database, principalId: string, ids: readonly unknown[]): void {
+  const known = ids.slice(0, TOOK_MAX).filter((id): id is string => typeof id === "string");
+  db.run("UPDATE outbox SET tg = 'taken' WHERE tg = 'central' AND tgTo = ? AND id IN (SELECT value FROM json_each(?))", [principalId, JSON.stringify(known)]);
 }
 
-/** Every handed-over row still unconfirmed and unsent, once the oldest of them is `maxAge` old; else none. */
+/** Every handed-over row still unfiled and unsent,once the oldest of them is `maxAge` old; else none. */
 export function overdueNews(db: Database, now: number, maxAge: number): OutboxItem[] {
   const rows = db.query<Row, []>("SELECT * FROM outbox WHERE tg = 'central' AND tgSentAt IS NULL ORDER BY rowid").all();
   return rows.some((r) => now - r.createdAt >= maxAge) ? rows.map(toItem) : [];

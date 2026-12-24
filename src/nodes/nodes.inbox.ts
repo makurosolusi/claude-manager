@@ -96,6 +96,16 @@ export function ingest(db: Database, node: string, env: Envelope, now = Date.now
   });
 }
 
+/** Records that this machine's news list holds these handed-over rows of `node`. */
+export function markFiled(db: Database, node: string, ids: readonly string[], now = Date.now()): void {
+  db.run("UPDATE inbox SET tookAt=? WHERE node=? AND id IN (SELECT value FROM json_each(?))", [now, node, JSON.stringify(ids)]);
+}
+
+/** The ids of `node`'s rows filed after `since`, newest first. */
+export function filedSince(db: Database, node: string, since: number): string[] {
+  return db.query<{ id: string }, [string, number]>("SELECT id FROM inbox WHERE node=? AND tookAt > ? ORDER BY tookAt DESC, rowid DESC").all(node, since).map((r) => r.id);
+}
+
 /** Unacked reports, oldest first, optionally for one node. */
 export function unacked(db: Database, node?: string): InboxRow[] {
   return node === undefined

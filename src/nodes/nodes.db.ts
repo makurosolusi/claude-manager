@@ -118,7 +118,8 @@ function addRemoteNameColumns(db: Database): void {
 
 /**
  * outbox.tgSentAt: when this node sent the row to the owner's Telegram itself (laptop offline). outbox.tg: news handed to a
- * principal's Central ("central", then "taken"); followers.central: that principal said it speaks (nodes.news.ts). Added only
+ * principal's Central ("central", then "taken"), outbox.tgTo: which one; followers.central: that principal said it speaks
+ * (nodes.news.ts). inbox.tookAt, on the principal: when it filed a handed-over row (nodes.inbox.ts). Added only
  * when missing and without a user_version bump, so an older binary still opens the file (its `SELECT *` ignores extra columns).
  */
 function addOutboxTgColumn(db: Database): void {
@@ -126,7 +127,9 @@ function addOutboxTgColumn(db: Database): void {
   const outbox = has("outbox");
   if (!outbox.has("tgSentAt")) db.run("ALTER TABLE outbox ADD COLUMN tgSentAt INTEGER");
   if (!outbox.has("tg")) db.run("ALTER TABLE outbox ADD COLUMN tg TEXT");
+  if (!outbox.has("tgTo")) db.run("ALTER TABLE outbox ADD COLUMN tgTo TEXT");
   if (!has("followers").has("central")) db.run("ALTER TABLE followers ADD COLUMN central INTEGER");
+  if (!has("inbox").has("tookAt")) db.run("ALTER TABLE inbox ADD COLUMN tookAt INTEGER");
 }
 
 /**

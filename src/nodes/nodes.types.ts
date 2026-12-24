@@ -34,6 +34,10 @@ export const LINE_MAX_BYTES = 1024 * 1024;
 export const HEARTBEAT_MS = 15000;
 /** Milliseconds between outbox polls by the follower. */
 export const POLL_MS = 1000;
+/** Most row ids in one `{"took":[…]}` line (well under LINE_MAX_BYTES); a longer list is cut. */
+export const TOOK_MAX = 1000;
+/** How far back a new connection repeats `took`, so a line lost with a dropped one is healed before the node's 2 h fallback. */
+export const TOOK_REPEAT_MS = 3 * 3_600_000;
 
 /** Report kinds that wake the receiving manager (progress stays quiet). */
 export const WAKE_KINDS: readonly string[] = ["ask", "done", "blocker", "alert"];

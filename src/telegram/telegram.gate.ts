@@ -70,6 +70,8 @@ export interface TelegramGate {
   offer(item: OutItem): PushResult | "central";
   /** `offer` as the outbox's answer: true when queued or kept for Central. */
   push(item: OutItem): boolean;
+  /** Stores news for Central and never sends it from here (a node's handed-over row). False when it is not in the news list. */
+  file(item: OutItem): boolean;
   /** `item` would be kept, not sent now (nothing is recorded): the notifier does not hold it for its own digest. */
   keeps(item: OutItem): boolean;
   /** The outbox gave a queued message up, so its news row no longer says it was sent. Never throws. */
@@ -87,6 +89,8 @@ interface Verdict {
   relayed?: boolean;
 }
 
+/** Line 2 of the sender header: one code span that names a version ("name · id … · v1.2.3 · branch"). */
+const IDENTITY_LINE = /^`(?:[^`]* · )?v\d[^`]*`$/;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const unmarked = (text: string) => (text.startsWith(MD_MARK) ? text.slice(MD_MARK.length) : text);
 
@@ -141,7 +145,8 @@ export function createGate(d: GateDeps): TelegramGate {
     const header = head.includes(item.project ?? `${machine()} · `);
     if (header && lines.length > 1) {
       lines.shift();
-      if (lines.length > 1 && lines[0]!.startsWith("`")) lines.shift();
+      // The identity line is written only under a bold header (telegram.milestone.ts `milestoneText`).
+      if (lines.length > 1 && head.startsWith("**") && IDENTITY_LINE.test(lines[0]!)) lines.shift();
       if (head.includes("unverified")) lines[0] = `[unverified] ${lines[0]}`;
     }
     const text = lines.join("\n");
@@ -181,14 +186,14 @@ export function createGate(d: GateDeps): TelegramGate {
     }
   }
 
-  /** Keeps a news item; false when the store failed and it must go out now. */
-  function keep(item: OutItem, v: Verdict): boolean {
+  /** Keeps a news item; false when the store failed. `otherwise`: what then happens to it, for the log. */
+  function keep(item: OutItem, v: Verdict, otherwise = item.held === "off" ? "dropped as its kind is off" : "sent directly"): boolean {
     try {
       if (v.relayed) handOver(item, v);
       else record(item, v);
       return true;
     } catch (err) {
-      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, ${item.held === "off" ? "dropped as its kind is off" : "sent directly"}: ${msg(err)}`);
+      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, ${otherwise}:${msg(err)}`);
       return false;
     }
   }
@@ -214,6 +219,10 @@ export function createGate(d: GateDeps): TelegramGate {
       return { via: "direct", item: named(item, v.from), ...(v.state === "direct" ? { sent: () => recordDirect(item, v) } : {}) };
     },
     offer,
+    file(item) {
+      const v = verdictOf(item);
+      return !!v && !v.relayed && v.state !== "direct" && keep(item, v, "left to the node that handed it over");
+    },
     push(item) {
       const r = offer(item);
       return r === "queued" || r === "central";

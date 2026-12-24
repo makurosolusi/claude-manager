@@ -151,6 +151,10 @@ test("a report keeps its thread through the outbox and an invalid thread is refu
 
 test("only a handed-over row goes out with tg central", () => {
   add("plain");
+  joinRole("n", { id: "p1", name: "P" });
+  setCentral(db, "p1", true);
   handOver(db, { text: "news" });
-  expect(readSince(db, { since: 0, limit: 10 }).items.map((i) => i.tg)).toEqual([undefined, "central"]);
+  expect(readSince(db, { since: 0, limit: 10, reader: "p1" }).items.map((i) => i.tg)).toEqual([undefined, "central"]);
+  expect(readSince(db, { since: 0, limit: 10, principalId: "p1" }).items[1]!.tg).toBe("central");
+  expect(readSince(db, { since: 0, limit: 10 }).items[1]!.tg).toBe("node");
 });

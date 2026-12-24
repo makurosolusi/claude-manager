@@ -1,10 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { sshArgv } from "./nodes.ssh.ts";
 import { childKiller, startTicker, type SetTimer } from "./nodes.child.ts";
-import { ingest, type IngestResult } from "./nodes.inbox.ts";
+import { filedSince, ingest, markFiled, type IngestResult } from "./nodes.inbox.ts";
 import { principalId } from "./nodes.db.ts";
 import { cleanLine } from "./nodes.text.ts";
-import { BATCH_MAX, LINE_MAX_BYTES, SUPPORTED_PROTOCOLS, type Envelope } from "./nodes.types.ts";
+import { BATCH_MAX, LINE_MAX_BYTES, SUPPORTED_PROTOCOLS, TOOK_MAX, TOOK_REPEAT_MS, type Envelope } from "./nodes.types.ts";
 import {
   AUTH_RETRY_MS, backoffDelay, CONNECT_DEADLINE_MS, defaultSetTimer, defaultSpawn, ERR_MAX, lastLine, NO_NODES_CMD, parseEnvelope, SEEN_WRITE_MS,
   SILENCE_MS, slurp, STABLE_MS, TICK_MS, WAKE_GAP_MS,
@@ -36,7 +36,8 @@ export interface SupervisorDeps {
   log?: (line: string) => void;
   /** Whether this principal's Central speaks for its nodes (null = Telegram still starting); absent = nodes are not told. */
   centralSpeaks?: () => boolean | null;
-  onIngest?: (node: string, res: IngestResult) => void;
+  /** Returns the ids of the handed-over rows it filed here; the node is told it need not send those. */
+  onIngest?: (node: string, res: IngestResult) => string[] | void;
   onState?: (node: string, state: StreamState, error: string | null) => void;
 }
 
@@ -108,6 +109,24 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
     }
   }
 
+  /** Writes `{"took":[…]}`; an older node ignores it. */
+  function tellTook(e: Entry, ids: readonly string[]): void {
+    try {
+      for (let i = 0; i < ids.length; i += TOOK_MAX) e.child?.stdin.write(`${JSON.stringify({ took: ids.slice(i, i + TOOK_MAX) })}\n`);
+    } catch (err) {
+      log(`${e.name}: could not tell it which news was filed: ${(err as Error).message}`);
+    }
+  }
+
+  /** On a new connection: the lately filed rows again, as the line may have been lost with the previous one. */
+  function repeatTook(e: Entry, t: number): void {
+    try {
+      tellTook(e, filedSince(d.db, e.name, t - TOOK_REPEAT_MS));
+    } catch (err) {
+      log(`${e.name}: could not read which news was filed: ${(err as Error).message}`);
+    }
+  }
+
   function onEnvelope(e: Entry, gen: number, env: Envelope): void {
     if (Array.isArray(env.items) && env.items.length > BATCH_MAX) return fail(e, gen, `envelope with ${env.items.length} items (max ${BATCH_MAX})`);
     const t = now();
@@ -129,7 +148,13 @@ export function startSupervisor(d: SupervisorDeps): { dispose(): void; states():
         return;
       }
       e.seenWrittenAt = t;
-      try { d.onIngest?.(e.name, res); } catch (err) { log(`${e.name}: ingest hook failed: ${(err as Error).message}`); }
+      if (first) repeatTook(e, t);
+      let filed: string[] = [];
+      try { filed = d.onIngest?.(e.name, res) ?? []; } catch (err) { log(`${e.name}: ingest hook failed: ${(err as Error).message}`); }
+      if (filed.length) {
+        try { markFiled(d.db, e.name, filed, t); } catch (err) { log(`${e.name}: could not record the filed news: ${(err as Error).message}`); }
+        tellTook(e, filed);
+      }
       tellCentral(e);
       try { e.child?.stdin.write(`${JSON.stringify({ ack: res.cursor })}\n`); } catch (err) { log(`${e.name}: ack write failed: ${(err as Error).message}`); }
     }

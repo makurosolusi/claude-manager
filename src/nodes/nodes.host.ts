@@ -33,8 +33,11 @@ export interface NodesHostDeps {
   spawn?: SupervisorDeps["spawn"];
   /** Told to each node so it leaves its news to this machine's Central; see SupervisorDeps. */
   centralSpeaks?: SupervisorDeps["centralSpeaks"];
-  /** Reports newly stored from a node (the Telegram relay); a throw is logged and does not stop the notice refresh. */
-  onReports?: (node: string, items: OutboxItem[]) => void;
+  /**
+   * Reports newly stored from a node (the Telegram relay); returns the ids of the handed-over ones it filed. A throw is logged
+   * and does not stop the notice refresh.
+   */
+  onReports?: (node: string, items: OutboxItem[]) => string[] | void;
   /** The host's managers, woken about a node report or reply (nodes.wake.ts); `paused` = budget-paused. Absent = no wakes. */
   peers?: { reg: PeerRegistry; paused: (id: string) => boolean };
   /** Links each node as one of the owner's own contacts (peers), once; absent = nodes are not linked. */
@@ -117,12 +120,14 @@ export function startNodes(d: NodesHostDeps): NodesHost {
     pending ??= setTimeout(() => { pending = undefined; lastIngestRefresh = Date.now(); refresh(); }, wait);
   }
 
-  function onIngest(node: string, res: IngestResult): void {
+  function onIngest(node: string, res: IngestResult): string[] {
+    let filed: string[] = [];
     if (res.items.length && d.onReports) {
-      try { d.onReports(node, res.items); } catch (err) { d.log(`nodes host: report hook failed for ${node}: ${err instanceof Error ? err.message : String(err)}`); }
+      try { filed = d.onReports(node, res.items) ?? []; } catch (err) { d.log(`nodes host: report hook failed for ${node}: ${err instanceof Error ? err.message : String(err)}`); }
     }
     if (res.items.length) wake?.onIngest(node, res.items);
     refreshAfterIngest();
+    return filed;
   }
 
   /** Starts whichever parts this machine now qualifies for; a first `nodes add` after boot is picked up here. */

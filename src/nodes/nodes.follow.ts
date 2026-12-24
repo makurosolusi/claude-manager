@@ -9,7 +9,7 @@ export const TOUCH_MS = 60_000;
 export interface FollowIo {
   /** Writes one NDJSON line; throws when the reader is gone (EPIPE). */
   write(line: string): void;
-  /** Lines the follower sends back, e.g. `{"ack":12}` or `{"central":true}`; ending means the reader left. */
+  /** Lines the follower sends back: `{"ack":12}`, `{"central":true}` or `{"took":["<id>"]}`; ending means the reader left. */
   stdin: AsyncIterable<string>;
   now(): number;
   sleep(ms: number): Promise<void>;
@@ -37,30 +37,27 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
   let lastTouch = io.now();
   if (principalId) recordSeen(db, principalId, 0, lastTouch);
 
-  // What the principal has confirmed on this stream (nothing after a reset), whether it ever said `central`, and its last boolean:
-  // only a Central that speaks bundles, so only then are confirmed rows taken.
-  let acked = o.since;
+  // Whether this principal ever said `central`: an ack without it comes from an older one.
   let saidCentral = false;
-  let speaks = false;
   const reader = (async () => {
     for await (const raw of io.stdin) {
       if (done) break;
+      if (raw.length > LINE_MAX_BYTES) continue;
       let ack: unknown;
       let central: unknown;
+      let took: unknown;
       try {
-        ({ ack, central } = JSON.parse(raw) as { ack?: unknown; central?: unknown });
+        ({ ack, central, took } = JSON.parse(raw) as { ack?: unknown; central?: unknown; took?: unknown });
       } catch {
-        continue; // not JSON: a follower may print anything; only {"ack":n} and {"central":…} lines count
+        continue; // not JSON: a follower may print anything; only {"ack":n}, {"central":…} and {"took":[…]} lines count
       }
       if (principalId && (typeof central === "boolean" || central === null)) {
         saidCentral = true;
-        if (central !== null) setCentral(db, principalId, (speaks = central)); // null: still starting, the last word stands
-        if (speaks) takeNews(db, acked); // covers earlier acks, also one lost with the previous stream
+        if (central !== null) setCentral(db, principalId, central); // null: still starting, the last word stands
       }
+      if (principalId && Array.isArray(took)) takeNews(db, principalId, took);
       if (principalId && Number.isInteger(ack) && (ack as number) >= 0) {
-        acked = ack as number;
-        if (speaks) takeNews(db, acked);
-        else if (!saidCentral) setCentral(db, principalId, false); // an older principal: it never speaks for this node
+        if (!saidCentral) setCentral(db, principalId, false); // an older principal: it never speaks for this node
         const t = io.now();
         const touch = t - lastTouch >= TOUCH_MS;
         recordSeen(db, principalId, ack as number, t, touch);
@@ -76,9 +73,9 @@ export async function follow(db: Database, o: FollowOpts, io: FollowIo): Promise
   let lastWrite = 0;
   try {
     while (!done) {
-      let env = readSince(db, { since, instance, limit: BATCH_MAX }, io.now());
+      let env = readSince(db, { since, instance, limit: BATCH_MAX, reader: principalId }, io.now());
       instance = undefined;
-      if (env.reset) since = acked = 0;
+      if (env.reset) since = 0;
       const quiet = env.items.length === 0;
       if (quiet && io.now() - lastWrite < HEARTBEAT_MS) {
         await Promise.race([io.sleep(POLL_MS), stopped]);
