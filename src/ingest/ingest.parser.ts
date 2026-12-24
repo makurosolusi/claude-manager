@@ -1,4 +1,5 @@
 import { withoutLabels } from "../attachments/picture.marks.ts";
+import { auditDetail, type LogDetail } from "../policy/audit.detail.ts";
 import type { Usage } from "./pricing.service.ts";
 
 export interface SessionPatch {
@@ -36,6 +37,8 @@ export type ToolCallRow = {
   name: string;
   subagent_type: string | null;
   model: string | null;
+  /** JSON of the call's project, target and command; null = not recorded. */
+  detail: string | null;
 }
 
 export type PromptRow = {
@@ -72,6 +75,10 @@ export interface ParseContext {
   storePromptText: boolean;
   /** Session names claude-manager generated (`ManagerRecord.sessionName`); null when unknown, then no custom title is read. */
   generatedNames?: ReadonlySet<string> | null;
+  /** The owner's level for call detail; absent = "off" (nothing is kept). */
+  logDetail?: LogDetail;
+  /** Calls before this ISO time get no detail. */
+  detailSince?: string;
 }
 
 // The transcript format is internal and grows new entry types each release, so only lines that can
@@ -81,9 +88,37 @@ const MARKERS = ['"type":"assistant"', '"type":"user"', '"subtype":"compact_boun
 export const isCandidate = (line: string) =>
   MARKERS.some((m) => line.includes(m)) && !line.includes('"toolUseResult":');
 
+/** Cheap test for a line that may hold a tool result; those can be megabytes, so only these are parsed. */
+export const isResultLine = (line: string) => line.includes('"type":"tool_result"');
+
 type Json = Record<string, any>;
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Which calls an entry answers and whether each failed; nothing else of a result is read. */
+export function toolResults(e: Json): { tool_use_id: string; failed: number }[] {
+  const content = e.type === "user" ? e.message?.content : null;
+  if (!Array.isArray(content)) return [];
+  return content
+    .filter((b: Json) => b?.type === "tool_result" && str(b.tool_use_id))
+    .map((b: Json) => ({ tool_use_id: b.tool_use_id, failed: b.is_error === true ? 1 : 0 }));
+}
+
+// A message text given to a command (`telegram send --text …`, `nodes ask --body …`) is dropped with all that follows it.
+const MESSAGE_FLAG = /(\s--(?:text|body|message))(?=[=\s"']).*$/s;
+
+/**
+ * What a call touched, as `auditDetail` words it. A command is cut at `<<` (a heredoc is file contents) and at a message
+ * flag; MCP input is never read. Null when there is nothing to name or `logDetail` is off.
+ */
+function callDetail(name: string, input: unknown, cwd: string | undefined, level: LogDetail): string | null {
+  if (level === "off" || name.startsWith("mcp__") || !input || typeof input !== "object") return null;
+  const command = (input as Json).command;
+  const safe = typeof command === "string" ? { command: command.split("<<", 1)[0]!.replace(MESSAGE_FLAG, "$1") } : input;
+  const d = auditDetail({ tool_name: name, tool_input: safe, cwd }, "", level, {});
+  if (!d?.target && !d?.command) return null;
+  return JSON.stringify({ project: d.project, target: d.target, command: d.command });
+}
 
 /** Maps one transcript entry to DB rows; unknown/irrelevant entries yield {}. */
 export function parseEntry(e: Json, ctx: ParseContext): ParsedEntry {
@@ -132,10 +167,10 @@ export function parseEntry(e: Json, ctx: ParseContext): ParsedEntry {
     branch: str(e.gitBranch) ?? undefined,
     version: str(e.version) ?? undefined,
   };
-  return e.type === "assistant" ? { session, ...parseAssistant(e, sessionId, agentId, ts) } : { session, ...parseUser(e, sessionId, agentId, ts, ctx) };
+  return e.type === "assistant" ? { session, ...parseAssistant(e, sessionId, agentId, ts, ctx) } : { session, ...parseUser(e, sessionId, agentId, ts, ctx) };
 }
 
-function parseAssistant(e: Json, sessionId: string, agentId: string | null, ts: string): ParsedEntry {
+function parseAssistant(e: Json, sessionId: string, agentId: string | null, ts: string, ctx: ParseContext): ParsedEntry {
   const m = e.message;
   const u = m?.usage;
   if (!u || !str(m.id) || !str(m.model) || m.model === "<synthetic>") return {};
@@ -162,6 +197,7 @@ function parseAssistant(e: Json, sessionId: string, agentId: string | null, ts: 
     stop_reason: str(m.stop_reason),
     is_sidechain: e.isSidechain ? 1 : 0,
   };
+  const level = ts >= (ctx.detailSince ?? "") ? (ctx.logDetail ?? "off") : "off";
   const tools: ToolCallRow[] = (Array.isArray(m.content) ? m.content : [])
     .filter((b: Json) => b?.type === "tool_use" && str(b.id) && str(b.name))
     .map((b: Json) => ({
@@ -173,6 +209,7 @@ function parseAssistant(e: Json, sessionId: string, agentId: string | null, ts: 
       name: b.name,
       subagent_type: str(b.input?.subagent_type),
       model: str(b.input?.model),
+      detail: callDetail(b.name, b.input, str(e.cwd) ?? undefined, level),
     }));
   return { request, tools };
 }
