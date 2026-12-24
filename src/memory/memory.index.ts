@@ -143,12 +143,26 @@ export class MemoryIndex {
   }
 
   removeProject(project: string): boolean {
-    return this.write(`remove project ${project}`, () => {
+    const removed = this.write(`remove project ${project}`, () => {
       const gone = this.db.run("DELETE FROM items WHERE project = ?", [project]).changes;
       this.db.run("DELETE FROM files WHERE project = ?", [project]);
       // FTS5 keeps deleted words until its segments are merged into one.
       if (gone) this.db.run("INSERT INTO items_fts (items_fts) VALUES ('optimize')");
     });
+    // The words also stay in the WAL file until it is emptied; while another process reads it, a later checkpoint does that.
+    if (removed) {
+      try {
+        this.db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+      } catch (err) {
+        if (!isBusy(err)) throw new Error(`memory.db: checkpoint after removing ${project}: ${(err as Error).message}`, { cause: err });
+      }
+    }
+    return removed;
+  }
+
+  /** The refs of the tasks held for a project. */
+  taskRefs(project: string): string[] {
+    return this.db.query<{ ref: string }, [string]>("SELECT DISTINCT ref FROM items WHERE project = ? AND source = 'task'").all(project).map((r) => r.ref);
   }
 
   files(project: string): KnownFile[] {

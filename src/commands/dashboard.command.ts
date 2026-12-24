@@ -32,6 +32,7 @@ import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
 import { startChatSearch } from "../search/search.service.ts";
+import { startMemory } from "../memory/memory.service.ts";
 import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
 import { startTrashPurgeLoop } from "./dashboard.trash.tick.ts";
 import { startUpdateLoop } from "./dashboard.update.tick.ts";
@@ -126,6 +127,7 @@ Options:
     const unwatch = watchPending(db);
     const timer = startSyncLoop(db, state, readOnly);
     const stopSearch = startChatSearch(readOnly);
+    const stopMemory = startMemory(db, readOnly);
     const reaper = startOrphansLoop(state, readOnly);
     const purger = startTrashPurgeLoop(readOnly);
     const stopAutoUpdate = startUpdateLoop(readOnly, isSupervised(), bind, server.port ?? port);
@@ -136,6 +138,7 @@ Options:
       process.once("SIGINT", () => {
         unwatch();
         stopSearch();
+        stopMemory();
         clearInterval(timer);
         if (reaper) clearInterval(reaper);
         if (purger) clearInterval(purger);
