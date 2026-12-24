@@ -17,6 +17,7 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
+import { projectRoot } from "@/lib/project.root.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { pageKey } from "@/lib/tasks.board.keys.ts";
 import { useLastActivity } from "@/lib/tasks.activity.ts";
@@ -133,7 +134,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
     : undefined);
   const shared = { kind: "tasks", range, onRange, hidePaths, onAskFor: askFor, onOpen: (row: TimelineRow) => { location.hash = taskHref(row.id); } } as const;
   const projectHref = (place: { root: string }) => {
-    const known = roots?.find((r) => r.path_display === place.root);
+    const known = projectRoot(place.root, roots);
     return known && workspaceHref(known.id, undefined, { ...paramsOf({ ...DEFAULT_FILTERS, mode: "timeline" }), ...rangeParams(range) });
   };
   // Insights (Last activity, Analytics) is one closed line below lg, so the list comes first on small screens; open from lg.
