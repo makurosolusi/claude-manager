@@ -260,7 +260,7 @@ export function historyVerbs(c: HistoryVerbContext): HostHandlers {
     if (typeof a?.text !== "string" || !a.text.trim()) throw new CliError("telegram note: the text is empty", 1, "invalid");
     if (a.text.length > SEND_TEXT_MAX) throw new CliError(`telegram note: the text is ${a.text.length} characters; the limit is ${SEND_TEXT_MAX}`, 1, "invalid");
     if (!svc.pairing.owner()) return { status: "not-linked" };
-    if (!c.push({ kind: "other", urgent: true, text: a.text, dedupe: `${NOTE_DEDUPE}${randomUUID()}` })) throw new CliError("telegram note: the Telegram queue has no room right now; try again in a minute", 1, "conflict");
+    if (!c.push({ kind: "other", urgent: true, text: a.text, dedupe: `${NOTE_DEDUPE}${randomUUID()}`, why: "order" })) throw new CliError("telegram note: the Telegram queue has no room right now; try again in a minute", 1, "conflict");
     return { status: "queued" };
   };
   const handlers: { [V in keyof TelegramHistoryVerbs]: HostHandler<V> } = { "telegram.history": history, "telegram.note": note };

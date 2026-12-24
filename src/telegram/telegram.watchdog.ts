@@ -52,11 +52,11 @@ export function createWatchdog(d: WatchdogDeps): Watchdog {
         if (waited >= WATCHDOG_ALERT_MS && !s.alert) {
           s.alert = s.ping = true; // the alert covers the ping: never both for one message in the same tick or later
           const cause = causeOf(d.managers().find((m) => m.id === p.managerId));
-          d.push({ kind: "other", text: say.alert(name, cause, d.doing(p.managerId), waited), urgent: true });
+          d.push({ kind: "other", text: say.alert(name, cause, d.doing(p.managerId), waited), urgent: true, why: "answer" });
           d.log(`bug: owner message to ${p.managerId} unanswered after ${Math.round(waited / 60_000)} min (${cause})`);
         } else if (waited >= WATCHDOG_PING_MS && !s.ping) {
           s.ping = true;
-          d.push({ kind: "other", text: say.ping(name, d.doing(p.managerId), waited), urgent: true });
+          d.push({ kind: "other", text: say.ping(name, d.doing(p.managerId), waited), urgent: true, why: "answer" });
         }
       }
     },

@@ -83,7 +83,7 @@ export function createProfile(d: ProfileDeps): ProfileScreens {
           if (queued >= PROFILE_PUSH_PER_CHECK) break;
           if (announced.has(c.id)) continue;
           announced.add(c.id); // a push the outbox drops (duplicate, full) is not retried: the proposal stays in /memory
-          const ok = d.push({ kind: "approvals", urgent: true, dedupe: `profile:${c.id}`, text: proposalText(c, [...brain.items, ...view]), buttons: [[button("Approve", "profile.approve", c.id), button("Reject", "profile.reject", c.id)]] });
+          const ok = d.push({ kind: "approvals", urgent: true, why: "ask", dedupe: `profile:${c.id}`, text: proposalText(c, [...brain.items, ...view]), buttons: [[button("Approve", "profile.approve", c.id), button("Reject", "profile.reject", c.id)]] });
           if (ok) queued++;
         }
         const week = Math.floor(d.now() / PROFILE_DIGEST_MS);

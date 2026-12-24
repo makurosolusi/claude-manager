@@ -136,7 +136,7 @@ export function turnReply(msgs: readonly string[]): string {
   return main.includes(last) ? main : `${main}\n\n${last}`;
 }
 
-const reply = (text: string, managerId: string): OutItem => ({ kind: "other", text, urgent: true, managerId });
+const reply = (text: string, managerId: string): OutItem => ({ kind: "other", text, urgent: true, managerId, why: "answer" });
 export const MORE_HINT = "(more: send /more)";
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 const interruptedOf = (ev: Extract<UiEvent, { type: "turn_end" }>) => ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";

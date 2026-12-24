@@ -104,6 +104,8 @@ export interface TelegramFollow {
   end(managerId: string): void;
   /** The window is open and the chat it was opened for is still the paired one. */
   active(managerId: string): boolean;
+  /** He waits to hear from it: he wrote within the window and it answered at most once since. */
+  awaits(managerId: string): boolean;
   /** `key` (a text, or a promise id) already went to this manager's chat. */
   seen(managerId: string, key: string): boolean;
   /** Records `keys` as sent; a manager reply `text` is also kept as an exchange for the capsule. */
@@ -135,7 +137,14 @@ export function createFollow(d: FollowDeps): TelegramFollow {
   };
   const add = (e: FollowEntry, from: Exchange["from"], text: string) => {
     e.lastAt = d.now();
-    e.exchanges = [...e.exchanges, { at: e.lastAt, from, text: short(d.redact(text)) }].slice(-EXCHANGES_KEPT);
+    const said = short(d.redact(text));
+    const last = e.exchanges.at(-1);
+    if (from === "manager" && last?.from === from && last.text === said) return; // one reply, recorded by the gate and its sender
+    e.exchanges = [...e.exchanges, { at: e.lastAt, from, text: said }].slice(-EXCHANGES_KEPT);
+  };
+  const active = (managerId: string) => {
+    const e = doc[managerId];
+    return !!e && e.until > d.now() && e.chatRef === d.chatRef();
   };
   return {
     start(managerId, ownerText) {
@@ -161,9 +170,12 @@ export function createFollow(d: FollowDeps): TelegramFollow {
       e.until = 0;
       save();
     },
-    active(managerId) {
-      const e = doc[managerId];
-      return !!e && e.until > d.now() && e.chatRef === d.chatRef();
+    active,
+    awaits(managerId) {
+      if (!active(managerId)) return false;
+      const said = doc[managerId]!.exchanges;
+      const asked = said.findLastIndex((x) => x.from === "owner");
+      return asked >= 0 && d.now() - said[asked]!.at < FOLLOW_WINDOW_MS && said.length - 1 - asked <= 1;
     },
     seen(managerId, key) {
       return doc[managerId]?.sent?.includes(sentHash(key)) ?? false;

@@ -118,7 +118,7 @@ export function createVoiceSend(d: VoiceSendDeps): VoiceSend {
     if (why === "late") {
       await toast(q.id, "");
       why = await job;
-      if (why !== null) d.push({ kind: "other", urgent: true, text: say.voiceFailed(why) });
+      if (why !== null) d.push({ kind: "other", urgent: true, text: say.voiceFailed(why), why: "answer" });
     } else await toast(q.id, why === null ? "" : say.voiceFailed(why));
     if (why !== null) return;
     const g = d.callbacks.redeem(q, ownerUserId);
