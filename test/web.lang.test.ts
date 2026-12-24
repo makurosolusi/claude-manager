@@ -367,6 +367,7 @@ const DONE: readonly string[] = [
   "components/workspace.header.tsx",
   "components/workspace.hero.tsx",
   "components/workspace.host.bar.tsx",
+  "components/workspace.journey.details.tsx",
   "components/workspace.journey.timeline.tsx",
   "components/workspace.journey.tsx",
   "components/workspace.mention.chips.tsx",

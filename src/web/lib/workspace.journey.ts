@@ -25,13 +25,21 @@ const SAY = words(
   },
 );
 
+/** A request with no steps of its own: none yet, or itself as the only one. */
+export const isOwnStep = (j: Pick<Journey, "total" | "steps" | "title">): boolean => j.total === 0 || (j.total === 1 && j.steps[0]?.title === j.title);
+
+/**
+ * How far the card's scroll box moves to show an opened row: the least that shows all of it, else its top to the box's top.
+ * `top` is the row's place under the box's top edge, `room` the box's height.
+ */
+export const revealDelta = (top: number, height: number, room: number): number => (top < 0 || height > room ? top : Math.max(0, top + height - room));
+
 /**
  * The second line of a request's row. `percent` counts finished steps only and always stands beside "step n of m"; a request that is
  * its own only step (or has none yet) has no share to show (null), only what happens now.
  */
 export function progressOf(j: Journey): { percent: number | null; text: string } {
-  const own = j.total === 0 || (j.total === 1 && j.steps[0]?.title === j.title);
-  if (own) {
+  if (isOwnStep(j)) {
     const step = j.steps[0];
     const now = j.waiting[0] ?? (step?.why ? taskWhy(step.why) : undefined) ?? j.work?.detail ?? step?.who;
     return { percent: null, text: now ?? (j.total === 0 ? SAY().notStarted : journeyWord(j.state)) };
