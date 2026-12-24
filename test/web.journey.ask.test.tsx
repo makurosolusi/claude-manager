@@ -53,8 +53,11 @@ describe("Ask on the progress card", () => {
     let opened = 0;
     flushSync(() => root.render(createElement(JourneyCard, { chatId: "ask", journeys, hidePaths: false, defaultOpen: true, onAsk: () => void opened++ })));
     const [row, details] = labelled(`Ask about: ${TITLE}`); // the row's (hidden on phones), then the details'
-    expect(propsOf(row!)!.className).toContain("max-sm:hidden");
-    expect(propsOf(details!)!.className).not.toContain("max-sm:hidden");
+    const classes = (n: Node) => String(propsOf(n)!.className).split(" ");
+    expect(classes(row!)).toContain("max-sm:hidden");
+    expect(classes(row!)).not.toContain("sm:hidden");
+    expect(classes(details!)).not.toContain("max-sm:hidden");
+    expect(classes(details!)).toContain("sm:hidden"); // phones only: wider screens have the row's
     expect(propsOf(details!)!.className).toContain("max-sm:min-h-11");
     flushSync(() => propsOf(row!)!.onClick!());
     expect(opened).toBe(1);
