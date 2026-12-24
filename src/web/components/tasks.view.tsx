@@ -7,6 +7,7 @@ import { NeedsSection, useProjectNeeds } from "@/components/needs.list.tsx";
 import { AttentionStrip } from "@/components/tasks.attention.tsx";
 import { TasksBoard } from "@/components/tasks.board.tsx";
 import { TaskDrawer } from "@/components/tasks.drawer.tsx";
+import { StateHistory } from "@/components/gantt.history.tsx";
 import { RemoteTasks, TasksList } from "@/components/tasks.list.tsx";
 import { TasksToolbar } from "@/components/tasks.toolbar.tsx";
 import { JourneyProjects } from "@/components/journey.timeline.projects.tsx";
@@ -27,7 +28,7 @@ import { usePrivacy } from "@/lib/privacy.ts";
 import { rangeOf, rangeParams, TASKS_ROUTE, taskOf, tasksHref, tasksPlace } from "@/lib/tasks.route.ts";
 import { DEFAULT_FILTERS, distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
 import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
-import type { TimelineRow } from "../../tasks/timeline.types.ts";
+import type { TimelineBar, TimelineRow } from "../../tasks/timeline.types.ts";
 import { chatTitle, useWide, type Recents } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { words } from "../../lang/lang.ts";
@@ -132,7 +133,9 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   const askFor = ({ managerId, chatOpen }: TimelineRow) => (managerId && chatOpen
     ? () => { if (!(tasksPlace(params) === "panel" && params.get("chat") === managerId)) location.hash = workspaceHref(undefined, managerId); }
     : undefined);
-  const shared = { kind: "tasks", range, onRange, hidePaths, onAskFor: askFor, onOpen: (row: TimelineRow) => { location.hash = taskHref(row.id); } } as const;
+  // The pressed bar is kept: the drawer draws its history over time.
+  const [opened, setOpened] = useState<TimelineBar>();
+  const shared = { kind: "tasks", range, onRange, hidePaths, onAskFor: askFor, onOpen: (bar: TimelineBar) => { setOpened(bar); location.hash = taskHref(bar.id); } } as const;
   const projectHref = (place: { root: string }) => {
     const known = projectRoot(place.root, roots);
     return known && workspaceHref(known.id, undefined, { ...paramsOf({ ...DEFAULT_FILTERS, mode: "timeline" }), ...rangeParams(range) });
@@ -177,7 +180,8 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
         ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} showProject={global} />
         : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} showProject={global} />)}
       <RemoteTasks rows={remote} now={now} />
-      <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now} />
+      <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now}
+        life={opened && opened.id === taskId ? <StateHistory bar={opened} now={now} /> : undefined} />
       {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}
         parents={openTasks} onCreated={t.reload} />}
     </div>

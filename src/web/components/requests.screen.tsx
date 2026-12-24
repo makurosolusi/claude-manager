@@ -70,13 +70,13 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
   );
   return (
     <section id={REQUESTS_REGION_ID} aria-label={REQUESTS_NAME().requests} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center justify-between gap-2">
+      <div className={cn("mx-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-2", !timeline && "max-w-5xl")}>
         <h2 className="text-lg font-medium">{REQUESTS_NAME().requests}</h2>
         <div role="group" aria-label={SAY().layout} className="ml-auto flex gap-1">{tab(false, SAY().list)}{tab(true, SAY().timeline)}</div>
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}
       </div>
       {timeline && project && (
-        <div className="mx-auto w-full max-w-5xl min-w-0">
+        <div className="flex w-full min-w-0 flex-1 flex-col">
           {project === ALL_PROJECTS
             ? <JourneyProjects {...shared} renderDetails={(row, place) => details(row, place.root)} onAskFor={askOn} projectHref={projectHref && ((place) => projectHref(place, range))} />
             : <JourneyTimeline {...shared} project={project} renderDetails={(row) => details(row, project)} onAskFor={(row) => askOn(row)} />}

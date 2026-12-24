@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TimelineRowView } from "../src/web/components/journey.timeline.row.tsx";
+import { StateHistory } from "../src/web/components/gantt.history.tsx";
+import { GanttTask } from "../src/web/components/gantt.row.tsx";
 import { TimelineDays } from "../src/web/components/journey.timeline.days.tsx";
 import { timeOf } from "../src/web/lib/journey.timeline.words.ts";
 import { REQUEST_WORDS } from "../src/web/lib/requests.words.ts";
@@ -12,7 +13,7 @@ import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { JourneyTimeline, type JourneyTimelineProps } from "../src/web/components/journey.timeline.view.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { dayStart, daysIn, percent, spanOf, step, ticks } from "../src/web/lib/journey.timeline.scale.ts";
+import { dayStart, daysIn, percent, spanOf, step } from "../src/web/lib/journey.timeline.scale.ts";
 import { useTimeline, type TimelineRead } from "../src/web/lib/journey.timeline.client.ts";
 import { installTinyDom, press, tinyBox }from "./tiny.dom.helpers.ts";
 
@@ -33,8 +34,8 @@ describe("scale", () => {
   const TZ = "Europe/Berlin"; // the clock jumps on 29 March 2026
   const at = Date.parse("2026-03-31T10:00:00Z");
 
-  test("a week across a clock change keeps midnights and has one short day", () => {
-    const span = spanOf({ scale: "week", at }, at, TZ);
+  test("seven days across a clock change keep midnights and have one short day", () => {
+    const span = spanOf({ scale: "day", at }, at, TZ);
     expect(new Date(span.from).toISOString()).toBe("2026-03-24T23:00:00.000Z");
     expect(new Date(span.to).toISOString()).toBe("2026-03-31T22:00:00.000Z");
     const days = daysIn(span, TZ);
@@ -44,10 +45,11 @@ describe("scale", () => {
     expect(percent(span.from - HOUR, span)).toBe(0);
   });
 
-  test("day ticks follow the wall clock on the short day", () => {
-    const span = spanOf({ scale: "day", at: Date.parse("2026-03-29T10:00:00Z") }, at, TZ);
-    expect((span.to - span.from) / HOUR).toBe(23);
-    expect((ticks("day", span, TZ, "en-GB")[1]!.at - span.from) / HOUR).toBe(2);
+  test("the list per day shows 1, 7 or 28 days by unit", () => {
+    const long = (scale: "hour" | "day" | "week") => daysIn(spanOf({ scale, at }, at, TZ), TZ).length;
+    expect([long("hour"), long("day"), long("week")]).toEqual([1, 7, 28]);
+    const short = spanOf({ scale: "hour", at: Date.parse("2026-03-29T10:00:00Z") }, at, TZ);
+    expect((short.to - short.from) / HOUR).toBe(23);
   });
 
   test.each(["America/Santiago", "America/Havana", "Asia/Beirut", "Europe/Berlin", "Asia/Makassar"])("every day of a year starts once and in order in %s", (tz) => {
@@ -65,9 +67,9 @@ describe("scale", () => {
   });
 
   test("back and forward return to today, month is the calendar month", () => {
-    const back = step({ scale: "week", at: null }, -1, at, TZ);
-    expect(spanOf(back, at, TZ).to).toBe(spanOf({ scale: "week", at: null }, at, TZ).from);
-    expect(step(back, 1, at, TZ)).toEqual({ scale: "week", at: null });
+    const back = step({ scale: "day", at: null }, -1, at, TZ);
+    expect(spanOf(back, at, TZ).to).toBe(spanOf({ scale: "day", at: null }, at, TZ).from);
+    expect(step(back, 1, at, TZ)).toEqual({ scale: "day", at: null });
     const month = spanOf({ scale: "month", at }, at, TZ);
     expect(daysIn(month, TZ)).toHaveLength(31);
     expect(spanOf(step({ scale: "month", at: null }, -1, at, TZ), at, TZ).to).toBe(month.from);

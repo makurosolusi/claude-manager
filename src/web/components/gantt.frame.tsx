@@ -1,5 +1,5 @@
 // The Gantt's frame: toolbar, one scroll box (sticky headings and table), the divider of the table and the docked pane.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { TimelineBar } from "../../tasks/timeline.types.ts";
 import { GanttBackdrop, GanttHeader } from "@/components/gantt.header.tsx";
@@ -65,10 +65,12 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
   const leftOf = (moment: number | null) => xOf(moment ?? now, view.from, unit) - screen * (moment === null ? NOW_AT : 0.5);
   // Which screenful is seen: headings and grid draw that one and one each side, and nothing redraws until it changes.
   const [page, setPage] = useState(() => Math.floor(Math.max(0, leftOf(at)) / screen));
-  const drawn = {
+  // The same objects between draws, so the memoised headings and grid are left alone.
+  const span = useMemo(() => view, [view.from, view.to]);
+  const drawn = useMemo(() => ({
     from: Math.max(view.from, view.from + (page - 1) * screen * msPerPx),
     to: Math.min(view.to, view.from + (page + 3) * screen * msPerPx),
-  };
+  }), [view.from, view.to, page, screen, msPerPx]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -171,9 +173,9 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="min-h-0 min-w-0 flex-1 overflow-auto">
           <div style={{ "--gantt-w": `${width}px`, "--gantt-cal": `${calendar}px` } as CSSProperties} className="flex min-h-full w-max flex-col">
-            <GanttHeader view={view} drawn={drawn} unit={unit} />
+            <GanttHeader view={span} drawn={drawn} unit={unit} />
             <div data-gantt-rows className="relative flex-1">
-              <GanttBackdrop view={view} drawn={drawn} unit={unit} now={now} />
+              <GanttBackdrop view={span} drawn={drawn} unit={unit} now={now} />
               {children}
             </div>
             {footer && <div className="sticky left-0 w-(--gantt-w) p-1">{footer}</div>}
