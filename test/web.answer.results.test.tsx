@@ -114,12 +114,12 @@ describe("S4: what it did for good without asking", () => {
 
 describe("while it works", () => {
   const busy = view([msg("u1", "user", "go"), msg("a1", "assistant", "", { toolIds: ["t1"] })], [call("t1", "Read", { file_path: "a" }, { status: "running" })]);
-  test("C23: a running step is the sign; without one the thread says Working once", () => {
-    expect(thread(busy, { running: true }, { mood: "planning" })).not.toContain("Working…");
-    expect(thread(busy, { running: true }, { mood: "planning" }).match(/animate-spin/g)).toHaveLength(1);
+  test("C23: one now line at the end, with the running step's picture or thinking", () => {
+    const step = thread(busy, { running: true }, { mood: "planning" });
+    expect(step.match(/font-semibold">Reading</g)).toHaveLength(1);
     const quiet = thread(view([msg("u1", "user", "go")]), { running: true }, { mood: "planning" });
-    expect(quiet.match(/Working…/g)).toHaveLength(1);
-    expect(quiet).not.toContain("animate-pulse");
+    expect(quiet.match(/>Thinking</g)).toHaveLength(1);
+    expect(step + quiet).not.toMatch(/animate-(spin|pulse)/);
   });
   test("C23: the chip above the box is for the team, not a second Working", () => {
     const strip = (workers: never[]) => renderToStaticMarkup(<CompactTeamStrip compact="slim" speaker={CLAUDE_SPEAKER} live mood="planning" label="Planning…" workers={workers} pool={[]} entries={[]} onOpenChanges={noop} />);

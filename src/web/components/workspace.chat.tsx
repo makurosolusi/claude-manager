@@ -36,6 +36,8 @@ import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx"
 import { SentText } from "@/components/pointing.chip.tsx";
 import { pictureTrail } from "@/lib/picture.trail.ts";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
+import { NowLine } from "@/components/act.mark.tsx";
+import { nowOf } from "@/lib/act.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { MESSAGE_ATTR } from "@/lib/chat.keys.ts";
 import { toolRuns } from "@/lib/chat.runs.ts";
@@ -56,12 +58,12 @@ const HEAD_CHARS = 60;
 const SAY = words(
   {
     you: "You", youSaid: (text: string) => `You: ${text}`, conversation: "Conversation", loading: "Loading…", earlier: "Load earlier messages", noPrompt: "(prompt text not stored)",
-    thinking: "Thinking…", working: "Working…", withImages: (n: number) => `With ${n === 1 ? "1 image" : `${n} images`}`, unconfirmed: "Not confirmed", notSent: "Not sent",
+    withImages: (n: number) => `With ${n === 1 ? "1 image" : `${n} images`}`, unconfirmed: "Not confirmed", notSent: "Not sent",
     retry: "Try again", edit: "Edit", dismiss: "Dismiss", unsent: (n: number) => `${n === 1 ? "1 image was" : `${n} images were`} not sent.`,
   },
   {
     you: "Anda", youSaid: (text) => `Anda: ${text}`, conversation: "Percakapan", loading: "Memuat…", earlier: "Muat pesan lebih lama", noPrompt: "(teks prompt tidak disimpan)",
-    thinking: "Berpikir…", working: "Bekerja…", withImages: (n) => `Dengan ${n} gambar`, unconfirmed: "Belum pasti terkirim", notSent: "Belum terkirim",
+    withImages: (n) => `Dengan ${n} gambar`, unconfirmed: "Belum pasti terkirim", notSent: "Belum terkirim",
     retry: "Coba lagi", edit: "Ubah", dismiss: "Tutup", unsent: (n) => `${n} gambar tidak terkirim.`,
   },
 );
@@ -198,9 +200,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** What a picture mark in a reply opens: the owner's pictures sent before it. */
   const pictures = useMemo(() => pictureTrail([...older, ...chat.messages].map((m) => ({ id: m.id, role: m.role, images: imagesOf(m) }))), [older, chat.messages, pending]);
   const words = (text: string) => <PictureText text={text}>{(t) => <MentionText text={t} onOpen={crew.onOpenFile} known={crew.known} />}</PictureText>;
-  // One sign while it works: the running step, else the "Working…" line below. The face only says how a turn ended.
+  // One sign while it works: the now line at the end of the reply. The face only says how a turn ended.
   const moodOf = (r: unknown) => (r === lastReply && !running && (crew.mood === "done" || crew.mood === "stopped" || crew.mood === "failed") ? crew.mood : undefined);
-  const stepRuns = !!lastReply && callsOf(lastReply, chat).some((t) => t.status === "running");
+  const doing = running && nowOf({ writing: streaming.some(([, s]) => s.text), approvals: sys?.approvals, calls: lastReply ? callsOf(lastReply, chat) : [], workers: view.workerViews, pool: crew.pool, hidePaths: crew.hidePaths });
   const { at: answeredAt, rest: answeredLoose } = placeAnswered(answered, chat, liveRuns.folded);
   const answeredWords = (list: readonly Approval[] | undefined) => list?.map((a) => ({ id: a.id, text: settledText(a, sys?.deviceNames ?? {}), at: a.answeredAt }));
   const footerAt = useMemo(() => Map.groupBy(view.footers, (f) => f.afterId), [view.footers]);
@@ -322,12 +324,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         });
       })}
       {headless && <li><SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} /></li>}
-      {streaming.map(([mid, s]) => (
-        <li key={`s:${mid}`} className="flex flex-col gap-1.5">
-          {s.text ? <PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider> : <p className="text-sm text-muted-foreground">{s.thinking ? t.thinking : t.working}</p>}
-        </li>
+      {streaming.map(([mid, s]) => s.text && (
+        <li key={`s:${mid}`} className="flex flex-col gap-1.5"><PictureContext.Provider value={pictures.last}><Prose text={s.text} caret /></PictureContext.Provider></li>
       ))}
-      {running && streaming.length === 0 && !stepRuns && <li><p className="text-sm text-muted-foreground">{t.working}</p></li>}
+      {doing && <li><NowLine {...doing} /></li>}
       {chat.retry && <li><SystemRow text={retryNote(chat.retry, connection)} /></li>}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
       {shownPending.map((p) => (

@@ -1,36 +1,22 @@
-import { Check, Sparkles, Square, X } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
+import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
-import { cn } from "@/lib/cn.ts";
+import { actOfMood, type Act } from "@/lib/act.ts";
 import { speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { attributionOf, type Mood } from "@/lib/workspace.turn.ts";
 
-/** Ring around the speaker's face per mood. Still under reduced motion: the ring colour and the check carry the state. */
-const MOOD_RING: Record<Mood, string> = {
-  planning: "ring-2 ring-tone-info-fg/50 motion-safe:animate-pulse",
-  waiting: "border-2 border-dashed border-tone-info-fg/70 motion-safe:animate-[spin_4s_linear_infinite]",
-  checking: "ring-2 ring-tone-warning-fg/60 motion-safe:animate-pulse",
-  done: "",
-  stopped: "",
-  failed: "",
-};
-/** The small badge of an ended turn: green check, grey stop, red cross; colour is never the only cue (the strip says it in words). */
-const END_BADGE = { done: { bg: "bg-tone-success-fg", icon: Check }, stopped: { bg: "bg-muted-foreground", icon: Square }, failed: { bg: "bg-tone-danger-fg", icon: X } } as const;
-
-/** Who answers, as a face that reacts to what it is doing: thinking, waiting on bots, checking, done. Plain Claude is a spark. */
-export function SpeakerFace({ speaker, size, mood }: { speaker: Speaker; size: number; mood?: Mood }) {
+/** Who answers, as a face with a badge for what it is doing; `act` wins over what the mood says. Plain Claude is a spark. */
+export function SpeakerFace({ speaker, size, mood, act }: { speaker: Speaker; size: number; mood?: Mood; act?: Act }) {
   return (
-    <span className="relative inline-flex shrink-0 rounded-full" data-mood={mood}>
-      {mood && MOOD_RING[mood] && <span aria-hidden className={cn("absolute -inset-1 rounded-full", MOOD_RING[mood])} />}
-      {speaker.manager && speaker.animal ? <ManagerAvatar animal={speaker.animal} call={speaker.call} size={size} />
-        : speaker.manager ? <AgentAvatar role={speaker.role} icon={speaker.icon} size={size} manager decorative />
-        : <span aria-hidden style={{ width: size, height: size }} className="flex items-center justify-center rounded-full bg-primary/10 text-primary"><Sparkles className="size-1/2" /></span>}
-      {(mood === "done" || mood === "stopped" || mood === "failed") && (() => {
-        const b = END_BADGE[mood];
-        return <span aria-hidden className={cn("absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full border-2 border-background text-background", b.bg)}><b.icon className="size-2" strokeWidth={4} /></span>;
-      })()}
+    <span className="inline-flex shrink-0" data-mood={mood}>
+      <ActFace act={act ?? (mood && actOfMood(mood))} size={size}>
+        {speaker.manager && speaker.animal ? <ManagerAvatar animal={speaker.animal} call={speaker.call} size={size} />
+          : speaker.manager ? <AgentAvatar role={speaker.role} icon={speaker.icon} size={size} manager decorative />
+          : <span aria-hidden style={{ width: size, height: size }} className="flex items-center justify-center rounded-full bg-primary/10 text-primary"><Sparkles className="size-1/2" /></span>}
+      </ActFace>
     </span>
   );
 }
