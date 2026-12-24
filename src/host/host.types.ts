@@ -233,7 +233,7 @@ export interface CentralProject {
   openTasks: number;
   /** The most urgent open tasks, "T-12 [in_progress] title". */
   topTasks: string[];
-  /** Its latest `central.report` lines since the host started, newest first. */
+  /** Its latest news lines (reports and held-back Telegram items), newest first. */
   reports: string[];
   /** Brain headlines: pinned notes first, then the newest. */
   notes: string[];
@@ -249,8 +249,23 @@ export interface CentralHandoff {
   /** The manager's last report since, when this is its latest handoff. */
   report: { kind: string; title: string; at: number } | null;
 }
+/** #508 What became of one news item (central.news.ts). "waiting" goes out in the next bundle. */
+export type CentralNewsState = "direct" | "waiting" | "bundled" | "held";
+/** Why it is in that state; the last four say why it went direct. */
+export type CentralNewsReason = "waiting" | "central" | "off" | "own" | "stale" | "ask" | "emergency" | "answer" | "order";
+export interface CentralNews {
+  id: number; at: number; projectKey: string; project: string; managerId: string; kind: string;
+  /** Masked, at most 500 characters. */
+  text: string;
+  state: CentralNewsState;
+  reason: CentralNewsReason | null;
+  /** When its bundle went out. */
+  sentAt: number | null;
+}
 export interface CentralOverview {
   projects: CentralProject[];
+  /** Newest 30, unsent first; only in the owner's answer (no `managerId`). */
+  news?: CentralNews[];
   /** Projects left out by the cap. */
   more: number;
   /** Newest first; only in the owner's answer (no `managerId`). */
