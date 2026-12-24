@@ -241,7 +241,7 @@ export function createRelay(d: RelayDeps): TelegramRelay {
     if (t.prior && last.length <= REFUSAL_MAX_CHARS && TOO_LONG_RE.test(last)) return keep(t), true; // read back from the transcript: a refusal, not an answer
     if (!answer && !t.asked && t.question && d.resend) return askAgain(t, name), true;
     if (answer) remember(managerId, answer, t.msgs);
-    if (answer) finish(t, phone(relayText(answer, lang()), managerId),d.voice?.(relayText(answer, lang()), t.spoken === true));
+    if (answer) finish(t, phone(relayText(answer, lang()), managerId), d.voice?.(relayText(answer, lang()), t.spoken === true));
     else finish(t, say().noAnswer(name));
     return true;
   }
