@@ -1,0 +1,57 @@
+import { useState } from "react";
+import type { Journey } from "../../board/journey.types.ts";
+import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
+import { readDetail } from "@/lib/requests.store.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import { taskText } from "@/lib/workspace.team.ts";
+
+/** Text compared for saying the same thing: spacing and a closing dot aside. */
+const plain = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+
+/** The journey without what the row and "You asked" already say: its title, his words and their time. */
+export const bare = (j: Journey): Journey => ({ ...j, title: "", asked: "", askedAt: 0, cost: undefined, steps: j.steps.map((s) => (s.title === j.title ? { ...s, title: "" } : s)) });
+
+/** His messages with their time; a single one that is the title word for word shows its time only. */
+export function Asked({ messages, title, hidePaths }: { messages: RequestDetail["messages"]; title: string; hidePaths: boolean | undefined }) {
+  if (messages.length === 0) return null;
+  const t = REQUEST_WORDS();
+  const same = messages.length === 1 && plain(messages[0]!.text) === plain(title);
+  return (
+    <section aria-label={t.asked} className="flex flex-col gap-1.5 px-3 pt-3">
+      <h4 className="text-xs font-medium text-muted-foreground">{t.asked}</h4>
+      <ul className="flex flex-col gap-1.5">
+        {messages.map((m, i) => (
+          <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
+            {!same && <>{taskText(m.text, hidePaths)} </>}
+            <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{new Date(m.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** What opens under a row: loading, the error with Retry, or his messages, the steps and the journey. */
+export function RequestDetails({ row, hidePaths, now }: { row: RequestRow; hidePaths: boolean | undefined; now: number }) {
+  const [allEvents, setAllEvents] = useState(false);
+  const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
+  const t = REQUEST_WORDS();
+  const d = read.data;
+  if (!d) {
+    return read.fail ? (
+      <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-3 text-xs text-tone-danger-fg">
+        <span>{t.detailFailed}</span>
+        <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>
+      </div>
+    ) : <p role="status" className="px-3 py-3 text-xs text-muted-foreground">{t.loading}</p>;
+  }
+  return (
+    <>
+      <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
+      <JourneyDetails j={bare(d.journey)} name={undefined} hidePaths={hidePaths} now={now} ask={null} allEvents={allEvents} onToggleAll={() => setAllEvents((a) => !a)} />
+    </>
+  );
+}

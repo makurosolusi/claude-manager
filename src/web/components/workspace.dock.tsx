@@ -11,6 +11,7 @@ import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspa
 import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";
 import { useComingCard } from "@/components/workspace.dock.coming.tsx";
 import { useImagesCard, type ImagesData } from "@/components/workspace.dock.images.tsx";
+import { useRequestsCard } from "@/components/workspace.dock.requests.tsx";
 import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
 import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
 import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
@@ -57,7 +58,9 @@ export interface DockData {
   /** Runs before a link in the Needs you card leads into a chat: the drawer steps aside. */
   onLeave?: () => void;
   files?: ImagesData;
-  /** The project folder of this chat: whose notes count as written "here". */ root?: string;
+  /** The project folder of this chat: whose notes count as written "here", and whose requests show. */ root?: string;
+  hidePaths?: boolean;
+  /** Opens the message box after Your requests pointed at one. */ onAsk?: () => void;
 }
 
 /** Moves the focus to what runs: the Working now card, opened; with nothing running to the column's first control, at its top. */
@@ -85,6 +88,7 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, docked: bool
     video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
     work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), body: <WorkBody board={board} onOpenBoard={onOpenBoard} /> },
+    requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }),
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
     now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, useElsewhere(!off("now"), run.managerId)),

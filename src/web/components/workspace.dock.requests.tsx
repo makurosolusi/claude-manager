@@ -1,0 +1,81 @@
+import { useId } from "react";
+import { Day, Fold } from "@/components/requests.day.tsx";
+import { Row, type RowContext } from "@/components/requests.row.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
+import { cn } from "@/lib/cn.ts";
+import { useNow } from "@/lib/now.ts";
+import { loadOlder, openFromEarlier, patchRequests, readPageOne, useRequestsState } from "@/lib/requests.store.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import type { Journey } from "../../board/journey.types.ts";
+
+export const REQUESTS_POLL_MS = 30_000;
+
+export interface RequestsViewProps {
+  /** The project folder whose requests these are. */
+  project: string | undefined;
+  hidePaths: boolean | undefined;
+  readOnly: boolean;
+  /** Opens the message box after a request was pointed at. */
+  onAsk?: () => void;
+}
+
+/** Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` keeps it at card height. */
+export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll }: RequestsViewProps & { scroll?: boolean }) {
+  const s = useRequestsState(project);
+  const now = useNow();
+  const noWrite = useWriteMode() === false;
+  const earlierId = useId();
+  const t = REQUEST_WORDS();
+  const ctx: RowContext = { hidePaths, now, onAsk: readOnly || noWrite ? undefined : onAsk, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  const earlier = openFromEarlier(s);
+  if (s.days.length === 0) {
+    if (s.loaded) return <NothingNow>{t.empty}</NothingNow>;
+    if (!s.failed) return <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>;
+    // In the card the note above says it.
+    return scroll ? null : <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>;
+  }
+  return (
+    <div className={cn("@container mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2", scroll && "max-h-112 overflow-y-auto")}>
+      {earlier.length > 0 && (
+        <div className="min-w-0 text-xs font-medium">
+          <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}>{t.earlier(earlier.length)}</Fold>
+          <ul id={earlierId} hidden={!s.earlierOpen} className="flex flex-col font-normal">
+            {s.earlierOpen && earlier.map((r) => <Row key={r.key} row={r} list="earlier" ctx={ctx} />)}
+          </ul>
+        </div>
+      )}
+      {s.days.map((d) => <Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
+      {s.next && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={s.busy} onClick={() => void loadOlder(project)}>{s.busy ? t.loading : t.older}</Button>
+          {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg">{t.failed}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The widget as the column sees it. A request the board sees change makes it read again at once. */
+export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps): CardView {
+  const { project = "" } = props;
+  const states = journeys?.map((j) => `${j.requestId}:${j.state}`).join() ?? "";
+  const s = useRequestsState(project);
+  const reading = on && !!project;
+  const read = useDockRead(() => readPageOne(project), { on: reading, ms: REQUESTS_POLL_MS, key: `${project}|${states}` });
+  const t = REQUEST_WORDS();
+  const facts = { content: s.days.length > 0, still: openFromEarlier(s).length === 0 && !s.days.some((d) => d.rows.some((r) => r.state === "working" || r.state === "waiting")), loading: reading && !read.okAt && !read.fail, fail: read.fail, okAt: read.okAt };
+  const open = new Set([...s.days.flatMap((d) => d.rows), ...s.openEarlier].filter((r) => r.state !== "done" && r.state !== "cancelled").map((r) => r.key)).size;
+  return {
+    facts,
+    meta: open > 0 ? t.open(open) : "",
+    body: (
+      <>
+        <StaleNote what={t.list} facts={facts} onRetry={() => void read.reload()} />
+        <RequestsView {...props} scroll />
+      </>
+    ),
+  };
+}

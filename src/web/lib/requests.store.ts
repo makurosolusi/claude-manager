@@ -1,0 +1,116 @@
+// What "Your requests" has read, one copy per project for the card, the drawer and the expanded view. A refresh reads page one
+// only: it never drops older days, moves the open row or folds anything.
+import { useSyncExternalStore } from "react";
+import type { RequestDay, RequestDetail, RequestRow, RequestsPage } from "../../tasks/requests.types.ts";
+// The task reads check the page token: a bare getJson is refused with 403.
+import { getJsonWithToken } from "@/lib/workspace.files.ts";
+
+const REQUESTS_PATH = "/api/tasks/requests";
+
+export const readDetail = (id: number): Promise<RequestDetail> => getJsonWithToken<RequestDetail>(`${REQUESTS_PATH}/${id}`);
+
+export const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** `YYYY-MM-DD` of a moment in the browser's time zone, as the host groups days. */
+export const dayOf = (ms: number): string => new Intl.DateTimeFormat("en-CA", { timeZone: timeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+
+export interface RequestsState {
+  days: readonly RequestDay[];
+  openEarlier: readonly RequestRow[];
+  /** The oldest day of the last page one: rows before it are only fresh in `openEarlier`. */
+  firstFrom: string;
+  next: string | null;
+  /** Older pages are loaded: `next` is theirs. */
+  older: boolean;
+  /** Which days are open, decided when a day first shows and then only by him. */
+  opened: Readonly<Record<string, boolean>>;
+  /** The one row whose details are open, as `list:key`. */
+  openRow: string | null;
+  earlierOpen: boolean;
+  busy: boolean;
+  moreFail: boolean;
+  /** Page one was read at least once: only then "no requests" is true. */
+  loaded: boolean;
+  /** The last read of page one failed. */
+  failed: boolean;
+}
+
+const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, busy: false, moreFail: false, loaded: false, failed: false };
+const states = new Map<string, RequestsState>();
+const subs = new Set<() => void>();
+
+export const requestsState = (project: string): RequestsState => states.get(project) ?? EMPTY;
+export function patchRequests(project: string, patch: Partial<RequestsState>): void {
+  states.set(project, { ...requestsState(project), ...patch });
+  subs.forEach((f) => f());
+}
+export const resetRequests = (): void => states.clear();
+
+export function useRequestsState(project: string): RequestsState {
+  const sub = (fn: () => void) => { subs.add(fn); return () => void subs.delete(fn); };
+  const read = () => requestsState(project);
+  return useSyncExternalStore(sub, read, read);
+}
+
+const newestFirst = (days: Iterable<RequestDay>): RequestDay[] => [...days].sort((a, b) => b.day.localeCompare(a.day));
+
+/** Today and the newest earlier day open, older ones folded; a day already decided keeps what it has. */
+function decide(opened: RequestsState["opened"], days: readonly RequestDay[], today: string): RequestsState["opened"] {
+  const earlier = days.find((d) => d.day < today)?.day;
+  return Object.fromEntries(days.map((d) => [d.day, opened[d.day] ?? (d.day === today || d.day === earlier)]));
+}
+
+/** A fresh page one: it replaces its own days, everything older stays. */
+export function takePage(project: string, page: RequestsPage, today = dayOf(Date.now())): void {
+  const s = requestsState(project);
+  const openEarlier = page.openEarlier ?? [];
+  const from = page.days.at(-1)?.day ?? "";
+  const fresh = new Map(openEarlier.map((r) => [r.key, r]));
+  const kept = s.days.filter((d) => d.day < from).map((d) => ({ ...d, rows: d.rows.map((r) => fresh.get(r.key) ?? r) }));
+  const days = [...page.days, ...kept];
+  patchRequests(project, { loaded: true, failed: false, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today) } });
+}
+
+/** An older page joins at the bottom; its days are folded unless one is already the newest earlier day. */
+export function takeOlder(project: string, page: RequestsPage, today = dayOf(Date.now())): void {
+  const s = requestsState(project);
+  const byDay = new Map(s.days.map((d) => [d.day, d]));
+  for (const d of page.days) byDay.set(d.day, d);
+  const days = newestFirst(byDay.values());
+  patchRequests(project, { days, next: page.next, older: true, opened: { ...s.opened, ...decide(s.opened, days, today) } });
+}
+
+/** Reads page one into the store; a failure is noted there and thrown on. */
+export async function readPageOne(project: string): Promise<RequestsPage> {
+  try {
+    const page = await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone() });
+    takePage(project, page);
+    return page;
+  } catch (err) {
+    patchRequests(project, { failed: true });
+    throw err;
+  }
+}
+
+/** "Show older": the next page, once at a time. */
+export async function loadOlder(project: string): Promise<void> {
+  const { next, busy } = requestsState(project);
+  if (!next || busy) return;
+  patchRequests(project, { busy: true, moreFail: false });
+  try {
+    takeOlder(project, await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone(), before: next }));
+    patchRequests(project, { busy: false });
+  } catch (err) {
+    console.warn(`requests: older page before ${next} failed: ${err instanceof Error ? err.message : String(err)}`);
+    patchRequests(project, { busy: false, moreFail: true });
+  }
+}
+
+const isStillOpen = (r: RequestRow): boolean => r.state !== "done" && r.state !== "cancelled";
+
+/** Every open request asked before today, once per key, newest first. */
+export function openFromEarlier(s: Pick<RequestsState, "days" | "openEarlier" | "firstFrom">, today = dayOf(Date.now())): RequestRow[] {
+  const rows = new Map<string, RequestRow>();
+  for (const d of s.days) if (d.day < today && d.day >= s.firstFrom) for (const r of d.rows) rows.set(r.key, r);
+  for (const r of s.openEarlier) if (dayOf(r.askedAt) < today) rows.set(r.key, r);
+  return [...rows.values()].filter(isStillOpen).sort((a, b) => b.askedAt - a.askedAt);
+}

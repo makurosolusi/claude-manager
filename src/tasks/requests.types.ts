@@ -12,6 +12,7 @@ export interface RequestRow {
   title: string; label: string|null; state: RequestState; status: TaskStatus|null;
   askedAt: number; updatedAt: number; closedAt: number|null;
   done: number; total: number; waiting: number; unverified: boolean;
+  checked: boolean; // done, not unverified, and a run of it or of a step ended 'verified'
   last: JourneyEvent|null; decision?: RequestDecision; // stage 2
 }
 export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
