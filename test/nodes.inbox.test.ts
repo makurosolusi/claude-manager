@@ -149,3 +149,9 @@ test("a report's thread is kept, and a malformed thread is dropped", () => {
   const threads = db.query<{ id: string; thread: string | null }, []>("SELECT id, thread FROM inbox ORDER BY rowid").all();
   expect(threads).toEqual([{ id: "id-1", thread: "th-1" }, { id: "id-2", thread: null }, { id: "id-3", thread: null }]);
 });
+
+test("a node's tg mark is kept when known and dropped when not", () => {
+  const marked = (n: number, tg: string) => ({ ...item(n), tg }) as unknown as OutboxItem;
+  const r = ingest(db, "n1", env([marked(1, "central"), marked(2, "node"), marked(3, "taken")]));
+  expect(r.items.map((i) => i.tg)).toEqual(["central", "node", undefined]);
+});

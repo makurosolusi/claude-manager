@@ -2,7 +2,9 @@ import type { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
 import { follow, type FollowIo } from "../src/nodes/nodes.follow.ts";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
+import { centralAbove, handOver } from "../src/nodes/nodes.news.ts";
 import { appendReport } from "../src/nodes/nodes.outbox.ts";
+import { joinRole } from "../src/nodes/nodes.role.ts";
 import { BATCH_MAX, HEARTBEAT_MS, POLL_MS, type RoleRecord } from "../src/nodes/nodes.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -102,4 +104,71 @@ test("exits cleanly on stdin EOF and on EPIPE", async () => {
   const broken = rig();
   broken.io.write = () => { throw Object.assign(new Error("write EPIPE"), { code: "EPIPE" }); };
   await follow(db, { since: 0, role }, broken.io);
+});
+
+/** One follow stream that gets `send` as stdin lines, then ends. */
+async function session(send: string[], o: { since?: number; instance?: string; principalId?: string } = {}) {
+  const r = rig();
+  const done = follow(db, { since: 0, principalId: "p1", role, ...o }, r.io);
+  for (const l of send) r.send(l);
+  await Bun.sleep(5);
+  r.close();
+  await done;
+}
+const news = (text: string) => handOver(db, { text });
+const tg = () => db.query<{ tg: string | null }, []>("SELECT tg FROM outbox ORDER BY rowid").all().map((r) => r.tg);
+const central = () => db.query<{ central: number | null }, []>("SELECT central FROM followers WHERE principalId = 'p1'").get()?.central ?? null;
+
+test("a central line is stored and the ack after it takes the news up to that rowid; false takes it back", async () => {
+  joinRole("n", { id: "p1", name: "P" }); // centralAbove reads role.json
+  news("a");
+  news("b");
+  await session(['{"central":true}', '{"ack":1}']);
+  expect(centralAbove(db)).toBe(true);
+  expect(tg()).toEqual(["taken", "central"]);
+  await session(['{"central":false}']);
+  expect(centralAbove(db)).toBe(false);
+});
+
+test("a lost ack is covered by the next stream's cursor, but not after a reset", async () => {
+  news("a");
+  await session(['{"central":true}'], { since: 1, instance: "other" });
+  expect(tg()).toEqual(["central"]);
+  await session(['{"central":true}'], { since: 1 });
+  expect(tg()).toEqual(["taken"]);
+});
+
+test("only a stream whose last boolean is true takes news; false or only null leaves it for the fallback", async () => {
+  news("a");
+  await session(['{"central":null}', '{"ack":1}'], { since: 1 });
+  expect(central()).toBeNull();
+  await session(['{"central":true}']);
+  await session(['{"central":null}', '{"ack":1}']);
+  expect(central()).toBe(1); // null keeps the stored word
+  await session(['{"central":false}', '{"ack":1}'], { since: 1 });
+  expect(tg()).toEqual(["central"]);
+  await session(['{"central":true}', '{"central":null}', '{"ack":1}']);
+  expect(tg()).toEqual(["taken"]);
+});
+
+test("a later true covers the acks sent while Telegram was starting", async () => {
+  news("a");
+  await session(['{"central":null}', '{"ack":1}', '{"central":true}']);
+  expect(tg()).toEqual(["taken"]);
+});
+
+test("an ack without a central line takes no news and turns central off", async () => {
+  news("a");
+  await session(['{"central":true}']);
+  await session(['{"ack":1}']);
+  expect(central()).toBe(0);
+  expect(tg()).toEqual(["central"]);
+});
+
+test("an unlisted sender and malformed lines change nothing", async () => {
+  news("a");
+  await session(['{"central":true}', '{"ack":1}'], { principalId: "stranger", since: 1 });
+  await session(['{"central":"yes"}', '{"central":1}', "null", "[]", "nonsense", '{"other":true}']);
+  expect(central()).toBeNull();
+  expect(tg()).toEqual(["central"]);
 });
