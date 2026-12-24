@@ -20,6 +20,7 @@ const FORBIDDEN = 403;
 const OWN_ENDPOINT_KEY = "claudePath";
 const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
 const TUNNEL_PAGE: Caller = { agent: false, id: null, by: "dashboard (tunnel)" };
+const OTHER_PAGE: Caller = { agent: false, id: null, by: "dashboard (remote)" };
 
 /** Why a row cannot be changed from this page: its value holds a path or program ("path", value hidden), privacy mode hides it ("privacy"), or only the computer running claude-manager may change it ("this-computer"). Absent: changeable. */
 export type RowLock = "path" | "privacy" | "this-computer";
@@ -94,17 +95,22 @@ export const configModule: ApiModule = {
     if (!checked.ok) return checked.res;
     // checkWrite also admits a paired phone's origin; some of these settings pick a program or an address.
     const where = whereOf(req, new URL(req.url), port);
-    if (where === "other") return Response.json({ error: "Change settings on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
-    const caller = callerOfRequest(req) ?? (where === "tunnel" ? TUNNEL_PAGE : OWNER_PAGE);
-    if (caller.agent) return fail(FORBIDDEN, "An agent may not change settings through the dashboard; use `claude-manager config set` so the change is audited");
+    const caller = callerOfRequest(req) ?? (where === "local" ? OWNER_PAGE : where === "tunnel" ? TUNNEL_PAGE : OTHER_PAGE);
     const body = checked.body as { key?: unknown; value?: unknown; reset?: unknown } | null;
+    const [{ changeSetting, LOOSENING_KEYS, auditRefusal }, { findSetting }] = await control();
+    // Every refusal of a protection switch is on record, also the ones made before the key is looked up.
+    const audited = (res: Response) => {
+      if (typeof body?.key === "string" && LOOSENING_KEYS.has(body.key)) auditRefusal(caller, body.key);
+      return res;
+    };
+    if (where === "other") return audited(Response.json({ error: "Change settings on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN }));
+    if (caller.agent) return audited(fail(FORBIDDEN, "An agent may not change settings through the dashboard; use `claude-manager config set` so the change is audited"));
     if (typeof body?.key !== "string") return fail(STATUS.badRequest, "body must be { key, value } or { key, reset: true }");
-    const [{ changeSetting, LOOSENING_KEYS }, { findSetting }] = await control();
     const s = findSetting(body.key);
     if (!s) return fail(STATUS.notFound, `no setting "${body.key}"`);
     // Owner-only keys (logDetail) pass the checks above; claudePath has its own endpoint and section.
     if (s.op || s.key === OWN_ENDPOINT_KEY) return fail(STATUS.conflict, `${s.key} is changed in its own section of Settings, not here`);
-    if (!mayChange(where, s.key, LOOSENING_KEYS)) return Response.json({ error: `${s.key} is changed on the computer that runs claude-manager, not through a tunnel (it picks a program, opens the dashboard to the network or can loosen protection)`, code: "local-only" }, { status: FORBIDDEN });
+    if (!mayChange(where, s.key, LOOSENING_KEYS)) return audited(Response.json({ error: `${s.key} is changed on the computer that runs claude-manager, not through a tunnel (it picks a program, opens the dashboard to the network or can loosen protection)`, code: "local-only" }, { status: FORBIDDEN }));
     const reset = body.reset === true;
     if (!reset && !("value" in body)) return fail(STATUS.badRequest, `${s.key}: send { value } or { reset: true }`);
     const ifMatch = req.headers.get("if-match");

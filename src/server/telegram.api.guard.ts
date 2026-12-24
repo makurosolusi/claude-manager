@@ -1,5 +1,6 @@
 import type { Caller } from "../control/control.caller.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
+import { callerOfRequest } from "./access.guard.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { errorResponse } from "./policy.api.ts";
@@ -31,6 +32,12 @@ export const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
 
 /** This computer, or the owner's browser through their own ssh tunnel. */
 export const ownerPlace = (req: Request, port: number) => isLocal(req, new URL(req.url), port) || isTunnelRequest(req);
+/**
+ * The close-apps switch loosens protection, so only the page on this very computer writes it: no agent, phone or tunnel.
+ * (A tunnel on the same port number looks like this computer: nothing here can tell them apart.)
+ */
+export const mayWriteCloseApps = (req: Request, port: number): boolean => !callerOfRequest(req) && isLocal(req, new URL(req.url), port);
+export const closeAppsLocalOnly = () => Response.json({ error: "Turn closing apps from Telegram on or off on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
 export const localOnly = () => Response.json({ error: "Set up Telegram on the computer that runs claude-manager (or through your own ssh tunnel)", code: "local-only" }, { status: FORBIDDEN });
 
 /** Host errors as HTTP; `secret` (the pasted token) is cut out of any message before it is answered. */

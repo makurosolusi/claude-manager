@@ -10,7 +10,7 @@ import type { TelegramStatus } from "../telegram/telegram.verbs.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
-import { hostFailure, localOnly, OWNER_PAGE, ownerPlace, TELEGRAM_CALL_TIMEOUT_MS } from "./telegram.api.guard.ts";
+import { closeAppsLocalOnly, hostFailure, localOnly, mayWriteCloseApps, OWNER_PAGE, ownerPlace, TELEGRAM_CALL_TIMEOUT_MS } from "./telegram.api.guard.ts";
 import { cleanTokenPaste, tokenSeenInPrompts } from "./telegram.leak.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
 import { checkRead, checkWrite } from "./write.guard.ts";
@@ -37,7 +37,7 @@ const UNLINKING_TIMEOUT_MS = TELEGRAM_CALL_TIMEOUT_MS + NODE_LINK_TIMEOUT_MS;
 /** GET /api/telegram. `status` is null while the host is down; settings come from config.json either way. */
 export interface TelegramView { status: TelegramStatus | null; hostDown?: true; settings: TelegramSettings }
 /** The `telegram.*` keys PUT /api/telegram/settings writes (without the prefix). */
-export const TELEGRAM_SETTING_KEYS = ["enabled", "kinds", "quietHours", "summaryEveryMin", "managerId", "screenshots", "screenshotDirs", "screenshotDefaults", "reminders", "morning"] as const satisfies readonly (keyof TelegramSettings)[];
+export const TELEGRAM_SETTING_KEYS = ["enabled", "kinds", "quietHours", "summaryEveryMin", "managerId", "screenshots", "screenshotDirs", "screenshotDefaults", "reminders", "morning", "closeApps"] as const satisfies readonly (keyof TelegramSettings)[];
 
 /** One host verb; injectable so tests need no socket. */
 export type TelegramHostCaller = (req: HostCall, opts?: CallOptions) => Promise<unknown>;
@@ -124,9 +124,16 @@ export function makeTelegramModule(call: TelegramHostCaller, readKey: () => Prom
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: route !== undefined });
       if (!checked.ok) return checked.res;
       try {
-        ownerOnly(callerOfRequest(req), "change the Telegram channel (token, pairing, settings)");
-        if (!ownerPlace(req, port)) return localOnly();
         const body = checked.body ?? {};
+        const caller = callerOfRequest(req);
+        // Looked at first, so the refusal of this switch is on record whoever tried.
+        if (route === "PUT settings" && isObject(body) && body.key === "closeApps" && !mayWriteCloseApps(req, port)) {
+          const { auditRefusal } = await import("../control/config.change.ts");
+          auditRefusal(caller ?? { agent: false, id: null, by: "dashboard (not this computer)" }, "telegram.closeApps");
+          if (!caller?.agent) return closeAppsLocalOnly();
+        }
+        ownerOnly(caller, "change the Telegram channel (token, pairing, settings)");
+        if (!ownerPlace(req, port)) return localOnly();
         if (!isObject(body)) return fail(STATUS.badRequest, "body must be a JSON object");
         return await run(route!, req, db, body);
       } catch (err) {
