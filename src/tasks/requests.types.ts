@@ -6,6 +6,7 @@ import type { TaskStatus } from "./tasks.types.ts";
 export type RequestState = JourneyState | "received" | "checking" | "cancelled" | "later" | "kept";
 export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen";
 export interface RequestDecision { act: DecisionAct; by: "owner"|"manager"|"host"; at: number; until?: number; why?: string }
+export interface ProjectPlace { root: string; name: string } // root is masked by send()
 export interface RequestRow {
   key: string; // "T:12", or "M:34" when unfiled
   id: number|null; managerId: string|null; chatOpen: boolean;
