@@ -1,5 +1,6 @@
 import type { ApiError } from "../../server/dashboard.types.ts";
 import type { SessionInfo } from "../../server/agents.types.ts";
+import { noteWrite, whenFresh } from "./api.store.ts";
 import { confirmPendingBind } from "./bind.confirm.ts";
 
 /** A failed write: carries method, path, HTTP status and the server's `error` message. */
@@ -23,8 +24,18 @@ export const isUnpaired = (e: unknown): boolean => e instanceof PairingError && 
 
 let session: SessionInfo | null = null;
 
-/** Fetches `GET /api/session` and caches it for later writes. */
-export async function loadSession(): Promise<SessionInfo> {
+let loading: Promise<SessionInfo> | null = null;
+
+/** Fetches `GET /api/session` and caches it for later writes; callers at the same time share one request. */
+export function loadSession(): Promise<SessionInfo> {
+  if (loading) return loading;
+  const request = fetchSession().finally(() => {
+    if (loading === request) loading = null;
+  });
+  return (loading = request);
+}
+
+async function fetchSession(): Promise<SessionInfo> {
   const res = await fetch("/api/session", { cache: "no-store" });
   if (!res.ok) throw new PairingError(res.status);
   session = (await res.json()) as SessionInfo;
@@ -36,7 +47,22 @@ export async function loadSession(): Promise<SessionInfo> {
 export const getSession = (): SessionInfo | null => session;
 
 /** Test hook: drops the cached session. */
-export const resetSession = (): void => { session = null; };
+export const resetSession = (): void => { session = null; loading = null; };
+
+/** How long a write waits for data shown from an earlier visit to be read again, so he acts on what is true now. */
+export const WRITE_WAIT_MS = 3_000;
+
+/** Runs the request of a write and tells the store unless the server surely refused it: success, 5xx and no answer may all have changed something. */
+export async function writeRequest(request: () => Promise<Response>): Promise<Response> {
+  let refused = false;
+  try {
+    const res = await request();
+    refused = !res.ok && res.status < 500;
+    return res;
+  } finally {
+    if (!refused) noteWrite();
+  }
+}
 
 const send = (method: string, path: string, body: unknown, etag: string, token: string | null) =>
   fetch(path, {
@@ -47,9 +73,11 @@ const send = (method: string, path: string, body: unknown, etag: string, token: 
 
 /** Sends a guarded write; on 403 "invalid token" re-fetches the session once and retries once. Non-2xx throws ApiWriteError. */
 export async function sendJson<T>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body: unknown | undefined, etag: string): Promise<T> {
+  await whenFresh(WRITE_WAIT_MS);
   const run = async () => {
     try {
-      return await send(method, path, body, etag, (session ?? (await loadSession())).token);
+      const { token } = session ?? (await loadSession());
+      return await writeRequest(() => send(method, path, body, etag, token));
     } catch (err) {
       throw new Error(`${method} ${path} failed: network error (${(err as Error).message})`, { cause: err });
     }
