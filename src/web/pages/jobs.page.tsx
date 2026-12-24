@@ -11,15 +11,34 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { couldnt } from "@/lib/error.copy.ts";
-import { plural } from "@/lib/format.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
 import { fetchJobs, jobAction, JOBS_PATH, type JobView } from "@/lib/jobs.client.ts";
 import type { JobListResponse } from "../../server/jobs.types.ts";
 
-export const NO_JOBS = "No jobs. Schedule an agent here, or from its page, and it runs on its own within the limits you set.";
+const SAY = words(
+  {
+    none: "No jobs. Schedule an agent here, or from its page, and it runs on its own within the limits you set.",
+    title: "Schedule", what: "Agents that run on a schedule or in a loop, each run on its own, within the limits you set.", newJob: "New job",
+    count: (n: number, more: boolean) => `${plural(n, "job")}${more ? ", more available" : ""}`, loading: "Loading…", loadMore: "Load more", del: "Delete", delTitle: "Delete this job?",
+    delBody: (agent: string, id: string) => `The ${agent} job ${id} stops and leaves the list. Its run history stays.`,
+    couldnt: (what: "run" | "pause" | "resume" | "extend" | "more" | "load" | "delete", why: string, id: string) =>
+      couldnt({ run: `start job ${id} now`, pause: "pause the job", resume: "resume the job", extend: "extend the job", more: "load more jobs", load: "load jobs", delete: "delete the job" }[what], why),
+  },
+  {
+    none: "Belum ada tugas terjadwal. Jadwalkan agen di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
+    title: "Jadwal", what: "Agen yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
+    count: (n, more) => `${fmtInt(n)} tugas terjadwal${more ? ", masih ada lagi" : ""}`, loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
+    delBody: (agent, id) => `Tugas terjadwal ${id}${agent ? ` (${agent})` : ""} berhenti dan hilang dari daftar. Riwayat jalannya tetap ada.`,
+    couldnt: (what, why, id) =>
+      COULDNT("id")({ run: `menjalankan tugas terjadwal ${id} sekarang`, pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", more: "memuat tugas terjadwal lainnya", load: "memuat tugas terjadwal", delete: "menghapus tugas terjadwal" }[what], why),
+  },
+);
+export const noJobs = (): string => SAY().none;
 /** How long a new job's row stays highlighted. */
 const HIGHLIGHT_MS = 6000;
 /** `#/jobs?new=<agent>` opens the sheet with that agent picked (the agent page's "Schedule a job" link). */
@@ -55,14 +74,15 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   }, [highlight]);
 
   const refresh = () => setVersion((n) => n + 1);
-  const run = async (what: string, fn: () => Promise<unknown>, reload = true) => {
+  const t = SAY();
+  const run = async (what: Parameters<typeof t.couldnt>[0], fn: () => Promise<unknown>, reload = true, id = "") => {
     setBusy(true);
     setProblem(null);
     try {
       await fn();
       if (reload) refresh();
     } catch (e) {
-      setProblem(couldnt(what, e instanceof Error ? e.message : String(e)));
+      setProblem(SAY().couldnt(what, e instanceof Error ? e.message : String(e), id));
     } finally {
       setBusy(false);
     }
@@ -70,10 +90,10 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const onAct = (a: JobAction, j: JobView) => {
     if (a === "delete") setDeleting(j);
     else if (a === "edit") setSheet({ editing: j });
-    else if (a === "run") void run(`start job ${j.id} now`, async () => setDone(doneOfRun(await jobAction("run", j.id))));
-    else void run(`${a} the job`, () => jobAction(a, j.id));
+    else if (a === "run") void run("run", async () => setDone(doneOfRun(await jobAction("run", j.id))), true, j.id);
+    else void run(a, () => jobAction(a, j.id));
   };
-  const loadMore = () => run("load more jobs", async () => {
+  const loadMore = () => run("more", async () => {
     const page = await fetchJobs(next);
     setMore({ version, items: [...extra.items, ...page.items], next: page.next });
   }, false);
@@ -88,21 +108,21 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title="Jobs" description="Agents that run on a schedule or in a loop, each run on its own, within the limits you set."
-        actions={canWrite && !empty && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />New job</Button>} />
+      <PageHeader icon={NAV_ICON.jobs} title={t.title} description={t.what}
+        actions={canWrite && !empty && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />{t.newJob}</Button>} />
       {empty ? <JobsEmpty canWrite={canWrite} onStart={(initial) => setSheet({ initial })} /> : (
-        <Panel title="Jobs">
-          <p className="text-sm text-muted-foreground tabular-nums">{rows ? `${plural(rows.length, "job")}${next !== undefined ? ", more available" : ""}` : "Loading…"}</p>
-          <DataTable label="Jobs" rows={rows} columns={jobColumns(canWrite, onAct, highlight)} rowKey={(j) => j.id} rowHref={(j) => hashHref(`/jobs/${j.id}`)} loading={loading && !data}
-            error={error && !data ? new Error(couldnt("load jobs", error.message)) : undefined} onRetry={refresh} empty={NO_JOBS} />
+        <Panel title={t.title}>
+          <p className="text-sm text-muted-foreground tabular-nums">{rows ? t.count(rows.length, next !== undefined) : t.loading}</p>
+          <DataTable label={t.title} rows={rows} columns={jobColumns(canWrite, onAct, highlight)} rowKey={(j) => j.id} rowHref={(j) => hashHref(`/jobs/${j.id}`)} loading={loading && !data}
+            error={error && !data ? new Error(t.couldnt("load", error.message, "")) : undefined} onRetry={refresh} empty={noJobs()} />
           {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-          {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button></div>}
+          {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.loadMore}</Button></div>}
         </Panel>
       )}
       <JobSheet open={sheet !== null} initial={sheet?.initial} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />
       <JobToast done={done} onClose={closeToast} />
-      <ConfirmDialog open={deleting !== null} title="Delete this job?" destructive busy={busy} confirmLabel="Delete" body={<>The {deleting?.agent} job {deleting?.id} stops and leaves the list. Its run history stays.</>}
-        onConfirm={() => void run("delete the job", () => jobAction("delete", deleting!.id)).then(() => setDeleting(null))} onCancel={() => setDeleting(null)} />
+      <ConfirmDialog open={deleting !== null} title={t.delTitle} destructive busy={busy} confirmLabel={t.del} body={t.delBody(deleting?.agent ?? "", deleting?.id ?? "")}
+        onConfirm={() => void run("delete",() => jobAction("delete", deleting!.id)).then(() => setDeleting(null))} onCancel={() => setDeleting(null)} />
     </div>
   );
 }
