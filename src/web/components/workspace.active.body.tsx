@@ -1,9 +1,11 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { TopicTag } from "@/components/topic.tag.tsx";
+import { takeEscape } from "@/lib/escape.ts";
+import { focusTopic, useTopicFocus } from "@/lib/topic.focus.ts";
 import { words } from "../../lang/lang.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { restartWords } from "@/lib/host.words.ts";
 import { StoppedLine } from "@/components/answer.parts.tsx";
-import { SystemRow } from "@/components/manager.chat.list.tsx";
 import { AnsweredCards } from "@/components/manager.session.cards.tsx";
 import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
 import type { SessionData } from "@/components/manager.session.state.tsx";
@@ -18,7 +20,10 @@ import { stoppedAsleep } from "@/lib/answer.facts.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { CHAT_COLUMN, READING_LINES } from "@/lib/workspace.layout.ts";
 
-const SAY = words({ noStart: "Claude could not start." }, { noStart: "Claude tidak bisa dimulai." });
+const SAY = words(
+  { noStart: "Claude could not start.", only: "Chat filtered:", all: "Show all" },
+  { noStart: "Claude tidak bisa dimulai.", only: "Chat disaring:", all: "Tampilkan semua" },
+);
 const isRestartLine = (x: { system?: string; text: string }): boolean => !!x.system && x.text === "Host restarted";
 
 interface Props {
@@ -38,24 +43,46 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   /** Retry after an answer that changed files: the message waits in the box, in front of anything typed since. */
   const refill = (text: string) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1, prefix: true, gap: "\n" }));
   const lang = useLang();
+  const chosen = useTopicFocus(m.id);
+  const focus = d.board.board?.topics?.find((t) => t.id === chosen);
+  const showAll = () => focusTopic(m.id, null);
+  // Sending a message shows the whole chat again.
+  const sends = useRef({ chat: m.id, keys: new Set(out.pending.map((p) => p.key)) });
+  useEffect(() => {
+    const before = sends.current;
+    if (before.chat === m.id && out.pending.some((p) => !before.keys.has(p.key))) showAll();
+    sends.current = { chat: m.id, keys: new Set(out.pending.map((p) => p.key)) };
+  }, [m.id, out.pending]);
+  useEffect(() => {
+    if (!focus) return;
+    const onKey = (e: KeyboardEvent) => { if (takeEscape(e)) showAll(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [m.id, focus?.id]);
   // The host's "Host restarted" line in the words of the strip; the same view object while there is none.
   const view = useMemo(() => (chat.messages.some(isRestartLine) ? { ...s.view, chat: { ...chat, messages: chat.messages.map((x) => (isRestartLine(x) ? { ...x, text: restartWords(x.text) } : x)) } } : s.view), [s.view, lang]);
   const after = (
     <>
       {stoppedAsleep(m, chat.messages, act.earlier.items) && <StoppedLine by="owner" />}
-      {!f.startup && systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={restartWords(r.text)} />)}
       <AnsweredCards {...f.cards} approvals={[]} />
     </>
   );
+  const restarts = f.startup ? [] : systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => ({ ...r, text: restartWords(r.text) }));
   return (
     <PathContext.Provider value={d.paths}>
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {focus && (
+          <div className={`${CHAT_COLUMN} flex items-center gap-2 py-1 text-xs text-muted-foreground`}>
+            <p role="status" className="flex min-w-0 flex-1 items-center gap-1.5"><span className="shrink-0">{SAY().only}</span><TopicTag topic={focus} hidePaths={hidePaths} /></p>
+            <button type="button" onClick={showAll} className="shrink-0 rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11">{SAY().all}</button>
+          </div>
+        )}
         <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
           <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
             {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
             {f.empty ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
               <ChatThread
-                view={view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
+                view={view} topics={d.board.board?.topics} only={focus?.id} restarts={restarts} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
                 crew={f.crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
                 pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
                 onRetryPending={f.canSend ? (key) => { setStopped(false); out.retry(key); } : undefined}

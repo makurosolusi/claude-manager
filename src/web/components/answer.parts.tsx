@@ -1,6 +1,10 @@
 import { Fragment, type ReactNode } from "react";
 import { ChevronRight, CircleStop, ClipboardCheck, Eye, FileText, Flag, NotebookPen, ShieldAlert } from "lucide-react";
+import type { Topic } from "../../board/board.types.ts";
+import { TOPIC_COLOR, TopicTag, topicAbout } from "@/components/topic.tag.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
+import type { TopicPart } from "@/lib/answer.topic.ts";
+import { cn } from "@/lib/cn.ts";
 import type { EvidencePart } from "@/lib/answer.evidence.ts";
 import { stopWords } from "@/lib/answer.facts.ts";
 import type { Voice } from "@/lib/answer.voice.ts";
@@ -19,15 +23,48 @@ const SAY = words(
 /** The small name over a note or a report; not part of what he selects and copies. */
 const VOICE_LABEL = "flex items-center gap-1.5 text-xs font-medium text-muted-foreground select-none";
 
-/** One text of an answer: a quiet note between work steps, the report that closes the work, or plain prose. */
-export function VoicedText({ voice = "plain", text }: { voice?: Voice; text: string }) {
+/** The calm line where the notes go on about another task. */
+const TopicDivider = ({ topic, hidePaths }: { topic: Topic; hidePaths: boolean | undefined }) => (
+  <div data-topic={topic.id} className="flex min-w-0 items-center gap-3 pt-1 text-xs text-muted-foreground select-none">
+    <TopicTag topic={topic} hidePaths={hidePaths} />
+    <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
+  </div>
+);
+
+/** A note or plain text cut by task: a divider with the name where it changes, then only the bar in the task's colour. */
+function TopicNotes({ voice, parts, hidePaths }: { voice: Voice; parts: readonly TopicPart[]; hidePaths: boolean | undefined }) {
+  const note = voice !== "plain";
+  return parts.map(({ topic, text, named }, i) => (
+    <Fragment key={i}>
+      {topic && named && <TopicDivider topic={topic} hidePaths={hidePaths} />}
+      <div {...(note && { "data-voice": "note" })} className="flex min-w-0 gap-2.5">
+        {(topic || note) && <span aria-hidden className={cn("w-0.5 shrink-0 self-stretch rounded-full", topic ? TOPIC_COLOR[topic.hue] : "bg-border")} />}
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {topic && !named && <span className="sr-only select-none">{topicAbout(topic, hidePaths)}</span>}
+          {note && (voice === "lead" && i === 0 ? <p className={VOICE_LABEL}><NotebookPen aria-hidden className="size-3.5 shrink-0" />{SAY().note}</p> : <span className="sr-only select-none">{SAY().note}</span>)}
+          <Prose text={text} quiet={note} />
+        </div>
+      </div>
+    </Fragment>
+  ));
+}
+
+/** One text of an answer: a quiet note between work steps, the report that closes the work, or plain prose. `parts`: the same text cut by task. */
+export function VoicedText({ voice = "plain", text, parts, hidePaths }: { voice?: Voice; text: string; parts?: readonly TopicPart[]; hidePaths?: boolean }) {
+  const tasks = parts?.some((p) => p.topic) ? parts : undefined;
+  if (tasks && voice !== "report") return <TopicNotes voice={voice} parts={tasks} hidePaths={hidePaths} />;
   if (voice === "plain") return <Prose text={text} />;
   if (voice === "report") {
     return (
       // `border-input` is the token that passes 3:1 on the page: where the report begins and ends is seen at a glance.
       <div data-voice="report" className="my-2 min-w-0 rounded-xl border border-input bg-muted/60">
         <p className="flex items-center gap-2 border-b px-4 py-2 text-sm font-medium text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}</p>
-        <div className="px-4 py-3"><Prose text={text} /></div>
+        {tasks ? tasks.map(({ topic, text: part }, i) => (
+          <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 border-t px-4 py-3 first-of-type:border-t-0">
+            {topic && <TopicTag topic={topic} hidePaths={hidePaths} className="text-sm font-medium" />}
+            {part && <Prose text={part} />}
+          </section>
+        )) : <div className="px-4 py-3"><Prose text={text} /></div>}
       </div>
     );
   }

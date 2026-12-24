@@ -16,6 +16,7 @@ import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import type { EvidencePart } from "@/lib/answer.evidence.ts";
 import type { RiskLine } from "@/lib/answer.risk.ts";
 import type { AnswerPart } from "@/lib/answer.shape.ts";
+import { asks, type TopicPart } from "@/lib/answer.topic.ts";
 import type { Voice } from "@/lib/answer.voice.ts";
 import type { Pictures } from "@/lib/picture.trail.ts";
 import type { PlanItem } from "@/lib/workspace.plan.ts";
@@ -30,6 +31,10 @@ export interface Answer {
   parts: readonly AnswerPart[];
   /** How each text of `parts` reads, in their order (answer.voice.ts). */
   voices?: readonly Voice[];
+  /** Each text of `parts` cut by task, in their order (answer.topic.ts). */
+  topics?: readonly (readonly TopicPart[])[];
+  /** The one task he chose to see: texts about another one are left out, questions stay. */
+  only?: number;
   /** What a picture mark in the text opens. */
   pictures: Pictures;
   thought?: { ms: number; text: string };
@@ -53,13 +58,27 @@ const SAY = words({ used: (n: number) => `Used ${n} ${n === 1 ? "tool" : "tools"
 export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: Crew; groups: WorkerGroup[] }) {
   const { opens, ends } = a;
   const texts = a.parts.filter((p) => p.kind === "text");
+  const said = (p: Extract<AnswerPart, { kind: "text" }>) => {
+    const k = texts.indexOf(p);
+    let parts = a.topics?.[k];
+    let text = p.text;
+    if (a.only !== undefined) {
+      const kept = parts?.filter((s) => s.topic?.id === a.only || asks(s.text));
+      if (!(kept?.length || asks(text))) return null;
+      if (kept?.length) {
+        parts = kept;
+        text = kept.map((s) => s.text).join("\n\n");
+      }
+    }
+    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} />;
+  };
   return (
     <>
       {opens && <SpeakerLine speaker={crew.speaker} bots={opens.bots} pool={crew.pool} mood={opens.mood} />}
       {opens?.result && <ResultLine text={opens.result} />}
       {opens?.plan && <PlanCard items={opens.plan} speaker={crew.speaker} working={opens.working} pool={crew.pool} />}
       {a.thought && <ThoughtRow {...a.thought} />}
-      {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}><VoicedText voice={a.voices?.[texts.indexOf(p)]} text={p.text} /></PictureContext.Provider>
+      {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}>{said(p)}</PictureContext.Provider>
         : p.kind === "count" ? <p key={i} className="text-sm text-muted-foreground">{SAY().used(p.tools)}</p>
         : <Calls key={i} part={p} failedId={a.failedId} crew={crew} groups={groups} />))}
       {a.error && <p role="alert" className="text-sm text-tone-danger-fg">{a.error}</p>}

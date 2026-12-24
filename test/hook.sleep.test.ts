@@ -122,6 +122,14 @@ describe("hook sleep: Stop", () => {
     expectMode(file, 0o600);
   });
 
+  test("the report holds no task markers", async () => {
+    setup();
+    await call(stopEv("## [T-3] Login\n[T-4] done"));
+    const text = readFileSync(join(reportDir(), "sess-1.md"), "utf8");
+    expect(text).toContain("## Login\ndone");
+    expect(text).not.toContain("[T-");
+  });
+
   test("bad session_id writes no file and prints nothing", async () => {
     setup();
     const r = await call(stopEv("hello", { session_id: "../evil" }));

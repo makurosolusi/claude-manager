@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { words } from "../../lang/lang.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
@@ -12,7 +12,7 @@ import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import { PictureContext } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
-import { isHostNote, olderThanLive, type ChatView, type Footer } from "@/components/manager.session.model.tsx";
+import { isHostNote, olderThanLive, placeRows, type ChatView, type Footer } from "@/components/manager.session.model.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { toolRuns } from "@/lib/chat.runs.ts";
 import { isForManager } from "@/lib/chat.system.ts";
@@ -70,8 +70,10 @@ interface Props {
   onLoadEarlier: () => void;
   pending: PendingSend[];
   onDismissPending: (key: string) => void;
-  /** Record-derived rows (restarts) and answered cards, shown after the messages. */
+  /** Answered cards, shown after the messages. */
   after?: ReactNode;
+  /** Restart rows of the manager's record, each drawn at its own time. */
+  restarts?: readonly { key: string; text: string; at: string }[];
   /** The manager has a transcript file to page back through; without one "Load earlier" would have nothing to load. */
   hasTranscript: boolean;
   /** Fills the composer with an example prompt (the empty state). */
@@ -85,13 +87,16 @@ interface Props {
 export const showLoadEarlier = (hasTranscript: boolean, before: Earlier["before"]): boolean => hasTranscript && before !== null;
 
 /** The conversation: older transcript pages, live messages with tool rows and turn footers, the streaming text, and this tab's unsent messages. */
-export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after, hasTranscript, onPrompt, readOnly, sys }: Props) {
+export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after, restarts = [], hasTranscript, onPrompt, readOnly, sys }: Props) {
   const { chat, footers } = view;
   const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
   const older = olderThanLive(earlier.items, chat).filter((m) => !isForManager(m));
   const pictures = pictureTrail([...older, ...chat.messages]);
   // A message a turn footer hangs on is never folded away, or the footer would vanish with it.
   const { extra, folded } = toolRuns(chat.messages, { lastOfReply: new Set(footers.flatMap((f) => (f.afterId ? [f.afterId] : []))) });
+  const shown = chat.messages.filter((m) => !folded.has(m.id) && !isForManager(m));
+  const restartsAt = placeRows(restarts, [...older, ...shown]);
+  const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key}><SystemRow text={r.text} /></li>);
   const streaming = Object.entries(chat.streaming);
   const reply = repliesOf(chat.messages).at(-1);
   const doing = (chat.turn === "running" || streaming.length > 0)
@@ -108,10 +113,12 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
         </li>
       )}
       {empty && <li><ChatEmpty onPick={onPrompt} readOnly={readOnly} /></li>}
-      {older.map((m) => <li key={`t:${m.id}`}><PictureContext.Provider value={pictures.at.get(m.id)!}><TranscriptItem m={m} /></PictureContext.Provider></li>)}
+      {older.map((m) => <Fragment key={`t:${m.id}`}>{restartRows(m.id)}<li><PictureContext.Provider value={pictures.at.get(m.id)!}><TranscriptItem m={m} /></PictureContext.Provider></li></Fragment>)}
       {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
-      {chat.messages.filter((m) => !folded.has(m.id) && !isForManager(m)).map((m) => (
-        <li key={m.id} id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
+      {shown.map((m) => (
+        <Fragment key={m.id}>
+        {restartRows(m.id)}
+        <li id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
           {m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
             <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
           ) : m.role === "user" && !m.own && parsePeer(m.text) ? (
@@ -127,7 +134,9 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
           )}
           {footersAfter(m.id)}
         </li>
+        </Fragment>
       ))}
+      {restartRows(null)}
       {streaming.map(([mid, s]) => s.text && (
         <li key={`s:${mid}`} aria-live="polite"><PictureContext.Provider value={pictures.last}><MessageText text={s.text} caret /></PictureContext.Provider></li>
       ))}
