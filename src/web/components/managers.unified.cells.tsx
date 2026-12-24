@@ -1,6 +1,9 @@
 import { Ellipsis, MessageSquare, SquareTerminal } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
+import { ActFace } from "@/components/act.mark.tsx";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
+import type { Act } from "@/lib/act.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { managerFace } from "@/components/managers.persona.ts";
 import { actOfStatus, StatusPill } from "@/components/status.pill.tsx";
@@ -8,7 +11,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
-import { presenceOf } from "@/lib/bot.persona.ts";
+import { botIcon, presenceOf } from "@/lib/bot.persona.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -32,6 +35,11 @@ export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: r
     </span>
   );
 }
+
+/** A manager's 44px face with its activity badge, for page headers. */
+export const HeaderFace = ({ role, act }: { role: string; act: Act }) => (
+  <ActFace act={act} size={44}><AgentAvatar role={role} icon={botIcon(role)} manager size={44} decorative className="rounded-full" /></ActFace>
+);
 
 /** Division chip in the division's colour and icon ("Default" for the built-in manager); "—" for a custom main agent. */
 export function TeamChip({ name, team, className }: { name: string | null; team?: DivisionView; className?: string }) {

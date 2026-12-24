@@ -1,5 +1,6 @@
 import { Shuffle, TriangleAlert } from "lucide-react";
 import type { SessionListRow } from "../../server/dashboard.types.ts";
+import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { ModelDot } from "@/components/model.badge.tsx";
@@ -16,13 +17,12 @@ const DEFAULT_ROLE = "main";
 const FACE_PX = 20;
 const STATUS_WORD = { live: "Live", idle: "Idle", ended: "Ended" } as const;
 
-/** Live: a pulsing green dot; idle: an amber dot; ended: a hollow ring. Always carries its word for assistive tech. */
+/** Live: the working picture; idle: the asleep one; ended: a hollow ring. Always carries its word for assistive tech. */
 export function StatusDot({ lastTs, now }: { lastTs: string | null; now: number }) {
   const s = sessionStatus(lastTs, now);
   return (
-    <span role="img" aria-label={STATUS_WORD[s]} title={STATUS_WORD[s]} className="relative inline-flex size-2.5 shrink-0 items-center justify-center">
-      {s === "live" && <span aria-hidden className={cn("absolute inline-flex size-full rounded-full opacity-60 motion-safe:animate-ping", TONE_CLASSES.success.dot)} />}
-      <span aria-hidden className={cn("relative inline-flex size-2 rounded-full", s === "live" ? TONE_CLASSES.success.dot : s === "idle" ? TONE_CLASSES.warning.dot : "border border-fg-subtle")} />
+    <span role="img" aria-label={STATUS_WORD[s]} title={STATUS_WORD[s]} className="inline-flex size-3 shrink-0 items-center justify-center">
+      {s === "ended" ? <span aria-hidden className="size-2 rounded-full border border-fg-subtle" /> : <ActMark act={s === "live" ? "think" : "asleep"} size={12} />}
     </span>
   );
 }

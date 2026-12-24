@@ -8,14 +8,13 @@ import { SessionMenu } from "@/components/manager.session.menu.tsx";
 import { RenamedNotice, RenameDialog } from "@/components/manager.session.rename.tsx";
 import { costText } from "@/components/managers.cells.tsx";
 import { managerFace, projectOf, useTeams } from "@/components/managers.persona.ts";
-import { ActFace } from "@/components/act.mark.tsx";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { HeaderFace } from "@/components/managers.unified.cells.tsx";
 import { actOfStatus, StatusPill } from "@/components/status.pill.tsx";
 import { UsageChips } from "@/components/usage.chips.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { botIcon, speakerName } from "@/lib/bot.persona.ts";
+import { speakerName } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
@@ -83,9 +82,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
       <a href="#/managers" aria-label={t.back}className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
         <ChevronLeft aria-hidden className="size-4" />
       </a>
-      <ActFace act={actOfStatus(status)} size={44}>
-        <AgentAvatar role={f.role} icon={botIcon(f.role)} manager size={44} decorative className="rounded-full" />
-      </ActFace>
+      <HeaderFace role={f.role} act={actOfStatus(status)} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <h1 className="flex min-w-0 items-center gap-1.5 text-base font-semibold">
           <span className="truncate">{speakerName({ nickname: f.nickname, call: m.callName?.trim() || undefined })}</span>

@@ -3,7 +3,9 @@ import { isRepeating } from "@/components/repeat.chip.tsx";
 import { ChevronDown, Pause, Play, Repeat, Send, Timer, Zap } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { JobHistory } from "@/components/job.history.tsx";
+import { ActMark } from "@/components/act.mark.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
+import type { Act } from "@/lib/act.ts";
 import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -73,12 +75,17 @@ interface ListProps {
 
 const RUN_TONE: Record<JobRun["status"], "info" | "success" | "danger" | "neutral"> = { running: "info", ok: "success", failed: "danger", timeout: "danger", skipped: "neutral" };
 
-/** The last run at a glance: a coloured dot and its result, or a live dot and how long it has been running. */
+/** A skipped run did nothing, so it keeps a plain dot. */
+const RUN_ACT: Record<JobRun["status"], Act | null> = { running: "think", ok: "done", failed: "failed", timeout: "failed", skipped: null };
+
+/** The last run at a glance: an activity picture and its result, or how long it has been running. */
 export function LastRun({ run, now }: { run: JobRun; now: number }) {
   const live = run.status === "running";
+  const act = RUN_ACT[run.status];
   return (
     <ToneBadge tone={RUN_TONE[run.status]}>
-      <LiveDot tone={RUN_TONE[run.status]} pulse={live} label={live ? SAY().live : ""} className="mr-1" />
+      {act ? <ActMark act={act} size={12} /> : <LiveDot tone={RUN_TONE[run.status]} pulse={false} label="" className="mr-1" />}
+      {live && <span className="sr-only">{SAY().live}</span>}
       <span className="tabular-nums">{live ? runningFor(run, now) : lastRunText(run, now)}</span>
     </ToneBadge>
   );

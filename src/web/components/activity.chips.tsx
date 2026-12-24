@@ -1,4 +1,5 @@
-import { CircleCheck, CircleStop, CircleX, CirclePause, LoaderCircle, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleStop, CircleX, CirclePause, type LucideIcon } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { Elapsed } from "@/components/workspace.team.tsx";
@@ -23,13 +24,19 @@ const SAY = words(
 );
 
 /** Icon and tone per state; the word (in `SAY`) and icon carry the meaning, the colour only backs them up. */
-const VIEW: Record<ChipState, { icon: LucideIcon; tone: string }> = {
-  running: { icon: LoaderCircle, tone: "text-tone-info-fg motion-safe:animate-spin" },
+const VIEW: Record<Exclude<ChipState, "running">, { icon: LucideIcon; tone: string }> = {
   done: { icon: CircleCheck, tone: "text-tone-success-fg" },
   failed: { icon: CircleX, tone: "text-tone-danger-fg" },
   blocked: { icon: CirclePause, tone: "text-tone-warning-fg" },
   stopped: { icon: CircleStop, tone: "text-muted-foreground" },
 };
+
+/** A running worker shows the shared working picture, an ended or blocked one its state icon. */
+function StateIcon({ state }: { state: ChipState }) {
+  if (state === "running") return <ActMark act="think" />;
+  const v = VIEW[state];
+  return <v.icon aria-hidden className={cn("size-3.5 shrink-0", v.tone)} />;
+}
 
 /** Longest report summary the popover shows before it scrolls. */
 const RESULT_MAX_H = "max-h-40";
@@ -45,14 +52,13 @@ export function Time({ chip: c }: { chip: Chip }) {
 }
 
 function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId: string) => void }) {
-  const v = VIEW[c.state];
   const t = SAY();
   return (
     <div className="flex w-72max-w-full flex-col gap-2 p-3 text-sm">
       <p className="font-medium break-words">{plainTaskTitle(c.title)}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">{t.who}</dt><dd className="truncate">{c.nick}{c.nick !== c.role && ` · ${c.role}`}</dd>
-        <dt className="text-muted-foreground">{t.stateLabel}</dt><dd className="flex items-center gap-1"><v.icon aria-hidden className={cn("size-3.5", v.tone)} />{t.state[c.state]}</dd>
+        <dt className="text-muted-foreground">{t.stateLabel}</dt><dd className="flex items-center gap-1"><StateIcon state={c.state} />{t.state[c.state]}</dd>
         <dt className="text-muted-foreground">{t.lastStep}</dt><dd>{stepWords(c.lastTool)}</dd>
         <dt className="text-muted-foreground">{t.started}</dt><dd>{fmtTime(c.startedAt)}</dd>
       </dl>
@@ -64,13 +70,12 @@ function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId
 
 /** One worker: a chip (inline) or a full-width row (the expanded list); a click opens its details in a popover. */
 export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?: boolean; onOpenWorker?: (taskId: string) => void }) {
-  const v = VIEW[c.state];
   const word = SAY().state[c.state];
   return (
     <Popover label={`${c.nick}: ${plainTaskTitle(c.title)}`} trigger={(p) => (
       <button type="button" aria-haspopup="dialog" aria-label={`${c.nick}, ${plainTaskTitle(c.title)}, ${word}`}{...p} title={c.title}
         className={cn("@container/chip flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE)}>
-        <v.icon aria-hidden className={cn("size-3.5 shrink-0", v.tone)} />
+        <StateIcon state={c.state} />
         <span className="shrink-0 font-medium">{c.nick}</span>
         <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{plainTaskTitle(c.title)}</span>
         {row && <span className="shrink-0 text-muted-foreground">{word}</span>}

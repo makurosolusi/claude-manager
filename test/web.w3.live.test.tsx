@@ -19,12 +19,11 @@ const team = { id: "default", name: "Default", purpose: "", roster: [], icon: nu
 const bots = (n: number): Bot[] => Array.from({ length: n }, (_, i) => ({ name: `bot${i}`, job: "", model: "m", state: "idle" }) as Bot);
 
 describe("Jobs header button", () => {
-  test("a pulsing dot (motion-safe only) shows while jobs run, and none otherwise", () => {
+  test("the working picture shows while jobs run, and none otherwise", () => {
     const on = header(2);
-    expect(on).toContain("motion-safe:animate-ping");
-    expect(on).toContain("motion-reduce:hidden");
+    expect(on).toContain('data-act="think"');
     expect(on).toContain("Schedule: 2 running");
-    expect(header(0)).not.toContain("animate-ping");
+    expect(header(0)).not.toContain("data-act");
   });
 });
 

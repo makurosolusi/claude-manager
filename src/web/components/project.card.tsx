@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { GitBranch } from "lucide-react";
+import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ClaudeRowMenu, type RowMenuItem } from "@/components/claude.row.menu.tsx";
 import { KindBadge } from "@/components/project.cells.tsx";
@@ -28,15 +29,12 @@ export function CacheBadge({ ratio }: { ratio: number }) {
   );
 }
 
-/** Pulsing dot while live, else when the project was last active. */
+/** The working picture while live,else when the project was last active. */
 export function Activity({ lastTs, now }: { lastTs: string | null; now: number }) {
   if (sessionStatus(lastTs, now) !== "live") return <span className="text-xs text-muted-foreground"><RelativeTime iso={lastTs} /></span>;
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", TONE_CLASSES.success.text)}>
-      <span aria-hidden className="relative flex size-2">
-        <span className={cn("absolute inline-flex size-full rounded-full opacity-60 motion-safe:animate-ping", TONE_CLASSES.success.dot)} />
-        <span className={cn("relative inline-flex size-2 rounded-full", TONE_CLASSES.success.dot)} />
-      </span>
+      <ActMark act="think" size={12} />
       Live
     </span>
   );
