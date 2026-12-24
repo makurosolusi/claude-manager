@@ -30,8 +30,8 @@ const SAY = words(
       couldnt({ run: `start job ${id} now`, pause: "pause the job", resume: "resume the job", extend: "extend the job", more: "load more jobs", load: "load jobs", delete: "delete the job" }[what], why),
   },
   {
-    none: "Belum ada tugas terjadwal. Jadwalkan agen di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
-    title: "Tugas terjadwal", what: "Agen yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
+    none: "Belum ada tugas terjadwal. Jadwalkan agent di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
+    title: "Tugas terjadwal", what: "Agent yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
     count: (n, more) => `${fmtInt(n)} tugas terjadwal${more ? ", masih ada lagi" : ""}`, loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
     delBody: (agent, id) => `Tugas terjadwal ${id}${agent ? ` (${agent})` : ""} berhenti dan hilang dari daftar. Riwayat jalannya tetap ada.`,
     couldnt: (what, why, id) =>

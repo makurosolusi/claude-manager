@@ -45,7 +45,7 @@ export const chatHeader = (central: boolean, title: string, project: string | un
 
 const PLACEHOLDER = words(
   { talk: `Talk to ${CENTRAL_NAME}…`, reply: (name: string) => `Reply to ${name}…`, fixed: "Central is one fixed agent across all projects, so there is no other agent to switch to" },
-  { talk: `Bicara dengan ${CENTRAL_NAME}…`, reply: (name) => `Balas ${name}…`, fixed: "Central adalah satu agen tetap untuk semua proyek, jadi tidak ada agen lain untuk dipilih" },
+  { talk: `Bicara dengan ${CENTRAL_NAME}…`, reply: (name) => `Balas ${name}…`, fixed: "Central adalah satu agent tetap untuk semua proyek, jadi tidak ada agent lain untuk dipilih" },
 );
 
 /** The composer's placeholder in Central's chat, in English. */

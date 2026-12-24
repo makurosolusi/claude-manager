@@ -40,7 +40,7 @@ const SAY = words(
     machines: "Machines", thisMachine: "This machine", allMachines: "All machines", layout: "Layout", board: "Board", list: "List", create: "New task",
   },
   {
-    views: "Tampilan", search: "Cari tugas", filters: "Filter", project: "Proyek", allProjects: "Semua proyek", manager: "Manager", allManagers: "Semua manager", agent: "Agen", allAgents: "Semua agen",
+    views: "Tampilan", search: "Cari tugas", filters: "Filter", project: "Proyek", allProjects: "Semua proyek", manager: "Manager", allManagers: "Semua manager", agent: "Agent", allAgents: "Semua agent",
     machines: "Mesin", thisMachine: "Mesin ini", allMachines: "Semua mesin", layout: "Tata letak", board: "Papan", list: "Daftar", create: "Tugas baru",
   },
 );

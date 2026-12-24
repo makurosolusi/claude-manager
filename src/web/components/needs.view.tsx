@@ -9,7 +9,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { thisProject: "this project", empty: "Nothing is waiting for you", line: "When a manager or an agent needs your answer, it shows here.", policy: "Policy requests", open: "Open" },
-  { thisProject: "proyek ini", empty: "Tidak ada yang menunggu Anda", line: "Saat manager atau agen membutuhkan jawaban Anda, tampilnya di sini.", policy: "Permintaan aturan izin", open: "Buka" },
+  { thisProject: "proyek ini", empty: "Tidak ada yang menunggu Anda", line: "Saat manager atau agent membutuhkan jawaban Anda, tampilnya di sini.", policy: "Permintaan aturan izin", open: "Buka" },
 );
 
 const projectOf = (id: string | null, cwds: Record<string, string>) => (id ? cwds[id]?.split("/").filter(Boolean).at(-1) : undefined) ?? SAY().thisProject;

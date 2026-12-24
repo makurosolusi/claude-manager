@@ -37,7 +37,7 @@ function ToolsCell({ tools }: { tools: string[] }) {
 
 const SAY = words(
   { time: "Time", agent: "Agent", model: "Model", tools: "Tools", stop: "Stop", context: "Context", tokens: "Tokens", cost: "Cost (est.)" },
-  { time: "Waktu", agent: "Agen", model: "Model", tools: "Alat", stop: "Alasan berhenti", context: "Konteks", tokens: "Token", cost: "Biaya (perkiraan)" },
+  { time: "Waktu", agent: "Agent", model: "Model", tools: "Alat", stop: "Alasan berhenti", context: "Konteks", tokens: "Token", cost: "Biaya (perkiraan)" },
 );
 
 /** Columns of the requests table; below sm only Time, Agent and Cost remain. */

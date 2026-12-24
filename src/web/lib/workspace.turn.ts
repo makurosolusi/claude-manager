@@ -28,7 +28,7 @@ const SAY = words(
     waiting: (n) => `Menunggu ${fmtInt(n)} pembantu`, starting: "Mulai bekerja", using: (tool) => `Memakai ${tool}`,
     reading: "Membaca file", editing: "Mengubah file", running: "Menjalankan perintah", searching: "Mencari di proyek", online: "Mencari di internet", planning: "Memperbarui rencananya", handing: "Menyerahkan tugas",
     done: "Selesai", checking: "Memeriksa hasil", planningNow: "Merencanakan…", bots: (n) => `${fmtInt(n)} bot`, directly: "Dijawab langsung",
-    followUp: (bot) => `Minta agen ${bot} menindaklanjuti jawaban terakhir Anda: `,
+    followUp: (bot) => `Minta agent ${bot} menindaklanjuti jawaban terakhir Anda: `,
   },
 );
 

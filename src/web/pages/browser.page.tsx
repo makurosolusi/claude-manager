@@ -78,8 +78,8 @@ const SAY = words(
     sessions: "sesi browser", profiles: "profil", loadingProfiles: "Memuat profil",
     savedLogin: (profile) => `Login profil ${profile} sudah disimpan.`, closed: "Browser sudah ditutup.", deleted: (name) => `Profil ${name} sudah dihapus.`,
     title: "Browser", newBrowser: "Browser baru", views: "Tampilan browser",
-    ownBody: "Halaman ditutup. Profil tetap menyimpan loginnya.", agentBody: "Agen kehilangan halaman tempatnya bekerja. Profil tetap menyimpan loginnya.",
-    endSession: "Akhiri sesi", askDelete: (name) => `Hapus profil ${name}?`, deleteBody: "Login yang tersimpan ikut dihapus. Agen tidak bisa memakainya lagi.", delete: "Hapus",
+    ownBody: "Halaman ditutup. Profil tetap menyimpan loginnya.", agentBody: "Agent kehilangan halaman tempatnya bekerja. Profil tetap menyimpan loginnya.",
+    endSession: "Akhiri sesi", askDelete: (name) => `Hapus profil ${name}?`, deleteBody: "Login yang tersimpan ikut dihapus. Agent tidak bisa memakainya lagi.", delete: "Hapus",
   },
 );
 const BROWSER_TABS: readonly TabItem<BrowserTab>[] = [{ id: "live", get label() { return SAY().live; } }, { id: "history", get label() { return SAY().history; } }];

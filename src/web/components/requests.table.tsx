@@ -23,7 +23,7 @@ const SAY = words(
     search: "Search requests…", searchLabel: "Search requests", loading: "Loading…", total: (n: number) => plural(n, "request"), label: "Requests", failed: (why: string) => `Couldn't load requests. ${why}`,
   },
   {
-    none: "Tanpa kelompok", agent: "Agen", model: "Model", stop: "Alasan berhenti", noun: "permintaan", noneYet: "Belum ada permintaan. Muncul setelah sesi ini memanggil model untuk pertama kali.",
+    none: "Tanpa kelompok", agent: "Agent", model: "Model", stop: "Alasan berhenti", noun: "permintaan", noneYet: "Belum ada permintaan. Muncul setelah sesi ini memanggil model untuk pertama kali.",
     search: "Cari permintaan…", searchLabel: "Cari permintaan", loading: "Memuat…", total: (n) => `${fmtInt(n)} permintaan`, label: "Permintaan", failed: (why) => `Permintaan tidak bisa dimuat. ${why}`,
   },
 );

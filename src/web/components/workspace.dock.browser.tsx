@@ -57,7 +57,7 @@ const SAY = words(
     seen: (started, age) => `${started} · terlihat ${age}`, detected: (what) => `browser terdeteksi (${what})`, fallback: "Browser",
     noTakeOver: "Browser terdeteksi tidak bisa diambil alih.", outOfDate: (why) => `Daftar browser terdeteksi mungkin sudah lama. ${why}`,
     stale: "browser", list: "Browser",
-    load: "memuat browser", loading: "Memuat browser", emptyTitle: "Tidak ada browser terbuka", emptyLine: "Browser yang dibuka agen akan muncul di sini.",
+    load: "memuat browser", loading: "Memuat browser", emptyTitle: "Tidak ada browser terbuka", emptyLine: "Browser yang dibuka agent akan muncul di sini.",
   },
 );
 

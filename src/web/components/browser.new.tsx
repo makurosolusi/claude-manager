@@ -19,10 +19,10 @@ const SAY = words(
     title: "New browser", loginTitle: (profile: string) => `Log in to ${profile}`, start: "Start", open: "Open",
   },
   {
-    hint: "Membuka browser di komputer ini yang Anda kendalikan dari halaman ini. Profil menyimpan loginnya, dan agen bisa memakainya.",
+    hint: "Membuka browser di komputer ini yang Anda kendalikan dari halaman ini. Profil menyimpan loginnya, dan agent bisa memakainya.",
     typeName: "Ketik nama profil baru untuk memulai.", pick: "Pilih profil untuk memulai.",
     profile: "Profil", newProfile: "Profil baru…",
-    opensHere: (profile) => `Halaman terbuka di sini. Login, lalu tekan Selesai. Agen memakai ulang login profil ${profile}.`,
+    opensHere: (profile) => `Halaman terbuka di sini. Login, lalu tekan Selesai. Agent memakai ulang login profil ${profile}.`,
     newName: "Nama profil baru", nameExample: "admin-toko", nameRule: "Huruf kecil, angka, - dan _.",
     startPage: "Halaman awal (opsional)", address: "Cari di Google atau ketik alamat", recent: "Halaman awal terakhir",
     title: "Browser baru", loginTitle: (profile) => `Login ke ${profile}`, start: "Mulai", open: "Buka",

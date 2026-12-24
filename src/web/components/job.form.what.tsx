@@ -21,11 +21,11 @@ const SAY = words(
     wanted: "The message you want to receive", todo: "What the agent should do on every run", templates: "Brief templates", add: (label: string) => `Add template: ${label}`, ctrl: "Ctrl",
   },
   {
-    inDivisions: (names) => `di ${names}`, recent: "Terbaru", all: "Semua proyek", where: "Di mana", who: "Siapa", agent: "Agen", agentHint: "Tiap kali berjalan sendiri, dengan model dan alat agen ini.",
-    chooseAgent: "Pilih agen", noAgents: "Tidak ada agen yang aktif. Aktifkan satu di Agen.", project: "Proyek", filed: "Tempat jadwal disimpan.", folder: "Folder tempat agen bekerja.",
-    chooseProject: "Pilih proyek", noProjects: "Belum ada proyek. Buka dulu sebuah folder di Workspace.", what: "Apa", kind: "Jenis jadwal", task: "Agen mengerjakan tugas", telegram: "Kirim pesan Telegram ke saya",
+    inDivisions: (names) => `di ${names}`, recent: "Terbaru", all: "Semua proyek", where: "Di mana", who: "Siapa", agent: "Agent", agentHint: "Tiap kali berjalan sendiri, dengan model dan alat agent ini.",
+    chooseAgent: "Pilih agent", noAgents: "Tidak ada agent yang aktif. Aktifkan satu di Agent.", project: "Proyek", filed: "Tempat jadwal disimpan.", folder: "Folder tempat agent bekerja.",
+    chooseProject: "Pilih proyek", noProjects: "Belum ada proyek. Buka dulu sebuah folder di Workspace.", what: "Apa", kind: "Jenis jadwal", task: "Agent mengerjakan tugas", telegram: "Kirim pesan Telegram ke saya",
     message: "Pesan", brief: "Perintah", telegramHint: "Teks ini persis yang masuk ke Telegram Anda tiap kali.", specific: "Tulis jelas: apa yang dilihat, apa yang dihasilkan, apa yang tidak boleh disentuh.",
-    wanted: "Pesan yang ingin Anda terima", todo: "Apa yang dikerjakan agen tiap kali jalan", templates: "Contoh perintah", add: (label) => `Pakai contoh: ${label}`, ctrl: "Ctrl",
+    wanted: "Pesan yang ingin Anda terima", todo: "Apa yang dikerjakan agent tiap kali jalan", templates: "Contoh perintah", add: (label) => `Pakai contoh: ${label}`, ctrl: "Ctrl",
   },
 );
 

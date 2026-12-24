@@ -20,7 +20,7 @@ const SAY = words(
   {
     loading: "Memuat riwayat", failed: (why) => `Riwayat tidak bisa dimuat. ${why}`,
     noMatch: "Tidak ada sesi yang cocok", noMatchLine: "Coba manager, proyek, atau hasil lain, atau hapus filternya.", clear: "Hapus filter",
-    emptyTitle: "Belum ada riwayat browser", emptyLine: "Setiap sesi yang dipakai agen muncul di sini, dengan hasil akhirnya, semua langkah, dan gambar tiap halaman.",
+    emptyTitle: "Belum ada riwayat browser", emptyLine: "Setiap sesi yang dipakai agent muncul di sini, dengan hasil akhirnya, semua langkah, dan gambar tiap halaman.",
     pages: "Halaman riwayat", newer: "Lebih baru", older: "Lebih lama", page: (n, of) => `Halaman ${n} dari ${of}`, pick: "Pilih sesi untuk melihat langkahnya.",
   },
 );

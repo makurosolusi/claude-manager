@@ -26,7 +26,7 @@ const SAY = words(
     failed: (why: string) => `Couldn't load answered approvals. ${why}`, none: "No answered items yet. Replies you send show here.", yours: "Your answers", noun: "answers",
   },
   {
-    openChat: "Buka chat", copy: "Salin rincian", notYours: "bukan salah satu agen Anda", inEffect: "Berlaku", notInEffect: "Tidak berlaku",
+    openChat: "Buka chat", copy: "Salin rincian", notYours: "bukan salah satu agent Anda", inEffect: "Berlaku", notInEffect: "Tidak berlaku",
     failed: (why) => `Tidak bisa memuat persetujuan yang sudah dijawab. ${why}`, none: "Belum ada yang dijawab. Balasan yang Anda kirim muncul di sini.", yours: "Jawaban Anda", noun: "jawaban",
   },
 );

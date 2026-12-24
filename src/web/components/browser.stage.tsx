@@ -40,10 +40,10 @@ const SAY = words(
     drivingOwn: "Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. Tutup browser mengakhirinya.",
     driving: (hand) => `Anda yang mengendalikan. Klik halaman, lalu ketik atau tempel. ${hand} atau Tutup untuk keluar.`,
     pointTitle: "Klik sesuatu di halaman untuk menunjukkannya ke manager (atau Alt-klik kapan saja)", point: "Tunjuk",
-    handsBack: (countdown) => `Kembali ke agen dalam ${countdown}`,
-    done: "Selesai", closeBrowser: "Tutup browser", takeOver: "Ambil alih", endSession: "Akhiri sesi", endTitle: "Akhiri sesi browser agen ini",
+    handsBack: (countdown) => `Kembali ke agent dalam ${countdown}`,
+    done: "Selesai", closeBrowser: "Tutup browser", takeOver: "Ambil alih", endSession: "Akhiri sesi", endTitle: "Akhiri sesi browser agent ini",
     closeView: "Tutup tampilan ini", close: "Tutup",
-    needs: (why) => `Menunggu Anda: ${why}`, whenDone: (hand) => `. ${hand} kalau sudah selesai; agen menunggunya.`,
+    needs: (why) => `Menunggu Anda: ${why}`, whenDone: (hand) => `. ${hand} kalau sudah selesai; agent menunggunya.`,
     view: (place) => `Tampilan langsung ${place || "halaman"}`, waiting: "Menunggu gambar…", manager: "Manager",
   },
 );
