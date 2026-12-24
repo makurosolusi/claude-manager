@@ -14,6 +14,13 @@ const SAY = words(
     work: "Kerja", workspace: "Ruang kerja", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
 );
 
+/** `labels` (as drawn now) in both languages, so the quick search finds a page by either name. */
+export function bothNames(...labels: string[]): string {
+  const now = SAY(), en = SAY("en"), id = SAY("id");
+  const keys = Object.keys(now) as (keyof typeof now)[];
+  return labels.flatMap((label) => keys.filter((k) => now[k] === label).flatMap((k) => [en[k], id[k]])).join(" ");
+}
+
 /** Facts the shell asks once: a remote machine exists (its tab hides when false; unknown shows it), this computer reads feedback reports. */
 export type PresenceKey = "remotes" | "feedback";
 export type NavPresence = Partial<Record<PresenceKey, boolean>>;

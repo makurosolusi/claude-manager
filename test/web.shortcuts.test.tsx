@@ -55,10 +55,10 @@ describe("F21: one sheet with the shortcuts", () => {
 describe("F22: the quick search knows Indonesian", () => {
   const found = (q: string) => mergeItems(q, [], []).map((i) => `${i.group}:${i.label}`);
   test("each word finds its page or setting", () => {
-    const want: [string, string][] = [["catatan", "Pages:Notes"], ["pengingat", "Pages:Reminders"], ["jadwal", "Pages:Jobs"], ["tugas", "Pages:Tasks"], ["pesan", "Pages:Inbox"], ["suara", "Settings:Sounds"], ["biaya", "Pages:Usage"], ["pengaturan", "Pages:Settings"],
+    const want: [string, string][] = [["catatan", "Pages:Notes"], ["pengingat", "Pages:Reminders"], ["jadwal", "Pages:Scheduled jobs"], ["tugas", "Pages:Tasks"], ["pesan", "Pages:Inbox"], ["suara", "Settings:Sounds"], ["biaya", "Pages:Usage"], ["pengaturan", "Pages:Settings"],
       ["proyek", "Pages:Projects"], ["perangkat", "Settings:Other devices"], ["tema", "Settings:Theme"], ["ingatan", "Pages:Memory"], ["agen", "Pages:Agents"],
       ["arsip", "Pages:Workspace"], ["berkas", "Pages:Workspace"], ["obrolan", "Pages:Workspace"], ["obrolan", "Pages:Inbox"], ["bahasa", "Settings:Managers write to me in"], ["mode gelap", "Settings:Theme"],
-      ["mode malam", "Settings:Theme"], ["uang", "Pages:Usage"], ["schedule", "Pages:Jobs"]];
+      ["mode malam", "Settings:Theme"], ["uang", "Pages:Usage"], ["schedule", "Pages:Scheduled jobs"]];
     expect(want.filter(([q, row]) => !found(q).includes(row)).map(([q, row]) => `${q} -> ${row}, got ${found(q).join(", ")}`)).toEqual([]);
     expect(found("suara").filter((r) => r.startsWith("Settings")).length).toBeGreaterThan(1);
   });
