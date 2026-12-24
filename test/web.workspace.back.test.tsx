@@ -17,7 +17,7 @@ import { TelegramWidgetView } from "../src/web/components/workspace.dock.telegra
 import { readHidden } from "../src/web/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS } from "../src/web/lib/workspace.layout.ts";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
-import { TeamRecap } from "../src/web/components/workspace.reply.tsx";
+import { TeamRecap } from "../src/web/components/team.recap.tsx";
 import { SessionLine } from "../src/web/components/workspace.dock.session.tsx";
 
 // T-1146: what the tidy-up of /workspace hid, merged or removed is in sight again.
@@ -184,7 +184,7 @@ describe("18: fuller cards, five rows and then pages", () => {
 });
 
 test("6: the team recap under an answer is open", () => {
-  const html = renderToStaticMarkup(createElement(TeamRecap, { items: [{ taskId: "t1", nick: "Cody", task: "Build the form", outcome: "ok", files: 1 }] as never }));
+  const html = renderToStaticMarkup(createElement(TeamRecap, { items: [{ taskId: "t1", role: "coder", nick: "Cody", task: "Build the form", outcome: "ok", files: 1 }] as never }));
   expect(html).not.toMatch(/<details(?![^>]* open="")/);
   expect(text(html)).toContain("Team recap: 1 task");
 });

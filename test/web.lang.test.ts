@@ -287,6 +287,7 @@ const DONE: readonly string[] = [
   "components/tasks.toggle.tsx",
   "components/tasks.toolbar.tsx",
   "components/tasks.view.tsx",
+  "components/team.recap.tsx",
   "components/theme.toggle.tsx",
   "components/turn.error.line.tsx",
   "components/usage.chips.tsx",
