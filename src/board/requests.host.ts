@@ -4,6 +4,7 @@ import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage, TalkRow } from "../tasks/requests.types.ts";
+import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory } from "../tasks/tasks.store.ts";
 import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
 import { buildJourney, fateOf, plain, viewOf } from "./journey.build.ts";
@@ -86,7 +87,10 @@ function reading(db: Database, chatOf: ChatOf, now: number) {
     // A cancelled request with no steps was never done, though its own single step reads so.
     const journey: Journey = request.status === "cancelled" && !rows.steps.some((s) => s.status !== "cancelled") ? { ...built, steps: [], done: 0, total: 0 } : built;
     const verified = [...rows.runs.values()].some((runs) => runs.some((r) => r.outcome === "verified"));
-    return { journey, open, verified, state: fateOf(request, viewOf(rows)) as RequestRow["state"] };
+    const hold = holdOf(db, request.id);
+    const state: RequestRow["state"] = hold ? (hold.until === null ? "kept" : "later") : (fateOf(request, viewOf(rows)) as RequestRow["state"]);
+    const decision = standingDecision(db, request, hold);
+    return { journey, open, verified, state, decision };
   };
 }
 
@@ -101,12 +105,12 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       };
     }
     const task = getTask(db, e.id)!;
-    const { journey, open, verified, state } = read(task, true);
+    const { journey, open, verified, state, decision } = read(task, true);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     return {
       key: `T:${task.id}`, id: task.id, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
-      done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null,
+      done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
     };
   };
 }
@@ -165,5 +169,6 @@ export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: nu
   const messages = db.query<{ managerId: string; at: number; text: string }, [number]>(
     "SELECT manager_id AS managerId, at, text FROM task_inbox WHERE task_id = ? AND state IN ('filed','merged') ORDER BY at, id",
   ).all(found.id).map((m) => ({ ...m, text: stripPointing(m.text) }));
-  return { journey, messages };
+  const decisions = decisionsOf(db, found.id);
+  return { journey, messages, ...(decisions.length ? { decisions } : {}) };
 }

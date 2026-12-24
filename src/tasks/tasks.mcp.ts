@@ -5,7 +5,8 @@ import type { ToolDeps } from "../mcp/mcp.tools.ts";
 import { ASK_REASONS, type AskReason, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
 import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX } from "./tasks.close.ts";
-import type { InboxItem } from "./tasks.types.ts";
+import { WHY_MAX, type InboxItem, type TaskDetail } from "./tasks.types.ts";
+import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
 // request_file and requests_pending: how a manager turns the owner's messages (the task inbox the host fills) into board tasks.
 // Both go through the host's tasks.file / tasks.inbox verbs, which hold the rules (title shape, duplicate check, one project).
@@ -120,8 +121,47 @@ export function requestTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[]
         }
       },
     },
+    decideTool(d),
     questionTool(d),
   ];
+}
+
+const DECISIONS = ["later", "keep", "continue", "drop", "reopen", "undo"] as const;
+
+/** request_decide: the manager's side of tasks.decide; the host refuses to override what the owner decided. */
+function decideTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
+  return {
+    name: "request_decide",
+    description:
+      "Record your decision about an owner request of your project so it never just disappears: later (put off until a date; it comes back by itself), keep (no date), continue, drop, " +
+      "reopen (done or in review but not right yet), undo (your own last one). The owner sees that you decided and why. What he decided himself you cannot change.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        task: { type: "integer", description: "The task number (the n of T-n)." },
+        act: { enum: [...DECISIONS] },
+        until: { type: "string", description: "For later: ISO 8601 date and time, at most a year ahead." },
+        why: { type: "string", maxLength: WHY_MAX, description: "One plain sentence for the owner, in his language." },
+      },
+      required: ["task", "act", "why"],
+    },
+    async handler(a) {
+      if (!Number.isInteger(a.task) || (a.task as number) < 1) return toolError("task must be a task number. Nothing was changed.");
+      if (!DECISIONS.includes(a.act as (typeof DECISIONS)[number])) return toolError(`act must be one of: ${DECISIONS.join(", ")}. Nothing was changed.`);
+      const why = str(a.why);
+      if (!why) return toolError("why is required: the owner reads it. Nothing was changed.");
+      const until = a.until === undefined ? undefined : Date.parse(String(a.until));
+      if (until !== undefined && !Number.isFinite(until)) return toolError("until must be an ISO 8601 date and time. Nothing was changed.");
+      try {
+        const { task } = (await d.call({ verb: "tasks.get", args: { id: a.task as number } })) as TaskDetail;
+        const r = (await d.call({ verb: "tasks.decide", args: { id: task.id, act: a.act as (typeof DECISIONS)[number], from: task.status, ...(until === undefined ? {} : { until }), why, by: `manager:${d.managerId}` } })) as TasksVerbs["tasks.decide"]["result"];
+        return toolOk(`Recorded ${a.act} on T-${task.id}; it is ${r.task.status} now.${r.finishing ? ` ${r.finishing} still running on it; nothing was stopped.` : ""}`);
+      } catch (err) {
+        if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`);
+        return toolError(`request_decide failed: ${err.message}. Nothing was changed.`);
+      }
+    },
+  };
 }
 
 const QUESTION_ACTIONS = ["ask", "close", "list"] as const;

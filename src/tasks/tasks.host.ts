@@ -7,6 +7,7 @@ import { readRecord } from "../verify/verify.store.ts";
 import { taskAnalytics, taskBounces } from "./tasks.analytics.ts";
 import { brainItemDone, syncBrain } from "./tasks.brain.ts";
 import { closeTasks } from "./tasks.close.ts";
+import { decisions } from "./tasks.decide.ts";
 import { openTasksDb } from "./tasks.db.ts";
 import { startFinish, type Finish } from "./tasks.finish.ts";
 import { ownerSaid } from "./tasks.proof.ts";
@@ -161,7 +162,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
 };
 
 const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual","tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close"] as const satisfies readonly (keyof TasksVerbs)[];
+  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual","tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide"] as const satisfies readonly (keyof TasksVerbs)[];
 /** What the needs list reads while the database is closed: nothing, and it says so. */
 const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], complete: false }), closed: () => [] };
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
@@ -207,8 +208,9 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     told = last;
     d.onChanged?.(ids);
   });
+  const holds = decisions({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused });
   let running: Promise<void> | null = null;
-  const tick = () => (running ??= (markTick("tasks"), tasksTick(s, finish)).finally(() => { running = null; tellChanged(); }));
+  const tick = () => (running ??= (markTick("tasks"), guarded("returning put-off requests", holds.returnDue), tasksTick(s, finish)).finally(() => { running = null; tellChanged(); }));
   const timer = setInterval(() => void tick(), d.everyMs ?? TASKS_TICK_MS);
   timer.unref();
   const taskOf = (id: unknown) => {
@@ -265,6 +267,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
     "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
     "tasks.close": (a) => closeTasks({ db, host: d.reg, now }, a),
+    "tasks.decide": holds.decide,
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
   };
   const handlers = Object.fromEntries(Object.entries({ ...verbs, "tasks.finish": finish.handle }).map(([verb, run]) => [verb, (a: never) => {

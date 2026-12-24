@@ -38,7 +38,7 @@ test("a disabled Telegram composer does not use the long hint as its placeholder
 // FAIL home at 390 px: the "+N" / "Show all 10" avatar-stack button measures 26x22 px (phone tap target is 44).
 test("the avatar stack's show-all button has a 44 px tap target on a phone", async () => {
   const src = await read("src/web/components/face.stack.tsx");
-  const btn = /aria-label=\{`Show all \$\{bots\.length\}`\}[\s\S]*?className="([^"]*)"/.exec(src)?.[1] ?? "";
+  const btn = /aria-label=\{say\.all\(bots\.length\)\}[\s\S]*?className=\{cn\("([^"]*)"/.exec(src)?.[1] ?? "";
   expect(btn).not.toBe("");
   expect(btn).toMatch(/max-sm:min-h-11/);
   expect(btn).toMatch(/max-sm:min-w-11/);
