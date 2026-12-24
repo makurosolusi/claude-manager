@@ -14,7 +14,8 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
-import { originOf, splitByChat } from "@/lib/need.origin.ts";
+import { NEEDS_HREF } from "@/lib/managers.attention.ts";
+import { ofProject, originOf, splitByChat, type NeedProject } from "@/lib/need.origin.ts";
 import { useNeeds, type NeedsState } from "@/lib/needs.store.ts";
 import { useNow } from "@/lib/now.ts";
 import { acceptAll, needRow, needsNote } from "@/lib/overview.suggest.ts";
@@ -33,13 +34,13 @@ const SAY = words(
     putOff: "Put off", back: (at: string) => `back ${at}`, bringBack: "Bring back", bringBackNamed: (title: string) => `Bring back: ${title}`,
     hidden: (n: number) => `${n} put off; back by itself at the time you chose.`, undo: "Undo", later: (n: number) => `${n} later`, thisChat: "This chat",
     needs: "Needs you", thing: "thing waiting for you", things: "things waiting for you", also: "Also waiting", seeAll: (n: number) => `See all ${n}`,
-    elsewhere: "From elsewhere",
+    elsewhere: "From elsewhere", otherProjects: (n: number) => `${n} more ${n === 1 ? "waits" : "wait"} in other projects`,
   },
   {
     putOff: "Ditunda", back: (at) => `kembali ${at}`, bringBack: "Munculkan lagi", bringBackNamed: (title) => `Munculkan lagi: ${title}`,
     hidden: (n) => `${fmtInt(n)} ditunda; muncul sendiri pada waktu yang Anda pilih.`, undo: "Batalkan", later: (n) => `${fmtInt(n)} ditunda`, thisChat: "Chat ini",
     needs: "Menunggu Anda", thing: "hal menunggu Anda", things: "hal menunggu Anda", also: "Juga menunggu", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
-    elsewhere: "Dari tempat lain",
+    elsewhere: "Dari tempat lain", otherProjects: (n) => `${fmtInt(n)} lagi menunggu di proyek lain`,
   },
 );
 
@@ -182,28 +183,42 @@ interface SectionProps {
   skipApprovals?: boolean;
   /** Something was done here: the page around it shows the same tasks. */
   onDone?: () => void;
+  /** Only what waits in this project; one line counts the rest. */
+  project?: NeedProject;
+}
+
+/** What "Needs you" holds for a page: everything, or with `project` its own items and how many wait elsewhere. */
+export function useProjectNeeds(project?: NeedProject): { view: NeedsView | null; count: number; elsewhere: number } {
+  const { view, count } = useNeeds();
+  const rows = useManagerRows();
+  if (!project || !view) return { view, count, elsewhere: 0 };
+  // Until the managers are read, whose an item is cannot be told: neither "here" nor "elsewhere" is claimed.
+  const own = rows ? ofProject(view.items, rows, project) : [];
+  return { view: { ...view, items: own, count: own.length }, count: own.length, elsewhere: rows ? view.items.length - own.length : 0 };
 }
 
 /** The list on a page of its own (Tasks, Needs you). With a `limit` it takes no room at zero. */
-export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, onDone }: SectionProps) {
+export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, onDone, project }: SectionProps) {
   const needs = useNeeds();
+  const { view, count, elsewhere } = useProjectNeeds(project);
   const actions = useNeedsActions(onDone);
   const now = useNow();
   const t = SAY();
-  const items = (needs.view?.items ?? []).filter((i) => !skipApprovals || i.kind !== "approval");
-  const note = needsNote(needs);
-  if (!items.length && (limit != null || skipApprovals)) return actions.said;
+  const items = (view?.items ?? []).filter((i) => !skipApprovals || i.kind !== "approval");
+  const note = needsNote({ ...needs, count });
+  if (!items.length && !elsewhere && (limit != null || skipApprovals)) return actions.said;
   return (
     <section aria-label={t.needs} className="flex flex-col gap-2">
       {skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">{t.also}</h2> : (
-        <h2 className="flex items-center gap-2 text-sm font-semibold">{t.needs} {needs.count > 0 && <span className="text-muted-foreground tabular-nums">{needs.count}</span>}
-          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{t.seeAll(needs.count)}</a>}
+        <h2 className="flex items-center gap-2 text-sm font-semibold">{t.needs} {count > 0 && <span className="text-muted-foreground tabular-nums">{count}</span>}
+          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{t.seeAll(count)}</a>}
         </h2>
       )}
       {actions.said}
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
-      {!readOnly && !skipApprovals && <AcceptAllButton all={acceptAll(needs.view)} actions={actions} />}
+      {!readOnly && !skipApprovals && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
       {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedMore items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} /></div>}
+      {elsewhere > 0 && <a href={NEEDS_HREF} className={`${LINE} inline-flex items-center self-start rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11`}>{t.otherProjects(elsewhere)}</a>}
       <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />
     </section>
   );

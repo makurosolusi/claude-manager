@@ -26,7 +26,7 @@ const view = (o: Partial<NeedsView> = {}): NeedsView => ({ at: Date.now(), count
 // Work the old counts counted: a review, a stuck task and a question in the board's debt.
 const board: Board = { managerId: "m1", at: "2026-12-14T10:00:00Z", now: [], card: null, debt: [{ kind: "question", text: "waits on you: Bash" }], steps: [{ id: "T-1", text: "Pay", state: "review" }, { id: "T-2", text: "Ship", state: "blocked" }] };
 const quiet: DockData = { run: { speaker, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] }, session: { usedPct: 38, costUsd: 0.42 }, board: { ...board, debt: [], steps: [] }, onOpenBoard: () => {} };
-const tasks = { params: new URLSearchParams("view=tasks"), root: { id: "/p", name: "proj", path_display: "/p" }, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {} }, readOnly: false };
+const tasks = { params: new URLSearchParams("view=tasks&scope=all"), root: { id: "/p", name: "proj", path_display: "/p" }, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {} }, readOnly: false };
 const html = <P,>(c: ComponentType<P>, props: P) => renderToStaticMarkup(createElement(c as ComponentType<object>, props as object));
 const text = (s: string) => s.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 const dock = (d: Partial<DockData> = {}) => text(html(ChatDock, { docked: true, ...quiet, ...d }));

@@ -9,7 +9,7 @@ import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../needs/needs
 import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { answersOnly, ASKS_MAX, exactQuestion, plainText, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
+import { answersOnly, ASKS_MAX, exactQuestion, isStoredReport, plainText, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
 import {
   addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, everyOpenQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, reportBrokenRows, undelivered,
 } from "./questions.store.ts";
@@ -158,6 +158,10 @@ export function startQuestions(d: QuestionsDeps): Questions {
       return fallback;
     }
   };
+  // An older detector may have filed a plain report as a question. Closed at start and nobody is told: no page is open yet.
+  guarded("judging the stored questions from replies again", undefined, () => {
+    for (const q of everyOpenQuestion(db)) if (q.source === "prose" && isStoredReport(q)) closeQuestion(db, q.id, "host", "it was a report, not a question", now());
+  });
   /** Closes the questions whose task or chat is gone. */
   const sweep = () => {
     const gone = orphanQuestions(db, new Set(d.reg.list().map((m) => m.id)))
