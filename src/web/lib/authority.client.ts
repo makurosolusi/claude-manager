@@ -1,6 +1,7 @@
 import type { Capability, DelegationConfig, PolicyRequest } from "../../policy/policy.types.ts";
 import type { Overlay } from "../../policy/policy.overlays.ts";
 import { CAPABILITIES, GUARDED_CAPS } from "../../policy/policy.presets.ts";
+import { words } from "../../lang/lang.ts";
 import { call } from "./managers.client.ts";
 import { sendJson } from "./api.write.ts";
 
@@ -46,9 +47,23 @@ export const revokeAllOverlays = () => call<{ revoked: number }>("DELETE", `${AU
 export const toggleCap = (caps: readonly Capability[], cap: Capability, on: boolean): Capability[] =>
   SCOPE_CAPS.filter((c) => (c === cap ? on : caps.includes(c)));
 
+const SAY = words(
+  {
+    you: "You", sleep: "Sleep mode", manager: (id: string) => `Manager ${id}`, expired: "expired",
+    days: (d: number, h: number) => `${d}d ${h}h`, hours: (h: number, m: number) => `${h}h ${m}m`, mins: (m: number) => `${m}m`,
+    today: (granted: number, used: number) =>
+      `Managers granted ${granted} ${granted === 1 ? "time" : "times"} · ${used} ${used === 1 ? "use" : "uses"} today`,
+  },
+  {
+    you: "Anda", sleep: "Mode tidur", manager: (id) => `Manager ${id}`, expired: "sudah berakhir",
+    days: (d, h) => `${d} hari ${h} jam`, hours: (h, m) => `${h} jam ${m} mnt`, mins: (m) => `${m} mnt`,
+    today: (granted, used) => `Hari ini manager memberi izin ${granted} kali · dipakai ${used} kali`,
+  },
+);
+
 /** "You", "Sleep mode" or "Manager 1a2b3c4d". */
 export const byLabel = (by: string): string =>
-  by === "owner" ? "You" : by === "sleep" ? "Sleep mode" : by.startsWith("manager:") ? `Manager ${by.slice(8, 16)}` : by;
+  by === "owner" ? SAY().you : by === "sleep" ? SAY().sleep : by.startsWith("manager:") ? SAY().manager(by.slice(8, 16)) : by;
 
 const DAY_MS = 86_400_000;
 /** Local 24 h "HH:MM" of an ISO time, with the date ("2 Jan 15:00") when it is more than a day away. */
@@ -57,15 +72,18 @@ export const clock = (iso: string, now = Date.now()): string => {
   return Date.parse(iso) - now > DAY_MS ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", ...hm }) : new Date(iso).toLocaleTimeString([], hm);
 };
 
+const minutesLeft = (until: string, now: number): number => Math.floor((Date.parse(until) - now) / MINUTE_MS);
+/** Less than a whole minute left. */
+export const isOver = (until: string, now = Date.now()): boolean => minutesLeft(until, now) <= 0;
+
 /** "3d 4h" / "2h 5m" / "45m" / "expired". */
 export function timeLeft(until: string, now = Date.now()): string {
-  const min = Math.floor((Date.parse(until) - now) / MINUTE_MS);
-  if (min <= 0) return "expired";
+  if (isOver(until, now)) return SAY().expired;
+  const min = minutesLeft(until, now);
   const perDay = DAY_MS / MINUTE_MS;
-  if (min >= perDay) return `${Math.floor(min / perDay)}d ${Math.floor((min % perDay) / 60)}h`;
-  return min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`;
+  if (min >= perDay) return SAY().days(Math.floor(min / perDay), Math.floor((min % perDay) / 60));
+  return min >= 60 ? SAY().hours(Math.floor(min / 60), min % 60) : SAY().mins(min);
 }
 
 /** "Managers granted 3 times · 12 uses today" */
-export const todayLine = (t: AuthorityResponse["today"]): string =>
-  `Managers granted ${t.granted} ${t.granted === 1 ? "time" : "times"} · ${t.used} ${t.used === 1 ? "use" : "uses"} today`;
+export const todayLine = (t: AuthorityResponse["today"]): string => SAY().today(t.granted, t.used);

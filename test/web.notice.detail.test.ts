@@ -36,6 +36,37 @@ describe("What happened rows", () => {
     expect(html).toContain(NOT_RECORDED.replace("'", "&#x27;"));
   });
 
+  const step = (command: string, o: Partial<AuditRow> = {}) =>
+    row({ role: "browser", cap: "browser", decision: "allow", rule: `browser:${command.split(" ")[0]}`, detail: { agent: "coder", target: "example.com", command }, ...o });
+
+  test("a browser step says what was done and where, allowed, denied or failed, in both languages", () => {
+    const rows = [
+      step("screenshot admin b-aaaa-1"),
+      step("click admin b-aaaa-1 paused denied", { decision: "deny" }),
+      step("press admin b-aaaa-1 timeout error"),
+    ];
+    try {
+      expect(rows.map(actionSentence)).toEqual([
+        "Took a screenshot on example.com", "Clicked on example.com — held: you had control", "Pressed a key on example.com — timed out",
+      ]);
+      setCurrentLang("id");
+      expect(rows.map(actionSentence)).toEqual([
+        "Mengambil gambar layar di example.com", "Mengeklik di example.com — ditahan: Anda sedang memegang kendali", "Menekan tombol di example.com — waktu habis",
+      ]);
+    } finally {
+      setCurrentLang("en");
+    }
+  });
+
+  test("equal browser steps group; a different verb, place or ending never does", () => {
+    const rows = [
+      step("click admin b-aaaa-1"), step("click admin b-aaaa-1"), step("fill admin b-aaaa-1"),
+      step("fill admin b-aaaa-1", { detail: { agent: "coder", target: "other.test", command: "fill admin b-aaaa-1" } }),
+      step("fill admin b-aaaa-1 error"),
+    ];
+    expect(groupNotices(rows).map((g) => g.count)).toEqual([2, 1, 1, 1]);
+  });
+
   test("outcome, rule and who decided", () => {
     expect(outcomeOf(row()).label).toBe("Allowed");
     expect(outcomeOf(row({ decision: "deny", rule: "role:releaser.delete" }))).toEqual({ label: "Blocked", tone: "danger" });
