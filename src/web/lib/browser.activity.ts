@@ -1,5 +1,6 @@
 import type { RowStatus } from "./managers.status.ts";
-import { fmtDuration } from "./format.ts";
+import { stepLabel } from "./browser.labels.ts";
+import { fmtDuration, fmtRelative } from "./format.ts";
 import type { BrowserSession } from "./browser.view.ts";
 
 // What the agent in a session is doing, from the steps the server counted (its ledger): the one source of the status
@@ -7,9 +8,6 @@ import type { BrowserSession } from "./browser.view.ts";
 
 /** A step this recent means the agent is acting now. */
 export const ACTING_MS = 15_000;
-
-/** A step younger than this is "just now": the seconds are not worth reading. */
-const JUST_NOW_MS = 5_000;
 
 type Active = Partial<Pick<BrowserSession, "createdAt" | "signals">>;
 
@@ -25,9 +23,9 @@ export function activityStatus(s: Active, now: number): RowStatus {
   return { key: "idle", label: `Idle ${fmtDuration(age)}`, tone: "neutral" };
 }
 
-/** "snapshot · 12s ago", or the bare action when there is no step time; "" for neither. */
+/** "Read the page · 5m ago" in the owner's language, or the bare action when there is no step time; "" for neither. */
 export function lastStepText(s: Pick<BrowserSession, "lastAction" | "signals">, now: number): string {
   const at = s.signals?.lastStepAt;
-  const ago = at ? (now - at < JUST_NOW_MS ? "just now" : `${fmtDuration(now - at)} ago`) : "";
-  return [s.lastAction, ago].filter(Boolean).join(" · ");
+  const action = s.lastAction ? stepLabel({ verb: s.lastAction, result: "ok", target: "" }) : "";
+  return [action, at ? fmtRelative(new Date(at).toISOString(), now) : ""].filter(Boolean).join(" · ");
 }

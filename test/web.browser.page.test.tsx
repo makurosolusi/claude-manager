@@ -20,7 +20,7 @@ describe("tile", () => {
     expect(html).toContain("example.com/pay");
     expect(html).toContain("admin (copy)");
     expect(html).toContain("Needs you");
-    expect(html).toContain("Last: click #pay");
+    expect(html).toContain("Last: Click #pay");
     expect(html).toContain("Open Otto&#x27;s browser");
   });
 });

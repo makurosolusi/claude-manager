@@ -1,9 +1,11 @@
 import type { HistoryOutcome } from "../../browser/browser.history.ts";
-import type { LedgerRow } from "../../browser/browser.ledger.ts";
+import type { LedgerResult, LedgerRow } from "../../browser/browser.ledger.ts";
+import { words } from "../../lang/lang.ts";
+import type { AuditRow } from "../../server/policy.types.ts";
 
-// Plain words for the Browser page: where a session is ("This computer (port 5895)/login", "example.com/pay"), what a history
-// step did ("Clicked 'Sign in'", "Waited for text 'Login' — timed out after 25 s") and how a session ended. Old rows
-// without `to`, `arg` or `timeoutMs` still read, with the generic wording.
+// Plain words for the Browser page and Activity, in the owner's language: where a session is ("This computer (port 5895)/login",
+// "example.com/pay"), what a step did ("Clicked 'Sign in'", "Waited for text 'Login' — timed out after 25 s") and how a session
+// ended. Old rows without `to`, `arg` or `timeoutMs` still read, with the generic wording.
 
 /** Longest path shown after the host; a longer one is cut with an ellipsis. */
 export const PLACE_PATH_MAX = 24;
@@ -12,7 +14,49 @@ const DASH = " — ";
 const MS_PER_S = 1000;
 /** Hosts that are this machine: shown as "This computer". */
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "0.0.0.0", "[::1]", "::1"]);
-const LOCAL_APP = "This computer";
+
+const SAY = words(
+  {
+    thisComputer: "This computer", on: (place: string) => ` on ${place}`,
+    held: "Held: you had control", looped: "Stopped: the same step repeated", refused: (why: string) => (why ? `Refused (${why})` : "Refused"),
+    timedOut: (secs: number) => (secs ? `Timed out after ${secs} s` : "Timed out"), pageClosed: "Page closed", notFound: "Not found",
+    failed: (exit: string) => (exit ? `Failed (exit ${exit})` : "Failed"),
+    opened: (place: string) => (place ? `Opened ${place}` : "Opened a page"),
+    closed: "Closed the browser",
+    close: { idle: "Closed after sitting idle", unreachable: "Closed: the browser stopped answering", cap: "Closed to make room for a new one" },
+    waited: "Waited", forText: (text: string) => ` for text '${text}'`, forAddress: (url: string) => ` for the address ${url}`,
+    forLoad: " for the page to load", seconds: (n: number) => ` ${n} s`, forElement: (what: string) => ` for '${what}'`,
+    clicked: (what: string) => (what ? `Clicked '${what}'` : "Clicked"), pressed: (key: string) => (key ? `Pressed ${key}` : "Pressed a key"),
+    looked: (what: string) => (what ? `Looked for ${what}` : "Looked for an element"),
+    plain: {
+      back: "Went back", forward: "Went forward", reload: "Reloaded the page", snapshot: "Read the page", screenshot: "Took a screenshot",
+      fill: "Typed into a field", type: "Typed text", scroll: "Scrolled", hover: "Hovered", select: "Picked an option", check: "Ticked a box",
+      uncheck: "Cleared a box", eval: "Ran a script", get: "Read page details", record: "Recorded the screen", "needs-you": "Asked you to take over", upload: "Uploaded a file",
+    },
+    other: (verb: string) => (verb ? `${verb.charAt(0).toUpperCase()}${verb.slice(1)}` : "Step"),
+    outcome: { done: "Completed", failed: "Failed", stopped: "Stopped", open: "Open now" },
+  },
+  {
+    thisComputer: "Komputer ini", on: (place) => ` di ${place}`,
+    held: "Ditahan: Anda sedang memegang kendali", looped: "Dihentikan: langkah yang sama terus berulang", refused: (why) => (why ? `Ditolak (${why})` : "Ditolak"),
+    timedOut: (secs) => (secs ? `Waktu habis setelah ${secs} dtk` : "Waktu habis"), pageClosed: "Halaman sudah tertutup", notFound: "Tidak ditemukan",
+    failed: (exit) => (exit ? `Gagal (exit ${exit})` : "Gagal"),
+    opened: (place) => (place ? `Membuka ${place}` : "Membuka halaman"),
+    closed: "Menutup browser",
+    close: { idle: "Ditutup karena lama tidak dipakai", unreachable: "Ditutup: browser berhenti merespons", cap: "Ditutup untuk memberi tempat bagi yang baru" },
+    waited: "Menunggu", forText: (text) => ` teks '${text}'`, forAddress: (url) => ` alamat ${url}`,
+    forLoad: " halaman termuat", seconds: (n) => ` ${n} dtk`, forElement: (what) => ` '${what}'`,
+    clicked: (what) => (what ? `Mengeklik '${what}'` : "Mengeklik"), pressed: (key) => (key ? `Menekan ${key}` : "Menekan tombol"),
+    looked: (what) => (what ? `Mencari ${what}` : "Mencari elemen"),
+    plain: {
+      back: "Kembali ke halaman sebelumnya", forward: "Maju ke halaman berikutnya", reload: "Memuat ulang halaman", snapshot: "Membaca halaman", screenshot: "Mengambil gambar layar",
+      fill: "Mengisi kolom", type: "Mengetik teks", scroll: "Menggulir halaman", hover: "Mengarahkan kursor", select: "Memilih opsi", check: "Mencentang kotak",
+      uncheck: "Menghapus centang", eval: "Menjalankan skrip", get: "Membaca detail halaman", record: "Merekam layar", "needs-you": "Meminta Anda mengambil alih", upload: "Mengunggah file",
+    },
+    other: (verb) => (verb ? `Langkah "${verb}"` : "Langkah"),
+    outcome: { done: "Selesai", failed: "Gagal", stopped: "Dihentikan", open: "Masih terbuka" },
+  },
+);
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - ELLIPSIS.length)}${ELLIPSIS}` : text);
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -33,69 +77,84 @@ export function placeLabel(target: string | null | undefined): string {
   const { host, port, path } = partsOf(target);
   if (!host) return "";
   const short = cut(path, PLACE_PATH_MAX);
-  if (LOCAL_HOSTS.has(host) || /^127\./.test(host)) return `${LOCAL_APP}${port ? ` (port ${port})` : ""}${short}`;
+  if (LOCAL_HOSTS.has(host) || /^127\./.test(host)) return `${SAY().thisComputer}${port ? ` (port ${port})` : ""}${short}`;
   return `${host}${port ? `:${port}` : ""}${short}`;
 }
 
 /** Why a step failed or was refused, in words: "Timed out after 25 s", "Page closed", "Not found", "Failed (exit 2)". */
 export function failureText(r: Pick<LedgerRow, "result" | "reason" | "timeoutMs">): string {
+  const t = SAY();
   const reason = r.reason ?? "";
   if (r.result === "denied") {
-    if (reason === "paused") return "Held: you had control";
-    if (reason === "loop") return "Stopped: the same step repeated";
-    return reason ? `Refused (${reason})` : "Refused";
+    if (reason === "paused") return t.held;
+    if (reason === "loop") return t.looped;
+    return t.refused(reason);
   }
-  if (reason === "timeout") return r.timeoutMs ? `Timed out after ${Math.round(r.timeoutMs / MS_PER_S)} s` : "Timed out";
-  if (reason === "page-closed") return "Page closed";
-  if (reason === "not-found") return "Not found";
-  const exit = /^exit-(\d+)$/.exec(reason);
-  return exit ? `Failed (exit ${exit[1]})` : "Failed";
+  if (reason === "timeout") return t.timedOut(r.timeoutMs ? Math.round(r.timeoutMs / MS_PER_S) : 0);
+  if (reason === "page-closed") return t.pageClosed;
+  if (reason === "not-found") return t.notFound;
+  return t.failed(/^exit-(\d+)$/.exec(reason)?.[1] ?? "");
 }
 
-/** Why the reaper or the cap closed a session. */
-const CLOSE_TEXT: Record<string, string> = { idle: "Closed after sitting idle", unreachable: "Closed: the browser stopped answering", cap: "Closed to make room for a new one" };
 const NAV_VERBS = new Set(["open", "goto", "navigate"]);
-/** Verbs that take no argument worth showing (or whose argument is never kept). */
-const PLAIN: Record<string, string> = {
-  back: "Went back", forward: "Went forward", reload: "Reloaded the page", snapshot: "Read the page", screenshot: "Took a screenshot",
-  fill: "Typed into a field", type: "Typed text", scroll: "Scrolled", hover: "Hovered", select: "Picked an option", check: "Ticked a box",
-  uncheck: "Cleared a box", eval: "Ran a script", get: "Read page details", record: "Recorded the screen", "needs-you": "Asked you to take over", upload: "Uploaded a file",
-};
 
 /** What the kept argument of a wait was for: text, an address, or an element. */
 function waitedFor(arg: string): string {
+  const t = SAY();
   const text = /^--text\s+(.+)$/.exec(arg);
-  if (text) return ` for text '${text[1]}'`;
+  if (text) return t.forText(text[1]!);
   const url = /^--url\s+(.+)$/.exec(arg);
-  if (url) return ` for the address ${url[1]}`;
-  if (/^--load\b/.test(arg)) return " for the page to load";
-  if (/^\d+$/.test(arg)) return ` ${Math.round(Number(arg) / MS_PER_S)} s`;
-  const words = arg.split(/\s+/).filter((w) => !w.startsWith("-")).join(" ");
-  return words ? ` for '${words}'` : "";
+  if (url) return t.forAddress(url[1]!);
+  if (/^--load\b/.test(arg)) return t.forLoad;
+  if (/^\d+$/.test(arg)) return t.seconds(Math.round(Number(arg) / MS_PER_S));
+  const what = arg.split(/\s+/).filter((w) => !w.startsWith("-")).join(" ");
+  return what ? t.forElement(what) : "";
 }
 
 /** What the step did, in a sentence ("Opened example.com", "Clicked 'Sign in'"), without how it ended. */
 function actionText(r: Pick<LedgerRow, "verb" | "arg" | "target" | "to" | "reason">): string {
+  const t = SAY();
   const arg = r.arg?.trim() ?? "";
-  if (NAV_VERBS.has(r.verb)) {
-    const place = placeLabel(r.to || r.target);
-    return place ? `Opened ${place}` : "Opened a page";
-  }
-  if (r.verb === "close") return CLOSE_TEXT[r.reason ?? ""] ?? "Closed the browser";
-  if (r.verb === "wait") return `Waited${arg ? waitedFor(arg) : ""}`;
-  if (r.verb === "click") return arg ? `Clicked '${arg.replace(/^--\S+\s+/, "")}'` : "Clicked";
-  if (r.verb === "press") return arg ? `Pressed ${arg}` : "Pressed a key";
-  if (r.verb === "find") return arg ? `Looked for ${arg}` : "Looked for an element";
-  return PLAIN[r.verb] ?? (r.verb ? `${r.verb.charAt(0).toUpperCase()}${r.verb.slice(1)}` : "Step");
+  if (NAV_VERBS.has(r.verb)) return t.opened(placeLabel(r.to || r.target));
+  if (r.verb === "close") return (t.close as Record<string, string>)[r.reason ?? ""] ?? t.closed;
+  if (r.verb === "wait") return `${t.waited}${arg ? waitedFor(arg) : ""}`;
+  if (r.verb === "click") return t.clicked(arg.replace(/^--\S+\s+/, ""));
+  if (r.verb === "press") return t.pressed(arg);
+  if (r.verb === "find") return t.looked(arg);
+  return (t.plain as Record<string, string>)[r.verb] ?? t.other(r.verb);
 }
+
+const ending = (r: Pick<LedgerRow, "result" | "reason" | "timeoutMs">): string => (r.result === "ok" ? "" : `${DASH}${lowerFirst(failureText(r))}`);
 
 /** One history step in plain words; a failed or refused one ends with why ("— timed out after 25 s"). */
 export function stepLabel(r: Pick<LedgerRow, "verb" | "result" | "reason" | "arg" | "target" | "to" | "timeoutMs">): string {
-  const action = actionText(r);
-  return r.result === "ok" ? action : `${action}${DASH}${lowerFirst(failureText(r))}`;
+  return `${actionText(r)}${ending(r)}`;
 }
 
-const OUTCOME_TEXT: Record<HistoryOutcome, string> = { done: "Completed", failed: "Failed", stopped: "Stopped", open: "Open now" };
+const RULE_PREFIX = "browser:";
+const SESSION_ID_RE = /^b-.+-\d+$/;
+
+/**
+ * One audit row of a browser step as a sentence with its place ("Took a screenshot on This computer (port 47973)"), a failed
+ * or refused one ending with why. The row's command is "<verb> <profile> <session> [note] [result]" (auditBrowser). Null when
+ * the row is not a browser step, or when an allowed row kept no command, so how it ended is unknown.
+ */
+export function browserStepSentence(row: Pick<AuditRow, "rule" | "decision"> & { detail?: AuditRow["detail"] }): string | null {
+  if (!row.rule?.startsWith(RULE_PREFIX)) return null;
+  const command = row.detail?.command;
+  if (!command && row.decision !== "deny") return null;
+  const parts = command?.split(" ") ?? [];
+  const last = parts.at(-1);
+  const ended = last === "error" || last === "denied" ? last : null;
+  if (ended) parts.pop();
+  const session = parts.findIndex((p) => SESSION_ID_RE.test(p));
+  const reason = session < 0 ? "" : parts.slice(session + 1).join(" ");
+  const result = (ended ?? (row.decision === "deny" ? "denied" : "ok")) as LedgerResult;
+  const step = { verb: row.rule.slice(RULE_PREFIX.length), target: row.detail?.target ?? "", reason, result };
+  const place = placeLabel(step.target);
+  const where = place && !NAV_VERBS.has(step.verb) ? SAY().on(place) : "";
+  return `${actionText(step)}${where}${ending(step)}`;
+}
 
 /** How a session ended, as its chip says it. */
-export const outcomeLabel = (o: HistoryOutcome): string => OUTCOME_TEXT[o];
+export const outcomeLabel = (o: HistoryOutcome): string => SAY().outcome[o];

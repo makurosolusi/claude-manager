@@ -17,18 +17,45 @@ import { paletteActions } from "@/lib/palette.actions.ts";
 import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteItem, type PaletteState } from "@/lib/palette.sources.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 import { useFocusFromUrl } from "@/lib/spotlight.ts";
+import { words } from "../../lang/lang.ts";
 
 const FOCUS = "focus-ring";
+
+const SAY = words(
+  {
+    search: "Search", showShortcuts: "Show shortcuts", searching: "Searching…",
+    nothing: "No matches. Try other words: this looks in projects, chats, tasks, notes, reminders, pages and settings.",
+    field: "Search projects, chats, tasks, notes, reminders, files, pages and settings", placeholder: "Search anything: a chat, a task, a note, a page",
+    results: "Results", count: (n: number) => `${n} ${n === 1 ? "result" : "results"}`, partial: "Some results could not load.",
+    move: "move", open: "open", close: "close",
+    groups: {
+      Actions: "Actions", Pages: "Pages", Settings: "Settings", Projects: "Projects", Chats: "Chats", Tasks: "Tasks",
+      Notes: "Notes", Reminders: "Reminders", Files: "Files", Managers: "Managers", Agents: "Agents", Divisions: "Divisions",
+    },
+  },
+  {
+    search: "Cari", showShortcuts: "Tampilkan pintasan", searching: "Mencari…",
+    nothing: "Tidak ada yang cocok. Coba kata lain: pencarian ini mencakup proyek, chat, tugas, catatan, pengingat, halaman, dan pengaturan.",
+    field: "Cari proyek, chat, tugas, catatan, pengingat, file, halaman, dan pengaturan", placeholder: "Cari apa saja: chat, tugas, catatan, halaman",
+    results: "Hasil", count: (n) => `${n} hasil`, partial: "Sebagian hasil tidak bisa dimuat.",
+    move: "pindah", open: "buka", close: "tutup",
+    groups: {
+      Actions: "Aksi", Pages: "Halaman", Settings: "Pengaturan", Projects: "Proyek", Chats: "Chat", Tasks: "Tugas",
+      Notes: "Catatan", Reminders: "Pengingat", Files: "File", Managers: "Manager", Agents: "Agent", Divisions: "Divisi",
+    },
+  },
+);
 
 /** True on Apple platforms, where the shortcut is written ⌘K. */
 export const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Top-bar "Search" button: icon only below sm, then the label and the shortcut hint. */
 export function SearchButton({ onClick }: { onClick: () => void }) {
+  const t = SAY();
   return (
-    <button type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K" onClick={onClick} className={cn("inline-flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:px-0", FOCUS)}>
+    <button type="button" aria-label={t.search} aria-keyshortcuts="Control+K Meta+K" onClick={onClick} className={cn("inline-flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:px-0", FOCUS)}>
       <UI_ICON.search aria-hidden className="size-4 shrink-0" />
-      <span className="max-sm:hidden">Search</span>
+      <span className="max-sm:hidden">{t.search}</span>
       <kbd className="rounded-sm border px-1 font-mono text-[11px] max-sm:hidden">{isMac() ? "⌘K" : "Ctrl K"}</kbd>
     </button>
   );
@@ -48,7 +75,7 @@ function Lead({ item }: { item: PaletteItem }) {
 const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm border bg-muted px-1 font-mono text-[11px]">{children}</kbd>;
 
 /** The way to the shortcuts for who does not know `?` yet. */
-const SHORTCUTS_ROW: PaletteItem = { id: "act:shortcuts", group: "Actions", label: "Show shortcuts", href: "", keywords: "keyboard keys help", words: "pintasan bantuan papan ketik", shortcut: "?", icon: Keyboard, run: openShortcuts };
+const shortcutsRow = (): PaletteItem => ({ id: "act:shortcuts", group: "Actions", label: SAY().showShortcuts, href: "", keywords: "show shortcuts keyboard keys help", words: "tampilkan pintasan bantuan papan ketik", shortcut: "?", icon: Keyboard, run: openShortcuts });
 
 function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Dispatch<PaletteAction>; notify: (t: VerbToast) => void }) {
   const id = useId();
@@ -56,7 +83,8 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
   const { managers, team } = data;
   const found = usePaletteFound(state.query, managers, data.sessions);
   const failed = data.failed || found.failed;
-  const actions = useMemo(() => [...paletteActions(), SHORTCUTS_ROW], []);
+  const t = SAY();
+  const actions = useMemo(() => [...paletteActions(), shortcutsRow()], []);
   const lists = useVerbLists(state.query);
   const sleep = useSleep().state;
   const verbs = useMemo(() => verbItems(state.query, { now: new Date(), ...lists, sleep, mac: isMac(), notify }), [state.query, lists, sleep, notify]);
@@ -81,13 +109,13 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
     else if (e.key === "Enter") { e.preventDefault(); if (items.length) go(active); else eager.current = found.busy; }
   };
-  const nothing = found.busy ? "Searching…" : found.reading ? readingText() : "No matches. Try other words: this looks in projects, chats, tasks, notes, reminders, pages and settings.";
+  const nothing = found.busy ? t.searching : found.reading ? readingText() : t.nothing;
   return (
     <div className="flex max-h-[min(32rem,80dvh)] flex-col">
       <input
         autoFocus
         role="combobox"
-        aria-label="Search projects, chats, tasks, notes, reminders, files, pages and settings"
+        aria-label={t.field}
         aria-autocomplete="list"
         aria-expanded={items.length > 0}
         aria-controls={`${id}-list`}
@@ -95,14 +123,14 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
         value={state.query}
         onChange={(e) => dispatch({ type: "query", query: e.target.value })}
         onKeyDown={onKey}
-        placeholder="Search anything: a chat, a task, a note, a page"
+        placeholder={t.placeholder}
         className="h-12 shrink-0 border-b bg-transparent px-4 text-sm outline-hidden placeholder:text-muted-foreground"
       />
       <div ref={listRef} className="overflow-y-auto p-1">
-        <div id={`${id}-list`} role="listbox" aria-label="Results">
+        <div id={`${id}-list`} role="listbox" aria-label={t.results}>
           {groupItems(items).map(({ group, rows }) => (
-            <div key={group} role="group" aria-label={group}>
-              <div aria-hidden className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{group}</div>
+            <div key={group} role="group" aria-label={t.groups[group]}>
+              <div aria-hidden className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{t.groups[group]}</div>
               {rows.map(({ item, index }) => (
                 <div
                   key={item.id}
@@ -129,15 +157,15 @@ function Body({ state, dispatch, notify }: { state: PaletteState; dispatch: Disp
           ))}
         </div>
         <p role="status" className={items.length ? "sr-only" : "px-3 py-6 text-center text-sm text-muted-foreground"}>
-          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : nothing}
-          {failed && " Some results could not load."}
+          {items.length ? t.count(items.length) : nothing}
+          {failed && ` ${t.partial}`}
         </p>
-        {items.length > 0 && (found.reading || failed) && <p aria-hidden className="px-3 py-2 text-xs text-muted-foreground">{found.reading ? readingText() : "Some results could not load."}</p>}
+        {items.length > 0 && (found.reading || failed) && <p aria-hidden className="px-3 py-2 text-xs text-muted-foreground">{found.reading ? readingText() : t.partial}</p>}
       </div>
       <div aria-hidden className="flex shrink-0 items-center gap-4 border-t px-4 py-2 text-[11px] text-muted-foreground max-sm:hidden">
-        <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> move</span>
-        <span className="flex items-center gap-1"><Kbd>↵</Kbd> open</span>
-        <span className="flex items-center gap-1"><Kbd>esc</Kbd> close</span>
+        <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> {t.move}</span>
+        <span className="flex items-center gap-1"><Kbd>↵</Kbd> {t.open}</span>
+        <span className="flex items-center gap-1"><Kbd>esc</Kbd> {t.close}</span>
       </div>
     </div>
   );
@@ -162,10 +190,10 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
       e.preventDefault();
       if (!underDialog(ref.current)) dispatch({ type: "toggle" });
     };
-    const words = (e: Event) => { dispatch({ type: "open" }); dispatch({ type: "query", query: (e as CustomEvent<string>).detail }); };
+    const asked = (e: Event) => { dispatch({ type: "open" }); dispatch({ type: "query", query: (e as CustomEvent<string>).detail }); };
     addEventListener("keydown", on);
-    addEventListener(SEARCH_EVENT, words);
-    return () => { removeEventListener("keydown", on); removeEventListener(SEARCH_EVENT, words); };
+    addEventListener(SEARCH_EVENT, asked);
+    return () => { removeEventListener("keydown", on); removeEventListener(SEARCH_EVENT, asked); };
   }, [dispatch]);
   useEffect(() => {
     const d = ref.current;
@@ -177,7 +205,7 @@ export function CommandPalette({ state, dispatch }: { state: PaletteState; dispa
     <>
     <dialog
       ref={ref}
-      aria-label="Search"
+      aria-label={SAY().search}
       onCancel={(e) => { e.preventDefault(); dispatch({ type: "close" }); }}
       onClick={(e) => { if (e.target === e.currentTarget) dispatch({ type: "close" }); }}
       className="m-auto mt-[12dvh] w-[min(36rem,calc(100vw-2rem))] overflow-hidden rounded-lg border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/50"

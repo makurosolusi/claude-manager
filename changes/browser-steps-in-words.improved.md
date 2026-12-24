@@ -1,0 +1,1 @@
+The browser card and the search box ([Open Workspace](#/workspace)) now speak your language, the card says in words what an agent last did in the browser, and a normal shutdown no longer shows up as a problem.
