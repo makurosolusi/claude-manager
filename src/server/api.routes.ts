@@ -153,7 +153,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   searchModule, // /api/search and /api/search/last (exact paths, read-only)
   recordingsModule, // /api/recordings[/active|/:note[/parts|/state|/retry|/audio[/:n]]] (own prefix, no overlap)
   nodesModule, // /api/nodes (own prefix, no overlap)
-  centralModule, // /api/central (exact path, POST only)
+  centralModule, // /api/central (exact path; GET overview, POST open)
   peersModule, // /api/peers and /api/peers/{threads[/:id],post,open,name,hide,block,unblock,unlink,invite,join,refresh} (own prefix, no overlap)
   peopleModule, // /api/people-chat[/files[/:id]|/settings|/:device[/send|/read|/messages/:id]] (own prefix, no overlap)
   browserModule, // /api/browser/{sessions,profiles}[/:id|/:name[/login]] (own prefix, no overlap)

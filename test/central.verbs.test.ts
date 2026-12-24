@@ -39,6 +39,7 @@ function fake(managers: ManagerRecord[], o: { idle?: boolean; folders?: string[]
   const queued: { id: string; text: string }[] = [];
   const started: { cwd: string; agent?: string; workspace?: boolean }[] = [];
   const clock = { t: T0 };
+  const logs: string[] = [];
   const reg: CentralDeps["reg"] = {
     list: () => managers.map((m) => ({ ...m })),
     managerIdle: () => o.idle ?? true,
@@ -62,8 +63,8 @@ function fake(managers: ManagerRecord[], o: { idle?: boolean; folders?: string[]
       return { ...r };
     },
   };
-  const v = centralVerbs({ reg, paused: () => o.paused ?? false, db, folders: () => o.folders ?? [], dir: () => join(root, "central"), now: () => clock.t, log: () => undefined, notes: () => [] });
-  return { v, sent, notes, queued, started, clock, managers };
+  const v = centralVerbs({ reg, paused: () => o.paused ?? false, db, folders: () => o.folders ?? [], dir: () => join(root, "central"), now: () => clock.t, log: (m) => void logs.push(m), notes: () => [] });
+  return { v, sent, notes, queued, started, clock, managers, logs };
 }
 
 const err = (p: Promise<unknown> | (() => unknown)) => (typeof p === "function" ? Promise.resolve().then(p) : p).then(() => null, (e: unknown) => e as CliError);
@@ -182,6 +183,34 @@ describe("central.report", () => {
     expect((await err(f.v["central.report"]({ managerId: "pm", kind: "shout", title: "x" })))?.reason).toBe("invalid");
     expect((await err(f.v["central.report"]({ managerId: "pm", kind: "ask", title: " " })))?.reason).toBe("invalid");
     expect((await err(f.v["central.report"]({ managerId: "nope", kind: "ask", title: "x" })))?.reason).toBe("not_found");
+  });
+});
+
+describe("the handed-out work (#490)", () => {
+  const central = rec("c", join(root, "central"), { central: true });
+  const pm = rec("pm", shopDir, { pinned: true });
+
+  test("the owner's overview lists a delegation with its report; Central's own answer has no handoffs", async () => {
+    const f = fake([central, pm]);
+    const id = capture(db, { managerId: "c", project: "-x", cwd: "/x", uuid: "h1", text: "fix the checkout", channel: "web" }, T0).id!;
+    await f.v["central.delegate"]({ managerId: "c", project: "shop", inbox: [id], brief: "tests first" });
+    await f.v["central.report"]({ managerId: "pm", kind: "done", title: "checkout fixed" });
+    expect(f.v["central.overview"]({}).handoffs).toEqual([{
+      id: 1, at: T0, project: "shop", managerId: "pm", text: "fix the checkout", delivered: "turn", tasks: [],
+      report: { kind: "done", title: "checkout fixed", at: T0 },
+    }]);
+    expect("handoffs" in f.v["central.overview"]({ managerId: "c" })).toBe(false);
+  });
+
+  test("a failing table never fails a handoff or a report: both are delivered and logged", async () => {
+    const f = fake([central, pm]);
+    db.run("DROP TABLE central_handoffs");
+    expect((await f.v["central.delegate"]({ managerId: "c", project: "shop", brief: "x" })).delivered).toBe("turn");
+    expect((await f.v["central.report"]({ managerId: "pm", kind: "done", title: "y" })).delivered).toBe("note");
+    const out = f.v["central.overview"]({});
+    expect(out.projects).toHaveLength(1);
+    expect("handoffs" in out).toBe(false);
+    expect(f.logs.filter((l) => l.includes("central_handoffs")).map((l) => l.split(":")[1])).toEqual([" handoff to pm not recorded", " report of pm not recorded", " handoffs unreadable"]);
   });
 });
 

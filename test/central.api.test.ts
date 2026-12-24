@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { markActor } from "../src/server/access.guard.ts";
-import { API_MODULES, isWriteRoute } from "../src/server/api.routes.ts";
-import { AGENT_REFUSED, CENTRAL_PATH, makeCentralModule, type CentralEnsure } from "../src/server/central.api.ts";
+import { API_MODULES, hostDownOk, isWriteRoute } from "../src/server/api.routes.ts";
+import { AGENT_REFUSED, CENTRAL_PATH, makeCentralModule, type CentralRequest } from "../src/server/central.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -16,7 +16,7 @@ const db = undefined as never; // the module never touches the database
 const RECORD = { id: "aaaaaaaa-0000-4000-8000-0000000000c1", agent: "central", central: true }; // test-only partial record
 
 function fakeHost(reply: () => unknown = () => RECORD) {
-  const sent: CentralEnsure[] = [];
+  const sent: CentralRequest[] = [];
   const mod = makeCentralModule(async (req) => {
     sent.push(req);
     const out = reply();
@@ -59,6 +59,35 @@ describe("POST /api/central", () => {
     expect((await fakeHost(() => new HostDownError("down")).mod.write(request(), db, CENTRAL_PATH, RW, PORT)).status).toBe(503);
     const refused = await fakeHost(() => new HostCallError("no", 409)).mod.write(request(), db, CENTRAL_PATH, RW, PORT);
     expect(refused.status).toBe(409);
+  });
+
+  const get = () => new Request(`${BASE}${CENTRAL_PATH}`);
+  const read = async (mod: ReturnType<typeof fakeHost>["mod"], req = get()) => (await mod.read(db, new URL(req.url), req))!;
+
+  test("GET: the owner gets the overview; the host is asked central.overview with no caller", async () => {
+    const overview = { projects: [], more: 0, handoffs: [] };
+    const { sent, mod } = fakeHost(() => overview);
+    const res = await read(mod);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(overview);
+    expect(sent).toEqual([{ verb: "central.overview", args: {} }]);
+  });
+
+  test("GET: an agent caller gets 403 and the host is never asked", async () => {
+    const { sent, mod } = fakeHost();
+    const req = get();
+    markActor(req, "manager:m1");
+    const res = await read(mod, req);
+    expect(res.status).toBe(403);
+    expect(sent).toEqual([]);
+  });
+
+  test("GET: a stopped host is 503 here, and an ordinary answer through the registered module", async () => {
+    expect((await read(fakeHost(() => new HostDownError("down")).mod)).status).toBe(503);
+    const wrapped = hostDownOk(fakeHost(() => new HostDownError("down")).mod);
+    const res = await read(wrapped);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ hostDown: true });
   });
 
   test("registered: POST is a write route, GET is not", () => {

@@ -3,18 +3,21 @@ import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
+import { hostErrorResponse } from "./managers.service.ts";
+import { maskDeep } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
-// POST /api/central (T-854): the owner opens Central. Proxies the host verb `central.ensure {by}`, which finds the Central record
-// or starts it, and answers that ManagerRecord. Owner only: an agent caller (MCP, `claude-manager app`) gets 403.
+// /api/central, owner only: an agent caller (MCP, `claude-manager app`) gets 403.
+//   POST (T-854)  the owner opens Central: `central.ensure {by}` finds the Central record or starts it, and answers that ManagerRecord.
+//   GET  (#490)   CentralOverview with the handed-out work: `central.overview {}`, no model call.
 
 export const CENTRAL_PATH = "/api/central";
 const FORBIDDEN = 403;
 export const AGENT_REFUSED = "Only the owner opens Central, from the Workspace sidebar.";
 
-/** The one verb this route sends; injectable so tests need no socket. */
-export type CentralEnsure = { verb: "central.ensure"; args: { by: string } };
-export type CentralHostCaller = (req: CentralEnsure) => Promise<unknown>;
+/** The verbs this route sends; the caller is injectable so tests need no socket. */
+export type CentralRequest = { verb: "central.ensure"; args: { by: string } } | { verb: "central.overview"; args: Record<string, never> };
+export type CentralHostCaller = (req: CentralRequest) => Promise<unknown>;
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -24,7 +27,10 @@ export function makeCentralModule(call: CentralHostCaller): ApiModule {
   return {
     matches: (p) => clean(p) === CENTRAL_PATH,
     isWrite: (method, p) => method === "POST" && clean(p) === CENTRAL_PATH,
-    read: () => undefined,
+    async read(_db, _url, req) {
+      if (req && callerOfRequest(req)?.agent) return fail(FORBIDDEN, AGENT_REFUSED);
+      return call({ verb: "central.overview", args: {} }).then((r) => Response.json(maskDeep(r)), (err: unknown) => hostErrorResponse(err, `GET ${CENTRAL_PATH}`));
+    },
     async write(req, _db, pathname, session, port) {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: req.method === "POST" && clean(pathname) === CENTRAL_PATH });
       if (!checked.ok) return checked.res;

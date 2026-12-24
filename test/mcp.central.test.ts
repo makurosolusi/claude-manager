@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { addHandoff } from "../src/host/central.handoffs.ts";
+import { centralVerbs, type CentralDeps } from "../src/host/central.ts";
 import { HostCallError } from "../src/host/host.client.ts";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
 import { centralRole, centralTools, OVERVIEW_MAX, overviewText } from "../src/mcp/mcp.central.ts";
@@ -88,6 +91,18 @@ describe("handlers call the host verbs by name and shape", () => {
     expect(r.calls).toEqual([{ verb: "central.overview", args: { managerId: "me" } }]);
     expect(res.content[0]!.text).toBe('## acme\nmanager: {"label":"acme","status":"idle"}\nopenTasks: 3\ntopTasks: fix invoices; ship v2');
   });
+});
+
+test("central_overview from the real verb carries no handed-out work: the answer Central reads is unchanged", async () => {
+  const db = openTasksDb();
+  addHandoff(db, { at: Date.now(), project: "acme", cwd: "/w/acme", managerId: "m1", text: "fix invoices", inboxIds: [], delivered: "turn" });
+  const verbs = centralVerbs({ reg: { list: () => LIST } as unknown as CentralDeps["reg"], paused: () => false, db, folders: () => [], notes: () => [], log: () => undefined });
+  const call = async (req: HostCall) => verbs["central.overview"](req.args as { managerId?: string });
+  const res = await centralTools({ managerId: "c1", call }, "central").find((t) => t.name === "central_overview")!.handler({});
+  expect(res.isError).toBeFalsy();
+  expect(res.content[0]!.text).not.toContain("fix invoices");
+  expect(verbs["central.overview"]({}).handoffs).toHaveLength(1);
+  db.close();
 });
 
 test("overviewText: empty, odd and oversized answers", () => {
