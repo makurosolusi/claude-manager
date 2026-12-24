@@ -14,6 +14,13 @@ Follow-up to telegram-one-voice.md, open point 1. Decision: hand over to the pri
 - **Old principal:** acks without `central`, so the node goes direct and its rows are not marked taken.
 - **Central page:** the usual news rows, under "node · project".
 
+**Receipts, not acks (replaces the ack rule in the tasks below)**
+- An ack only says a row arrived. The principal files a handed row in its news list and writes `{"took":[ids]}` before the ack; only that marks the row taken (`takeNews`, `nodes.news.ts`).
+- Not filed (Telegram starting, dead token, no Central, a failed store) means no receipt, so the node sends the row itself after 2 h.
+- A new connection repeats the receipts of the last 3 h, which covers a lost line.
+- Each row is for one principal (`outbox.tgTo`): the first in `role.json` order whose Central speaks. `took` from any other changes nothing.
+- Known left-over: a principal gone for more than 2 h right after a lost receipt may cause one double message, never a loss.
+
 **Task 1: `src/nodes/`**
 1. `nodes.db.ts`: add nullable `outbox.tg TEXT` and `followers.central INTEGER`, if missing, as at `:123`. No version bump or backfill.
 2. `nodes.types.ts:72`: `tg?: "node" | "central"`. `nodes.inbox.ts:34` lets `"central"` through.

@@ -135,6 +135,20 @@ describe("the gate's order", () => {
     expect(rows()[0]!.text).toBe("Wave 3 merged.");
   });
 
+  test("only an identity line goes with the header; a title in backticks stays", () => {
+    const g = setup();
+    for (const title of ["`bun test` is green", "`build`"]) g.gate.offer(news({ text: asMarkdown(`**mac · my-app**\n${title}\nmore`) }));
+    g.gate.offer(news({ text: asMarkdown("**mac · my-app**\n`node box · id 1234abcd`\nnode words") }));
+    expect(rows().map((r) => r.text).sort()).toEqual(["`build`\nmore", "`bun test` is green\nmore", "node words"]);
+  });
+
+  test("a filed handed-over title starting with a backtick keeps its words", () => {
+    const g = setup();
+    expect(g.gate.file(news({ managerId: undefined, project: "box · shop", text: "[box · shop, unverified] node box\n`bun test` is green\nmore" }))).toBe(true);
+    expect(rows().map((r) => r.text)).toEqual(["[unverified] `bun test` is green\nmore"]);
+    expect(g.sent).toEqual([]);
+  });
+
   test("after his message the first turn goes direct, the next one is bundled", () => {
     const g = setup();
     g.follow.start("pm", "how is the build?");

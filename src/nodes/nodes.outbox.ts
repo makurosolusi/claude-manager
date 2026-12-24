@@ -18,7 +18,7 @@ const MIN_MS = 60_000;
 /** `telegram`: the owner's 2–4 line Telegram text of a milestone; `milestone`: a progress report that is one (telegram.milestone.ts). */
 export interface ReportInput { kind: string; title: string; body?: string; refs?: string[]; managerId?: string; project?: string; label?: string; thread?: string; telegram?: string; milestone?: boolean }
 
-export interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; thread: string | null; createdAt: number; tgSentAt: number | null; tg: string | null }
+export interface Row { rowid: number; id: string; v: number; kind: Kind; title: string; body: string; refs: string; managerId: string | null; label: string | null; project: string | null; thread: string | null; createdAt: number; tgSentAt: number | null; tg: string | null; tgTo: string | null }
 
 export const toItem = (r: Row): OutboxItem => ({
   id: r.id, v: r.v, kind: r.kind, title: r.title, body: r.body, refs: JSON.parse(r.refs) as string[],
@@ -42,6 +42,12 @@ const topRowid = (db: Database): number =>
 export function listedAck(db: Database): number {
   const ids = (readRole()?.principals ?? []).map((p) => p.id);
   return db.query<{ m: number }, [string]>("SELECT COALESCE(MAX(ackedRowid), 0) AS m FROM followers WHERE principalId IN (SELECT value FROM json_each(?))").get(JSON.stringify(ids))!.m;
+}
+
+/** The first principal in role.json order whose Central speaks here (the one news is handed to), or null. */
+export function centralPrincipal(db: Database): string | null {
+  const speaking = new Set(db.query<{ principalId: string }, []>("SELECT principalId FROM followers WHERE central = 1").all().map((r) => r.principalId));
+  return readRole()?.principals.find((p) => speaking.has(p.id))?.id ?? null;
 }
 
 /** True when this is a node and no principal role.json lists was seen in the last `min` minutes. */
@@ -124,7 +130,8 @@ export function recordSeen(db: Database, principalId: string, ackedRowid = 0, no
   );
 }
 
-export interface ReadOpts { since: number; instance?: string; principalId?: string; limit: number }
+/** `reader`: who gets the envelope, when that is not also the principal whose `since` is recorded as seen. */
+export interface ReadOpts { since: number; instance?: string; principalId?: string; reader?: string; limit: number }
 
 /** One envelope of items after `since`. A foreign instance restarts at 0 (`reset`); expired rows give a `gap`. */
 export function readSince(db: Database, o: ReadOpts, now = Date.now()): Envelope {
@@ -137,8 +144,11 @@ export function readSince(db: Database, o: ReadOpts, now = Date.now()): Envelope
   const rows = db.query<Row, [number, number]>("SELECT * FROM outbox WHERE rowid > ? ORDER BY rowid LIMIT ?").all(since, o.limit);
   if (o.principalId && !reset && readRole()?.principals.some((p) => p.id === o.principalId)) recordSeen(db, o.principalId, since, now);
   const own = nodeSendsMilestones(db, rows.map((r) => r.rowid));
+  // News handed to another principal is, to this reader, not its to relay.
+  const reader = o.reader ?? o.principalId;
+  const notTheirs = (r: Row) => own.has(r.rowid) || (r.tg === "central" && r.tgTo !== reader);
   return {
     protocol: PROTOCOL, nodeVersion: pkg.version, instanceId, nodeName: readRole()?.nodeName ?? hostname(),
-    items: rows.map((r) => (own.has(r.rowid) ? { ...toItem(r), tg: "node" as const } : toItem(r))), ...(reset ? { reset } : {}), ...(gap ? { gap } : {}),
+    items: rows.map((r) => (notTheirs(r) ? { ...toItem(r), tg: "node" as const } : toItem(r))), ...(reset ? { reset } : {}), ...(gap ? { gap } : {}),
   };
 }

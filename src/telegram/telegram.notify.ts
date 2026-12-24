@@ -44,6 +44,8 @@ export interface NotifyDeps {
   keeps?: (item: OutItem) => boolean;
   /** A Central is on the host: node reports that need him are counted apart from news. Default: never. */
   hasCentral?: () => boolean;
+  /** Puts a node's handed-over news in Central's list; false = not stored, so it stays the node's. Default: never. */
+  file?: (item: OutItem) => boolean;
   /** The Listen button of a long follow-up report (telegram.voice.send.ts `answer`). Default: none. */
   listen?: (text: string) => Pick<OutItem, "buttons">;
   issue: (action: CallbackAction, target: string, ttlMs: number) => string;
@@ -74,8 +76,11 @@ export interface TelegramNotifier {
   onEvent(e: HostEvent): void;
   /** Flushes the quiet-hours digest once they end, and sends the periodic summary while AFK. */
   tick(summary: () => string | null): void;
-  /** New reports a remote node sent the laptop; ones the node sent or sends to Telegram itself (`tgSentAt`, `tg`) are skipped. */
-  onNodeReports(node: string, items: readonly OutboxItem[]): void;
+  /**
+   * New reports a remote node sent the laptop; ones the node sent or sends to Telegram itself (`tgSentAt`, `tg`) are skipped.
+   * Returns `filed`, with the ids of the handed-over rows now in Central's list added as they are stored.
+   */
+  onNodeReports(node: string, items: readonly OutboxItem[], filed?: string[]): string[];
   /**
    * An autonomous follow-up (a promise notice or a finished result; "done" kind), never held back by an open dashboard tab.
    * Status texts and repeats are dropped; past the manager's rate or in quiet hours it is held (persisted) for `tick`.
@@ -273,7 +278,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         send("failed", e.managerId, { text: `Failed: ${d.nameOf(e.managerId)} stopped (${exit.reason}${exit.detail ? `: ${exit.detail}` : ""}).`, urgent: false, ...(stays ? { why: "emergency" as const } : {}), dedupe: `failed:${e.managerId}:${exit.at}` });
       }
     },
-    onNodeReports(node, items) {
+    onNodeReports(node, items, filed = []) {
       const now = d.now();
       const rate = nodeSent.get(node) ?? { at: [], need: [], moreAt: 0 };
       nodeSent.set(node, rate);
@@ -282,17 +287,23 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
       let more = 0;
       let needed = false; // something left out needs him: the "more" line is no news then
       for (const it of items) {
-        // News a node handed over is ordinary news here. With no Central it is left to the node, which sends it itself later.
+        // News a node handed over is ordinary news here, filed in Central's list; what is not filed the node sends itself later.
         const handed = it.tg === "central";
         const kind = handed ? "done" : NODE_KIND[it.kind];
-        if (!kind || it.tgSentAt !== undefined || it.tg === "node" || (handed && !d.hasCentral?.())) continue;
-        // Handed-over news is whole: the Central page is the only place its full words are.
+        if (!kind || it.tgSentAt !== undefined || it.tg === "node") continue;
+        // Handed-over news is not cut here; Central's news list keeps its first NEWS_TEXT_MAX characters.
         const body = !handed && it.body.length > NODE_BODY_MAX ? `${it.body.slice(0, NODE_BODY_MAX - 1)}…` : it.body;
         // What a node's agents wrote: labelled unverified and sent without buttons (it is answered on that node).
         // The relay names the node it came from (line 2): its registry is not this host's, so only the id the report carries is shown.
         const h = senderHeader({ machine: node, project: it.project, managerId: it.managerId, remote: true }, d.log);
-        const why = it.kind === "approval" || it.kind === "ask" ? { why: "ask" as const } : isHostAlert(it) ? { why: "emergency" as const } : {};
+        // The node already judged handed-over news to be news.
+        const why = handed ? {} : it.kind === "approval" || it.kind === "ask" ? { why: "ask" as const } : isHostAlert(it) ? { why: "emergency" as const } : {};
         const item = { text: `[${h.prefix}, unverified]${h.identity ? ` ${h.identity}` : ""}\n${handed ? "" : `${it.kind}: `}${it.title}${body ? `\n${body}` : ""}`, urgent: NODE_URGENT.has(it.kind), ...why, project: h.prefix, dedupe: `node:${node}:${it.id}` };
+        if (handed) {
+          const off = !d.settings().kinds.includes(kind);
+          if (d.file?.({ kind, ...item, ...(off ? { held: "off" as const } : {}) })) filed.push(it.id);
+          continue;
+        }
         // What is off or only stored for Central is not capped.
         if (wanted(kind, null) && !d.keeps?.({ kind, ...item })) {
           const window = "why" in why && d.hasCentral?.() ? rate.need : rate.at;
@@ -306,6 +317,7 @@ export function createNotifier(d: NotifyDeps): TelegramNotifier {
         const from = senderPrefix({ machine: node, project: items.find((i) => i.project)?.project }, d.log);
         send("summary", null, { text: `[${from}] ${more} more report(s) this hour are not sent here; read them in the dashboard.`, urgent: false, ...(needed ? { why: "ask" as const } : {}), project: from });
       }
+      return filed;
     },
     followUp(item) {
       if (!wanted("done", null)) shelve({ kind: "done", managerId: item.managerId, text: item.text, urgent: false, ...(item.dedupe ? { dedupe: item.dedupe } : {}) }, null);

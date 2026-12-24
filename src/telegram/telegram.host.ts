@@ -131,8 +131,8 @@ export interface TelegramHost extends VoiceHost {
   handlers: HostHandlers;
   onEvent(e: HostEvent): void;
   onCard(managerId: string, card: Card): void;
-  /** New reports a remote node sent this laptop (nodes.host.ts `onReports`). */
-  onNodeReports(node: string, items: readonly OutboxItem[]): void;
+  /** New reports a remote node sent this laptop (nodes.host.ts `onReports`); returns the ids of the handed-over ones filed here. */
+  onNodeReports(node: string, items: readonly OutboxItem[]): string[];
   /** This host's Central can bundle a linked node's news for him; null while Telegram is still starting. */
   centralSpeaks(): boolean | null;
   /** An agent's browser needs the owner (host verb `browser.needsYou`). */
@@ -178,7 +178,7 @@ function defaultServices(w: ServiceWiring): TelegramServices {
 function offHost(why: string): TelegramHost {
   const off = () => { throw new CliError(`Telegram is unavailable on this host: ${why}`, 1, "server"); };
   const handlers = Object.fromEntries(TELEGRAM_VERBS.map((v) => [v, off])) as HostHandlers;
-  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => undefined, centralSpeaks: () => false, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", closesApps: () => false, ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, redact: createRedactor(() => []), ready: Promise.resolve(), dispose: () => Promise.resolve() };
+  return { handlers, onEvent: () => undefined, onCard: () => undefined, onNodeReports: () => [], centralSpeaks: () => false, onBrowserNeedsYou: () => undefined, onMessageWaiting: () => undefined, ownerAlert: () => "off", closesApps: () => false, ownerText: () => "off", speakNote: async () => `Telegram is unavailable on this host: ${why}`, morning: { state: () => "off", send: () => false }, ownerActiveAt: () => null, questionShown: () => false, redact: createRedactor(() => []), ready: Promise.resolve(), dispose: () => Promise.resolve() };
 }
 
 /** Starts the Telegram channel; a failure to open its state leaves the host running with every verb answering 500. */
@@ -269,7 +269,7 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     reminded: createReminded(d.log), remindAll: () => settings().reminders, chatRef, now });
   const followState = { chatRef, load: () => svc.store.get("followUps"), save: (j: string) => svc.store.set("followUps", j), active: (id: string) => follow.active(id), onSent: (i: FollowUpItem) => void (i.keys?.length && follow.sent(i.managerId, i.keys, i.exchange)) };
   const notifier = createNotifier({
-    push, keeps: gate.keeps, hasCentral: () => !!centralOf(d.reg.list()), listen: (text) => voiceSend.answer(text, false), issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now, unroutable: (id) => !svc.history || !!d.reg.list().find((m) => m.id === id)?.unattended,
+    push, keeps: gate.keeps, hasCentral: () => !!centralOf(d.reg.list()), file: (i) => centralSpeaks() === true && gate.file(i), listen: (text) => voiceSend.answer(text, false), issue: (a, t, ttl) => svc.callbacks.issue(a, t, ttl), settings, afk, watching: d.watching, nameOf, now, unroutable: (id) => !svc.history || !!d.reg.list().find((m) => m.id === id)?.unattended,
     inQuiet: (t) => inQuietHours(settings(), new Date(t)), sleeping: d.sleeping, target, redact, followState, log: d.log,
     openQuestions,
   });
@@ -318,6 +318,8 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     looping = true;
   }
   let started = false;
+  /** A revoked token leaves the loops running, yet nothing reaches him: no Central speaks then. */
+  const centralSpeaks = (): boolean | null => (started ? sendable() && svc.token.state() !== "dead" && !!centralOf(d.reg.list()) : null);
   const ready = useToken().catch((err: unknown) => d.log(`telegram: start failed: ${msg(err)}`)).finally(() => void (started = true));
   void ready.then(() => recoverPending({ pending, relay, managers: () => d.reg.list(), now, log: d.log })).catch((err: unknown) => d.log(`telegram: pending replies not recovered: ${msg(err)}`));
   /** Filed questions still open that never went out: one held in quiet hours or sleep lived only in the memory of the host before. */
@@ -369,14 +371,16 @@ export function startTelegram(deps: TelegramHostDeps): TelegramHost {
     // manager sent the same (often stale) card every few minutes (owner bug 2026-12-15). Status goes out only on request.
     onCard() {},
     onNodeReports(node, items) {
+      const filed: string[] = []; // filled as rows are stored, so a later failure does not lose what was filed
       try {
         fastLane.noteReports(node, items);
-        notifier.onNodeReports(node, items);
+        notifier.onNodeReports(node, items, filed);
       } catch (err) {
         d.log(`telegram: reports from node ${node} were not relayed: ${msg(err)}`);
       }
+      return filed;
     },
-    centralSpeaks: () => (started ? sendable() && !!centralOf(d.reg.list()) : null),
+    centralSpeaks,
     onBrowserNeedsYou(note) {
       try {
         notifier.onBrowserNeedsYou(note);

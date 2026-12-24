@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, expect, test } from "bun:test";
 import { openNodesDb } from "../src/nodes/nodes.db.ts";
-import { handOver } from "../src/nodes/nodes.news.ts";
+import { handOver, setCentral } from "../src/nodes/nodes.news.ts";
 import { appendReport, bodyCutNote, listedAck, readSince, recordSeen } from "../src/nodes/nodes.outbox.ts";
 import { BODY_MAX, OUTBOX_ROW_CAP, PROGRESS_GAP_MS, REFS_MAX, REF_MAX, REPORT_BODY_MAX, REPORT_REPEAT_MS, RETENTION_DAYS, TITLE_MAX } from "../src/nodes/nodes.types.ts";
 import { joinRole } from "../src/nodes/nodes.role.ts";
@@ -151,6 +151,10 @@ test("a report keeps its thread through the outbox and an invalid thread is refu
 
 test("only a handed-over row goes out with tg central", () => {
   add("plain");
+  joinRole("n", { id: "p1", name: "P" });
+  setCentral(db, "p1", true);
   handOver(db, { text: "news" });
-  expect(readSince(db, { since: 0, limit: 10 }).items.map((i) => i.tg)).toEqual([undefined, "central"]);
+  expect(readSince(db, { since: 0, limit: 10, reader: "p1" }).items.map((i) => i.tg)).toEqual([undefined, "central"]);
+  expect(readSince(db, { since: 0, limit: 10, principalId: "p1" }).items[1]!.tg).toBe("central");
+  expect(readSince(db, { since: 0, limit: 10 }).items[1]!.tg).toBe("node");
 });

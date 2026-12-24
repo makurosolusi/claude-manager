@@ -94,6 +94,18 @@ test("onReports gets only newly stored reports, and a throwing hook is logged wi
   h.dispose();
 });
 
+test("the ids onReports files are receipted to the node", async () => {
+  addNode();
+  const h = startNodes({ notifyCommand: null, log: (l) => logs.push(l), spawn, notice: () => {}, withdraw: () => {}, onReports: (_node, items) => items.map((i) => i.id) });
+  await flush();
+  const written: string[] = [];
+  kids[0]!.stdin.write = (s: string) => void written.push(s);
+  kids[0]!.line(env([item(1, "progress")]));
+  await flush();
+  expect(written).toContain('{"took":["id-1"]}\n');
+  h.dispose();
+});
+
 test("an incompatible node gets a notice with the fix", async () => {
   addNode();
   const h = start();

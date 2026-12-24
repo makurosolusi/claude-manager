@@ -303,7 +303,7 @@ test("with a Central above, each report is handed over once and marked sent here
   news.close();
   expect(sent).toHaveLength(1);
   expect(sent[0]!.text).toContain("may I");
-  const items = readSince(db, { since: 0, limit: 100 }).items;
+  const items = readSince(db, { since: 0, limit: 100, reader: "p1" }).items;
   expect(items.filter((i) => i.tg === "central").map((i) => i.title)).toEqual(["wave 3 merged"]);
   expect(db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM outbox WHERE title = 'wave 3 merged' AND kind = 'done' AND tgSentAt IS NOT NULL").get()!.n).toBe(1);
 });
