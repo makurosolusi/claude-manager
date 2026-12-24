@@ -120,7 +120,7 @@ export async function writeSummary(rec: Pick<Recording, "note" | "segs">, d: Rec
   if (chars > REC_TEXT_MAX_CHARS) return { tooLong: true };
   try {
     const r = await oneshot({
-      prompt: promptOf(lines), systemPrompt: SUMMARY_SYSTEM_PROMPT, schema: SUMMARY_SCHEMA, model: d.config().tiers.work, budgetUsd: SUMMARY_BUDGET_USD,
+      purpose: "recording_summary", prompt: promptOf(lines), systemPrompt: SUMMARY_SYSTEM_PROMPT, schema: SUMMARY_SCHEMA, model: d.config().tiers.work, budgetUsd: SUMMARY_BUDGET_USD,
       timeoutMs: SUMMARY_TIMEOUT_MS, claudeBin: claudeCmd(d.claudeBin), run: d.run, signal: d.signal,
     });
     const summary = parseSummary(r.value, new Set(lines.flatMap((l) => (l.kind === "text" ? [l.n] : []))));

@@ -27,7 +27,17 @@ test("a helper's row in both languages, with no cost when none is known and no i
 });
 
 test("model calls and problems draw in both languages", () => {
-  const model: WorkItem = { kind: "model", id: "x", at: row.at, purpose: "Chat summary", model: "claude-haiku-4-5", costUsd: null, state: "unknown" };
+  const model: WorkItem = { kind: "model", id: "x", at: row.at, purpose: "memory_tidy", model: "claude-haiku-4-5", costUsd: null, state: "unknown" };
+  const failed: WorkItem = { ...model, state: "failed", why: "limit" };
+  const newer: WorkItem = { ...model, purpose: "from_a_newer_version", state: "failed", why: "new_reason" };
+  expect(html(failed)).toContain("A usage limit was reached");
+  expect(html(model)).toContain("Tidying the project&#x27;s memory");
+  for (const t of ["Other AI work", "Something went wrong"]) expect(html(newer)).toContain(t);
+  expect(html(newer)).not.toContain("newer_version");
+  setLang("id");
+  expect(html(failed)).toContain("Batas pemakaian tercapai");
+  expect(html(model)).toContain("Merapikan ingatan proyek");
+  setLang("en");
   const problem: WorkItem = { kind: "problem", id: "p", at: row.at, where: "host", text: "disk slow", times: 3 };
   expect(html(model)).toContain("Background AI call");
   expect(html(model)).toContain("Haiku");

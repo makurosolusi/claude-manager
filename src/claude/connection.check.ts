@@ -3,7 +3,7 @@ import { appDir } from "../app.paths.ts";
 import { writeSecretFile } from "./connection.file.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, OneshotError, type OneshotRun } from "./claude.oneshot.ts";
+import { BRAIN_RUN_ENV, defaultRun, logAiCall, ONESHOT_ENV, OneshotError, whyOf, type AiWhy, type OneshotRun } from "./claude.oneshot.ts";
 import { routeEnv } from "../gateway/gateway.env.ts";
 import { CliError } from "../cli.error.ts";
 import { resolveClaudeBin } from "./claude.bin.ts";
@@ -113,20 +113,26 @@ async function ping(entry: ConnEntry, o: PingOptions): Promise<TestResult> {
   const cwd = mkdtempSync(join(tmpdir(), "cm-conn-"));
   const fp = entryFp(entry);
   const started = performance.now();
-  const done = (ok: boolean, detail: string): TestResult => ({
-    ok, message: ok ? "Connected. Claude Code answered through this endpoint." : explain(detail), fp,
-    latencyMs: Math.round(performance.now() - started), errorClass: ok ? null : classify(detail),
-  });
+  const ended = logAiCall("connection_check", "", TEST_TIMEOUT_MS); // no --model: the answer names the one used
+  let envelope: { is_error?: boolean; result?: unknown; total_cost_usd?: unknown; modelUsage?: object } | undefined;
+  const done = (ok: boolean, detail: string, why: AiWhy | null = ok ? null : whyOf(detail)): TestResult => {
+    const cost = envelope?.total_cost_usd;
+    ended({ why, costUsd: typeof cost === "number" ? cost : null, model: Object.keys(envelope?.modelUsage ?? {})[0] });
+    return {
+      ok, message: ok ? "Connected. Claude Code answered through this endpoint." : explain(detail), fp,
+      latencyMs: Math.round(performance.now() - started), errorClass: ok ? null : classify(detail),
+    };
+  };
   try {
     const res = await (o.run ?? defaultRun)(argv, { cwd, env, stdin: "ping", timeoutMs: TEST_TIMEOUT_MS, ...(o.signal ? { signal: o.signal } : {}) });
-    let envelope: { is_error?: boolean; result?: unknown } | undefined;
     try {
       envelope = JSON.parse(res.stdout);
     } catch {
       envelope = undefined; // not JSON: the failure text below comes from stderr or the raw output
     }
     if (res.code === 0 && envelope && !envelope.is_error) return done(true, "");
-    return done(false, typeof envelope?.result === "string" ? envelope.result : res.stderr || res.stdout);
+    const detail = typeof envelope?.result === "string" ? envelope.result : res.stderr || res.stdout;
+    return done(false, detail, res.code === 0 && !envelope ? "bad_answer" : whyOf(detail));
   } catch (err) {
     return done(false, err instanceof OneshotError ? err.cause : (err as Error).message);
   } finally {

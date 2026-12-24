@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OneshotError, STREAM_GRACE_MS, oneshot, type OneshotRun } from "../src/claude/claude.oneshot.ts";
+import { readWork, workLogPath } from "../src/work/work.log.ts";
 import { scriptBin } from "./test.platform.ts";
 
 let dir: string;
@@ -35,7 +36,7 @@ function fake(stdout: unknown, exit = 0) {
   process.env.FAKE_STDOUT = typeof stdout === "string" ? stdout : JSON.stringify(stdout);
   process.env.FAKE_EXIT = String(exit);
 }
-const base = { prompt: "hello", systemPrompt: "SYS", schema: { type: "object" }, model: "m1", budgetUsd: 0.05, claudeBin: "" };
+const base = { purpose: "side_question" as const, prompt: "hello",systemPrompt: "SYS", schema: { type: "object" }, model: "m1", budgetUsd: 0.05, claudeBin: "" };
 const go = (extra = {}) => oneshot({ ...base, claudeBin: bin, ...extra });
 const injected = (stdout: object): OneshotRun => async () => ({ code: 0, stdout: JSON.stringify(stdout), stderr: "" });
 
@@ -101,6 +102,55 @@ describe("oneshot", () => {
     const noJson = await oneshot({ ...base, run: injected({ is_error: false, result: "nothing", total_cost_usd: 0.01 }) }).catch((x) => x);
     expect(noJson).toBeInstanceOf(OneshotError);
     expect(noJson.costUsd).toBe(0.01);
+  });
+
+  test("logs a start and an end line for one item, with purpose, model, time and cost", async () => {
+    rmSync(workLogPath(), { force: true });
+    let during: unknown;
+    const run: OneshotRun = async () => {
+      during = readWork()[0];
+      return { code: 0, stdout: JSON.stringify({ structured_output: { a: "SECRET-REPLY" }, total_cost_usd: 0.002 }), stderr: "" };
+    };
+    await oneshot({ ...base, prompt: "SECRET-PROMPT", run });
+    expect(during).toMatchObject({ kind: "model", purpose: "side_question", model: "m1", state: "running", costUsd: null });
+    const items = readWork();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ purpose: "side_question", model: "m1", state: "ok", costUsd: 0.002 });
+    expect((items[0] as { ms?: number }).ms).toBeGreaterThanOrEqual(0);
+    const text = readFileSync(workLogPath(), "utf8");
+    expect(text.trim().split("\n")).toHaveLength(2);
+    for (const secret of ["SECRET-PROMPT", "SECRET-REPLY", "SYS"]) expect(text).not.toContain(secret);
+  });
+
+  test("a failure keeps only its category, and an unreported cost is null", async () => {
+    const out = (code: number, stdout: string, stderr = ""): OneshotRun => async () => ({ code, stdout, stderr });
+    const cases: [OneshotRun, string][] = [
+      [out(1, "", "429 rate limit SECRET-ERR"), "limit"],
+      [out(1, JSON.stringify({ is_error: true, result: "401 invalid token SECRET-ERR" })), "signin"],
+      [out(0, "SECRET-ERR not json"), "bad_answer"],
+      [out(0, JSON.stringify({ result: "SECRET-ERR no value" })), "bad_answer"],
+      [async () => { throw new OneshotError("timed out after 45000 ms"); }, "timeout"],
+      [async () => { throw new Error("SECRET-ERR boom"); }, "other"],
+    ];
+    for (const [run, why] of cases) {
+      rmSync(workLogPath(), { force: true });
+      await expect(oneshot({ ...base, run })).rejects.toBeInstanceOf(OneshotError);
+      expect(readWork()).toEqual([expect.objectContaining({ state: "failed", why, costUsd: null })]);
+      expect(readFileSync(workLogPath(), "utf8")).not.toContain("SECRET-ERR");
+    }
+  });
+
+  test("a log that can't be written is reported and the call still succeeds", async () => {
+    rmSync(workLogPath(), { force: true });
+    mkdirSync(workLogPath(), { recursive: true });
+    const said = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await oneshot({ ...base, run: injected({ structured_output: { a: 1 } }) })).value).toEqual({ a: 1 });
+      expect(said.mock.calls[0]![0]).toContain("work log: could not write");
+    } finally {
+      said.mockRestore();
+      rmSync(workLogPath(), { recursive: true, force: true });
+    }
   });
 
   test("a timeout kills a grandchild holding stderr and returns within the grace period", async () => {

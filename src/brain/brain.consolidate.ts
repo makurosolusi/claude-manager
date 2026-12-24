@@ -158,7 +158,7 @@ export async function consolidateOf(key: string, nowMs: number, dryRun = false, 
   let costUsd: number;
   try {
     const r = await oneshot({
-      prompt: prompt(allowed), systemPrompt: RULES, schema: SCHEMA, budgetUsd: CONSOLIDATE_CALL_USD,
+      purpose: "memory_tidy", prompt: prompt(allowed), systemPrompt: RULES, schema: SCHEMA, budgetUsd: CONSOLIDATE_CALL_USD,
       model: deps.model ?? loadConfigSync().tiers.basic, claudeBin: deps.claudeBin ?? claudeCmd(DEFAULT_CLAUDE_BIN), run: deps.run,
     });
     ({ value, costUsd } = r);
