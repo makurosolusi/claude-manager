@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import type { SecretStoreStatus } from "../secrets/secrets.backend.ts";
 import type { HostHandler, HostHandlers } from "../host/host.socket.ts";
+import { closeAppsAllowed } from "./telegram.apps.ts";
 import { keyMatches, requireDashboardKey } from "./telegram.dashkey.ts";
 import type { TelegramServices } from "./telegram.host.ts";
 import type { NodeLinks } from "./telegram.nodes.link.ts";
@@ -81,7 +82,7 @@ function statusOf(c: VerbContext, withPair: boolean): TelegramStatus {
     lastPollAt: iso(s.poller.lastPollAt()), conflict: s.poller.conflict(), afk: c.afk(), testAt: s.store.get("testAt"),
     target: { pinned: c.settings().managerId, resolved: c.target() },
     remoteLinks: remoteLinks(c, botId),
-    closeApps: s.store.get("closeApps") === "on",
+    closeApps: closeAppsAllowed(s.store.get("closeApps")),
   };
 }
 
@@ -161,7 +162,7 @@ export function telegramVerbs(c: VerbContext): HostHandlers {
     "telegram.closeApps.set": (a) => {
       requireKey(a);
       if (typeof a?.on !== "boolean") throw new CliError("on must be true or false");
-      svc.store.set("closeApps", a.on ? "on" : null);
+      svc.store.set("closeApps", a.on ? "on" : "off");
       return status(true);
     },
     "telegram.afk": (a) => {

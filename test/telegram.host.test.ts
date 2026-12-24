@@ -9,7 +9,8 @@ import type { HandlerContext, HostHandlers } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import type { PairedOwner, TgStateKey } from "../src/telegram/telegram.contracts.ts";
-import { startTelegram, type ServiceWiring, type TelegramHost, type TelegramServices } from "../src/telegram/telegram.host.ts";
+import { startTelegram, type ServiceWiring, type TelegramHost, type TelegramHostDeps, type TelegramServices } from "../src/telegram/telegram.host.ts";
+import type { AppRow, AppsView } from "../src/server/machine.types.ts";
 import type { OutItem, TelegramSettings, TgApi } from "../src/telegram/telegram.types.ts";
 
 const CTX = {} as HandlerContext;
@@ -53,7 +54,7 @@ useTempHome();
 let host: TelegramHost | undefined;
 afterEach(() => host?.dispose());
 
-function start(o: { token?: string | null; paired?: boolean; offer?: boolean; hang?: boolean; slowMs?: number; realNotice?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean; handlers?: HostHandlers } = {}) {
+function start(o: { token?: string | null; paired?: boolean; offer?: boolean; hang?: boolean; slowMs?: number; realNotice?: boolean; managers?: ManagerRecord[]; settings?: Partial<TelegramSettings>; watching?: boolean; handlers?: HostHandlers; apps?: TelegramHostDeps["apps"] } = {}) {
   const f = fakes(o);
   const apiCalls: { method: string; params: unknown }[] = [];
   const api: TgApi = {
@@ -70,7 +71,7 @@ function start(o: { token?: string | null; paired?: boolean; offer?: boolean; ha
   host = startTelegram({
     reg: { list: () => o.managers ?? [], send: async (id, text, _uuid, from, _images, _by, so) => void sent.push({ id, text, from, ownerTry: so?.ownerTry }) },
     handlers: () => o.handlers ?? {}, watching: () => o.watching ?? false, log: () => undefined, osNotify: (t) => void os.push(t),
-    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY, changeNoticeMs: o.realNotice ? undefined : 30,
+    settings: () => ({ ...TELEGRAM_DEFAULTS, ...o.settings }), services: f.services, apiFor: () => api, secrets: async () => ["vault-secret-value"], dashboardKey: KEY, changeNoticeMs: o.realNotice ? undefined : 30, apps: o.apps,
   });
   return { ...f, host, apiCalls, sent, os };
 }
@@ -260,6 +261,21 @@ describe("telegram host: wiring", () => {
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]).toMatchObject({ id: "m1", from: "app", ownerTry: true }); // policy label stays "app"; only the spawn may try an exhausted connection
     expect(s.sent[0]!.text).toStartWith("[claude-manager] Message from the owner via Telegram");
+  });
+
+  test.each([
+    ["never chosen", null, ["apps.close"]],
+    ["off", "off", []],
+  ] as const)("/apps with the close-apps switch %s", async (_name, value, actions) => {
+    const idle: AppRow = { asn: "0x0-0x1", pid: 700, startedAt: "2026-12-01T00:00:00.000Z", bundleId: "com.example.foo", name: "Foo", memBytes: 2 ** 31, freedBytes: 2 ** 30, cpu: 0, procs: 1, idleMin: 180, protected: null, suggest: { score: 1, extraWorkers: 1, why: "idle" } };
+    const view: AppsView = { supported: true, apps: [idle], availableBytes: 2 ** 32, cap: 1, ratio: 1, activitySince: null, metric: "footprint", scannedAt: idle.startedAt };
+    const s = start({ apps: { platform: "darwin", scan: async () => view, quit: async () => { throw new Error("listing must not quit"); } } });
+    await s.host.ready;
+    if (value !== null) s.state.set("closeApps", value);
+    await s.wiring().poller.onUpdate({ update_id: 1, message: { message_id: 1, from: { id: 42, is_bot: false, first_name: "O" }, chat: { id: 42, type: "private" }, date: Date.now() / 1000, text: "/apps" } });
+    const reply = s.pushed.at(-1)!;
+    expect(reply.text).toContain("Foo · 2.0 GB");
+    expect((reply.buttons ?? []).flat().map((b) => b.callback_data.split(":")[0])).toEqual([...actions]);
   });
 
   test("the outbox is told the quiet hours from settings", () => {
