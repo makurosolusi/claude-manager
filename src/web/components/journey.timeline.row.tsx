@@ -26,7 +26,15 @@ export interface TimelineContext {
   hidePaths: boolean | undefined;
   renderDetails?: (row: TimelineRow) => ReactNode;
   onAskFor?: (row: TimelineRow) => (() => void) | undefined;
+  onOpen?: (row: TimelineRow) => void;
 }
+
+/**
+ * The columns of the dates, every row and every step: arrow, name, "started earlier", track, Ask. Only the name and the track
+ * flex, so a date falls at the same x everywhere. Nothing that uses it may have horizontal padding: it would move the track.
+ */
+export const timelineColumns = (ask: boolean): string =>
+  cn("grid min-w-0 items-center gap-x-1", ask ? "grid-cols-[1.5rem_minmax(0,1fr)_4rem_minmax(0,3fr)_4rem]" : "grid-cols-[1.5rem_minmax(0,1fr)_4rem_minmax(0,3fr)]");
 
 /** The pieces of a bar that fall in the span, as percents of it. */
 export function drawn(bar: TimelineBar, { span, now }: Pick<TimelineContext, "span" | "now">) {
@@ -36,15 +44,12 @@ export function drawn(bar: TimelineBar, { span, now }: Pick<TimelineContext, "sp
 }
 
 function Track({ bar, ctx }: { bar: TimelineBar; ctx: TimelineContext }) {
-  const earlier = bar.askedAt < ctx.span.from;
   return (
-    <span aria-hidden className="flex min-w-0 flex-1 items-center gap-1">
-      {earlier && (
-        <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-muted-foreground tabular-nums">
-          <ArrowLeft className="size-3" />{shortDay(bar.askedAt)}
-        </span>
-      )}
-      <span className="relative h-6 min-w-0 flex-1 rounded bg-muted/40">
+    <>
+      <span aria-hidden className="flex min-w-0 items-center justify-end gap-0.5 overflow-hidden text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+        {bar.askedAt < ctx.span.from && <><ArrowLeft className="size-3 shrink-0" />{shortDay(bar.askedAt)}</>}
+      </span>
+      <span aria-hidden className="relative h-6 min-w-0 rounded bg-muted/40">
         {drawn(bar, ctx).map((p) => {
           const Icon = STATE_ICON[p.state];
           const word = timelineStateWord(p.state);
@@ -66,7 +71,7 @@ function Track({ bar, ctx }: { bar: TimelineBar; ctx: TimelineContext }) {
         })}
         {includesNow(ctx.span, ctx.now) && <span data-today title={TIMELINE_WORDS().now} style={{ left: `${percent(ctx.now, ctx.span)}%` }} className="absolute -inset-y-1 w-px bg-primary" />}
       </span>
-    </span>
+    </>
   );
 }
 
@@ -87,6 +92,8 @@ export function TimelineRowView({ row, ctx, stepsOpen, detailsOpen, onSteps, onD
   const detailsId = useId();
   const name = taskText(row.title, ctx.hidePaths);
   const onAsk = ctx.onAskFor?.(row);
+  const columns = timelineColumns(!!ctx.onAskFor);
+  const details = ctx.onOpen ? undefined : ctx.renderDetails;
   const said = [barText(name, row), ...(row.askedAt < ctx.span.from ? [t.startedOn(shortDay(row.askedAt))] : [])].join(". ");
   const keys = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") onMove(e.key === "ArrowDown" ? 1 : -1);
@@ -96,25 +103,25 @@ export function TimelineRowView({ row, ctx, stepsOpen, detailsOpen, onSteps, onD
   };
   return (
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
-      <div className="flex min-w-0 items-center gap-1">
+      <div className={columns}>
         <button type="button" aria-label={t.steps(name)} aria-expanded={stepsOpen} aria-controls={stepsId} onClick={() => onSteps(!stepsOpen)}
           className={cn("flex size-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-surface-hover max-sm:size-11", FOCUS)}>
           <ChevronRight aria-hidden className={cn("size-4 text-muted-foreground motion-safe:transition-transform", stepsOpen && "rotate-90")} />
         </button>
-        <button type="button" ref={buttonRef} aria-label={said} aria-expanded={ctx.renderDetails ? detailsOpen : stepsOpen} aria-controls={ctx.renderDetails ? detailsId : stepsId}
-          onClick={() => (ctx.renderDetails ? onDetails(!detailsOpen) : onSteps(!stepsOpen))} onKeyDown={keys}
-          className={cn("flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1 py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
-          <span className="line-clamp-2 w-1/4 min-w-0 shrink-0 text-sm font-medium break-words">{name}</span>
+        <button type="button" ref={buttonRef} aria-label={said} aria-expanded={ctx.onOpen ? undefined : details ? detailsOpen : stepsOpen} aria-controls={ctx.onOpen ? undefined : details ? detailsId : stepsId}
+          onClick={() => (ctx.onOpen ? ctx.onOpen(row) : details ? onDetails(!detailsOpen) : onSteps(!stepsOpen))} onKeyDown={keys}
+          className={cn("col-span-3 grid min-h-11 min-w-0 cursor-pointer grid-cols-subgrid items-center rounded-md py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
+          <span className="line-clamp-2 min-w-0 text-sm font-medium break-words">{name}</span>
           <Track bar={row} ctx={ctx} />
         </button>
-        {onAsk && <Button type="button" size="xs" variant="outline" className="shrink-0 max-sm:h-11 max-sm:min-w-11" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(row.id, row.title); onAsk(); }}>{REQUEST_WORDS().ask}</Button>}
+        {onAsk && <Button type="button" size="xs" variant="outline" className="min-w-0 max-sm:h-11 max-sm:min-w-11" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(row.id, row.title); onAsk(); }}>{REQUEST_WORDS().ask}</Button>}
       </div>
       <div id={stepsId} hidden={!stepsOpen} className="min-w-0">
         {stepsOpen && (
           <ul className="flex min-w-0 flex-col">
             {row.steps.map((s) => (
-              <li key={s.id} className="flex min-w-0 items-center gap-2 py-1 pl-7 pr-1">
-                <span aria-hidden className="line-clamp-2 w-1/4 min-w-0 shrink-0 text-xs break-words text-muted-foreground">{taskText(s.title, ctx.hidePaths)}</span>
+              <li key={s.id} className={cn(columns, "py-1")}>
+                <span aria-hidden className="col-start-2 line-clamp-2 min-w-0 pl-2 text-xs break-words text-muted-foreground">{taskText(s.title, ctx.hidePaths)}</span>
                 <span className="sr-only">{barText(taskText(s.title, ctx.hidePaths), s)}</span>
                 <Track bar={s} ctx={ctx} />
               </li>
@@ -124,9 +131,9 @@ export function TimelineRowView({ row, ctx, stepsOpen, detailsOpen, onSteps, onD
           </ul>
         )}
       </div>
-      {ctx.renderDetails && (
+      {details && (
         <div id={detailsId} hidden={!detailsOpen} className="min-w-0 rounded-md border">
-          {detailsOpen && ctx.renderDetails(row)}
+          {detailsOpen && details(row)}
         </div>
       )}
     </li>

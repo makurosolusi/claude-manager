@@ -23,6 +23,8 @@ export const TIMELINE_WORDS = words(
     failed: "Couldn't load the timeline.",
     notRecorded: "Past approvals and chat failures are not recorded.",
     since: (date: string) => `History exists since ${date}.`,
+    created: "Created", openProject: "Open project", openProjectNamed: (name: string) => `Open project ${name}`,
+    counts: (first: string, asked: number, finished: number, open: number) => `${first} ${fmtInt(asked)} · Finished ${fmtInt(finished)} · Still open ${fmtInt(open)}`,
   },
   {
     scale: { day: "Hari", week: "Minggu", month: "Bulan" }, scaleLabel: "Skala waktu",
@@ -40,6 +42,8 @@ export const TIMELINE_WORDS = words(
     failed: "Garis waktu tidak bisa dimuat.",
     notRecorded: "Persetujuan dan kegagalan chat yang sudah lewat tidak tercatat.",
     since: (date) => `Riwayat ada sejak ${date}.`,
+    created: "Dibuat", openProject: "Buka proyek", openProjectNamed: (name) => `Buka proyek ${name}`,
+    counts: (first, asked, finished, open) => `${first} ${fmtInt(asked)} · Selesai ${fmtInt(finished)} · Belum selesai ${fmtInt(open)}`,
   },
 );
 

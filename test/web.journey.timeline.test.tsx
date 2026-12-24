@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { JourneyTimeline } from "../src/web/components/journey.timeline.view.tsx";
+import { JourneyTimeline, type JourneyTimelineProps } from "../src/web/components/journey.timeline.view.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { daysIn, percent, spanOf, step, ticks } from "../src/web/lib/journey.timeline.scale.ts";
 import { installTinyDom, press, tinyBox }from "./tiny.dom.helpers.ts";
@@ -95,10 +95,10 @@ function serve(...pages: (TimelinePage | "fail")[]): string[] {
   }) as unknown as typeof fetch;
   return asked;
 }
-async function mount(): Promise<HTMLElement> {
+async function mount(over: Partial<JourneyTimelineProps> = {}): Promise<HTMLElement> {
   const box = tinyBox();
   root = createRoot(box);
-  flushSync(() => root!.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "week", at: null }, onRange: () => {}, hidePaths: true })));
+  flushSync(() => root!.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "week", at: null }, onRange: () => {}, hidePaths: true, ...over })));
   await settle();
   return box;
 }
@@ -133,6 +133,32 @@ describe("view", () => {
     expect(box.textContent).toContain("2 more steps not shown");
     await key(first!, "ArrowLeft");
     expect(box.textContent).not.toContain("A small step");
+  });
+
+  test("dates, an earlier start, a row with Ask and a step share one grid template", async () => {
+    const asked = NOW - 30 * 24 * HOUR;
+    serve(page({ rows: [row(1, { askedAt: asked, steps: [row(9)] }), row(2)] }));
+    const box = await mount({ onAskFor: (r) => (r.id === 2 ? () => {} : undefined) });
+    await key(rowButtons(box)[0]!, "ArrowRight");
+    const grids = byAttr(box, "class", (v) => v.includes("grid-cols-[")).map((n) => n.getAttribute!("class")!.match(/grid-cols-\[[^\]]+\]/)![0]);
+    expect(grids).toHaveLength(4); // dates, two rows, one step
+    expect(new Set(grids).size).toBe(1);
+    expect(grids[0]!.endsWith("_4rem]")).toBe(true);
+  });
+
+  test("with onOpen a row press hands the row over, and the arrow still opens the steps", async () => {
+    serve(page({ rows: [row(1, { steps: [row(9, { title: "A small step" })] })] }));
+    const opened: number[] = [];
+    const box = await mount({ onOpen: (r) => opened.push(r.id) });
+    const main = rowButtons(box)[0]!;
+    propsOf(main).onClick!();
+    await settle();
+    expect(opened).toEqual([1]);
+    expect(main.getAttribute!("aria-expanded")).toBeFalsy();
+    expect(box.textContent).not.toContain("A small step");
+    propsOf(byAttr(box, "aria-label", (v) => v === "Steps: Request 1")[0]!).onClick!();
+    await settle();
+    expect(box.textContent).toContain("A small step");
   });
 
   test("a narrow box lists the changes per day instead of bars, and keeps unfinished rows without a change", async () => {

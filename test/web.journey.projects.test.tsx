@@ -1,0 +1,111 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import type { TimelineProject } from "../src/tasks/timeline.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { JourneyProjects, type JourneyProjectsProps } from "../src/web/components/journey.timeline.projects.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+
+const project = (n: number, over: Partial<TimelineProject> = {}): TimelineProject => ({ place: { root: `/p${n}`, name: `Project ${n}` }, asked: 3, finished: 2, open: 1, ...over });
+const SEVEN = [project(0, { asked: 0, finished: 0, open: 0 }), ...[1, 2, 3, 4, 5, 6].map((n) => project(n))];
+
+type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null; textContent: string };
+const all = (n: Node, hit: (n: Node) => boolean): Node[] => [...(hit(n) ? [n] : []), ...n.childNodes.flatMap((c) => all(c, hit))];
+const toggles = (box: HTMLElement) => all(box as unknown as Node, (n) => !!n.getAttribute?.("aria-controls") && n.textContent.startsWith("Project "));
+const openNames = (box: HTMLElement) => toggles(box).filter((n) => n.getAttribute!("aria-expanded") === "true").map((n) => n.textContent.match(/^Project \d/)![0]);
+const click = (n: Node) => (Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onClick: () => void }).onClick();
+
+const realFetch = globalThis.fetch;
+let restore = () => {};
+const proto = () => Object.getPrototypeOf(tinyBox()) as { getBoundingClientRect: () => { width: number } };
+let realRect: () => { width: number };
+beforeAll(() => {
+  restore = installTinyDom();
+  realRect = proto().getBoundingClientRect;
+  proto().getBoundingClientRect = () => ({ width: 900 });
+});
+afterAll(async () => {
+  await Bun.sleep(20); // React's scheduler still looks at `window` once after the last unmount
+  proto().getBoundingClientRect = realRect;
+  restore();
+});
+let root: Root | null = null;
+afterEach(() => {
+  root?.unmount();
+  root = null;
+  resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch;
+});
+
+const settle = async () => { await Bun.sleep(20); flushSync(() => {}); };
+/** Answers each read of the project list from `lists` in turn, the last one again; "fail" is a lost connection. Returns the timelines read. */
+function serve(...lists: (TimelineProject[] | "fail")[]): string[] {
+  const timelines: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    if (url === "/api/session") return Response.json({ token: "tok" });
+    const asked = new URL(url, "http://x");
+    if (!asked.pathname.endsWith("/projects")) {
+      timelines.push(asked.searchParams.get("project")!);
+      return Response.json({ place: { root: "/p", name: "p" }, rows: [], next: null, knownFrom: null });
+    }
+    const next = lists.length > 1 ? lists.shift()! : lists[0]!;
+    if (next === "fail") throw new TypeError("Failed to fetch");
+    return Response.json({ projects: next });
+  }) as unknown as typeof fetch;
+  return timelines;
+}
+async function render(over: Partial<JourneyProjectsProps> = {}): Promise<void> {
+  flushSync(() => root!.render(createElement(JourneyProjects, { kind: "requests", range: { scale: "week", at: null }, onRange: () => {}, hidePaths: true, ...over })));
+  await settle();
+}
+async function mount(over: Partial<JourneyProjectsProps> = {}): Promise<HTMLElement> {
+  const box = tinyBox();
+  root = createRoot(box);
+  await render(over);
+  return box;
+}
+
+describe("all projects", () => {
+  test("each project says its counts, in both languages and by kind, with a link when there is one", async () => {
+    serve([project(1)]);
+    const box = await mount({ projectHref: (p) => `#/p${p.root}` });
+    expect(box.textContent).toContain("Asked 3 · Finished 2 · Still open 1");
+    expect(box.textContent).toContain("Open project");
+    setCurrentLang("id");
+    await render();
+    expect(box.textContent).toContain("Diminta 3 · Selesai 2 · Belum selesai 1");
+    expect(box.textContent).not.toContain("Buka proyek");
+    await render({ kind: "tasks" });
+    expect(box.textContent).toContain("Dibuat 3 · Selesai 2 · Belum selesai 1");
+  });
+
+  test("the first five with activity start open; only open ones are read; one control row", async () => {
+    const timelines = serve(SEVEN);
+    const box = await mount();
+    expect(openNames(box)).toEqual(["Project 1", "Project 2", "Project 3", "Project 4", "Project 5"]);
+    expect(timelines.sort()).toEqual(["/p1", "/p2", "/p3", "/p4", "/p5"]);
+    expect(all(box as unknown as Node, (n) => n.getAttribute?.("aria-label") === "Time scale")).toHaveLength(1);
+  });
+
+  test("the owner's opening and closing stays after a new read, in a new order", async () => {
+    serve(SEVEN, [...SEVEN].reverse());
+    const box = await mount();
+    click(toggles(box)[1]!); // closes Project 1
+    click(toggles(box)[6]!); // opens Project 6
+    await settle();
+    await render({ range: { scale: "month", at: null } });
+    expect(openNames(box).sort()).toEqual(["Project 2", "Project 3", "Project 4", "Project 5", "Project 6"]);
+  });
+
+  test("a failed read offers Retry and never claims nothing happened; then an empty answer says so", async () => {
+    serve("fail", []);
+    const box = await mount();
+    expect(box.textContent).toContain("Couldn't load the timeline.");
+    expect(box.textContent).not.toContain("Nothing happened");
+    press(box, "Try again");
+    await settle();
+    expect(box.textContent).toContain("Nothing happened here in this range.");
+    expect(box.textContent).not.toContain("Couldn't load");
+  });
+});
