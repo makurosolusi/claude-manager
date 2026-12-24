@@ -84,6 +84,7 @@ import { updateRunModule } from "./update.run.api.ts";
 import { rebindModule } from "./dashboard.rebind.api.ts";
 import { terminalModule } from "./terminal.api.ts";
 import { workersModule } from "./workers.api.ts";
+import { workModule } from "./work.api.ts";
 import { workspaceModule } from "./workspace.api.ts";
 import { changesModule } from "./workspace.changes.api.ts";
 import { revealModule } from "./files.reveal.api.ts";
@@ -139,6 +140,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   teamSpendModule, // /api/usage/teams (exact path, read-only)
   speechUsageModule, // /api/usage/speech (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
+  workModule, // /api/work and /api/work/steps (exact paths, read-only)
   learningModule, // /api/learning (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
   jobsModule, // /api/jobs (own prefix, no overlap)

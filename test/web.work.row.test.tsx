@@ -1,0 +1,44 @@
+import { afterEach, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang as setLang } from "../src/lang/lang.ts";
+import { StepList } from "../src/web/components/work.panel.tsx";
+import { WorkRow } from "../src/web/components/work.row.tsx";
+import type { WorkItem } from "../src/work/work.types.ts";
+
+afterEach(() => setLang("en"));
+
+const row: WorkItem = {
+  kind: "work", id: "a:h1:2026-12-20", at: "2026-12-20T10:00:00.000Z", firstAt: "2026-12-20T09:00:00.000Z", day: "2026-12-20", sessionId: "s1", agentId: "h1",
+  who: "coder", title: "Fix the cart", task: "T-7", project: "shop", counts: { commands: 12, files: 5, web: 2, helpers: 0, other: 0 }, costUsd: null,
+};
+const html = (item: WorkItem) => renderToStaticMarkup(createElement(WorkRow, { item, onOpen: () => {} }));
+
+test("a helper's row in both languages, with no cost when none is known and no ids on screen", () => {
+  const en = html(row);
+  for (const t of ["Helper", "Fix the cart", "T-7", "12 commands, 5 file actions, 2 web", "Last active"]) expect(en).toContain(t);
+  expect(en).not.toContain("$");
+  expect(en).not.toContain("Running");
+  expect(en).not.toContain("a:h1");
+  expect(html({ ...row, costUsd: 1.5 })).toContain("$1.50");
+  setLang("id");
+  const id = html({ ...row, failed: 1 });
+  for (const t of ["Pembantu", "12 perintah, 5 aksi file, 2 web", "Terakhir aktif", "1 gagal"]) expect(id).toContain(t);
+});
+
+test("model calls and problems draw in both languages", () => {
+  const model: WorkItem = { kind: "model", id: "x", at: row.at, purpose: "Chat summary", model: "claude-haiku-4-5", costUsd: null, state: "unknown" };
+  const problem: WorkItem = { kind: "problem", id: "p", at: row.at, where: "host", text: "disk slow", times: 3 };
+  expect(html(model)).toContain("Background AI call");
+  expect(html(model)).toContain("Haiku");
+  expect(html(problem)).toContain("Small problem, 3 times");
+  setLang("id");
+  expect(html(model)).toContain("Hasil tidak diketahui");
+  expect(html(problem)).toContain("Kendala kecil, 3 kali");
+});
+
+test("steps are named in plain words", () => {
+  setLang("id");
+  const out = renderToStaticMarkup(createElement(StepList, { steps: [{ id: "1", at: row.at, tool: "Bash", command: "bun test", failed: true }, { id: "2", at: row.at, tool: "mcp__notes__add" }] }));
+  for (const t of ["Menjalankan perintah", "bun test", "Gagal", "Memakai notes add"]) expect(out).toContain(t);
+});

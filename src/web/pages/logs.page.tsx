@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { words } from "../../lang/lang.ts";
 import { ActivityAll } from "@/components/activity.all.tsx";
 import { AnswersLog } from "@/components/answers.log.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -13,8 +14,13 @@ import { rangeParam, type Range } from "@/lib/range.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
 export const LOGS_PATH = "/logs";
+const WORK = words(
+  { label: "Work", line: "Who worked on what, and each step they took." },
+  { label: "Pekerjaan", line: "Siapa mengerjakan apa, dan setiap langkahnya." },
+);
 const SOURCES = [
-  ["all", "All", "Everything, newest first: what happened, decisions, your answers and reminders."],
+  ["all", "All", "Everything, newest first: work, what happened, decisions, your answers and reminders."],
+  ["work", "Work", "Who worked on what, and each step they took."],
   ["notices", "What happened", "What your agents did, in plain sentences, newest first."],
   ["decisions", "Manager decisions", "What managers decided on their own, and why."],
   ["answers", "Your answers", "Approvals and requests you answered."],
@@ -48,7 +54,7 @@ export function LogSources({ source, range }: { source: LogSource; range: Range 
         <a key={id} href={hashHref(LOGS_PATH, { source: id === "all" ? undefined : id, range: source === "notices" ? rangeParam(range) : undefined })} aria-current={source === id ? "page" : undefined}
           className={cn("inline-flex min-h-11 shrink-0 items-center rounded-t-md px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
             source === id ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
-          {label}
+          {id === "work" ? WORK().label : label}
         </a>
       ))}
     </nav>
@@ -64,12 +70,13 @@ function Answers({ tick }: { tick: number }) {
 /** `#/logs`: the one place for records, with a switch for what happened, manager decisions and your answers. The only page that reads the notices count. */
 export function LogsPage(props: PageProps) {
   const source = logSource(props.params);
-  const purpose = SOURCES.find(([id]) => id === source)![2];
+  const purpose = source === "work" ? WORK().line : SOURCES.find(([id]) => id === source)![2];
   return (
     <div className="flex flex-col gap-4">
       <PageHeader icon={NAV_ICON.logs} title="Activity" description={purpose} />
       <LogSources source={source} range={props.range} />
       {source === "all" && <ActivityAll tick={props.dataVersion} />}
+      {source === "work" && <ActivityAll key="work" only="work" tick={props.dataVersion} />}
       {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} extra={{ source: "notices" }} seen />}
       {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
       {source === "answers" && <Answers tick={props.dataVersion} />}
