@@ -25,7 +25,8 @@ export function dayCounts(rows: readonly RequestRow[]): string[] {
   const parts: [number, (n: number) => string][] = [
     [rows.length, t.requests],
     [count((r) => r.state === "done"), t.done],
-    [count((r) => r.state === "working" || r.state === "checking"), t.running],
+    [count((r) => r.state === "working"), t.running],
+    [count((r) => r.state === "checking"), t.toCheck],
     [count((r) => r.state === "waiting"), t.waiting],
   ];
   return parts.filter(([n]) => n > 0).map(([n, say]) => say(n));
@@ -38,6 +39,19 @@ export function Fold({ open, onToggle, children, controls }: { open: boolean; on
       <ChevronRight aria-hidden className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground max-sm:mt-0 motion-safe:transition-transform", open && "rotate-90")} />
       <span className="min-w-0 flex-1 break-words">{children}</span>
     </button>
+  );
+}
+
+/** A day of a filtered list: always open, without the talks. */
+export function MatchDay({ day, rows, ctx }: { day: string; rows: readonly RequestRow[]; ctx: RowContext }) {
+  return (
+    <section className="flex min-w-0 flex-col">
+      <h3 className="py-1">
+        <span className="text-xs font-semibold">{dayName(day, ctx.now)}</span>
+        <span className="text-xs text-muted-foreground">{` · ${REQUEST_WORDS().requests(rows.length)}`}</span>
+      </h3>
+      <ul className="flex flex-col">{rows.map((r) => <Row key={r.key} row={r} list={day} ctx={ctx} />)}</ul>
+    </section>
   );
 }
 

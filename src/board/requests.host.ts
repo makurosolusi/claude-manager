@@ -159,10 +159,11 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
   }
   const next = taken < all.length ? String(all[taken - 1]!.at) : null;
   if (a.before !== undefined) return { days, next };
-  const openIds = new Set(db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE project = ? AND ${OWNER_REQUEST}`)
-    .all(a.project).filter((t) => isOpen(t.status)).map((t) => t.id));
+  const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE project = ? AND ${OWNER_REQUEST}`).all(a.project);
+  const openIds = new Set(statuses.filter((t) => isOpen(t.status)).map((t) => t.id));
   const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && openIds.has(e.id))).map(row);
-  return { days, next, ...(openEarlier.length ? { openEarlier } : {}) };
+  const closed = { done: statuses.filter((t) => t.status === "done").length, cancelled: statuses.filter((t) => t.status === "cancelled").length };
+  return { days, next, closed, ...(openEarlier.length ? { openEarlier } : {}) };
 }
 
 /** `tasks.request`: one request's journey and his messages on it, oldest first. */

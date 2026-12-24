@@ -18,5 +18,5 @@ export interface RequestRow {
 }
 export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
 export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz
-export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[] } // first page only
+export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[]; closed?: { done: number; cancelled: number } } // the optional two: first page only
 export interface RequestDetail { journey: Journey; messages: { managerId: string; at: number; text: string }[]; decisions?: RequestDecision[]; result?: string|null }
