@@ -15,6 +15,8 @@ export interface TasksListArgs {
   limit?: number;
   /** `"<updatedAt>:<id>"` from the previous page's `next`. */
   cursor?: string;
+  /** Leaves out hidden projects (the all-projects page). */
+  visible?: true;
 }
 
 /** The task filed from one owner message, with the commits of its runs. */
@@ -22,8 +24,8 @@ export interface MessageTask { uuid: string; taskId: number; status: TaskStatus;
 
 /** The reads of "Your requests", served by the board (board.host.ts), which holds each chat's live state. `HostVerbs` extends this. */
 export interface RequestsVerbs {
-  /** Every request the owner gave in the project (a DB key), in whole days of `tz`; `before` is the previous page's `next`. */
-  "tasks.requests": { args: { project: string; tz: string; before?: string }; result: RequestsPage };
+  /** Every request the owner gave in the project (a DB key), or with `all` in every project not hidden, in whole days of `tz`; `before` is the previous page's `next`. */
+  "tasks.requests": { args: { project?: string; all?: true; tz: string; before?: string }; result: RequestsPage };
   /** One owner request's journey and messages; 404 for any other task. */
   "tasks.request": { args: { id: number }; result: RequestDetail };
 }

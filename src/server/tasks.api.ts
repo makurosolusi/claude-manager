@@ -72,7 +72,7 @@ function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
   const docs = q.get("docs");
   if (docs && docs !== "only" && docs !== "hide") return fail("docs must be only or hide");
   const pick = (k: string) => q.get(k)?.slice(0, ID_MAX) || undefined;
-  return { limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), docs: docs || undefined, cursor: cursor || undefined };
+  return { limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), docs: docs || undefined, cursor: cursor || undefined, visible: q.get("visible") === "1" || undefined };
 }
 
 function readPlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {
@@ -93,9 +93,9 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
     const project = projectParam(q.get("project"));
     const tz = q.get("tz")?.slice(0, ID_MAX);
     const before = q.get("before") ?? undefined;
-    if (!project) return fail("project: required");
+    if (!project && q.get("all") !== "1") return fail("project: required, or all=1");
     if (!tz) return fail("tz: required, a time zone such as Asia/Makassar");
-    return { verb: "tasks.requests", args: { project, tz, before } };
+    return { verb: "tasks.requests", args: project ? { project, tz, before } : { all: true, tz, before } };
   }
   const request = REQUEST_ITEM.exec(path);
   if (request) return { verb: "tasks.request", args: { id: Number(request[1]) } };

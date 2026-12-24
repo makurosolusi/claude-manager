@@ -1,4 +1,6 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { projectScopes } from "../board/project.scope.ts";
+import { loadConfigSync } from "../config/config.store.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
@@ -140,9 +142,10 @@ export function parseCursor(c: string): { at: number; id: number } | null {
 }
 
 /** WHERE clause and binds of the list filters; `withStatus` false leaves out the status filter (for the per-status counts). */
-function filters(a: TasksListArgs, withStatus: boolean): { sql: string; binds: SQLQueryBindings[] } {
+function filters(a: TasksListArgs, withStatus: boolean, shown: string | null): { sql: string; binds: SQLQueryBindings[] } {
   const w: string[] = [];
   const binds: SQLQueryBindings[] = [];
+  if (shown !== null) { w.push("t.project IN (SELECT value FROM json_each(?))"); binds.push(shown); }
   if (a.project) { w.push("t.project = ?"); binds.push(a.project); }
   if (a.managerId) { w.push("t.manager_id = ?"); binds.push(a.managerId); }
   if (a.agent) { w.push("(t.assignee_name = ? OR t.assignee_role = ?)"); binds.push(a.agent, a.agent); }
@@ -159,7 +162,9 @@ function filters(a: TasksListArgs, withStatus: boolean): { sql: string; binds: S
  */
 export function listTasks(db: Database, a: TasksListArgs): TaskPage {
   const limit = Math.min(TASKS_PAGE_MAX, Math.max(1, a.limit ?? TASKS_PAGE_DEFAULT));
-  const f = filters(a, true);
+  // The keys of the projects that are not hidden, as one JSON array; null when the list is not limited to them.
+  const shown = a.visible ? JSON.stringify(projectScopes(db, { all: true }, loadConfigSync().hiddenProjects ?? []).flatMap((s) => s.keys)) : null;
+  const f = filters(a, true, shown);
   const cur = a.cursor ? parseCursor(a.cursor) : null;
   if (a.cursor && !cur) throw new Error(`tasks.list: bad cursor "${a.cursor}"`);
   const keyset = cur ? " AND (t.updated_at < ? OR (t.updated_at = ? AND t.id < ?))" : "";
@@ -177,7 +182,7 @@ export function listTasks(db: Database, a: TasksListArgs): TaskPage {
     return { ...rowTask(r), agentIds: ids.some((id) => shared.has(id)) ? [] : ids, lastRun: lastRun ? JSON.parse(lastRun) : null } as TaskListItem;
   });
   const last = items.at(-1);
-  const c = filters(a, false);
+  const c = filters(a, false, shown);
   const counts = emptyCounts();
   for (const r of db.query<{ status: TaskStatus; n: number }, SQLQueryBindings[]>(`SELECT t.status, COUNT(*) AS n FROM tasks t WHERE ${c.sql} GROUP BY t.status`).all(...c.binds)) counts[r.status] = r.n;
   return { items, next: rows.length > limit && last ? `${last.updatedAt}:${last.id}` : null, counts };

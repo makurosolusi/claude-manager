@@ -3,14 +3,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { startBoard, type BoardReg } from "../src/board/board.host.ts";
 import { PAGE_ROWS_MIN } from "../src/board/requests.host.ts";
+import { applyConfig } from "../src/config/config.apply.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import { hiddenBuild } from "../src/projects/projects.hidden.ts";
 import { makeTasksModule } from "../src/server/tasks.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { stripPointing } from "../src/tasks/pointing.line.ts";
 import type { RequestDetail, RequestsPage } from "../src/tasks/requests.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows, pruneInbox } from "../src/tasks/tasks.inbox.ts";
-import { addHistory, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { addHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { useTempHome } from "./test.home.ts";
 
 const home = useTempHome();
@@ -158,6 +160,55 @@ describe("tasks.requests", () => {
   test("a bad time zone or before is a 400", async () => {
     const s = setup();
     for (const bad of [{ tz: "Mars/Base" }, { tz: "" }, { before: "yesterday" }]) await expect(s.page(bad)).rejects.toMatchObject({ reason: "invalid" });
+  });
+
+  test("all projects page without gap or repeat", async () => {
+    const s = setup();
+    for (let day = 0; day < 8; day++) for (let i = 0; i < 9; i++) s.ask(`request ${day} number ${i}`, NOW - day * DAY - i * 60_000, LIVE, `-p${i % 3}`);
+    const read = (before?: string | null) => s.call<RequestsPage>("tasks.requests", { all: true, tz: "UTC", ...(before ? { before } : {}) });
+    const first = await read();
+    const second = await read(first.next);
+    expect(second.next).toBeNull();
+    const all = [...keys(first), ...keys(second)];
+    expect(all).toHaveLength(72);
+    expect(new Set(all).size).toBe(72);
+    expect(first.openEarlier).toHaveLength(36);
+    expect(first.days[0]!.rows[0]!.place).toEqual({ root: "/p", name: "p" });
+    expect((await s.page({ project: "-p1" })).days[0]!.rows[0]).not.toHaveProperty("place");
+  });
+
+  test("hidden project never appears", async () => {
+    const s = setup();
+    s.ask("shown in the open", NOW);
+    const secret = fileRows({ db: s.db, now: () => NOW }, {
+      ids: [capture(s.db, { managerId: LIVE, project: "-hidden", cwd: "/hidden", uuid: "h1", text: "keep away", channel: "web" }, NOW).id!], action: "task", title: "keep this away",force: true, by: "manager:test",
+    }).task!;
+    capture(s.db, { managerId: LIVE, project: "-hidden", cwd: "/hidden", uuid: "h2", text: "not yet filed", channel: "web" }, NOW);
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [secret.id]);
+    await applyConfig(hiddenBuild(["/hidden"]));
+    const p = await s.call<RequestsPage>("tasks.requests", { all: true, tz: "UTC" });
+    expect(keys(p)).toEqual(["T:1"]);
+    expect(p.closed).toEqual({ done: 0, cancelled: 0 });
+    expect(listTasks(s.db, { visible: true }).items.map((t) => t.title)).toEqual(["shown in the open"]);
+    expect(listTasks(s.db, { visible: true }).counts.done).toBe(0);
+    expect(listTasks(s.db, {}).items).toHaveLength(2);
+  });
+
+  test("two spellings are one project", async () => {
+    const s = setup();
+    s.ask("typed with capitals", NOW - 1000, LIVE, "-Work-App");
+    s.ask("typed without any", NOW, LIVE, "-work-app");
+    const one = await s.page({ project: "-work-app" });
+    const all = await s.call<RequestsPage>("tasks.requests", { all: true, tz: "UTC" });
+    const merged = process.platform === "darwin" || process.platform === "win32";
+    expect(keys(one)).toEqual(merged ? ["T:2", "T:1"] : ["T:2"]);
+    if (merged) expect(new Set(all.days[0]!.rows.map((r) => r.place)).size).toBe(1);
+  });
+
+  test("no project and no all is a 400", async () => {
+    const s = setup();
+    s.ask("anything at all", NOW);
+    for (const args of [{}, { all: false }, { all: "1" }, { project: "", all: true }]) await expect(s.call("tasks.requests", { tz: "UTC", ...args })).rejects.toMatchObject({ reason: "invalid" });
   });
 
   test("over HTTP: the project key, a required tz, and privacy mode masks paths", async () => {

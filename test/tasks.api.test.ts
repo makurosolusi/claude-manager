@@ -68,10 +68,34 @@ describe("GET /api/tasks", () => {
     expect(sent[0]).toEqual({ verb: "tasks.analytics", args: { since: 1000, project: "p" } });
     expect((await get(mod, "/api/tasks/analytics?since=x")).status).toBe(400);
   });
+  test("requests takes all=1 only without a project; visible=1 limits the list", async () => {
+    const { sent, mod } = fakeHost(() => ({ items: [], next: null, counts: {} }));
+    await get(mod, "/api/tasks/requests?all=1&tz=UTC");
+    await get(mod, "/api/tasks/requests?all=1&project=p&tz=UTC");
+    await get(mod, "/api/tasks?visible=1");
+    expect(sent.map((s) => [s.args.all, s.args.project, s.args.visible])).toEqual([[true, undefined, undefined], [undefined, "p", undefined], [undefined, undefined, true]]);
+    expect((await get(mod, "/api/tasks/requests?tz=UTC")).status).toBe(400);
+    expect((await get(mod, "/api/tasks/requests?all=0&tz=UTC")).status).toBe(400);
+    expect(sent).toHaveLength(3);
+  });
+  test("all=1 masks paths in privacy mode", async () => {
+    const root = "/Volumes/work/acme-secret/app";
+    const row = { key: "T:1", place: { root, name: "app" } };
+    const { mod } = fakeHost(() => ({ days: [{ day: "2026-12-25", rows: [row], talks: [] }], next: null }));
+    const read = async () => (await get(mod, "/api/tasks/requests?all=1&tz=UTC")).text();
+    expect(await read()).toContain(root);
+    setPrivacy(true);
+    const masked = await read();
+    expect(masked).toContain('"name":"app"');
+    expect(masked).not.toContain("acme-secret");
+    setPrivacy(false);
+  });
   test("403 without a token or on a read-only dashboard, and the host is never asked", async () => {
     const { sent, mod } = fakeHost();
-    expect((await get(mod, "/api/tasks", RW, {})).status).toBe(403);
-    expect((await get(mod, "/api/tasks", RO)).status).toBe(403);
+    for (const path of ["/api/tasks", "/api/tasks/requests?all=1&tz=UTC", "/api/tasks?visible=1"]) {
+      expect((await get(mod, path, RW, {})).status).toBe(403);
+      expect((await get(mod, path, RO)).status).toBe(403);
+    }
     expect(sent).toEqual([]);
   });
   test("host 404 passes through; host down is 503, and 200 + hostDown through the API wrapper", async () => {
