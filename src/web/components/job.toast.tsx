@@ -1,10 +1,11 @@
+import { useEffect, useState } from "react";
 import { CircleCheck } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import type { JobDone } from "@/components/job.form.tsx";
 import { hostState } from "@/lib/system.status.ts";
 import { Toast } from "@/components/toaster.tsx";
-import { useApi } from "@/lib/api.client.ts";
+import { getJson } from "@/lib/api.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { browserTimeZone, fmtRun } from "@/lib/job.schedule.ts";
 import { jobSubject, kindLabel, runNowDone } from "@/lib/jobs.client.ts";
@@ -63,13 +64,32 @@ export function doneText({ job, how }: JobDone, wait: RunWait = null): string {
   return `${jobSubject(job)}: ${kindLabel(job)}.${when}`;
 }
 
+/** The budget as answered for this Run now, never a held one: the toast must not speak from an old level. Undefined until answered. */
+function useBudgetNow(run: JobDone | null): { level?: BudgetLevel } | undefined {
+  const [got, setGot] = useState<{ run: JobDone; level?: BudgetLevel }>();
+  useEffect(() => {
+    if (!run) return;
+    const ctrl = new AbortController();
+    getJson<BudgetView>("/api/budget", {}, ctrl.signal).then(
+      (view) => setGot({ run, level: view.state.level }),
+      (cause: unknown) => {
+        if (ctrl.signal.aborted) return;
+        console.warn(`budget check for job ${run.job.id} failed`, cause);
+        setGot({ run }); // the toast goes on without a budget answer
+      },
+    );
+    return () => ctrl.abort();
+  }, [run]);
+  return got && got.run === run ? got : undefined;
+}
+
 /** Floating toast after a create, an edit or a Run now; says plainly when a Run now has to wait, and a warning keeps it open. */
 export function JobToast({ done, onClose, link = true }: { done: JobDone | null; onClose: () => void; link?: boolean }) {
   const { error, loaded } = useInbox();
-  const budget = useApi<BudgetView>(done?.how === "started" ? "/api/budget" : null);
+  const budget = useBudgetNow(done?.how === "started" ? done : null);
   if (!done) return null;
   const t = SAY();
-  const state = done.how === "started" ? runWait(hostState(error, loaded), budget.data?.state.level, done.job, !!(budget.data || budget.error)) : null;
+  const state = done.how === "started" ? runWait(hostState(error, loaded), budget?.level, done.job, !!budget) : null;
   const pending = state === "pending";
   const wait = pending ? null : state;
   return (

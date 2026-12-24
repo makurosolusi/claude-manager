@@ -45,7 +45,6 @@ interface Props {
 
 /** The feedback server address: editable on this computer, read-only with a note elsewhere. */
 export function FeedbackServer({ config, write }: Props) {
-  // Kept here, not in the form: the form remounts with each saved value, and the outcome must stay on screen.
   const [note, setNote] = useState<Note>(null);
   const [results, setResults] = useState<UrlResult[] | null>(null);
   const row = config.view?.settings.find((r) => r.key === FEEDBACK_URL_KEY);
@@ -58,8 +57,7 @@ export function FeedbackServer({ config, write }: Props) {
   const canChange = write && config.view.local && row.hidden !== true;
   // Why the field is locked: another computer's dashboard, or this computer's dashboard started read-only.
   const lockedNote = canChange ? null : config.view.local ? READ_ONLY_NOTE : SERVER_REMOTE_NOTE;
-  // Remount on a new value or etag so the field shows what was saved.
-  return <ServerForm key={`${current}:${config.view.etag}`} current={current} fallback={String(row.default ?? "")} hidden={row.hidden === true}
+  return <ServerForm current={current} fallback={String(row.default ?? "")} hidden={row.hidden === true}
     etag={config.view.etag} canChange={canChange} lockedNote={lockedNote} onSaved={config.reload} note={note} setNote={setNote} results={results} setResults={setResults} />;
 }
 
@@ -70,7 +68,15 @@ interface FormProps {
 
 function ServerForm({ current, fallback, hidden, etag, canChange, lockedNote, onSaved, note, setNote, results, setResults }: FormProps) {
   const field = useId();
-  const [draft, setDraft] = useState(current);
+  // null = not changed by him, so the field follows the saved value.
+  const [typed, setTyped] = useState<string | null>(null);
+  /** The etag a save was sent with: once it moves, what was saved is what the field shows. */
+  const [sentAt, setSentAt] = useState<string | null>(null);
+  if (sentAt !== null && sentAt !== etag) {
+    setSentAt(null);
+    setTyped(null);
+  }
+  const draft = typed ?? current;
   const [busy, setBusy] = useState(false);
 
   async function save(change: SettingChange, done: string) {
@@ -78,6 +84,7 @@ function ServerForm({ current, fallback, hidden, etag, canChange, lockedNote, on
     setNote(null);
     try {
       await putSetting(FEEDBACK_URL_KEY, change, etag);
+      setSentAt(etag);
       setNote({ tone: "success", text: done });
       onSaved();
     } catch (err) {
@@ -115,7 +122,7 @@ function ServerForm({ current, fallback, hidden, etag, canChange, lockedNote, on
         <label htmlFor={field} className="text-xs font-medium text-muted-foreground">{canChange ? "Change server" : "Server address"}</label>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input id={field} type="url" inputMode="url" autoComplete="off" spellCheck={false} value={hidden ? "" : draft} placeholder={hidden ? "Hidden" : fallback}
-            readOnly={!canChange} aria-readonly={!canChange || undefined} disabled={busy} onChange={(e) => setDraft(e.target.value)}
+            readOnly={!canChange} aria-readonly={!canChange || undefined} disabled={busy} onChange={(e) => setTyped(e.target.value === current ? null : e.target.value)}
             className={cn("font-mono text-xs", !canChange && LOCKED_FIELD)} />
           {canChange && (
             <div className="flex shrink-0 flex-wrap gap-2">

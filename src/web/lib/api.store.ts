@@ -57,6 +57,7 @@ function drop(key: string): void {
   if (!s) return;
   clearTimeout(s.release);
   s.flight?.ctrl.abort();
+  s.flight = undefined; // a settling answer must not land in a dropped slot
   held -= s.bytes;
   slots.delete(key);
 }
@@ -173,26 +174,49 @@ export function seed(entries: Entry[]): void {
   trim();
 }
 
-/** Resolves once no restored entry on screen is still waiting for its read, and after `maxMs` at the latest. */
+/**
+ * Resolves once no restored entry on screen is still waiting for its read, and after `maxMs` at the latest. A page that is
+ * closing or in the background does not wait: its timers may be slowed or never run.
+ */
 export function whenFresh(maxMs: number): Promise<void> {
   const fresh = () => ![...slots.values()].some((s) => s.listeners.size && s.entry?.restored && !s.entry.error);
-  if (fresh()) return Promise.resolve();
+  const page = globalThis.document;
+  if (fresh() || page?.visibilityState === "hidden") return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer);
       waiters.delete(check);
+      page?.removeEventListener?.("visibilitychange", hidden);
+      globalThis.window?.removeEventListener?.("pagehide", done);
       resolve();
     };
     const check = () => {
       if (fresh()) done();
     };
+    const hidden = () => {
+      if (page?.visibilityState === "hidden") done();
+    };
     const timer = setTimeout(done, maxMs);
     waiters.add(check);
+    page?.addEventListener?.("visibilitychange", hidden);
+    globalThis.window?.addEventListener?.("pagehide", done);
   });
 }
 
-/** Forgets everything held and stops every read. */
+/** Forgets everything held and stops every read. An entry on screen is emptied and its readers told, so they stay connected. */
 export function resetStore(): void {
-  for (const key of [...slots.keys()]) drop(key);
+  for (const [key, s] of [...slots]) {
+    if (!s.listeners.size) {
+      drop(key);
+      continue;
+    }
+    s.flight?.ctrl.abort();
+    s.flight = undefined;
+    held -= s.bytes;
+    s.bytes = 0;
+    s.dirty = false;
+    s.entry = undefined;
+    for (const cb of s.listeners) cb();
+  }
   for (const w of waiters) w();
 }

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createElement, StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { useDraft } from "../src/web/components/speech.role.tsx";
 import { useApi, useApiMany } from "../src/web/lib/api.client.ts";
 import { MAX_ENTRIES, noteWrite, peek, read, resetStore, seed, subscribe, whenFresh } from "../src/web/lib/api.store.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
@@ -118,6 +119,23 @@ describe("in components", () => {
     expect(a.el.textContent).toBe("...;old;");
   });
 
+  test("an untouched draft follows the saved value, a changed one stays", () => {
+    let type = (_: string) => {};
+    function Field({ saved }: { saved: string }) {
+      const [value, set] = useDraft(saved);
+      type = set;
+      return createElement("i", null, value);
+    }
+    const a = box();
+    const draw = (saved: string) => flushSync(() => a.root.render(createElement(Field, { saved })));
+    draw("old");
+    draw("fresh");
+    expect(a.el.textContent).toBe("fresh");
+    flushSync(() => type("mine"));
+    draw("newer");
+    expect(a.el.textContent).toBe("mine");
+  });
+
   test("many URLs: held ones show at once, a failed one is an Error", async () => {
     function Many({ urls }: { urls: string[] }) {
       const r = useApiMany<{ v: string }>(urls);
@@ -137,7 +155,29 @@ describe("in components", () => {
 });
 
 describe("the store", () => {
-  const listen = (key: string) => subscribe(key, () => {});
+  let offs: (() => void)[] = [];
+  const listen = (key: string, cb = () => {}) => {
+    const off = subscribe(key, cb);
+    offs.push(off);
+    return off;
+  };
+  afterEach(() => { for (const off of offs) off(); offs = []; });
+
+  test("a reset empties what is on screen, tells its readers and keeps them connected", async () => {
+    let told = 0;
+    listen("/api/a", () => void told++);
+    read("/api/a", { force: false });
+    await asked[0]!.answer(1);
+    read("/api/a", { force: true });
+    resetStore();
+    expect(told).toBe(2);
+    expect(peek("/api/a")).toBeUndefined();
+    expect(asked[1]!.signal.aborted).toBe(true);
+    read("/api/a", { force: false });
+    await asked[2]!.answer(2);
+    expect(told).toBe(3);
+    expect(peek("/api/a")?.data).toBe(2);
+  });
 
   test("an older answer never replaces a newer one, and a write ends joining", async () => {
     listen("/api/a");

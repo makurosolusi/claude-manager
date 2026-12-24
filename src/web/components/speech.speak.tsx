@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import { VoiceGallery } from "@/components/speech.gallery.tsx";
 import { MiniPlayer } from "@/components/speech.player.tsx";
-import { monthLine, NowFirst, ProviderPick, underPrimary, usingLine, whyNotUsed, type RoleModels, type RoleProps } from "@/components/speech.role.tsx";
+import { monthLine, NowFirst, ProviderPick, underPrimary, useDraft, usingLine, whyNotUsed, type RoleModels, type RoleProps } from "@/components/speech.role.tsx";
 import { VoiceHero } from "@/components/speech.voice.hero.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -43,8 +43,8 @@ export function useBody(card: Pick<PreviewCard, "id" | "model" | "voice">, view:
 /** A Custom server that lists no voices: type its model and voice. */
 function CustomVoice({ view, write, onUse }: { view: SpeechView; write: boolean; onUse: (model: string, voice: string) => void }) {
   const id = useId();
-  const [model, setModel] = useState(view.choice?.speak.models.server ?? "");
-  const [voice, setVoice] = useState(view.choice?.speak.voices.server ?? "");
+  const [model, setModel] = useDraft(view.choice?.speak.models.server ?? "");
+  const [voice, setVoice] = useDraft(view.choice?.speak.voices.server ?? "");
   return (
     <form className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-end" onSubmit={(e) => { e.preventDefault(); if (model.trim() && voice.trim()) onUse(model.trim(), voice.trim()); }}>
       <p className="w-full text-sm text-muted-foreground">Your Custom server lists no voices. Type the model and voice it speaks with:</p>
