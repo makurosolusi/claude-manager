@@ -61,12 +61,22 @@ function adviceIn(raw: string): string | undefined {
 
 const askOf = (text: string, recommend?: string): Ask => ({ text: cut(text, QUESTION_MAX), ...(recommend ? { recommend } : {}) });
 
+const TO_HIM = new RegExp(`(?<!\\p{L})(?:${WHO}|you|yours?|yourself)(?!\\p{L})`, "iu");
+/** A word of waiting or asking anywhere keeps the entry. */
+const WANTING = /(?<!\p{L})(?:(?:me)?nunggu|tunggu|(?:mem)?butuh(?:kan)?|(?:me(?:mer)?)?perlu(?:kan)?|(?:me)?minta|mohon|sarankan|usulkan|tahan|tunda|need(?:s|ed)?|wait(?:s|ed|ing)?|ask(?:s|ed|ing)?)(?!\p{L})/iu;
+/** The manager saying what it did or left: "Saya masukkan …", "tidak saya sentuh", "I have not …". */
+const OWN_DEED = new RegExp("(?:^|[.!;]\\s+)(?:saya\\s+(?:(?:sudah|telah|juga|hanya|tidak)\\s+)*(?!(?:sudah|telah|juga|hanya|tidak|bisa|dapat|belum|akan|mau|ingin|harus|sedang|masih|punya|tahu|yakin)(?!\\p{L}))\\p{L}+" +
+  "|i\\s+(?:have\\s+(?:not\\s+)?(?:\\p{L}+(?:ed|en)|left|put|sent)|haven't|did\\s+not|didn't|left|put|\\p{L}+ed)(?!\\p{L}))|(?<!\\p{L})(?:sudah|tidak)\\s+saya(?!\\p{L})", "iu");
+
+/** An entry that only tells what happened: nothing asked, advised or wanted, and no word to him. */
+const isReport = (entry: string, first: string): boolean => OWN_DEED.test(first) && !entry.includes("?") && !TO_HIM.test(entry) && !WANTING.test(entry) && !ADVICE.test(entry);
+
 /** One entry under a heading: its first line without the advice. */
 function itemOf(raw: string): Ask | null {
   if (DONE_ITEM.test(raw)) return null;
   const plain = plainText(raw.slice(0, ITEM_MAX));
   const text = plain.split("\n")[0]!.replace(ADVICE, "").replace(/\s+/g, " ").trim();
-  if (!text || (NOTHING.test(text) && !text.includes("?"))) return null;
+  if (!text || (NOTHING.test(text) && !text.includes("?")) || isReport(plain, text)) return null;
   return askOf(text, adviceIn(raw));
 }
 

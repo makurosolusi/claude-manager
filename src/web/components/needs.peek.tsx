@@ -7,11 +7,11 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { originOf } from "@/lib/need.origin.ts";
 import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { needRow } from "@/lib/overview.suggest.ts";
 import { useInbox } from "@/lib/use.managers.ts";
-import { chatTitle } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words({ problem: "Problem", needs: "Needs you" }, { problem: "Masalah", needs: "Menunggu Anda" });
@@ -45,7 +45,7 @@ export function NeedsPeek({ onLeave }: { onLeave?: () => void }) {
         <LiveDot tone={item.tone} label={item.tone === "danger" ? t.problem : t.needs} pulse={false} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium">{title}</span>
-          {chat && <span className="truncate text-xs text-muted-foreground">{chatTitle(chat)}</span>}
+          {chat && <span className="truncate text-xs text-muted-foreground">{originOf(chat)}</span>}
         </span>
       </a>
     );

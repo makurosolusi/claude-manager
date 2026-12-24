@@ -5,6 +5,7 @@ import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { useAnswer } from "@/components/approval.parts.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
+import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import type { NeedsActions } from "@/components/needs.act.tsx";
 import { useNeedAsk } from "@/components/needs.ask.tsx";
 import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
@@ -53,8 +54,10 @@ const SAY = words(
 
 export interface NeedRowProps {
   row: NeedRow;
-  /** Who asks: the chat's name, or nothing when it is no chat's. */
+  /** Who asks: the manager and its project, "This chat", or nothing when no manager is known. */
   who?: string;
+  /** That manager's face. */
+  animal?: string | null;
   now: number;
   readOnly: boolean;
   actions: NeedsActions;
@@ -110,7 +113,7 @@ function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number
 }
 
 /** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
-export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeave, fold, chats = [], open }: NeedRowProps) {
+export function NeedRowView({ row, who, animal, now, readOnly, actions, requests, onLeave, fold, chats = [], open }: NeedRowProps) {
   const { item, link, field, tasks } = row;
   const t = SAY();
   const said = sayOf(item);
@@ -151,7 +154,9 @@ export function NeedRowView({ row, who, now, readOnly, actions, requests, onLeav
       <LiveDot tone={item.tone} label={item.tone === "danger" ? t.problem : t.needs} pulse={false} className="mt-1.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <p className={cn("text-sm font-medium [overflow-wrap:anywhere]", cut)}>{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
-        <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">{meta}</p>
+        <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">
+          {animal && <span aria-hidden="true" className="mr-1 inline-flex align-text-bottom"><ManagerAvatar animal={animal} size={14} /></span>}{meta}
+        </p>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
         {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", cut)}>{detail}</p>}
