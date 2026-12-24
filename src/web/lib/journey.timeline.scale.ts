@@ -51,7 +51,8 @@ export function dayStart(ms: number, tz: string, days = 0): number {
   return atWall(w.y, w.m, w.d + days, 0, tz);
 }
 
-const monthStart = (ms: number, tz: string, months = 0): number => {
+/** Midnight of the first day of the month `months` after the month of `ms`. */
+export const monthStart = (ms: number, tz: string, months = 0): number => {
   const w = wall(ms, tz);
   return atWall(w.y, w.m + months, 1, 0, tz);
 };
