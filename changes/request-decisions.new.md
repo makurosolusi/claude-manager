@@ -1,1 +1,1 @@
-A request you put off now comes back by itself on its date, and your decisions about requests (continue, put off, keep, drop, not right yet) are recorded with who decided and why.
+"Your requests" has buttons to decide about each request in one click, with Undo: Continue, Put off (it comes back by itself on its date), Keep, Do first, Drop and Not right yet. Each decision is kept with who made it.

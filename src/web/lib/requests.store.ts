@@ -26,6 +26,8 @@ export interface RequestsState {
   /** The one row whose details are open, as `list:key`. */
   openRow: string | null;
   earlierOpen: boolean;
+  /** Rows (by key) with a decision on its way. */
+  acting: readonly string[];
   busy: boolean;
   moreFail: boolean;
   /** Page one was read at least once: only then "no requests" is true. */
@@ -34,7 +36,7 @@ export interface RequestsState {
   failed: boolean;
 }
 
-const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, busy: false, moreFail: false, loaded: false, failed: false };
+const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false };
 const states = new Map<string, RequestsState>();
 const subs = new Set<() => void>();
 

@@ -1,5 +1,8 @@
-import { useId } from "react";
+import { useCallback, useId, useState } from "react";
+import type { Notice } from "@/components/requests.actions.tsx";
 import { Day, Fold } from "@/components/requests.day.tsx";
+import { Toast } from "@/components/toaster.tsx";
+import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
 import { Row, type RowContext } from "@/components/requests.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
@@ -29,7 +32,11 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
   const noWrite = useWriteMode() === false;
   const earlierId = useId();
   const t = REQUEST_WORDS();
-  const ctx: RowContext = { hidePaths, now, onAsk: readOnly || noWrite ? undefined : onAsk, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  // Kept here, not in the row: a decision can take its row out of the list, and the Undo must stay.
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  const write = !readOnly && !noWrite;
+  const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, tell: write ? setNotice : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
   const earlier = openFromEarlier(s);
   if (s.days.length === 0) {
     if (s.loaded) return <NothingNow>{t.empty}</NothingNow>;
@@ -46,6 +53,10 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
             {s.earlierOpen && earlier.map((r) => <Row key={r.key} row={r} list="earlier" ctx={ctx} />)}
           </ul>
         </div>
+      )}
+      {notice && (
+        // Keyed by the notice: a second one gets its own full time.
+        <Toast key={notice.text} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: t.undo, onClick: notice.undo }}>{notice.text}</Toast>
       )}
       {s.days.map((d) => <Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
       {s.next && (

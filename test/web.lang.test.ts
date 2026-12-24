@@ -253,6 +253,7 @@ const DONE: readonly string[] = [
   "components/reminders.recent.tsx",
   "components/request.similar.tsx",
   "components/request.usual.tsx",
+  "components/requests.actions.tsx",
   "components/requests.columns.tsx",
   "components/requests.grouped.tsx",
   "components/requests.table.tsx",

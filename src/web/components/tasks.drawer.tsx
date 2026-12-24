@@ -13,6 +13,8 @@ import { RUN_SAY } from "@/components/tasks.card.run.tsx";
 import { words } from "../../lang/lang.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
+import { decisionText } from "@/lib/requests.words.ts";
+import type { DecisionAct } from "../../tasks/requests.types.ts";
 import { BOUNCE_WHY, TASK_COMMENT_MAX, taskRef, type Task, type TaskDetail, type TaskHistory, type TaskPriority } from "../../tasks/tasks.types.ts";
 
 const H = "text-xs font-semibold tracking-wide text-muted-foreground uppercase";
@@ -37,6 +39,17 @@ const SAY = words(
   },
 );
 
+/** The date a decision row's `ref` carries. */
+function untilOf(ref: string | null | undefined): number | undefined {
+  if (!ref) return undefined;
+  try {
+    return (JSON.parse(ref) as { until?: number }).until;
+  } catch (err) {
+    console.warn(`task drawer: decision ref is not JSON: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
 /** A history row in words: "Status: todo → in progress", "Comment: …". */
 export function historyText(h: TaskHistory): string {
   const t = SAY();
@@ -44,6 +57,10 @@ export function historyText(h: TaskHistory): string {
   if (h.kind === "comment") return t.comment(h.new ?? "");
   // A run's value is the tool call's id: nothing a person reads.
   if (h.kind === "run") return h.why === "auto" ? t.ranAuto : t.ran;
+  if (h.kind === "field" && h.field === "decision" && h.new) {
+    const by = h.by.startsWith("owner:") ? "owner" : h.by.startsWith("manager:") ? "manager" : "host";
+    return decisionText({ act: h.new as DecisionAct | "undo", by, until: untilOf(h.ref), why: h.why ?? undefined });
+  }
   const what = h.kind === "status" ? t.status(t.value(h.old ?? "—"), t.value(h.new ?? "—")) : h.kind === "field" ? `${h.field ?? t.field}: ${h.old ?? "—"} → ${h.new ?? "—"}` : `${h.kind}${h.new ? `: ${h.new}` : ""}`;
   return h.why ? `${what}${h.why === BOUNCE_WHY ? t.bounced : ` (${h.why})`}` : what;
 }
