@@ -20,7 +20,7 @@ export const GANTT_COLUMNS = {
   start: "hidden w-14 shrink-0 truncate @min-[21rem]:block",
   end: "hidden w-14 shrink-0 truncate @min-[25rem]:block",
   status: "hidden w-22 min-w-0 shrink-0 @min-[30rem]:flex",
-  who: "hidden w-20 min-w-0 shrink-0 items-center gap-1 @min-[35rem]:flex",
+  who: "hidden w-20 min-w-0 shrink-0 items-center gap-1 @min-[40rem]:flex",
 } as const;
 
 interface LayerProps {

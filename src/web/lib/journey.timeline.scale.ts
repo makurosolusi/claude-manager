@@ -1,18 +1,18 @@
-// The time axis of the project timeline: which stretch is shown, where a moment sits on it, and its ticks. Pure.
+// The time axis of the project timeline: which stretch is shown and where a moment sits on it. Pure.
 // Days are calendar days in the owner's time zone, so a day is 23 or 25 hours long when the clock changes.
 
-export const SCALES = ["day", "week", "month"] as const;
+/** The chart's units. */
+export const SCALES = ["hour", "day", "week", "month"] as const;
 export type TimelineScale = (typeof SCALES)[number];
 
-/** What is asked for: a scale and a moment inside it; `at` null = the stretch that ends today. */
+/** What is asked for: a unit and the moment at the centre; `at` null = today is in view. */
 export interface JourneyRange { scale: TimelineScale; at: number | null }
 /** The stretch itself: from the first midnight up to (not including) the last one. */
 export interface Span { from: number; to: number }
 
 const DAY_MS = 86_400_000;
-const WEEK_DAYS = 7;
-const DAY_TICK_HOURS = 3;
-const MONTH_TICK_DAYS = 7;
+/** The days the list per day (narrow screens) shows at once; the month unit shows its calendar month. */
+const PHONE_DAYS = { hour: 1, day: 7, week: 28 } as const;
 
 interface Wall { y: number; m: number; d: number; h: number; min: number; s: number }
 
@@ -57,11 +57,11 @@ export const monthStart = (ms: number, tz: string, months = 0): number => {
   return atWall(w.y, w.m + months, 1, 0, tz);
 };
 
-/** Day: that day. Week: the 7 days that end with it. Month: its calendar month. */
+/** The stretch of the list per day: the 1, 7 or 28 days that end with `at`, or its calendar month. */
 export function spanOf({ scale, at }: JourneyRange, now: number, tz: string): Span {
   const t = at ?? now;
   if (scale === "month") return { from: monthStart(t, tz), to: monthStart(t, tz, 1) };
-  return { from: dayStart(t, tz, scale === "week" ? 1 - WEEK_DAYS : 0), to: dayStart(t, tz, 1) };
+  return { from: dayStart(t, tz, 1 - PHONE_DAYS[scale]), to: dayStart(t, tz, 1) };
 }
 
 export const includesNow = (s: Span, now: number): boolean => s.from <= now && now < s.to;
@@ -69,7 +69,7 @@ export const includesNow = (s: Span, now: number): boolean => s.from <= now && n
 /** One stretch back (-1) or forward (1). Landing on the stretch with today in it gives `at` null again. */
 export function step(range: JourneyRange, by: -1 | 1, now: number, tz: string): JourneyRange {
   const t = range.at ?? now;
-  const at = range.scale === "month" ? monthStart(t, tz, by) : dayStart(t, tz, by * (range.scale === "week" ? WEEK_DAYS : 1));
+  const at = range.scale === "month" ? monthStart(t, tz, by) : dayStart(t, tz, by * PHONE_DAYS[range.scale]);
   const next = { scale: range.scale, at };
   const today = dayStart(now, tz);
   const holdsToday = includesNow(spanOf(next, now, tz), now) && (range.scale === "month" || dayStart(at, tz) === today);
@@ -84,19 +84,4 @@ export function daysIn(s: Span, tz: string): number[] {
   const days: number[] = [];
   for (let d = s.from; d < s.to; d = dayStart(d, tz, 1)) days.push(d);
   return days;
-}
-
-export interface Tick { at: number; label: string }
-
-/** Day: every 3 hours. Week: every day. Month: every 7th day. */
-export function ticks(scale: TimelineScale, s: Span, tz: string, locale: string): Tick[] {
-  if (scale === "day") {
-    const w = wall(s.from, tz);
-    return Array.from({ length: 24 / DAY_TICK_HOURS }, (_, i) => {
-      const h = i * DAY_TICK_HOURS;
-      return { at: atWall(w.y, w.m, w.d, h, tz), label: `${String(h).padStart(2, "0")}:00` };
-    });
-  }
-  const f = new Intl.DateTimeFormat(locale, { timeZone: tz, day: "numeric", ...(scale === "week" ? { weekday: "short" } : { month: "short" }) });
-  return daysIn(s, tz).filter((_, i) => scale === "week" || i % MONTH_TICK_DAYS === 0).map((at) => ({ at, label: f.format(at) }));
 }
