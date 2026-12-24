@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { Maximize2 } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import type { NavShortcut } from "@/lib/browser.keys.ts";
-import { COPY_FAILED, writeClip } from "@/lib/browser.clip.ts";
+import { copyFailed, writeClip } from "@/lib/browser.clip.ts";
+import { words } from "../../lang/lang.ts";
 import { useCanvasInput } from "@/lib/use.canvas.input.ts";
 import { useBlankWatch } from "@/lib/browser.flat.ts";
 import { usePinchZoom } from "@/lib/use.pinch.zoom.ts";
@@ -15,6 +16,11 @@ const CHIP: Record<ViewStatus, string> = {
   live: "bg-tone-success-bg text-tone-success-fg", idle: "bg-muted text-muted-foreground", connecting: "bg-muted text-muted-foreground",
   reconnecting: "bg-tone-warning-bg text-tone-warning-fg", ended: "bg-tone-danger-bg text-tone-danger-fg",
 };
+
+const SAY = words(
+  { keys: "Keyboard input for the page", full: "Full screen", manager: "Manager" },
+  { keys: "Ketikan keyboard untuk halaman", full: "Layar penuh", manager: "Manager" },
+);
 
 /** How long the copy-failed note stays. */
 const NOTE_MS = 4000;
@@ -59,7 +65,8 @@ export const showChip = (status: ViewStatus): boolean => status !== "live" && st
 export const fitsPage = (variant: BrowserCanvasProps["variant"], input: boolean, resize: boolean): boolean => variant === "stage" && input && resize;
 
 /** A live session drawn on a canvas, with a status chip; on the stage, also fullscreen and (for the control holder) input. */
-export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder, onShortcut, resize = false, fullscreenRef, chip = true, className, onBlank, cursor, by = "Manager", pointing = false, onPoint }: BrowserCanvasProps) {
+export function BrowserCanvas({ feed, id, connected, input, variant, label, placeholder, onShortcut, resize = false, fullscreenRef, chip = true, className, onBlank, cursor, by = SAY().manager, pointing = false, onPoint }: BrowserCanvasProps) {
+  const t = SAY();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const keys = useRef<HTMLTextAreaElement>(null);
@@ -70,7 +77,7 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
   // Started inside the key press so the clipboard write keeps its user gesture while the page's answer travels.
   const onCopy = () => {
     if (!feed) return;
-    void writeClip(feed.copy(id)).then((ok) => setNote(ok ? null : COPY_FAILED));
+    void writeClip(feed.copy(id)).then((ok) => setNote(ok ? null : copyFailed()));
   };
   useEffect(() => {
     if (!note) return;
@@ -106,11 +113,11 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
       {stage && <CursorLayer cursor={cursor} by={by} wrap={wrap} canvas={canvas} size={view.size} />}
       {!view.size && !runsOutside(view.status, id) && <span className="text-xs text-muted-foreground">{placeholder}</span>}
       {note && <span role="alert" className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-2 py-1 text-xs text-white">{note}</span>}
-      {input && <textarea ref={keys} aria-label="Keyboard input for the page" autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}
+      {input && <textarea ref={keys} aria-label={t.keys} autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} className="sr-only" />}
       <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
         {chip && showChip(view.status) && <span role="status" title={`${view.stats.fps} fps · ${view.stats.kbps} KB/s`} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", runsOutside(view.status, id) ? "bg-black/60 text-white" : CHIP[view.status])}>{viewStatusLabel(view.status, id)}</span>}
         {stage && (
-          <button type="button" onClick={fullscreen} aria-label="Full screen" title="Full screen" className="rounded bg-black/60 p-1 text-white hover:bg-black/80">
+          <button type="button" onClick={fullscreen} aria-label={t.full} title={t.full} className="rounded bg-black/60 p-1 text-white hover:bg-black/80">
             <Maximize2 aria-hidden className="size-3.5" />
           </button>
         )}

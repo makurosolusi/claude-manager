@@ -1,5 +1,8 @@
 import type { BrowserSession } from "./browser.view.ts";
 import { placeLabel } from "./browser.labels.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ blank: "Blank page" }, { blank: "Halaman kosong" });
 
 // What a Live card says beyond the status: the page title and place, who drives it and how long it has been open.
 
@@ -19,4 +22,4 @@ export function elapsedText(ms: number): string {
 export const liveDriverId = (s: Pick<BrowserSession, "owner" | "attached" | "chat">): string | null => s.chat ?? s.owner.callerId ?? s.attached?.callerId ?? null;
 
 /** The card's headline: the page title, else where the page is, else "Blank page". */
-export const liveTitle = (s: Pick<BrowserSession, "title" | "url">): string => s.title?.trim() || placeLabel(s.url) || "Blank page";
+export const liveTitle = (s: Pick<BrowserSession, "title" | "url">): string => s.title?.trim() || placeLabel(s.url) || SAY().blank;

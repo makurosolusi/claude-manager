@@ -1,5 +1,18 @@
 import type { BrowserCursor } from "../../browser/browser.types.ts";
 import { call } from "./managers.client.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    // Indonesian on both sides: the question was written so before the page had languages, and its test keeps it.
+    gate: (name: string) => `Boleh saya klik ${name || "ini"}?`,
+    pointed: (text: string) => (text ? `You pointed at ${text}. Say what to do with it.` : "You pointed at something on the page."),
+  },
+  {
+    gate: (name) => `Boleh saya klik ${name || "ini"}?`,
+    pointed: (text) => (text ? `Anda menunjuk ${text}. Katakan mau diapakan.` : "Anda menunjuk sesuatu di halaman."),
+  },
+);
 
 // T-857: the manager's hands on the live view: where its cursor sits on the canvas, the owner pointing at an element
 // (Alt-click or the Point toggle), and the owner's Yes/No to an action the agent's command held.
@@ -38,13 +51,13 @@ export const CURSOR_SHOW_MS = 6000;
 export const cursorFresh = (c: Pick<BrowserCursor, "at"> | null | undefined, now: number): boolean => !!c && now - c.at <= CURSOR_SHOW_MS;
 
 /** The gate question in the owner's language. */
-export const gateQuestion = (name: string): string => `Boleh saya klik ${name || "ini"}?`;
+export const gateQuestion = (name: string): string => SAY().gate(name);
 
 /** True for a click the owner means as pointing: the Point toggle is on, or Alt is held. */
 export const isPointClick = (pointing: boolean, e: { altKey: boolean; button: number }): boolean => e.button === 0 && (pointing || e.altKey);
 
 /** "Owner points at" as the page shows it after the server found the element. */
-export const pointedLine = (text: string): string => (text ? `You pointed at ${text}. Say what to do with it.` : "You pointed at something on the page.");
+export const pointedLine = (text: string): string => SAY().pointed(text);
 
 export const postPoint = (id: string, x: number, y: number) => call<{ pointed: { text: string; at: number } }>("POST", `${SESSIONS}/${encodeURIComponent(id)}/point`, { x, y });
 export const postGate = (id: string, allow: boolean) => call<{ gate: { verb: string; answer: string | null } }>("POST", `${SESSIONS}/${encodeURIComponent(id)}/gate`, { allow });

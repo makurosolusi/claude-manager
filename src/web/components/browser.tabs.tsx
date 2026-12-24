@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn.ts";
 import { chromeTone } from "@/lib/browser.tone.ts";
 import type { BrowserTab } from "@/lib/browser.view.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
+import { words } from "../../lang/lang.ts";
 
 export interface TabStripViewProps {
   tabs: BrowserTab[];
@@ -16,14 +17,20 @@ export interface TabStripViewProps {
   onDark?: boolean;
 }
 
-const tabName = (t: BrowserTab): string => t.title || t.url || "New tab";
+const SAY = words(
+  { newTab: "New tab", tabs: "Tabs", close: "Close tab", closeOf: (name: string) => `Close tab ${name}` },
+  { newTab: "Tab baru", tabs: "Tab", close: "Tutup tab", closeOf: (name) => `Tutup tab ${name}` },
+);
+
+const tabName = (t: BrowserTab): string => t.title || t.url || SAY().newTab;
 
 /** The tab strip as plain markup: one button per tab with a close button, and a plus for a new tab; while only watching, the tabs are labels and the close and plus buttons are left out. */
 export function TabStripView({ tabs, enabled, onSwitch, onClose, onNew, onDark }: TabStripViewProps) {
   const tone = chromeTone(onDark);
   const light = tone.ghost;
+  const say = SAY();
   return (
-    <div role="tablist" aria-label="Tabs" className="flex items-center gap-1 overflow-x-auto">
+    <div role="tablist" aria-label={say.tabs}className="flex items-center gap-1 overflow-x-auto">
       {tabs.map((t) => (
         <div key={t.id} className={cn("flex min-w-0 max-w-56 items-center rounded-md border", tone.edge, t.active && tone.active)}>
           <button
@@ -38,14 +45,14 @@ export function TabStripView({ tabs, enabled, onSwitch, onClose, onNew, onDark }
             {tabName(t)}
           </button>
           {enabled && (
-            <button type="button" aria-label={`Close tab ${tabName(t)}`} title="Close tab" className={cn("rounded p-1", light)} onClick={() => onClose(t.id)}>
+            <button type="button" aria-label={say.closeOf(tabName(t))} title={say.close} className={cn("rounded p-1", light)} onClick={() => onClose(t.id)}>
               <X aria-hidden className="size-3" />
             </button>
           )}
         </div>
       ))}
       {enabled && (
-        <button type="button" aria-label="New tab" title="New tab" className={cn("rounded p-1", light)} onClick={onNew}>
+        <button type="button" aria-label={say.newTab} title={say.newTab} className={cn("rounded p-1", light)} onClick={onNew}>
           <Plus aria-hidden className="size-4" />
         </button>
       )}

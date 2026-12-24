@@ -25,6 +25,7 @@ import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { forgetDecoders } from "@/lib/use.browser.canvas.ts";
 import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
+import { words } from "../../lang/lang.ts";
 
 const SESSIONS = "/api/browser/sessions";
 const PROFILES = "/api/browser/profiles";
@@ -63,14 +64,32 @@ const seenOf = (body: unknown): SeenView[] => {
   return Array.isArray(seen) ? (seen as SeenView[]) : [];
 };
 type BrowserTab = "live" | "history";
-const BROWSER_TABS: readonly TabItem<BrowserTab>[] = [{ id: "live", label: "Live" }, { id: "history", label: "History" }];
+const SAY = words(
+  {
+    live: "Live", history: "History", loadFailed: (what: string, why: string) => `Couldn't load ${what}. ${why}`, retry: "Retry",
+    sessions: "browser sessions", profiles: "profiles", loadingProfiles: "Loading profiles",
+    savedLogin: (profile: string) => `Saved the login of profile ${profile}.`, closed: "Closed the browser.", deleted: (name: string) => `Deleted profile ${name}.`,
+    title: "Browser", newBrowser: "New browser", views: "Browser views",
+    ownBody: "The page closes. The profile keeps its logins.", agentBody: "The agent loses the page it works in. The profile keeps its logins.",
+    endSession: "End session", askDelete: (name: string) => `Delete profile ${name}?`, deleteBody: "Its saved logins are removed. Agents can no longer use it.", delete: "Delete",
+  },
+  {
+    live: "Langsung", history: "Riwayat", loadFailed: (what, why) => `Tidak bisa memuat ${what}. ${why}`, retry: "Coba lagi",
+    sessions: "sesi browser", profiles: "profil", loadingProfiles: "Memuat profil",
+    savedLogin: (profile) => `Login profil ${profile} sudah disimpan.`, closed: "Browser sudah ditutup.", deleted: (name) => `Profil ${name} sudah dihapus.`,
+    title: "Browser", newBrowser: "Browser baru", views: "Tampilan browser",
+    ownBody: "Halaman ditutup. Profil tetap menyimpan loginnya.", agentBody: "Agen kehilangan halaman tempatnya bekerja. Profil tetap menyimpan loginnya.",
+    endSession: "Akhiri sesi", askDelete: (name) => `Hapus profil ${name}?`, deleteBody: "Login yang tersimpan ikut dihapus. Agen tidak bisa memakainya lagi.", delete: "Hapus",
+  },
+);
+const BROWSER_TABS: readonly TabItem<BrowserTab>[] = [{ id: "live", get label() { return SAY().live; } }, { id: "history", get label() { return SAY().history; } }];
 
 /** A load failure with its reason and a Retry. */
 function LoadError({ what, message, onRetry }: { what: string; message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
-      <span className="min-w-0 break-words">Couldn't load {what}. {message}</span>
-      <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>Retry</Button>
+      <span className="min-w-0 break-words">{SAY().loadFailed(what, message)}</span>
+      <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );
 }
@@ -147,7 +166,7 @@ export function BrowserPage() {
     setEndedId(s.id);
     await call("DELETE", `${SESSIONS}/${enc(s.id)}`);
     setStageId(null);
-    return s.login ? `Saved the login of profile ${s.profile}.` : "Closed the browser.";
+    return s.login ? SAY().savedLogin(s.profile) : SAY().closed;
   });
   // Ending an agent's session (or any from a tile) asks first: the agent loses the page it works in.
   const [askEnd, setAskEnd] = useState<BrowserSession | null>(null);
@@ -155,7 +174,7 @@ export function BrowserPage() {
   const remove = () => {
     const name = askDelete;
     setAskDelete(null);
-    if (name) void act(async () => { await call("DELETE", `${PROFILES}/${enc(name)}`); return `Deleted profile ${name}.`; });
+    if (name) void act(async () => { await call("DELETE", `${PROFILES}/${enc(name)}`); return SAY().deleted(name); });
   };
   const profileList = profilesOf(profiles.data);
   // Long lists show 20 tiles, then "Show more"; our sessions come before the ones started outside.
@@ -164,25 +183,27 @@ export function BrowserPage() {
   const shownSessions = sessions.slice(0, shownCount);
   const shownSeen = seen.slice(0, Math.max(0, shownCount - sessions.length));
 
+  const t = SAY();
+
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Browser" icon={Globe} description={livePageSummary(sessions, seen.length, profileList.length)} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />New browser</Button>} />
-      <Tabs items={BROWSER_TABS} value={tab} onChange={setTab} label="Browser views" idBase="browser" />
+      <PageHeader title={t.title} icon={Globe} description={livePageSummary(sessions, seen.length, profileList.length)} actions={<Button size="sm" onClick={() => openNew(null)}><Plus aria-hidden />{t.newBrowser}</Button>} />
+      <Tabs items={BROWSER_TABS} value={tab} onChange={setTab} label={t.views} idBase="browser" />
       {tab === "history" && <div id="browser-panel-history" role="tabpanel" aria-labelledby="browser-tab-history"><BrowserHistory managers={managers} now={now} /></div>}
       {tab === "live" && <div id="browser-panel-live" role="tabpanel" aria-labelledby="browser-tab-live" className="flex flex-col gap-4">
-      {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.retry ? { label: "Retry", onClick: notice.retry } : undefined}>{notice.text}</Toast>}
+      {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.retry ? { label: t.retry, onClick: notice.retry } : undefined}>{notice.text}</Toast>}
       {showsBanner(error, staged !== null, endedId) && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
-      {fetched.error && pushed === null && <LoadError what="browser sessions" message={fetched.error.message} onRetry={reload} />}
+      {fetched.error && pushed === null && <LoadError what={t.sessions}message={fetched.error.message} onRetry={reload} />}
       {!(fetched.error && pushed === null) && <BrowserGrid sessions={shownSessions} seen={shownSeen} loading={fetched.loading && pushed === null} feed={feed} connected={connected} stageId={stageId} onOpen={openStage} onNew={() => openNew(null)} now={now} onEnd={setAskEnd} managers={managers} />}
       <ShowMore left={left} onMore={more} />
       {profiles.error && profiles.data === undefined
-        ? <LoadError what="profiles" message={profiles.error.message} onRetry={reload} />
-        : profiles.loading ? <Skeleton label="Loading profiles" rows={3} className="rounded-lg border" />
+        ? <LoadError what={t.profiles} message={profiles.error.message} onRetry={reload} />
+        : profiles.loading ? <Skeleton label={t.loadingProfiles}rows={3} className="rounded-lg border" />
         : <BrowserProfiles profiles={profileList} sessions={sessions} managers={managers} now={now} busy={busy} onLogin={openNew} onDelete={setAskDelete} />}
       {staged && <BrowserStage session={staged} feed={feed} connected={connected} now={now} error={error?.id === staged.id ? error : null} onClose={closeStage} onEnd={(s) => (stageMode(s) === "shared" ? setAskEnd(s) : end(s))} busy={busy} managers={managers} />}
-      <ConfirmDialog open={askEnd !== null} title={askEnd ? `${endLabel(askEnd)}: ${browserName(askEnd, liveCallName(askEnd, managers))}?` : ""} body={askEnd?.startedBy === "owner" ? "The page closes. The profile keeps its logins." : "The agent loses the page it works in. The profile keeps its logins."} confirmLabel={askEnd ? endLabel(askEnd) : "End session"} destructive busy={busy} onConfirm={confirmEnd} onCancel={() => setAskEnd(null)} />
+      <ConfirmDialog open={askEnd !== null} title={askEnd ? `${endLabel(askEnd)}: ${browserName(askEnd, liveCallName(askEnd, managers))}?` : ""} body={askEnd?.startedBy === "owner" ? t.ownBody : t.agentBody} confirmLabel={askEnd ? endLabel(askEnd) : t.endSession} destructive busy={busy} onConfirm={confirmEnd} onCancel={() => setAskEnd(null)} />
       <NewBrowserDialog open={newForm !== null && staged === null} profiles={profileList} loginTo={newForm?.loginTo ?? null} busy={busy} error={startError} onStart={(req) => void start(req)} onCancel={() => setNewForm(null)} />
-      <ConfirmDialog open={askDelete !== null && staged === null} title={`Delete profile ${askDelete ?? ""}?`} body="Its saved logins are removed. Agents can no longer use it." confirmLabel="Delete" destructive busy={busy} onConfirm={remove} onCancel={() => setAskDelete(null)} />
+      <ConfirmDialog open={askDelete !== null && staged === null} title={t.askDelete(askDelete ?? "")} body={t.deleteBody} confirmLabel={t.delete} destructive busy={busy} onConfirm={remove} onCancel={() => setAskDelete(null)} />
       </div>}
     </div>
   );
