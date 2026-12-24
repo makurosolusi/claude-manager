@@ -3,9 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DataTable } from "../src/web/components/data.table.tsx";
 import { jobColumns } from "../src/web/components/job.row.tsx";
-import { NO_RUNS, runColumns } from "../src/web/components/job.runs.tsx";
+import { noRuns, runColumns } from "../src/web/components/job.runs.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { fmtNext, runTook, spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
-import { NO_JOBS } from "../src/web/pages/jobs.page.tsx";
+import { noJobs } from "../src/web/pages/jobs.page.tsx";
 
 const NOW = Date.parse("2026-12-02T10:00:00.000Z");
 const job = (over: Partial<JobView> = {}): JobView => ({
@@ -14,7 +15,19 @@ const job = (over: Partial<JobView> = {}): JobView => ({
   nextDueAt: "2026-12-02T13:00:00.000Z", createdBy: "owner", createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z", spentToday: 0.4, waitingForOk: false, ...over,
 });
 const table = (rows: JobView[], canWrite = true) =>
-  renderToStaticMarkup(createElement(DataTable<JobView>, { label: "Jobs", rows, columns: jobColumns(canWrite, () => {}), rowKey: (j) => j.id, empty: NO_JOBS }));
+  renderToStaticMarkup(createElement(DataTable<JobView>, { label: "Jobs", rows, columns: jobColumns(canWrite, () => {}), rowKey: (j) => j.id, empty: noJobs() }));
+
+test("an Indonesian owner reads the table, the empty list and the run history in Indonesian", () => {
+  setCurrentLang("id");
+  try {
+    const html = table([job({ status: "paused", pauseReason: "owner", waitingForOk: true })]);
+    for (const h of ["Tugas terjadwal", "Jalan berikutnya", "Biaya hari ini", ">Lanjutkan<", "Riwayat", "Belum pernah jalan"]) expect(html).toContain(h);
+    expect(table([])).toContain("Belum ada tugas terjadwal");
+    expect(runColumns.map((c) => c.header)).toEqual(["Kali jalan", "Hasil", "Mulai", "Lama", "Biaya", "Ringkasan", "Sesi"]);
+  } finally {
+    setCurrentLang("en");
+  }
+});
 
 test("status chips say what the job is doing, and why it is paused", () => {
   expect(statusOf(job())).toEqual({ text: "Active", tone: "success" });
@@ -88,8 +101,8 @@ test("next run reads relative; spend text shows the cap", () => {
 
 test("the run history shows status, duration, cost, summary and the session link", () => {
   const run = (over: Partial<JobRun>): JobRun => ({ id: "r1", jobId: "j1", n: 1, managerId: "m-1", startedAt: "2026-12-02T09:00:00.000Z", endedAt: "2026-12-02T09:12:00.000Z", status: "ok", summary: "all green", costUsd: 0.31, ...over });
-  const html = renderToStaticMarkup(createElement(DataTable<JobRun>, { label: "Runs", rows: [run({}), run({ id: "r2", n: 2, status: "timeout", endedAt: undefined, summary: undefined, costUsd: undefined, managerId: "" })], columns: runColumns, rowKey: (r) => r.id, empty: NO_RUNS }));
+  const html = renderToStaticMarkup(createElement(DataTable<JobRun>, { label: "Runs", rows: [run({}), run({ id: "r2", n: 2, status: "timeout", endedAt: undefined, summary: undefined, costUsd: undefined, managerId: "" })], columns: runColumns, rowKey: (r) => r.id, empty: noRuns() }));
   for (const t of ["OK", "Timed out", "all green", "$0.31", "12m", 'href="#/sessions/m-1"']) expect(html).toContain(t);
   expect(runTook({ ...run({}), status: "running", endedAt: undefined })).toBe("running");
-  expect(renderToStaticMarkup(createElement(DataTable<JobRun>, { label: "Runs", rows: [], columns: runColumns, rowKey: (r) => r.id, empty: NO_RUNS }))).toContain("No runs yet");
+  expect(renderToStaticMarkup(createElement(DataTable<JobRun>, { label: "Runs", rows: [], columns: runColumns, rowKey: (r) => r.id, empty: noRuns() }))).toContain("No runs yet");
 });

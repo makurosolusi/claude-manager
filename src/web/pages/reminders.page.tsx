@@ -13,8 +13,9 @@ import { ReminderSheet } from "@/components/reminder.sheet.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { couldnt } from "@/lib/error.copy.ts";
-import { fmtProject } from "@/lib/format.ts";
+import { couldnt, COULDNT } from "@/lib/error.copy.ts";
+import { fmtInt, fmtProject, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { useNow } from "@/lib/now.ts";
@@ -23,6 +24,25 @@ import { useReminderActions } from "@/lib/reminders.actions.ts";
 import { fetchReminders, isDueNow, REMINDERS_PATH, type Reminder, type ReminderList as Page } from "@/lib/reminders.client.ts";
 import { groupReminders, isFiltered, matches, paramsOf, projectsOf, queryOf, rangeIds, type ReminderQuery } from "@/lib/reminders.view.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
+
+const SAY = words(
+  {
+    title: "Reminders", what: "Things to come back to, for you and your managers. Due ones show here and at your next session.", add: "Add reminder", retry: "Retry", loading: "Loading reminders…",
+    couldntLoad: (why: string) => couldnt("load reminders", why), copy: (id: string) => `copy reminder ${id}`, noClipboard: "this browser blocks the clipboard here", copied: "Copied to the clipboard",
+    loadMoreWhat: "load more reminders", showing: (n: number, of: number) => `Showing ${n} of ${of} reminders`, showMore: "Show more", loadMore: "Load more",
+    move: "move", select: "select", range: "Shift-click range", edit: "edit", complete: "complete", fresh: "new reminder",
+    del: "Delete", delTitle: (n: number) => (n === 1 ? "Delete this reminder?" : `Delete ${plural(n, "reminder")}?`),
+    delOne: (text: string) => `"${text}" leaves the list. Its history stays.`, delMany: "They leave the list. Their history stays.",
+  },
+  {
+    title: "Pengingat", what: "Hal yang perlu ditindaklanjuti, untuk Anda dan manager Anda. Yang sudah jatuh tempo tampil di sini dan di sesi Anda berikutnya.", add: "Tambah pengingat", retry: "Coba lagi", loading: "Memuat pengingat…",
+    couldntLoad: (why) => COULDNT("id")("memuat pengingat", why), copy: (id) => `menyalin pengingat ${id}`, noClipboard: "browser ini memblokir papan klip di sini", copied: "Disalin ke papan klip",
+    loadMoreWhat: "memuat pengingat lainnya", showing: (n, of) => `Menampilkan ${fmtInt(n)} dari ${fmtInt(of)} pengingat`, showMore: "Tampilkan lagi", loadMore: "Muat lagi",
+    move: "pindah", select: "pilih", range: "Shift-klik untuk rentang", edit: "ubah", complete: "selesaikan", fresh: "pengingat baru",
+    del: "Hapus", delTitle: (n) => (n === 1 ? "Hapus pengingat ini?" : `Hapus ${fmtInt(n)} pengingat?`),
+    delOne: (text) => `"${text}" dihapus dari daftar. Riwayatnya tetap ada.`, delMany: "Semuanya dihapus dari daftar. Riwayatnya tetap ada.",
+  },
+);
 
 export const REMINDERS_ROUTE = "/reminders";
 /** Open reminders the page loads at once; the API's own page cap. */
@@ -96,8 +116,8 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
     else if (a === "history") setHistory(r.id);
     else if (a === "delete") setDeleting([r]);
     else if (a === "select") select(r.id, "toggle");
-    else if (!navigator.clipboard) act.report(`copy reminder ${r.id}`, new Error("this browser blocks the clipboard here"));
-    else navigator.clipboard.writeText(r.text).then(() => act.notify("Copied to the clipboard"), (e: unknown) => act.report(`copy reminder ${r.id}`, e));
+    else if (!navigator.clipboard) act.report(SAY().copy(r.id), new Error(SAY().noClipboard));
+    else navigator.clipboard.writeText(r.text).then(() => act.notify(SAY().copied), (e: unknown) => act.report(SAY().copy(r.id), e));
   };
   const toggleDone = (r: Reminder) => void (r.status === "done" ? act.reopen([r]) : act.complete([r]));
   /** Runs a bulk change; only the reminders it could not change stay selected. */
@@ -107,25 +127,26 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
       const page = await fetchReminders("open", next);
       setMore({ tick, items: [...extra.items, ...page.items], next: page.next });
     } catch (e) {
-      act.report("load more reminders", e);
+      act.report(SAY().loadMoreWhat, e);
     }
   };
   const failed = (open.error && !open.data) || (done.error && !done.data);
   const quickProject = query.scope !== "all" && query.scope !== "global" ? query.scope : undefined;
 
+  const t = SAY();
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-24">
-      <PageHeader icon={NAV_ICON.reminders} title="Reminders" description="Things to come back to, for you and your managers. Due ones show here and at your next session."
-        actions={canWrite && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />Add reminder</Button>} />
+      <PageHeader icon={NAV_ICON.reminders} title={t.title} description={t.what}
+        actions={canWrite && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />{t.add}</Button>} />
       <DueBanner count={dueNow.length} canWrite={canWrite} busy={act.busy} onDone={() => void act.complete(dueNow)} onSnooze={(at, label) => void act.snooze(dueNow, at, label)} />
       {canWrite && <QuickAdd key={seed.n} initial={seed.text} project={quickProject} onAdded={refresh} onMore={(text) => setSheet({ initial: { text } })} />}
       {failed ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-          <span className="flex-1">{couldnt("load reminders", (open.error ?? done.error)!.message)}</span>
-          <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={refresh}>Retry</Button>
+          <span className="flex-1">{t.couldntLoad((open.error ?? done.error)!.message)}</span>
+          <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={refresh}>{t.retry}</Button>
         </div>
       ) : !openRows || !done.data ? (
-        <p className="px-2 text-sm text-muted-foreground" role="status">Loading reminders…</p>
+        <p className="px-2 text-sm text-muted-foreground" role="status">{t.loading}</p>
       ) : nothingAtAll ? (
         <RemindersEmpty canWrite={canWrite} onExample={(text) => setSeed((s) => ({ text, n: s.n + 1 }))} onAdd={() => setSheet({})} />
       ) : (
@@ -137,13 +158,13 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
             onSelect={select} onClearSelection={clearSelection} onComplete={toggleDone} onSnooze={(r, at, label) => void act.snooze([r], at, label)} onAct={onAct} />
           {shown.length > rowCap && (
             <div className="flex flex-wrap items-center gap-3">
-              <p role="status" className="text-xs text-muted-foreground">Showing {rowCap} of {shown.length} reminders</p>
-              <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => setRowCap((n) => n + ROWS_PAGE)}>Show more</Button>
+              <p role="status" className="text-xs text-muted-foreground">{t.showing(rowCap, shown.length)}</p>
+              <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => setRowCap((n) => n + ROWS_PAGE)}>{t.showMore}</Button>
             </div>
           )}
-          {query.status === "open" && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => void loadMore()}>Load more</Button></div>}
+          {query.status === "open" && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => void loadMore()}>{t.loadMore}</Button></div>}
           <p className="px-2 text-xs text-muted-foreground max-sm:hidden">
-            <kbd className="font-sans">j</kbd>/<kbd className="font-sans">k</kbd> move · <kbd className="font-sans">x</kbd> select · Shift-click range · <kbd className="font-sans">e</kbd> edit · <kbd className="font-sans">Enter</kbd> complete · <kbd className="font-sans">/</kbd> new reminder
+            <kbd className="font-sans">j</kbd>/<kbd className="font-sans">k</kbd> {t.move} · <kbd className="font-sans">x</kbd> {t.select} · {t.range} · <kbd className="font-sans">e</kbd> {t.edit} · <kbd className="font-sans">Enter</kbd> {t.complete} · <kbd className="font-sans">/</kbd> {t.fresh}
           </p>
         </>
       )}
@@ -155,9 +176,9 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
       <ReminderToastBar toast={act.toast} onClose={act.closeToast} />
       <ReminderSheet open={sheet !== null} editing={sheet?.editing} initial={sheet?.initial} onClose={() => setSheet(null)} onDone={() => { setSheet(null); refresh(); }} />
       <ReminderHistoryDialog id={history} onClose={() => setHistory(null)} />
-      <ConfirmDialog open={deleting !== null} destructive busy={act.busy} confirmLabel="Delete"
-        title={deleting?.length === 1 ? "Delete this reminder?" : `Delete ${deleting?.length ?? 0} reminders?`}
-        body={deleting?.length === 1 ? <>"{deleting[0]!.text}" leaves the list. Its history stays.</> : "They leave the list. Their history stays."}
+      <ConfirmDialog open={deleting !== null} destructive busy={act.busy} confirmLabel={t.del}
+        title={t.delTitle(deleting?.length ?? 0)}
+        body={deleting?.length === 1 ? t.delOne(deleting[0]!.text) : t.delMany}
         onConfirm={() => void act.remove(deleting ?? []).then((failed) => { setDeleting(null); setSelected(new Set(failed.map((r) => r.id))); })} onCancel={() => setDeleting(null)} />
     </div>
   );
