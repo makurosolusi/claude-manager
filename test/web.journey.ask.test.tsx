@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey } from "../src/board/journey.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { PointingChip, SentText } from "../src/web/components/pointing.chip.tsx";
+import { emptyView } from "../src/web/components/manager.session.model.tsx";
+import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { JourneyCard } from "../src/web/components/workspace.journey.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
@@ -53,8 +55,11 @@ describe("Ask on the progress card", () => {
     let opened = 0;
     flushSync(() => root.render(createElement(JourneyCard, { chatId: "ask", journeys, hidePaths: false, defaultOpen: true, onAsk: () => void opened++ })));
     const [row, details] = labelled(`Ask about: ${TITLE}`); // the row's (hidden on phones), then the details'
-    expect(propsOf(row!)!.className).toContain("max-sm:hidden");
-    expect(propsOf(details!)!.className).not.toContain("max-sm:hidden");
+    const classes = (n: Node) => String(propsOf(n)!.className).split(" ");
+    expect(classes(row!)).toContain("max-sm:hidden");
+    expect(classes(row!)).not.toContain("sm:hidden");
+    expect(classes(details!)).not.toContain("max-sm:hidden");
+    expect(classes(details!)).toContain("sm:hidden"); // phones only: wider screens have the row's
     expect(propsOf(details!)!.className).toContain("max-sm:min-h-11");
     flushSync(() => propsOf(row!)!.onClick!());
     expect(opened).toBe(1);
@@ -125,6 +130,12 @@ describe("the chip and the quick questions", () => {
     expect(bubble()).not.toContain("/Users/me/secret");
     setCurrentLang("id");
     expect(bubble()).toContain("Tentang: Fix …/footer.ts");
+  });
+
+  test("the screen-reader heading of a sent question leaves the task line out", () => {
+    const items = [{ id: "u1", role: "user" as const, text: `Sampai mana?\n\n[${LINE}]`, ts: "2026-01-01T00:00:00Z" }];
+    const html = renderToStaticMarkup(<ChatThread view={emptyView()} earlier={{ items: items as never, before: null, loading: false, error: null }} onLoadEarlier={() => {}} hasTranscript pending={[]} onDismissPending={() => {}} running={false} />);
+    expect(html).toContain(">You: Sampai mana?</h2>");
   });
 });
 

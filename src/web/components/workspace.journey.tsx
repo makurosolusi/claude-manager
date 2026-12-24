@@ -187,7 +187,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
                 </div>
                 <div id={detailsId} hidden={!opened} aria-live="polite" className="border-t">
                   {o === j && (
-                    <JourneyDetails j={o} name={topicOf(o)?.name} hidePaths={hidePaths} now={now} ask={askButton(o, "max-sm:min-w-11")} onAnswer={onAnswer}
+                    <JourneyDetails j={o} name={topicOf(o)?.name} hidePaths={hidePaths} now={now} ask={askButton(o, "max-sm:min-w-11 sm:hidden")} onAnswer={onAnswer}
                       allEvents={allEvents} onToggleAll={() => setAllEvents((a) => !a)} team={team?.node} />
                   )}
                 </div>

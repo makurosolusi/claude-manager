@@ -36,6 +36,7 @@ import { MentionText } from "@/components/workspace.mention.chips.tsx";
 import { Prose, UserBubble, withSentNames } from "@/components/workspace.message.tsx";
 import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
+import { splitPointing } from "@/lib/companion.focus.ts";
 import { pictureTrail } from "@/lib/picture.trail.ts";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
 import { NowLine } from "@/components/act.mark.tsx";
@@ -70,7 +71,7 @@ const SAY = words(
     retry: "Coba lagi", edit: "Ubah", dismiss: "Tutup", unsent: (n) => `${n} gambar tidak terkirim.`,
   },
 );
-const yourWords = (text: string): string => { const t = titleText(text).replace(/(^|\s)@(?=\S)/g, "$1").replace(/\s+/g, " ").trim(); return t ? SAY().youSaid(t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t) : SAY().you; };
+const yourWords = (text: string): string => { const t = titleText(splitPointing(text).text).replace(/(^|\s)@(?=\S)/g, "$1").replace(/\s+/g, " ").trim(); return t ? SAY().youSaid(t.length > HEAD_CHARS ? `${t.slice(0, HEAD_CHARS)}…` : t) : SAY().you; };
 /** The heading of a message, for a screen reader only: it jumps from one to the next. Left out of what he selects and copies. */
 const MessageHead = ({ words }: { words: string }) => <h2 className="sr-only select-none">{words}</h2>;
 

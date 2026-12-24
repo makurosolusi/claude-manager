@@ -36,6 +36,9 @@ const STEP: Record<JourneyStepState, { act: Act } | { icon: LucideIcon; tone: st
 /** A title up to this many characters fits a row even on a phone; a longer one is repeated whole in the details. */
 const ROW_TITLE_CHARS = 40;
 
+/** Text compared for saying the same thing: spacing and a closing dot aside. */
+const plain = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+
 /** What happens with a request that has no steps of its own to show. */
 function nowText(j: Journey): string {
   const why = j.steps[0]?.why;
@@ -71,10 +74,10 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
         </p>
       )}
       {j.cost && <p className="text-xs text-muted-foreground tabular-nums" title={tx.cost}>{requestCostText(j.cost)}</p>}
-      {j.asked && <p className="text-xs break-words text-muted-foreground">{tx.asked} <span className="text-foreground">{mask(j.asked)}</span></p>}
+      {j.asked && plain(j.asked) !== plain(j.title) && <p className="text-xs break-words text-muted-foreground">{tx.asked} <span className="text-foreground">{mask(j.asked)}</span></p>}
       {j.askedAt > 0 && <p className="text-xs text-muted-foreground">{tx.askedWhen(agoText(j.askedAt, now))}</p>}
       {j.waiting.length > 0 && (
-        <ul aria-label={tx.waiting}className="flex flex-col gap-1.5">
+        <ul aria-label={tx.waiting} className="flex flex-col gap-1.5">
           {j.waiting.map((w, i) => (
             <li key={`${i}:${w}`} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2.5 py-1.5 text-sm text-tone-warning-fg">
               <CirclePause aria-hidden className="size-4 shrink-0" />
@@ -85,7 +88,7 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
         </ul>
       )}
       {!own && (
-        <ol aria-label={tx.steps}className="flex flex-col gap-1">
+        <ol aria-label={tx.steps} className="flex flex-col gap-1">
           {j.steps.map((s, i) => {
             const v = STEP[s.state];
             return (

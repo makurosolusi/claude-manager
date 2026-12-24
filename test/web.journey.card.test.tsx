@@ -173,6 +173,11 @@ describe("JourneyCard", () => {
     const named = renderToStaticMarkup(<JourneyCard journeys={[journey({ steps: [], total: 0, done: 0 })]} topics={[{ id: 1, name: "Login", hue: 0, steps: [], runs: [] }]} hidePaths={false} defaultOpen />);
     expect(named).toContain(">Add a login page</p>");
   });
+  test("what he asked is left out when it only repeats the title", () => {
+    const html = (asked: string) => renderToStaticMarkup(<JourneyCard journeys={[journey({ asked })]} hidePaths={false} defaultOpen />);
+    expect(html("Add  a login\npage.")).not.toContain("You asked:");
+    expect(html("Add a login page with Google")).toContain("You asked:");
+  });
   test("the card scrolls the least that shows an opened row, else puts it at the top", () => {
     expect(revealDelta(0, 100, 300)).toBe(0);
     expect(revealDelta(250, 100, 300)).toBe(50);
