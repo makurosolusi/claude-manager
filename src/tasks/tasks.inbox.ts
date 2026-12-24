@@ -122,6 +122,24 @@ export function renameRequest(db: Database, a: { id: number; title: string; labe
   return { task: getTask(db, t.id)! };
 }
 
+/**
+ * The `tasks.rename` verb. A manager renames only a request of its own project, and never over a title the owner typed;
+ * the owner renames any request.
+ */
+export function renameVerb(d: { db: Database; host: Pick<TasksHost, "list">; now: () => number }, a: Parameters<typeof renameRequest>[1]): { task: Task } {
+  if (typeof a?.by === "string" && a.by.startsWith("manager:")) {
+    const m = d.host.list().find((x) => `manager:${x.id}` === a.by);
+    if (!m) throw new CliError("only a manager the host runs renames requests", 1, "not_found");
+    const t = Number.isSafeInteger(a.id) ? getTask(d.db, a.id) : null;
+    if (t && t.project !== m.projectKey) throw conflict(`${taskRef(t.id)} belongs to another project; nothing was renamed`);
+    const titledBy = t && d.db.query<{ by: string }, [number]>(`SELECT by FROM task_history WHERE task_id = ?
+      AND (kind = 'created' OR (kind = 'field' AND field = 'title')) ORDER BY id DESC LIMIT 1`).get(t.id)?.by;
+    // `owner:manager:<id>` is a manager that filed through `app change tasks.file`, not the owner.
+    if (t && titledBy?.startsWith("owner:") && !titledBy.startsWith("owner:manager:")) throw conflict(`${taskRef(t.id)} has a title the owner typed, so it stays as it is`);
+  }
+  return renameRequest(d.db, a, d.now());
+}
+
 /** History `ref` of a rename: it is no change of the work. */
 export const RENAMED = "rename";
 

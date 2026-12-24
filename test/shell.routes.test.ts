@@ -56,7 +56,7 @@ test("nav has 12 items with Workspace first; sections list their tabs; Team coun
     ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
-  expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(11);
+  expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(12);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Team", "needs"], ["Schedule", "reminders"]]);
   expect(NAV_GROUPS.flatMap((g) => g.items).find((i) => i.label === "Team")!.action).toEqual({ label: "Hire", path: "/market" });
 });

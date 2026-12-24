@@ -74,6 +74,41 @@ describe("request_file", () => {
   });
 });
 
+describe("request_file: a title in another language than the owner's", () => {
+  const ENGLISH = "Add a dark mode to the settings page for this";
+  const INDONESIAN = "Tambah mode gelap untuk halaman ini dan yang lain";
+  async function file(title: string, language: string | null, words = "tolong tambah mode gelap di halaman ini") {
+    const calls: HostCall[] = [];
+    const tools = requestTools({ managerId: "m1", language: () => language, call: async (req) => {
+      calls.push(req);
+      return req.verb === "tasks.inbox" ? { items: [{ id: 3, channel: "web", text: words, at: 0 }] } : { state: "filed", task: { id: 7, title } };
+    } });
+    const r = await tools.find((t) => t.name === "request_file")!.handler({ ids: [3], action: "task", title });
+    return { calls, text: r.content[0]!.text, error: r.isError === true };
+  }
+
+  test("files it anyway and says what the owner reads and how to rename it", async () => {
+    const r = await file(ENGLISH, "id");
+    expect(r.error).toBe(false);
+    expect(r.text).toContain("Filed as filed: T-7");
+    expect(r.text).toContain('The owner reads Indonesian: rename it with `claude-manager app change tasks.rename 7 --title "<title in Indonesian>"`.');
+    expect(r.calls.map((c) => c.verb)).toEqual(["tasks.file"]);
+  });
+
+  test("with no configured language the owner's own words decide", async () => {
+    const r = await file(ENGLISH, null);
+    expect(r.text).toContain("The owner reads Indonesian");
+    expect(r.calls.map((c) => c.verb)).toEqual(["tasks.inbox", "tasks.file"]);
+  });
+
+  test("no hint for his language, a short title, names and code, or an unknown language", async () => {
+    for (const [title, language, words] of [[INDONESIAN, "id"], ["Rilis versi 3.32.0", "id"], ["Fix `the` OAuth for GitHub", "id"], [ENGLISH, "English"], [ENGLISH, "ja"], [ENGLISH, null, "ok"]] as const) {
+      const r = await file(title, language, words);
+      expect([title, language, r.text.includes("The owner reads")]).toEqual([title, language, false]);
+    }
+  });
+});
+
 describe("requests_pending", () => {
   test("lists this manager's open rows with channel and age", async () => {
     const at = Date.now() - 5 * 60_000;

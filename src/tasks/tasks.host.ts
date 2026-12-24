@@ -23,7 +23,7 @@ import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateF
 import { indexDocs } from "./tasks.docs.ts";
 import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
 import { usualSamples } from "./tasks.usual.ts";
-import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, renameRequest, tasksByMessage } from "./tasks.inbox.ts";
+import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, renameVerb, tasksByMessage } from "./tasks.inbox.ts";
 import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
 import type { TypedArgs } from "./questions.host.ts";
 import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
@@ -269,7 +269,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
     "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
     "tasks.close": (a) => closeTasks({ db, host: d.reg, now }, a),
-    "tasks.rename": (a) => renameRequest(db, a, now()),
+    "tasks.rename": (a) => renameVerb({ db, host: d.reg, now }, a),
     "tasks.decide": holds.decide,
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
   };

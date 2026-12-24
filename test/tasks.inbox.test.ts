@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
+import { capture, checkTitle, DuplicateRequest, fileRows, INBOX_ROW_KEEP_MS, listInbox,NUDGE_BACKOFF_MS, nudgeInbox, pruneInbox, renameVerb, shortName, skipsInbox, tasksByMessage } from "../src/tasks/tasks.inbox.ts";
 import { getTask, listHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { REQUEST_NUDGE_MS } from "../src/tasks/tasks.types.ts";
 import { fakeReg, MID } from "./tasks.fixture.ts";
@@ -22,6 +22,48 @@ function db() {
 const cap = (d: ReturnType<typeof db>, uuid: string, text: string, at = NOW) =>
   capture(d, { managerId: MID, project: "-p", cwd: "/p", uuid, text, channel: "web" }, at);
 const fileTask = (d: ReturnType<typeof db>, ids: number[], title: string, force = false) => fileRows({ db: d, now: () => NOW }, { ids, action: "task", title, force, by: BY });
+
+describe("tasks.rename by a manager", () => {
+  const MANAGER = `manager:${MID}`;
+  const make = (d: ReturnType<typeof db>, o: { project?: string; source?: "owner" | "manager"; by?: string }) =>
+    upsertTask(d, { project: o.project ?? "-p", cwd: "/p", title: "Add dark mode to settings", source: o.source ?? "owner" }, o.by ?? MANAGER, NOW).task.id;
+  const rename = (d: ReturnType<typeof db>, id: number, by = MANAGER) =>
+    renameVerb({ db: d, host: { list: () => [{ id: MID, projectKey: "-p" }] as never }, now: () => NOW }, { id, title: "Tambah mode gelap di pengaturan", label: "Mode gelap", by });
+  const titleOf = (d: ReturnType<typeof db>, id: number) => getTask(d, id)!.title;
+
+  test("renames its own project's request and keeps the old title in history with its name", () => {
+    const d = db();
+    const id = make(d, {});
+    expect(rename(d, id).task.title).toBe("Tambah mode gelap di pengaturan");
+    expect(listHistory(d, id).items.find((h) => h.field === "title")).toMatchObject({ by: MANAGER, old: "Add dark mode to settings", new: "Tambah mode gelap di pengaturan" });
+  });
+
+  test("refuses another project's request, a task that is no request, and an unknown manager", () => {
+    const d = db();
+    const other = make(d, { project: "-other" });
+    const own = make(d, { source: "manager" });
+    expect(() => rename(d, other)).toThrow(/belongs to another project/);
+    expect(() => rename(d, own)).toThrow(/no request/);
+    expect(() => rename(d, other, "manager:someone-else")).toThrow(/only a manager the host runs/);
+    expect(titleOf(d, other)).toBe("Add dark mode to settings");
+    expect(titleOf(d, own)).toBe("Add dark mode to settings");
+  });
+
+  test("a title a manager filed through `app change` is not taken as typed by the owner", () => {
+    const d = db();
+    const id = make(d, { by: `owner:${MANAGER}` });
+    expect(rename(d, id).task.title).toBe("Tambah mode gelap di pengaturan");
+  });
+
+  test("never overwrites a title the owner typed, when adding it or by renaming", () => {
+    const d = db();
+    const added = make(d, { by: "owner:loopback" });
+    expect(() => rename(d, added)).toThrow(/a title the owner typed/);
+    const filed = make(d, {});
+    rename(d, filed, "owner:loopback");
+    expect(() => rename(d, filed)).toThrow(/a title the owner typed/);
+  });
+});
 
 describe("request label", () => {
   const labelOf = (d: ReturnType<typeof db>, id: number) => d.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(id)!.label;
