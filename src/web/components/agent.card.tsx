@@ -147,7 +147,7 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
   return (
     <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined} data-live={live?.presence}
       className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/50 focus-within:border-ring/60", selected && "border-ring ring-2 ring-ring/30")}>
-      <header className="flex items-start gap-3">
+      <header className="relative flex items-start gap-3">
         <span className={cn("relative flex shrink-0 rounded-full bg-muted p-1", off && "opacity-70 grayscale")}>
           <ActFace act={act} size={64}>
             <span className="max-sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={72} decorative /></span>
@@ -155,17 +155,17 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
           </ActFace>
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-snug font-semibold break-words">
+          <h3 className={cn("flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-snug font-semibold break-words", onSelect ? "pr-17 max-sm:pr-23" : "pr-9 max-sm:pr-12")}>
             <a href={href} className="rounded-sm outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:underline focus-visible:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{persona.nickname}</a>
             {persona.nickname !== row.name && <code className="font-mono text-xs font-normal text-muted-foreground">{row.name}</code>}
           </h3>
-          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             {row.kind === "preset" && said.title && <span>{said.title}</span>}
-            <span className={cn("truncate rounded-sm border px-1 text-[11px]", hired && "border-tone-info-border text-tone-info-fg")}>{sourceBadge(row)}</span>
+            <span className={cn("max-w-full truncate rounded-sm border px-1 text-[11px]", hired && "border-tone-info-border text-tone-info-fg")}>{sourceBadge(row)}</span>
           </p>
           <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? said.tagline : purposeText(row)}</p>
         </div>
-        <div className="-mt-1 -mr-1 flex shrink-0 items-center gap-0.5">
+        <div className="absolute -top-1 -right-1 flex items-center gap-0.5">
           {onSelect && (
             <label className="relative z-10 flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11">
               <input type="checkbox" className="size-4" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} aria-label={t.select(row.name)} />
