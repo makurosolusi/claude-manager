@@ -16,9 +16,35 @@ const ASIDE_MAX = 2000;
 const STANDS: readonly NeedKind[] = ["approval", "crash", "budget"];
 
 const SAY = words(
-  { about: (title: string) => `About this item that waits for me: “${title}”.` },
-  { about: (title) => `Tentang hal yang menunggu saya ini: “${title}”.` },
+  {
+    about: (title: string) => `About this item that waits for me: “${title}”.`,
+    noAnswer: "No answer came. Try again.", busy: "Another side question is being answered. Try again in a moment.", limit: "The spending limit is reached, so this question has to wait.",
+    empty: "This chat has no messages to answer from yet.", down: "The app's background part is not running.",
+  },
+  {
+    about: (title) => `Tentang hal yang menunggu saya ini: “${title}”.`,
+    noAnswer: "Belum ada jawaban. Coba lagi.", busy: "Pertanyaan sampingan lain sedang dijawab. Coba lagi sebentar.", limit: "Batas belanja sudah tercapai, jadi pertanyaan ini menunggu dulu.",
+    empty: "Chat ini belum punya pesan untuk dijadikan jawaban.", down: "Bagian latar aplikasi sedang tidak berjalan.",
+  },
 );
+
+const HOST_DOWN = "claude-manager host is not running";
+/** The server's and host's sentences for the failures the owner should read in his own language. */
+const KNOWN = [
+  ["noAnswer", /^Claude could not answer|^The dashboard did not answer|^the manager wrote no answer|^the manager's turn ended with an error|^the host restarted before|^no answer after|^the chat stopped before/],
+  ["busy", /^Another side question is being answered/],
+  ["limit", /spending limit/],
+  ["empty", /has no messages to answer from/],
+  ["down", new RegExp(`^${HOST_DOWN}`)],
+] as const;
+
+/** Why a question failed, in the owner's words; a reason not known here stays as it was said. */
+export function plainWhy(why: string): string {
+  const known = KNOWN.find(([, said]) => said.test(why));
+  return known ? SAY()[known[0]] : why;
+}
+
+const failedWhy = (e: unknown): string => (e instanceof ManagersApiError && e.startHost ? HOST_DOWN : whyOf(e));
 
 export interface Asked extends Omit<NeedAsk, "key"> {
   /** Asked beside the chat: `stands` = it stands still for this item, `old` = the host has no other way. */
@@ -71,7 +97,7 @@ async function aside(key: string, entry: Asked, title: string, detail: string | 
     const { answer } = await askAside(entry.managerId, `${context}\n\n${entry.text}`, new AbortController().signal);
     put(key, entry.id, { ...entry, state: "answered", answer });
   } catch (e) {
-    put(key, entry.id, { ...entry, state: "failed", why: whyOf(e) });
+    put(key, entry.id, { ...entry, state: "failed", why: failedWhy(e) });
   }
 }
 
@@ -93,7 +119,7 @@ export async function askNeed({ item, to, text, title, detail }: AskArgs): Promi
       put(item.key, entry.id, { ...entry, aside: "old" });
       return aside(item.key, { ...entry, aside: "old" }, title, detail);
     }
-    put(item.key, entry.id, { ...entry, state: "failed", why: whyOf(e) });
+    put(item.key, entry.id, { ...entry, state: "failed", why: failedWhy(e) });
     void refreshNeeds();
   }
 }
