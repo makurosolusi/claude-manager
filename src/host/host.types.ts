@@ -264,7 +264,7 @@ export interface CentralNews {
 }
 export interface CentralOverview {
   projects: CentralProject[];
-  /** Newest 30, unsent first; only in the owner's answer (no `managerId`). */
+  /** Newest 30, waiting ones first; only in the owner's answer (no `managerId`). */
   news?: CentralNews[];
   /** Projects left out by the cap. */
   more: number;

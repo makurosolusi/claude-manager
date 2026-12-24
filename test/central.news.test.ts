@@ -49,12 +49,12 @@ test("masks and caps the text; the same dedupe key never makes a second row", ()
   expect(texts()).toHaveLength(1);
 });
 
-test("lists unsent first, scoped to one project when asked, and heads give the first line newest first", () => {
+test("lists waiting first, then the newest, scoped to one project when asked, and heads give the first line newest first", () => {
   addNews(db, news({ text: "waits\nwith a body" }));
   addNews(db, news({ at: T0 + 2, state: "direct", reason: "ask", text: "asked" }));
   addNews(db, news({ at: T0 + 1, state: "held", reason: "central", kind: "ask", text: "held one" }));
   addNews(db, news({ projectKey: "-blog", project: "blog", text: "blog news" }));
-  expect(listNews(db, T0 + 5, "all").map((r) => r.text)).toEqual(["held one", "blog news", "waits\nwith a body", "asked"]);
+  expect(listNews(db, T0 + 5, "all").map((r) => r.text)).toEqual(["blog news", "waits\nwith a body", "asked", "held one"]);
   expect(listNews(db, T0 + 5, { projectKey: "-blog" }).map((r) => r.text)).toEqual(["blog news"]);
   expect(listNews(db, T0 + 5, "all", 1)).toHaveLength(1);
   expect(newsHeads(db, "-shop", 2)).toEqual(["ask: held one", "done: asked"]);

@@ -39,7 +39,7 @@ export function addNews(db: Database, n: NewNews): number | null {
 }
 
 /**
- * Unsent rows (waiting, held) first, then the rest, each newest first. The scope is required: a manager's read names its own
+ * Waiting rows first, then the rest, each newest first: an old held row never hides fresh news. The scope is required: a manager's read names its own
  * project; only Central and the owner pass "all".
  */
 export function listNews(db: Database, now: number, scope: "all" | { projectKey: string }, limit = NEWS_PAGE_MAX): CentralNews[] {
@@ -47,7 +47,7 @@ export function listNews(db: Database, now: number, scope: "all" | { projectKey:
   const where = scope === "all" ? "" : "WHERE project_key = ?";
   const binds = scope === "all" ? [] : [scope.projectKey];
   return db.query<CentralNews, (string | number)[]>(`SELECT ${COLS} FROM central_news ${where}
-    ORDER BY state IN ('waiting','held') DESC, at DESC, id DESC LIMIT ?`).all(...binds, limit);
+    ORDER BY state = 'waiting' DESC, at DESC, id DESC LIMIT ?`).all(...binds, limit);
 }
 
 /** One project's latest items as "kind: first line", newest first. */

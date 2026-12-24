@@ -7,7 +7,7 @@ import type { CentralNews, CentralProject } from "../../host/host.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { words } from "../../lang/lang.ts";
 
-// #508 Every news item the managers sent and what became of it (docs/plans/telegram-one-voice.md), unsent first as the
+// #508 Every news item the managers sent and what became of it (docs/plans/telegram-one-voice.md), waiting first as the
 // answer gives it. A row opens only when its text does not fit one line.
 
 const SAY = words(
