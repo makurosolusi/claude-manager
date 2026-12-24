@@ -29,6 +29,16 @@ describe("whose turn an open request is", () => {
     expect(of({ steps: steps.slice(0, 3) })).toEqual({ who: "manager", what: "Review" });
     expect(of({ steps: steps.slice(0, 2) })).toEqual({ who: "manager", what: "Ship" });
   });
+  test("what was not right is said only until a step starts or ends after it", () => {
+    const decision = reopen("The button is still grey");
+    const open = step("next", "Ship");
+    const before = { ...step("done", "Draw"), startedAt: NOW - 2000, endedAt: NOW - 1000 };
+    expect(of({ steps: [before, open], decision })).toEqual({ who: "manager", what: "The button is still grey" });
+    for (const after of [{ startedAt: NOW + 1000 }, { endedAt: NOW + 1000 }]) {
+      expect(of({ steps: [{ ...before, ...after }, open], decision })).toEqual({ who: "manager", what: "Ship" });
+      expect(of({ steps: [{ ...before, ...after }], decision })).toEqual({ who: "manager", what: null });
+    }
+  });
   test("nothing to name when all steps are done or none was filed", () => {
     expect(of({ steps: [step("done", "Draw")] })).toEqual({ who: "manager", what: null });
     expect(of({ hasSteps: false, steps: [step("checking", "The request itself")] })).toEqual({ who: "manager", what: null });

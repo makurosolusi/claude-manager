@@ -115,7 +115,10 @@ export function nextOf(r: {
     const parked = steps.find((s) => s.state === "waiting" && s.why && `${s.title} (${s.why})` === first);
     return { who: "owner", what: parked?.title ?? first };
   }
-  const reopened = r.decision?.act === "reopen" ? plain(r.decision.why ?? null) : "";
+  // What was not right is news only until a step moves after he said so; the decision itself stands much longer.
+  const since = r.decision?.at ?? 0;
+  const moved = steps.some((s) => (s.startedAt ?? 0) > since || (s.endedAt ?? 0) > since);
+  const reopened = r.decision?.act === "reopen" && !moved ? plain(r.decision.why ?? null) : "";
   if (reopened) return { who: "manager", what: reopened };
   const step = r.hasSteps ? NEXT_STEPS.flatMap((state) => steps.find((s) => s.state === state) ?? [])[0] : undefined;
   return { who: "manager", what: step?.title ?? null };
