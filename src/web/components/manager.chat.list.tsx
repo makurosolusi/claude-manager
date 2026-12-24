@@ -6,7 +6,8 @@ import { messageAnchor } from "@/components/approval.parts.tsx";
 import { PeerLines } from "@/components/chat.peer.tsx";
 import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { ChatEmpty } from "@/components/manager.chat.empty.tsx";
-import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
+import { MessageText } from "@/components/manager.chat.text.tsx";
+import { NowLine } from "@/components/act.mark.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import { PictureContext } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
@@ -17,15 +18,17 @@ import { toolRuns } from "@/lib/chat.runs.ts";
 import { isForManager } from "@/lib/chat.system.ts";
 import { fmtInt, fmtUsd } from "@/lib/format.ts";
 import { pictureTrail } from "@/lib/picture.trail.ts";
+import { nowOf } from "@/lib/act.ts";
+import { callsOf, repliesOf } from "@/lib/workspace.turn.ts";
 
 const SAY = words(
   {
-    error: " · ended with an error", noPrompt: "(prompt text not stored)", list: "Conversation", loading: "Loading…", earlier: "Load earlier", thinking: "Thinking…", working: "Working…",
+    error: " · ended with an error", noPrompt: "(prompt text not stored)", list: "Conversation", loading: "Loading…", earlier: "Load earlier",
     retry: (attempt: number, max: number) => `API error, retrying · attempt ${attempt}/${max}`, unconfirmed: "Not confirmed", unsent: "Not sent", dismiss: "Dismiss", sending: "sending…",
     seconds: (n: number) => `${n} s`,
   },
   {
-    error: " · berakhir dengan error", noPrompt: "(teks prompt tidak disimpan)", list: "Percakapan", loading: "Memuat…", earlier: "Muat yang lebih lama", thinking: "Berpikir…", working: "Bekerja…",
+    error: " · berakhir dengan error", noPrompt: "(teks prompt tidak disimpan)", list: "Percakapan", loading: "Memuat…", earlier: "Muat yang lebih lama",
     retry: (attempt, max) => `Error API, mencoba lagi · percobaan ${attempt}/${max}`, unconfirmed: "Belum dikonfirmasi", unsent: "Tidak terkirim", dismiss: "Tutup", sending: "mengirim…",
     seconds: (n) => `${fmtInt(n)} dtk`,
   },
@@ -90,6 +93,9 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
   // A message a turn footer hangs on is never folded away, or the footer would vanish with it.
   const { extra, folded } = toolRuns(chat.messages, { lastOfReply: new Set(footers.flatMap((f) => (f.afterId ? [f.afterId] : []))) });
   const streaming = Object.entries(chat.streaming);
+  const reply = repliesOf(chat.messages).at(-1);
+  const doing = (chat.turn === "running" || streaming.length > 0)
+    && nowOf({ writing: streaming.some(([, s]) => s.text), approvals: sys?.approvals, calls: reply ? callsOf(reply, chat) : [], workers: view.workerViews });
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   // With a transcript not read to its start, nothing here does not mean nothing was said.
   const empty = !showLoadEarlier(hasTranscript, earlier.before) && older.length === 0 && chat.messages.length === 0 && streaming.length === 0 && shownPending.length === 0 && chat.turn !== "running";
@@ -122,14 +128,10 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
           {footersAfter(m.id)}
         </li>
       ))}
-      {streaming.map(([mid, s]) => (
-        <li key={`s:${mid}`} aria-live="polite">
-          {s.text ? <PictureContext.Provider value={pictures.last}><MessageText text={s.text} caret /></PictureContext.Provider> : <p className="text-sm text-muted-foreground">{SAY().thinking}<StreamCaret /></p>}
-        </li>
+      {streaming.map(([mid, s]) => s.text && (
+        <li key={`s:${mid}`} aria-live="polite"><PictureContext.Provider value={pictures.last}><MessageText text={s.text} caret /></PictureContext.Provider></li>
       ))}
-      {chat.turn === "running" && streaming.length === 0 && (
-        <li><p className="text-sm text-muted-foreground">{SAY().working}<StreamCaret /></p></li>
-      )}
+      {doing && <li><NowLine {...doing} /></li>}
       {chat.retry && <li><SystemRow text={SAY().retry(chat.retry.attempt, chat.retry.max)} /></li>}
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (

@@ -1,0 +1,29 @@
+/* The movement of the activity pictures (components/act.mark.tsx): transform and opacity only, and only for those who
+   did not ask for reduced motion. Still, each picture reads by its shape and tone. */
+
+.act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge) { opacity: 0.55; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .act-mark svg * { transform-box: fill-box; }
+  .act-dot { animation: act-dot 1.2s ease-in-out infinite; }
+  .act-dot:nth-child(2) { animation-delay: 0.15s; }
+  .act-dot:nth-child(3) { animation-delay: 0.3s; }
+  .act-pen { animation: act-pen 1.1s ease-in-out infinite; }
+  .act-cursor { animation: act-cursor 1s steps(1) infinite; }
+  .act-lens { animation: act-lens 1.8s ease-in-out infinite; }
+  .act-meridian { transform-origin: center; animation: act-meridian 1.8s ease-in-out infinite; }
+  .act-glass { transform-origin: center; animation: act-glass 3s ease-in-out infinite; }
+  .act-bell { transform-origin: 50% 0%; animation: act-bell 2.4s ease-in-out infinite; }
+  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="look"], [data-act="web"]) [data-eyes] {
+    animation: act-eyes 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes act-dot { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-3px); } }
+@keyframes act-pen { 0%, 100% { transform: translate(-1.5px, 0); } 50% { transform: translate(2.5px, -0.5px); } }
+@keyframes act-cursor { 50% { opacity: 0.25; } }
+@keyframes act-lens { 0%, 100% { transform: translate(-1px, 0); } 35% { transform: translate(1.5px, -1px); } 70% { transform: translate(1px, 1.2px); } }
+@keyframes act-meridian { 50% { transform: scaleX(2); } }
+@keyframes act-glass { 0%, 70% { transform: rotate(0); } 100% { transform: rotate(180deg); } }
+@keyframes act-bell { 0%, 50%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-16deg); } 20%, 40% { transform: rotate(14deg); } }
+@keyframes act-eyes { 0%, 100% { transform: translateX(-2.5px); } 50% { transform: translateX(2.5px); } }

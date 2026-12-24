@@ -2,7 +2,9 @@ import { useState } from "react";
 import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
+import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import type { Act } from "@/lib/act.ts";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -40,13 +42,12 @@ export const STATE_TONE: Record<BotState, { tone: ToneKey; label: string }> = {
   paused: { tone: "warning", get label() { return SAY().paused; } }, done: { tone: "success", get label() { return SAY().done; } },
   stopped: { tone: "neutral", get label() { return SAY().stopped; } }, failed: { tone: "danger", get label() { return SAY().failed; } },
 };
-/** A face with a soft pulsing ring while its bot works (still under reduced motion). */
-export function Face({ role, size, working, className }: { role: string; size: number; working?: boolean; className?: string }) {
+/** A bot's face with the badge of what it does; `working` without a known step is thinking. */
+export function Face({ role, size, working, act, className }: { role: string; size: number; working?: boolean; act?: Act; className?: string }) {
   return (
-    <span className={cn("relative inline-flex shrink-0 rounded-full", className)}>
-      {working && <span aria-hidden className="absolute -inset-0.5 rounded-full ring-2 ring-tone-info-fg/60 motion-safe:animate-pulse" />}
+    <ActFace act={act ?? (working ? "think" : undefined)} size={size} className={className}>
       <AgentAvatar role={role} size={size} decorative />
-    </span>
+    </ActFace>
   );
 }
 

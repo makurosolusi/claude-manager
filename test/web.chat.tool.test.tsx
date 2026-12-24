@@ -66,7 +66,7 @@ describe("ToolGroup", () => {
     expect(html).toContain("Waiting for output…");
     expect(html).not.toContain("ls one");
     expect(html).toContain("text-tone-danger-fg");
-    expect(html).toContain("motion-safe:animate-spin");
+    expect(html).toContain('aria-label="Running a command"');
   });
   test("open: every row, in one divided list", () => {
     const html = renderToStaticMarkup(<ToolGroup tools={four} defaultOpen />);

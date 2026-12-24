@@ -47,6 +47,7 @@ const ALLOWED: Record<string, [number, string]> = {
   "src/server/nodes.read.api.ts": [1, "the nodes database in the claude-manager home"],
   "src/server/project.env.ts": [1, "the temp folder, read once per request"],
   "src/server/workspace.upload.ts": [1, "a staged upload in the claude-manager home"],
+  "src/server/video.stats.ts": [1, "the size of the lag-numbers file in the claude-manager home"],
   "src/server/policy.api.ts": [1, "the fixed managed-settings files of Claude Code"],
   "src/server/workspace.path.ts": [2, "known project roots and the fixed system roots; later: resolveRoot through fs.safe"],
   "src/server/workspace.atomic.ts": [3, "a file inside a project root already resolved by resolveRoot/confine"],
