@@ -5,11 +5,13 @@ import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { expectation, ShellHistory, type Expectation } from "./shells.expect.ts";
 import { looksLikeOutput, PROGRESS_READ_BYTES, parseProgress, readTail, safeOutputPath, TAIL_MAX_BYTES } from "./shells.progress.ts";
 import { findShellPid, shellAlive, type ProcRow } from "./shells.liveness.ts";
-import type { ShellInfo, ShellState } from "./shells.types.ts";
+import { SHELL_LAUNCHED_RE, type ShellInfo, type ShellState } from "./shells.types.ts";
 
-// A manager's background shells (Bash run_in_background): the command comes from the Bash call, linked to the CLI's task
-// event by its toolUseId, else the event's own description. They are not workers, but the chat is not idle while one runs.
-// The Bash call's result names the output file; that file's end gives the progress line and the tail.
+// The background shells of a manager and its helpers (Bash run_in_background, Monitor): the command comes from the call, linked
+// to the CLI's task event by its toolUseId, else the event's own description. They are not workers, but the chat is not idle
+// while one runs. The Bash call's result names the output file; that file's end gives the progress line and the tail.
+// No captured stream shows a task event for a helper's shell, so a helper's call makes its row at once (task id = the call's id
+// until the real one is known), and that row ends with the helper unless its process was seen running.
 
 /** Longest command a shell row carries, in characters. */
 export const SHELL_CMD_MAX = 120;
@@ -23,8 +25,6 @@ const OUTPUTS_KEEP = 100;
 export const VERY_LATE_FACTOR = 2;
 /** A finished shell row stays this long (the owner sees "ended 5m ago"), then goes. */
 export const SHELL_ENDED_KEEP_MS = 10 * 60_000;
-/** The Bash result of a background call: `Command running in background with ID: <id>. Output is being written to: <path>.` */
-const LAUNCHED_RE = /^Command running in background with ID: (\S+?)\. Output is being written to: (\/\S+?\.output)/;
 
 export interface ShellRow {
   taskId: string;
@@ -33,7 +33,9 @@ export interface ShellRow {
   startedAt: number;
 }
 
-interface Call { cmd: string; why?: string; timeoutMs?: number }
+/** The helper (worker record, by its Agent call id) that made a call. */
+export interface ShellHelper { id: string; name: string }
+interface Call { cmd: string; why?: string; timeoutMs?: number; helper?: ShellHelper }
 /** `pid` is found in the process table (the CLI's events carry none); `endedAt` is set when that process is gone without an end event. */
 interface Shell extends Call { taskId: string; toolUseId?: string; startedAt: number; at: number; expect: Expectation | null; pid?: number; endedAt?: number }
 /** A tracker's state as JSON, for a host handoff. */
@@ -57,35 +59,73 @@ export class ShellTracker {
   private readonly calls = new Map<string, Call>(); // Bash run_in_background: tool_use id -> the call
   private readonly shells = new Map<string, Shell>(); // by task id, until its final status
   private readonly outputs = new Map<string, string>(); // task id -> output file
-  private readonly launches = new Set<string>(); // tool_use ids of the noted background Bash calls: only their results may name an output file
+  private readonly launches = new Set<string>(); // tool_use ids of the noted background calls: only their results may name an output file
 
   constructor(private readonly history: () => ShellHistory = defaultHistory) {}
 
-  /** The manager's own Bash calls that run in the background (the command is what the row will show). */
-  noteCall(t: ToolUse): void {
-    const i = (t.input ?? {}) as { command?: unknown; run_in_background?: unknown; description?: unknown; timeout?: unknown };
-    if (t.name !== "Bash" || i.run_in_background !== true || typeof i.command !== "string") return;
+  /**
+   * Bash calls that run in the background, and Monitors (the command is what the row will show). A call of a helper
+   * (`by`) makes its row at once, since its task events may never come.
+   */
+  noteCall(t: ToolUse, by?: ShellHelper & { now: number }): void {
+    const i = (t.input ?? {}) as { command?: unknown; run_in_background?: unknown; description?: unknown; timeout?: unknown; timeout_ms?: unknown; persistent?: unknown; ws?: { url?: unknown } };
+    const monitor = t.name === "Monitor";
+    if (!monitor && !(t.name === "Bash" && i.run_in_background === true)) return;
+    const command = i.command ?? (monitor ? i.ws?.url : undefined);
+    if (typeof command !== "string") return;
     const why = text(i.description);
-    const timeoutMs = typeof i.timeout === "number" && i.timeout > 0 ? i.timeout : undefined;
+    const limit = monitor ? (i.persistent === true ? undefined : i.timeout_ms) : i.timeout;
+    const timeoutMs = typeof limit === "number" && limit > 0 ? limit : undefined;
+    const helper = by ? { id: by.id, name: by.name } : undefined;
+    const call: Call = { cmd: command, ...(why ? { why } : {}), ...(timeoutMs ? { timeoutMs } : {}), ...(helper ? { helper } : {}) };
     this.launches.add(t.id);
     if (this.launches.size > CALLS_KEEP) this.launches.delete(this.launches.values().next().value as string);
-    this.calls.set(t.id, { cmd: i.command, ...(why ? { why } : {}), ...(timeoutMs ? { timeoutMs } : {}) });
+    this.calls.set(t.id, call);
     if (this.calls.size > CALLS_KEEP) this.calls.delete(this.calls.keys().next().value as string);
+    if (by && ![...this.shells.values()].some((s) => s.toolUseId === t.id)) this.shells.set(t.id, { ...call, taskId: t.id, toolUseId: t.id, startedAt: by.now, at: by.now, expect: null });
   }
 
   /**
-   * The result of a noted background Bash call: its launch message tells where the shell's output goes. Any other result, or a
+   * The result of a noted background call: a Bash launch message tells where the shell's output goes. Any other result, or a
    * path that is not the CLI's tasks-folder file of that task, is ignored, so a forged message cannot point the tail at a file.
    */
   noteResult(ev: { toolUseId: string; preview: string }): void {
-    const m = this.launches.has(ev.toolUseId) ? LAUNCHED_RE.exec(ev.preview) : null;
+    const m = this.launches.has(ev.toolUseId) ? SHELL_LAUNCHED_RE.exec(ev.preview) : null;
     if (!m || !looksLikeOutput(m[2]!, m[1]!)) return;
+    this.rekey(ev.toolUseId, m[1]!);
     this.outputs.set(m[1]!, m[2]!);
     if (this.outputs.size > OUTPUTS_KEEP) this.outputs.delete(this.outputs.keys().next().value as string);
   }
 
+  /** A helper's call that failed (denied, refused) started nothing: its row goes. */
+  dropFailed(toolUseId: string): void {
+    if (this.shells.get(toolUseId)?.helper) this.shells.delete(toolUseId);
+  }
+
+  /**
+   * Ends the shells of helpers that no longer run (`activeAt` null), unless their process was seen (then `reconcile` ends
+   * them). A running helper's shells stay as fresh as the helper.
+   */
+  endHelpers(now: number, activeAt: (helperId: string) => number | null): void {
+    for (const s of this.shells.values()) {
+      if (!s.helper || s.endedAt !== undefined) continue;
+      const seen = activeAt(s.helper.id);
+      if (seen !== null) s.at = Math.max(s.at, seen);
+      else if (s.pid === undefined) s.endedAt = now;
+    }
+  }
+
+  /** Moves a helper's row from its call id to the task id the CLI gave it. */
+  private rekey(toolUseId: string, taskId: string): void {
+    const row = this.shells.get(toolUseId);
+    if (!row?.helper || taskId === toolUseId) return;
+    this.shells.delete(toolUseId);
+    this.shells.set(taskId, { ...row, taskId });
+  }
+
   /** A task event that is not an Agent call: a final status removes the shell, any other keeps it alive. */
   onTask(ev: Task, now: number): void {
+    if (ev.toolUseId) this.rekey(ev.toolUseId, ev.taskId);
     const known = this.shells.get(ev.taskId);
     if (ev.status) {
       if (known && ev.status === "completed" && known.expect?.source !== "declared") this.history().record(known.cmd, now - known.startedAt);
@@ -180,7 +220,7 @@ export class ShellTracker {
       const outputFile = this.outputs.get(s.taskId);
       const progress = outputFile ? this.progressOf(s.taskId, outputFile) : undefined;
       return {
-        taskId: s.taskId, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), cmd: redactSecrets(s.cmd.slice(0, SHELL_CMD_FULL_MAX)), cwd: who.cwd, startedBy: "manager", managerId: who.managerId,
+        taskId: s.taskId, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), cmd: redactSecrets(s.cmd.slice(0, SHELL_CMD_FULL_MAX)), cwd: who.cwd, startedBy: s.helper ? "worker" : "manager", ...(s.helper ? { helper: redactSecrets(s.helper.name) } : {}), managerId: who.managerId,
         ...(s.why ? { why: redactSecrets(s.why) } : {}), startedAt: s.startedAt,
         ...(s.expect ? { expectedMs: s.expect.expectedMs, expectSource: s.expect.source } : {}), ...(progress ? { progress } : {}),
         state: s.endedAt === undefined ? shellState(now - s.startedAt, s.expect?.expectedMs) : "ok", ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), ...(outputFile ? { outputFile } : {}),

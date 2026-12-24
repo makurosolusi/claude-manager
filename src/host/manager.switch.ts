@@ -118,7 +118,8 @@ export abstract class RegistrySwitch extends RegistryWorkers {
     r.agent = p.agent;
     this.persist();
     this.log(`manager ${r.id}: agent ${p.agent} (by ${p.by})`);
-    const ev: UiEvent = { type: "system", kind: "switched", text: p.note };
+    // Stamped like a CLI event: the page tells the ring's copy from a new note by it.
+    const ev: UiEvent = Object.assign({ type: "system" as const, kind: "switched" as const, text: p.note }, { at: this.now().getTime() });
     if (!wasLive) {
       this.setStatus(r, r.status, true); // pushes the record with its new agent
       this.d.onEvent({ type: "ev", managerId: r.id, ev });

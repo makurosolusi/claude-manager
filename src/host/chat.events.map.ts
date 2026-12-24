@@ -6,6 +6,7 @@ import { heldBack, takeMarks } from "../managers/topic.mark.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { mapCommandUser } from "./chat.events.tasks.ts";
+import { SHELL_LAUNCHED_RE } from "./shells.types.ts";
 import type { MapState, ToolUse, UiEvent } from "./chat.events.ts";
 
 /** Max tool_result preview, in characters. */
@@ -78,8 +79,12 @@ export function mapWorker(j: Json): UiEvent {
   const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
   const uses = j.type === "assistant" ? toolUsesOf(content) : [];
   if (uses.length) ev.toolUses = uses;
-  const answered = j.type === "user" ? content.filter((b) => b?.type === "tool_result").map((b) => str(b.tool_use_id)) : [];
-  if (answered.length) ev.toolResults = answered;
+  const results = j.type === "user" ? content.filter((b) => b?.type === "tool_result") : [];
+  if (results.length) ev.toolResults = results.map((b) => str(b.tool_use_id));
+  const failed = results.filter((b) => b.is_error === true).map((b) => str(b.tool_use_id));
+  if (failed.length) ev.toolErrors = failed;
+  const launches = results.map((b) => ({ toolUseId: str(b.tool_use_id), preview: preview(textOf(b.content)) })).filter((l) => SHELL_LAUNCHED_RE.test(l.preview));
+  if (launches.length) ev.shellLaunches = launches;
   const status = apiStatusOf(j);
   if (status) ev.apiStatus = status;
   return ev;

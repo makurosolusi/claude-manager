@@ -3,6 +3,9 @@
 export type ShellState = "ok" | "late" | "very-late";
 export type ShellExpectSource = "declared" | "class" | "history";
 
+/** The Bash result of a background call: `Command running in background with ID: <id>. Output is being written to: <path>.` */
+export const SHELL_LAUNCHED_RE = /^Command running in background with ID: (\S+?)\. Output is being written to: (\/\S+?\.output)/;
+
 export interface ShellProgress {
   done: number;
   total: number;
@@ -18,6 +21,8 @@ export interface ShellInfo {
   cmd: string;
   cwd: string;
   startedBy: "manager" | "worker";
+  /** The name of the helper that started it (`startedBy: "worker"`). */
+  helper?: string;
   managerId: string;
   task?: { ref: string; title: string };
   /** The Bash call's description. */

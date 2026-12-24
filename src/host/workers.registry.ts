@@ -131,11 +131,14 @@ export class WorkerRegistry {
       r.refused = ev.apiStatus !== undefined && REFUSED_STATUSES.has(ev.apiStatus);
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       for (const t of ev.toolUses ?? []) {
+        this.shells.noteCall({ ...t, input: t.input ?? null }, { id: r.toolUseId, name: r.name || r.description || r.type, now: this.o.now() });
         r.lastTool = t.name;
         trackEdit(r, t.name, t.input, this.o.now());
         if (t.name === "Bash") r.openBash = { id: t.id, name: t.name, input: t.input ?? null };
       }
       if (r.openBash && ev.toolResults?.includes(r.openBash.id)) r.openBash = null;
+      for (const launch of ev.shellLaunches ?? []) this.shells.noteResult(launch);
+      for (const id of ev.toolErrors ?? []) this.shells.dropFailed(id);
     } else return;
     this.sync("an event");
   }
@@ -340,6 +343,10 @@ export class WorkerRegistry {
   /** Writes the workers file (unsafe ids, `stopping` agent ids to drain) when it changed; `op` names the cause, for the error. */
   private sync(op: string): void {
     this.closeBeats();
+    this.shells.endHelpers(this.o.now(), (id) => {
+      const r = this.recs.get(id);
+      return r && LIVE.has(r.status) ? r.activeAt : null;
+    });
     const stopping = [...this.recs.values()].filter((r) => r.status === "stopping" && (r.agentId ?? r.taskId));
     try {
       this.file.sync(this.unsafeIds(), stopping.map((r) => ({ id: (r.agentId ?? r.taskId)!, stopTo: r.stopTo })));

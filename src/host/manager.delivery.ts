@@ -255,7 +255,8 @@ export abstract class RegistryDelivery extends TerminalChildren {
       // Claude Code writes the session at the first turn: a manager that never had one has no conversation to resume.
       const fresh = !this.hasTranscript(rec);
       const next = this.spawn(rec, fresh ? "new" : "resume", await this.modFor(rec.id));
-      for (const ev of resumeNotes({ restored, was, crashes: rec.restarts.length, crashMax: this.d.settings.crashMaxResumes, fresh: fresh && was === "missing-transcript" })) {
+      for (const note of resumeNotes({ restored, was, crashes: rec.restarts.length, crashMax: this.d.settings.crashMaxResumes, fresh: fresh && was === "missing-transcript" })) {
+        const ev = Object.assign(note, { at: this.now().getTime() }); // the page tells a replayed note by it
         next.child.ring.push(ev); // late subscribers see it in the snapshot until the next turn starts
         this.d.onEvent({ type: "ev", managerId: rec.id, ev });
       }

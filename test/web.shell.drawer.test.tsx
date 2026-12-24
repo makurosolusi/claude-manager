@@ -46,6 +46,17 @@ test("Stop shows only to the owner and only while the command runs", () => {
   expect(drawer([shell()], { readOnly: true })).not.toContain("Stop command");
 });
 
+test("a helper's command without output says so, names the helper and offers no Stop it cannot do", () => {
+  const html = drawer([shell({ startedBy: "worker", helper: "Check the repo", toolUseId: "b1" })]);
+  expect(html).toContain("A helper · Check the repo");
+  expect(html).toContain("Live output isn&#x27;t available");
+  expect(html).toContain("It shows as ended when the helper finishes.");
+  expect(html).not.toContain("Loading…");
+  expect(html).not.toContain("Stop command");
+  expect(html).not.toContain("Show the call");
+  expect(drawer([shell({ startedBy: "worker", toolUseId: "tu1", outputFile: "/x/tasks/b1.output" })])).toContain("Stop command");
+});
+
 test("a state word and a closed drawer", () => {
   expect(drawer([shell({ state: "very-late" })])).toContain("Running very late");
   expect(drawer([shell()], { taskId: null })).not.toContain(CMD);
