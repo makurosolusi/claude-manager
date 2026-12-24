@@ -97,13 +97,32 @@ function reduceChat(v: ChatView, ev: WireEvent): ChatView {
   return { ...v, chat, footers: [...v.footers, { afterId: v.chat.messages.at(-1)?.id ?? null, costUsd, durationMs: ev.durationMs, isError: ev.isError, ...(ev.cut ? { cutBy: ev.cut.by } : {}) }] };
 }
 
+type Note = WireEvent & { kind: string; text: string };
+const RESTART_KINDS = ["restored", "restarted", "host-restart"];
+const isRestartNote = (e: WireEvent): e is Note => (e.type as string) === "system" && RESTART_KINDS.includes((e as Note).kind);
+
+/**
+ * A restart note from a snapshot. The host sends it with no id and no time, so what follows it in the snapshot says where it stands:
+ * in front of the first of those the view already holds, where it ends nothing. One that is there already was read before.
+ */
+function mergeNote(v: ChatView, note: Note, after: readonly WireEvent[]): ChatView {
+  const { messages } = v.chat;
+  const later = new Set(after.map((e) => (e.type === "user" ? e.uuid : e.type === "message" ? e.msgId : undefined)));
+  const found = messages.findIndex((m) => later.has(m.id));
+  const at = found < 0 ? messages.length : found;
+  for (let i = at - 1; i >= 0 && messages[i]!.system; i--) if (messages[i]!.system === note.kind && messages[i]!.text === note.text) return v;
+  if (found < 0) return reduceView(v, note);
+  const row = { ...applyEvent(emptyChat(), note).messages[0]!, id: `system:${messages.length}` };
+  return { ...v, chat: { ...v.chat, messages: messages.toSpliced(at, 0, row) } };
+}
+
 /**
  * Applies a host ring snapshot on top of what the view has: repeats are dropped by the chat reducer, so a reconnect keeps earlier
  * turns. Worker counts can't be deduped, so groups in the snapshot replace the ones held.
  */
 export function mergeSnapshot(v: ChatView, events: readonly unknown[]): ChatView {
   const evs = events.filter(isWire);
-  const next = evs.reduce((s, e) => (e.type === "worker" ? s : reduceView(s, e)), v);
+  const next = evs.reduce((s, e, i) => (e.type === "worker" ? s : isRestartNote(e) ? mergeNote(s, e, evs.slice(i + 1)) : reduceView(s, e)), v);
   const snap = evs.reduce<WorkerGroup[]>((g, e) => (e.type === "worker" ? addWorker(g, e) : g), []);
   if (snap.length === 0) return next;
   return { ...next, workers: [...v.workers.filter((w) => !snap.some((s) => s.parentToolUseId === w.parentToolUseId)), ...snap] };
@@ -153,7 +172,7 @@ export const RESTART_SHOWN_MS = 6 * 60 * 60 * 1000;
  * "Restarted with the host", and a mix "Restarted 3×". Restarts older than `RESTART_SHOWN_MS` are left out.
  * A kind the chat already holds as a `system` event (`seen`) is skipped, so the record is only the source when the events aren't.
  */
-export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit"> & { hostResumes?: string[] }, crashMax?: number, seen: readonly string[] = [], now = Date.now()): { key: string; text: string }[] {
+export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit"> & { hostResumes?: string[] }, crashMax?: number, seen: readonly string[] = [], now = Date.now()): { key: string; text: string; at: string }[] {
   const recent = (at: string) => Date.parse(at) > now - RESTART_SHOWN_MS;
   const planned = new Set(m.hostResumes ?? []);
   const crashes = seen.includes("restarted") ? [] : m.restarts.filter((at) => recent(at) && !planned.has(at));
@@ -163,11 +182,15 @@ export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit"> & { hostR
     const text = hosts.length === 0 ? SAY().crash(crashes.length, crashMax)
       : crashes.length === 0 ? SAY().host(hosts.length)
       : SAY().mixed(all.length);
-    return [{ key: `restart:${all.at(-1)}`, text }];
+    return [{ key: `restart:${all.at(-1)}`, text, at: all.at(-1)! }];
   }
   const cut = m.exit?.reason === "host-restart" && !seen.includes("host-restart") && recent(m.exit.at);
-  return cut ? [{ key: "host-restart", text: SAY().cut }] : [];
+  return cut ? [{ key: "host-restart", text: SAY().cut, at: m.exit!.at }] : [];
 }
+
+/** Where each of those rows stands: in front of the first shown message newer than it; under `null`, after them all. */
+export const placeRows = <R extends { at: string }>(rows: readonly R[], shown: readonly { id: string; at?: number; ts?: string | null }[]): Map<string | null, R[]> =>
+  Map.groupBy(rows, (r) => shown.find((m) => (m.at ?? Date.parse(m.ts ?? "")) > Date.parse(r.at))?.id ?? null);
 
 /** The crash note the host sends as a user turn reads as a system row, not as the owner's words; his own words never do, whatever they look like. */
 export const isHostNote = (m: { text: string; own?: true }): boolean => !m.own && m.text.startsWith("[claude-manager]");
