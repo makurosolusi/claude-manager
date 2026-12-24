@@ -31,8 +31,8 @@ export interface BrowserCanvasProps {
   connected: boolean;
   /** Mouse, wheel, keys and paste go to the page: only while the owner holds control and input was not refused. No listeners otherwise. */
   input: boolean;
-  /** `thumb` fills a tile (cropped at the bottom); `stage` shows the whole page with a fullscreen button. */
-  variant: "thumb" | "stage";
+  /** `thumb` fills a tile (cropped at the bottom); `stage` shows the whole page with a fullscreen button; `zoom` shows the whole page as large as the box. */
+  variant: "thumb" | "stage" | "zoom";
   label: string;
   /** Shown until the first picture. */
   placeholder: string;
@@ -104,7 +104,7 @@ export function BrowserCanvas({ feed, id, connected, input, variant, label, plac
         style={view.size ? { aspectRatio: `${view.size.w} / ${view.size.h}` } : undefined}
         className={cn(
           view.size ? "block" : "hidden",
-          stage ? "max-h-full max-w-full" : "size-full object-cover object-top",
+          stage ? "max-h-full max-w-full" : variant === "zoom" ? "size-full object-contain" : "size-full object-cover object-top",
           input && "cursor-default touch-none",
           pointing && "cursor-crosshair",
           input && focused && "outline-2 outline-solid outline-tone-warning-fg",

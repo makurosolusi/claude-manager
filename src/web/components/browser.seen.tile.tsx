@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
+import { BrowserZoom, useZoom, ZoomTrigger, type Zoom } from "@/components/browser.zoom.tsx";
 import { elapsedText } from "@/lib/browser.card.ts";
 import { placeLabel } from "@/lib/browser.labels.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
@@ -114,17 +115,20 @@ export function watchSeen(feed: BrowserFeed, id: string, show: () => void, first
 }
 
 /**
- * Watches detected browser `b` while `ref` is on screen (thumbnail rate) and follows its page title and URL.
- * Does nothing for a browser that cannot be watched.
+ * Watches detected browser `b` while `ref` is on screen (thumbnail rate) or shown large (`zoomed`, full rate, same
+ * subscription) and follows its page title and URL. Does nothing for a browser that cannot be watched.
  */
-export function useSeenWatch(feed: BrowserFeed | null, b: Pick<SeenView, "id" | "kind">, ref: RefObject<Element | null>): SeenPage {
+export function useSeenWatch(feed: BrowserFeed | null, b: Pick<SeenView, "id" | "kind">, ref: RefObject<Element | null>, zoomed = false): SeenPage {
   const visible = useOnScreen(ref);
-  const watch = !!feed && visible && seenCanWatch(b);
+  const watch = !!feed && (visible || zoomed) && seenCanWatch(b);
   const [page, setPage] = useState<SeenPage>(() => pageOf(feed, b.id, { title: "", url: "" }));
   useEffect(() => {
     if (!feed || !watch) return;
     return watchSeen(feed, b.id, () => setPage((before) => pageOf(feed, b.id, before)));
   }, [feed, b.id, watch]);
+  useEffect(() => {
+    if (feed && watch) feed.subscribe(b.id, zoomed ? "stage" : "thumb");
+  }, [feed, b.id, watch, zoomed]);
   return page;
 }
 
@@ -136,16 +140,26 @@ export function NoPicture({ seen: b, page }: { seen: Pick<SeenView, "kind">; pag
 }
 
 /** The live picture of a detected browser (never takes input), or the sentence saying why there is none. */
-export function SeenPicture({ seen: b, feed, connected, page, className }: { seen: SeenView; feed: BrowserFeed | null; connected: boolean; page: SeenPage; className?: string }) {
+export function SeenPicture({ seen: b, feed, connected, page, zoom, className }: { seen: SeenView; feed: BrowserFeed | null; connected: boolean; page: SeenPage; zoom: Zoom; className?: string }) {
   const t = SAY();
+  const { close } = zoom;
+  // A view that ended has nothing to show large.
+  useEffect(() => {
+    if (page.outside) close();
+  }, [page.outside, close]);
   if (!seenCanWatch(b)) return <NoPicture seen={b} page={page} />;
+  const place = cardPlace(page.url);
+  const label = t.live(place || t.page);
   // With no picture the canvas stays mounted but hidden, so the first frame of a retried view is not missed.
   return (
     <>
       <NoPicture seen={b} page={page} />
       <div className={page.outside ? "hidden" : (className ?? "relative aspect-video w-full overflow-hidden rounded-md border bg-muted")}>
-        <BrowserCanvas feed={feed} id={b.id} connected={connected} input={false} variant="thumb" label={t.live(cardPlace(page.url) || t.page)} placeholder={t.waiting} />
+        <ZoomTrigger zoom={zoom} site={place.split("/")[0] || page.title}>
+          <BrowserCanvas feed={feed} id={b.id} connected={connected} input={false} variant="thumb" label={label} placeholder={t.waiting} />
+        </ZoomTrigger>
       </div>
+      {zoom.open && <BrowserZoom feed={feed} id={b.id} connected={connected} title={page.title || b.program || t.browser} place={place} label={label} placeholder={t.waiting} opener={zoom.opener} onClose={zoom.close} />}
     </>
   );
 }
@@ -153,12 +167,13 @@ export function SeenPicture({ seen: b, feed, connected, page, className }: { see
 /** One detected browser in the Live tab: its live picture, page title and place, who started it, and how long it has been seen. Watch only. */
 export function SeenTile({ seen: b, feed, connected, now }: { seen: SeenView; feed: BrowserFeed | null; connected: boolean; now: number }) {
   const ref = useRef<HTMLElement>(null);
-  const page = useSeenWatch(feed, b, ref);
+  const zoom = useZoom();
+  const page = useSeenWatch(feed, b, ref, zoom.open);
   const t = SAY();
   const title = page.title || b.program || t.browser;
   return (
     <article ref={ref} aria-label={t.tile(title)} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
-      <SeenPicture seen={b} feed={feed} connected={connected} page={page} />
+      <SeenPicture seen={b} feed={feed} connected={connected} page={page} zoom={zoom} />
       <div className="flex min-w-0 flex-col">
         <p className="truncate text-sm font-semibold text-foreground" title={page.title || undefined}>{title}</p>
         {page.url && <p className="truncate text-xs text-muted-foreground" title={page.url}>{cardPlace(page.url) || page.url}</p>}
