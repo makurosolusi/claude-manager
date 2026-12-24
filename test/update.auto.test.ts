@@ -62,6 +62,7 @@ describe("updateTick", () => {
     const prepared: string[] = [];
     const deps: UpdateTickDeps = {
       prepare: async (tag) => { prepared.push(tag); },
+      installed: async () => null,
       enabled: async () => true, supervised: true, installable: async () => true,
       latest: async () => ({ tag: "v3.29.0", body: "", sizes: {}, publishedAt: NOW - SOAK_MS - 1 }),
       busyChats: async () => 0, openTerminals: () => 0,
@@ -117,6 +118,14 @@ describe("updateTick", () => {
       await updateTick(t.deps);
       expect(t.prepared).toEqual([]);
     }
+  });
+  test("a release already on disk and waiting for a restart is not downloaded ahead; a newer one is", async () => {
+    const same = setup({ openTerminals: () => 1, installed: async () => "3.29.0" });
+    await updateTick(same.deps);
+    expect(same.prepared).toEqual([]);
+    const older = setup({ openTerminals: () => 1, installed: async () => "3.28.2" });
+    await updateTick(older.deps);
+    expect(older.prepared).toEqual(["v3.29.0"]);
   });
   test("a failing release check or busy lookup starts nothing and does not throw", async () => {
     const a = setup({ latest: async () => { throw new Error("offline"); } });

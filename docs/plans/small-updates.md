@@ -49,7 +49,7 @@ Unchanged: the rebuilt file's sha256 must equal the entry of the **full** asset 
 
 - The update tick (`dashboard.update.tick.ts`), with automatic updates on, prepares a newer release as soon as it is seen: rebuilt, checked and kept as `~/.claude-manager/updates/<asset>-<tag>`. Preparing is not installing: the 24-hour wait and the "chats are busy" rule stay as they are.
 - Update pressed (or automatic): the prepared file is checked against `SHA256SUMS` again, then used without a download. Older prepared files are removed.
-- Visible: the update card says "Downloading 3.1 MB" while it runs and "Ready: installing only restarts the app" when done, in the owner's language. A failed preparation is said in the card with the reason and tried again at the next tick; the button works as today.
+- Visible: the update card says "Downloading 3.1 MB" while it runs and "Ready: installing only restarts the app" when done, in the owner's language. A failed preparation is said in the card with the reason and tried again after 1 hour, then 6, then every 24 hours (a newer release starts afresh); the button works as today.
 - Automatic updates off: nothing is downloaded ahead; the button downloads the small way.
 
 ## Not in scope

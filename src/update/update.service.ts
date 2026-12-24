@@ -1,4 +1,5 @@
-import { chmodSync, closeSync, openSync, rmSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, openSync, rmSync } from "node:fs";
+import { writeAll } from "./write.all.ts";
 import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { compareVersions } from "./version.compare.ts";
@@ -52,7 +53,7 @@ export async function download(res: Response, path: string, ui?: UpdateProgress)
   try {
     if (res.body) {
       for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        writeSync(fd, chunk);
+        writeAll(fd, chunk);
         hasher.update(chunk);
         done += chunk.byteLength;
         ui?.download(done, total);
