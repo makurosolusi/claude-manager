@@ -31,12 +31,12 @@ const SAY = words(
   },
   {
     title: "Aktivitas", nav: "Sumber catatan",
-    label: { all: "Semua", work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan manajer", answers: "Jawaban Anda", reminders: "Pengingat" },
+    label: { all: "Semua", work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan manager", answers: "Jawaban Anda", reminders: "Pengingat" },
     line: {
       all: "Semuanya, terbaru di atas: kerja, yang terjadi, keputusan, jawaban Anda, dan pengingat.",
       work: "Siapa mengerjakan apa, dan setiap langkahnya.",
       notices: "Yang dilakukan agent Anda, dalam kalimat biasa, terbaru di atas.",
-      decisions: "Yang diputuskan manajer sendiri, dan alasannya.",
+      decisions: "Yang diputuskan manager sendiri, dan alasannya.",
       answers: "Persetujuan dan permintaan yang sudah Anda jawab.",
       reminders: "Setiap perubahan pada pengingat.",
     },
