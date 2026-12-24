@@ -57,9 +57,20 @@ export function mapCompactBoundary(m: Json, st: MapState): UiEvent {
 }
 
 /** How every real compaction summary starts (captured in test/fixtures/stream-json/compact.jsonl); any other synthetic line is a normal message. */
-const SUMMARY_RE = /^\s*This session is being continued from a previous conversation/;
+export const SUMMARY_RE = /^\s*This session is being continued from a previous conversation/;
+/** A local slash command's output replay: never a message. */
+export const LOCAL_OUTPUT_RE = /^\s*<local-command-(stdout|stderr)>/;
 const COMMAND_RE = /^\s*<command-name>([^<]*)<\/command-name>/;
 const ARGS_RE = /<command-args>([^<]*)<\/command-args>/;
+
+/** The capped preview a compact row keeps of its summary. */
+export const summaryPreview = (text: string): string => cap(text, COMPACT_SUMMARY_MAX);
+
+/** The slash command a `<command-name>` line stands for ("/compact"); undefined for any other text. */
+export function commandLine(text: string): string | undefined {
+  const cmd = COMMAND_RE.exec(text);
+  return cmd ? `${cmd[1]!.trim()} ${(ARGS_RE.exec(text)?.[1] ?? "").trim()}`.trim() : undefined;
+}
 
 /**
  * The user lines `/compact` (or another local slash command) emits, or undefined for any other line:
@@ -70,11 +81,9 @@ const ARGS_RE = /<command-args>([^<]*)<\/command-args>/;
 export function mapCommandUser(m: Json, text: string, st: MapState): UiEvent | null | undefined {
   // The summary is told by what it says, not by where it comes: the CLI may replay a queued message (marked or not) as a synthetic line first.
   if (m.isSynthetic === true && st.compact && SUMMARY_RE.test(text)) {
-    return { type: "system", kind: "compact", text: COMPACT_TEXT, ...(st.compact.tidy ? { tidy: st.compact.tidy } : {}), ...(text ? { summary: cap(text, COMPACT_SUMMARY_MAX) } : {}) };
+    return { type: "system", kind: "compact", text: COMPACT_TEXT, ...(st.compact.tidy ? { tidy: st.compact.tidy } : {}), ...(text ? { summary: summaryPreview(text) } : {}) };
   }
-  if (/^\s*<local-command-(stdout|stderr)>/.test(text)) return null;
-  const cmd = COMMAND_RE.exec(text);
-  if (!cmd) return undefined;
-  const line = `${cmd[1]!.trim()} ${(ARGS_RE.exec(text)?.[1] ?? "").trim()}`.trim();
-  return { type: "user", uuid: str(m.uuid), text: line };
+  if (LOCAL_OUTPUT_RE.test(text)) return null;
+  const line = commandLine(text);
+  return line === undefined ? undefined : { type: "user", uuid: str(m.uuid), text: line };
 }

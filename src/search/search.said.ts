@@ -1,5 +1,6 @@
 import { withoutBriefing } from "../control/message.mark.ts";
-import { toMessage } from "../managers/transcript.read.ts";
+import { commandLine } from "../host/chat.events.tasks.ts";
+import { isSaid, toMessage } from "../managers/transcript.read.ts";
 import { MESSAGE_TURN_HEAD, outsideMessageTurns } from "../peers/peers.turn.text.ts";
 import { ownWords } from "../policy/own.words.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
@@ -48,12 +49,15 @@ export function saidReader(state: SaidState): { take: (line: Buffer, offset: num
         outside = true;
         return null;
       }
-      const read = entry.isCompactSummary === true ? null : toMessage(entry, offset, true);
-      if (!read) return null;
+      const read = toMessage(entry, offset, true);
+      if (!read || !isSaid(read)) return null;
       const m = read.role === "user" ? { ...read, text: withoutBriefing(read.text) } : read;
       outside = !keep(m);
       if (outside || !m.ts) return null;
-      const words = m.role === "user" ? ownWords(m.text) : m.text.trim();
+      // A slash command reads as "/name" in the chat, but it is nothing he said.
+      const content = (entry.message as { content?: unknown } | undefined)?.content;
+      const command = typeof content === "string" && commandLine(content) !== undefined;
+      const words = m.role === "user" ? (command ? "" : ownWords(m.text)) : m.text.trim();
       if (!words) return null;
       if (m.role === "user") near = m.id;
       const ts = Date.parse(m.ts);

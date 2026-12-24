@@ -128,11 +128,12 @@ export function mergeSnapshot(v: ChatView, events: readonly unknown[]): ChatView
   return { ...next, workers: [...v.workers.filter((w) => !snap.some((s) => s.parentToolUseId === w.parentToolUseId)), ...snap] };
 }
 
-/** Transcript items older than the live chat: everything before the first live message the transcript also has. */
+/** Transcript items older than the live chat: everything before the first live message the transcript also has, less the compactions the live chat already shows. */
 export function olderThanLive(items: readonly UiMessage[], chat: ChatState): UiMessage[] {
   const live = new Set(chat.messages.map((m) => m.id));
+  const tidied = new Set(chat.messages.flatMap((m) => m.tidy ?? []));
   const cut = items.findIndex((m) => live.has(m.id));
-  return cut < 0 ? [...items] : items.slice(0, cut);
+  return (cut < 0 ? items : items.slice(0, cut)).filter((m) => !m.tidy || !tidied.has(m.tidy));
 }
 
 /** Inserts or replaces an approval by id. */

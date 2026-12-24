@@ -273,6 +273,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (m.role === "user" && isStopMark(m.text)) return <li key={key} className={ROW}><StoppedLine /></li>;
         if (m.role === "user" && !m.own && isInjected(m.text)) return keep(key, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={key} className={ROW}>{row}</li>; });
         if (olderRuns.folded.has(m.id)) return null;
+        if (m.role === "notice") return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="notice" system={m.system} at={m.ts} summary={m.summary} ctx={sys} /></li>);
         if (m.role === "user" && isHostNote(m)) return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>);
         if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt)));
         const extra = olderRuns.extra.get(m.id);

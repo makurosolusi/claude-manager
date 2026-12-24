@@ -4,6 +4,7 @@ import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { COMPACT_TEXT, commandLine, LOCAL_OUTPUT_RE, SUMMARY_RE, summaryPreview } from "../host/chat.events.tasks.ts";
 import { explicitRef } from "../tasks/tasks.link.ts";
 import { parentOf } from "../tasks/tasks.mirror.ts";
 import { peerText } from "./peer.message.ts";
@@ -26,9 +27,16 @@ const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export interface UiMessage {
   /** Entry uuid, or `offset:<n>` when the entry has none. */
   id: string;
-  role: "user" | "assistant";
+  /** `notice`: a row nobody said (a compaction); readers of what was said leave it out. */
+  role: "user" | "assistant" | "notice";
   ts: string | null;
   text: string;
+  /** Set on a `notice`: the compaction row, as the live chat has it. */
+  system?: "compact";
+  /** Which compaction it is (the boundary's uuid), the live row's key too; unset when the entry names none. */
+  tidy?: string;
+  /** Capped preview of the compaction summary; unset when user text is not shown. */
+  summary?: string;
   /** Where each task's part of `text` begins (topic.mark.ts); absent when none. */
   marks?: TopicMark[];
   /** Names of the tools the assistant called in this entry. */
@@ -42,6 +50,9 @@ export interface UiMessage {
   /** `text` is the owner's own, whatever it looks like (`turnMessages`); set for the page only. */
   own?: true;
 }
+
+/** True for a row somebody said: not a `notice`. */
+export const isSaid = (m: UiMessage): m is UiMessage & { role: "user" | "assistant" } => m.role !== "notice";
 
 /** One non-Agent tool call as a reloaded chat lists it. */
 export interface TranscriptStep { id: string; name: string; input: Record<string, string>; /** The task the call names (`taskOf`). */ task?: number; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[] }
@@ -127,9 +138,16 @@ export function toMessage(e: Json, offset: number, showUserText: boolean, sessio
   const peer = e.type === "user" || queued ? peerText(queued ? e.attachment.origin : e.origin, cut) : null;
   if (peer) return showUserText ? { id, role: "user", ts, text: peer, tools: [] } : null;
   if (e.type === "user") {
-    const text = userText(e);
-    const images = text === null ? [] : userImagesOf(e, sessionId, offset);
-    return text === null ? null : { id, role: "user", ts, text: showUserText ? cut(text) : "", tools: [], ...(images.length ? { images } : {}) };
+    const said = userText(e);
+    if (said === null || LOCAL_OUTPUT_RE.test(said)) return null;
+    // Claude Code's own words after a compaction; rows from before it marked them are told by how they start.
+    if (e.isCompactSummary === true || SUMMARY_RE.test(said)) {
+      const tidy = str(e.parentUuid);
+      return { id, role: "notice", ts, text: COMPACT_TEXT, tools: [], system: "compact", ...(tidy ? { tidy } : {}), ...(showUserText ? { summary: summaryPreview(said) } : {}) };
+    }
+    const text = commandLine(said) ?? said;
+    const images = userImagesOf(e, sessionId, offset);
+    return { id, role: "user", ts, text: showUserText ? cut(text) : "", tools: [], ...(images.length ? { images } : {}) };
   }
   if (e.type !== "assistant" || e.message?.model === "<synthetic>") return null;
   const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
