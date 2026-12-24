@@ -5,19 +5,20 @@ import { projectKeyOf, projectRootOf } from "../host/pins.ts";
 import { projectLabel } from "../host/session.name.ts";
 import { memoryKey } from "../memory/memory.index.ts";
 import { memorySearch, type Hit } from "../memory/memory.search.ts";
-import { isPrivate } from "../projects/projects.private.ts";
+import { isHidden } from "../projects/projects.hidden.ts";
 import { SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_MAX_CHARS } from "../search/search.types.ts";
 import { realPath } from "../storage/path.real.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { pageKey } from "./brain.keys.ts";
-import { maskPaths, privatePath } from "./privacy.state.ts";
+import { maskPaths, pathOfId, privatePath } from "./privacy.state.ts";
 import { refuseAgent } from "./terminal.api.ts";
 import { rootById } from "./workspace.api.ts";
 import { errorResponse, fail } from "./workspace.http.ts";
 import { checkRead } from "./write.guard.ts";
 
 // GET /api/memory/search: notes, tasks and project documents by any wording that shares words. Chats stay with /api/search: their
-// words are never asked for here. The owner's page and his paired devices only, never an agent; hidden and private projects are left out.
+// words are never asked for here. The owner's page and his paired devices only, never an agent, so his private projects are searched
+// too; hidden ones are left out.
 
 const BASE = "/api/memory/search";
 const BAD_REQUEST = 400;
@@ -34,13 +35,13 @@ export interface MemoryPage { hits: MemoryHit[]; reading?: true }
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 
-/** The project roots that may be searched, among `folders`: one per project, neither hidden nor private. */
+/** The project roots that may be searched, among `folders`: one per project, none that is hidden. */
 function searchable(folders: readonly string[]): string[] {
-  const config = loadConfigSync();
+  const hidden = loadConfigSync().hiddenProjects ?? [];
   const out = new Map<string, string>();
   for (const folder of folders) {
     const root = projectRootOf(folder);
-    if (isPrivate(folder, config) || isPrivate(root, config)) continue;
+    if (isHidden(folder, hidden) || isHidden(root, hidden)) continue;
     const key = memoryKey(root);
     if (!out.has(key)) out.set(key, root);
   }
@@ -53,7 +54,9 @@ function search(db: Database, url: URL): Response {
   if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return fail(BAD_REQUEST, `limit: use 1-${SEARCH_LIMIT_MAX}`);
   const project = url.searchParams.get("project");
   const known = knownFolders(db);
-  const projects = searchable(project ? [rootById(db, project)] : known);
+  // Notes and documents are filed under the folder as recorded, not the real one `rootById` returns: that call only checks the id.
+  if (project) rootById(db, project);
+  const projects = searchable(project ? [pathOfId(project)] : known);
   const found = memorySearch({ query: q, projects, chats: false, limit });
   const openable = new Map(known.map((f) => [realPath(f), f]));
   const hits = found.hits.map((h): MemoryHit => {

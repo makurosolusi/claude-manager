@@ -67,13 +67,19 @@ describe("GET /api/memory/search", () => {
     expect((await ask("/api/memory/search?q=simpan", true)).status).toBe(403);
   });
 
-  test("hidden and private projects are left out, asked for by name too", async () => {
-    await note("zebra di toko", shop);
+  test("the owner's page finds a private project's note and document", async () => {
+    const id = (await note("zebra pribadi", privateDir)).item.id;
+    document(privateDir, "docs/x.md", "zebra di dokumen");
+    for (const path of ["/api/memory/search?q=zebra", `/api/memory/search?q=zebra&project=${encodeURIComponent(privateDir)}`]) {
+      expect((await ask(path)).body.hits.map((h) => h.ref).sort()).toEqual([id, "docs/x.md"].sort());
+    }
+  });
+
+  test("a hidden project's note and document are left out, asked for by name too", async () => {
     await note("zebra rahasia", hiddenDir);
-    await note("zebra pribadi", privateDir);
-    document(privateDir, "docs/x.md", "zebra pribadi");
-    expect((await ask("/api/memory/search?q=zebra")).body.hits.map((h) => h.text)).toEqual(["zebra di toko"]);
-    expect((await ask(`/api/memory/search?q=zebra&project=${encodeURIComponent(privateDir)}`)).body.hits).toEqual([]);
+    document(hiddenDir, "docs/x.md", "zebra di dokumen");
+    expect((await ask("/api/memory/search?q=zebra")).body.hits).toEqual([]);
+    expect((await ask(`/api/memory/search?q=zebra&project=${encodeURIComponent(hiddenDir)}`)).body.hits).toEqual([]);
   });
 
   test("secrets are masked, and paths too in privacy mode", async () => {
