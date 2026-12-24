@@ -43,7 +43,7 @@ afterEach(() => db.close());
 
 function rig() {
   const state = {
-    enabled: true, privacy: false, platform: "darwin", apps: [row()] as AppRow[], front: "0x0-0x999",
+    enabled: true, owner: OWNER as number | null, privacy: false, platform: "darwin", apps: [row()] as AppRow[], front: "0x0-0x999",
     alive: true, obeys: true, appName: "Foo", bundle: BUNDLE, resets: 0,
     /** Held by a test to keep the quit waiting. */
     wait: Promise.resolve() as Promise<void>,
@@ -67,7 +67,7 @@ function rig() {
   };
   const view = (): AppsView => ({ supported: true, apps: state.alive ? state.apps : [], availableBytes: 3.6 * GIB, cap: 1, ratio: 1, activitySince: null, metric: "footprint", scannedAt: new Date(clock).toISOString() });
   const apps = createTelegramApps({
-    enabled: () => state.enabled, scan: async () => view(), resetScan: () => { state.resets++; }, quit: (target, who) => quitApp(target, { ...quitOpts, who }),
+    enabled: () => state.enabled, ownerUserId: () => state.owner, scan: async () => view(), resetScan: () => { state.resets++; }, quit: (target, who) => quitApp(target, { ...quitOpts, who }),
     audit: (who, mode, bundleId, pid, outcome) => void auditQuit(who, mode, bundleId, pid, outcome),
     privacy: () => state.privacy, get platform() { return state.platform; }, machine: () => "office", callbacks, api: () => api, push: (i) => pushed.push(i), log: (l) => logs.push(l),
   });
@@ -285,7 +285,7 @@ describe("refused", () => {
 });
 
 describe("refused late or not redeemed", () => {
-  for (const [name, change, said] of [["switched off", { enabled: false }, "This is switched off."], ["put in privacy mode", { privacy: true }, "Privacy mode"]] as const) {
+  for (const [name, change, said] of [["switched off", { enabled: false }, "This is switched off."], ["put in privacy mode", { privacy: true }, "Privacy mode"], ["unpaired", { owner: null }, "This is switched off."], ["paired with another account", { owner: 2002 }, "This is switched off."]] as const) {
     test(`${name} while "Closing…" is shown: nothing is closed`, async () => {
       const r = rig();
       const { yes } = await r.question();

@@ -28,6 +28,8 @@ type Identity = Pick<AppQuitTarget, "asn" | "pid" | "startedAt" | "bundleId">;
 export interface TelegramAppsDeps {
   /** The owner's switch (Telegram state `closeApps`); read again at every tap and right before the quit. */
   enabled: () => boolean;
+  /** The paired owner now, null when unpaired; read again right before the quit. */
+  ownerUserId: () => number | null;
   scan: () => Promise<AppsView>;
   /** Drops the scan's cache, so the next `scan` measures again. */
   resetScan: () => void;
@@ -120,8 +122,8 @@ export function createTelegramApps(d: TelegramAppsDeps): TelegramApps {
     const say = t(lang).apps;
     const view = await rescan();
     const app = suggested(view, id);
-    // Read again after every wait: the switch or privacy mode may have changed meanwhile.
-    const withdrawn = () => (!d.enabled() ? say.off() : d.privacy() ? say.privacy() : null);
+    // Read again after every wait: the switch, the pairing or privacy mode may have changed meanwhile.
+    const withdrawn = () => (!d.enabled() || who.id !== `telegram:${d.ownerUserId()}` ? say.off() : d.privacy() ? say.privacy() : null);
     const stopped = (text: string) => {
       refused(who, id);
       return settle(g, text);
