@@ -1,6 +1,5 @@
 import { Ellipsis, MessageSquare, SquareTerminal } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { managerFace } from "@/components/managers.persona.ts";
@@ -9,7 +8,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
-import { botIcon, presenceOf, type Presence } from "@/lib/bot.persona.ts";
+import { presenceOf } from "@/lib/bot.persona.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -33,17 +32,6 @@ export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: r
     </span>
   );
 }
-
-/** Ring colour around a manager's big face per presence (the colours BotIdentity uses). */
-const RING: Record<Presence, string> = { idle: "ring-tone-success", working: "ring-tone-info", waiting: "ring-tone-warning", offline: "ring-border" };
-
-/** A manager's 44px face with its presence ring (pulsing while working, still with reduced motion), for page headers. */
-export const FaceRing = ({ role, presence }: { role: string; presence: Presence }) => (
-  <span className="relative inline-flex shrink-0">
-    <AgentAvatar role={role} icon={botIcon(role)} manager size={44} decorative className={cn("rounded-full ring-2 ring-offset-2 ring-offset-background", RING[presence])} />
-    {presence === "working" && <span aria-hidden className="absolute -inset-1 rounded-full ring-2 ring-tone-info/50 motion-safe:animate-pulse motion-reduce:hidden" />}
-  </span>
-);
 
 /** Division chip in the division's colour and icon ("Default" for the built-in manager); "—" for a custom main agent. */
 export function TeamChip({ name, team, className }: { name: string | null; team?: DivisionView; className?: string }) {
