@@ -24,7 +24,10 @@ const DONE: readonly string[] = [
   "components/activity.team.tsx",
   "components/agent.copy.tsx",
   "components/agent.permissions.tsx",
+  "components/agents.bulk.bar.tsx",
   "components/agents.columns.tsx",
+  "components/agents.compare.tsx",
+  "components/agents.insight.tsx",
   "components/agents.list.tsx",
   "components/agents.tabs.tsx",
   "components/agents.team.header.tsx",
@@ -342,6 +345,8 @@ const DONE: readonly string[] = [
   "lib/activity.feed.ts",
   "lib/activity.strip.ts",
   "lib/agents.facets.ts",
+  "lib/agents.insight.ts",
+  "lib/agents.live.ts",
   "lib/agents.table.ts",
   "lib/approval.always.ts",
   "lib/approval.keys.ts",
@@ -483,7 +488,9 @@ const DONE: readonly string[] = [
 /** Shown the same in both languages: names of products and keys, key combinations and commands. */
 const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Telegram", "WhatsApp", "Monaco", "Enter", "Escape", "Esc", "Tab", "Shift", "Alt", "Control", "Meta", "Backspace", "Delete",
   "Home", "End", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Meta+", "Alt+", "Shift+", "Alt+Shift+9", "Meta+, Control+,", "Ctrl+,", "Ctrl+\\\\", "Ctrl K", "claude-manager run", "claude-manager dashboard", "claude auth login", "claude --resume 9", "claude-manager install",
-  "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite"]);
+  "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite",
+  // The brain note managers read: saved as it is, so shown as it is (lib/agents.insight.ts).
+  "For coding work, prefer the coder agent over general-purpose."]);
 const ONE_WORD_CLASSES = "flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|truncate|border|rounded|underline|italic|uppercase|outline|shadow|group|peer|transition|container|(?:group|peer)\\/[a-z-]+";
 /** Tailwind classes kept in a constant: nothing but lower-case parts with a "-", ":" or "[" in them, or one of the classes without. */
 const isClasses = (text: string): boolean => text.split(" ").every((w) => new RegExp(`^(?:${ONE_WORD_CLASSES}|9|(?=.*[-:[])[^A-Z\\s]+|\\S*\\[\\S+\\]\\S*)$`).test(w));
