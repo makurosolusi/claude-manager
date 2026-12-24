@@ -67,6 +67,8 @@ export interface TelegramSettings {
   reminders: boolean;
   /** One summary in the morning, on days with something to say. */
   morning: boolean;
+  /** Buttons in the private chat close an idle app on this computer (T-1286). Off until the owner turns it on himself. */
+  closeApps: boolean;
 }
 
 /** Epoch-ms clock, injected so tests control time. */

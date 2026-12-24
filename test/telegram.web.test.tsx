@@ -129,7 +129,7 @@ describe("wizard render", () => {
   });
 
   test("the settings: target, kinds, quiet hours, AFK switch, Replace token and Unpair", () => {
-    const settings = { enabled: true, kinds: ["approvals" as const], quietHours: "22:00-07:00", summaryEveryMin: 240, managerId: null, screenshots: "ask" as const, screenshotDirs: [], screenshotDefaults: true, reminders: true, morning: true };
+    const settings = { enabled: true, kinds: ["approvals" as const], quietHours: "22:00-07:00", summaryEveryMin: 240, managerId: null, screenshots: "ask" as const, screenshotDirs: [], screenshotDefaults: true, reminders: true, morning: true, closeApps: false };
     const out = html(createElement(TelegramPrefs, { status: { ...base, owner: OWNER, afk: true }, settings, disabled: false, onChange: noop, onReplaceToken: noop }));
     expect(out).toContain(">Messages go to</label>");
     expect(out).toContain("<legend");
