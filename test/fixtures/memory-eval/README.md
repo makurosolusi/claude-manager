@@ -1,0 +1,1 @@
+Made-up notes and questions over committed `docs/` files; every question's `wordings` were written before any search was run on it, as a manager would guess them without knowing the answer's text. `fixture.ts` writes the notes into a temporary home.
