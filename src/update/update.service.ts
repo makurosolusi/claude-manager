@@ -4,6 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { compareVersions } from "./version.compare.ts";
 import { replaceExecutable } from "../install/exec.replace.ts";
 import { exeSuffix, probeVersion } from "../install/live.binary.ts";
+import { rebuildFromParts } from "./parts.fetch.ts";
 import { mb, type UpdateProgress } from "./update.progress.ts";
 import { keepPrevious } from "./update.rollback.ts";
 import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, releaseUrlProblem, SUMS_ASSET } from "./update.config.ts";
@@ -66,10 +67,10 @@ export async function download(res: Response, path: string, ui?: UpdateProgress)
 }
 
 /** GET from a release host only; a redirect that ends anywhere else is refused before the body is read. */
-async function get(url: string): Promise<Response> {
+async function get(url: string, init: { headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
   const before = releaseUrlProblem(url);
   if (before) throw new CliError(`refusing to fetch ${url}: ${before}`);
-  const res = await fetch(url, { headers: { accept: "application/vnd.github+json" } });
+  const res = await fetch(url, { signal: init.signal, headers: { accept: "application/vnd.github+json", ...init.headers } });
   const after = res.url ? releaseUrlProblem(res.url) : undefined;
   if (after) {
     await res.body?.cancel();
@@ -101,18 +102,36 @@ export async function fetchLatestTag(src: ReleaseSource = defaultSource()): Prom
 /** Download URL of `asset` in release `tag`. */
 export const assetUrl = (tag: string, asset: string, src: ReleaseSource = defaultSource()) => `${src.download}/${src.repo}/releases/download/${tag}/${asset}`;
 
-function expectedSha(sums: string, asset: string, url: string): string {
+function listedSha(sums: string, asset: string): string | undefined {
   for (const line of sums.split("\n")) {
     const m = /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(line.trim());
     if (m && m[2] === asset) return m[1]!.toLowerCase();
   }
-  throw new CliError(`${asset} is not listed in ${url}`);
+  return undefined;
 }
 
-/** Downloads `asset` of release `tag` into `path` and verifies its sha256 against SHA256SUMS; throws (leaving `path` behind) otherwise. */
-export async function downloadVerified(tag: string, asset: string, path: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress): Promise<void> {
+/**
+ * Downloads `asset` of release `tag` into `path` and verifies its sha256 against SHA256SUMS; throws (leaving `path`
+ * behind) otherwise. With `base` (the installed binary) and a release that lists `<asset>.parts`, only the changed
+ * pieces are fetched; whatever goes wrong there, the full file is downloaded instead.
+ */
+export async function downloadVerified(tag: string, asset: string, path: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress, base?: string): Promise<void> {
   const sumsUrl = assetUrl(tag, SUMS_ASSET, src);
-  const want = expectedSha(await (await get(sumsUrl)).text(), asset, sumsUrl);
+  const sums = await (await get(sumsUrl)).text();
+  const want = listedSha(sums, asset);
+  if (!want) throw new CliError(`${asset} is not listed in ${sumsUrl}`);
+  const parts = `${asset}.parts`;
+  if (base && listedSha(sums, parts)) {
+    try {
+      const got = await rebuildFromParts(assetUrl(tag, parts, src), base, path, get, ui);
+      ui?.step("Verifying checksum…");
+      if (got === want) return;
+      throw new Error("the rebuilt file does not match SHA256SUMS");
+    } catch (err) {
+      rmSync(path, { force: true });
+      console.error(`update: downloading only the changes of ${asset} (${tag}) did not work (${(err as Error).message}); downloading the whole file`);
+    }
+  }
   const res = await get(assetUrl(tag, asset, src));
   const size = Number(res.headers.get("content-length"));
   ui?.step(`Downloading ${asset}${size > 0 ? ` (${mb(size)} MB)` : ""}`);
@@ -131,7 +150,7 @@ export async function installRelease(tag: string, target: string, asset: string,
   // Same directory as the target so rename() stays on one filesystem and is atomic.
   const tmp = join(dirname(target), `.${basename(target)}.update-${process.pid}${exeSuffix()}`);
   try {
-    await downloadVerified(tag, asset, tmp, src, ui);
+    await downloadVerified(tag, asset, tmp, src, ui, target);
     ui?.step("Installing…");
     chmodSync(tmp, EXEC_MODE);
     await (await import("../install/sign.local.ts")).signLocal(tmp); // after the checksum: macOS gets a stable signature so privacy grants survive (never fails the update)
