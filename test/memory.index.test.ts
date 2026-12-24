@@ -130,6 +130,23 @@ describe("writes", () => {
   });
 });
 
+test("a removed project's words leave the WAL file while the index is open", () => {
+  const index = writer();
+  index.replaceTask("a", "T-1", [piece("One", "quokkasecret")]);
+  expect(readFileSync(`${path}-wal`).includes("quokkasecret")).toBe(true);
+  expect(index.removeProject("a")).toBe(true);
+  expect(readFileSync(`${path}-wal`).includes("quokkasecret")).toBe(false);
+  expect(readFileSync(path).includes("quokkasecret")).toBe(false);
+});
+
+test("taskRefs names each held task of one project once, never a document", () => {
+  const index = writer();
+  index.replaceTask("a", "T-1", [piece("x", "one"), piece("x", "two")]);
+  index.replaceTask("b", "T-2", [piece("x", "one")]);
+  index.replaceFile(file("a", "docs/x.md"), [piece("x", "one")]);
+  expect(index.taskRefs("a")).toEqual(["T-1"]);
+});
+
 describe("find", () => {
   test("no project or source allowed finds nothing", () => {
     const index = writer();
