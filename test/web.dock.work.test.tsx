@@ -122,6 +122,29 @@ describe("the Work widget is the team's queue", () => {
   });
 });
 
+describe("asking about a task", () => {
+  const onAsk = () => {};
+  const asked = (b: Board, part: WorkPart, ask?: () => void) => { store({ [WORK_TAB_KEY]: part }); return renderToStaticMarkup(createElement(WorkBody, { board: b, onAsk: ask })); };
+  test("every part's rows have Ask beside the link, named after the task", () => {
+    const b = board([step("T-1", "next"), step("T-2", "review"), step("T-3", "blocked"), step("T-4", "doing"), step("T-5", "done")]);
+    (["next", "check", "stuck", "doing", "done"] as const).forEach((part, i) => {
+      const out = asked(b, part, onAsk);
+      expect(out).toMatch(new RegExp(`</a><button [^>]*aria-label="Ask about: Item ${i + 1}"[^>]*>Ask</button></li>`));
+    });
+  });
+  test("a bare number works; no task number or no way to ask: no button", () => {
+    expect(asked(board([step("12", "next", { text: "Pay" })]), "next", onAsk)).toContain('aria-label="Ask about: Pay"');
+    expect(asked(board([step("R-x", "next")]), "next", onAsk)).not.toContain(">Ask</button>");
+    expect(asked(board([step("T-1", "next")]), "next")).not.toContain(">Ask</button>");
+  });
+  test("a topic name that only repeats the title's start is a dot; another name is shown", () => {
+    const topics: Board["topics"] = [{ id: 1, name: "Make the login", hue: 0, steps: [], runs: [] }, { id: 2, name: "Footer", hue: 1, steps: [], runs: [] }];
+    const out = asked({ ...board([step("T-1", "next", { text: "Make the login page work" }), step("T-2", "next", { text: "Fix links" })]), topics }, "next");
+    expect(out).toContain('<span class="sr-only"><span class="sr-only">About: </span>Make the login</span>');
+    expect(out).toContain('<span class="min-w-0 truncate"><span class="sr-only">About: </span>Footer</span>');
+  });
+});
+
 describe("the open part and what is done", () => {
   test("the opened part is remembered per browser, closed too; an older tab or blocked storage is no choice", () => {
     const m = store();

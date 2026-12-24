@@ -21,13 +21,13 @@ export const topicOfRun = (topics: readonly Topic[] | undefined, ...keys: (strin
 /** "About: <name>", for a control whose own label hides its text from screen readers. */
 export const topicAbout = (topic: Pick<Topic, "name">, hidePaths: boolean | undefined): string => `${SAY().about}${taskText(topic.name, hidePaths)}`;
 
-/** Which request this is about: its colour dot and its name. */
-export function TopicTag({ topic, hidePaths, className }: { topic: Pick<Topic, "name"> & Partial<Pick<Topic, "hue">>; hidePaths: boolean | undefined; className?: string }) {
+/** Which request this is about: its colour dot and its name. `dotOnly`: the name is already on screen beside it, so only screen readers get it again. */
+export function TopicTag({ topic, hidePaths, className, dotOnly = false }: { topic: Pick<Topic, "name"> & Partial<Pick<Topic, "hue">>; hidePaths: boolean | undefined; className?: string; dotOnly?: boolean }) {
   const name = taskText(topic.name, hidePaths);
   return (
     <span title={name} className={cn("flex min-w-0 items-center gap-1.5", className)}>
       {topic.hue !== undefined && <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />}
-      <span className="min-w-0 truncate"><span className="sr-only">{SAY().about}</span>{name}</span>
+      <span className={dotOnly ? "sr-only" : "min-w-0 truncate"}><span className="sr-only">{SAY().about}</span>{name}</span>
     </span>
   );
 }
