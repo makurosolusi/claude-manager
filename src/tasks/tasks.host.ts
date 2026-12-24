@@ -23,7 +23,7 @@ import { getTask, listHistory, listTasks, runsOf, setOrigin, subtasksOf, updateF
 import { indexDocs } from "./tasks.docs.ts";
 import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
 import { usualSamples } from "./tasks.usual.ts";
-import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, tasksByMessage } from "./tasks.inbox.ts";
+import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, renameRequest, tasksByMessage } from "./tasks.inbox.ts";
 import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
 import type { TypedArgs } from "./questions.host.ts";
 import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
@@ -164,7 +164,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
 };
 
 const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual","tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide"] as const satisfies readonly (keyof TasksVerbs)[];
+  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual","tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide", "tasks.rename"] as const satisfies readonly (keyof TasksVerbs)[];
 /** What the needs list reads while the database is closed: nothing, and it says so. */
 const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], complete: false }), closed: () => [] };
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
@@ -269,6 +269,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
     "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
     "tasks.close": (a) => closeTasks({ db, host: d.reg, now }, a),
+    "tasks.rename": (a) => renameRequest(db, a, now()),
     "tasks.decide": holds.decide,
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
   };
