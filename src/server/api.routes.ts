@@ -65,6 +65,7 @@ import { habitsModule } from "./habits.api.ts";
 import { tokenSaverModule } from "./token.saver.api.ts";
 import { notesModule } from "./notes.api.ts";
 import { recordingsModule } from "./recordings.api.ts";
+import { ideasModule } from "./ideas.api.ts";
 import { searchModule } from "./search.api.ts";
 import { memoryModule } from "./memory.api.ts";
 import { boardModule } from "./board.api.ts";
@@ -151,6 +152,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   tokenSaverModule, // /api/habits/saver[/undo] (exact paths); before the habits module, whose prefix would match first
   habitsModule, // /api/habits[/rules|/act]
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
+  ideasModule, // /api/ideas, /api/ideas/:id[/take] and /api/ideas/pictures/:sha (own prefix, no overlap)
   searchModule, // /api/search and /api/search/last (exact paths, read-only)
   memoryModule, // /api/memory/search (exact path, read-only)
   recordingsModule, // /api/recordings[/active|/:note[/parts|/state|/retry|/audio[/:n]]] (own prefix, no overlap)

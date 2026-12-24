@@ -58,6 +58,7 @@ const GLOB_CHARS_RE = /[*?[{]/;
 const STATE_FILES = [
   "telegram", ...["telegram.db", "telegram.db-wal", "telegram.db-shm", "dashboard.key", "history.db", "history.db-wal", "history.db-shm", "media"].map((f) => `telegram/${f}`),
   "people-chat", ...["chat.db", "chat.db-wal", "chat.db-shm", "files"].map((f) => `people-chat/${f}`), "peers", "peers/identity.json",
+  "ideas", ...["ideas.db", "ideas.db-wal", "ideas.db-shm", "pictures"].map((f) => `ideas/${f}`),
 ];
 
 /** The values one `[…]` of a curl or shell glob stands for: a range (`a-z`, `1-9`, with curl's `:step`) or a set (`gG`). */
