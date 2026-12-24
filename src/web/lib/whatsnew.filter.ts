@@ -9,10 +9,10 @@ export const CATEGORY_LABEL = words(
   { new: "New", improved: "Improved", fixed: "Fixed", breaking: "Breaking" },
   { new: "Baru", improved: "Lebih baik", fixed: "Diperbaiki", breaking: "Perlu diperhatikan" },
 );
-const ID_DAY = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const ID_DAY = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric" });
 const SAY = words(
   { unreleased: "Unreleased", built: (day: string) => `built ${day}`, day: (iso: string) => iso },
-  { unreleased: "Belum dirilis", built: (day) => `dibuat ${day}`, day: (iso) => (Number.isNaN(Date.parse(iso)) ? iso : ID_DAY.format(new Date(iso))) },
+  { unreleased: "Belum dirilis", built: (day) => `dibuat ${day}`, day: (iso) => (Number.isNaN(Date.parse(iso)) ? iso : ID_DAY.format(new Date(`${iso}T00:00:00`))) },
 );
 /** Highlights pinned on top of a release. */
 export const PINNED_MAX = 3;

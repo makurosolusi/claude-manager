@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { currentLang, words } from "../../lang/lang.ts";
 import type { UpdateRunState } from "../../update/update.progress.ts";
 import type { UpdateAnswer } from "../../server/update.api.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -10,8 +11,22 @@ import { useApi } from "@/lib/api.client.ts";
 import { UPDATE_CHECK_PATH } from "@/lib/settings.client.ts";
 import { beginUpdate, dismissUpdate, finalNote, isFinal, phaseText, useUpdateStore, type UpdateStore } from "@/lib/update.client.ts";
 
+const SAY = words(
+  {
+    updateTo: (v: string) => `Update to ${v}`, ask: (v: string) => `Update to ${v}?`,
+    update: "Update", updatingTo: (v: string) => `Updating to ${v}`, updating: "Updating", progress: "Update progress", cannot: "This copy can't be updated here.",
+  },
+  {
+    updateTo: (v) => `Perbarui ke ${v}`, ask: (v) => `Perbarui ke ${v}?`,
+    update: "Perbarui", updatingTo: (v) => `Memperbarui ke ${v}`, updating: "Memperbarui", progress: "Kemajuan pembaruan", cannot: "Salinan ini tidak bisa diperbarui dari sini.",
+  },
+);
+
+/** Outside the table: the English says "workers", which a word table may not (workspace.words.ts), and it stays as it was. */
+const keeps = (): string => (currentLang() === "id" ? "Chat dan pembantu tetap berjalan. Halaman ini dimuat ulang dengan versi baru." : "Chats and workers keep running. This page reloads on the new version.");
+
 /** The confirm dialog's body: what closes (open dashboard terminals) and what keeps running. */
-export const confirmText = (openShells: number): string => `${dashboardShellsText(openShells)} Chats and workers keep running. This page reloads on the new version.`;
+export const confirmText = (openShells: number): string => `${dashboardShellsText(openShells)} ${keeps()}`;
 
 /** Share of the download done, 0-100, or null while the size is unknown or no download runs. */
 export const percent = (run: UpdateRunState): number | null =>
@@ -20,16 +35,17 @@ export const percent = (run: UpdateRunState): number | null =>
 /** Update to `latest`: a button that asks first, because the dashboard restarts and its open terminals close. */
 export function UpdateButton({ latest, openShells, busy, onStart }: { latest: string; openShells: number; busy: boolean; onStart: () => void }) {
   const [asking, setAsking] = useState(false);
+  const t = SAY();
   return (
     <>
       <Button type="button" size="sm" disabled={busy} onClick={() => setAsking(true)}>
-        <Download aria-hidden className="size-4" />Update to {latest}
+        <Download aria-hidden className="size-4" />{t.updateTo(latest)}
       </Button>
       <ConfirmDialog
         open={asking} busy={busy}
-        title={`Update to ${latest}?`}
+        title={t.ask(latest)}
         body={confirmText(openShells)}
-        confirmLabel="Update"
+        confirmLabel={t.update}
         onConfirm={() => { setAsking(false); onStart(); }}
         onCancel={() => setAsking(false)}
       />
@@ -40,11 +56,12 @@ export function UpdateButton({ latest, openShells, busy, onStart }: { latest: st
 /** The running update: step line and a bar (indeterminate before the size is known). */
 export function UpdateProgress({ run }: { run: UpdateRunState }) {
   const pct = percent(run);
+  const t = SAY();
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs">
-      <p className="font-medium text-foreground">{run.to ? `Updating to ${run.to}` : "Updating"}</p>
+      <p className="font-medium text-foreground">{run.to ? t.updatingTo(run.to) : t.updating}</p>
       <div
-        role="progressbar" aria-label="Update progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}
+        role="progressbar" aria-label={t.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}
         className="h-1.5 overflow-hidden rounded-full bg-muted"
       >
         <div className={pct === null ? "h-full w-1/3 bg-primary motion-safe:animate-pulse" : "h-full bg-primary transition-[width] motion-reduce:transition-none"} style={pct === null ? undefined : { width: `${pct}%` }} />
@@ -62,7 +79,7 @@ export function UpdatePanel({ view, store, showReason, onStart, onDismiss }: { v
   if (note) return <NoticeBar tone={note.tone} onClose={onDismiss}>{note.text}</NoticeBar>;
   if (store.error) return <NoticeBar tone="danger" onClose={onDismiss}>{store.error}</NoticeBar>;
   if (!view?.newer || !view.latest) return null;
-  if (view.install && !view.install.ok) return showReason ? <p className="text-sm text-muted-foreground">{view.install.why ?? "This copy can't be updated here."}</p> : null;
+  if (view.install && !view.install.ok) return showReason ? <p className="text-sm text-muted-foreground">{view.install.why ?? SAY().cannot}</p> : null;
   return <UpdateButton latest={view.latest} openShells={store.openShells} busy={store.starting} onStart={onStart} />;
 }
 
