@@ -31,6 +31,7 @@ import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 import { BrowserPage } from "@/pages/browser.page.tsx";
 import { WorkspacePage } from "@/pages/workspace.page.tsx";
 import { CentralPage } from "@/pages/central.page.tsx";
+import { RequestsPage } from "@/pages/requests.page.tsx";
 import { NotesPage } from "@/pages/notes.page.tsx";
 import { WhatsnewPage } from "@/pages/whatsnew.page.tsx";
 import SettingsPage from "@/pages/settings.page.tsx";
@@ -69,6 +70,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/browser") page = <BrowserPage />;
   else if (path === "/workspace") page = <WorkspacePage params={params} />;
   else if (path === "/central") page = <CentralPage params={params} />;
+  else if (path === "/requests") page = <RequestsPage />;
   else if (path === "/notes") page = <NotesPage params={params} />;
   else if (path === "/projects") page = <ProjectsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/sessions") page = <SessionsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;

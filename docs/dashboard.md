@@ -44,6 +44,10 @@ The top bar holds the breadcrumb and, on analytics pages, the time range. **⌘K
 
 The browser tab shows agent activity: while agents work, the favicon animates (a spinning ring, about 4 frames a second, slower in a background tab) and the title reads `(3) working · claude-manager`; when something waits for you, the favicon gets an amber dot (red when a chat or a job failed) with the count and the title reads `! 3 need you · claude-manager`. It is the same number as in the sidebar, on Tasks and in the Overview; unread messages stand before it, `(2)`, and are never added to it. With reduced motion the icon stays still. Unknown routes show a 404 page. Polls pause while the tab is hidden, and the inbox is shared between tabs.
 
+## My requests
+
+**My requests** in the main menu (`#/requests`) lists what you asked for in every project, grouped by day, each row naming its project; **Ask** opens that request's chat, or its project, with the request pointed at. Inside a project the **My requests** button beside **Tasks** shows the same list for that project on a full page (`view=requests`), and **Back to chat** returns to the chat you came from. A list that could not be read says why and offers **Try again**.
+
 ## The Work board
 
 The **Tasks** tab of the Workspace is a board with a column per stage. **Inbox** sits above it: your requests that no manager has filed yet, each with its words, where it came from (chat or Telegram) and how long ago, and the buttons **File** (edit the one-line title first), **Merge into…** an open task and **Just a question**. A request that repeats an open task is refused with its T-number; **File anyway** files it as a new one. A filed request is a card of kind **Request** that quotes your words.

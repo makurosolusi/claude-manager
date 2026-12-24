@@ -47,7 +47,7 @@ export const FEATURES: Feature[] = [
     line: () => "Peers (linked devices, not nodes): `claude-manager peers list`; `peers call <manager>`; `peers invite` (owner only); reply: peer_send." },
   { id: "sleep", words: ["tidur", "sleep", "owner tidur", "mode tidur", "sleep mode", "malam"], commands: ["sleep"], pages: [],
     line: (s) => `Sleep: \`claude-manager sleep on --for 8h --reason "<why>"\` (max 24 h), \`sleep off\`. Now: ${s.sleep ?? "unknown"}.` },
-  { id: "workspace", words: ["workspace", "chat", "ruang kerja", "obrolan", "home", "beranda", "central"], commands: [], pages: ["/workspace", "/central"],
+  { id: "workspace", words: ["workspace", "chat", "ruang kerja", "obrolan", "home", "beranda", "central"], commands: [], pages: ["/workspace", "/central", "/requests"],
     line: () => "Chat: `claude-manager open workspace|central`." },
   { id: "tasks", words: ["task", "tugas", "pekerjaan", "worker", "pekerja", "manager", "manajer", "progress"], commands: ["managers", "workers", "tasks"], pages: ["/managers"],
     line: () => "Tasks: `claude-manager open work`; `claude-manager managers list`." },
