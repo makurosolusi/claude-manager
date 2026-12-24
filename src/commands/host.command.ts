@@ -9,6 +9,7 @@ import { deferredDashboardLine } from "./install.command.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostLog } from "../host/host.state.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
+import { installProblemLog } from "../work/work.problems.ts";
 import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager host <subcommand>
@@ -160,6 +161,7 @@ export function guardProcess(shutdown: (why: string) => Promise<void>, log: (lin
  * (1 after repeated uncaught exceptions), so nothing left running can keep it alive after host.pid is gone.
  */
 async function serve(): Promise<number> {
+  installProblemLog("host");
   const daemon = await startManagerHost();
   const guard = guardProcess((why) => daemon.shutdown(why));
   const onSignal = (sig: NodeJS.Signals) => {

@@ -4,6 +4,7 @@ import {
 import { basename } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import { backfillTitles } from "../server/chat.title.ts";
+import { noteProblem } from "../work/work.problems.ts";
 import { backfillLabels } from "./manager.label.ts";
 import type { HostState, ManagerRecord } from "./host.types.ts";
 import { ensureHostDir, hostLogPath, hostPidPath, hostStartsPath, hostStatePath } from "./host.paths.ts";
@@ -164,9 +165,10 @@ export function removePidIf(pid: number): void {
  * so a full disk must not turn the first error into a host crash; a failed line goes to stderr and is dropped.
  * Rotation copies then truncates in place: the host's own stdout/stderr are an O_APPEND fd on host.log (`spawnHost`),
  * and a rename would leave them writing into host.log.1 (then a deleted file after the next rotation).
- * Never pass prompt text or tool input.
+ * Never pass prompt text or tool input. `error:` lines also become a problem item of the work log.
  */
 export function hostLog(line: string): void {
+  if (/(^|\s)error:/.test(line)) noteProblem(line);
   const text = `${new Date().toISOString()} ${line}\n`;
   try {
     ensureHostDir();

@@ -6,6 +6,8 @@ import { assertTestWriteSafe } from "../src/app.paths.ts";
 import { ensureHostDir, hostLogPath, hostStartsPath, hostStatePath } from "../src/host/host.paths.ts";
 import { emptyState, flushState, hostLog, LOG_ROTATE_BYTES, loadBootState, loadState, loadStateOrRecover, readStarts, saveState, saveStateDebounced } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import { readWork } from "../src/work/work.log.ts";
+import { installProblemLog } from "../src/work/work.problems.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -21,6 +23,17 @@ describe("hostLog", () => {
     expect(() => hostLog("boom while saving")).not.toThrow();
     expect(String(errSpy.mock.calls[0]?.[0])).toContain("dropped:");
     expect(String(errSpy.mock.calls[0]?.[0])).toContain("boom while saving");
+  });
+
+  test("only error: lines become a problem of the work log", () => {
+    const undo = installProblemLog("host", { console: { error: () => undefined, warn: () => undefined } });
+    try {
+      hostLog("started pid 1");
+      hostLog("error: unhandled rejection; the host keeps running: boom (at run (/a/b.ts:1:1))");
+    } finally {
+      undo();
+    }
+    expect(readWork()).toEqual([expect.objectContaining({ kind: "problem", where: "host", text: "unhandled rejection; the host keeps running: boom" })]);
   });
 
   test("rotation keeps the host's own O_APPEND stderr fd writing into host.log", () => {
