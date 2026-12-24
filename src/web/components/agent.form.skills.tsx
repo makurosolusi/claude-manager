@@ -10,7 +10,7 @@ const SAY = words(
     failed: (why: string) => `The skills on this computer could not be listed (${why}).`, none: "No skills are installed in ~/.claude/skills yet.", missing: "not installed",
   },
   {
-    legend: "Skill", hint: "Skill yang dimuat ke konteks agent saat ia mulai. Pilih dari skill yang terpasang di komputer ini.", loading: "Memuat…",
+    legend: "Skill", hint: "Skill yang dimuat ke konteks agent saat ia mulai. Pilih dari skill yang terpasang di komputer ini.", loading: "Memuat skill…",
     failed: (why) => `Daftar skill di komputer ini tidak bisa dibaca (${why}).`, none: "Belum ada skill terpasang di ~/.claude/skills.", missing: "belum terpasang",
   },
 );

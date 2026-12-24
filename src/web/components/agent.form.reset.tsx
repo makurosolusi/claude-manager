@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { edited: "edited", reset: "Reset", resetLabel: (what: string) => `Reset ${what} to default` },
-  { edited: "diubah", reset: "Kembalikan", resetLabel: (what) => `Kembalikan ${what} ke bawaan` },
+  { edited: "diubah", reset: "Atur ulang", resetLabel: (what) => `Kembalikan ke bawaan: ${what}` },
 );
 
 /** "edited" dot (same look as a changed policy cell) plus a Reset button; nothing when the field is at its default. */

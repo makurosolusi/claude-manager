@@ -2,6 +2,7 @@ import { MODEL_ID_RE, TIER_ALIAS_MAP } from "../../roles/model.ids.ts";
 import type { Tier } from "../../config/config.store.ts";
 import type { AgentDetail, AgentInput, AgentPatch, AgentKind, ResetField } from "../../server/agents.types.ts";
 import type { ChainInput } from "./agents.table.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Max description length (server rule, spec 3.1). */
 export const DESCRIPTION_MAX = 1000;
@@ -106,24 +107,40 @@ export const parseMcpList = (text: string): string[] => [...new Set(text.split(/
 
 const allTools = (s: FormState): string[] => [...new Set([...s.tools, ...s.mcp])];
 
+const SAY = words(
+  {
+    model: (v: string) => `invalid model id "${v}"`, tier: (v: string) => `invalid tier "${v}"`, presetOnly: "only preset agents can use the default model",
+    name: (v: string) => `invalid role name "${v}": use lowercase letters, digits and dashes`, noDescription: "description is required (Claude uses it to pick the agent)",
+    longDescription: (max: number) => `description is too long (max ${max} characters)`, mcp: (v: string) => `invalid MCP tool "${v}": use mcp__server or mcp__server__tool`,
+    noTools: "select at least one tool, or choose all tools", manyTools: (max: number) => `too many tools (max ${max})`, longPrompt: (max: number) => `prompt is too long (max ${max} characters)`,
+  },
+  {
+    model: (v) => `ID model "${v}" tidak sah: isi alias atau ID model yang benar`, tier: (v) => `Tier "${v}" tidak sah: pilih think, work, atau basic`, presetOnly: "Model bawaan hanya untuk agent preset: pilih tier atau kunci satu model",
+    name: (v) => `Nama "${v}" tidak sah: pakai huruf kecil, angka, dan tanda hubung`, noDescription: "Isi deskripsinya (Claude memakainya untuk memilih agent)",
+    longDescription: (max) => `Deskripsi terlalu panjang: pendekkan sampai ${max} karakter`, mcp: (v) => `Alat MCP "${v}" tidak sah: tulis mcp__server atau mcp__server__tool`,
+    noTools: "Pilih minimal satu alat, atau pilih semua alat", manyTools: (max) => `Alat terlalu banyak: pilih paling banyak ${max}`, longPrompt: (max) => `Prompt terlalu panjang: pendekkan sampai ${max} karakter`,
+  },
+);
+
 /** Field -> message map mirroring the server rules (spec 3.1); empty when valid. */
 export function validate(s: FormState, o: { isCreate: boolean; kind: AgentKind }): FormErrors {
   const e: FormErrors = {};
-  if (s.modelMode === "pin" && !MODEL_ID_RE.test(s.modelValue)) e.model = `invalid model id "${s.modelValue}"`;
-  if (s.modelMode === "tier" && !["think", "work", "basic"].includes(s.modelValue)) e.model = `invalid tier "${s.modelValue}"`;
-  if (s.modelMode === "default" && o.kind !== "preset") e.model = "only preset agents can use the default model";
-  if (o.isCreate && !NAME_RE.test(s.name)) e.name = `invalid role name "${s.name}": use lowercase letters, digits and dashes`;
+  const t = SAY();
+  if (s.modelMode === "pin" && !MODEL_ID_RE.test(s.modelValue)) e.model = t.model(s.modelValue);
+  if (s.modelMode === "tier" && !["think", "work", "basic"].includes(s.modelValue)) e.model = t.tier(s.modelValue);
+  if (s.modelMode === "default" && o.kind !== "preset") e.model = t.presetOnly;
+  if (o.isCreate && !NAME_RE.test(s.name)) e.name = t.name(s.name);
   const d = s.description.trim();
-  if (!d) e.description = "description is required (Claude uses it to pick the agent)";
-  else if (d.length > DESCRIPTION_MAX) e.description = `description is too long (max ${DESCRIPTION_MAX} characters)`;
+  if (!d) e.description = t.noDescription;
+  else if (d.length > DESCRIPTION_MAX) e.description = t.longDescription(DESCRIPTION_MAX);
   if (s.toolsMode === "only") {
     const bad = s.mcp.find((m) => !MCP_RE.test(m));
-    if (bad) e.mcp = `invalid MCP tool "${bad}": use mcp__server or mcp__server__tool`;
+    if (bad) e.mcp = t.mcp(bad);
     const n = allTools(s).length;
-    if (n === 0) e.tools = "select at least one tool, or choose all tools";
-    else if (n > TOOLS_MAX) e.tools = `too many tools (max ${TOOLS_MAX})`;
+    if (n === 0) e.tools = t.noTools;
+    else if (n > TOOLS_MAX) e.tools = t.manyTools(TOOLS_MAX);
   }
-  if (s.prompt.length > PROMPT_MAX) e.prompt = `prompt is too long (max ${PROMPT_MAX} characters)`;
+  if (s.prompt.length > PROMPT_MAX) e.prompt = t.longPrompt(PROMPT_MAX);
   return e;
 }
 

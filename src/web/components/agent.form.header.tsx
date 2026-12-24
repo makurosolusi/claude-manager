@@ -2,8 +2,8 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { subtitle: "Create a subagent Claude Code can delegate to." },
-  { subtitle: "Buat subagent yang bisa diberi tugas oleh Claude Code." },
+  { subtitle: "Create a helper Claude Code can delegate to." },
+  { subtitle: "Buat pembantu yang bisa diberi tugas oleh Claude Code." },
 );
 
 /** Header for the create/edit form: a "‹ back" link above the title and subtitle. */

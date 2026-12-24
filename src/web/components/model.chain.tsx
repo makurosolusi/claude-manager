@@ -1,10 +1,13 @@
 import { Pin } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { FAMILY_CLASSES } from "@/lib/color.tokens.ts";
-import { chainText, type ChainInput } from "@/lib/agents.table.ts";
+import { chainSegments, TIER_PINNED, type ChainInput } from "@/lib/agents.table.ts";
+import { words } from "../../lang/lang.ts";
 import { cn } from "@/lib/cn.ts";
 import { TIER_ICON } from "@/lib/icon.map.ts";
 import { modelFamily, tierFamily, type Tiers } from "@/lib/model.tier.ts";
+
+const SAY = words({ pinned: "pinned", inherit: "inherit" }, { pinned: "dikunci", inherit: "ikut sesi" });
 
 interface ModelChainProps {
   row: ChainInput;
@@ -22,19 +25,21 @@ const family = (id: string | null) => FAMILY_CLASSES[id ? modelFamily(id) : "oth
 
 /** Which model an agent runs: `tier → alias → model-id` (or `pinned → alias`), mono, coloured by model family. */
 export function ModelChain({ row, compact, tierIcon, tiers, className }: ModelChainProps) {
-  const label = chainText(row);
+  const t = SAY();
+  // The segments stay English in agents.table (search compares them); only what is shown follows the language.
+  const label = chainSegments(row).map((s) => (s === TIER_PINNED ? t.pinned : s === "inherit" ? t.inherit : s)).join(" → ");
   const { tier, pin, alias, model_id } = row;
   const main = alias ?? model_id ?? pin;
   const parts: ReactNode[] = [];
 
   if (compact) {
     if (pin) parts.push(<Pin key="pin" aria-hidden className="size-3 shrink-0" />);
-    parts.push(<span key="a" className={family(main)}>{main ?? "inherit"}</span>);
+    parts.push(<span key="a" className={family(main)}>{main ?? t.inherit}</span>);
   } else {
     if (pin) {
       parts.push(
-        <span key="pin" title="pinned" className="inline-flex items-center gap-1 text-foreground">
-          <Pin aria-hidden className="size-3 shrink-0" />{!tierIcon && "pinned"}
+        <span key="pin" title={t.pinned} className="inline-flex items-center gap-1 text-foreground">
+          <Pin aria-hidden className="size-3 shrink-0" />{!tierIcon && t.pinned}
         </span>,
       );
     } else if (tier) {
@@ -47,7 +52,7 @@ export function ModelChain({ row, compact, tierIcon, tiers, className }: ModelCh
     }
     if (alias) parts.push(<span key="a" className={family(alias)}>{alias}</span>);
     if (model_id && model_id !== alias) parts.push(<span key="m" className={cn("truncate", tierIcon ? "text-muted-foreground" : family(model_id))}>{model_id}</span>);
-    if (!parts.length) parts.push(<span key="i" className="text-muted-foreground">inherit</span>);
+    if (!parts.length) parts.push(<span key="i" className="text-muted-foreground">{t.inherit}</span>);
   }
 
   return (

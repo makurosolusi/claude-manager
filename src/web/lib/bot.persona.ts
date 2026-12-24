@@ -74,11 +74,15 @@ export type Presence = "idle" | "working" | "waiting" | "offline";
 
 /** Label and tone per presence: the same words on every page. */
 export const PRESENCE: Readonly<Record<Presence, { label: string; tone: ToneKey }>> = {
-  idle: { label: "Idle", tone: "success" },
-  working: { label: "Working", tone: "info" },
-  waiting: { label: "Needs you", tone: "warning" },
-  offline: { label: "Offline", tone: "neutral" },
+  idle: { get label() { return PRESENCE_SAY().idle; }, tone: "success" },
+  working: { get label() { return PRESENCE_SAY().working; }, tone: "info" },
+  waiting: { get label() { return PRESENCE_SAY().waiting; }, tone: "warning" },
+  offline: { get label() { return PRESENCE_SAY().offline; }, tone: "neutral" },
 };
+const PRESENCE_SAY = words(
+  { idle: "Idle", working: "Working", waiting: "Needs you", offline: "Offline" },
+  { idle: "Menganggur", working: "Bekerja", waiting: "Menunggu Anda", offline: "Luring" },
+);
 
 /** A manager status as presence: starting/working work, needs-you/stuck wait for you, idle is idle, the rest are offline. */
 export function presenceOf(key: StatusKey): Presence {
