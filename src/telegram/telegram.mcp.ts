@@ -3,7 +3,7 @@ import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
 import { TG_CAPTION_MAX } from "./telegram.text.ts";
-import { sendAnswer, type SendResult } from "./telegram.send.answer.ts";
+import { sendAnswer, TO_CENTRAL, type SendResult } from "./telegram.send.answer.ts";
 import type { TelegramPhotoVerbs } from "./telegram.verbs.types.ts";
 
 /** The MCP name of the screenshot tool, as the policy hook sees it. */
@@ -16,6 +16,9 @@ export const VIDEO_TOOL_NAME = "telegram_video";
 export const SEND_TOOL_NAME = "telegram_send";
 
 type PhotoResult = TelegramPhotoVerbs["telegram.photo"]["result"];
+
+const photoAnswer = (r: PhotoResult): string =>
+  r.status === "sent" ? `Sent to the owner as a ${r.as}.` : r.status === "to-central" ? TO_CENTRAL : `The owner was asked to tap Send (valid until ${r.expiresAt}); nothing more to do.`;
 
 /** `telegram_photo`: the main manager sends the owner a screenshot (png, jpg, webp) from a default or owner-allowed folder. `telegram_send`: a short text. */
 export function telegramTools(d: ToolDeps): McpTool[] {
@@ -39,7 +42,7 @@ export function telegramTools(d: ToolDeps): McpTool[] {
       const caption = typeof args.caption === "string" ? args.caption : undefined;
       try {
         const r = (await d.call({ verb: "telegram.photo", args: { managerId: d.managerId, path, ...(caption ? { caption } : {}) } })) as PhotoResult;
-        return toolOk(r.status === "sent" ? `Sent to the owner as a ${r.as}.` : `The owner was asked to tap Send (valid until ${r.expiresAt}); nothing more to do.`);
+        return toolOk(photoAnswer(r));
       } catch (err) {
         const why = err instanceof HostCallError ? err.message : err instanceof Error ? err.message : String(err);
         return toolError(`telegram_photo failed: ${why}`);
@@ -66,7 +69,7 @@ export function telegramTools(d: ToolDeps): McpTool[] {
       const caption = typeof args.caption === "string" ? args.caption : undefined;
       try {
         const r = (await d.call({ verb: "telegram.video", args: { managerId: d.managerId, path, ...(caption ? { caption } : {}) } })) as PhotoResult;
-        return toolOk(r.status === "sent" ? `Sent to the owner as a ${r.as}.` : `The owner was asked to tap Send (valid until ${r.expiresAt}); nothing more to do.`);
+        return toolOk(photoAnswer(r));
       } catch (err) {
         return toolError(`telegram_video failed: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -76,7 +79,7 @@ export function telegramTools(d: ToolDeps): McpTool[] {
     description:
       "Send the owner a short text on his linked Telegram, e.g. a test or a result; use it when he asks to test or send something to Telegram. " +
       "Main manager session only; workers may not. Secrets in the text are masked; at most 20 an hour, the same text once per 10 minutes. " +
-      "When Telegram is not linked it says what the owner does next, so pass that on.",
+      "With a Central, news he did not ask for goes in its next bundle. When Telegram is not linked it says what the owner does next, so pass that on.",
     inputSchema: {
       type: "object",
       properties: { text: { type: "string", description: "The message, a few short lines" } },

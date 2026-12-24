@@ -155,14 +155,17 @@ export function createGate(d: GateDeps): TelegramGate {
       record(item, v);
       return true;
     } catch (err) {
-      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, sent directly: ${msg(err)}`);
+      d.log(`telegram gate: ${item.kind} news of ${item.managerId ?? "the app"} not stored, ${item.held === "off" ? "dropped as its kind is off" : "sent directly"}: ${msg(err)}`);
       return false;
     }
   }
 
   function offer(item: OutItem): PushResult | "central" {
     const v = verdictOf(item);
-    if (v && v.state !== "direct" && keep(item, v)) return "central";
+    if (v && v.state !== "direct") {
+      if (keep(item, v)) return "central";
+      if (item.held === "off") return "refused"; // he switched this kind off: a store failure must not send it
+    }
     const out = v ? named(item, v.from) : item;
     if (!d.push(out)) return item.dedupe && d.sent?.(item.dedupe) ? "duplicate" : "refused";
     if (v?.state === "direct") recordDirect(item, v);
