@@ -207,14 +207,18 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     needs?.changed([e.managerId]);
     void tasksTick?.(); // a turn or a worker ended: its tasks move now, not at the next tick
   };
-  /** The chats whose page says "Not sent" now. */
-  const unsent = new Set<string>();
+  /** The chats whose page says "Not sent" now, and those without a child: their page may say why it is gone. */
+  const unsent = new Set<string>(), gone = new Set<string>();
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
     // "Not sent" comes when a chat stopped with a message of his unread, whatever stopped it, and goes the moment that is sent.
-    if (e.type === "status" && registry && unsent.has(e.managerId) !== !!unsentCount(e.manager)) {
-      unsent[unsentCount(e.manager) ? "add" : "delete"](e.managerId);
-      pushHealth(e.manager);
+    // What was said about a child that is gone ("Cut off by a restart") goes the moment a new one runs.
+    if (e.type === "status" && registry) {
+      const { managerId: id, manager } = e, held = !!unsentCount(manager);
+      const changed = unsent.has(id) !== held, back = !manager.exit && gone.has(id);
+      unsent[held ? "add" : "delete"](id);
+      gone[manager.exit ? "add" : "delete"](id);
+      if (changed || back) pushHealth(manager);
     }
     hearWork(e);
     // A message turn (manager.message.ts) shows in the chat and counts for the budget; nothing remembers it, resends it, reads it aloud or calls the owner for it.
@@ -316,6 +320,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   }));
   // A manager that was working when the previous host died: suspended, resumed with the note on the next message (or by autopilot).
   markHostRestarts(reg);
+  for (const m of reg.list()) if (m.exit) gone.add(m.id); // stopped before this host started: no status frame said so
   reg.onChildExit((m) => (vaultCopy(m.id), brain.onExit(m)));
   brain.start();
   const paused = (id: string) => budget?.paused(id) ?? false;
