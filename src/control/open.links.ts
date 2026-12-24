@@ -38,6 +38,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/workspace": { what: "Workspace: a claude.ai-like chat over Claude Code for any project", command: "managers list" },
   "/central": { what: "Central: the chat with your partner across all projects, what waits for you, the projects and the work handed out", command: "managers list" },
   "/tasks": { what: "Tasks: the tasks of all projects on one page, board or list", command: "tasks" },
+  "/requests": { what: "My requests: what the owner asked for, in every project", command: "app read tasks.list" },
   "/browser": { what: "Browser: agents' browsers live, take over and hand back, profiles and logins", command: "browser list" },
   "/managers": { what: "Team, Managers: start, stop, rename, message", command: "managers list" },
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },

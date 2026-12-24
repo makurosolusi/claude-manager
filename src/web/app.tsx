@@ -45,6 +45,8 @@ import { Z } from "@/lib/layers.ts";
 
 /** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
+/** Pages with the shell around them that speak Indonesian; the others are still English there. */
+const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests"]);
 
 /** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
@@ -100,7 +102,7 @@ export function App() {
       {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}
       <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
-        <main id="main" tabIndex={-1} lang={lang === "id" && !full ? "en" : undefined /* only the Workspace is in Indonesian until wave 5 */} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
+        <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
           {renderPage(route, { since, range, dataVersion, tiers, roles })}

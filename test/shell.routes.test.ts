@@ -22,7 +22,7 @@ afterAll(() => { if (!hadLocation) delete g.location; });
 
 // Every route renderPage in app.routes.tsx handles, with the nav item that must be highlighted.
 const ROUTES: [string, string | undefined][] = [
-  ["/", "/workspace"], ["/workspace", "/workspace"], ["/central", "/central"], ["/tasks", "/tasks"], ["/browser", "/browser"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/notes"], ["/memory/proj", "/notes"], ["/memory/_global", "/notes"],
+  ["/", "/workspace"], ["/workspace", "/workspace"], ["/central", "/central"], ["/tasks", "/tasks"], ["/requests", "/requests"], ["/browser", "/browser"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/notes"], ["/memory/proj", "/notes"], ["/memory/_global", "/notes"],
   ["/notes", "/notes"], ["/projects", "/analytics"], ["/sessions", "/analytics"], ["/sessions/abc-123", "/analytics"],
   ["/roles", "/managers"], ["/agents", "/managers"], ["/agents/reviewer", "/managers"], ["/divisions", "/managers"], ["/divisions/frontend", "/managers"], ["/market", "/managers"],
   ["/settings", "/settings"], ["/settings/protection", "/settings"], ["/settings/claude-code", "/settings"], ["/reminders", "/reminders"], ["/jobs", "/reminders"], ["/jobs/j3", "/reminders"],
@@ -50,9 +50,9 @@ test("every old and new hash renders its own page, never the 404; an unknown one
   for (const path of OLD_INBOX) expect([path, page(`#${path}`)]).toEqual([path, "SettingsRedirect"]);
 });
 
-test("nav has 11 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
+test("nav has 12 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
-    ["Work", [["Workspace"], ["Central"], ["Tasks"], ["Browser"], ["Inbox"]]],
+    ["Work", [["Workspace"], ["Central"], ["Tasks"], ["My requests"], ["Browser"], ["Inbox"]]],
     ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);

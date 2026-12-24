@@ -7,6 +7,10 @@ import type { RequestFilter } from "./requests.filter.ts";
 import { getJsonWithToken } from "@/lib/workspace.files.ts";
 
 const REQUESTS_PATH = "/api/tasks/requests";
+/** The store key for the requests of every project: its own copy, never shared with one project's card. */
+export const ALL_PROJECTS = "*";
+const readPage = (project: string, more: { before?: string } = {}): Promise<RequestsPage> =>
+  getJsonWithToken<RequestsPage>(REQUESTS_PATH, { ...(project === ALL_PROJECTS ? { all: "1" } : { project }), tz: timeZone(), ...more });
 
 export const readDetail = (id: number): Promise<RequestDetail> => getJsonWithToken<RequestDetail>(`${REQUESTS_PATH}/${id}`);
 
@@ -91,7 +95,7 @@ export function takeOlder(project: string, page: RequestsPage, today = dayOf(Dat
 /** Reads page one into the store; a failure is noted there and thrown on. */
 export async function readPageOne(project: string): Promise<RequestsPage> {
   try {
-    const page = await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone() });
+    const page = await readPage(project);
     takePage(project, page);
     return page;
   } catch (err) {
@@ -114,7 +118,7 @@ export function loadOlder(project: string): Promise<void> {
 async function readOlder(project: string, next: string): Promise<void> {
   patchRequests(project, { busy: true, moreFail: false });
   try {
-    takeOlder(project, await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { project, tz: timeZone(), before: next }));
+    takeOlder(project, await readPage(project, { before: next }));
     patchRequests(project, { busy: false });
   } catch (err) {
     console.warn(`requests: older page before ${next} failed: ${err instanceof Error ? err.message : String(err)}`);

@@ -3,6 +3,7 @@ import { Archive, MessagesSquare, PanelLeftClose, PanelLeftOpen, SquarePen } fro
 import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
 import { TasksToggle } from "@/components/tasks.toggle.tsx";
+import { RequestsToggle } from "@/components/requests.toggle.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ChatsRailContext } from "@/lib/workspace.chats.rail.ts";
@@ -59,6 +60,7 @@ export function CompactChats({ project, newChatHref, archived, onArchived, onNav
           <button type="button" aria-label={t.archived} aria-pressed={archived} onClick={() => { onArchived(); toggle(); }} className={`${COMPACT_ENTRY} text-muted-foreground hover:text-foreground aria-pressed:bg-tone-info-bg aria-pressed:text-tone-info-fg`}><Archive aria-hidden className="size-4" /></button>
         </Tooltip>
         <TasksToggle onNavigate={onNavigate} compact />
+        <RequestsToggle onNavigate={onNavigate} compact />
         {auth && <AuthStatus auth={auth} onSignIn={onSignIn} compact />}
       </div>
     </nav>

@@ -20,6 +20,7 @@ export const PAGE_WORDS: Record<string, string> = {
   "/workspace": "beranda kerja ruang obrolan chat proyek berkas dokumen arsip diarsipkan perubahan pratinjau",
   "/central": "pusat rekan semua proyek diskusi strategi",
   "/tasks": "tugas pekerjaan daftar papan permintaan board todo",
+  "/requests": "permintaan saya my requests yang saya minta semua proyek",
   "/browser": "peramban situs web internet halaman",
   "/inbox": "kotak masuk obrolan percakapan pesan surat",
   "/messages": "pesan butuh jawaban izin pertanyaan",

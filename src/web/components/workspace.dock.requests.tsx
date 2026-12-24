@@ -25,10 +25,12 @@ export interface RequestsViewProps {
   readOnly: boolean;
   /** Opens the message box after a request was pointed at. */
   onAsk?: () => void;
+  /** Where Ask leads differs per row; replaces `onAsk`. */
+  askFor?: RowContext["askFor"];
 }
 
 /** Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` keeps it at card height. */
-export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll }: RequestsViewProps & { scroll?: boolean }) {
+export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor, scroll }: RequestsViewProps & { scroll?: boolean }) {
   const s = useRequestsState(project);
   const now = useNow();
   const noWrite = useWriteMode() === false;
@@ -44,7 +46,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, scroll 
     if (scroller.current) scroller.current.scrollTop = 0;
   }, [s.filter]);
   const write = !readOnly && !noWrite;
-  const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
   const filtered = s.filter !== "all";
   const earlier = filtered ? [] : openFromEarlier(s);
   const matched = filtered ? shownRows(s, s.filter) : [];
