@@ -19,7 +19,7 @@ const scope = (maxTtlMin = 720) => renderToStaticMarkup(createElement(ScopeEdito
 
 test("title and subtitle are the plain ones", () => {
   expect(AUTHORITY_TITLE).toBe("What managers may grant");
-  expect(AUTHORITY_HEADER).toBe("Managers can give their workers these permissions for a while, without asking you.");
+  expect(AUTHORITY_HEADER).toBe("Managers can give their helpers these permissions for a while, without asking you.");
 });
 
 test("checkboxes: all 12 in plain words, checked from the scope; push, secrets, settings and delete keep a High risk badge", () => {

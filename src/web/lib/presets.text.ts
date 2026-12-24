@@ -1,0 +1,100 @@
+import { currentLang, words } from "../../lang/lang.ts";
+import { BUILTINS, MODE_TEXT, NAME_MAX, nameProblem, SKIP_RISK } from "../../policy/preset.builtin.ts";
+import type { PermissionMode, PresetDef } from "../../policy/policy.types.ts";
+import type { PolicyResponse } from "../../server/policy.types.ts";
+import type { PresetsResponse, PresetView } from "../../server/presets.types.ts";
+
+// The preset words in the page's language. The server and the CLI keep the English of preset.builtin.ts; mode and preset names are Claude Code's own.
+
+const modeText = (m: PermissionMode) => ({ itself: MODE_TEXT[m].itself, asks: MODE_TEXT[m].asks, never: MODE_TEXT[m].never });
+const bestFor = (id: string) => BUILTINS.find((b) => b.id === id)!.bestFor;
+
+const SAY = words(
+  {
+    mode: {
+      auto: modeText("auto"), default: modeText("default"), acceptEdits: modeText("acceptEdits"), plan: modeText("plan"),
+      bypassPermissions: modeText("bypassPermissions"), dontAsk: modeText("dontAsk"),
+    } satisfies Record<PermissionMode, unknown>,
+    bestFor: { auto: bestFor("auto"), manual: bestFor("manual"), "accept-edits": bestFor("accept-edits"), plan: bestFor("plan"), skip: bestFor("skip") },
+    own: "Your own preset.",
+    itself: "By itself:", asks: "Asks:", never: "Never:",
+    byHand: (n: number) => `${n} ${n === 1 ? "choice" : "choices"} set by hand.`,
+    risk: SKIP_RISK,
+    noName: "Give it a name.", longName: (max: number) => `Use at most ${max} characters.`,
+    badName: "Use letters, numbers, spaces and punctuation, without a slash.",
+    takenName: (name: string) => `"${name}" is already used. Choose another name.`,
+    claudeDefault: "Claude Code's default",
+    needsBinary: "Needs the installed binary: run claude-manager dashboard.",
+    oneProject: "claude-manager is installed in one project only, and presets set your user settings. Run claude-manager install.",
+    notSetUp: "claude-manager is not set up yet. Run claude-manager install.",
+  },
+  {
+    mode: {
+      auto: { itself: "Semuanya, setelah pemeriksaan keamanan di latar belakang.", asks: "Hanya untuk aturan tanya milik Anda, atau saat pemeriksaan itu terus memblokirnya.", never: "Menjalankan tindakan yang diblokir pemeriksaan." },
+      default: { itself: "Membaca file di proyek Anda.", asks: "Sebelum mengubah file dan sebelum sebagian besar perintah.", never: "Mengubah file yang tidak Anda setujui." },
+      acceptEdits: { itself: "Membaca dan mengubah file di proyek Anda, serta perintah file sederhana (mkdir, mv, cp, rm).", asks: "Sebelum perintah lain dan apa pun di luar proyek Anda.", never: "Menjalankan perintah lain tanpa bertanya." },
+      plan: { itself: "Membaca, menjelajah, dan menulis rencana.", asks: "Anda, untuk menyetujui rencananya. Perintah juga bisa bertanya.", never: "Mengubah file Anda sebelum Anda menyetujui rencananya." },
+      bypassPermissions: { itself: "Semuanya, langsung.", asks: "Hanya untuk aturan tanya milik Anda dan untuk menghapus folder penting.", never: "Memeriksa dulu apakah suatu tindakan aman." },
+      dontAsk: { itself: "Membaca file di proyek Anda dan memakai alat yang sudah Anda izinkan sebelumnya.", asks: "Tidak ada.", never: "Apa pun yang belum Anda izinkan sebelumnya; itu ditolak." },
+    },
+    bestFor: {
+      auto: "Paling cocok untuk kebanyakan orang: tidak perlu diatur, jarang bertanya.",
+      manual: "Paling cocok bila Anda di depan laptop dan menjawab pertanyaan.",
+      "accept-edits": "Paling cocok bila Claude mengubah file dan Anda menyetujui perintah.",
+      plan: "Paling cocok bila Anda ingin rencana dulu.",
+      skip: "Paling cocok demi kecepatan bila Anda tahu risikonya, di dalam container atau VM.",
+    },
+    own: "Preset buatan Anda.",
+    itself: "Sendiri:", asks: "Bertanya:", never: "Tidak pernah:",
+    byHand: (n) => `${n} pilihan diatur sendiri.`,
+    risk: "Claude bisa mengubah atau menghapus apa pun yang bisa diubah atau dihapus akun Anda, dan halaman web atau file berbahaya bisa mengendalikannya, tanpa ada yang menghentikannya lebih dulu.",
+    noName: "Beri nama.", longName: (max) => `Paling banyak ${max} karakter.`,
+    badName: "Pakai huruf, angka, spasi, dan tanda baca, tanpa garis miring.",
+    takenName: (name) => `"${name}" sudah dipakai. Pilih nama lain.`,
+    claudeDefault: "Bawaan Claude Code",
+    needsBinary: "Perlu aplikasi yang terpasang: jalankan claude-manager dashboard.",
+    oneProject: "claude-manager hanya terpasang di satu proyek, sedangkan preset mengatur pengaturan pengguna Anda. Jalankan claude-manager install.",
+    notSetUp: "claude-manager belum disiapkan. Jalankan claude-manager install.",
+  },
+);
+
+export const skipRisk = (): string => SAY().risk;
+export const byLines = (): { itself: string; asks: string; never: string } => SAY();
+
+/** What a card says: the server's English, or the same words in Indonesian (by the preset's id and mode). */
+export function cardText(p: PresetView): Pick<PresetView, "bestFor" | "itself" | "asks" | "never"> {
+  if (currentLang() !== "id") return p;
+  const t = SAY();
+  const known = t.bestFor as Readonly<Record<string, string>>;
+  return { ...t.mode[p.mode], bestFor: p.ready ? (known[p.id] ?? p.bestFor) : t.own };
+}
+
+/** `previewLines` of preset.builtin.ts in the page's language. */
+export function previewText(d: PresetDef): string[] {
+  const t = SAY();
+  const mode = t.mode[d.mode];
+  const n = Object.values(d.overrides).reduce((sum, cells) => sum + Object.keys(cells).length, 0);
+  return [`${t.itself} ${mode.itself}`, `${t.asks} ${mode.asks}`, `${t.never} ${mode.never}`, ...(n ? [t.byHand(n)] : [])];
+}
+
+/** `nameProblem` of preset.builtin.ts in the page's language: it decides, these words only say why. */
+export function nameProblemText(name: string, others: readonly string[]): string | null {
+  if (!nameProblem(name, others)) return null;
+  const t = SAY();
+  const n = name.trim();
+  if (!n) return t.noName;
+  if (n.length > NAME_MAX) return t.longName(NAME_MAX);
+  return /\p{Cc}|\//u.test(n) ? t.badName : t.takenName(n);
+}
+
+/** Why presets can't be applied: the server says whether (`data.why`), its own fields say which, in presets.api.ts' order. */
+export function whyText(data: Pick<PresetsResponse, "why" | "can_apply">, config: PolicyResponse["config"]): string | null {
+  if (!data.why) return null;
+  const t = SAY();
+  if (!data.can_apply) return t.needsBinary;
+  if (config?.scope === "project") return t.oneProject;
+  return config ? data.why : t.notSetUp;
+}
+
+/** The label of the mode in effect; unset is said in words, a set one is Claude Code's own name. */
+export const currentMode = (current: PresetsResponse["current"]): string => (current.mode === null ? SAY().claudeDefault : current.label);

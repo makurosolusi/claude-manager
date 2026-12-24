@@ -13,16 +13,44 @@ import { exposureWarning, isLoopbackAddress } from "@/lib/settings.exposure.ts";
 import { valueLabel, visibleValues, type SettingEntry } from "@/lib/settings.registry.ts";
 import { failureOf, type SaveFailure } from "@/lib/smart.client.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
+import { words } from "../../lang/lang.ts";
 
-export const READ_ONLY_NOTE = "This dashboard was started read-only.";
+const SAY = words(
+  {
+    readOnly: "This dashboard was started read-only.",
+    /** What the page says for each reason a row is locked (the server picks the reason: config.api.ts). */
+    lock: {
+      path: "Holds a path or program on the computer running claude-manager; change it there.",
+      privacy: "Hidden while privacy mode is on.",
+      "this-computer": "Change this on the computer running claude-manager (it picks a program or opens the dashboard to the network).",
+    } satisfies Record<RowLock, string>,
+    advanced: "Advanced",
+    onComputer: (labels: string | null) => `${labels === null ? "These settings are" : `${labels} are`} changed on the computer that runs claude-manager, not from this device.`,
+    follow: "Follow my messages", on: "On", off: "Off", hidden: "Hidden", none: "None", save: "Save",
+    resetTo: (value: string) => `Reset to ${value || "none"}`, reset: "Reset", showing: " Showing the current value.",
+    stale: "Settings changed since this page loaded.",
+    exposeTitle: "Make the dashboard reachable from other devices?", allow: "Allow",
+  },
+  {
+    readOnly: "Dasbor ini dijalankan hanya-baca.",
+    lock: {
+      path: "Berisi path atau program di komputer yang menjalankan claude-manager; ubah di sana.",
+      privacy: "Disembunyikan selama mode privasi menyala.",
+      "this-computer": "Ubah ini di komputer yang menjalankan claude-manager (ini memilih program atau membuka dasbor ke jaringan).",
+    },
+    advanced: "Lanjutan",
+    onComputer: (labels) => `${labels ?? "Pengaturan ini"} diubah di komputer yang menjalankan claude-manager, bukan dari perangkat ini.`,
+    follow: "Ikuti bahasa pesan saya", on: "Nyala", off: "Mati", hidden: "Disembunyikan", none: "Tidak ada", save: "Simpan",
+    resetTo: (value) => `Setel ulang ke ${value || "tidak ada"}`, reset: "Setel ulang",showing: " Menampilkan nilai saat ini.",
+    stale: "Pengaturan sudah berubah sejak halaman ini dimuat.",
+    exposeTitle: "Buat dasbor bisa dijangkau dari perangkat lain?", allow: "Izinkan",
+  },
+);
+
+export const READ_ONLY_NOTE = SAY("en").readOnly;
 /** The lock of a row that only a page on the computer itself may change. */
 export const ON_COMPUTER: RowLock = "this-computer";
-/** What the page says for each reason a row is locked (the server picks the reason: config.api.ts). */
-export const LOCK_NOTES: Record<RowLock, string> = {
-  path: "Holds a path or program on the computer running claude-manager; change it there.",
-  privacy: "Hidden while privacy mode is on.",
-  "this-computer": "Change this on the computer running claude-manager (it picks a program or opens the dashboard to the network).",
-};
+export const LOCK_NOTES: Record<RowLock, string> = SAY("en").lock;
 
 /** One entry of a section: label and help, its control, and the anchor `?focus=` scrolls to and highlights. `stack` puts wide content under the label. */
 export function SettingBlock({ entry, note, stack, children }: { entry: SettingEntry; note?: ReactNode; stack?: boolean; children: ReactNode }) {
@@ -52,7 +80,7 @@ export function SettingGroup({ title, children }: { title?: string; children: Re
 /** Rare settings of a section, collapsed. A link to a row inside opens it (see useFocusEntry). */
 export function AdvancedFold({ children }: { children: ReactNode }) {
   return (
-    <Fold title="Advanced" className="overflow-hidden rounded-lg border bg-card">{children}</Fold>
+    <Fold title={SAY().advanced} className="overflow-hidden rounded-lg border bg-card">{children}</Fold>
   );
 }
 
@@ -70,7 +98,7 @@ interface Props {
 
 /** Said once above the rows only the computer itself may change, when there are several: a locked field is no fault. */
 export function OnComputerNote({ labels, all }: { labels: readonly string[]; all: boolean }) {
-  return <p className="px-4 py-3 text-xs text-muted-foreground">{all ? "These settings are" : `${labels.join(", ")} are`} changed on the computer that runs claude-manager, not from this device.</p>;
+  return <p className="px-4 py-3 text-xs text-muted-foreground">{SAY().onComputer(all ? null : labels.join(", "))}</p>;
 }
 
 /** A plain config.json key: switch, choice, number, text or list, with Reset and "Applies after …". Saves through PUT /api/config. */
@@ -83,6 +111,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
   const [confirming, setConfirming] = useState<{ change: SettingChange; text: string } | null>(null);
   const locked = !write || row.lock !== undefined;
   const off = locked || busy;
+  const t = SAY();
 
   const save = async (change: SettingChange) => {
     setBusy(true);
@@ -112,13 +141,13 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
   const language = entry.control === "language" && !row.hidden;
   let control: ReactNode;
   if (language) {
-    control = <LanguagePicker label={entry.label} none="Follow my messages" saved={typeof row.value === "string" ? row.value : null} disabled={off} onPick={(code) => void save({ value: code })} />;
+    control = <LanguagePicker label={entry.label} none={t.follow} saved={typeof row.value === "string" ? row.value : null} disabled={off} onPick={(code) => void save({ value: code })} />;
   } else if (row.type === "bool") {
     control = (
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:min-h-0">
         <input type="checkbox" role="switch" checked={row.value === true} disabled={off} aria-label={entry.label} className={cn(CHECK_BOX, "accent-primary")}
           onChange={(e) => void save({ value: e.target.checked })} />
-        <span className="text-muted-foreground">{row.value === true ? "On" : "Off"}</span>
+        <span className="text-muted-foreground">{row.value === true ? t.on : t.off}</span>
       </label>
     );
   } else if (row.values) {
@@ -130,7 +159,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
   } else {
     const dirty = draft !== draftOf(row);
     const field = { id, value: draft, disabled: off, "aria-label": entry.label, "aria-invalid": invalid ? true : undefined, "aria-describedby": invalid ? `${id}-err` : undefined,
-      placeholder: row.hidden ? "Hidden" : row.nullable ? "None" : undefined };
+      placeholder: row.hidden ? t.hidden : row.nullable ? t.none : undefined };
     control = (
       <form className="flex flex-wrap items-start gap-2 sm:justify-end" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {row.type === "list"
@@ -139,7 +168,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
           : <Input {...field} type={row.type === "text" ? "text" : "number"} inputMode={row.type === "int" ? "numeric" : undefined}
               min={row.range?.[0]} max={row.range?.[1]} step={row.type === "int" ? 1 : "any"}
               onChange={(e) => setDraft(e.target.value)} className={row.type === "text" ? "w-full sm:w-56" : "w-full tabular-nums sm:w-28"} />}
-        {dirty && !locked && <Button type="submit" size="sm" disabled={busy}>Save</Button>}
+        {dirty && !locked && <Button type="submit" size="sm" disabled={busy}>{t.save}</Button>}
       </form>
     );
   }
@@ -150,26 +179,26 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
     <>
       {row.range && row.type !== "bool" && <span className="text-xs text-fg-subtle tabular-nums">{row.range[0]}–{row.range[1]}</span>}
       {applies && <span className="text-xs text-fg-subtle">{applies}</span>}
-      {(row.lock || !write) && !(lockNoted && row.lock === ON_COMPUTER) && <span className="text-xs text-fg-subtle">{row.lock ? LOCK_NOTES[row.lock] : READ_ONLY_NOTE}</span>}
+      {(row.lock || !write) && !(lockNoted && row.lock === ON_COMPUTER) && <span className="text-xs text-fg-subtle">{row.lock ? t.lock[row.lock] : t.readOnly}</span>}
       {invalid && <span id={`${id}-err`} role="alert" className="text-xs text-tone-danger-fg">{invalid}</span>}
       {failure && (
         <span role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
-          {failure.text}{failure.reload && " Showing the current value."}
+          {failure.reload ? t.stale : failure.text}{failure.reload && t.showing}
         </span>
       )}
     </>
   );
   return (
     <SettingBlock entry={entry} note={note} stack={language}>
-      <ConfirmDialog open={confirming !== null} title="Make the dashboard reachable from other devices?" body={confirming?.text} confirmLabel="Allow" busy={busy}
+      <ConfirmDialog open={confirming !== null} title={t.exposeTitle} body={confirming?.text} confirmLabel={t.allow} busy={busy}
         onCancel={() => { setConfirming(null); setDraft(draftOf(row)); }} onConfirm={() => { const c = confirming; setConfirming(null); if (c) void save(c.change); }} />
       <div className={cn("flex flex-wrap items-center gap-2", !language && "sm:justify-end")}>
         {control}
         {BIND_KEYS.includes(row.key) && !locked && <BindApply onDone={onSaved} />}
         {row.key === "dashboardHost" && !locked && typeof row.value === "string" && !isLoopbackAddress(row.value) && <AddDevicesFirst />}
         {canReset && (
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void save({ reset: true })} title={`Reset to ${draftOf({ type: row.type, value: row.default }) || "none"}`}>
-            <RotateCcw aria-hidden />Reset
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void save({ reset: true })} title={t.resetTo(draftOf({ type: row.type, value: row.default }))}>
+            <RotateCcw aria-hidden />{t.reset}
           </Button>
         )}
       </div>
