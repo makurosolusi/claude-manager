@@ -9,14 +9,17 @@ const SAY = words(
     noEdit: (why: string) => `Editing is unavailable. ${why}`,
     changed: (why: string) => `This agent changed since you opened it (${why}).`,
     applied: (what: string, n: number) => `${what} · applied to ${n} install${n === 1 ? "" : "s"}.`,
+    saved: "Saved",
   },
   {
     reason: "Dijalankan dengan --read-only. Jalankan ulang tanpa itu untuk membuat perubahan.",
     noEdit: (why) => `Mengedit sedang tidak bisa. ${why}`,
     changed: (why) => `Agent ini berubah sejak Anda membukanya (${why}).`,
     applied: (what, n) => `${what} · diterapkan ke ${n} pemasangan.`,
+    saved: "Tersimpan:",
   },
 );
+export const savedVerb = (): string => SAY().saved;
 /** Why nothing can be changed on a read-only dashboard. */
 export const readOnlyReason = (): string => SAY().reason;
 export const editUnavailable = (): string => SAY().noEdit(readOnlyReason());

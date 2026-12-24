@@ -11,6 +11,44 @@ import { getJson } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { changeRoster } from "@/lib/divisions.client.ts";
 import { plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    agents: (n: number) => plural(n, "agent"),
+    added: (who: string, to: string) => `Added ${who} to ${to}`, removedFrom: (who: string, from: string) => `Removed ${who} from ${from}`,
+    reloaded: (why: string) => `${why} Reloaded the latest version; try again.`,
+    turnedOn: (who: string) => `Turned on ${who}.`, turnedOff: (who: string) => `Turned off ${who}.`,
+    duplicated: (from: string, as: string) => `Duplicated ${from} as ${as}.`, undone: "Undone.",
+    removed: (who: string) => `Removed ${who} from your team and every division.`,
+    fireTitle: (name: string) => `Fire ${name}?`, removeTitle: (name: string) => `Remove ${name}?`, removeManyTitle: (n: number) => `Remove ${plural(n, "agent")}?`,
+    fire: "Fire", remove: "Remove",
+    takesOut: (n: number) => `Takes ${n === 1 ? "it" : "them"} out of your team and every division roster and deletes the installed agent file${n === 1 ? "" : "s"}.`,
+    hiredBack: "Hired agents come back only by hiring them again.",
+    editedBackup: (names: string) => `You edited ${names} after hiring; a backup of your copy is saved first.`,
+    cantRemove: (n: number) => `${plural(n, "agent")} can't be removed here (presets turn off instead; built-ins and plugin agents belong to someone else) and stay.`,
+    offTitle: (n: number) => `Turn off ${plural(n, "agent")}?`, off: "Turn off",
+    offBody: "Managers stop handing them work; their settings stay and you can turn them on again.",
+    cantOff: (n: number) => `${plural(n, "agent")} can't be turned off (already off, or not a claude-manager preset) and stay as they are.`,
+  },
+  {
+    agents: (n) => `${n} agent`,
+    added: (who, to) => `${who} ditambahkan ke ${to}`, removedFrom: (who, from) => `${who} dikeluarkan dari ${from}`,
+    reloaded: (why) => `${why} Versi terbaru sudah dimuat; coba lagi.`,
+    turnedOn: (who) => `${who} dinyalakan.`, turnedOff: (who) => `${who} dimatikan.`,
+    duplicated: (from, as) => `${from} diduplikat menjadi ${as}.`, undone: "Dibatalkan.",
+    removed: (who) => `${who} dikeluarkan dari tim Anda dan semua divisi.`,
+    fireTitle: (name) => `Berhentikan ${name}?`, removeTitle: (name) => `Hapus ${name}?`, removeManyTitle: (n) => `Hapus ${n} agent?`,
+    fire: "Berhentikan", remove: "Hapus",
+    takesOut: (n) => `Mengeluarkan ${n === 1 ? "agent ini" : "semua agent ini"} dari tim Anda dan daftar semua divisi, serta menghapus file agent yang terpasang.`,
+    hiredBack: "Agent rekrutan hanya bisa kembali kalau direkrut lagi.",
+    editedBackup: (names) => `Anda mengubah ${names} setelah merekrutnya; cadangan salinan Anda disimpan dulu.`,
+    cantRemove: (n) => `${n} agent tidak bisa dihapus di sini (preset hanya bisa dimatikan; agent bawaan dan plugin milik pihak lain) dan tetap ada.`,
+    offTitle: (n) => `Matikan ${n} agent?`, off: "Matikan",
+    offBody: "Manager berhenti memberi mereka tugas; pengaturannya tetap ada dan bisa Anda nyalakan lagi.",
+    cantOff: (n) => `${n} agent tidak bisa dimatikan (sudah mati, atau bukan preset claude-manager) dan tetap seperti sekarang.`,
+  },
+);
 
 type Row = Pick<AgentRow, "name" | "kind" | "status" | "hired_from">;
 const enc = encodeURIComponent;
@@ -46,13 +84,14 @@ export const undoOf = (changes: readonly RosterChange[]): RosterChange[] => chan
 /** "Added coder to Frontend · removed it from Docs." */
 export function rosterText(changes: readonly RosterChange[], divisions: readonly Pick<DivisionView, "id" | "name">[]): string {
   const name = (id: string) => divisions.find((d) => d.id === id)?.name ?? id;
-  const part = (verb: string, prep: string, pick: (c: RosterChange) => string[]) => {
+  const t = SAY();
+  const part = (say: (who: string, where: string) => string, pick: (c: RosterChange) => string[]) => {
     const hits = changes.filter((c) => pick(c).length);
     if (!hits.length) return null;
     const who = [...new Set(hits.flatMap(pick))];
-    return `${verb} ${who.length === 1 ? who[0] : plural(who.length, "agent")} ${prep} ${hits.map((c) => name(c.id)).join(", ")}`;
+    return say(who.length === 1 ? who[0]! : t.agents(who.length), hits.map((c) => name(c.id)).join(", "));
   };
-  return [part("Added", "to", (c) => c.assign), part("Removed", "from", (c) => c.unassign)].filter(Boolean).join(" · ") + ".";
+  return [part(t.added, (c) => c.assign), part(t.removedFrom, (c) => c.unassign)].filter(Boolean).join(" · ") + ".";
 }
 
 /** The ops plus the dialogs they open; render `dialogs` once on the page. */
@@ -68,7 +107,7 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
 
   const fail = (err: unknown) => {
     const f = toFailure(err);
-    onNotice({ tone: "danger", text: f.reload ? `${f.text} Reloaded the latest version; try again.` : f.text });
+    onNotice({ tone: "danger", text: f.reload ? SAY().reloaded(f.text) : f.text });
     onReload();
   };
   /** Runs writes one after another, each with the etag the previous one returned. */
@@ -83,8 +122,8 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
     if (!presets.length) return;
     try {
       await chain(presets.map((r) => (tag: string) => sendJson<AgentWriteResult>("PATCH", `/api/agents/${enc(r.name)}`, { enabled }, tag)));
-      const who = presets.length === 1 ? presets[0]!.name : plural(presets.length, "agent");
-      onNotice({ tone: "success", text: `${enabled ? "Turned on" : "Turned off"} ${who}.`, live: true, undo: () => void setEnabled(presets.map((r) => ({ ...r, status: enabled ? "enabled" : "disabled" })), !enabled) });
+      const who = presets.length === 1 ? presets[0]!.name : SAY().agents(presets.length);
+      onNotice({ tone: "success", text: enabled ? SAY().turnedOn(who) : SAY().turnedOff(who), live: true, undo: () => void setEnabled(presets.map((r) => ({ ...r, status: enabled ? "enabled" : "disabled" })), !enabled) });
     } catch (err) {
       fail(err);
       return;
@@ -98,7 +137,7 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
       const name = copyName(row.name, taken);
       // Presets carry a persona tied to their name; the copy starts as your own agent with the same text, model, tools and face.
       await chain([(tag) => sendJson<AgentWriteResult>("POST", "/api/agents", toInput({ ...fromDetail(detail), name }), tag)]);
-      onNotice({ tone: "success", text: `Duplicated ${row.name} as ${name}.`, live: true, undo: () => void remove([{ name, kind: "custom", status: "enabled" }], true) });
+      onNotice({ tone: "success", text: SAY().duplicated(row.name, name), live: true, undo: () => void remove([{ name, kind: "custom", status: "enabled" }], true) });
     } catch (err) {
       fail(err);
       return;
@@ -113,7 +152,7 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
       await chain(doable.map((r) => (tag: string) => removeKind(r) === "fire"
         ? sendJson<{ etag: string }>("POST", "/api/market/fire", { name: r.name, force: !!market.get(r.name)?.edited }, tag)
         : sendJson<{ etag: string }>("DELETE", `/api/agents/${enc(r.name)}`, undefined, tag)));
-      const n: Notice = { tone: "success", text: quiet ? "Undone." : `Removed ${doable.length === 1 ? doable[0]!.name : plural(doable.length, "agent")} from your team and every division.`, live: true };
+      const n: Notice = { tone: "success", text: quiet ? SAY().undone : SAY().removed(doable.length === 1 ? doable[0]!.name : SAY().agents(doable.length)), live: true };
       if (onRemoved && !quiet) onRemoved(n);
       else onNotice(n);
     } catch (err) {
@@ -140,7 +179,7 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
   async function undoDivisions(changes: RosterChange[]) {
     try {
       await chain(changes.map((c) => (t: string) => changeRoster(c.id, { assign: c.assign, unassign: c.unassign }, t)));
-      onNotice({ tone: "info", text: "Undone." });
+      onNotice({ tone: "info", text: SAY().undone });
     } catch (err) {
       fail(err);
       return;
@@ -156,25 +195,27 @@ export function useAgentOps({ etag, taken, market, onNotice, onReload, onRemoved
   const skipped = removing.length - removable.length;
   const offable = disabling.filter((r) => r.kind === "preset" && r.status === "enabled");
 
+  const t = SAY();
+
   const dialogs = (
     <>
       <AgentDivisionDialog names={divisionsFor} onCancel={() => setDivisionsFor([])} onSave={saveDivisions} />
       <ConfirmDialog open={removing.length > 0} destructive busy={busy} typed={typed}
-        title={removable.length === 1 ? `${fires.length ? "Fire" : "Remove"} ${removable[0]!.name}?` : `Remove ${plural(removable.length, "agent")}?`}
-        confirmLabel={fires.length && removable.length === 1 ? "Fire" : "Remove"} onCancel={() => setRemoving([])} onConfirm={() => void remove(removing)}
+        title={removable.length === 1 ? (fires.length ? t.fireTitle : t.removeTitle)(removable[0]!.name) : t.removeManyTitle(removable.length)}
+        confirmLabel={fires.length && removable.length === 1 ? t.fire : t.remove} onCancel={() => setRemoving([])} onConfirm={() => void remove(removing)}
         body={<div className="flex flex-col gap-2">
-          <p>Takes {removable.length === 1 ? "it" : "them"} out of your team and every division roster and deletes the installed agent file{removable.length === 1 ? "" : "s"}.</p>
+          <p>{t.takesOut(removable.length)}</p>
           {removable.length > 1 && <p className="break-words text-foreground">{removable.map((r) => r.name).join(", ")}</p>}
-          {hired && <p>Hired agents come back only by hiring them again.</p>}
-          {edited.length > 0 && <p>You edited {edited.map((r) => r.name).join(", ")} after hiring; a backup of your copy is saved first.</p>}
-          {skipped > 0 && <p>{plural(skipped, "agent")} can't be removed here (presets turn off instead; built-ins and plugin agents belong to someone else) and stay.</p>}
+          {hired && <p>{t.hiredBack}</p>}
+          {edited.length > 0 && <p>{t.editedBackup(edited.map((r) => r.name).join(", "))}</p>}
+          {skipped > 0 && <p>{t.cantRemove(skipped)}</p>}
         </div>} />
-      <ConfirmDialog open={disabling.length > 0} busy={busy} title={`Turn off ${plural(offable.length, "agent")}?`} confirmLabel="Turn off"
+      <ConfirmDialog open={disabling.length > 0} busy={busy} title={t.offTitle(offable.length)} confirmLabel={t.off}
         onCancel={() => setDisabling([])} onConfirm={() => { setDisabling([]); void setEnabled(offable, false); }}
         body={<div className="flex flex-col gap-2">
-          <p>Managers stop handing them work; their settings stay and you can turn them on again.</p>
+          <p>{t.offBody}</p>
           {offable.length > 0 && <p className="break-words text-foreground">{offable.map((r) => r.name).join(", ")}</p>}
-          {disabling.length > offable.length && <p>{plural(disabling.length - offable.length, "agent")} can't be turned off (already off, or not a claude-manager preset) and stay as they are.</p>}
+          {disabling.length > offable.length && <p>{t.cantOff(disabling.length - offable.length)}</p>}
         </div>} />
     </>
   );

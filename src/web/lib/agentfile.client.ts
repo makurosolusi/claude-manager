@@ -2,6 +2,7 @@ import type { AgentFilePlan } from "../../agentfile/agentfile.install.ts";
 import { toFailure, type Notice } from "./agent.write.ts";
 import { hasNativeBridge, revealInFinder, saveAgentFile } from "./native.bridge.ts";
 import { ApiWriteError, getSession, loadSession, sendJson } from "./api.write.ts";
+import { words } from "../../lang/lang.ts";
 
 // The page's side of /api/agent-file/install and /api/agents/:name/export.
 
@@ -37,7 +38,24 @@ export function saveBlob(blob: Blob, filename: string): void {
 
 /** What an app older than the dashboard answers to a message it does not know. */
 const OLD_APP = "unsupported message";
-const OLD_APP_TEXT = "This version of the app can't save files. Update claude-manager (app menu > Check for Updates…) or export from a browser.";
+const SAY = words(
+  {
+    oldApp: "This version of the app can't save files. Update claude-manager (app menu > Check for Updates…) or export from a browser.",
+    notSaved: (file: string, why: string) => `could not save ${file}: ${why}`,
+    saved: (file: string, where: string) => `Saved ${file} to ${where}.`,
+    downloaded: (file: string) => `Downloaded ${file} to your browser's Downloads folder.`,
+    show: "Show in Finder",
+    notShown: (file: string, why: string) => `Could not show ${file} in Finder: ${why}`,
+  },
+  {
+    oldApp: "Versi aplikasi ini belum bisa menyimpan file. Perbarui claude-manager (menu aplikasi > Check for Updates…) atau ekspor lewat browser.",
+    notSaved: (file, why) => `${file} gagal disimpan: ${why}`,
+    saved: (file, where) => `${file} disimpan di ${where}.`,
+    downloaded: (file) => `${file} diunduh ke folder Downloads browser Anda.`,
+    show: "Tampilkan di Finder",
+    notShown: (file, why) => `${file} tidak bisa ditampilkan di Finder: ${why}`,
+  },
+);
 
 /** Where an export went: the app's Save panel (`path`, `shown` with ~), a cancelled panel, or the browser's Downloads folder. */
 export type ExportWhere = { path: string; shown: string } | { cancelled: true } | { downloaded: true };
@@ -56,7 +74,7 @@ export async function exportAgentFile(name: string): Promise<{ where: ExportWher
   if (hasNativeBridge()) {
     where = await saveAgentFile(name, new TextDecoder().decode(buf)).catch((err: unknown) => {
       const reason = (err as Error)?.message ?? String(err);
-      throw new Error(reason.includes(OLD_APP) ? OLD_APP_TEXT : `could not save ${name}.agent: ${reason}`, { cause: err });
+      throw new Error(reason.includes(OLD_APP) ? SAY().oldApp : SAY().notSaved(`${name}.agent`, reason), { cause: err });
     });
   } else {
     saveBlob(new Blob([buf], { type: "application/octet-stream" }), `${name}.agent`);
@@ -70,13 +88,12 @@ export async function exportAgentFile(name: string): Promise<{ where: ExportWher
 export function exportNotice(name: string, r: { where: ExportWhere; note?: string }, onNotice: (n: Notice) => void): Notice | null {
   const { where, note } = r;
   if ("cancelled" in where) return null;
-  const text = "path" in where
-    ? `Saved ${name}.agent to ${where.shown}.`
-    : `Downloaded ${name}.agent to your browser's Downloads folder.`;
+  const file = `${name}.agent`;
+  const text = "path" in where ? SAY().saved(file, where.shown) : SAY().downloaded(file);
   return {
     tone: note ? "info" : "success",
     text: note ? `${text} ${note}` : text,
-    ...("path" in where && { action: { label: "Show in Finder", run: () => void revealInFinder(where.path).catch((err: unknown) => onNotice({ tone: "danger", text: `Could not show ${name}.agent in Finder: ${(err as Error)?.message ?? String(err)}` })) } }),
+    ...("path" in where && { action: { label: SAY().show, run: () => void revealInFinder(where.path).catch((err: unknown) => onNotice({ tone: "danger", text: SAY().notShown(file, (err as Error)?.message ?? String(err)) })) } }),
   };
 }
 
