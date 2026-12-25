@@ -85,7 +85,7 @@ export class ConnectionFailover {
     this.turns = new TurnResults({ registry: noting, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, hold: (id) => this.hold(id, "turn"), unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), pick: (id, o) => this.pickFor(id, { ...o, avoid: this.blocked(id) }), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
-    const resume = { ...d, now: this.now, pick: (id: string) => this.pickFor(id), disposed: () =>this.disposed, accepted: this.accepted, resent: this.resent, park: (job: Job, until: string | null) => this.parking.park(job, until) };
+    const resume = { ...d, now: this.now, pick: (id: string) => this.pickFor(id), disposed: () => this.disposed, accepted: this.accepted, resent: this.resent, park: (job: Job, until: string | null) => this.parking.park(job, until) };
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => (this.leftBehind(job.id) ? Promise.resolve() : job.refused && this.kept?.keeps(job.id) ? this.resumeKept(job) : resumeJob(resume, job)).finally(() => this.handling.delete(job.id)) });
   }
 
