@@ -80,7 +80,7 @@ describe("the list", () => {
     ], next: "1" }, today);
     const out = view();
     const seen = text(out);
-    for (const s of ["Today", "Add login", "Working", "4 of 7", "Done: Form · 2m ago", "1 question or talk", "What is this?", "Show older"]) expect(seen).toContain(s);
+    for (const s of ["Today", "Add login", "Working", "4 of 7", "Being worked on", "Asked 1 min ago","1 question or talk", "What is this?", "Show older"]) expect(seen).toContain(s);
     expect(seen).not.toContain("Hidden one");
     expect(seen).not.toMatch(/T[-:]\d/);
     expect(out).toContain('aria-label="Ask about Add login"');
@@ -92,7 +92,7 @@ describe("the list", () => {
     resetRequests();
     takePage("/p", { days: [day(today, [row("M:34", { id: null, state: "received", title: "Please look" })])], next: null }, today);
     const out = view();
-    expect(text(out)).toContain("Please look Received · ");
+    expect(text(out)).toContain("Please look Waiting its turn Asked 1 min ago");
     expect(out).not.toContain("Ask about");
     expect(out.match(/aria-expanded/g)).toHaveLength(1); // the day header only
   });

@@ -29,10 +29,12 @@ export interface RequestsViewProps {
   onAsk?: () => void;
   /** Where Ask leads differs per row; replaces `onAsk`. */
   askFor?: RowContext["askFor"];
+  /** The board's requests, for the time still left on a row. */
+  journeys?: readonly Journey[];
 }
 
 /** Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages. */
-export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor, scroll }: RequestsViewProps & { scroll?: boolean }) {
+export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll }:RequestsViewProps & { scroll?: boolean }) {
   const s = useRequestsState(project);
   const now = useNow();
   const noWrite = useWriteMode() === false;
@@ -43,7 +45,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   const closeNotice = useCallback(() => setNotice(null), []);
   const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
   const write = !readOnly && !noWrite;
-  const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  const ctx: RowContext = { journeys, hidePaths,now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
   const filtered = s.filter !== "all";
   const earlier = filtered ? [] : openFromEarlier(s);
   const matched = filtered ? shownRows(s, s.filter) : [];
@@ -110,7 +112,7 @@ export function useRequestsCard(on: boolean, journeys: readonly Journey[] | unde
     body: (
       <>
         <StaleNote what={t.list} facts={facts} onRetry={() => void read.reload()} />
-        <RequestsView {...props} scroll />
+        <RequestsView {...props} journeys={journeys} scroll />
       </>
     ),
   };

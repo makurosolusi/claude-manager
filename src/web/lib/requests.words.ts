@@ -4,7 +4,12 @@ import type { RequestDecision, RequestRow, RequestState } from "../../tasks/requ
 import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
+import { DAY_MS, type Sentence } from "./requests.smart.ts";
+import { dayOf } from "./requests.store.ts";
 import { words } from "../../lang/lang.ts";
+
+const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
 
 export const REQUEST_WORDS = words(
   {
@@ -26,10 +31,18 @@ export const REQUEST_WORDS = words(
     },
     checked: "done, checked", unchecked: "done, not double-checked",
     resultLine: (what: string) => `Result: ${what}`,
-    turn: {
-      owner: (what: string) => `Your turn: ${what}`, manager: (what: string) => `The manager's turn: ${what}`,
-      check: "check the result and close it", goOn: "go on with it",
+    span: (n: number, unit: "d" | "h" | "m") => (unit === "d" ? `${fmtInt(n)} ${n === 1 ? "day" : "days"}` : `${fmtInt(n)} ${unit === "h" ? "h" : "min"}`),
+    stillFor: (span: string) => `No movement for ${span}`, took: (span: string) => `in ${span}`, tookLabel: (span: string) => `Took ${span}`,
+    askedAgo: (span: string) => `Asked ${span} ago`, askedYesterday: (time: string) => `Asked yesterday ${time}`,
+    askedOn: (date: string, ago: string) => `Asked ${date} · ${ago} ago`, askedAt: (date: string) => `Asked ${date}`,
+    sentence: {
+      waiting: (what: string | null) => `Waiting for you: ${what ?? "your answer"}`, stuck: (step: string | null) => (step ? `Stuck: ${step}` : "Stuck"),
+      working: (who: string | null, step: string | null) => (who && step ? `${who} is on: ${step}` : "Being worked on"),
+      still: (last: string | null) => (last ? `Nobody is on it. Last: ${last}` : "Nobody is on it"),
+      checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
+      turn: "Waiting its turn", paused: "Paused",
     },
+    answer: "Answer",
     results: {
       merged: "It's in the app now", checked: "Done and checked", answered: "Your question was answered", finished: "Done, with no note of the result",
       dropped: "Dropped", closed_by_you: "You closed it", dropped_by_you: "You dropped it",
@@ -49,8 +62,7 @@ export const REQUEST_WORDS = words(
       first: "It goes first now.", later: (until: string) => `Put off until ${until}.`, keep: "Kept for later.",
       continue: "The manager has been asked to go on.", drop: "Dropped.", accept: "Closed as done.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone: "Undone.",
       finishing: (n: number) => (n === 1 ? "1 helper is still finishing." : `${fmtInt(n)} helpers are still finishing.`),
-      renamed: "Renamed.",
-    },
+      renamed: "Renamed.",    },
     changed: "It changed meanwhile; look again.", actFailed: "That didn't work, so nothing changed. Try again.",
     by: { owner: "by you", manager: "by the manager", host: "by itself, on its date" },
     untilWord: (until: string) => `Put off until ${until}`,
@@ -80,10 +92,18 @@ export const REQUEST_WORDS = words(
     },
     checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang",
     resultLine: (what) => `Hasil: ${what}`,
-    turn: {
-      owner: (what) => `Giliran Anda: ${what}`, manager: (what) => `Giliran manager: ${what}`,
-      check: "memeriksa hasilnya dan menutupnya", goOn: "melanjutkannya",
+    span: (n, unit) => `${fmtInt(n)} ${unit === "d" ? "hari" : unit === "h" ? "jam" : "mnt"}`,
+    stillFor: (span) => `Diam ${span}`, took: (span) => `dalam ${span}`, tookLabel: (span) => `Selesai dalam ${span}`,
+    askedAgo: (span) => `Diminta ${span} lalu`, askedYesterday: (time) => `Diminta kemarin ${time}`,
+    askedOn: (date, ago) => `Diminta ${date} · ${ago} lalu`, askedAt: (date) => `Diminta ${date}`,
+    sentence: {
+      waiting: (what) => `Menunggu Anda: ${what ?? "jawaban Anda"}`, stuck: (step) => (step ? `Macet: ${step}` : "Macet"),
+      working: (who, step) => (who && step ? `${who} mengerjakan: ${step}` : "Sedang dikerjakan"),
+      still: (last) => (last ? `Belum ada yang mengerjakan. Terakhir: ${last}` : "Belum ada yang mengerjakan"),
+      checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
+      turn: "Menunggu giliran", paused: "Dijeda",
     },
+    answer: "Jawab",
     results: {
       merged: "Sudah masuk ke aplikasi", checked: "Selesai, sudah diperiksa", answered: "Pertanyaan Anda sudah dijawab", finished: "Selesai, tanpa catatan hasil",
       dropped: "Dihentikan", closed_by_you: "Anda menutupnya", dropped_by_you: "Anda menghentikannya",
@@ -103,8 +123,7 @@ export const REQUEST_WORDS = words(
       first: "Sekarang dikerjakan lebih dulu.", later: (until) => `Ditunda sampai ${until}.`, keep: "Disimpan dulu.",
       continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", accept: "Ditutup sebagai selesai.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone: "Sudah dibatalkan.",
       finishing: (n) => `${fmtInt(n)} agent masih menyelesaikan pekerjaannya.`,
-      renamed: "Judul diganti.",
-    },
+      renamed: "Judul diganti.",    },
     changed: "Sudah berubah sementara itu; coba lihat lagi.", actFailed: "Tidak berhasil, jadi tidak ada yang berubah. Coba lagi.",
     by: { owner: "oleh Anda", manager: "oleh manager", host: "sendiri, pada tanggalnya" },
     untilWord: (until) => `Ditunda sampai ${until}`,
@@ -160,11 +179,53 @@ export function renameWhy(reason: string | undefined): string {
   return t.actFailed;
 }
 
-/** Whose turn an open row is, in one sentence. Null once a decision shown ahead of the server has held or closed the row. */
-export function turnText(r: Pick<RequestRow, "state" | "next">): string | null {
-  if (!r.next || r.state === "later" || r.state === "kept" || r.state === "done" || r.state === "cancelled") return null;
-  const { turn } = REQUEST_WORDS();
-  return turn[r.next.who](r.next.what ?? (r.state === "checking" ? turn.check : turn.goOn));
+/** A length of time in its largest whole unit, at least a minute. */
+export function spanText(ms: number): string {
+  const { span } = REQUEST_WORDS();
+  if (ms >= DAY_MS) return span(Math.floor(ms / DAY_MS), "d");
+  if (ms >= HOUR_MS) return span(Math.floor(ms / HOUR_MS), "h");
+  return span(Math.max(1, Math.floor(ms / MINUTE_MS)), "m");
+}
+
+export const fullDate = (ms: number): string => new Date(ms).toLocaleString(REQUEST_WORDS().locale, { dateStyle: "full", timeStyle: "short" });
+
+/** "Asked 3 h ago", "Asked yesterday 14:03", else the date and how many days ago. */
+export function askedText(at: number, now: number): string {
+  const t = REQUEST_WORDS();
+  if (now - at < DAY_MS) return t.askedAgo(spanText(now - at));
+  // Calendar days in his time zone: noon to noon is not thrown off by the hour.
+  const noon = (ms: number) => Date.parse(`${dayOf(ms)}T12:00:00Z`);
+  const days = Math.round((noon(now) - noon(at)) / DAY_MS);
+  if (days === 1) return t.askedYesterday(new Date(at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" }));
+  return t.askedOn(dateText(at), t.span(days, "d"));
+}
+
+/** The one sentence of a row: what is happening or whose move it is. */
+export function sentenceText(row: RequestRow, kind: Sentence): string {
+  const t = REQUEST_WORDS();
+  const say = t.sentence;
+  const step = row.next?.what ?? null;
+  const by = (what: string) => (row.decision ? `${what}, ${t.by[row.decision.by]}` : what);
+  switch (kind) {
+    case "waiting": return say.waiting(step);
+    case "stuck": return say.stuck(step ?? (row.last?.say?.key === "stuck" ? (row.last.say.what ?? null) : null));
+    case "working": {
+      const s = row.last?.say?.key === "started" ? row.last.say : null;
+      const name = s?.who ?? "Helper";
+      return say.working(s ? (t.who[name as keyof typeof t.who] ?? name) : null, s?.what ?? null);
+    }
+    case "still": return say.still(row.last ? sayText(row.last, true) : null);
+    case "checking": return say.checking(row.unverified);
+    case "turn": return say.turn;
+    case "paused": return say.paused;
+    case "later": return by(row.decision?.until ? t.untilWord(dateText(row.decision.until)) : t.state.later);
+    case "kept": return by(t.state.kept);
+    case "cancelled": return by(t.state.cancelled);
+    case "done": {
+      const text = resultText(row, row.result) ?? stateWord(row);
+      return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+  }
 }
 
 /** An event in the page's language; the host's English sentence when it sends no key this page knows. On an open request "done" is one step's. */

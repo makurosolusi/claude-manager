@@ -7,7 +7,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { dayOf, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
-import { sayText, turnText } from "../src/web/lib/requests.words.ts";
+import { sayText, sentenceText } from "../src/web/lib/requests.words.ts";
 
 const NOW = Date.now();
 const today = dayOf(NOW);
@@ -60,17 +60,16 @@ const view = (r: RequestRow) => {
 };
 
 describe("what the row says", () => {
-  test("the sentence in both languages", () => {
-    const owner = row({ next: { who: "owner", what: "try it" } });
-    const checking = row({ next: { who: "manager", what: null } });
-    const idle = row({ state: "paused", next: { who: "manager", what: null } });
-    expect([owner, checking, idle].map(turnText)).toEqual(["Your turn: try it", "The manager's turn: check the result and close it", "The manager's turn: go on with it"]);
+  test("one sentence in both languages", () => {
+    const rows: [RequestRow, Parameters<typeof sentenceText>[1]][] = [
+      [row({ state: "waiting", next: { who: "owner", what: "try it" } }), "waiting"],
+      [row(), "checking"],
+      [row({ state: "paused" }), "still"],
+    ];
+    const said = () => rows.map(([r, kind]) => sentenceText(r, kind));
+    expect(said()).toEqual(["Waiting for you: try it", "Finished, for you to check", "Nobody is on it. Last: Step done: Form"]);
     setCurrentLang("id");
-    expect([owner, checking, idle].map(turnText)).toEqual(["Giliran Anda: try it", "Giliran manager: memeriksa hasilnya dan menutupnya", "Giliran manager: melanjutkannya"]);
-  });
-  test("a decision shown ahead of the server drops the sentence", () => {
-    expect(turnText(row({ state: "cancelled", next: { who: "manager", what: null } }))).toBeNull();
-    expect(turnText(row())).toBeNull();
+    expect(said()).toEqual(["Menunggu Anda: try it", "Selesai, tinggal Anda cek", "Belum ada yang mengerjakan. Terakhir: Langkah selesai: Form"]);
   });
   test("done is a step's only while the request is open", () => {
     const e = row().last!;
@@ -78,16 +77,15 @@ describe("what the row says", () => {
     setCurrentLang("id");
     expect([sayText(e), sayText(e, true)]).toEqual(["Selesai: Form", "Langkah selesai: Form"]);
   });
-  test("an open row shows its turn and keeps the progress and last event", () => {
-    const html = view(row({ next: { who: "owner", what: "try it" } }));
-    expect(html).toMatch(/<span title="Your turn: try it" class="[^"]*line-clamp-5[^"]*">Your turn: try it<\/span>/);
+  test("an open row says its sentence once and keeps the progress", () => {
+    const html = view(row({ state: "waiting", next: { who: "owner", what: "try it" } }));
+    expect(html).toContain('title="Waiting for you: try it"');
     expect(html).toContain("3 of 4");
-    expect(html).toContain("Step done: Form");
-  });
-  test("a closed row keeps Done and has no turn", () => {
-    const html = view(row({ state: "done", status: "done", closedAt: NOW }));
-    expect(html).toContain("Done: Form");
     expect(html).not.toContain("Step done");
-    expect(html).not.toContain("turn:");
+  });
+  test("a closed row says its result, never a step's event", () => {
+    const html = view(row({ state: "done", status: "done", closedAt: NOW, result: "merged" }));
+    expect(html).toContain("in the app now");
+    expect(html).not.toContain("Form");
   });
 });
