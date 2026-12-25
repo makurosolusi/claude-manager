@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { Markdown } from "@/components/claude.md.preview.tsx";
+import { AskButton, TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -134,7 +135,7 @@ export function useNeedAsk({ item, title, detail, chats, open, readOnly, onLeave
           {a.state === "answered" && a.aside && <p className={MUTED}>{a.aside === "stands" ? t.stands : t.old}</p>}
           {a.state === "failed" && <p role="alert" className="text-xs [overflow-wrap:anywhere] text-tone-danger-fg">{plainWhy(a.why ?? "")}</p>}
           {a.state === "failed" && !readOnly && i === asks.length - 1 && (
-            <Button type="button" size="xs" variant="outline" className="self-start" onClick={() => { dropAsk(item.key, a); ask(a.managerId, a.text); }}>{t.retry}</Button>
+            <Button type="button" size="xs" variant="outline" className={cn("self-start", TAP, TAP_SPACE)} onClick={() => { dropAsk(item.key, a); ask(a.managerId, a.text); }}>{t.retry}</Button>
           )}
         </li>
       ))}
@@ -154,18 +155,18 @@ export function useNeedAsk({ item, title, detail, chats, open, readOnly, onLeave
           {!others.length && <li className={MUTED}>{t.noChat}</li>}
         </ul>
       )}
-      <div className="flex min-w-0 flex-wrap gap-1.5">
-        {t.quick.map((q) => <Button key={q} type="button" size="xs" variant="outline" className={cn("h-auto min-h-6 max-w-full py-1 text-left whitespace-normal", asks.length > 0 && "min-h-5 rounded-full px-2 py-0.5 text-[11px]")} disabled={waiting} onClick={() => ask(to.id, q)}>{q}</Button>)}
+      <div className={cn("flex min-w-0 flex-wrap gap-1.5", TAP_ROW)}>
+        {t.quick.map((q) => <Button key={q} type="button" size="xs" variant="outline" className={cn("h-auto min-h-6 max-w-full py-1 text-left whitespace-normal", asks.length > 0 && "min-h-5 rounded-full px-2 py-0.5 text-[11px]", TAP)} disabled={waiting} onClick={() => ask(to.id, q)}>{q}</Button>)}
       </div>
-      <form className="flex min-w-0 flex-wrap gap-1.5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <form className={cn("flex min-w-0 flex-wrap items-center gap-1.5", TAP_ROW)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <Input ref={field} aria-label={t.box(title)} value={text} maxLength={ASK_MAX} placeholder={t.field} className="h-7 min-w-32 flex-1 px-2 text-sm" onChange={(e) => setText(e.target.value)} />
-        <Button type="submit" size="xs" variant="outline" className="h-7" disabled={waiting || !text.trim()}>{t.send}</Button>
+        <Button type="submit" size="xs" variant="outline" className={TAP} disabled={waiting || !text.trim()}>{t.send}</Button>
       </form>
     </div>
   );
 
   return {
-    button: to && !readOnly && <Button ref={opener} type="button" size="xs" variant="outline" className="max-sm:min-w-11" aria-expanded={shown} aria-label={t.askAbout(title)} onClick={() => setShown((s) => !s)}>{t.ask}</Button>,
+    button: to && !readOnly && <AskButton ref={opener} label={t.askAbout(title)} title={t.ask} expanded={shown} onClick={() => setShown((s) => !s)} />,
     box: (history || form) && <>{history}{form}</>,
   };
 }

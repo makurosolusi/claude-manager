@@ -130,11 +130,11 @@ describe("the contacts of the People card", () => {
     expect(out).toMatch(/<span class="flex min-w-0 flex-1[^"]*"><span title="Message old"[^>]*>old<\/span><span title="tracea"[^>]*>tracea<\/span><\/span><span[^>]*>ended</);
   });
   test("Accept and Decline wrap together", () => {
-    expect(rows([contact({ state: "pending" })])).toMatch(/<span class="flex gap-2"><button[^>]*>Accept<\/button><button[^>]*>Decline<\/button><\/span>/);
+    expect(rows([contact({ state: "pending" })])).toMatch(/<span class="flex gap-2 [^"]*"><button[^>]*>Accept<\/button><button[^>]*>Decline<\/button><\/span>/);
   });
   test("buttons are 44 px targets under sm", () => {
     const out = rows([contact(), contact({ deviceId: "d2", name: "ani", state: "pending" })]);
-    for (const c of ["max-sm:h-11", "max-sm:min-h-11", "max-sm:size-11"]) expect(out).toContain(c);
+    for (const b of out.match(/<button [^>]*>(Accept|Decline)</g)!) expect(b).toContain("max-sm:after:absolute");
   });
   test("unticking a project writes deny, not a shorter allow-list; a denied project shows unticked", async () => {
     const sent: unknown[] = [];

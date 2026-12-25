@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useRepeatJob } from "@/components/repeat.chip.tsx";
+import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
@@ -18,8 +20,8 @@ const OPENING = /^(?:(?:tolong )?ingatkan (?:saya|aku)(?: untuk)?|remind me(?: t
 const PREVIEW_TICK_MS = 15_000;
 /** How many times to pick from when the line has none. */
 const TIMES_MAX = 3;
-const LINE = "flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground";
-const BTN = "max-sm:h-11";
+const LINE = cn("flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground", TAP_ROW);
+const BTN = TAP;
 
 /** What the line says: the task without "remind me to", and its time. */
 export const readLine = (value: string, now: number): QuickAdd => splitQuickAdd(value.trim().replace(OPENING, ""), new Date(now));

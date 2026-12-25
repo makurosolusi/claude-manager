@@ -3,6 +3,7 @@ import { Ellipsis, Globe, Square } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
+import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
@@ -64,7 +65,6 @@ const SAY = words(
 /** The list is read again this often while the tab is visible. */
 export const BROWSER_POLL_MS = 5_000;
 const SESSIONS = "/api/browser/sessions";
-const TARGET = "max-sm:min-h-11";
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
 export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[] }
 
@@ -162,10 +162,10 @@ function StopConfirm({ id, name, onStopped, onCancel }: { id: string; name: stri
   return (
     <div className="flex w-full flex-col gap-1.5">
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <div className={cn("flex flex-wrap items-center gap-2 text-xs", TAP_ROW)}>
         <span className="min-w-0 break-words">{t.ask(name)}</span>
-        <Button size="sm" variant="destructive" className={TARGET} disabled={busy} onClick={() => void stop()}>{error ? t.retry : t.stop}</Button>
-        <Button size="sm" variant="outline" className={TARGET} disabled={busy} onClick={onCancel}>{t.cancel}</Button>
+        <Button size="xs" variant="destructive" className={TAP} disabled={busy} onClick={() => void stop()}>{error ? t.retry : t.stop}</Button>
+        <Button size="xs" variant="ghost" className={TAP} disabled={busy} onClick={onCancel}>{t.cancel}</Button>
       </div>
     </div>
   );
@@ -173,15 +173,11 @@ function StopConfirm({ id, name, onStopped, onCancel }: { id: string; name: stri
 
 const watchHref = (id: string) => `#/browser?session=${encodeURIComponent(id)}`;
 
-/** Text buttons: 32 px with a mouse, 44 px on touch (coarse pointer or a phone). */
-const TOUCH = "max-sm:min-h-11 pointer-coarse:min-h-11";
-const TOUCH_ICON = "max-sm:size-11 pointer-coarse:size-11";
-
 /** Stop as a square icon that turns to the danger tone on hover; it opens the inline question. */
 function StopIcon({ name, onClick, className }: { name: string; onClick: () => void; className?: string }) {
   return (
-    <Button size="icon-sm" variant="ghost" title={SAY().stop} aria-label={SAY().stopOf(name)} onClick={onClick}
-      className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TOUCH_ICON)}><Square aria-hidden /></Button>
+    <Button size="icon-xs" variant="ghost" title={SAY().stop} aria-label={SAY().stopOf(name)} onClick={onClick}
+      className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TAP)}><Square aria-hidden /></Button>
   );
 }
 
@@ -225,13 +221,13 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped }: 
           <Truncate className="min-w-0 text-muted-foreground tabular-nums">{ownedMeta(s, now, call)}</Truncate>
           {s.lastAction && <Truncate className="min-w-0 text-fg-subtle">{t.last(lastStepText(s, now))}</Truncate>}
           {asking ? <StopConfirm id={s.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
-            <div className="mt-1 flex min-w-0 items-center gap-1.5">
-              <a href={watchHref(s.id)} aria-label={t.watchOf(name)} className={cn(buttonVariants({ size: "sm" }), "focus-ring", TOUCH)}>{t.watch}</a>
-              <Button size="sm" variant="secondary" className={cn(TOUCH, "@max-[13rem]/act:hidden")} aria-label={t.takeOverOf(name)} onClick={takeOver}>{t.takeOver}</Button>
+            <div className={cn("mt-1 flex min-w-0 items-center gap-1.5", TAP_ROW)}>
+              <a href={watchHref(s.id)} aria-label={t.watchOf(name)} className={cn(buttonVariants({ size: "xs" }), "focus-ring", TAP)}>{t.watch}</a>
+              <Button size="xs" variant="ghost" className={cn(TAP, "@max-[13rem]/act:hidden")} aria-label={t.takeOverOf(name)} onClick={takeOver}>{t.takeOver}</Button>
               <StopIcon name={name} onClick={() => setAsking(true)} className="@max-[13rem]/act:hidden" />
               <span className="hidden @max-[13rem]/act:inline-flex">
                 <Popover label={t.actionsOf(name)} align="end"
-                  trigger={(p) => <Button size="icon-sm" variant="ghost" aria-label={t.moreOf(name)} className={TOUCH_ICON} {...p}><Ellipsis aria-hidden /></Button>}>
+                  trigger={(p) => <Button size="icon-xs" variant="ghost" aria-label={t.moreOf(name)} className={TAP} {...p}><Ellipsis aria-hidden /></Button>}>
                   <div role="menu" className="flex w-56 flex-col py-1">
                     <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, takeOver)}>{t.takeOver}</button>
                     <button type="button" role="menuitem" className={cn(MENU_ITEM, "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => setAsking(true))}>{t.stop}</button>
@@ -274,8 +270,8 @@ export function SeenRow({ seen: b, now, onStopped, feed = null, connected = fals
           <p className="line-clamp-3 min-w-0 break-words text-muted-foreground tabular-nums" title={`${meta}. ${t.notOurs}`}>{meta}<span className="sr-only">. {t.notOurs}</span></p>
           <NoPicture seen={b} page={page} />
           {asking ? <StopConfirm id={b.id} name={name} onStopped={() => { setAsking(false); onStopped(); }} onCancel={() => setAsking(false)} /> : (
-            <div className="mt-1 flex min-w-0 items-center gap-1.5">
-              {!page.outside && <Button size="sm" variant="secondary" className={TOUCH} disabled title={t.noTakeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>}
+            <div className={cn("mt-1 flex min-w-0 items-center gap-1.5", TAP_ROW)}>
+              {!page.outside && <Button size="xs" variant="secondary" className={TAP} disabled title={t.noTakeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>}
               {b.canStop !== false && <StopIcon name={name} onClick={() => setAsking(true)} />}
             </div>
           )}

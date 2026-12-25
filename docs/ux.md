@@ -137,6 +137,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
   `outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring`
   `Button` and `Badge` already carry the `ring-[3px]` equivalent. Never remove an outline without a replacement.
 - **Target size.** At least 44 px on touch (Apple HIG, Material 48 dp). WCAG 2.5.8 minimum is 24 px. Use `min-h-11` on small screens, for example `min-h-11 sm:min-h-0`. The small `Button` sizes (`xs`, `sm`, `icon-xs`) need that padding on phones.
+- **Buttons in dock cards.** `xs`/`icon-xs` only, one line of actions per item (`CardActions`: main action, Ask, "⋯"); the 44 px comes from `TAP` and `TAP_ROW` (`card.actions.tsx`), not from a taller button.
 - **Labels.** Every input has a visible `<label>` or `aria-label`. Placeholder text is not a label (3.3.2, 1.3.1). Icon-only buttons need `aria-label`, and decorative icons need `aria-hidden`.
 - **Status changes.** Announce them with `role="status"` / `aria-live="polite"`, or `role="alert"` for errors (4.1.3). `NoticeBar` already does. Do not move focus for a plain notice.
 - **Motion.** Respect `prefers-reduced-motion`. Use `motion-safe:` or `motion-reduce:` on transitions and animation. Nothing flashes more than 3 times a second.

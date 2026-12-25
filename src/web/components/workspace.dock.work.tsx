@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, Ban } from "lucide-react";
 import type { Board, Step, Topic } from "../../board/board.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
+import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { TopicTag, topicOfStep } from "@/components/topic.tag.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
@@ -122,7 +123,7 @@ function RowList({ label, rows, onAsk }: { label: string; rows: Row[]; onAsk?: (
 
 /** The Tasks `status` filter each part's "See all work" link opens. */
 export const WORK_STATUSES: Record<WorkPart, string> = { next: "todo", check: "review", stuck: "blocked", doing: "in_progress", done: "done,cancelled" };
-const CHIP = "inline-flex h-7 items-center rounded-full border px-2.5 text-xs tabular-nums max-sm:min-h-11 motion-safe:transition-colors";
+const CHIP = cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs tabular-nums motion-safe:transition-colors", TAP);
 
 /** The part open before he chose one: the first that has rows. */
 const firstPart = (w: ReturnType<typeof workSummary>): WorkPart | null => WORK_PARTS.find((id) => w[id].length > 0) ?? null;
@@ -154,7 +155,7 @@ export function WorkBody({ board, onAsk }: { board: Board | null; onOpenBoard?: 
   return (
     <>
       <p className="text-sm">{workMeta(board)}</p>
-      <div role="group" aria-label={t.group} className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label={t.group} className={cn("flex flex-wrap gap-1.5", TAP_ROW)}>
         {parts.map((id) => (
           <button key={id} type="button" aria-expanded={id === part} onClick={() => toggle(id)} className={cn(CHIP, FOCUS, id === part ? "border-foreground bg-accent font-medium" : "hover:bg-accent")}>
             {id === "done" ? t.parts[id] : `${rows[id].length} ${t.parts[id]}`}
@@ -163,7 +164,7 @@ export function WorkBody({ board, onAsk }: { board: Board | null; onOpenBoard?: 
       </div>
       {open && (rows[open].length ? <RowList key={open} label={t.parts[open]} rows={tagged(rows[open])} onAsk={onAsk} />
         : <p className="text-xs text-muted-foreground">{fetched.error ? t.failed(fetched.error) : t.nothing}</p>)}
-      {open && <a href={tasksLink({ status: WORK_STATUSES[open] })} className={`flex min-h-8 items-center justify-center rounded-md border text-sm hover:bg-accent motion-safe:transition-colors max-sm:min-h-11 ${FOCUS}`}>{t.all}</a>}
+      {open && <a href={tasksLink({ status: WORK_STATUSES[open] })} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>}
     </>
   );
 }

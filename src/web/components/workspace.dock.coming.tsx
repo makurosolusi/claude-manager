@@ -9,6 +9,7 @@ import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
+import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -99,11 +100,11 @@ export function DueRow({ r, now, busy, onDone, onSnooze }: { r: Reminder; now: n
   return (
     <li data-reminder={r.id} className={ROW}>
       <a href={REMINDERS_HREF} title={r.text} className={TITLE}><span className="truncate">{r.text}</span></a>
-      <div className={LINE}>
+      <div className={cn(LINE, TAP_ROW)}>
         <span title={chip.exact} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[chip.tone].text)}>{chip.label}</span>
-        <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={t.markDone(r.text)} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />{t.done}</Button>
+        <Button size="xs" variant="outline" className={TAP} aria-label={t.markDone(r.text)} disabled={busy} onClick={() => onDone(r)}><Check aria-hidden />{t.done}</Button>
         <SnoozeMenu onPick={(at, label) => onSnooze(r, at, label)}
-          trigger={(p) => <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={t.snoozeOf(r.text)} disabled={busy} {...p}><AlarmClock aria-hidden />{t.snooze}</Button>} />
+          trigger={(p) => <Button size="xs" variant="ghost" className={TAP} aria-label={t.snoozeOf(r.text)} disabled={busy} {...p}><AlarmClock aria-hidden />{t.snooze}</Button>} />
       </div>
     </li>
   );
@@ -120,10 +121,10 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
   return (
     <li className={ROW}>
       <a href={hashHref(`/jobs/${job.id}`)} title={job.brief} className={TITLE}><span className="truncate">{job.brief}</span></a>
-      <div className={LINE}>
+      <div className={cn(LINE, !live && onRun && TAP_ROW)}>
         {live && <><ActMark act="think" size={12} /><span className="sr-only">{t.live}</span></>}
         <span title={why} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[live ? "info" : "danger"].text)}>{why}</span>
-        {!live && onRun && <Button size="xs" variant="outline" className="max-sm:h-11" aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
+        {!live && onRun && <Button size="xs" variant="outline" className={TAP}aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
       </div>
     </li>
   );
@@ -148,11 +149,11 @@ const OVERDUE_ROWS_MAX = 3;
 /** "5 overdue · Move all to tomorrow": the count opens the rows, the button moves them all (with Undo). */
 export function OverdueLine({ count, open, busy, onToggle, onMoveAll }: { count: number; open: boolean; busy: boolean; onToggle: () => void; onMoveAll: () => void }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs">
+    <div className={cn("flex min-w-0 flex-wrap items-center gap-1 text-xs", TAP_ROW)}>
       <button type="button" aria-expanded={open} onClick={onToggle} className={cn("inline-flex min-h-7 items-center gap-1 rounded-sm hover:underline max-sm:min-h-11", TONE_CLASSES.danger.text, FOCUS)}>
         <ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-90")} />{SAY().overdue(count)}
       </button>
-      <Button size="xs" variant="outline" className="ml-auto max-sm:h-11" disabled={busy} onClick={onMoveAll}>{SAY().moveAll}</Button>
+      <Button size="xs" variant="ghost" className={cn("ml-auto", TAP)} disabled={busy} onClick={onMoveAll}>{SAY().moveAll}</Button>
     </div>
   );
 }
@@ -272,7 +273,7 @@ export function ComingPanel() {
       <section aria-label={t.reminders} className="flex min-w-0 flex-col gap-1">
         <h3 className={PART}>{t.reminders}</h3>
         {s.onAdded && <RemindLine onAdded={s.onAdded} />}
-        {due.length > OVERDUE_ROWS_MAX && <Button size="sm" variant="outline" className="self-start" disabled={s.busy} onClick={() => s.onMoveAll(due)}>{t.overdueAll(due.length)}</Button>}
+        {due.length > OVERDUE_ROWS_MAX && <Button size="xs" variant="ghost" className={cn("self-start", TAP, TAP_SPACE)} disabled={s.busy} onClick={() => s.onMoveAll(due)}>{t.overdueAll(due.length)}</Button>}
         {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? t.loading : t.noReminders}</NothingNow>}
         <ul className="flex min-w-0 flex-col">{reminders.visible.map((r) => <ReminderRow key={r.id} r={r} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} />)}</ul>
         <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: t.openReminders }} />
