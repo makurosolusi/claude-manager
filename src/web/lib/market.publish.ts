@@ -4,6 +4,7 @@ import type { PublishedBadge, PublishedResponse } from "../../server/market.publ
 import type { ToneKey } from "./color.tokens.ts";
 import { sendJson } from "./api.write.ts";
 import { MARKET_API } from "./market.view.ts";
+import { SAY } from "./market.publish.words.ts";
 
 // The publish flow's calls and labels (PLAN/plan.market-publish.md). The token goes to the server once and never comes back.
 
@@ -42,10 +43,10 @@ export const clearToken = (market: string) => sendJson<{ removed: boolean }>("DE
 export function badgeOf(b: PublishedBadge | undefined): { label: string; tone: ToneKey } | null {
   if (!b) return null;
   switch (b.state) {
-    case "review": return { label: `In review v${b.version}`, tone: "warning" };
-    case "changed": return { label: `Changed since v${b.version}`, tone: "info" };
-    case "missing": return { label: "Not on the market any more", tone: "danger" };
-    default: return { label: `Published v${b.version}`, tone: "success" };
+    case "review": return { label: SAY().badgeReview(b.version), tone: "warning" };
+    case "changed": return { label: SAY().badgeChanged(b.version), tone: "info" };
+    case "missing": return { label: SAY().badgeMissing, tone: "danger" };
+    default: return { label: SAY().badgePublished(b.version), tone: "success" };
   }
 }
 
@@ -53,12 +54,12 @@ export function badgeOf(b: PublishedBadge | undefined): { label: string; tone: T
 export function outcomeOf(r: PublishResult): { text: string; tone: ToneKey; link?: boolean; wait?: number | null; url?: string } {
   switch (r.outcome) {
     case "published": return "status" in r && r.status === "review"
-      ? { text: `${r.id} v${r.version} is waiting for review on the market.`, tone: "warning" }
-      : { text: `Published ${r.id} v${r.version}.`, tone: "success" };
-    case "unchanged": return { text: `Nothing to publish: ${r.id} v${r.version} is current.`, tone: "neutral" };
-    case "pending": return { text: `Waiting for review (${r.waiting.length}): ${r.waiting.join(", ")}. Publish again once they are approved; it resumes.`, tone: "warning" };
-    case "rate_limited": return { text: `The market asked to slow down.${r.published.length ? ` Already up: ${r.published.join(", ")}.` : ""} Publish again later; it resumes.`, tone: "warning", wait: r.retryAfterSec };
-    case "slug_taken": return { text: `You already have "${r.slug}" on this market. Link to it to publish this as its next version.`, tone: "info", link: true };
+      ? { text: SAY().waitingReview(r.id, r.version), tone: "warning" }
+      : { text: SAY().publishedOk(r.id, r.version), tone: "success" };
+    case "unchanged": return { text: SAY().current(r.id, r.version), tone: "neutral" };
+    case "pending": return { text: SAY().pending(r.waiting.length, r.waiting.join(", ")), tone: "warning" };
+    case "rate_limited": return { text: SAY().rateLimited(r.published.join(", ")), tone: "warning", wait: r.retryAfterSec };
+    case "slug_taken": return { text: SAY().slugTaken(r.slug), tone: "info", link: true };
   }
 }
 

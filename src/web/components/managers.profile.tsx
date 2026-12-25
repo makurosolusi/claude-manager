@@ -19,6 +19,7 @@ import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 
 interface Props {
   /** The division whose manager this page is about (its `agent` is `<id>-manager`). */
@@ -48,7 +49,7 @@ export function ManagerProfile({ team, teams, tick }: Props) {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 id="mp-name" className="text-2xl font-semibold tracking-[-0.01em]">{f.nickname}</h1>
           <p className="text-sm text-muted-foreground">{f.line}{persona.title !== "Custom agent" ? ` · ${text.title}` : ""}</p>
-          {team.purpose && <p className="max-w-prose text-sm">{team.purpose}</p>}
+          {team.purpose && <p className="max-w-prose text-sm">{purposeText(team)}</p>}
           <span className="flex flex-wrap items-center gap-2"><TeamChip name={team.name} team={team} /><span className="text-xs text-muted-foreground">{t.readOnly}</span></span>
         </div>
         <a href={division} className={cn(buttonVariants(), "max-sm:w-full max-sm:min-h-11")}>{t.open(team.name)}</a>

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ListFilter, Search, type LucideIcon } from "lucide-react";
+import { ListFilter, type LucideIcon } from "lucide-react";
+import { SearchField } from "@/components/search.field.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -62,16 +63,8 @@ export function FacetFilter({ facet }: { facet: FacetDef }) {
       )}
     >
       {options.length > SEARCH_MIN_OPTIONS && (
-        <div className="flex items-center gap-2 border-b px-3">
-          <Search aria-hidden className="size-4 text-muted-foreground" />
-          <input
-            type="search"
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            aria-label={t.search(label)}
-            placeholder={label}
-            className="h-10 w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground"
-          />
+        <div className="border-b p-1">
+          <SearchField value={term} onChange={setTerm} label={t.search(label)} placeholder={label} />
         </div>
       )}
       <ul className="max-h-64 overflow-auto p-1">

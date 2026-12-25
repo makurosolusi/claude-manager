@@ -1,17 +1,37 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { Check } from "lucide-react";
+import type { SmartPatch } from "@/lib/smart.client.ts";
+import { words } from "../../lang/lang.ts";
 
-/** A titled settings card on the budget page. */
-export function Panel({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+const SAY = words({ saved: "Saved" }, { saved: "Tersimpan" });
+
+/** A titled settings card on the budget page; `saved` says beside the title that the last change here was kept. */
+export function Panel({ title, hint, saved, children }: { title: string; hint?: ReactNode; saved?: boolean; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex flex-col gap-0.5">
-        <h2 id={id} className="text-sm font-semibold">{title}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id={id} className="text-sm font-semibold">{title}</h2>
+          <span role="status" className="inline-flex items-center gap-1 text-xs text-muted-foreground">{saved && <><Check aria-hidden className="size-3.5" />{SAY().saved}</>}</span>
+        </div>
         {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       </div>
       {children}
     </section>
   );
+}
+
+/** A card's own save, so the result shows in the card that asked for it. */
+export function useSaved(onSave: (patch: SmartPatch) => Promise<boolean>): { saved: boolean; save: (patch: SmartPatch) => Promise<boolean> } {
+  const [saved, setSaved] = useState(false);
+  const save = async (patch: SmartPatch) => {
+    setSaved(false);
+    const ok = await onSave(patch);
+    setSaved(ok);
+    return ok;
+  };
+  return { saved, save };
 }
 
 /** Row class for a labelled checkbox or select, 44px tall on phones. */

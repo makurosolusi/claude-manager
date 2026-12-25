@@ -51,7 +51,7 @@ export const SECTIONS_SAY = words(
   {
     runningEmpty: "Belum ada manager yang berjalan. Mulai lewat Manager baru, atau jalankan `claude --agent manager` di sebuah proyek.",
     savedNote: "Tidak berjalan. Kirim pesan atau tekan Lanjutkan untuk memulai. Sebelum itu tidak ada token yang terpakai.",
-    status: "Status", source: "Sumber", division: "Divisi", project: "Proyek", runningNow: "Manager yang berjalan", nothingRunning: "Tidak ada yang berjalan",
+    status: "Status", source: "Sumber", division: "Division", project: "Proyek", runningNow: "Manager yang berjalan", nothingRunning: "Tidak ada yang berjalan",
     search: "Cari manager", searchRunning: "Cari manager yang berjalan", shown: (shown, total) => `${shown} dari ${total} manager`,
     noMatch: "Tidak ada manager berjalan yang cocok dengan saringan ini", clear: "Hapus saringan", running: "Manager yang berjalan", savedTitle: "Manager tersimpan (tidak berjalan)", saved: "Manager tersimpan",
   },
@@ -64,7 +64,7 @@ export const LIST_SAY = words(
   },
   {
     workingFor: (name) => `Bekerja untuk ${name}`, openChatWith: (name) => `Buka chat dengan ${name}`, openChat: "Buka chat", peekAt: (name) => `Intip ${name}`, peek: "Intip",
-    manager: "Manager", division: "Divisi", status: "Status", helpers: "Helper", cost: "Biaya", lastActivity: "Aktivitas terakhir", source: "Sumber", actions: "Tindakan",
+    manager: "Manager", division: "Division", status: "Status", helpers: "Helper", cost: "Biaya", lastActivity: "Aktivitas terakhir", source: "Sumber", actions: "Tindakan",
   },
 );
 

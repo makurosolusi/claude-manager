@@ -4,9 +4,7 @@ import type { DivisionCreateBody, DivisionView } from "../../server/divisions.ty
 import { freeId, idFromName } from "./divisions.view.ts";
 
 /** Sections of a division page, in tab order; `?tab=` carries the id. */
-export const DIVISION_TABS = [
-  { id: "overview", label: "Overview" }, { id: "team", label: "Team" }, { id: "projects", label: "Projects" }, { id: "settings", label: "Settings" },
-] as const;
+export const DIVISION_TABS = [{ id: "overview" }, { id: "team" }, { id: "projects" }, { id: "settings" }] as const;
 export type DivisionTab = (typeof DIVISION_TABS)[number]["id"];
 
 /** The open tab from `?tab=`: Overview when missing or unknown, and never Settings on Default (it has none). */
@@ -16,9 +14,7 @@ export function tabOf(params: URLSearchParams, implicit: boolean): DivisionTab {
 }
 
 export type DivisionSortKey = "name" | "agents" | "active";
-export const DIVISION_SORTS: { id: DivisionSortKey; label: string }[] = [
-  { id: "name", label: "Name" }, { id: "agents", label: "Most agents" }, { id: "active", label: "Recently active" },
-];
+export const DIVISION_SORTS: readonly DivisionSortKey[] = ["name", "agents", "active"];
 
 /** Divisions whose name or purpose contains `q` (case-insensitive). */
 export function filterDivisions<T extends Pick<DivisionView, "name" | "purpose">>(items: readonly T[], q: string): T[] {

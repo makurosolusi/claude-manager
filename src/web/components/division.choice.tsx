@@ -1,5 +1,6 @@
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { defaultFirst } from "@/lib/divisions.view.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -35,7 +36,7 @@ export function DivisionChoice({ divisions, picked, onChange }: { divisions: Div
         : divisions.map((d) => (
             <label key={d.id} className="flex min-h-11 items-center gap-2 rounded-md px-1 hover:bg-muted/40 sm:min-h-9">
               <input type="checkbox" className="size-4" checked={picked.includes(d.id)} onChange={(e) => onChange(e.target.checked ? [...picked, d.id] : picked.filter((x) => x !== d.id))} />
-              <span className="min-w-0"><span className="font-medium">{d.name}</span>{d.purpose && <span className="block truncate text-xs text-muted-foreground">{d.purpose}</span>}</span>
+              <span className="min-w-0"><span className="font-medium">{d.name}</span>{d.purpose && <span className="block truncate text-xs text-muted-foreground">{purposeText(d)}</span>}</span>
             </label>
           ))}
     </fieldset>

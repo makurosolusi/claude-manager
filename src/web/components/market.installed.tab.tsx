@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
 import { toFailure } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
-import { plural } from "@/lib/format.ts";
+import { SAY } from "@/lib/market.hire.words.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { installedStatuses, MARKET_API, MARKET_PATH } from "@/lib/market.view.ts";
 import { agentHref } from "@/lib/roles.view.ts";
@@ -25,10 +25,10 @@ export function installedMenu(i: InstalledView, write: boolean, act: { update: (
   const go = (href: string) => () => { location.hash = href; };
   const items: RowMenuItem[] = [];
   const open = agentHref(i.name);
-  if (open) items.push({ id: "open", label: "Open agent", onSelect: go(open) });
-  if (i.market) items.push({ id: "view", label: "View in market", onSelect: go(hashHref(MARKET_PATH, { market: i.market.name, agent: i.id })) });
-  if (write && i.market && i.update) items.push({ id: "update", label: `Update to v${i.latest}`, onSelect: act.update });
-  if (write) items.push({ id: "fire", label: "Fire", onSelect: act.fire, destructive: true });
+  if (open) items.push({ id: "open", label: SAY().openAgent, onSelect: go(open) });
+  if (i.market) items.push({ id: "view", label: SAY().viewInMarket, onSelect: go(hashHref(MARKET_PATH, { market: i.market.name, agent: i.id })) });
+  if (write && i.market && i.update) items.push({ id: "update", label: SAY().updateTo(i.latest!), onSelect: act.update });
+  if (write) items.push({ id: "fire", label: SAY().fire, onSelect: act.fire, destructive: true });
   return items;
 }
 
@@ -41,14 +41,14 @@ function Row({ item: i, checkedAt, etag, write, onNotice, onReload }: RowProps) 
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className="truncate font-semibold">{i.name}</span>
-            {installedStatuses(i).map((s) => <ToneBadge key={s.id} tone={s.tone}>{s.id === "update" ? `Update to v${i.latest}` : s.label}</ToneBadge>)}
+            {installedStatuses(i).map((s) => <ToneBadge key={s.id} tone={s.tone}>{s.id === "update" ? SAY().updateTo(i.latest!) : s.label}</ToneBadge>)}
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            {i.id} · v{i.version}{i.market ? ` · ${i.market.name}` : " · market removed"} · checked <RelativeTime iso={checkedAt} />
+            {i.id} · v{i.version}{` · ${i.market?.name ?? SAY().marketRemoved}`} · {SAY().checkedAt} <RelativeTime iso={checkedAt} />
           </p>
         </div>
         {write && i.market && i.update && !i.revoked && (
-          <Button size="sm" variant="outline" disabled={c.busy} className="max-sm:hidden" onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? "Checking…" : "Update"}</Button>
+          <Button size="sm" variant="outline" disabled={c.busy} className="max-sm:hidden" onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? SAY().checking : SAY().update}</Button>
         )}
         <ClaudeRowMenu name={i.name} items={installedMenu(i, write, { update: c.openUpdate, fire: c.openFire })} />
       </div>
@@ -65,7 +65,7 @@ export function InstalledTab({ items, markets, etag, write, onNotice, onReload }
     setChecking(true);
     try {
       await sendJson("POST", `${MARKET_API}/refresh`, {}, etag);
-      onNotice({ tone: "success", text: "Checked every market for updates and revocations." });
+      onNotice({ tone: "success", text: SAY().checkedAll });
     } catch (err) {
       onNotice({ tone: "danger", text: toFailure(err).text });
     } finally {
@@ -75,7 +75,7 @@ export function InstalledTab({ items, markets, etag, write, onNotice, onReload }
   }
   if (items.length === 0) {
     return (
-      <EmptyState icon={PackageOpen} title="Nothing hired from a market yet" line="Agents you hire show up here with their updates and any revocation." action={{ label: "Browse agents", href: hashHref(MARKET_PATH) }} />
+      <EmptyState icon={PackageOpen} title={SAY().nothingHired} line={SAY().nothingHiredLine} action={{ label: SAY().browse, href: hashHref(MARKET_PATH) }} />
     );
   }
   const updates = items.filter((i) => i.update).length, revoked = items.filter((i) => i.revoked).length;
@@ -83,10 +83,10 @@ export function InstalledTab({ items, markets, etag, write, onNotice, onReload }
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{plural(items.length, "agent")} from markets{updates > 0 && ` · ${plural(updates, "update")} available`}{revoked > 0 && ` · ${revoked} revoked`}</p>
-        {write && <Button variant="outline" disabled={checking} onClick={() => void check()}><RefreshCw aria-hidden className={checking ? "animate-spin" : ""} />{checking ? "Checking…" : "Check for updates"}</Button>}
+        <p className="text-sm text-muted-foreground">{SAY().fromMarkets(items.length)}{updates > 0 && ` · ${SAY().updates(updates)}`}{revoked > 0 && ` · ${SAY().revokedCount(revoked)}`}</p>
+        {write && <Button variant="outline" disabled={checking} onClick={() => void check()}><RefreshCw aria-hidden className={checking ? "animate-spin" : ""} />{checking ? SAY().checking : SAY().checkUpdates}</Button>}
       </div>
-      <ul aria-label="Hired from markets" className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+      <ul aria-label={SAY().hiredList} className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
         {items.map((i) => <Row key={i.name} item={i} checkedAt={fetchedAt(i.market?.url)} etag={etag} write={write} onNotice={onNotice} onReload={onReload} />)}
       </ul>
     </div>

@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import type { AgentsResponse } from "../../server/agents.types.ts";
 import type { ProjectRow } from "../../server/dashboard.types.ts";
 import { Field } from "@/components/managers.dialog.tsx";
 import { FIELDS_SAY } from "@/components/managers.new.words.ts";
 import { Input } from "@/components/ui/input.tsx";
+import { useApi } from "@/lib/api.client.ts";
 
 export const OTHER = "__other__";
 const DEFAULT_AGENT = "manager";
@@ -13,13 +15,24 @@ export interface NewValues { choice: string; other: string; agent: string; promp
 /** The folder the manager will run in: the picked project, or the typed path. */
 export const cwdOf = (v: NewValues): string => (v.choice === OTHER ? v.other.trim() : v.choice);
 
-/** Project picker (recent projects + "Other folder"), agent and optional first prompt. */
+/** The enabled agents by name; the default and the chosen one are there before the list arrives. */
+function AgentPicker({ value, onChange }: { value: string; onChange: (agent: string) => void }) {
+  const { data } = useApi<AgentsResponse>("/api/agents");
+  const names = new Set([DEFAULT_AGENT, value, ...(data?.items ?? []).filter((a) => a.status === "enabled").map((a) => a.name)]);
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={`h-11 sm:h-9 ${CONTROL}`}>
+      {[...names].map((n) => <option key={n} value={n}>{n}</option>)}
+    </select>
+  );
+}
+
+/** Project picker (recent projects + "Other folder"), agent and optional first prompt. The project is focused when the fields appear. */
 export function NewManagerFields({ values, projects, onChange, division }: { values: NewValues; projects: readonly ProjectRow[]; onChange: (patch: Partial<NewValues>) => void; division?: ReactNode }) {
   const t = FIELDS_SAY();
   return (
     <>
       <Field label={t.project}>
-        <select value={values.choice} onChange={(e) => onChange({ choice: e.target.value })} className={`h-11 sm:h-9 ${CONTROL}`}>
+        <select autoFocus value={values.choice} onChange={(e) => onChange({ choice: e.target.value })} className={`h-11 sm:h-9 ${CONTROL}`}>
           {projects.map((p) => <option key={p.project} value={p.project}>{p.path_display}</option>)}
           <option value={OTHER}>{t.otherFolder}</option>
         </select>
@@ -31,7 +44,7 @@ export function NewManagerFields({ values, projects, onChange, division }: { val
       )}
       {division}
       <Field label={t.agent} hint={division ? t.agentHint(DEFAULT_AGENT) : undefined}>
-        <Input value={values.agent} onChange={(e) => onChange({ agent: e.target.value })} spellCheck={false} className="h-11 sm:h-9" />
+        <AgentPicker value={values.agent} onChange={(agent) => onChange({ agent })} />
       </Field>
       <Field label={t.firstMessage}>
         <textarea value={values.prompt} onChange={(e) => onChange({ prompt: e.target.value })} rows={3} className={`py-2 ${CONTROL}`} />

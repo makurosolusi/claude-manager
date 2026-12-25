@@ -22,9 +22,10 @@ import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { MARKET_API, MARKET_PATH, MARKET_TABS, agentApiPath, detailTabOf, hireBlockedReason, isMarketTab, pickMarketView } from "@/lib/market.view.ts";
 import type { PageProps } from "@/lib/page.props.ts";
+import { SAY } from "@/lib/market.words.ts";
 
 const TAB_ICON = { browse: Compass, divisions: Layers, installed: PackageCheck } as const;
-const Loading = () => <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
+const Loading = () => <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>;
 
 interface DetailProps {
   market: MarketView; id: string; params: URLSearchParams; write: boolean; etag: string; installed: InstalledResponse | undefined; dataVersion: number;
@@ -37,10 +38,10 @@ function Detail({ market, id, params, write, etag, installed, dataVersion, onNot
   return (
     <div className="flex flex-col gap-3">
       <a href={withParams({ path: MARKET_PATH, params }, { agent: undefined, section: undefined })} className="inline-flex min-h-11 items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft aria-hidden className="size-4" />Back to {market.name}
+        <ArrowLeft aria-hidden className="size-4" />{SAY().backTo(market.name)}
       </a>
       {loading && !data && <Loading />}
-      {error && !data && <Err what="this agent" error={error} />}
+      {error && !data && <Err what={SAY().thisAgent} error={error} />}
       {data && (
         <MarketDetail
           detail={data} market={market} tab={detailTabOf(params.get("section"))}
@@ -82,9 +83,9 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   const onHire = canWrite && market ? (c: AgentCard) => setHiring({ market: market.name, id: c.id }) : undefined;
 
   let body: ReactNode;
-  if (tab === "installed") body = installed.data ? <InstalledTab items={installed.data.items} markets={list} etag={etag} write={canWrite} onNotice={setNotice} onReload={reload} /> : installed.error ? <Err what="installed agents" error={installed.error} /> : <Loading />;
-  else if (!markets.data) body = markets.error ? <Err what="markets" error={markets.error} /> : <Loading />;
-  else if (!market && tab === "divisions") body = <EmptyState icon={Layers} title="No market connected yet" line="Divisions from a market are ready-made teams: a manager and its agents, hired in one go. Connect a market to see them." action={{ label: "Connect a market", href: hashHref(MARKET_PATH) }} />;
+  if (tab === "installed") body = installed.data ? <InstalledTab items={installed.data.items} markets={list} etag={etag} write={canWrite} onNotice={setNotice} onReload={reload} /> : installed.error ? <Err what={SAY().installedAgents} error={installed.error} /> : <Loading />;
+  else if (!markets.data) body = markets.error ? <Err what={SAY().markets} error={markets.error} /> : <Loading />;
+  else if (!market && tab === "divisions") body = <EmptyState icon={Layers} title={SAY().noMarket} line={SAY().noMarketLine} action={{ label: SAY().connect, href: hashHref(MARKET_PATH) }} />;
   else if (!market) body = local.loading && !local.data ? <Loading /> : <MarketWelcome local={local.data ?? null} write={canWrite} etag={etag} onNotice={setNotice} onReload={reload} />;
   else if (tab === "divisions") {
     const pack = params.get("pack");
@@ -100,17 +101,17 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Hire agents" icon={Store}
-        description="Agents from markets you trust. Every agent is signature-checked and previewed before you hire it."
+        description={SAY().description}
         actions={<>
           {write === false && <ReadOnlyBadge />}
           {list.length > 1 && market && (
-            <ChoiceMenu label="Market" icon={Store} value={market.name} options={list.map((m) => ({ value: m.name, label: m.name }))}
+            <ChoiceMenu label={SAY().market}icon={Store} value={market.name} options={list.map((m) => ({ value: m.name, label: m.name }))}
               onChange={(name) => { location.hash = withParams(route, { market: name, host: undefined, agent: undefined, section: undefined, q: undefined, category: undefined }); }} />
           )}
-          {list.length > 0 && <a href={settingsHref("market")} className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Manage markets</a>}
+          {list.length > 0 && <a href={settingsHref("market")} className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{SAY().manage}</a>}
         </>}
         tabs={
-          <nav aria-label="Market sections" className="flex overflow-x-auto border-b">
+          <nav aria-label={SAY().sections}className="flex overflow-x-auto border-b">
             {MARKET_TABS.map((t) => {
               const Icon = TAB_ICON[t.id];
               const count = t.id === "installed" ? installed.data?.items.length : undefined;
@@ -119,7 +120,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
                   className={`flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring ${t.id === tab ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
                   <Icon aria-hidden className="size-4" />{t.label}
                   {count !== undefined && count > 0 && <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{count}</span>}
-                  {t.id === "installed" && attention > 0 && <span className="size-2 rounded-full bg-tone-warning-fg" title="Needs attention"><span className="sr-only">{attention} need attention</span></span>}
+                  {t.id === "installed" && attention > 0 && <span className="size-2 rounded-full bg-tone-warning-fg" title={SAY().attention}><span className="sr-only">{SAY().needAttention(attention)}</span></span>}
                 </a>
               );
             })}

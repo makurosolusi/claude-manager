@@ -2,12 +2,12 @@ import { BookOpen, Code, FlaskConical, Layers, Palette, Rocket, Server, Shield, 
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { PERSONAS } from "../../roles/roles.persona.ts";
 import type { DivisionView, PoolAgent } from "../../server/divisions.types.ts";
+import { DIV_SAY } from "./divisions.words.ts";
 
-/** Icons an owner can give a division; the key is what `icon` stores, `label` what the picker says. */
-export const DIVISION_ICONS: Record<string, { icon: LucideIcon; label: string }> = {
-  layers: { icon: Layers, label: "Layers" }, palette: { icon: Palette, label: "Design" }, server: { icon: Server, label: "Server" },
-  book: { icon: BookOpen, label: "Docs" }, rocket: { icon: Rocket, label: "Release" }, shield: { icon: Shield, label: "Security" },
-  flask: { icon: FlaskConical, label: "Research" }, code: { icon: Code, label: "Code" },
+/** Icons an owner can give a division; the key is what `icon` stores (the picker's names are in divisions.words.ts). */
+export const DIVISION_ICONS: Record<string, { icon: LucideIcon }> = {
+  layers: { icon: Layers }, palette: { icon: Palette }, server: { icon: Server }, book: { icon: BookOpen },
+  rocket: { icon: Rocket }, shield: { icon: Shield }, flask: { icon: FlaskConical }, code: { icon: Code },
 };
 /** Template id -> icon key, used while the owner has not picked one. */
 const TEMPLATE_ICON: Record<string, string> = { "software-delivery": "layers", frontend: "palette", backend: "server", docs: "book", "ops-release": "rocket", security: "shield", rnd: "flask" };
@@ -44,12 +44,12 @@ export const colorOf = (d: { color?: string | null }): string => (DIVISION_COLOR
 export const defaultFirst = <T extends Pick<DivisionView, "implicit">>(divisions: readonly T[]): T[] => [...divisions].sort((a, b) => Number(b.implicit) - Number(a.implicit));
 
 /** "1 agent", "6 agents". */
-export const agentsText = (n: number): string => `${n} agent${n === 1 ? "" : "s"}`;
+export const agentsText = (n: number): string => DIV_SAY().agentsCount(n);
 
 /** Hint under a roster being picked: the hard limit at `max`, the token cost past `warn`, else null. */
 export function rosterHint(n: number, limits: { warn: number; max: number }): string | null {
-  if (n >= limits.max) return `Divisions can have up to ${limits.max} agents.`;
-  if (n > limits.warn) return `${agentsText(n)}. We recommend ${limits.warn} or fewer: each costs tokens every turn.`;
+  if (n >= limits.max) return DIV_SAY().rosterMax(limits.max);
+  if (n > limits.warn) return DIV_SAY().rosterWarn(n, limits.warn);
   return null;
 }
 
@@ -84,15 +84,6 @@ export const managerRows = <T,>(s: { data?: { managers?: T[] }; error?: Error })
 export const runningFor = (rows: readonly Pick<ManagerRecord, "agent" | "status">[], agent: string): number =>
   rows.filter((m) => m.agent === agent && isRunning(m)).length;
 
-/** Text of a 412 on the Divisions pages: the page reloads, the owner tries again. */
-export const STALE_TEXT = "Could not save. Divisions changed in another tab or the CLI. Reloaded the latest version; try again.";
-
-/** Warning shown with the approved-scope field: red-team agents get no work without one. */
-export const SCOPE_WARNING = "Red-team agents get no work until you write an approved scope here: what they may test, when, and with which techniques. The manager quotes it in every brief to a red agent.";
-
-/** Note on Default's Team tab (its purpose already says it is the plain manager's team): new agents do not join on their own. */
-export const DEFAULT_NOTE = "Agents you create or install join no team until you add them here or to a division.";
-
 /** Editable fields of a division's Settings tab. */
 export interface DivisionDraft { name: string; purpose: string; icon: string; color: string; scope: string }
 
@@ -108,6 +99,6 @@ export const draftDirty = (v: DivisionDraft, d: DivisionView): boolean => {
 /** Inline error of the name field, or null: required, and not the name of another division (Default included). */
 export function nameError(name: string, others: readonly string[]): string | null {
   const n = name.trim();
-  if (!n) return "Give the division a name.";
-  return others.some((o) => o.trim().toLowerCase() === n.toLowerCase()) ? `A division named ${n} already exists.` : null;
+  if (!n) return DIV_SAY().needName;
+  return others.some((o) => o.trim().toLowerCase() === n.toLowerCase()) ? DIV_SAY().nameTaken(n) : null;
 }

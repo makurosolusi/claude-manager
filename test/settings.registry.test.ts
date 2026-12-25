@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SETTINGS } from "../src/control/config.settings.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { ENTRIES, entryShown, focusSection, isSettingsSection, PHONE_UI_ENABLED, visibleValues, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
 
 describe("settings registry", () => {
@@ -34,6 +35,21 @@ describe("settings registry", () => {
       expect(ENTRIES.find((e) => e.id === "sounds")!.spots!.map((s) => s.id)).toContain(spot);
       expect(focusSection(spot)).toBe("notifications");
     }
+  });
+
+  test("every title and description reads in Indonesian, and search takes either language", () => {
+    const english = new Map(ENTRIES.map((e) => [e.id, e.help]));
+    setCurrentLang("id");
+    try {
+      // Names that are common computer terms stay as they are; a description never does.
+      for (const e of ENTRIES) expect({ id: e.id, english: e.help === english.get(e.id) }).toEqual({ id: e.id, english: false });
+      for (const s of SECTIONS) expect(s.description).toMatch(/\b(dan|yang|di|Anda)\b/);
+      expect(searchSettings("salin teks").map((e) => e.id)).toContain("copy-select");
+      expect(searchSettings("copy selected").map((e) => e.id)).toContain("copy-select");
+    } finally {
+      setCurrentLang("en");
+    }
+    expect(searchSettings("salin teks").map((e) => e.id)).toContain("copy-select");
   });
 
   test("section ids are the contract", () => {

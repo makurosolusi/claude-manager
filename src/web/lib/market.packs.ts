@@ -2,6 +2,7 @@ import type { PackHirePlanView, PackHireResult, PackRemoveResult } from "../../s
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { deleteDivision } from "./divisions.client.ts";
 import { MARKET_API } from "./market.view.ts";
+import { SAY } from "./market.publish.words.ts";
 
 /** `author/slug` of a pack as two encoded path segments. */
 export const packApiPath = (id: string): string => `${MARKET_API}/packs/${id.split("/").map(encodeURIComponent).join("/")}`;
@@ -28,9 +29,9 @@ export function suggestedDivisionId(err: unknown): string | null {
 
 /** One-line summary of a remove: how many agents were fired and how many kept. */
 export function removeText(name: string, r: Pick<PackRemoveResult, "fired" | "kept">): string {
-  const fired = r.fired.length ? ` Fired ${r.fired.join(", ")}.` : "";
-  const kept = r.kept.length ? ` Kept ${r.kept.map((k) => `${k.name} (${k.why})`).join("; ")}.` : "";
-  return `${name} deleted.${fired}${kept}`;
+  const fired = r.fired.length ? ` ${SAY().fired(r.fired.join(", "))}` : "";
+  const kept = r.kept.length ? ` ${SAY().kept(r.kept.map((k) => `${k.name} (${k.why})`).join("; "))}` : "";
+  return `${SAY().deleted(name)}${fired}${kept}`;
 }
 
 /** Host part of a division's `pack.ref` (`host/author/slug`): picks the market the pack came from. */
@@ -41,7 +42,7 @@ export const packHref = (ref: string): string => `#/market?${new URLSearchParams
 
 /** Deletes a division; with `fireHired` goes through remove-division. Answers the new etag and the sentence to show. */
 export async function deleteWithText(d: { id: string; name: string }, fireHired: boolean, etag: string): Promise<{ etag: string; text: string }> {
-  if (!fireHired) return { etag: (await deleteDivision(d.id, etag)).etag, text: `${d.name} deleted.` };
+  if (!fireHired) return { etag: (await deleteDivision(d.id, etag)).etag, text: SAY().deleted(d.name) };
   const r = await removePackDivision(d.id, true, etag);
   return { etag: r.etag, text: removeText(d.name, r) };
 }
@@ -49,8 +50,8 @@ export async function deleteWithText(d: { id: string; name: string }, fireHired:
 /** Why a pack hire failed: `suggested` is a free division id (409); `stale` means the plan must be re-checked (412). */
 export function hireFailure(err: unknown): { text: string; suggested: string | null; stale: boolean } {
   const suggested = suggestedDivisionId(err);
-  if (err instanceof ApiWriteError && err.status === 412) return { text: "Your team or the market changed while this was open. The plan below was refreshed; review it and hire again.", suggested: null, stale: true };
-  if (err instanceof ApiWriteError) return { text: suggested ? `${err.serverMessage}. Use the suggested id or pick another.` : err.serverMessage, suggested, stale: false };
+  if (err instanceof ApiWriteError && err.status === 412) return { text: SAY().changedWhileOpen, suggested: null, stale: true };
+  if (err instanceof ApiWriteError) return { text: suggested ? SAY().useSuggested(err.serverMessage) : err.serverMessage, suggested, stale: false };
   return { text: err instanceof Error ? err.message : String(err), suggested: null, stale: false };
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SectionTabs } from "../src/web/components/shell.section.tabs.tsx";
+import { revealCurrent, SectionTabs }from "../src/web/components/shell.section.tabs.tsx";
 import { navLive } from "../src/web/lib/nav.live.ts";
 import { activeNav } from "../src/web/lib/shell.routes.ts";
 import { parsePresence, PRESENCE_KEY } from "../src/web/lib/use.nav.presence.ts";
@@ -68,6 +68,25 @@ describe("section strip", () => {
     const html = strip("/machine");
     expect(html).toContain(">Machine<");
     expect(html).toContain(">Remotes<");
+  });
+});
+
+describe("current tab in sight", () => {
+  const after = (left: number, right: number, scrollLeft = 0) => {
+    const link = { getBoundingClientRect: () => ({ left, right }) };
+    const el = { scrollLeft, getBoundingClientRect: () => ({ left: 16, right: 336 }), querySelector: () => link };
+    revealCurrent(el as unknown as HTMLElement);
+    return el.scrollLeft;
+  };
+  test("a link cut off on either side is scrolled to; one in view stays put", () => {
+    expect(after(340, 400)).toBe(64); // Hire past the right edge of a 320 px phone
+    expect(after(-20, 40, 100)).toBe(64);
+    expect(after(100, 160, 30)).toBe(30);
+  });
+  test("no current link: nothing moves", () => {
+    const el = { scrollLeft: 7, querySelector: () => null };
+    revealCurrent(el as unknown as HTMLElement);
+    expect(el.scrollLeft).toBe(7);
   });
 });
 

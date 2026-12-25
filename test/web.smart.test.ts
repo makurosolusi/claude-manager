@@ -164,7 +164,14 @@ describe("budget page", () => {
   test("routing explains the mode and the plan guard", () => {
     const out = html(createElement(RoutingSettings, { routing: "saver", planGuard: true, readOnly: false, busy: false, onSave: async () => true }));
     expect(out).toContain("refuses per-call upgrades");
-    expect(out).toMatch(/type="checkbox"[^>]*checked/);
+    expect(out).toMatch(/role="switch"[^>]*aria-checked="true"/);
+  });
+
+  test("two chats with one title are told apart by the manager's call name", () => {
+    const rows = [rec({ id: "a", callName: "Rusa" }), rec({ id: "b", callName: "Elang" })];
+    const out = html(createElement(BudgetSettings, { view: view(), managers: rows, readOnly: false, busy: false, save: async () => true }));
+    expect(out).toContain("Rusa · code/web");
+    expect(out).toContain("Elang · code/web");
   });
 
   test("limits form lists a manager that only exists in the config", () => {

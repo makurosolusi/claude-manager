@@ -2,6 +2,7 @@ import { DIVISION_MANAGER_SUFFIX } from "../../config/config.divisions.ts";
 import { words } from "../../lang/lang.ts";
 import type { RoleRow } from "../../server/dashboard.types.ts";
 import type { DivisionsResponse, DivisionView, PoolAgent } from "../../server/divisions.types.ts";
+import { purposeText } from "./divisions.purpose.ts";
 import { modelChip } from "./divisions.team.ts";
 import { defaultFirst, jobOf } from "./divisions.view.ts";
 import { STARTERS, type AgentKey } from "./workspace.model.ts";
@@ -90,7 +91,7 @@ export const PLAIN: Hero = { key: "claude", get name() { return SAY().plain; }, 
 export function heroOfDivision(d: DivisionView, pool: readonly PoolAgent[]): Hero {
   const { role, nickname, title, icon } = speakerOf(d);
   return {
-    key: keyOfDivision(d), name: d.name, purpose: d.purpose || SAY().general, agent: d.agent,
+    key: keyOfDivision(d), name: d.name, purpose: purposeText(d) || SAY().general, agent: d.agent,
     manager: { role, nickname, title, icon },
     bots: d.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled).map((n) => botOf(n, pool)),
   };

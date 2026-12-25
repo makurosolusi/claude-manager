@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
 import { toFailure } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
-import { plural } from "@/lib/format.ts";
+import { SAY } from "@/lib/market.hire.words.ts";
 import { MARKET_API } from "@/lib/market.view.ts";
 
 interface Props { markets: MarketView[]; etag: string; write: boolean; onNotice: (n: Notice) => void; onReload: () => void }
@@ -36,7 +36,7 @@ export function MarketsTab({ markets, etag, write, onNotice, onReload }: Props) 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{markets.length ? `${plural(markets.length, "trusted market")}. Their agents must be signed by the key pinned here.` : "No market yet."}{!write && !markets.length && " Add one with `claude-manager market add <url>`."}</p>
+        <p className="text-sm text-muted-foreground">{markets.length ? SAY().trusted(markets.length) : SAY().noMarket}{!write && !markets.length && <> {SAY().addWith} <code className="font-mono">claude-manager market add &lt;url&gt;</code>.</>}</p>
         {write && <AddMarketButton etag={etag} onNotice={onNotice} onReload={onReload} />}
       </div>
       <ul className="grid gap-3 lg:grid-cols-2">
@@ -50,30 +50,30 @@ export function MarketsTab({ markets, etag, write, onNotice, onReload }: Props) 
               </div>
             </div>
             <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-xs">
-              <dt className="flex items-center gap-1.5 text-muted-foreground"><Bot aria-hidden className="size-3.5" />Agents</dt><dd>{m.agents}</dd>
-              <dt className="flex items-center gap-1.5 text-muted-foreground"><Clock aria-hidden className="size-3.5" />Last refresh</dt><dd>{m.fetchedAt ? <RelativeTime iso={m.fetchedAt} /> : "Not refreshed yet"}</dd>
-              <dt className="flex items-center gap-1.5 text-muted-foreground"><KeyRound aria-hidden className="size-3.5" />Key</dt><dd className="font-mono">{m.keyId}</dd>
+              <dt className="flex items-center gap-1.5 text-muted-foreground"><Bot aria-hidden className="size-3.5" />{SAY().agents}</dt><dd>{m.agents}</dd>
+              <dt className="flex items-center gap-1.5 text-muted-foreground"><Clock aria-hidden className="size-3.5" />{SAY().lastRefresh}</dt><dd>{m.fetchedAt ? <RelativeTime iso={m.fetchedAt} /> : SAY().never}</dd>
+              <dt className="flex items-center gap-1.5 text-muted-foreground"><KeyRound aria-hidden className="size-3.5" />{SAY().key}</dt><dd className="font-mono">{m.keyId}</dd>
             </dl>
             <div>
-              <p className="mb-1 text-xs text-muted-foreground">Fingerprint</p>
+              <p className="mb-1 text-xs text-muted-foreground">{SAY().fingerprintShort}</p>
               <code className="block rounded-md border bg-muted/30 p-2 font-mono text-xs break-all">{m.fingerprint}</code>
             </div>
             <MarketTokenField market={m} write={write} onNotice={onNotice} onReload={onReload} />
             {write && (
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy !== null} onClick={() => void run(m.name, () => sendJson("POST", `${MARKET_API}/refresh`, { market: m.name }, etag), `Refreshed ${m.name}.`)}>
-                  <RefreshCw aria-hidden className={busy === m.name ? "animate-spin" : ""} />{busy === m.name ? "Refreshing…" : "Refresh"}
+                <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy !== null} onClick={() => void run(m.name, () => sendJson("POST", `${MARKET_API}/refresh`, { market: m.name }, etag), SAY().refreshed(m.name))}>
+                  <RefreshCw aria-hidden className={busy === m.name ? "animate-spin" : ""} />{busy === m.name ? SAY().refreshing : SAY().refresh}
                 </Button>
-                <Button size="sm" variant="ghost" className="text-tone-danger-fg max-sm:min-h-11" disabled={busy !== null} onClick={() => setRemoving(m)}><Trash2 aria-hidden />Remove</Button>
+                <Button size="sm" variant="ghost" className="text-tone-danger-fg max-sm:min-h-11" disabled={busy !== null} onClick={() => setRemoving(m)}><Trash2 aria-hidden />{SAY().remove}</Button>
               </div>
             )}
           </li>
         ))}
       </ul>
       {write && <ConfirmDialog
-        open={!!removing} busy={busy !== null} destructive title={`Remove ${removing?.name ?? "market"}?`} confirmLabel="Remove market" onCancel={() => setRemoving(null)}
-        onConfirm={() => void run(removing!.name, () => sendJson("DELETE", `${MARKET_API}/markets/${encodeURIComponent(removing!.name)}`, undefined, etag), `Removed ${removing!.name}.`)}
-        body={<p>Its pinned key is forgotten. Agents you hired from it stay in your team, but they will no longer get updates or revocation warnings.</p>}
+        open={!!removing} busy={busy !== null} destructive title={SAY().removeTitle(removing?.name ?? null)} confirmLabel={SAY().removeMarket} onCancel={() => setRemoving(null)}
+        onConfirm={() => void run(removing!.name, () => sendJson("DELETE", `${MARKET_API}/markets/${encodeURIComponent(removing!.name)}`, undefined, etag), SAY().removed(removing!.name))}
+        body={<p>{SAY().removeLine}</p>}
       />}
     </div>
   );
