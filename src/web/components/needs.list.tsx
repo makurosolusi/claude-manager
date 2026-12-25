@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
 import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { backAt, ClosedLine, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { AcceptAllButton } from "@/components/needs.all.tsx";
@@ -193,6 +194,8 @@ interface SectionProps {
   onDone?: () => void;
   /** Only what waits in this project; one line counts the rest. */
   project?: NeedProject;
+  /** A search of the page: only the items matching by title or number; none, no block. */
+  q?: string;
 }
 
 /** What "Needs you" holds for a page: everything, or with `project` its own items and how many wait elsewhere. */
@@ -206,28 +209,31 @@ export function useProjectNeeds(project?: NeedProject): { view: NeedsView | null
 }
 
 /** The list on a page of its own (Tasks, Needs you). With a `limit` it takes no room at zero. */
-export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, onDone, project }: SectionProps) {
+export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, onDone, project, q }: SectionProps) {
   const needs = useNeeds();
   const { view, count, elsewhere } = useProjectNeeds(project);
   const actions = useNeedsActions(onDone);
   const now = useNow();
   const t = SAY();
-  const items = (view?.items ?? []).filter((i) => !skipApprovals || i.kind !== "approval");
+  const find = searchWords(q);
+  const searching = find.length > 0;
+  const items = (view?.items ?? []).filter((i) => (!skipApprovals || i.kind !== "approval") && matchesSearch(find, i.taskId, i.title, sayOf(i).title));
   const note = needsNote({ ...needs, count });
-  if (!items.length && !elsewhere && (limit != null || skipApprovals)) return actions.said;
+  if (!items.length && (searching || (!elsewhere && (limit != null || skipApprovals)))) return actions.said;
   return (
     <section aria-label={t.needs} className="flex flex-col gap-2">
       {skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">{t.also}</h2> : (
-        <h2 className="flex items-center gap-2 text-sm font-semibold">{t.needs} {count > 0 && <span className="text-muted-foreground tabular-nums">{count}</span>}
-          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{t.seeAll(count)}</a>}
+        <h2 className="flex items-center gap-2 text-sm font-semibold">{t.needs} {count > 0 && <span className="text-muted-foreground tabular-nums">{searching ? items.length : count}</span>}
+          {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{t.seeAll(searching ? items.length : count)}</a>}
         </h2>
       )}
       {actions.said}
       {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
-      {!readOnly && !skipApprovals && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
+      {/* "Accept all", the count elsewhere and what was closed are not of the matches. */}
+      {!readOnly && !skipApprovals && !searching && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
       {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedMore items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} /></div>}
-      {elsewhere > 0 && <a href={NEEDS_HREF} className={`${LINE} inline-flex items-center self-start rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11`}>{t.otherProjects(elsewhere)}</a>}
-      <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />
+      {elsewhere > 0 && !searching && <a href={NEEDS_HREF} className={`${LINE} inline-flex items-center self-start rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11`}>{t.otherProjects(elsewhere)}</a>}
+      {!searching && <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />}
     </section>
   );
 }

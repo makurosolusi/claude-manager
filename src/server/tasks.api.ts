@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { SEARCH_MAX } from "../tasks/search.match.ts";
-import { TASKS_PAGE_DEFAULT,TASKS_PAGE_MAX, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
+import { TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { TIMELINE_FILTERS } from "../tasks/timeline.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";

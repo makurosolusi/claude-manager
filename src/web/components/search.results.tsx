@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -26,13 +27,20 @@ export function NothingMatches({ q, onClear }: { q: string; onClear?: () => void
   );
 }
 
+/** The line under a search box: how many match, or that nothing does. */
+export function MatchLine({ q, n, onClear }: { q: string; n: number; onClear?: () => void }) {
+  return n > 0 ? <p role="status" className="text-xs text-muted-foreground">{FIND_WORDS().matches(n)}</p> : <NothingMatches q={q} onClear={onClear} />;
+}
+
 export interface CardSearch {
   /** What was typed, "" while the search is closed. */
   q: string;
+  /** Sits in the header of what it searches. */
   button: ReactNode;
   /** The box, or nothing while closed: the card is no taller then. */
   field: ReactNode;
   clear: () => void;
+  close: () => void;
 }
 
 /** A card's search: the button opens the box in place; a second press, or Esc on the empty box, closes and clears it. */
@@ -55,9 +63,10 @@ export function useCardSearch(label: string): CardSearch {
   return {
     q,
     button: (
-      <Button ref={toggle} type="button" size="icon-xs" variant="ghost" className={cn(TAP, "shrink-0 text-muted-foreground")} aria-label={label} title={label} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))}>
-        <Search aria-hidden />
-      </Button>
+      <button ref={toggle} type="button" aria-label={label} title={label} aria-pressed={open} aria-controls={open ? id : undefined} onClick={() => (open ? close() : setOpen(true))}
+        className={cn("inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 aria-pressed:bg-accent aria-pressed:text-foreground", FOCUS)}>
+        <Search aria-hidden className="size-3.5" />
+      </button>
     ),
     field: open ? (
       <div id={id} className="min-w-0" onKeyDown={onKeyDown}>
@@ -65,5 +74,6 @@ export function useCardSearch(label: string): CardSearch {
       </div>
     ) : null,
     clear: () => { setQ(""); input.current?.focus(); },
+    close,
   };
 }

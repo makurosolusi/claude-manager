@@ -56,6 +56,8 @@ export interface CardView {
   head?: ReactNode;
   /** A button in the card's header, open or closed. */
   action?: CardAction;
+  /** A control of the body that sits in the header, such as its search button; pressing it opens the card. */
+  tool?: ReactNode;
   body: ReactNode;
   /** Shown whether the card is on screen or not: the toast of its last action. */
   toast?: ReactNode;
@@ -97,8 +99,8 @@ function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
 }
 
 /** One collapsible dock card: a `<details>` whose title row shows a one-line summary while closed; the open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, head, action, collapsed, onToggle, onExpand, reorder, children }: {
-  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; action?: CardAction; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+export function DockCard({ id, title, count, meta, head, action, tool, collapsed, onToggle, onExpand, reorder, children }: {
+  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; action?: CardAction; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
   /** Enlarges the card into the expanded layer (the header's Expand button). */ onExpand?: () => void;
   children: ReactNode;
@@ -108,7 +110,7 @@ export function DockCard({ id, title, count, meta, head, action, collapsed, onTo
     // details hides everything but its summary. The summary keeps room for them.
     <div data-widget={id} className={cn("relative", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
     <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
-      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", HEADER_ROOM[[action, reorder, onExpand].filter(Boolean).length], FOCUS)}>
+      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", HEADER_ROOM[[action, tool, reorder, onExpand].filter(Boolean).length], FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
         <span title={title} className="min-w-0 truncate text-sm font-medium">{title}</span>
         <CountMark count={count} />
@@ -117,7 +119,7 @@ export function DockCard({ id, title, count, meta, head, action, collapsed, onTo
       </summary>
       <div className="flex flex-col gap-2 border-t p-3">{children}</div>
     </details>
-    {(action || onExpand || reorder) && (
+    {(action || tool || onExpand || reorder) && (
       <div className="absolute top-1.5 right-2 flex items-center gap-1.5 max-sm:top-0">
         {action && (
           <button type="button" aria-label={action.label} title={action.label}
@@ -127,7 +129,10 @@ export function DockCard({ id, title, count, meta, head, action, collapsed, onTo
           </button>
         )}
         {reorder && <ReorderHandle title={title} r={reorder} />}
-        {onExpand && <ExpandButton id={id} title={title} onClick={onExpand} />}
+        {tool && (
+          <span className="contents" onClickCapture={() => { const card = document.getElementById(dockCardDomId(id)); if (card instanceof HTMLDetailsElement) card.open = true; }}>{tool}</span>
+        )}
+        {onExpand &&<ExpandButton id={id} title={title} onClick={onExpand} />}
       </div>
     )}
     </div>

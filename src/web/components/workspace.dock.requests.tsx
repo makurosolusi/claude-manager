@@ -1,8 +1,8 @@
-import { useCallback, useId, useState, type ReactNode } from "react";
+import { useCallback, useId, useState } from "react";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
 import { smartEntries, SmartList } from "@/components/requests.smart.list.tsx";
-import { FIND_WORDS, NothingMatches, useCardSearch } from "@/components/search.results.tsx";
+import { MatchLine, NothingMatches, type CardSearch } from "@/components/search.results.tsx";
 import { SmartHead } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
@@ -35,24 +35,23 @@ export interface RequestsViewProps {
   journeys?: readonly Journey[];
 }
 
-/** The list with its own search behind a button, for the card and the expanded view. A search has its own copy (searchKey). */
-export function RequestsView(props: RequestsViewProps & { scroll?: boolean }) {
-  const search = useCardSearch(FIND_WORDS().requests);
-  const key = searchKey(props.project ?? "", search.q);
+/** The list with the box of the header's search above it, for the card and the expanded view. A search has its own copy (searchKey). */
+export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?: boolean; search?: CardSearch }) {
+  const key = searchKey(props.project ?? "", search?.q ?? "");
   useDockRead(() => readPageOne(key), { on: !!props.project && !!queryOf(key), ms: REQUESTS_POLL_MS, key });
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
-      {search.field}
-      <RequestsList {...props} project={key} end={search.button} onClear={search.clear} />
+      {search?.field}
+      <RequestsList {...props} project={key} onClear={search?.clear} />
     </div>
   );
 }
 
 /**
  * Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages.
- * `project` is a store key, so it may be a search's; `end` then closes the head's line.
+ * `project` is a store key, so it may be a search's.
  */
-export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll, end, onClear }: RequestsViewProps & { scroll?: boolean; end?: ReactNode; onClear?: () => void }) {
+export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll, onClear }: RequestsViewProps & { scroll?: boolean; onClear?: () => void }) {
   const s = useRequestsState(project);
   const q = queryOf(project);
   const mode = useRequestsMode();
@@ -85,18 +84,18 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
       : !s.failed ? <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>
       // In the card the note above says it, of the plain list only.
       : scroll && !q ? null : <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>;
-    // Old closed requests may still be found when nothing recent is listed, so the search button stays.
-    return end ? <div className="flex min-w-0 items-start justify-between gap-2">{line}{end}</div> : line;
+    // The same column as the list and the box above it.
+    return line && <div className="mx-auto w-full max-w-5xl min-w-0">{line}</div>;
   }
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
-      {found !== null && found > 0 && <p role="status" className="text-xs text-muted-foreground">{FIND_WORDS().matches(found)}</p>}
-      {filtered || counts.all + counts.done + counts.cancelled > 0 ? (
-        <SmartHead end={end} label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
+      {found !== null && found > 0 && <MatchLine q={q} n={found} />}
+      {(filtered || counts.all + counts.done + counts.cancelled > 0) && (
+        <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
           shown={[{ ...part("needs"), tone: "warning" }, { ...part("lying"), tone: "danger" }, { ...part("running"), tone: "info" }, { ...part("check"), tone: "success" }]}
           more={[part("next"), part("held"), part("done"), part("cancelled")]}
           choice={{ label: t.order, value: mode, options: [{ value: "smart", label: t.smart }, { value: "date", label: t.byDate }], onPick: setRequestsMode }} />
-      ) : end ? <div className="flex justify-end">{end}</div> : null}
+      )}
       <div className="@container flex min-w-0 flex-col gap-2">
         {!smart && !paged && earlier.length > 0 && (
           <div className="min-w-0 text-xs font-medium">
@@ -133,7 +132,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
 }
 
 /** The widget as the column sees it. A request the board sees change makes it read again at once. */
-export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps): CardView {
+export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps, search?: CardSearch): CardView {
   const { project = "" } = props;
   const states = journeys?.map((j) => `${j.requestId}:${j.state}`).join() ?? "";
   const s = useRequestsState(project);
@@ -145,10 +144,11 @@ export function useRequestsCard(on: boolean, journeys: readonly Journey[] | unde
   return {
     facts,
     meta: open > 0 ? t.open(open) : "",
+    tool: project ? search?.button : undefined,
     body: (
       <>
         <StaleNote what={t.list} facts={facts} onRetry={() => void read.reload()} />
-        <RequestsView {...props} journeys={journeys} scroll />
+        <RequestsView {...props} journeys={journeys} scroll search={search} />
       </>
     ),
   };

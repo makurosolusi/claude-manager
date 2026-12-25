@@ -6,7 +6,7 @@ import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
 import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
-import { FIND_WORDS, NothingMatches, useCardSearch } from "@/components/search.results.tsx";
+import { MatchLine, type CardSearch } from "@/components/search.results.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { SmartHead, SmartHeading } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
@@ -91,9 +91,11 @@ interface WorkBodyProps {
   readOnly?: boolean;
   /** Rows on one page. */
   size?: number;
+  /** Its button is in the header above. */
+  search?: CardSearch;
 }
 
-export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: WorkBodyProps) {
+export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, search }: WorkBodyProps) {
   const [filter, setFilter] = useState<TaskSection | null>(null);
   // The state a task had when he moved it: its button stays away until the board shows another.
   const [acting, setActing] = useState<Record<string, Step["state"]>>({});
@@ -107,9 +109,9 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: Wo
   const w = board && workSummary(board);
   const fetched = useDoneTasks(board?.managerId, `${w?.done.length ?? 0}`);
   // Open tasks are all on the board and filtered here; the finished ones that match are asked from the server.
-  const search = useCardSearch(FIND_WORDS().tasks);
-  const find = searchWords(search.q);
-  const found = useDoneTasks(find.length ? board?.managerId : undefined, `${w?.done.length ?? 0}`, search.q.trim());
+  const q = search?.q.trim() ?? "";
+  const find = searchWords(q);
+  const found = useDoneTasks(find.length ? board?.managerId : undefined, `${w?.done.length ?? 0}`, q);
   const hit = (step: Step) => matchesSearch(find, taskNumber(step.id), step.text);
 
   const steps = w ? [...w.stuck, ...w.check, ...w.doing, ...w.next].filter(hit) : [];
@@ -145,15 +147,12 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: Wo
         // Keyed by its number: a second one gets its own full time.
         <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: r.undo, onClick: notice.undo }}>{notice.text}</Toast>
       )}
-      {search.field}
-      {items.length === 0 ? (find.length ? (
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          {found.rows || found.error ? <NothingMatches q={search.q} onClear={search.clear} /> : <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>}
-          {search.button}
-        </div>
-      ) : <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p>) : (
+      {search?.field}
+      {/* The count waits for the finished ones that match; when they could not be read, the error below says so. */}
+      {find.length > 0 && (found.rows ? <MatchLine q={q} n={items.length} onClear={search?.clear} /> : !found.error && <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>)}
+      {items.length === 0 ? !find.length && <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
         <>
-          <SmartHead end={search.button} label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
+          <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
             shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
             more={[part("done")]} />
           <div ref={box} className="@container flex min-w-0 flex-col gap-2">
@@ -174,7 +173,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: Wo
         </>
       )}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(error)}</p>}
-      <a href={tasksLink({ ...(active ? { status: WORK_STATUSES[active] } : {}), ...(find.length ? { q: search.q.trim() } : {}) })} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>
+      <a href={tasksLink({ ...(active ? { status: WORK_STATUSES[active] } : {}), ...(find.length ? { q } : {}) })} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>
     </>
   );
 }

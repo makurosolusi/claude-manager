@@ -163,7 +163,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
       {timeline && (f.thisProject && root
         ? <JourneyTimeline {...shared} project={root.id} />
         : <JourneyProjects {...shared} projectHref={projectHref} />)}
-      {!timeline && f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
+      {!timeline && f.tab !== "docs" && <NeedsSection q={f.q} readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
       {!timeline && f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}

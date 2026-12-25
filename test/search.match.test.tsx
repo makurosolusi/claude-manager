@@ -54,6 +54,23 @@ describe("the search rule", () => {
   });
 });
 
+describe("a word naming a task number", () => {
+  test("matches the number from its start, a bare one also inside texts", () => {
+    const hit = (q: string, id: number, title = "fix it") => matchesSearch(searchWords(q), id, title);
+    expect([hit("nomor 5", 58, "nomor 49"), hit("nomor 5", 65, "nomor 49"), hit("nomor 5", 65, "nomor 5")]).toEqual([true, false, true]);
+    expect([1, 10, 21].map((id) => hit("T-1", id))).toEqual([true, true, false]);
+    expect([hit("#2", 21), hit("t2", 12)]).toEqual([true, false]);
+  });
+
+  test("the list asks the database the same way", () => {
+    const s = setup();
+    for (let i = 1; i <= 21; i++) s.ask(`plain numbered work ${"x".repeat(i)}`, NOW + i);
+    const ids = (q: string) => listTasks(s.db, { q, limit: 100 }).items.map((t) => t.id).sort((a, b) => a - b);
+    expect(ids("T-1")).toEqual([1, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(ids("#2")).toEqual([2, 20, 21]);
+  });
+});
+
 describe("tasks.requests with q", () => {
   test("finds old and closed requests by his own words and counts only the matches", () => {
     const s = setup();
@@ -124,6 +141,7 @@ describe("the card's search button", () => {
     expect(markupOf(box)).not.toContain("<INPUT");
     flushSync(() => press(box, "Search tasks"));
     expect(markupOf(box)).toContain("<INPUT");
+    expect(markupOf(box)).toContain('aria-pressed="true"');
     flushSync(() => press(box, "Search tasks"));
     expect(markupOf(box)).not.toContain("<INPUT");
     flushSync(() => root.unmount());
