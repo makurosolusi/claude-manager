@@ -66,7 +66,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || document.querySelector("dialog[open]")) return;
-      if (e.key === "/") { e.preventDefault(); document.getElementById(SEARCH_ID)?.focus(); return; }
+      if (e.key === "/") { e.preventDefault(); document.querySelector<HTMLInputElement>(`#${SEARCH_ID} input`)?.focus(); return; }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       const keys = [GLOBAL_KEY, ...rows.map((r) => r.key)];
       const at = selected ? keys.indexOf(selected) : -1;

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Archive, ArrowDownUp, Download, Ellipsis, Link2, X } from "lucide-react";
+import { ArrowDownUp, Download, Ellipsis, Link2 } from "lucide-react";
 import { ChoiceMenu } from "@/components/choice.menu.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
 import { fmtInt } from "@/lib/format.ts";
 
 const ITEM = "flex min-h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent sm:min-h-8";
@@ -17,17 +17,11 @@ export function SortSelect({ value, options, onChange }: { value: string; option
   return <ChoiceMenu label="Sort" icon={ArrowDownUp} value={value} onChange={onChange} options={known ? options : [{ value, label: "Custom order" }, ...options]} />;
 }
 
-/** The archived view as a filter chip: "Archived 14" switches it on; on, the chip shows an × to switch it off. Hidden when nothing is archived. */
+/** Active or archived sessions. Nothing when nothing is archived. */
 export function ArchivedChip({ count, shown, onToggle }: { count: number; shown: boolean; onToggle: () => void }) {
-  if (!count && !shown) return null;
   return (
-    <button type="button" onClick={onToggle} aria-pressed={shown} title={shown ? "Back to active sessions" : "Show archived sessions"}
-      className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs max-sm:min-h-11", shown ? SELECTED : "border-dashed text-muted-foreground hover:bg-accent hover:text-foreground", FOCUS)}>
-      <Archive aria-hidden className="size-3.5" />
-      Archived
-      <span className="tabular-nums">{fmtInt(count)}</span>
-      {shown && <X aria-hidden className="size-3" />}
-    </button>
+    <FilterChips label="Show sessions" value={shown ? "archived" : "active"} onChange={(v) => { if ((v === "archived") !== shown) onToggle(); }} allValue="active"
+      options={[{ value: "active", label: "Active" }, { value: "archived", label: "Archived", count }]} />
   );
 }
 

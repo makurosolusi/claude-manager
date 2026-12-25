@@ -1,14 +1,15 @@
-import { FolderX, GitBranch, Globe, Search, X } from "lucide-react";
+import { FolderX, GitBranch, Globe } from "lucide-react";
 import type { BrainListRow } from "../../brain/brain.types.ts";
 import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
+import { SearchField } from "@/components/search.field.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { breakdown, GLOBAL_KEY, memoryHref, notesOf, rowName, SORT_LABEL, worktreeNotes, type MemorySort } from "@/lib/memory.model.ts";
 
 const ROW = "flex min-h-11 min-w-0 flex-col gap-0.5 rounded-md px-2.5 py-2 outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
-const FIELD = "h-11 rounded-md border border-input bg-transparent text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-8 dark:bg-input/30";
 /** Projects shown before Show more. */
 const PROJECT_PAGE = 50;
 export const SEARCH_ID = "memory-search";
@@ -26,25 +27,13 @@ export interface ListControls {
 export function MemoryListControls({ c, hidden }: { c: ListControls; hidden: number }) {
   return (
     <div className="flex flex-col gap-2">
-      <div role="search" className="relative">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input id={SEARCH_ID} type="search" value={c.q} placeholder="Search projects and notes" aria-label="Search projects and notes" aria-keyshortcuts="/"
-          onChange={(e) => c.setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { c.setQ(""); e.currentTarget.blur(); } }}
-          className={cn(FIELD, "w-full pr-16 pl-8 placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden")} />
-        {c.q ? (
-          <button type="button" aria-label="Clear search" onClick={() => c.setQ("")}
-            className="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:size-8">
-            <X aria-hidden className="size-4" />
-          </button>
-        ) : <kbd aria-hidden className="absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden">/</kbd>}
+      <div id={SEARCH_ID} role="search">
+        <SearchField value={c.q} onChange={c.setQ} label="Search projects and notes" />
       </div>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <ChoiceMenu label="Sort" showLabel value={c.sort} onChange={c.setSort}
           options={(Object.keys(SORT_LABEL) as MemorySort[]).map((s) => ({ value: s, label: SORT_LABEL[s] }))} />
-        <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-1.5 md:min-h-7">
-          <input type="checkbox" checked={c.hideEmpty} onChange={(e) => c.setHideEmpty(e.target.checked)} className="size-4 accent-foreground" />
-          Hide empty and archived
-        </label>
+        <Switch checked={c.hideEmpty} onCheckedChange={c.setHideEmpty} label="Hide empty and archived" showLabel className="ml-auto" />
       </div>
       {c.hideEmpty && hidden > 0 && (
         <p role="status" className="flex items-center gap-1 px-1 text-xs text-muted-foreground">
