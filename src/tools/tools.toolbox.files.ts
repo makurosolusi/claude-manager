@@ -13,6 +13,15 @@ export interface DiskFile { path: string; bytes: Buffer; whole: boolean }
 /** `odd`: something is there that the store never writes, so it must not be loaded whole. */
 export interface DiskVersion { files: DiskFile[]; odd: boolean; more: boolean }
 
+const warned = new Set<string>();
+
+/** The page reads the toolbox at every load: each distinct problem is logged once per process. */
+export function warnOnce(line: string): void {
+  if (warned.has(line)) return;
+  warned.add(line);
+  console.warn(line);
+}
+
 function head(path: string, size: number): Buffer {
   // O_NONBLOCK: a pipe swapped in after the check must not hang the server. Windows has neither flag.
   const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -53,7 +62,7 @@ export function readDiskVersion(id: string, version: number): DiskVersion {
   try {
     walk(versionDir(id, version), "", 1);
   } catch (err) {
-    console.warn(`tools: reading ${id} v${version}: ${(err as Error).message}`);
+    warnOnce(`tools: reading ${id} v${version}:${(err as Error).message}`);
     out.odd = true;
   }
   return out;

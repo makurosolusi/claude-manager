@@ -77,6 +77,12 @@ export interface ToolboxRun {
   ms?: number;
   timedOut?: boolean;
   refused?: string;
+  /** With `refused`: the tool had started and was then stopped. */
+  ran?: true;
+  /** The app stopped before the tool ended. */
+  interrupted?: true;
+  /** How many of its processes could not be ended. */
+  survivors?: number;
 }
 /** `GET /api/tools/toolbox?id=`: everything about one tool the agents made; newest first. */
 export interface ToolboxDetail { id: string; versions: ToolboxVersion[]; history: ToolboxEvent[]; runs: ToolboxRun[]; runsFailed: boolean }

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDb } from "../src/db/db.schema.ts";
@@ -127,6 +127,38 @@ describe("toolbox tools on /api/tools", () => {
     expect(view.runs[0]).toMatchObject({ ok: false, agent: "main" });
     expect(view.runs[0]!.refused).not.toContain(SECRET);
     expect(readdirSync(home.app, { recursive: true }).sort().filter((p) => !String(p).startsWith("data.db"))).toEqual(before.filter((p) => !String(p).startsWith("data.db")));
+  });
+
+  test("a run's interruption, stop and left processes reach the detail", async () => {
+    const cwd = projectDir(home.home);
+    makeTool("stopped", { cwd });
+    const ends = [{ interrupted: true as const }, { refused: "stopped", ran: true as const }, { survivors: 2 }];
+    ends.forEach((end, i) => {
+      const line = { runId: `r${i}`, id: "stopped", version: 1, at: `2026-12-21T00:00:0${i}.000Z` };
+      appendRun({ ...line, phase: "start", verb: "run" });
+      appendRun({ ...line, phase: "end", ok: false, ...end });
+    });
+    const [left, ran, cut] = (await detail("stopped")).runs;
+    expect(cut).toMatchObject({ interrupted: true });
+    expect(ran).toMatchObject({ refused: "stopped", ran: true });
+    expect(left).toMatchObject({ survivors: 2 });
+  });
+
+  test("a damaged tool is logged once, not at every page load", async () => {
+    makeTool("noisy-one", { cwd: projectDir(home.home) });
+    writeFileSync(join(versionDir("noisy-one", 1), "main.ts"), "console.log('other');\n");
+    const d = db();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await boxRows(d);
+      const first = warn.mock.calls.length;
+      expect(first).toBeGreaterThan(0);
+      await boxRows(d);
+      await detail("noisy-one", d);
+      expect(warn.mock.calls.length).toBe(first);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a secret put into a tool's file is masked", async () => {

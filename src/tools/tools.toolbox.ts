@@ -13,7 +13,7 @@ import type { HistoryEvent, ManifestInput, ToolboxReach } from "../toolbox/store
 import { historyProblem } from "../toolbox/toolbox.history.state.ts";
 import { toolProject } from "../toolbox/toolbox.host.checks.ts";
 import { readRuns, runsLog, type RunLine } from "../toolbox/toolbox.runs.ts";
-import { type DiskVersion, readDiskVersion } from "./tools.toolbox.files.ts";
+import { type DiskVersion, readDiskVersion, warnOnce } from "./tools.toolbox.files.ts";
 import { type Reach, TOOL_GROUPS, toolKey, type ToolboxDetail, type ToolboxProblem, type ToolboxRun, type ToolboxVersion, type ToolRow } from "./tools.types.ts";
 
 // The tools the agents made, as the audit page shows them. Every read here leaves the store as it is.
@@ -43,7 +43,7 @@ export function projectNamer(db: Database, config: Config): (id: string) => stri
       if (isPrivate(cwd, config)) known.set(id, "");
       else if (!known.has(id)) known.set(id, projectLabel(privatePath(id.replace(/-[0-9a-f]{8}$/, ""))));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`tools: naming a project of the toolbox: ${(err as Error).message}`);
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") warnOnce(`tools: naming a project of the toolbox: ${(err as Error).message}`);
     }
   }
   return (id) => known.get(id) ?? (listed.length ? "" : id.replace(/-[0-9a-f]{8}$/, ""));
@@ -57,7 +57,7 @@ export function toolboxRunLines(): { lines: RunLine[]; failed: boolean } {
     const lines = readRuns().filter((l) => typeof l?.id === "string" && typeof l.at === "string");
     return { lines, failed: false };
   } catch (err) {
-    console.error(`tools: reading the toolbox runs: ${(err as Error).message}`);
+    warnOnce(`tools: reading the toolbox runs:${(err as Error).message}`);
     return { lines: [], failed: true };
   }
 }
@@ -75,7 +75,7 @@ function openTool(id: string): Tool {
     tool.distrust = changed ? "changed" : broken.length ? "unreadable" : undefined;
     tool.versions = listVersions(id);
   } catch (err) {
-    console.warn(`tools: reading tool ${id}: ${(err as Error).message}`);
+    warnOnce(`tools: reading tool ${id}:${(err as Error).message}`);
     tool.distrust = "unreadable";
   }
   // A version the history knows but whose folder is gone is still shown.
@@ -92,7 +92,7 @@ function problemOf(tool: Tool, version: number, disk: DiskVersion): ToolboxProbl
     loadVersion(tool.id, version);
     return undefined;
   } catch (err) {
-    console.warn(`tools: ${tool.id} v${version}: ${(err as Error).message}`);
+    warnOnce(`tools: ${tool.id} v${version}:${(err as Error).message}`);
     const code = (err as NodeJS.ErrnoException).code;
     return code && code !== "ENOENT" ? "unreadable" : "changed";
   }
@@ -106,7 +106,7 @@ function parsed<T>(disk: DiskVersion, path: string, check: (value: T) => void): 
     check(value);
     return value;
   } catch (err) {
-    console.warn(`tools: a toolbox ${path} is not usable: ${(err as Error).message}`);
+    warnOnce(`tools: a toolbox ${path} is not usable:${(err as Error).message}`);
     return undefined;
   }
 }
@@ -154,7 +154,7 @@ function toolIds(): string[] {
   try {
     return listTools();
   } catch (err) {
-    console.error(`tools: listing the toolbox: ${(err as Error).message}`);
+    warnOnce(`tools: listing the toolbox:${(err as Error).message}`);
     return [];
   }
 }
@@ -205,6 +205,7 @@ function runViews(lines: RunLine[], id: string, project: (id: string) => string)
       at: start.at, agent: runAgent(start), project: project(start.project ?? ""), version: start.version, test: start.verb === "test",
       ...(end?.ok === undefined ? {} : { ok: end.ok }), ...(end?.exitCode === undefined ? {} : { exitCode: end.exitCode }),
       ...(end?.ms === undefined ? {} : { ms: end.ms }), ...(end?.timedOut ? { timedOut: true } : {}), ...(end?.refused ? { refused: mask(end.refused) } : {}),
+      ...(end?.ran ? { ran: true } : {}), ...(end?.interrupted ? { interrupted: true } : {}), ...(end?.survivors ? { survivors: end.survivors } : {}),
     };
   });
 }

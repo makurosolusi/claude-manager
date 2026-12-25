@@ -130,7 +130,8 @@ function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hidePro
 
 function outcome(r: ToolboxRun): { text: string; tone: keyof typeof TONE_CLASSES } {
   const say = BOX_SAY();
-  if (r.refused) return { text: say.refused(r.refused), tone: "warning" };
+  if (r.interrupted) return { text: say.interrupted, tone: "warning" };
+  if (r.refused) return { text: (r.ran ? say.stopped : say.refused)(r.refused), tone: "warning" };
   if (r.timedOut) return { text: say.timedOut, tone: "danger" };
   if (r.ok === undefined) return { text: say.noEnd, tone: "neutral" };
   return r.ok ? { text: say.ok, tone: "success" } : { text: say.notOk, tone: "danger" };
@@ -153,6 +154,7 @@ function Runs({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjec
                 {[fmtTime(r.at, now), hideProjects ? "" : r.project, say.version(r.version), r.test ? say.testRun : "",
                   r.exitCode === undefined ? "" : say.exit(r.exitCode), r.ms === undefined ? "" : say.took(r.ms)].filter(Boolean).join(" · ")}
               </span>
+              {r.survivors && <span className={cn("font-medium", TONE_CLASSES.warning.text)}>{say.survivors(r.survivors)}</span>}
             </span>
           </li>
         );

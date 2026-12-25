@@ -62,6 +62,22 @@ describe("a tool the agents made", () => {
     expect(failed).toContain("Try again");
   });
 
+  test("runs that were interrupted, stopped, unfinished or left processes say so, in both languages", () => {
+    const base = { at: AT, agent: "coder", project: "shop", version: 2, test: false };
+    const detail = { ...DETAIL, runs: [
+      { ...base, ok: false, interrupted: true as const },
+      { ...base, ok: false, refused: "too much output", ran: true as const },
+      { ...base, ok: true, survivors: 2 },
+      base,
+    ] };
+    const en = view({ detail });
+    for (const part of ["The app stopped before it ended", "Started, then stopped: too much output", "2 processes could not be ended", "Running or no result recorded"]) expect(en).toContain(part);
+    expect(en).not.toContain("Refused");
+    setCurrentLang("id");
+    const id = view({ detail });
+    for (const part of ["Aplikasi berhenti sebelum alat ini selesai", "lalu dihentikan", "2 prosesnya tidak bisa dihentikan", "Sedang berjalan atau hasilnya tidak tercatat"]) expect(id).toContain(part);
+  });
+
   test("a tool that touches nothing says so", () => {
     expect(view({ row: row({ may: { project: "none", hosts: [], secrets: [] } }, { reach: [] }) })).toContain("Touches nothing");
   });
