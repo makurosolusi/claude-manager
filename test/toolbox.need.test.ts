@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { drainAlerts } from "../src/alerts/alerts.queue.ts";
 import { HOST_VERBS } from "../src/host/host.types.ts";
@@ -79,6 +79,33 @@ test("a private project named through a link is private too", async () => {
   symlinkSync(a, join(ctx.home, "link"));
   setPrivate(join(ctx.home, "link"));
   await ask(a, "w1");
+  expect(await ask(b, "w9")).toEqual({ seen: 1, told: false });
+});
+
+test("a git worktree of a private project outside its folder is private too", async () => {
+  mkdirSync(ctx.app, { recursive: true });
+  const tree = join(ctx.home, "elsewhere", "tree");
+  mkdirSync(join(tree, "src"), { recursive: true });
+  mkdirSync(join(a, ".git", "worktrees", "tree"), { recursive: true });
+  writeFileSync(join(tree, ".git"), `gitdir: ${join(a, ".git", "worktrees", "tree")}\n`);
+  await ask(join(tree, "src"), "w1"); // while its project was public
+  setPrivate(a);
+  expect(await ask(b, "w9")).toEqual({ seen: 1, told: false });
+  await ask(tree, "w2");
+  expect((JSON.parse(readFileSync(needsFile(), "utf8")) as { private?: true }[]).map((n) => !!n.private)).toEqual([false, false, true]);
+  setPrivate();
+  expect(await ask(b, "w9", WORDS)).toMatchObject({ seen: 2 }); // w1 asked in public, so it counts again
+});
+
+test("a project whose folder was renamed cannot be told private, so it no longer counts; a removed worktree does", async () => {
+  mkdirSync(ctx.app, { recursive: true });
+  const tree = join(a, ".claude", "worktrees", "agent-1");
+  mkdirSync(tree, { recursive: true });
+  await ask(tree, "w1");
+  rmSync(tree, { recursive: true });
+  expect(await ask(b, "w9")).toMatchObject({ seen: 2 });
+  renameSync(a, join(ctx.home, "renamed"));
+  setPrivate(join(ctx.home, "renamed"));
   expect(await ask(b, "w9")).toEqual({ seen: 1, told: false });
 });
 

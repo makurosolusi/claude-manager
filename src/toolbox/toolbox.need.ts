@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendAlert } from "../alerts/alerts.queue.ts";
 import { assertTestWriteSafe } from "../app.paths.ts";
@@ -8,7 +8,9 @@ import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { isPrivate } from "../projects/projects.private.ts";
 import { atomicWrite } from "../server/workspace.atomic.ts";
+import { readGit } from "../server/workspace.git.ts";
 import { realPathOr } from "../storage/path.real.ts";
+import { projectOf } from "../supervise/token.state.ts";
 import { ALERT_TEXT_MAX } from "../verify/verify.types.ts";
 import { refuseLink, toolboxDir } from "./store.paths.ts";
 import { claim, Refused, toolProject } from "./toolbox.host.checks.ts";
@@ -76,12 +78,16 @@ function parseWords(words: string[]): string {
   return text;
 }
 
-/** Whether a folder belongs to a private project, by the name it was given and by its real one. */
+/** Whether a folder belongs to a private project: by the name it was given, its real one, or its repo's main folder. */
 function keptPrivate(cwd: string, config: Config): boolean {
   const real = (list: string[] = []) => [...list, ...list.map(realPathOr)];
   const resolved = { ...config, privateProjects: real(config.privateProjects), hiddenProjects: real(config.hiddenProjects) };
-  return isPrivate(cwd, resolved) || isPrivate(realPathOr(cwd), resolved);
+  const main = readGit(realPathOr(cwd))?.repo;
+  return [cwd, realPathOr(cwd), ...(main ? [realPathOr(main)] : [])].some((folder) => isPrivate(folder, resolved));
 }
+
+/** Whether another project's need may be counted. A folder that is gone, or renamed, cannot be told private, so it may not. */
+const countsElsewhere = (n: Need, config: Config) => !n.private && existsSync(projectOf(n.cwd)) && !keptPrivate(n.cwd, config);
 
 /** One line for the manager; only the caller's own words are in it, cut so that the rest always fits. */
 function alertText(words: string, elsewhere: boolean): string {
@@ -114,7 +120,7 @@ function note(permit: Permit, words: string, log: (line: string) => void): { see
   const all = readNeeds(log);
   const same = all.filter((n) => nearDuplicate(n.words, words));
   const own = same.filter((n) => n.project === project);
-  const elsewhere = same.some((n) => n.project !== project && !n.private && !keptPrivate(n.cwd, config));
+  const elsewhere = same.some((n) => n.project !== project && countsElsewhere(n, config));
   const seen = new Set([...own.map((n) => n.asker), asker]).size + (elsewhere ? 1 : 0);
   const before = own.some((n) => n.told);
   const told = !before && seen > 1 && tell(permit, alertText(words, elsewhere), log);
