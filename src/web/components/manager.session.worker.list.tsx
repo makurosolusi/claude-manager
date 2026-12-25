@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Users } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { WorkerRow, isBad, resultText, stopAllText } from "@/components/manager.session.worker.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { words } from "../../lang/lang.ts";
@@ -16,12 +17,12 @@ const SAY = words(
   {
     skipped: "In a git operation, skipped unless forced:", force: "Force", done: "Done",
     title: "Stop all helpers?", all: "Stop all helpers", stopping: (n: number) => `${plural(n, "running helper")} will be stopped.`, running: (n: number) => plural(n, "running helper"),
-    none: "No helpers yet", line: "They show here, live, when the manager hands out work.",
+    none: "No helpers yet", line: "They show here, live, when the manager hands out work.", helpers: "Helpers",
   },
   {
     skipped: "Sedang dalam operasi git, dilewati kecuali dipaksa:", force: "Paksa", done: "Selesai",
     title: "Hentikan semua pembantu?", all: "Hentikan semua pembantu", stopping: (n) => `${fmtInt(n)} pembantu yang berjalan akan dihentikan.`, running: (n) => `${fmtInt(n)} pembantu berjalan`,
-    none: "Belum ada pembantu", line: "Pembantu muncul di sini, langsung, saat manager membagikan pekerjaan.",
+    none: "Belum ada pembantu", line: "Pembantu muncul di sini, langsung, saat manager membagikan pekerjaan.", helpers: "Pembantu",
   },
 );
 
@@ -58,13 +59,14 @@ export function StopAllDialog({ workers, busy, onConfirm, onCancel }: { workers:
 }
 
 /** Background workers from the parent's list (one source of truth), with per-row and stop-all controls (none when the dashboard is read-only). */
-export function LiveWorkers({ managerId, workers, readOnly, onWorkers, onMessage }: { managerId: string; workers: WorkerView[]; readOnly: boolean; onWorkers?: (list: WorkerView[]) => void; /** "Message via manager": prefills, never sends. */ onMessage?: (w: WorkerView) => void }) {
+export function LiveWorkers({ managerId, workers, readOnly, onWorkers, onMessage, pageSize }: { managerId: string; workers: WorkerView[]; readOnly: boolean; onWorkers?: (list: WorkerView[]) => void; /** "Message via manager": prefills, never sends. */ onMessage?: (w: WorkerView) => void; /** In a dock card: the rows show this many a page; counts and Stop all cover every one. */ pageSize?: number }) {
   const [notes, setNotes] = useState<Notes>({});
   const [busy, setBusy] = useState(false);
   const [stopAll, setStopAll] = useState(false);
   const [head, setHead] = useState<string | null>(null);
   const list = workers;
   const running = list.filter((w) => w.status === "running");
+  const paged = usePager(list, pageSize ?? Math.max(1, list.length));
   // A remount (sheet reopened, tab switched) must not show what the page last heard; refetch once on mount.
   useEffect(() => { if (onWorkers) void refreshWorkers(managerId, onWorkers); }, [managerId]);
 
@@ -106,8 +108,9 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers, onMessage
       )}
       {head && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{head}</p>}
       <ul className="flex flex-col divide-y">
-        {list.map((w) => <WorkerRow key={w.taskId} worker={w} readOnly={readOnly} busy={busy} note={notes[w.taskId]} onAct={(verb, force) => act(w.taskId, verb, force)} onMessage={onMessage && (() => onMessage(w))} />)}
+        {paged.visible.map((w) => <WorkerRow key={w.taskId} worker={w} readOnly={readOnly} busy={busy} note={notes[w.taskId]} onAct={(verb, force) => act(w.taskId, verb, force)} onMessage={onMessage && (() => onMessage(w))} />)}
       </ul>
+      <Pager {...paged.pager} label={SAY().helpers} className="px-4 py-1" />
       {stopAll && <StopAllDialog workers={list} busy={busy} onConfirm={all} onCancel={() => setStopAll(false)} />}
     </>
   );
