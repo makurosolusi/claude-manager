@@ -116,6 +116,8 @@ export interface RunOptions {
   maxOutput: number;
   /** The run's sandbox mark, to find processes that left the group. */
   mark?: string;
+  /** Aborting kills the run as a timeout does; survivors are still swept. */
+  signal?: AbortSignal;
 }
 
 async function runCaptured(deps: ToolboxDeps, argv: string[], start: string, o: RunOptions): Promise<Captured> {
@@ -135,7 +137,11 @@ async function runCaptured(deps: ToolboxDeps, argv: string[], start: string, o: 
     timedOut = true;
     kill(-child.pid);
   }, o.timeoutMs);
+  const abort = () => kill(-child.pid);
+  if (o.signal?.aborted) abort();
+  else o.signal?.addEventListener("abort", abort, { once: true });
   const exitCode = await child.exited;
+  o.signal?.removeEventListener("abort", abort);
   clearTimeout(timer);
   kill(-child.pid); // what the script left running in the background ends with it
   const survivors = o.mark && deps.platform === "darwin" ? await deps.sweep(o.mark) : [];

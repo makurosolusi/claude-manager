@@ -117,7 +117,7 @@ describe("skill", () => {
   test("short, valid frontmatter, every command listed, no shell injection, the absolute path named", () => {
     const text = renderSkill(commands, "/opt/cm/bin/claude-manager");
     const lines = text.split("\n");
-    expect(lines.length).toBeLessThan(173); // +1: the speak command's line, +2: the drive command's line and its intent
+    expect(lines.length).toBeLessThan(174); // +1: the speak command's line, +2: the drive command's line and its intent, +1: the tools command's line
     expect(lines[0]).toBe("---");
     expect(Bun.YAML.parse(lines.slice(1, lines.indexOf("---", 1)).join("\n"))).toEqual({ name: "claude-manager", description: SKILL_DESCRIPTION });
     expect(SKILL_DESCRIPTION.length).toBeLessThan(SKILL_DESCRIPTION_MAX);

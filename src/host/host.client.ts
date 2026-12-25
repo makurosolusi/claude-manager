@@ -43,6 +43,9 @@ const TELEGRAM_NODES_TIMEOUT_MS = 60_000;
 /** `takeBack` waits for a turn being written, then up to `CANCEL_MESSAGE_ACK_MS` for Claude Code's answer. */
 const TAKE_BACK_TIMEOUT_MS = 15_000;
 
+/** `tools.run` and `tools.test` last up to 600 s (a tool's `timeoutS`, a whole test), plus a margin. */
+const TOOL_RUN_TIMEOUT_MS = 610_000;
+
 /** Per-verb default for `hostCall`, for the verbs that outlast `HOST_CALL_TIMEOUT_MS`; `opts.timeoutMs` still wins. */
 export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   stop: STOP_TIMEOUT_MS,
@@ -65,6 +68,8 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "telegram.video": TELEGRAM_PHOTO_TIMEOUT_MS,
   "telegram.nodes.link": TELEGRAM_NODES_TIMEOUT_MS,
   "telegram.nodes.unlink": TELEGRAM_NODES_TIMEOUT_MS,
+  "tools.run": TOOL_RUN_TIMEOUT_MS,
+  "tools.test": TOOL_RUN_TIMEOUT_MS,
   // grants.* stay on the plain default: config read + DB write, no child round trip.
 };
 

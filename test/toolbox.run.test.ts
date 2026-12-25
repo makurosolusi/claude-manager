@@ -299,6 +299,20 @@ console.log(JSON.stringify(through));
     expect(existsSync(join(workDir, "late"))).toBe(false);
   });
 
+  test("aborting a running tool ends it and its grandchild at once", async () => {
+    const abort = new AbortController();
+    const run = script("abort.sh", "/bin/sh -c 'sleep 1.5; echo late > survived' &\necho up > started\nwait\n", { signal: abort.signal });
+    const giveUp = Date.now() + 5_000;
+    while (!existsSync(join(workDir, "started")) && Date.now() < giveUp) await Bun.sleep(20);
+    expect(existsSync(join(workDir, "started"))).toBe(true);
+    abort.abort();
+    const r = await run;
+    expect(r.exitCode).not.toBe(0);
+    expect(r.ms).toBeLessThan(1_500);
+    await Bun.sleep(1_800);
+    expect(existsSync(join(workDir, "survived"))).toBe(false);
+  });
+
   test("output is capped while it is read", async () => {
     const r = await script("loud.sh", "/usr/bin/head -c 5000000 /dev/zero; echo done >&2\n", { maxOutput: 100 });
     expect(r).toMatchObject({ exitCode: 0, truncated: true, timedOut: false, stderr: "done\n" });

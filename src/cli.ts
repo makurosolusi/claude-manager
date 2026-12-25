@@ -65,7 +65,10 @@ export async function run(argv: string[]): Promise<number> {
   const { tryUnknown, withTry } = await import("./guide/guide.hint.ts");
   const command = commands.find((c) => c.name === cmd);
   if (!command) throw new CliError(`unknown command "${cmd}". Run "${BIN} --help".\nTry: ${tryUnknown(commands, cmd, rest)}`);
-  if (rest.includes("-h") || rest.includes("--help")) {
+  // A tool's own arguments follow `--` and are its own. Only `tools`: the protection guard (policy.three.ts) takes a
+  // help flag anywhere to mean nothing changes, so every other command must keep that true.
+  const tail = command.name === "tools" ? rest.indexOf("--") : -1;
+  if ((tail < 0 ? rest : rest.slice(0, tail)).some((w) => w === "-h" || w === "--help")) {
     console.log(command.usage);
     return 0;
   }

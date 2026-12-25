@@ -185,6 +185,8 @@ describe("hostCall timeouts", () => {
       model: 10_000, "changes.undo": 60_000, // an undo snapshots a big tree twice
       "claude.update": 240_000, // the updater (180 s cap), then the host's and the other installs' version reads, each with a retry
       "claude.recheck": 60_000, // a version read and its retry, then the other installs' reads with theirs
+      "claude.newest.undo": 60_000, // ends in the same recheck
+      "tools.run": 610_000, "tools.test": 610_000, // a tool's longest `timeoutS`, or a whole test (600 s), plus a margin
       "telegram.photo": 100_000, // up to two 45 s uploads (sendPhoto, then the sendDocument retry)
       "telegram.video": 100_000, // a `browser record` clip, same upload path (974ce0f3)
       "telegram.nodes.link": 60_000, "telegram.nodes.unlink": 60_000, // one 30 s ssh call per remote, in parallel

@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { maskText } from "../claude/secret.mask.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
+import { realPath } from "../storage/path.real.ts";
 import { gitQuick } from "../tasks/tasks.git.ts";
 import { DOC_BYTES_MAX } from "../tasks/tasks.types.ts";
 
@@ -44,7 +45,7 @@ export function statDoc(realRoot: string, rel: string): { mtime: number; size: n
   if (isSecretPath(rel)) return null;
   let real: string;
   try {
-    real = realpathSync(join(realRoot, rel));
+    real = realPath(join(realRoot, rel));
   } catch (err) {
     if (["ENOENT", "ENOTDIR", "ELOOP"].includes((err as NodeJS.ErrnoException).code ?? "")) return null;
     throw new Error(`resolve ${rel} in ${realRoot}: ${(err as Error).message}`, { cause: err });

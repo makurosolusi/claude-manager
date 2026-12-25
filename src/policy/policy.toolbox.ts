@@ -34,6 +34,9 @@ function braces(word: string): string[] {
 const couldBe = (segment: string, name: string) =>
   segment === name || (/[*?[]/.test(segment) && !(/^[*?[]/.test(segment) && name.startsWith(".")) && new Bun.Glob(segment).match(name));
 
+/** The host's history hashes (toolbox.history.state.ts) and the temp name their atomic write takes: part of the store. */
+const isStateFile = (name: string) => couldBe(name, "toolbox-history.json") || /^\.cm-.*(?:\.tmp$|[*?[])/.test(name);
+
 /** Whether `path` can name the store (or something in it) or the state folder as a whole; without case (`underState`). */
 function place(path: string, cwd?: string, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): "store" | "state" | null {
   const low = (s: string) => s.toLowerCase();
@@ -47,7 +50,9 @@ function place(path: string, cwd?: string, home = process.env.HOME || homedir(),
     const want = p.join(low(dir), "toolbox").split(p.sep);
     const have = p.join(low(dir), rel).split(p.sep);
     const deep = have.indexOf("**");
-    if (!have.slice(0, deep < 0 ? want.length : Math.min(deep, want.length)).every((s, i) => couldBe(s, want[i]!))) continue;
+    const parent = want.slice(0, -1);
+    if (have.length === want.length && parent.every((s, i) => couldBe(have[i]!, s)) && isStateFile(have.at(-1)!)) return "store";
+    if(!have.slice(0, deep < 0 ? want.length : Math.min(deep, want.length)).every((s, i) => couldBe(s, want[i]!))) continue;
     if (deep >= 0 || have.length >= want.length) return "store";
     if (have.length === want.length - 1) found = "state";
   }
@@ -241,11 +246,15 @@ export interface ToolPermitFacts { verb: "run" | "test" | "propose"; words: stri
 export type ToolVerdict = { deny: string; rule: string } | { caps: Capability[]; permit?: ToolPermitFacts };
 
 const refuse = (rule: string, why: string): ToolVerdict => ({ deny: `claude-manager: ${why}`, rule: `agent:tool-${rule}` });
-const PLAIN = "run it as a command of its own: `claude-manager tools <verb> …` with plain words or simple quotes, no pipe, `&&`, redirect, variable or prefix, in the Bash tool.";
+const PLAIN = "run it as a command of its own: `claude-manager tools run|test|propose` with plain words or simple quotes, no pipe, `&&`, redirect, variable or prefix, in the Bash tool.";
 
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** As strict as the store's `isReach` (store.schema.ts), which the hook does not import: it pulls in the scrubbers. */
 const isReach = (r: unknown): r is ToolboxReach => {
-  const { project, network, secrets } = record(r);
-  return ["none", "read", "change"].includes(project as string) && typeof network === "boolean" && Array.isArray(secrets);
+  const { project, network, hosts, secrets } = record(r);
+  return ["none", "read", "change"].includes(project as string) && typeof network === "boolean"
+    && isTexts(hosts) && isTexts(secrets) && secrets.every((s) => /^[A-Za-z0-9_*-]{1,80}$/.test(s));
 };
 
 interface Version { version: number; sha256: string; reach: ToolboxReach }
@@ -283,7 +292,7 @@ function judgeStart(verb: "run" | "test", words: string[], fs: PolicyFs): ToolVe
   const head = words.slice(1, verb === "run" ? dash : words.length);
   const [id = "", flag, n] = head;
   const shaped = (verb === "test" || dash > 0) && (head.length === 1 || (head.length === 3 && flag === "--version" && /^[1-9]\d{0,8}$/.test(n!)));
-  const usage = verb === "run" ? "`claude-manager tools run <id> [--version n] -- <args>`" : "`claude-manager tools test <id> [--version n]`";
+  const usage = verb === "run" ? "`claude-manager tools run <id> [--version n] -- [args...]`" :"`claude-manager tools test <id> [--version n]`";
   if (!shaped || !ID_RE.test(id)) return refuse("usage", `use ${usage}.`);
   let found: Version | null;
   try {

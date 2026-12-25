@@ -24,9 +24,11 @@ export interface ToolRunInput {
   timeoutMs: number;
   /** Bytes kept of stdout and of stderr, each. */
   maxOutput: number;
+  /** Aborting ends the run. */
+  signal?: AbortSignal;
 }
 
-export type RefusedReason = "cannot-confine" | "already-confined" | "bad-input";
+export type RefusedReason = "cannot-confine" | "already-confined" | "bad-input" | "cancelled";
 
 export type ToolRunResult =
   /** `survivors`: pids of this run that could not be ended, normally none. */
