@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { installTinyDom, tinyBox }from "./tiny.dom.helpers.ts";
 import { GanttFrame } from "../src/web/components/gantt.frame.tsx";
 import { StateHistory } from "../src/web/components/gantt.history.tsx";
+import { MoreRows } from "../src/web/components/journey.timeline.view.tsx";
 import { GanttGroupRow, GanttSeen, ganttSeen, GanttTask, type GanttTaskProps }from "../src/web/components/gantt.row.tsx";
 import { PX_PER_DAY, windowOf } from "../src/web/lib/gantt.scale.ts";
 import { TABLE_DEFAULT_PX } from "../src/web/lib/gantt.table.width.ts";
@@ -248,6 +249,36 @@ describe("full screen", () => {
     expect(find(m.box as unknown as Node, "Full screen")).toBeUndefined();
     await m.done();
   });
+});
+
+test("Show more loads once each time it comes into view, never by itself after a failure", async () => {
+  const restore = installTinyDom();
+  const real = globalThis.IntersectionObserver;
+  let see = (_: boolean) => {};
+  globalThis.IntersectionObserver = class {
+    constructor(tell: (entries: { isIntersecting: boolean }[]) => void) { see = (isIntersecting) => tell([{ isIntersecting }]); }
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  let loads = 0;
+  const root = createRoot(tinyBox());
+  const show = (failed: boolean) => flushSync(() => root.render(createElement(MoreRows, { loading: false, failed, onMore: () => { loads++; } })));
+  show(false);
+  await Bun.sleep(20);
+  see(true);
+  see(true);
+  expect(loads).toBe(1);
+  see(false);
+  see(true);
+  expect(loads).toBe(2);
+  show(true);
+  see(false);
+  see(true);
+  expect(loads).toBe(2);
+  root.unmount();
+  await Bun.sleep(20);
+  globalThis.IntersectionObserver = real;
+  restore();
 });
 
 test("history lists the states and marks in words", () => {
