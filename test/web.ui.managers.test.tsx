@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EmptyState } from "../src/web/components/empty.state.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { EmptyState }from "../src/web/components/empty.state.tsx";
 import { InlineCode } from "../src/web/components/inline.code.tsx";
 import { RemotesFilterBar } from "../src/web/components/remotes.summary.tsx";
 import { remotesLine } from "../src/web/lib/remotes.view.ts";
@@ -21,6 +22,12 @@ describe("managers and remotes (phase C)", () => {
     expect(sessionTitle("  Fix cart  ", "abcdef123456")).toBe("Fix cart");
     expect(sessionTitle(null, "abcdef123456")).toBe("Untitled session abcdef12");
     expect(sessionTitle("", "abcdef123456")).toBe("Untitled session abcdef12");
+    setCurrentLang("id");
+    try {
+      expect(sessionTitle(null, "abcdef123456")).toBe("Sesi tanpa judul abcdef12");
+    } finally {
+      setCurrentLang("en");
+    }
   });
   test("the remotes line counts remotes and online ones, and blockers only when there are any", () => {
     expect(remotesLine({ remotes: 2, online: 1, unread: 0, blockers: 0 })).toBe("2 remotes · 1 online");

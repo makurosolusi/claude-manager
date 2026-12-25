@@ -13,13 +13,10 @@ export function ReasonLine({ r, canWrite, busy, onAction }: { r: Reason | null; 
   if (!r) return null;
   const text = <span className={cn("text-xs", REASON_TONE[r.tone])}>{r.text}</span>;
   return (
-    <span className="flex flex-wrap items-center gap-x-1.5">
+    <span className="flex min-w-0 flex-col items-start">
       {r.tip ? <Tooltip content={r.tip} focusable>{text}</Tooltip> : text}
       {r.action && canWrite && (
-        <>
-          <span aria-hidden className="text-xs text-muted-foreground">·</span>
-          <Button type="button" variant="link" size="xs" disabled={busy} onClick={() => onAction(r.action!)} className="h-auto p-0 max-sm:min-h-11">{r.action.label}</Button>
-        </>
+        <Button type="button" variant="link" size="xs" disabled={busy} onClick={() => onAction(r.action!)} className="h-auto p-0 text-left whitespace-normal max-sm:min-h-11">{r.action.label}</Button>
       )}
     </span>
   );

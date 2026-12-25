@@ -20,6 +20,8 @@ describe("header status words", () => {
     setCurrentLang("id");
     states.forEach((s, i) => expect(hostLabel(s)).not.toBe(english[i]));
     expect(hostLabel("stopped", true)).toBe("Berhenti");
+    expect([hostLabel("stopped"), hostLabel("down")]).toEqual(["Layanan latar berhenti", "Layanan latar mati"]);
+    expect(english).toContain("Background service stopped");
     expect([syncLabel("failed"), syncLabel("stalled", true)]).toEqual(["Sinkronisasi gagal", "Macet"]);
   });
 });

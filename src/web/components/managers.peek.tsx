@@ -1,8 +1,8 @@
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
-import type { ManagerRow } from "../../server/managers.types.ts";
+import type { HealthItem, ManagerRow } from "../../server/managers.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
-import { costText } from "@/components/managers.cells.tsx";
+import { costText, ReasonLine } from "@/components/managers.cells.tsx";
 import { liveWorkers } from "@/components/managers.list.tsx";
 import { managerFace, projectOf } from "@/components/managers.persona.ts";
 import { PEEK_SAY } from "@/components/managers.row.words.ts";
@@ -18,7 +18,10 @@ import { cn } from "@/lib/cn.ts";
 import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
+import { reasonOf } from "@/lib/managers.reason.ts";
+import type { RowCtl } from "@/lib/managers.row.use.ts";
 import type { UnifiedRow } from "@/lib/managers.unified.ts";
+import type { SelfWork } from "@/lib/selfwork.ts";
 
 const LINK = "rounded-sm text-sm underline underline-offset-4 outline-hidden max-sm:inline-flex max-sm:min-h-11 max-sm:items-center focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -32,10 +35,15 @@ interface Props {
   /** Live workers of the row's host manager, when known. */
   workers?: readonly WorkerView[];
   onClose: () => void;
+  /** The same signals and actions the list row uses, so both give the same reason and button. */
+  health?: Record<string, HealthItem>;
+  selfWork?: Record<string, SelfWork>;
+  ctl?: RowCtl;
+  canWrite?: boolean;
 }
 
 /** A manager at a glance without leaving the list: who it is, what it does now, who works for it, its team, and the way in. */
-export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
+export function ManagerPeek({ row: r, teams, workers, onClose, health, selfWork, ctl, canWrite = false }: Props) {
   const t = PEEK_SAY();
   if (!r) return <SidePanel open={false} title={t.manager} onClose={onClose}>{null}</SidePanel>;
   const f = managerFace(r.agent, r.name, teams, r.division);
@@ -43,11 +51,14 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
   const roster = f.team?.roster ?? [];
   const busy = new Set(live.filter((w) => w.status === "running").map((w) => w.type));
   const who = r.m ? callNameOf(r.m, f.nickname) : f.nickname;
+  const m = r.m;
+  const reason = m ? reasonOf(r.status, health?.[m.id], selfWork?.[m.id]) : r.status.reason ? { text: r.status.reason, tone: "muted" as const } : null;
   return (
     <SidePanel open title={who} description={f.line} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-6">
         <div className="flex flex-col gap-3">
-          <BotIdentity name={f.role} manager size="lg" label={who} line={r.status.reason} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
+          <BotIdentity name={f.role} manager size="lg" label={who} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
+          <ReasonLine r={reason} canWrite={canWrite && !!ctl} busy={!!m && ctl?.busyId === m.id} onAction={(a) => m && ctl?.health(m, a)} />
           <span className="flex flex-wrap items-center gap-2"><StatusDot r={r} /><TeamChip name={r.division} team={f.team} /><SourceBadge source={r.source} /></span>
         </div>
         <section aria-labelledby="peek-now" className="flex flex-col gap-2">

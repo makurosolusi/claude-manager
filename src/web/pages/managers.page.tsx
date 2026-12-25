@@ -86,6 +86,8 @@ export function ManagersPage({ since, range }: PageProps) {
         onAnswered={refreshInbox}
         onDismiss={onDismiss}
         budget={budget}
+        spentToday={spend.view?.state.spentTodayUsd}
+        spendFailed={!!spend.error}
         spent={spend.view?.state.perManager}
         workersOf={workersOf}
         settings={<AutopilotPopover readOnly={write.status !== "write"} />}

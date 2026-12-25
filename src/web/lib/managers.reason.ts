@@ -1,14 +1,8 @@
 import type { HealthItem } from "../../server/managers.types.ts";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
-import { doingTheWork, SELF_WORK_TIP, type SelfWork } from "./selfwork.ts";
+import { doingTheWork, selfWorkBadge, selfWorkTip, type SelfWork } from "./selfwork.ts";
 import type { RowStatus } from "./managers.status.ts";
 import { sayWarning } from "./host.say.ts";
-import { words } from "../../lang/lang.ts";
-
-const SAY = words(
-  { self: "Doing the work itself", tip: SELF_WORK_TIP },
-  { self: "Mengerjakannya sendiri", tip: "Manager sebaiknya melihat, lalu menyerahkan pengubahan dan pekerjaan panjang." },
-);
 
 export interface Reason {
   text: string;
@@ -29,8 +23,8 @@ const actionOf = (w: HealthItem): Reason["action"] => (w.primaryAction.verb === 
  */
 export function reasonOf(s: RowStatus, warn?: HealthItem, work?: SelfWork): Reason | null {
   const live = s.key === "working" || s.key === "idle" || s.key === "needs_you" || s.key === "stuck";
-  if (s.tone === "danger" && s.reason) return { text: s.reason, tone: "danger", ...(warn ? { action: actionOf(warn) } : {}) };
-  if (warn) return { text: sayWarning(warn).text,tone: warn.severity === "error" ? "danger" : "warning", action: actionOf(warn) };
-  if (live && work && doingTheWork(work)) return { text: SAY().self, tone: "warning", tip: SAY().tip };
+  if (s.tone === "danger" && s.reason && !(warn && s.healthFirst)) return { text: s.reason, tone: "danger", ...(warn ? { action: actionOf(warn) } : {}) };
+  if (warn) return { text: sayWarning(warn).text, tone: warn.severity === "error" ? "danger" : "warning", action: actionOf(warn) };
+  if (live && work && doingTheWork(work)) return { text: selfWorkBadge(), tone: "warning", tip: selfWorkTip() };
   return s.reason ? { text: s.reason, tone: s.tone === "warning" ? "warning" : "muted" } : null;
 }

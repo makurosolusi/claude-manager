@@ -2,11 +2,13 @@ import { Columns3 } from "lucide-react";
 import { Popover } from "@/components/ui/popover.tsx";
 import type { Density } from "@/lib/table.prefs.ts";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 
-const DENSITIES: { value: Density; label: string }[] = [
-  { value: "compact", label: "Compact 36px" },
-  { value: "comfortable", label: "Comfortable 44px" },
-];
+const SAY = words(
+  { view: "View", options: "View options", columns: "Columns", density: "Density", compact: "Compact 36px", comfortable: "Comfortable 44px" },
+  { view: "Tampilan", options: "Opsi tampilan", columns: "Kolom", density: "Kerapatan", compact: "Rapat 36px", comfortable: "Longgar 44px" },
+);
+const DENSITIES: readonly Density[] = ["compact", "comfortable"];
 
 export interface ColumnMenuProps {
   columns: { id: string; label: string; visible: boolean }[];
@@ -18,9 +20,10 @@ export interface ColumnMenuProps {
 /** "View" popover: column visibility checkboxes plus a row-density radio group. */
 export function ColumnMenu({ columns, onToggle, density, onDensity }: ColumnMenuProps) {
   const row = "flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-2 text-sm hover:bg-accent sm:min-h-8";
+  const t = SAY();
   return (
     <Popover
-      label="View options"
+      label={t.options}
       align="end"
       trigger={(p) => (
         <button
@@ -32,12 +35,12 @@ export function ColumnMenu({ columns, onToggle, density, onDensity }: ColumnMenu
           )}
         >
           <Columns3 aria-hidden className="size-4" />
-          View
+          {t.view}
         </button>
       )}
     >
       <fieldset className="p-1">
-        <legend className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Columns</legend>
+        <legend className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{t.columns}</legend>
         {columns.map((c) => (
           <label key={c.id} className={row}>
             <input type="checkbox" checked={c.visible} onChange={() => onToggle(c.id)} className="size-4 accent-primary" />
@@ -46,11 +49,11 @@ export function ColumnMenu({ columns, onToggle, density, onDensity }: ColumnMenu
         ))}
       </fieldset>
       <fieldset className="border-t p-1">
-        <legend className="px-2 py-1.5 text-xs font-medium text-muted-foreground">Density</legend>
+        <legend className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{t.density}</legend>
         {DENSITIES.map((d) => (
-          <label key={d.value} className={row}>
-            <input type="radio" name="cm-density" checked={density === d.value} onChange={() => onDensity(d.value)} className="size-4 accent-primary" />
-            {d.label}
+          <label key={d} className={row}>
+            <input type="radio" name="cm-density" checked={density === d} onChange={() => onDensity(d)} className="size-4 accent-primary" />
+            {t[d]}
           </label>
         ))}
       </fieldset>
