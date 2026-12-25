@@ -198,7 +198,7 @@ export abstract class RegistryConnection extends RegistryCondense {
 
   /** Remembers the turn for a failover resend, then writes it. */
   protected override sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
-    if (this.writingHis) this.expectWords(rec.id, text);
+    if (this.writingHis && !this.flushing) this.expectWords(rec.id, text); // a kept turn written ahead of his is not his
     super.sendLive(rec, live, text, uuid, app, images, tail);
     if (this.lastTurns.get(rec.id)?.uuid === uuid) return; // a kept message went under it (host.condense.ts), and is remembered
     this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}), ...(tail ? { tail } : {}) });
@@ -212,7 +212,7 @@ export abstract class RegistryConnection extends RegistryCondense {
 
   /** The turn's text as the prompt hook will see it, where the write changes it (brain, outage or condensing note). */
   protected override recordApp(rec: ManagerRecord, text: string): void {
-    if (this.writingHis) this.expectWords(rec.id, text);
+    if (this.writingHis && !this.flushing) this.expectWords(rec.id, text);
     super.recordApp(rec, text);
   }
 
