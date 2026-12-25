@@ -88,7 +88,15 @@ describe("the chat keeps its place while a turn runs", () => {
     expect(after[2]!.html).toContain("and this");
   });
 
-  test("an idle finished chat has no slot; a helper still working keeps one", () => {
+  test("the last rows never start at the size hint's height: a finished answer is laid out at once (T-1526)", () => {
+    const view = play([asked, { type: "message", msgId: "m1", text: "Found it.", toolUses: [] }]);
+    const html = textRow(draw(view)).html.replaceAll("&amp;", "&");
+    expect(html).toContain("[content-visibility:auto]");
+    expect(html).toContain("[contain:content]");
+    expect(html).toContain("[&:nth-last-child(-n+12)]:[content-visibility:visible]");
+  });
+
+  test("an idle finished chat has no slot;a helper still working keeps one", () => {
     const view = play([asked, { type: "message", msgId: "m1", text: "Done.", toolUses: [] }]);
     expect(slotOf(draw(view, { running: false }))).toBeUndefined();
     const helper = { taskId: "t1", type: "coder", status: "running", startedAt: "2026-12-05T10:00:00.000Z", description: "x", toolUseId: "tu1" } as WorkerView;

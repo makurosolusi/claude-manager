@@ -123,13 +123,24 @@ describe("new rows", () => {
     expect(w.anims.q).toBeUndefined();
     w.mover.stop();
   });
-  test("a row that only grows is followed instantly", () => {
+  const grow = (by: number, streamed: boolean) => {
     const w = world();
-    const a = w.row("a", 100), b = w.row("b", 200);
+    const a = w.row("a", 200), b = w.row("b", 300, 100, { streamed });
     w.mover.read(w.rows(a, b));
-    a.offsetTop = 40; b.offsetTop = 140; b.offsetHeight = 160;
+    a.offsetTop -= by; b.offsetTop -= by; b.offsetHeight += by;
     w.mover.settle(w.rows(a, b), { quiet: false });
-    expect(w.count()).toBe(0);
+    return w;
+  };
+  test("text being written that grows by a few lines is followed instantly", () => {
+    expect(grow(60, true).count()).toBe(0);
+    expect(grow(84, true).count()).toBe(0);
+  });
+  test("a block that arrives in a row glides, beside text being written too", () => {
+    for (const w of [grow(60, false), grow(150, true)]) {
+      expect(w.anims.a).toHaveLength(1);
+      expect(w.anims.b).toHaveLength(1);
+    }
+    expect(from(grow(150, true).anims.a![0]!)).toBe("translateY(150px)");
   });
   test("nothing above the view is measured", () => {
     const w = world();

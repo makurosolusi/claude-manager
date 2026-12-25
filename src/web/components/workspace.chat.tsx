@@ -55,9 +55,12 @@ import { planOf } from "@/lib/workspace.plan.ts";
 import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
 
+/** The last rows are always laid out: one that takes the place of a sent message or streamed text would start at the hint's height, and
+ *  the end of the chat would jump there and back. `contain` keeps them drawn like the others. */
+const ROW_END = "[contain:content] [&:nth-last-child(-n+12)]:[content-visibility:visible]";
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 // A row clips what hangs outside it (content-visibility), so one with a Reply button takes in the gap below, where the button stands.
-const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px] [@media(hover:hover)]:has-[[data-reply-button]]:-mb-6 [@media(hover:hover)]:has-[[data-reply-button]]:pb-6";
+const ROW = `group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px] ${ROW_END} [@media(hover:hover)]:has-[[data-reply-button]]:-mb-6 [@media(hover:hover)]:has-[[data-reply-button]]:pb-6`;
 
 /** Enough of his message to know it by in a screen reader's list of headings. */
 const HEAD_CHARS = 60;

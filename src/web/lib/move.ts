@@ -3,6 +3,8 @@
 
 /** A move this small (about one line of text) stays instant. */
 export const MIN_GLIDE_PX = 28;
+/** Text being written that grows by at most this much at once (about three lines) is followed line by line. */
+const TEXT_STEP_PX = 3 * MIN_GLIDE_PX;
 const RISE_PX = 8;
 const ORIGIN_MS = 1000;
 /** The blinking caret of text being written (StreamCaret): streamed text never fades. */
@@ -99,10 +101,10 @@ export function createMover(box?: () => HTMLElement | null) {
       // Earlier history is new too, but messages that were already there follow it.
       const lastNamed = pairs.findLastIndex((p) => p.old && p.s.named);
       const fresh = known < 0 ? [] : pairs.filter((p, i) => !p.old && i > known && i > lastNamed).map((p) => p.s);
-      const grew = pairs.some((p) => p.old && p.s.h > p.old.h);
+      const grown = pairs.flatMap(({ s, old }) => (old && s.h > old.h ? [{ s, by: s.h - old.h }] : []));
       const otherChange = fresh.length > 0 || gone.length > 0 || pairs.some((p) => p.old && (p.old.row !== p.s.row || p.s.h < p.old.h));
-      // A row that only grew is text being written: following it stays instant.
-      if (grew && !otherChange) return;
+      // Only text being written grew: following it stays instant. A block that arrives in a row (cards, tool steps) glides.
+      if (grown.length > 0 && !otherChange && grown.every(({ s, by }) => s.streamed && by <= TEXT_STEP_PX)) return;
       const limit = box?.()?.clientHeight ?? rows[0]?.parentElement?.clientHeight ?? Infinity;
       for (const { s, old } of pairs) {
         if (!old) continue;
