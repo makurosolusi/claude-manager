@@ -173,6 +173,7 @@ export function keepView(e: Entry): void {
   if (data === undefined) return;
   const key = identityOf(e.url);
   const next = { url: e.url, path: e.path, data, okAt: e.okAt ?? Date.now() };
+  if ((kept.get(key)?.okAt ?? 0) > next.okAt) return; // asked before what is held: it may be older
   if (JSON.stringify(next).length > MAX_ENTRY_BYTES) kept.delete(key);
   else kept.set(key, next);
   timer ??= setTimeout(() => { timer = undefined; void save(); }, SAVE_DELAY_MS);
@@ -200,16 +201,21 @@ export function clearView(): Promise<void> {
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-/** `inner`, keeping a copy of the good GET answers that may be kept: every reader of the API goes through window.fetch. */
+/** A write whose answer is what a read of the same URL gives. */
+const answersAsRead = (method: string, url: string) => method === "PUT" && url === "/api/workspace/sidebar";
+
+/** `inner`, keeping a copy of the good answers that may be kept: every reader of the API goes through window.fetch. */
 export function keepingFetch(inner: Fetch): Fetch {
   return async (input, init) => {
+    const asked = Date.now(); // answers are ordered by when they were asked for, not by when they arrive
     const res = await inner(input, init);
-    if (typeof input !== "string" || (init?.method ?? "GET") !== "GET" || !res.ok || !owner || !mayKeepUrl(input, paired)) return res;
+    const method = init?.method ?? "GET";
+    if (typeof input !== "string" || (method !== "GET" && !answersAsRead(method, input)) || !res.ok || !owner || !mayKeepUrl(input, paired)) return res;
     const path = input.split("?", 1)[0]!;
     res.clone().json().then(
-      (data: unknown) => keepView({ url: input, path, data, okAt: Date.now() }),
+      (data: unknown) => keepView({ url: input, path, data, okAt: asked }),
       (err: unknown) => {
-        if (!init?.signal?.aborted) console.warn(`last view: GET ${path} was not kept: ${String(err)}`);
+        if (!init?.signal?.aborted) console.warn(`last view: ${method} ${path} was not kept: ${String(err)}`);
       },
     );
     return res;

@@ -75,6 +75,23 @@ test("a chat text or a secret path never lands in storage", async () => {
   expect((store.record as { entries: { url: string }[] }).entries.map((e) => e.url)).toEqual(["/api/agent-use"]);
 });
 
+test("an answer asked for earlier never replaces a newer one, and a saved sidebar is kept", async () => {
+  const store = memory();
+  await restoreView(boot, 100, store);
+  let late = (_: Response) => {};
+  const older = keepingFetch(() => new Promise((resolve) => { late = resolve; }))("/api/tiers");
+  await Bun.sleep(5);
+  await keepingFetch(async () => Response.json({ days: 2 }))("/api/tiers");
+  late(Response.json({ days: 1 }));
+  await older;
+  const doc = { v: 1, order: [], chatOrder: {}, member: {}, pins: [], pinnedChats: ["new-pin"], hidden: [], alias: {}, removed: [], seen: {}, groups: [] };
+  await keepingFetch(async () => Response.json({ doc, etag: "e" }))("/api/workspace/sidebar", { method: "PUT" });
+  await saved();
+  const entries = (store.record as { entries: { url: string; data: unknown }[] }).entries;
+  expect(entries.find((e) => e.url === "/api/tiers")!.data).toEqual({ days: 2 });
+  expect(entries.find((e) => e.url === "/api/workspace/sidebar")!.data).toMatchObject({ doc: { pinnedChats: ["new-pin"] } });
+});
+
 test("what was kept is shown after a reload, until it is read again", async () => {
   const store = memory();
   await restoreView(boot, 100, store);
