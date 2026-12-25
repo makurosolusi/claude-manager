@@ -53,7 +53,7 @@ import { BLOCKED_PREFIX, blockedReason, messagesById, type ChatState } from "@/l
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
 import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
-import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
+import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply } from "@/lib/workspace.turn.ts";
 
 /** The last rows are always laid out: one that takes the place of a sent message or streamed text would start at the hint's height, and
  *  the end of the chat would jump there and back. `contain` keeps them drawn like the others. */

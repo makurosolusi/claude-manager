@@ -14,6 +14,7 @@ import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
 import { ActivityStrip, jumpToDelegation } from "@/components/workspace.activity.tsx";
 import type { ComposerInsert } from "@/components/workspace.composer.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
+import { Appear } from "@/components/workspace.journey.presence.tsx";
 import { JourneyCard } from "@/components/workspace.journey.tsx";
 import { LeftToast } from "@/components/workspace.next.chat.tsx";
 import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
@@ -26,6 +27,7 @@ import type { ChangesState } from "@/lib/workspace.changes.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { speakerName } from "@/lib/workspace.persona.ts";
+import { orderJourneys } from "@/lib/workspace.journey.ts";
 import { botsOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
 import { headTitle } from "@/lib/workspace.title.ts";
 import { withAnchors } from "@/lib/workspace.turn.ts";
@@ -84,15 +86,16 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
         {/* Always mounted: whatever comes or goes above the chat, the text being read keeps its place. */}
         <div ref={scroll.aboveRef}>
-          {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}
-          {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
-          {(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+          <Appear>{m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
+          <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
+          <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
             {locator.note && <span>{locator.note}</span>}
             {locator.back && <button type="button" onClick={locator.back} className={NOTE_BTN}>{SAY().back}</button>}
             <button type="button" onClick={locator.clearNote} className={NOTE_BTN}>{SAY().dismiss}</button>
-          </p></div>}
-          {!facts.empty && !facts.startup && board.board?.journeys?.length ? <div className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} topics={board.board.topics} hidePaths={hidePaths} onAnswer={data.fold.write} onAsk={data.fold.write} onShown={data.setCardShown}
-            team={facts.joined ? { word: slimLabel(workingNow(workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div> : null}
+          </p></div>}</Appear>
+          {/* The board is read after the chat is drawn: what it first says was already so, and does not move in. */}
+          <Appear ready={board.board !== null}>{!facts.empty && !facts.startup && orderJourneys(board.board?.journeys).length > 0 && <div className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board!.journeys} topics={board.board!.topics} hidePaths={hidePaths} onAnswer={data.fold.write} onAsk={data.fold.write} onShown={data.setCardShown}
+            team={facts.joined ? { word: slimLabel(workingNow(workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div>}</Appear>
         </div>
         <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
         {!readOnly && <AddressCard key={id} answers={chat.messages.filter((x) => x.role === "assistant").length} />}

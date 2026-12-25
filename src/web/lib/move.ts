@@ -128,6 +128,18 @@ export function createMover(box?: () => HTMLElement | null) {
   };
 }
 
+/** `el`, just drawn, comes in from slightly above. */
+export function fadeIn(el: HTMLElement): void {
+  const ms = motionMs("--motion-enter");
+  if (ms) el.animate([{ opacity: 0, transform: `translateY(${-RISE_PX}px)` }, { opacity: 1, transform: "translateY(0px)" }], { duration: ms, easing: easing() });
+}
+
+/** Fades `el` out before it is removed, and holds it unseen until then; null when nothing moves. */
+export function fadeOut(el: HTMLElement): Animation | null {
+  const ms = motionMs("--motion-enter");
+  return ms ? el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: easing(), fill: "forwards" }) : null;
+}
+
 /** `el` flies from the rect `from` to where it stands; `scale` also grows it from that rect's width. */
 export function flyFrom(el: HTMLElement, from: DOMRect | null, o: { scale?: boolean } = {}): void {
   const ms = from ? motionMs("--motion-layout") : 0;
