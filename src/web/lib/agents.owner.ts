@@ -150,6 +150,10 @@ export function statusText(r: Pick<AgentRow, "kind" | "source" | "status" | "den
   return { word: "Active", why: null };
 }
 
+const STATUS_KEY = { Active: "enabled", Off: "disabled", Unknown: "unknown" } as const;
+/** Status filter value of a row: the badge's word, so the filter, its counts and the cards cannot disagree. */
+export const statusKey = (r: Parameters<typeof statusText>[0]) => STATUS_KEY[statusText(r).word];
+
 export interface Answer { yes: boolean; why: string }
 /** "no, because it is part of Claude Code." */
 export const answerText = (a: Answer): string => SAY().answer(a.yes, a.why);

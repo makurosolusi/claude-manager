@@ -1,6 +1,7 @@
 import { BUILTIN_AGENT_INFO } from "../../roles/roles.builtins.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { pinTier, TIER_ALIAS } from "@/lib/agents.hierarchy.ts";
+import { statusKey } from "@/lib/agents.owner.ts";
 import { runClientTable, type ClientTableOptions, type ClientTableResult, type ClientTableState } from "@/lib/table.client.ts";
 import { NO_GROUP, type TableSpec } from "@/lib/table.query.ts";
 import { words } from "../../lang/lang.ts";
@@ -26,7 +27,7 @@ export const TIER_NONE = "none";
 const KINDS = ["preset", "custom", "external"] as const;
 const TIERS = ["think", "work", "basic", TIER_PINNED, TIER_NONE] as const;
 const SCOPES = ["user", "project", "both", "none"] as const;
-const STATUSES = ["enabled", "disabled"] as const;
+const STATUSES = ["enabled", "disabled", "unknown"] as const;
 /** Source facet values (labels and the row mapping live in agents.facets.ts). */
 export const AGENT_SOURCES = ["preset", "yours", "market", "plugin", "builtin", "external"] as const;
 
@@ -54,7 +55,7 @@ export function scopeKey(r: Pick<AgentRow, "scopes">): string {
 /** Search, facet and sort accessors for agents; search covers name, description and tools. */
 export const agentTableOptions: ClientTableOptions<AgentRow> = {
   text: (r) => [r.name, r.description ?? "", ...(r.tools ?? [])].join(" "),
-  facets: { kind: (r) => r.kind, tier: tierKey, scope: scopeKey, status: (r) => r.status },
+  facets: { kind: (r) => r.kind, tier: tierKey, scope: scopeKey, status: (r) => statusKey(r) },
   sort: {
     name: (r) => r.name,
     requests: (r) => r.usage.requests,
