@@ -81,7 +81,7 @@ test("a backed-up socket loses browser frames, never the socket, its terminal or
   cleanups.push(host.stop);
   const session = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, "127.0.0.1", 1) };
   const hub = createManagersHub(session, 1, { browser: { deps: () => rig.deps, scanMs: 50, reapMs: SLOW } });
-  cleanups.push(() => hub.stop());
+  cleanups.push(() => (hub.stop(), hub.broker.settled())); // like the fixture's: its `stream disable` ends before the rig goes
   const buffered = { bytes: 0 };
   const slow = slowSocket(buffered);
   const say = (f: Frame) => hub.websocket.message!(slow.ws, JSON.stringify(f));
