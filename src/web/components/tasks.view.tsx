@@ -146,7 +146,6 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
     return known && workspaceHref(known.id, undefined, { ...paramsOf({ ...DEFAULT_FILTERS, mode: "timeline" }), ...rangeParams(range) });
   };
   // Insights (Last activity, Analytics) is one closed line until opened, so the board starts near the top.
-  const [insights, setInsights] = useState(loadInsightsOpen);
   const say = SAY();
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
@@ -169,9 +168,9 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}
       {!timeline && !needs && f.tab !== "docs" && t.items.length > 0 && (
-        // `toggle` does not bubble, so the wrapper listens on the way down.
-        <div className="shrink-0" onToggleCapture={(e) => { const open = (e.target as HTMLDetailsElement).open; setInsights(open); saveInsightsOpen(open); }}>
-          <PanelSection title={say.insights} collapsible defaultOpen={insights}>
+        // A click (or Enter) on the summary arrives before the browser flips it, so what is remembered is the opposite of now.
+        <div className="shrink-0" onClickCapture={(e) => { const s = (e.target as Element).closest("summary"); if (s) saveInsightsOpen(!(s.parentElement as HTMLDetailsElement).open); }}>
+          <PanelSection title={say.insights} collapsible defaultOpen={loadInsightsOpen()}>
             <LastActivity rows={activity} />
             <AnalyticsStrip project={f.thisProject ? root?.id : undefined} visible={f.visibleOnly === true} now={now} rev={t.items.length}
               links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
