@@ -17,6 +17,7 @@ import { fullSuiteDeny } from "./policy.fullsuite.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath, readsVaultAfterCd } from "./policy.vault.ts";
 import { forgesOwnerRule, ownerRuleDeny } from "./policy.brain.ts";
+import { isToolStore, judgeToolbox, shellWritesStore, storeDeny } from "./policy.toolbox.ts";
 import { answersApproval, changesProtection, deletesFolder, isBrainStore, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
@@ -84,9 +85,21 @@ function editsProtection(fs: PolicyFs, paths: string[], cwd: string | undefined,
 
 const pathsOf = (ti: Record<string, unknown>) => PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string");
 
-/** An Edit or Write to the files the owner's rules rest on. */
-const editsBrainStore = (input: HookInput, tool: string, fs: PolicyFs): boolean =>
-  Object.hasOwn(TOOL_CAP, tool) && TOOL_CAP[tool] === "edit" && isRecord(input.tool_input) && editsProtection(fs, pathsOf(input.tool_input), absDir(input.cwd), isBrainStore);
+/** An Edit or Write to a store no agent writes: the owner's rules (`isBrainStore`), the toolbox (`isToolStore`). */
+const editsStore = (input: HookInput, tool: string, fs: PolicyFs, is: typeof isBrainStore): boolean =>
+  Object.hasOwn(TOOL_CAP, tool) && TOOL_CAP[tool] === "edit" && isRecord(input.tool_input) && editsProtection(fs, pathsOf(input.tool_input), absDir(input.cwd), is);
+
+/** Each path resolved once, so two checks of one Edit cost no second disk read. */
+function onceRealpath(fs: PolicyFs): PolicyFs {
+  const seen = new Map<string, string | null>();
+  return {
+    readText: fs.readText,
+    realpath: (p) => {
+      if (!seen.has(p)) seen.set(p, fs.realpath(p));
+      return seen.get(p)!;
+    },
+  };
+}
 
 /** What one call touches, read from the tool name and input. */
 function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capability[] {
@@ -170,7 +183,9 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
     if (!main && writesByShell(input) && !usesOwnerChannel(input, { photo: main, callsOnly: true })) return workerWriteDeny(row);
     return ownerChannelDeny(row);
   }
-  if (editsBrainStore(input, tool, fs) || forgesOwnerRule(input, absDir(input.cwd))) return ownerRuleDeny(row); // agents and workers alike, every protection level (T-1152)
+  const storeFs = onceRealpath(fs);
+  if (editsStore(input, tool, storeFs, isBrainStore) || forgesOwnerRule(input, absDir(input.cwd))) return ownerRuleDeny(row); // agents and workers alike, every protection level (T-1152)
+  if (editsStore(input, tool, storeFs, isToolStore) || shellWritesStore(input, absDir(input.cwd))) return storeDeny(row); // the same for the toolbox (T-1434)
   const conn = connectionGuard(input, row, main, fs, env); // the owner's token list: every protection level, nothing lifts it
   if (conn) return conn;
   const full = fullSuiteDeny(input, row, fs, env); // the owner's rule: the full suite runs only in CI or on their order (test --full)
@@ -178,9 +193,12 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const scope = briefScopeDeny(input, row); // the owner's rule: a testing brief names its scope (tests stay on the changed feature)
   if (scope) return scope;
   if (!main && writesByShell(input)) return workerWriteDeny(row); // after the specific guards, so their rule names win
+  const toolbox = judgeToolbox(input, main, fs); // who may start which tool, every protection level
+  if (toolbox && "deny" in toolbox) return { decision: "deny", row, cap: null, rule: toolbox.rule, reason: toolbox.deny };
   let caps: Capability[];
   try {
     caps = touches(input, snap, fs);
+    if (toolbox) caps.push(...toolbox.caps); // the tool's declared reach on top of the caller's own shell
   } catch (err) {
     // A broken check decides nothing, except an owner Deny that needs no check.
     const own = SHELL_TOOLS.includes(tool) ? "shell" : tool.startsWith("mcp__") ? "mcp" : TOOL_CAP[tool];

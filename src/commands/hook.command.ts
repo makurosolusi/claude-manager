@@ -10,6 +10,7 @@ import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { noteTaskStop } from "../policy/heartbeat.stop.ts";
 import { drainResult } from "../policy/policy.drain.ts";
 import { decideInProcess } from "../policy/policy.eval.process.ts";
+import { judgedPermit, type ToolPermitFacts } from "../policy/policy.toolbox.ts";
 import { type AuditDetail, auditDetail, readLogDetail } from "../policy/audit.detail.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
 import { governorResult } from "../policy/worker.governor.ts";
@@ -53,6 +54,17 @@ function managerHasAlerts(input: HookInput): boolean {
   } catch {
     return false; // an unreadable queue counts as none here; the next hook asks again
   }
+}
+
+/** The one-use permit the host claims for an allowed `tools run|test|propose`; without a known caller there is none. */
+function leavePermit(permits: typeof import("../toolbox/toolbox.permit.ts"), input: HookInput, { words, ...facts }: ToolPermitFacts): void {
+  const managerId = beatKey(input, process.env);
+  const { session_id: session, cwd, agent_id: agentId, agent_type: agentType } = input;
+  if (!managerId || typeof session !== "string" || typeof cwd !== "string") return;
+  permits.writePermit({
+    v: 1, session, managerId, cwd, ...facts, argvHash: permits.argvHash(words), at: new Date().toISOString(),
+    ...(typeof agentId === "string" ? { agentId } : {}), ...(typeof agentType === "string" ? { agentType } : {}),
+  });
 }
 
 /**
@@ -103,7 +115,14 @@ export async function runPreToolUse(): Promise<number> {
   // A browser outside `claude-manager browser`: ad-hoc browsing is denied; a project's own Playwright test run is a notice (allowed, flagged, with a note).
   const flagged = attempt("browser guard", () => outOfBandResult(input));
   const tokens = attempt("helper size", () => helperTokens(input));
-  const result = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null) ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
+  const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null);
+  const result = early ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
+  // Only a call the policy itself let through: a crashed check, or an answer from before it, leaves no permit.
+  const tool = !early && result && result.decision !== "deny" ? judgedPermit(input) : undefined;
+  if (tool) {
+    const permits = await import("../toolbox/toolbox.permit.ts").then((m) => () => m, (err: unknown) => (): never => { throw err; });
+    attempt("toolbox permit", () => leavePermit(permits(), input, tool));
+  }
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
   if (result?.decision !== "deny" && (input.tool_name === "Agent" || input.tool_name === "Task")) {
