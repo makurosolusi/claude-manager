@@ -20,6 +20,8 @@ export const REFUSED_STATUSES: ReadonlySet<number> = new Set([HTTP_UNAUTHORIZED,
 
 /** Claude Code's own retries of a 429 on the same connection (with its backoff) that never mark it: transient first. */
 export const RATE_RETRIES_BEFORE_MARK = 1;
+/** A retry Claude Code waits longer for than this (a quota's retry-after) is no short backoff: acted on at once. */
+export const RATE_SHORT_WAIT_MS = 60_000;
 
 /**
  * 401/403s on one entry whose check still went through (the ping's default model works, the chat's model is refused)
@@ -51,4 +53,4 @@ export function failureOf(ev: UiEvent, resetsAt?: string): SeenFailure | null {
 
 /** True while a 429 is still within Claude Code's first short retries on the same connection: not a failure to act on yet. */
 export const retryingSameConnection = (ev: UiEvent, seen: SeenFailure): boolean =>
-  seen.failure.kind === "rate_limit" && ev.type === "retry" && ev.attempt <= RATE_RETRIES_BEFORE_MARK;
+  seen.failure.kind === "rate_limit" && ev.type === "retry" && ev.attempt <= RATE_RETRIES_BEFORE_MARK && !(ev.delayMs > RATE_SHORT_WAIT_MS);

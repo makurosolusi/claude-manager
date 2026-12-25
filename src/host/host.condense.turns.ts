@@ -7,6 +7,8 @@ import { TOO_LONG_RE } from "./turn.error.classify.ts";
 
 /** For a turn that was refused after it had begun to work: it is never sent again. One line, left out by the chat page like the note above. */
 export const GO_ON = "[claude-manager] This chat's memory was full in the middle of your last turn, so the app tidied it (app reminder, not an owner order). Check what is already done, do not do it twice, and go on; answer the owner's last message if it has no answer yet.";
+/** Stands for a turn of the app the connection refused: the turn itself is in the chat already. */
+export const ANSWER_ABOVE = "[claude-manager] The Claude connection refused your last turn, not because of its size. It is above in this chat: do it now (app reminder, not an owner order).";
 /** Longest text Claude Code's own "too long" line has: a longer one that says so is the model talking. */
 const REFUSAL_CHARS = 300;
 

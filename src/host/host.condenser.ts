@@ -3,6 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { ownCondensing } from "../gateway/gateway.env.ts";
 import { carryPath } from "../policy/carry.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { DEFAULT_CONTEXT_WINDOW } from "../server/context.window.ts";
 import { answerUnderway, openWorkOf } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { COMES_BACK, QUIET_MS } from "./host.condense.ts";
@@ -45,6 +46,11 @@ export function carriedRefs(path: string, at: number): Set<string> {
 /** Rounds of condensing and moving on for one refused message; after that it waits for his next one. */
 const REPAIRS_MAX = 3;
 const TOO_LONG = "The conversation is too long for the model's context window.";
+const REFUSED = "The Claude connection refused the request.";
+/** A chat holding less than this fits the smallest window there is, so "too long" is not about its size. */
+const SMALL_TOKENS = DEFAULT_CONTEXT_WINDOW / 2;
+/** Rough size of waiting text, which the last count does not hold yet. */
+const CHARS_PER_TOKEN = 4;
 
 /** What only the host's task store and the hand-over know (chat.next.ts gives them at start). `next`: the chat goes on in a new one, everything along. */
 export interface CondenseDesk { db: Database; next: (id: string) => Promise<ManagerRecord> }
@@ -105,6 +111,7 @@ export class Condenser implements CondenseHooks {
     this.repairing.add(id);
     const { reg, log } = this.d;
     try {
+      if (reg.refusalRoute()?.holds(id)) return; // the connection switch sends it
       if ((reg.repairOf(id)?.failed ?? 0) >= REPAIRS_MAX) return this.giveUp(id);
       const done = await this.round(id).catch((err: unknown) => (log(`manager ${id}: looking after its refused message failed: ${msg(err)}`), "failed" as const));
       if (done === "stopped") return this.giveUp(id);
@@ -112,7 +119,7 @@ export class Condenser implements CondenseHooks {
       const failed = (reg.repairOf(id)?.failed ?? 0) + 1;
       reg.noteRepair(id, { failed, at: this.now() + QUIET_MS, condensed: undefined });
       if (failed >= REPAIRS_MAX) return this.giveUp(id);
-      this.tell(id, `${TOO_LONG} Your message is kept; the app tries again by itself in a quiet moment`, "ignore");
+      this.tell(id, `${this.what(id)} Your message is kept; the app tries again by itself in a quiet moment`, "ignore");
     } finally {
       this.repairing.delete(id);
     }
@@ -132,11 +139,12 @@ export class Condenser implements CondenseHooks {
     if (rec?.resumeAt) return "busy"; // the crash resume brings it back
     if (this.stopped(id)) return "stopped";
     if (paused(id)) return "busy";
+    if (this.notAboutSize(id)) return this.elsewhere(id);
     if (rec!.pid === null) await reg.resume(id); // put to sleep meanwhile
     if (!reg.repairOf(id)?.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX) {
       const run = await reg.condense(id, () => !paused(id), true);
       if (!run) return "busy";
-      log(`manager ${id}: the conversation was refused as too long; condensing its memory`);
+      log(`manager ${id}: the conversation was refused as too long; condensing its memory (known tokens ${reg.condenseTokens(id) ?? "unknown"}, small under ${SMALL_TOKENS})`);
       const ok = await run.ended;
       if (!ok && this.stopped(id)) return "stopped";
       if (!ok) log(`manager ${id}: condensing failed; going on in a new chat`);
@@ -155,13 +163,55 @@ export class Condenser implements CondenseHooks {
     return "done";
   }
 
+  /**
+   * Evidence that "too long" is wrong: it was decided already, the chat was just condensed, this is a new chat's first prompt, or it is
+   * known to hold little. An unknown size alone proves nothing: condensing is tried then.
+   */
+  private notAboutSize(id: string): boolean {
+    const { reg } = this.d;
+    const k = reg.repairOf(id)!;
+    if (k.away || k.moved || k.condensed === "spent" || reg.list().find((m) => m.id === id)?.takesOver) return true;
+    const tokens = reg.condenseTokens(id);
+    const waiting = k.turns.reduce((n, t) => n + (t.sent ? 0 : t.text.length), 0) / CHARS_PER_TOKEN;
+    return tokens !== undefined && tokens + waiting < SMALL_TOKENS;
+  }
+
+  /** Not about size: the connection failover switches or waits and sends it; without one it waits here and goes as it is. */
+  private async elsewhere(id: string): Promise<"done" | "busy"> {
+    const { reg, log } = this.d;
+    await Promise.resolve(); // the refused turn is still being recorded
+    const k = reg.repairOf(id);
+    if (!k) return "done";
+    if (k.away === "wait") {
+      if (this.now() < k.at) return "busy";
+      if (reg.list().find((m) => m.id === id)?.pid === null) await reg.resume(id);
+      reg.noteRepair(id, { away: "gone" });
+      log(`manager ${id}: ${await reg.resendRefused(id)} refused message(s) sent again`);
+      return "done";
+    }
+    const tokens = reg.condenseTokens(id) ?? "unknown";
+    reg.shortenRefused(id);
+    reg.noteRepair(id, { away: "gone", failed: k.failed + 1, at: this.now() + QUIET_MS });
+    const moved = !!reg.refusalRoute()?.refused(id);
+    log(`manager ${id}: refused as too long, not about size (known tokens ${tokens}, small under ${SMALL_TOKENS}); ${moved ? "connection failover" : "waiting to send it again"}`);
+    if (!moved) {
+      reg.noteRepair(id, { away: "wait" });
+      this.tell(id, `${REFUSED} Your message is kept; the app waits and sends it again by itself`, "ignore");
+    }
+    return "done";
+  }
+
+  private what(id: string): string {
+    return this.d.reg.repairOf(id)?.away ? REFUSED : TOO_LONG;
+  }
+
   private giveUp(id: string): void {
     const { reg, log } = this.d;
     if (!reg.keepsRefused(id) || !reg.list().some((m) => m.id === id)) return;
     log(`manager ${id}: its refused message is kept and goes with the next one`);
     reg.noteRepair(id, { gaveUp: true });
     reg.showRefused(id);
-    this.tell(id, `${TOO_LONG} Your message is kept and goes with your next one`, "owner");
+    this.tell(id, `${this.what(id)} Your message is kept and goes with your next one`, "owner");
   }
 
   private tell(id: string, message: string, next: "ignore" | "owner"): void {

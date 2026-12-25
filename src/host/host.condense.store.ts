@@ -34,6 +34,8 @@ export interface KeptChat {
   condensed?: "fresh" | "spent";
   /** This chat was made for a refused message: it must not make another one. */
   moved?: true;
+  /** The refusal was not about size. "wait": they go again as they are at `at`; "gone": a connection switch or a resend has them. */
+  away?: "wait" | "gone";
   /** The host gave up; the messages go with the next turn. */
   gaveUp?: true;
   /** When it was last condensed, by whomever, until its carry-over was checked. */

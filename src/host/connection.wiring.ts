@@ -17,6 +17,7 @@ import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { reapplyAll } from "../install/install.service.ts";
 import { fileWatchStore, modelsTick, type WatchDeps, type WatchStore } from "./connection.models.watch.ts";
+import type { RefusalRoute } from "./host.condense.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";
@@ -169,6 +170,8 @@ export function wireConnections(reg: ManagerRegistry, o: {
   };
   const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, facts, topUntil, store: o.alertStore ?? fileAlertStore(), log: o.log });
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
+  failover.useKept({ keeps: (id) => reg.keepsRefused(id), send: async (id) => (await reg.resume(id), reg.resendRefused(id)) });
+  (reg as unknown as { useRefusalRoute?: (r: RefusalRoute) => void }).useRefusalRoute?.({ refused: (id) => failover.refusedTooLong(id), holds: (id) => failover.holds(id) });
   failover.boot(); // chats a previous host run stopped for a switch
   // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once; an entry
   // above the current one (Claude back after a failover) takes every chat back after its turn, told through the outage
