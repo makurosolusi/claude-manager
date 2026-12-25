@@ -86,7 +86,7 @@ export const GanttRow = memo(function GanttRow({ bar, taskId, step, open, select
             <span title={barStateWord(bar)} className={cn("flex shrink-0", TONE_CLASSES[timelineTone(bar.state)].text)}><Icon aria-hidden className="size-3.5" /></span>
             <button type="button" data-gantt-name title={name} aria-label={barText(name, bar)} aria-expanded={onOpen || step ? undefined : !!open}
               onClick={() => (onOpen ? onOpen(bar) : !step && onToggle(taskId, !open))} onKeyDown={keys}
-              className={cn("h-7 min-w-0 flex-1 cursor-pointer truncate rounded text-left hover:bg-surface-hover", step ? "text-muted-foreground" : "text-sm font-medium", FOCUS)}>{name}</button>
+              className={cn("h-7 min-w-0 flex-1 scroll-mt-16 cursor-pointer truncate rounded text-left hover:bg-surface-hover",step ? "text-muted-foreground" : "text-sm font-medium", FOCUS)}>{name}</button>
             {onAsk && <Button type="button" size="xs" variant="outline" className="shrink-0 px-1.5" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(bar.id, bar.title); onAsk(bar); }}>{REQUEST_WORDS().ask}</Button>}
           </span>
           <span data-cell="start" title={start === null ? startWord : full(start)} className={C.start}><span className="line-clamp-2 leading-3.5">{start === null ? startWord : shortDay(start)}</span></span>

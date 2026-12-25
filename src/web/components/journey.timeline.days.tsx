@@ -1,17 +1,26 @@
 // The timeline on a narrow screen: under each day what changed that day, newest day first. No bars, no sideways scrolling.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
-import type { TimelineRow } from "../../tasks/timeline.types.ts";
-import { closingOf, STATE_ICON, StateLine, type TimelineContext } from "@/components/journey.timeline.row.tsx";
+import type { TimelineBar, TimelineRow } from "../../tasks/timeline.types.ts";
+import { closingOf, STATE_ICON, StateLine } from "@/components/gantt.history.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
-import { dayStart, daysIn } from "@/lib/journey.timeline.scale.ts";
+import { dayStart, daysIn, type Span } from "@/lib/journey.timeline.scale.ts";
 import { barStateWord, longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timeOf } from "@/lib/journey.timeline.words.ts";
 import { timeZone } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
+
+export interface TimelineContext {
+  span: Span;
+  now: number;
+  hidePaths: boolean | undefined;
+  renderDetails?: (row: TimelineRow) => ReactNode;
+  onAskFor?: (row: TimelineRow) => (() => void) | undefined;
+  onOpen?: (bar: TimelineBar) => void;
+}
 
 interface Change { at: number; text: string; icon?: keyof typeof STATE_ICON }
 

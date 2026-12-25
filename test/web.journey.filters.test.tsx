@@ -104,7 +104,7 @@ describe("timeline filter chips", () => {
     const box = await mount(timeline(null));
     await pick(box, "Done161");
     asked.length = 0;
-    flushSync(() => root!.render(timeline(Date.now() - 7 * 86_400_000)));
+    flushSync(() => root!.render(timeline(Date.now() - 400 * 86_400_000))); // before the calendar: read again
     await settle();
     expect(asked.sort()).toEqual(["", "done"]);
     expect(box.textContent).toContain("Stuck1");
