@@ -7,7 +7,9 @@ import { gitSub } from "./policy.three.ts";
 import type { Capability, HookInput, PolicyFs } from "./policy.types.ts";
 
 // The toolbox verbs that judge or ask for a tool (`review`, `need`), what they share with run and test, and what of the
-// toolsmith's commands goes online. Hook fast path: light imports only.
+// toolsmith's commands goes online. Limits: a script file that goes online is not seen; a refused permit may be used by
+// another agent with exactly the same words and folder within its short life; a brief or a lesson can still steer a
+// reviewer. Hook fast path: light imports only.
 
 export interface ToolPermitFacts { verb: PermitVerb; words: string[]; id?: string; version?: number; sha256?: string; reach?: ToolboxReach }
 export type ToolVerdict = { deny: string; rule: string } | { caps: Capability[]; permit?: ToolPermitFacts };

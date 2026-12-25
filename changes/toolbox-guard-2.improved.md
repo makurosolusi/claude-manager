@@ -1,1 +1,1 @@
-Shared tools are guarded more tightly: only the reviewer and toolsmith that claude-manager installed can judge or propose one, the toolsmith's commands that go online, push or read secrets are refused (a script file that goes online is not seen here), and only you can archive or restore a tool.
+**Shared tools are better protected.** Only the reviewer and toolmaker that come with the app may judge or propose shared tools, and only you can change their instructions. The toolmaker works offline. [Open Tools](#/tools)

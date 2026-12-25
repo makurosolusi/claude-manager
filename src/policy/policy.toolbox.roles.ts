@@ -8,6 +8,9 @@ import type { PolicyEnv, PolicyFs } from "./policy.types.ts";
 // the role must hold what the install manifest recorded for a `<role>.md`, wherever the copy lies (another worktree holds
 // the same install), and one must exist (the host starts managers with `--agent <name>`, so their agents come from files).
 // Not seen: a file changed back or removed after the session loaded it, an agent given with `--agents`, managed settings.
+// Limits: this proves who judges, not what it was told. A brief or a lesson can still steer a reviewer; a refused permit
+// may be used by another agent with exactly the same words and folder within its short life; a script file that goes
+// online is not seen (policy.toolbox.verbs.ts).
 // Hook fast path: light imports only, the manifest as plain JSON.
 
 /** More folder entries than this under the agents folders and the role counts as shadowed. */
