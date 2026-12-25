@@ -28,7 +28,7 @@ import { stopAll as stopPreviews } from "../server/workspace.preview.ts";
 import { stopAll as stopShells } from "../server/workspace.shells.ts";
 import { createManagersHub, type ManagersHub } from "../server/managers.ws.ts";
 import { createLiveSocket, SPEECH_LIVE_PATH } from "../server/speech.live.ts";
-import index from "../web/index.html";
+import { appPage } from "../server/app.assets.ts";
 import type { Command } from "./command.types.ts";
 import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
 import { startChatSearch } from "../search/search.service.ts";
@@ -71,7 +71,7 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
     extendTelegramIdle(path, req, server); // token and pairing calls wait on Telegram past Bun's 10 s cut
     return handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
   };
-  return serveDashboard({ hostname: session.access.bind, port, routes: appShell(index, session.access), fetch: gatedFetch(inner, session.access), websocket: hub.websocket, live: live.websocket });
+  return serveDashboard({ hostname: session.access.bind, port, routes: appShell(appPage, session.access), fetch: gatedFetch(inner, session.access), websocket: hub.websocket, live: live.websocket });
 }
 
 export const dashboardCommand: Command = {

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import tailwind, { fixPseudoNesting } from "../scripts/tailwind.plugin.ts";
+import { buildApp } from "../src/server/app.assets.ts";
 
 /** A bare `&{` inside a `&::pseudo{` / `&:before{` block (WebKit then styles the element itself, not the pseudo-element). */
 const BARE_AMP_IN_PSEUDO = /&(::|:before|:after)[^{}]*\{[^{}]*@supports[^{}]*\{&\{/;
@@ -34,11 +35,9 @@ test("fixPseudoNesting keeps /*! licence */ comments and drops plain ones", () =
   expect(out).not.toContain("plain");
 });
 
-test("compiled-binary CSS build (target bun) never nests a bare `&{` in a pseudo-element block", async () => {
-  // Same options as scripts/build.ts: target bun keeps nesting, which is how the dialog backdrop colour hit the panel.
-  const result = await Bun.build({ entrypoints: ["src/cli.ts"], target: "bun", plugins: [tailwind], minify: true, splitting: true, define: DEFINE });
-  expect(result.success).toBe(true);
-  const css = await cssOf(result);
+test("the shipped dashboard CSS never nests a bare `&{` in a pseudo-element block", async () => {
+  // What the binary embeds and a run from source serves: a nested `&{` is how the dialog backdrop colour hit the panel.
+  const css = (await Promise.all([...(await buildApp())].filter(([name]) => name.endsWith(".css")).map(([, blob]) => blob.text()))).join("");
   expect(css).toContain("backdrop\\:bg-black\\/50"); // the utility is really in the output
   expect(css).not.toMatch(BARE_AMP_IN_PSEUDO);
   expect(css).not.toMatch(DOUBLE_PSEUDO);

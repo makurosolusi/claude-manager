@@ -128,11 +128,12 @@ appPage(): Promise<string>
 serveApp(req: Request): Promise<Response>
 appShell(page: () => Promise<string>, access: Access): Record<string, ShellRoute>
 ```
-- Options: `splitting`, `minify`, `minChunkSize: 16384`, production define. Import the tailwind plugin dynamically, only from source.
-- `writeApp(dir)` beside `writeNotesEditor` (`scripts/build.ts:39`), added to `assets` (`:70`). The HTML import at `dashboard.command.ts:31` and the self-read at `app.shell.ts:14-25` go away.
-- br if offered, else gzip, else plain; `Vary: Accept-Encoding`. From source: gzip once per process.
+- Options: `splitting`, `minify`, `minChunkSize: 16384`, production define, and `root` = the checkout (Tailwind scans `root`, else the current folder). Import the tailwind plugin dynamically, only from source.
+- `writeApp(dir)` beside `writeNotesEditor` in `scripts/build.ts`, added to `assets`. It writes `index.html` plain and every other file as `.br` and `.gz` only; a client that takes neither gets the `.gz` unpacked. The HTML import and the shell's read of its own page are gone, and the CLI build no longer needs the plugin.
+- `appShell` adds the public `/assets/app/*` route. br if offered, else gzip, else plain; `Vary: Accept-Encoding`; an ETag per encoding. From source: built once per process, each encoding on first request (brotli at quality 5).
+- No hot reload: the dashboard already served with `development: false`. A source change needs a restart, as before.
 - Tests: encodings, 404 for unknown names, immutable only on hashed files, page still gated, `bun test test/binary.smoke.test.ts`.
-- Risk: a file missing from the binary. Undo: revert; the HTML import still works.
+- Risk: a file missing from the binary. Undo: revert.
 
 ### F8 Pages on demand (after F7)
 Files: `src/web/lib/lazy.page.tsx` (new), `src/web/app.routes.tsx`, `src/web/lib/build.watch.ts`, `test/open.command.test.ts`, `test/shell.routes.test.ts`, `test/settings.routes.test.ts`, `test/web.market.test.tsx`, `test/web.inbox.test.tsx`, `test/web.shell.test.ts`, `test/browser.history.web.test.tsx`, `test/web.browser.page.test.tsx`.

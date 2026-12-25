@@ -13,7 +13,6 @@ import { pair, pairCode, resetPairLimits, revoke } from "../src/server/devices.s
 import { deviceNameOf, hostPage, pairPage } from "../src/server/gate.pages.ts";
 import { addHostLabel } from "../src/nodes/remotes.names.ts";
 import { useTempHome } from "./test.home.ts";
-import index from "./app.shell.fixture.html";
 
 useTempHome();
 // test-only values
@@ -23,6 +22,7 @@ const PHONE = "192.168.1.30";
 const NAME = "box.tail.ts.net";
 const HTML = { accept: "text/html,*/*" };
 const APP = "THE-APP";
+const appPage = () => Promise.resolve(`<!doctype html><html><head></head><body>${APP}</body></html>`); // test-only stand-in for the bundled page
 const cfg = { allowedHosts: [NAME], allowedOrigins: [] };
 const lan = allowlists(cfg, LAN, PORT);
 const local = allowlists(cfg, "127.0.0.1", PORT);
@@ -82,7 +82,7 @@ describe("the served app", () => {
     access = allowlists(cfg, "0.0.0.0", port);
     const session = { readOnly: false, token: "t".repeat(64), access };
     server = serveDashboard({
-      hostname: "0.0.0.0", port, routes: appShell(index, access), websocket: { message: () => undefined },
+      hostname: "0.0.0.0", port, routes: appShell(appPage, access), websocket: { message: () => undefined },
       fetch: gatedFetch((r) => handleRequest(r, null as never, port, undefined, session) ?? new Response("Not Found", { status: 404 }), access),
     }) as Server<unknown>;
   });
@@ -132,6 +132,11 @@ describe("the served app", () => {
     const refused = await load("/", { "x-forwarded-for": PHONE });
     expect(refused.status).toBe(302);
     expect(refused.html).not.toContain("cm-view-boot");
+  });
+
+  test("the page is asked for again on every load, never kept", async () => {
+    const res = await fetch(`http://127.0.0.1:${server.port}/`, { headers: HTML });
+    expect(res.headers.get("cache-control")).toBe("no-cache");
   });
 
   test("no other website can show the page in a frame, and nothing else is restricted", async () => {
