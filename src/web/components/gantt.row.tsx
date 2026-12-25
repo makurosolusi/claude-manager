@@ -1,7 +1,7 @@
 // One 36 px line of the Gantt: its cells in the table and its bar in the calendar. A request or task comes with its steps
 // indented under it; in all projects a group line heads each project.
-import { memo, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { createContext, memo, useContext, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowLeft, ArrowRight, ChevronRight } from "lucide-react";
 import type { TimelineBar, TimelineRow } from "../../tasks/timeline.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { GanttBar } from "@/components/gantt.row.bar.tsx";
@@ -12,8 +12,10 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
-import { shapeOf } from "@/lib/gantt.bar.ts";
+import { shapeOf, sideOf } from "@/lib/gantt.bar.ts";
 import type { GanttUnit } from "@/lib/gantt.scale.ts";
+import type { Span } from "@/lib/journey.timeline.scale.ts";
+import { Z } from "@/lib/layers.ts";
 import { barStateWord, barText, longDay, shortDay, TIMELINE_WORDS, timelineTone, timeOf } from "@/lib/journey.timeline.words.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -26,6 +28,24 @@ function move(e: KeyboardEvent<HTMLElement>, by: -1 | 1) {
   const names = [...(e.currentTarget.closest("[data-gantt-rows]")?.querySelectorAll<HTMLElement>("[data-gantt-name]") ?? [])];
   names[names.indexOf(e.currentTarget) + by]?.focus();
 }
+
+/**
+ * Which stretch of the calendar is on screen, kept outside React's state: each line reads only the side its own bar lies on,
+ * so scrolling draws again only the lines whose side changes.
+ */
+export function ganttSeen(show: (moment: number) => void) {
+  let span: Span | null = null;
+  const watchers = new Set<() => void>();
+  return {
+    get: () => span,
+    set: (next: Span) => { span = next; for (const tell of watchers) tell(); },
+    watch: (tell: () => void) => { watchers.add(tell); return () => void watchers.delete(tell); },
+    /** Brings this moment on screen. */
+    show,
+  };
+}
+
+export const GanttSeen = createContext(ganttSeen(() => {}));
 
 interface SharedProps {
   now: number;
@@ -49,10 +69,29 @@ interface RowProps extends SharedProps {
   onAsk?: (bar: TimelineBar) => void;
   /** Only so that a change of language draws the row again. */
   lang: Lang;
+  /** The edge of the view the whole bar lies beyond. */
+  side: "left" | "right" | null;
 }
 
-export const GanttRow = memo(function GanttRow({ bar, taskId, step, open, selected, now, from, unit, hidePaths, onOpen, onToggle, onAsk }: RowProps) {
+/** Stays at the edge of the calendar; pressing it scrolls to the bar and leaves the focus on the line's name. */
+function EdgeArrow({ side, name, onPress }: { side: "left" | "right"; name: string; onPress: () => void }) {
   const t = TIMELINE_WORDS();
+  const Icon = side === "left" ? ArrowLeft : ArrowRight;
+  const label = side === "left" ? t.barEarlier(name) : t.barLater(name);
+  return (
+    <span className={cn("sticky h-full w-0 shrink-0", side === "left" ? "left-(--gantt-w)" : "right-0", Z.raised)}>
+      <button type="button" data-gantt-edge={side} aria-label={label} title={label}
+        onClick={(e) => { e.currentTarget.closest("[data-gantt-row]")?.querySelector<HTMLElement>("[data-gantt-name]")?.focus({ preventScroll: true }); onPress(); }}
+        className={cn("absolute top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded border bg-background hover:bg-surface-hover pointer-coarse:h-9 pointer-coarse:w-11", side === "left" ? "left-1" : "right-1", FOCUS)}>
+        <Icon aria-hidden className="size-3.5" />
+      </button>
+    </span>
+  );
+}
+
+export const GanttRow = memo(function GanttRow({ bar, taskId, step, open, selected, now, from, unit, hidePaths, onOpen, onToggle, onAsk, side }: RowProps) {
+  const t = TIMELINE_WORDS();
+  const view = useContext(GanttSeen);
   const C = GANTT_COLUMNS;
   const name = taskText(bar.title, hidePaths);
   const shape = shapeOf(bar, now);
@@ -97,10 +136,22 @@ export const GanttRow = memo(function GanttRow({ bar, taskId, step, open, select
           </span>
         </div>
       </div>
+      {side === "left" && <EdgeArrow side={side} name={name} onPress={() => view.show(shape.askedAt)} />}
       <GanttBar bar={bar} name={name} now={now} from={from} unit={unit} onOpen={onOpen} />
+      {side === "right" && <EdgeArrow side={side} name={name} onPress={() => view.show(shape.askedAt)} />}
     </div>
   );
 });
+
+/** Draws its row again only when the side its bar lies on changes. */
+function Line(props: Omit<RowProps, "side">) {
+  const view = useContext(GanttSeen);
+  const side = () => {
+    const span = view.get();
+    return span ? sideOf(shapeOf(props.bar, props.now), span) : null;
+  };
+  return <GanttRow {...props} side={useSyncExternalStore(view.watch, side, side)} />;
+}
 
 /** A line with words in the table and nothing in the calendar. */
 function Note({ children }: { children: string }) {
@@ -127,8 +178,8 @@ export function GanttTask({ row, open, selected, onAsk, ...shared }: GanttTaskPr
   const lang = currentLang();
   return (
     <div data-gantt-task={row.id}>
-      <GanttRow {...shared} bar={row} taskId={row.id} open={open} selected={selected === row.id} onAsk={onAsk} lang={lang} />
-      {open && row.steps.map((s) => <GanttRow key={s.id} {...shared} bar={s} taskId={row.id} step selected={selected === s.id} lang={lang} />)}
+      <Line {...shared} bar={row} taskId={row.id} open={open} selected={selected === row.id} onAsk={onAsk} lang={lang} />
+      {open && row.steps.map((s) => <Line key={s.id} {...shared} bar={s} taskId={row.id} step selected={selected === s.id} lang={lang} />)}
       {open && row.moreSteps > 0 && <Note>{t.moreSteps(row.moreSteps)}</Note>}
       {open && !row.steps.length && !row.moreSteps && <Note>{t.noSteps}</Note>}
     </div>

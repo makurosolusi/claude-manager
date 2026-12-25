@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { TimelineBar } from "../../tasks/timeline.types.ts";
 import { GanttBackdrop, GanttHeader } from "@/components/gantt.header.tsx";
 import { StateHistory } from "@/components/gantt.history.tsx";
+import { GanttSeen, ganttSeen } from "@/components/gantt.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -25,6 +26,8 @@ const UNMEASURED_PX = 1280;
 const NOW_AT = 0.8;
 /** How far Earlier and Later go, as a share of the calendar. */
 const PAGE = 0.8;
+/** Where a bar brought on screen by its edge arrow starts, as a share of the calendar. */
+const BAR_AT = 0.2;
 /** How long after scrolling stops the moment at the centre is told. */
 const SETTLE_MS = 500;
 
@@ -106,6 +109,23 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
     else if (el && was.from !== view.from) el.scrollLeft += xOf(was.from, view.from, unit);
   }, [unit, at, view.from, view.to, box]);
 
+  const show = useStable((moment: number) => {
+    // Older than the calendar reaches: asking for that moment makes it reach there, and places it.
+    if (moment < view.from && onAt) {
+      told.current = undefined;
+      onAt(moment);
+    } else scroller.current?.scrollTo({ left: Math.max(0, xOf(moment, view.from, unit) - screen * BAR_AT), behavior: "smooth" });
+  });
+  const [seen] = useState(() => ganttSeen(show));
+  const publish = () => {
+    const el = scroller.current;
+    if (!el || !box) return;
+    const first = view.from + (el.scrollLeft || 0) * msPerPx;
+    seen.set({ from: first, to: first + screen * msPerPx });
+  };
+  // After every draw, and after the scroll position above was set.
+  useLayoutEffect(publish);
+
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(settle.current), []);
   // Runs as of the draw that is current when it fires: since the scroll a task may have opened or the calendar grown.
@@ -120,6 +140,7 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
   const onScroll = () => {
     const el = scroller.current!;
     setPage(Math.floor(el.scrollLeft / screen));
+    publish();
     if (el.scrollLeft < screen) onNearStart?.();
     if (!onAt) return;
     clearTimeout(settle.current);
@@ -183,7 +204,7 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
             <GanttHeader view={span} drawn={drawn} unit={unit} />
             <div data-gantt-rows className="relative flex-1">
               <GanttBackdrop view={span} drawn={drawn} unit={unit} now={now} />
-              {children}
+              <GanttSeen.Provider value={seen}>{children}</GanttSeen.Provider>
             </div>
             {footer && <div className="sticky left-0 w-(--gantt-w) p-1">{footer}</div>}
           </div>
