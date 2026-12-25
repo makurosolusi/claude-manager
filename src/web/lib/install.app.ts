@@ -8,7 +8,7 @@ import { CONFIG_PATH, type ConfigView } from "./settings.client.ts";
 import { chatTitle } from "./workspace.use.ts";
 
 // The dashboard as an installed app (docs/app-window.md): what this browser can offer, and the few things its own window does differently.
-// No service worker: nothing is kept, so the window can never show an old page.
+// No service worker: the window always loads the current page. The last view's names and numbers are kept (view.store.ts).
 
 /** The one address an app is installed from; `localhost` would be a second app with its own icon and permissions. */
 const APP_HOST = "127.0.0.1";

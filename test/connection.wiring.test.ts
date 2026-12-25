@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileCapsStore } from "../src/host/connection.caps.ts";
+import { limitKey, WINDOW_TTL_MS, writeLimits } from "../src/gateway/gateway.limits.ts";
+import type { RefusalRoute } from "../src/host/host.condense.ts";
 import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
 import { reportOnNode } from "../src/host/connection.announce.ts";
 import { cloudRouted, entryEnv, stripInherited } from "../src/claude/connection.env.ts";
@@ -204,6 +206,23 @@ describe("connections.checked (the owner's Test, recorded by the host)", () => {
     expect(() => w.handlers["connections.checked"]({ id: "a", ok: false, errorClass: "nope" as never })).toThrow("errorClass: expected one of");
     expect(port.health_.has("a")).toBe(true); // a malformed call changes nothing
     w.dispose();
+  });
+});
+
+describe("the learned window of a chat's connection", () => {
+  const windowOf = (record?: { failAt: number }) => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    if (record) writeLimits({ version: 1, limits: { [limitKey("a", port.fp(port.entries[0]!), "m")]: { okTokens: null, failTokens: 40_000, ratio: null, at: record.failAt, failAt: record.failAt } } });
+    let route: RefusalRoute | undefined;
+    const reg = { useConnections: () => undefined, list: () => [rec("m1", "a", 1)], useRefusalRoute: (r: RefusalRoute) => void (route = r) };
+    wireConnections(reg as never, { notify: () => undefined, log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {} }).dispose();
+    return route!.window!("m1");
+  };
+
+  test("is what its limits record says, and nothing without a recent one", () => {
+    expect(windowOf()).toBeNull();
+    expect(windowOf({ failAt: Date.now() - WINDOW_TTL_MS })).toBeNull();
+    expect(windowOf({ failAt: Date.now() })).toBe(34_000); // the share of the refused size that is kept clear
   });
 });
 
