@@ -86,7 +86,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
       {open && (
         <div className="flex min-w-0 flex-col gap-1 px-1 pb-1.5">
           <ul className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
-            {row.steps.map((s) => <li key={s.id} className="break-words">{taskText(s.title, ctx.hidePaths)} · {barStateWord(s)} · {shortDay(s.askedAt)} {timeOf(s.askedAt)}{s.waitsFor && ` · ${waitsText(s)}`}</li>)}
+            {row.steps.map((s) => <li key={s.id} className="break-words">{taskText(s.title, ctx.hidePaths)} · {barStateWord(s)} · {shortDay(s.askedAt)} {timeOf(s.askedAt)}{s.waitingOn && ` · ${waitsText(s)}`}</li>)}
             {row.moreSteps > 0 && <li>{t.moreSteps(row.moreSteps)}</li>}
             {!row.steps.length && !row.moreSteps && <li>{t.noSteps}</li>}
           </ul>

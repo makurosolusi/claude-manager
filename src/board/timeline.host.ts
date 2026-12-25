@@ -44,7 +44,7 @@ export const TIMELINE_SQL = {
   closedAt: `SELECT ${CLOSED_AT} AS at FROM tasks WHERE id ${IN_LIST}`,
   questions: `SELECT task_id AS taskId, asked_at AS askedAt, closed_at AS closedAt FROM owner_questions WHERE task_id ${IN_LIST}`,
   // A cancelled (or deleted) task neither waits nor is waited for.
-  links: `SELECT l.task_id AS taskId, l.waits_for AS waitsFor FROM task_links l
+  links: `SELECT l.task_id AS taskId, l.waits_for AS waitsFor, a.status != 'done' AND b.status != 'done' AS pending FROM task_links l
     CROSS JOIN tasks a ON a.id = l.task_id CROSS JOIN tasks b ON b.id = l.waits_for
     WHERE l.task_id ${IN_LIST} AND a.status != 'cancelled' AND b.status != 'cancelled' ORDER BY l.task_id, l.waits_for`,
   // CROSS JOIN keeps the tasks outermost, so history is searched by task and never scanned.
@@ -126,10 +126,12 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
   const questions = grouped<TimelineQuestionInput & { taskId: number }>(db, TIMELINE_SQL.questions, ids);
   const first = new Map(db.query<{ id: number; at: number }, [string, string]>(`${FIRST_MESSAGES} AND task_id ${IN_LIST} GROUP BY task_id`)
     .all(projects, rowIds).map((r) => [r.id, r.at]));
-  const links = grouped<{ taskId: number; waitsFor: number }>(db, TIMELINE_SQL.links, ids);
-  const waits = (t: Stored): Pick<TimelineBar, "waitsFor"> => {
+  const links = grouped<{ taskId: number; waitsFor: number; pending: number }>(db, TIMELINE_SQL.links, ids);
+  const waits = (t: Stored): Pick<TimelineBar, "waitsFor" | "waitingOn"> => {
     const mine = links.get(t.id);
-    return mine ? { waitsFor: mine.map((l) => l.waitsFor) } : {};
+    if (!mine) return {};
+    const on = mine.filter((l) => l.pending).map((l) => l.waitsFor);
+    return { waitsFor: mine.map((l) => l.waitsFor), ...(on.length ? { waitingOn: on } : {}) };
   };
   const under = Map.groupBy(steps, (s) => s.parentId!);
   const read = reading(db, chat, now);

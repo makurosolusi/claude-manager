@@ -130,7 +130,7 @@ describe("the layer", () => {
 });
 
 describe("words", () => {
-  const waiting = row(2, { waitsFor: [1, 5], steps: [row(3, { waitsFor: [1] })] });
+  const waiting = row(2, { waitsFor: [1, 5], waitingOn: [1, 5], steps: [row(3, { waitsFor: [1], waitingOn: [1] })] });
   const list = () => renderToStaticMarkup(createElement(TimelineDays, { rows: [waiting], ctx: { span: { from: FROM, to: NOW + DAY }, now: NOW, hidePaths: true } }));
 
   test("the spoken bar and the list per day say what is waited for, in both languages, without lines", () => {
@@ -142,5 +142,7 @@ describe("words", () => {
     expect(barText("x", waiting)).toContain("Menunggu T-1, T-5");
     expect(list()).toContain("Menunggu T-1, T-5");
     expect(barText("x", row(1))).not.toContain("Menunggu");
+    // Nothing waits any more, or the host does not say what still does: the relation alone is never put into words.
+    expect(barText("x", row(2, { waitsFor: [1] }))).not.toContain("Menunggu");
   });
 });

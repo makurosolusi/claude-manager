@@ -84,8 +84,8 @@ const dayTime = (ms: number): string => `${shortDay(ms)} ${timeOf(ms)}`;
 
 export const markText = (m: TimelineMark): string => `${TIMELINE_WORDS().marks[m.kind]} ${dayTime(m.at)}`;
 
-export const waitsText = ({ waitsFor }: Pick<TimelineBar, "waitsFor">): string | null =>
-  waitsFor?.length ? TIMELINE_WORDS().waitsFor(waitsFor.map(taskRef).join(", ")) : null;
+export const waitsText = ({ waitingOn }: Pick<TimelineBar, "waitingOn">): string | null =>
+  waitingOn?.length ? TIMELINE_WORDS().waitsFor(waitingOn.map(taskRef).join(", ")) : null;
 
 /** A bar said aloud: its name, the state now, what it waits for, every stretch with its times, and every mark. */
 export function barText(name: string, bar: TimelineBar): string {
