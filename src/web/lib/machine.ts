@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { KILLABLE, type CleanupId, type CleanupPreview, type CleanupResult, type KillResult, type ProcRow, type RestoreResult, type TrashView, type UsageView } from "../../server/machine.types.ts";
 import type { MachineResponse } from "../../server/machine.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
-import { fmtDuration } from "./format.ts";
-import { MACHINE_SAY } from "./machine.words.ts";
+import { fmtDuration, fmtFixed } from "./format.ts";
+import { MACHINE_SAY, reasonText } from "./machine.words.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 
 const MB_PER_GB = 1024;
 
-/** Memory in MB: "340 MB", or "1.2 GB" from 1 GB up. */
-export const fmtMb = (mb: number): string => (mb >= MB_PER_GB ? `${(mb / MB_PER_GB).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+/** Memory in MB: "340 MB", or "1.2 GB" from 1 GB up ("1,2 GB" in Indonesian). */
+export const fmtMb = (mb: number): string => (mb >= MB_PER_GB ? `${fmtFixed(mb / MB_PER_GB)} GB` : `${Math.round(mb)} MB`);
 
 const MAX_REASON_CHARS = 80;
 
@@ -46,7 +46,7 @@ export function fmtBytes(n: number): string {
   let v = Math.max(0, n);
   let u = 0;
   while (v >= BYTES && u < BYTE_UNITS.length - 1) { v /= BYTES; u++; }
-  return `${u === 0 ? Math.round(v) : v.toFixed(1)} ${BYTE_UNITS[u]}`;
+  return `${u === 0 ? Math.round(v) : fmtFixed(v)} ${BYTE_UNITS[u]}`;
 }
 
 /** Share of `total` in whole percent, clamped to 0-100. */
@@ -57,10 +57,11 @@ export const daysLeft = (iso: string, now: number): number => Math.max(0, Math.c
 
 export interface ProcGroups { cm: ProcRow[]; managers: ProcRow[]; sessions: ProcRow[]; leftovers: ProcRow[]; zombies: ProcRow[] }
 
-/** Splits process rows into the five page groups; only killable leftovers can be stopped. */
+/** Splits process rows into the five page groups, their reasons in the language in use; only killable leftovers can be stopped. */
 export function groupProcs(procs: readonly ProcRow[]): ProcGroups {
   const g: ProcGroups = { cm: [], managers: [], sessions: [], leftovers: [], zombies: [] };
-  for (const p of procs) {
+  for (const row of procs) {
+    const p = { ...row, why: reasonText(row.why) };
     if (p.killable && KILLABLE.includes(p.cls)) g.leftovers.push(p);
     else if (p.cls === "zombie") g.zombies.push(p);
     else if (p.cls === "interactive") g.sessions.push(p);

@@ -53,6 +53,9 @@ export const fmtTokens = (n: number) => num(Math.abs(n) < COMPACT_MIN ? integer.
 /** Plain integer with thousands separators. */
 export const fmtInt = (n: number) => num(integer.format(n));
 
+/** A number with `digits` decimals and no thousands separators: "1.5", "1,5" in Indonesian. */
+export const fmtFixed = (n: number, digits = 1) => num(n.toFixed(digits));
+
 /** USD amount; sub-cent values keep 2 significant digits instead of rounding to $0.00. */
 export const fmtUsd = (n: number) => num(n > 0 && n < 0.01 ? usdSmall.format(n) : usd.format(n));
 

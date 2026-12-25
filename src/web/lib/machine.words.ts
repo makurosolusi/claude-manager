@@ -1,6 +1,57 @@
 import { words } from "../../lang/lang.ts";
+import { PROC_REASONS, PROTECT_REASONS, zombieReason } from "../../machine/reasons.ts";
 
-/** The words of `#/machine`. Text the server sends (process labels, scan notes, refusals) is shown as it came. */
+const REASONS_EN = { ...PROC_REASONS, ...PROTECT_REASONS };
+const REASONS = words(
+  { ...REASONS_EN, zombie: (ppid: string) => `already exited; its parent pid ${ppid} must reap it` },
+  {
+    detached: "Bukan dijalankan oleh claude-manager. Kalau ini job terjadwal Anda, jangan dihentikan.",
+    dashboardLeftover: "dashboard yang induknya sudah tidak ada",
+    dashboard: "dashboard yang dijalankan dari terminal yang masih hidup; hentikan dari sana",
+    chromeInUse: "Chrome tanpa jendela yang induknya masih jalan atau tidak terlihat; hentikan induknya saja",
+    qaBrowser: "browser QA dengan profil sementara yang ditinggalkan test atau agent",
+    chromeLeft: "Chrome tanpa jendela yang ditinggalkan test atau agent",
+    bunOrphan: "process bun dari checkout ini yang induknya sudah tidak ada",
+    manager: "manager yang masih hidup; hentikan dari halamannya",
+    managerLeftover: "catatan managernya sudah selesai atau host sedang mati",
+    managerChild: "dijalankan oleh host atau manager; hentikan managernya saja",
+    hasTerminal: "punya terminal: salah satu session Anda",
+    liveApp: "dijalankan aplikasi yang masih hidup (terminal, IDE, desktop): salah satu session Anda",
+    unseenParent: "induknya tidak terlihat, jadi dianggap milik Anda",
+    self: "dashboard ini atau process yang menjalankannya",
+    host: "host yang sedang berjalan (host.pid)",
+    mcpOrphan: "server MCP yang managernya sudah tidak ada",
+    mcp: "server MCP dari claude yang sedang berjalan",
+    strayUnnamed: "host.pid hilang atau basi, jadi ini mungkin host yang sedang berjalan",
+    strayAttached: "host yang dijalankan dari process yang masih hidup; hentikan dari sana",
+    strayBusy: "host yang masih punya process anak; mungkin ini host yang dipakai",
+    stray: "host yang tidak disebut host.pid, tanpa induk atau anak",
+    background: "aplikasi menu bar atau latar belakang",
+    macos: "bagian dari macOS",
+    desktop: "bagian dari desktop atau terminal",
+    unreadable: "process aplikasinya tidak bisa dibaca",
+    remoteAccess: "akses remote ke Mac ini",
+    remoteOrVpn: "menjalankan akses remote atau VPN",
+    claudeCode: "menjalankan Claude Code",
+    claudeManager: "menjalankan claude-manager",
+    claudeApp: "aplikasi Claude",
+    terminalSession: "ada session terminal yang terbuka",
+    inFront: "sedang di depan layar",
+    zombie: (ppid) => `sudah selesai; induknya (pid ${ppid}) yang harus membersihkan`,
+  },
+);
+const ZOMBIE_PID = /parent pid (\d+) /;
+
+/** A reason the server sent (src/machine/reasons.ts) in the language in use; any other text is shown as it came. */
+export function reasonText(reason: string): string {
+  const t = REASONS();
+  const ppid = ZOMBIE_PID.exec(reason)?.[1];
+  if (ppid && reason === zombieReason(Number(ppid))) return t.zombie(ppid);
+  const key = (Object.keys(REASONS_EN) as (keyof typeof REASONS_EN)[]).find((k) => REASONS_EN[k] === reason);
+  return key ? t[key] : reason;
+}
+
+/** The words of `#/machine`. Other text the server sends (process labels, scan notes, refusals) is shown as it came. */
 export const MACHINE_SAY = words(
   {
     subtitle: "What Claude Code and claude-manager use on this computer. Cleanups go to a trash you can restore for 7 days.",
@@ -172,7 +223,7 @@ export const MACHINE_SAY = words(
     forceWarning: "Aplikasi ini tidak mau tertutup. Tutup paksa mengakhirinya seketika dan pekerjaan yang belum disimpan hilang.",
     roomMore: (n, from, to) => `cukup untuk ${n} helper lagi (${from} → ${to})`,
     noRoom: "belum cukup untuk satu helper lagi", frees: (bytes, room) => `Menutupnya mengosongkan sekitar ${bytes}, ${room}.`,
-    protectedBy: (why) => `Dilindungi: ${why}.`, notTracked: "Belum diamati.",
-    appLine: (procs, cpu) => `${procs} process · ${cpu}% CPU`,
+    protectedBy: (why) => `Dilindungi: ${reasonText(why)}.`, notTracked: "Belum diamati.",
+    appLine: (procs, cpu) => `${procs} process · ${cpu.replace(".", ",")}% CPU`,
   },
 );

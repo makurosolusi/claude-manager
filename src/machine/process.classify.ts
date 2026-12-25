@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { KILLABLE, type ProcClass, type ProcRow } from "../server/machine.types.ts";
 import { classify as classifyOrphans, isClaude, type Orphan } from "./orphans.ts";
 import type { PsRow } from "./process.scan.ts";
+import { PROC_REASONS as WHY, zombieReason, type ProcReason } from "./reasons.ts";
 
 // PLAN/18 §6: pure, first match wins, and any doubt means not killable. The owner's own `claude` sessions (a tty, or a
 // live non-init parent) must never land in a KILLABLE class.
@@ -30,10 +31,9 @@ const NO_TTY = new Set(["", "?", "??", "-"]);
 const PROG = String.raw`(?:^|[\s\\/])(?:claude-manager|src[\\/]cli\.ts)\s+`;
 const HOST_SERVE = new RegExp(`${PROG}host\\s+serve(?:\\s|$)`);
 const MCP_SERVE = new RegExp(`${PROG}mcp\\s+serve\\s(?:.*\\s)?--manager[= ]([\\w-]+)`);
-const DETACHED_WHY = "Not started by claude-manager. If it's a scheduled job of yours, don't stop it.";
 
 /** `killable: false` holds a KILLABLE class back for this one row (a doubt the class alone can't express). */
-type Verdict = { cls: ProcClass; label: string; why: string; managerId?: string | null; killable?: false };
+type Verdict = { cls: ProcClass; label: string; why: ProcReason; managerId?: string | null; killable?: false };
 type Parent = "init" | "alive" | "unknown";
 
 const prog = (command: string) => basename(command.split(/\s+/)[0] ?? "") || "?";
@@ -84,16 +84,16 @@ function orphanVerdict(o: Orphan, k: Kit): Verdict {
     const port = o.port ?? k.ctx.dashboards.find((d) => d.pid === o.pid)?.port ?? null;
     const label = port && !o.port ? `${o.label} :${port}` : o.label;
     return o.status === "leftover"
-      ? { cls: "dashboard-leftover", label, why: "a dashboard whose parent is gone" }
-      : { cls: "dashboard", label, why: "a dashboard started from a live terminal; stop it there" };
+      ? { cls: "dashboard-leftover", label, why: WHY.dashboardLeftover }
+      : { cls: "dashboard", label, why: WHY.dashboard };
   }
   if (o.kind === "chrome-headless") {
     // A live parent (a test run or an agent of the owner's) may still drive it, however old it is; an unseen parent may too.
     return parentOf(k.byPid.get(o.pid)!, k.byPid) !== "init"
-      ? { cls: "chrome-headless", label: o.label, why: "headless Chrome whose parent still runs or can't be seen; stop that instead", killable: false }
-      : { cls: "chrome-headless", label: o.label, why: o.qa ? "a QA browser with a temporary profile that a test or an agent left running" : "headless Chrome left by a test or an agent" };
+      ? { cls: "chrome-headless", label: o.label, why: WHY.chromeInUse, killable: false }
+      : { cls: "chrome-headless", label: o.label, why: o.qa ? WHY.qaBrowser : WHY.chromeLeft };
   }
-  return { cls: "bun-orphan", label: o.label, why: "a bun process of this checkout whose parent is gone" };
+  return { cls: "bun-orphan", label: o.label, why: WHY.bunOrphan };
 }
 
 /** The claude rules 6, 7, 9 and 10 plus rule 8 for any descendant; null when the row is none of ours to list. */
@@ -102,36 +102,36 @@ function claudeVerdict(p: PsRow, c: string, k: Kit): Verdict | null {
   const parent = parentOf(p, k.byPid);
   if (claude) {
     const own = k.owners.get(p.pid);
-    if (own !== undefined) return { cls: "manager", label: own ? `claude · manager ${short(own)}` : "claude · manager", why: "a live manager; stop it from its page", managerId: own };
+    if (own !== undefined) return { cls: "manager", label: own ? `claude · manager ${short(own)}` : "claude · manager", why: WHY.manager, managerId: own };
     const id = recordIdIn(c, k.ctx);
-    if (id && parent === "init") return { cls: "manager-leftover", label: `claude · manager ${short(id)}`, why: "its manager record is exited or the host is down", managerId: id };
+    if (id && parent === "init") return { cls: "manager-leftover", label: `claude · manager ${short(id)}`, why: WHY.managerLeftover, managerId: id };
   }
   const owner = ancestorIn(p, k.byPid, k.owners);
   if (owner !== null) {
     const managerId = k.owners.get(owner) ?? null;
-    return { cls: "manager-child", label: prog(c), why: "started by the host or a manager; stop the manager instead", managerId };
+    return { cls: "manager-child", label: prog(c), why: WHY.managerChild, managerId };
   }
   if (!claude) return null;
-  if (hasTty(p.tty)) return { cls: "interactive", label: "claude", why: "has a terminal: one of your sessions" };
-  if (parent === "alive") return { cls: "interactive", label: "claude", why: "started by a live app (terminal, IDE, desktop): one of your sessions" };
-  if (parent === "unknown") return { cls: "interactive", label: "claude", why: "its parent can't be seen, so it is treated as yours" };
-  return { cls: "claude-detached", label: "claude", why: DETACHED_WHY };
+  if (hasTty(p.tty)) return { cls: "interactive", label: "claude", why: WHY.hasTerminal };
+  if (parent === "alive") return { cls: "interactive", label: "claude", why: WHY.liveApp };
+  if (parent === "unknown") return { cls: "interactive", label: "claude", why: WHY.unseenParent };
+  return { cls: "claude-detached", label: "claude", why: WHY.detached };
 }
 
 function verdict(p: PsRow, k: Kit): Verdict | null {
   const { ctx } = k;
   const c = normalize(p.command, ctx.liveBin);
-  if (p.pid === ctx.selfPid || p.pid === ctx.selfPpid) return { cls: "self", label: prog(c), why: "this dashboard or the process that started it" };
-  if (p.stat.startsWith("Z")) return { cls: "zombie", label: `${prog(c).replace(/^[[(](.*)[\])]$/, "$1")} (exited)`, why: `already exited; its parent pid ${p.ppid} must reap it` };
-  if (p.pid === k.hostPid) return { cls: "host", label: "claude-manager host", why: "the running host (host.pid)" };
+  if (p.pid === ctx.selfPid || p.pid === ctx.selfPpid) return { cls: "self", label: prog(c), why: WHY.self };
+  if (p.stat.startsWith("Z")) return { cls: "zombie", label: `${prog(c).replace(/^[[(](.*)[\])]$/, "$1")} (exited)`, why: zombieReason(p.ppid) };
+  if (p.pid === k.hostPid) return { cls: "host", label: "claude-manager host", why: WHY.host };
   if (HOST_SERVE.test(c)) return strayVerdict(p, k);
   const mcp = MCP_SERVE.exec(c);
   if (mcp) {
     const managerId = ctx.records.some((r) => r.id === mcp[1]) ? mcp[1]! : null;
     const label = `claude-manager mcp ${short(mcp[1]!)}`;
     return parentOf(p, k.byPid) === "init"
-      ? { cls: "mcp-orphan", label, why: "an MCP server whose manager is gone", managerId }
-      : { cls: "mcp", label, why: "the MCP server of a running claude", managerId };
+      ? { cls: "mcp-orphan", label, why: WHY.mcpOrphan, managerId }
+      : { cls: "mcp", label, why: WHY.mcp, managerId };
   }
   const o = k.orphans.get(p.pid);
   // Started by the host or a manager wins over the orphan rules (a manager's headless Chrome is the manager's).
@@ -146,10 +146,10 @@ function verdict(p: PsRow, k: Kit): Verdict | null {
  */
 function strayVerdict(p: PsRow, k: Kit): Verdict {
   const v = { cls: "host-stray", label: "claude-manager host (stray)" } as const;
-  if (k.hostPid === null) return { ...v, why: "host.pid is missing or stale, so this may be the running host", killable: false };
-  if (parentOf(p, k.byPid) !== "init") return { ...v, why: "a host started from a live process; stop it there", killable: false };
-  if (k.parents.has(p.pid)) return { ...v, why: "a host with running children; it may be the live host", killable: false };
-  return { ...v, why: "a host that host.pid doesn't name, with no parent or children left" };
+  if (k.hostPid === null) return { ...v, why: WHY.strayUnnamed, killable: false };
+  if (parentOf(p, k.byPid) !== "init") return { ...v, why: WHY.strayAttached, killable: false };
+  if (k.parents.has(p.pid)) return { ...v, why: WHY.strayBusy, killable: false };
+  return { ...v, why: WHY.stray };
 }
 
 function kit(rows: readonly PsRow[], ctx: ClassifyCtx): Kit {

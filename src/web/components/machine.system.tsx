@@ -2,6 +2,7 @@ import type { DiskFree, Pressure, SystemView } from "../../server/machine.types.
 import { Panel } from "@/components/panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
+import { fmtFixed } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtBytes, pctOf } from "@/lib/machine.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
@@ -56,7 +57,7 @@ export function SystemPanel({ sys }: { sys: SystemView }) {
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
         <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Swap</dt><dd className="tabular-nums">{mem.swapUsedBytes === null || mem.swapTotalBytes === null ? "—" : t.swapOf(fmtBytes(mem.swapUsedBytes), fmtBytes(mem.swapTotalBytes))}</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t.load(sys.cpus)}</dt><dd className="tabular-nums">{sys.load.map((l) => l.toFixed(2)).join(" / ")}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t.load(sys.cpus)}</dt><dd className="tabular-nums">{sys.load.map((l) => fmtFixed(l, 2)).join(" / ")}</dd></div>
       </dl>
       <ul className="flex flex-col gap-3" aria-label={t.freeSpace}>{sys.disks.map((d) => <DiskRow key={d.mount} d={d} />)}</ul>
       {sys.errors.length > 0 && <p className="text-xs text-muted-foreground">{t.missing(sys.errors.join("; "))}</p>}
