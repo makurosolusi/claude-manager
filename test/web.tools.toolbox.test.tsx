@@ -235,6 +235,22 @@ describe("a tool the agents made", () => {
     }
   });
 
+  test("with the app stopped it says the act did not happen, not that something could not load", async () => {
+    for (const [lang, archive, undo, said] of [
+      ["en", "Archive", "Undo", "It was not brought back, because the app&#x27;s background service is stopped."],
+      ["id", "Arsipkan", "Batalkan", "Alat ini belum dikembalikan karena layanan latar aplikasi sedang berhenti."],
+    ] as const) {
+      setCurrentLang(lang);
+      let calls = 0;
+      await archiveBlock(() => (calls++ ? Response.json({ error: "no host", action: "start-host" }, { status: 503 }) : Response.json({ ok: true })), async (ui) => {
+        await ui.click(archive);
+        await ui.click(undo);
+        expect(ui.html()).toContain(said.replace("&#x27;", "'"));
+        expect(ui.html()).not.toMatch(/cannot load|belum bisa dimuat/);
+      });
+    }
+  });
+
   test("the filter with no such tool shows one quiet line, in both languages", async () => {
     const realFetch = globalThis.fetch;
     const restore = installTinyDom();

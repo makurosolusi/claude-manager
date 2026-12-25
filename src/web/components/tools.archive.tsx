@@ -46,10 +46,7 @@ export function ToolboxArchive({ id, facts, onActed }: { id: string; facts: Tool
   return (
     <Block title={say.keep}>
       <p role="status" className="text-sm break-words text-muted-foreground">{status}</p>
-      {failure?.hostDown && <>
-        <p className="text-sm font-medium break-words">{say.notDone[failure.action]}.</p>
-        <HostDownNotice onStarted={() => void act(failure.action)} />
-      </>}
+      {failure?.hostDown && <HostDownNotice said={say.hostDown[failure.action]} onStarted={() => void act(failure.action)} />}
       {failure?.text && <p role="alert" className="text-sm font-medium break-words">{failure.text}</p>}
       {/* One button that changes its name, so the focus stays on it; not `disabled` while busy, which would drop the focus. */}
       {writable && <Button type="button" variant="outline" size="sm" className="self-start" aria-disabled={!!busy}

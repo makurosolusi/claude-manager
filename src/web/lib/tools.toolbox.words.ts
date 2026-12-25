@@ -40,6 +40,10 @@ export const BOX_SAY = words(
     archiveNote: "Agents can then no longer use this tool. You can undo it at any time.",
     archived: "This tool is archived. Agents can no longer use it.", restored: "This tool is back. Agents can use it again.",
     notDone: { archive: "It was not archived", restore: "It was not brought back" },
+    hostDown: {
+      archive: "It was not archived, because the app's background service is stopped.",
+      restore: "It was not brought back, because the app's background service is stopped.",
+    },
     noAnswer: { archive: "Archiving did not work. Try again.", restore: "Bringing it back did not work. Try again." },
     ownNote: (raw: string) => `The app's own note: "${raw}"`,
     you: "You", theApp: "The app",
@@ -83,6 +87,10 @@ export const BOX_SAY = words(
     archiveNote: "Setelah itu agen tidak bisa lagi memakai alat ini. Anda bisa membatalkannya kapan saja.",
     archived: "Alat ini diarsipkan. Agen tidak bisa lagi memakainya.", restored: "Alat ini sudah kembali. Agen bisa memakainya lagi.",
     notDone: { archive: "Alat ini belum diarsipkan", restore: "Alat ini belum dikembalikan" },
+    hostDown: {
+      archive: "Alat ini belum diarsipkan karena layanan latar aplikasi sedang berhenti.",
+      restore: "Alat ini belum dikembalikan karena layanan latar aplikasi sedang berhenti.",
+    },
     noAnswer: { archive: "Belum berhasil diarsipkan. Coba lagi.", restore: "Belum berhasil dikembalikan. Coba lagi." },
     ownNote: (raw) => `Catatan aplikasi sendiri: "${raw}"`,
     you: "Anda", theApp: "Aplikasi",
