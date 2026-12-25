@@ -72,7 +72,7 @@ export async function moveTask(id: number, from: TaskStatus, to: TaskStatus, sai
     failed(e);
     return false;
   }
-  const undo = () => void setStatus(id, from, to).then(() => { tell({ tone: "success", text: t.said.undone }); settled(); }, failed);
+  const undo = () => void setStatus(id, from, to, true).then(() => { tell({ tone: "success", text: t.said.undone }); settled(); }, failed);
   tell({ tone: "success", text: said, undo });
   return true;
 }

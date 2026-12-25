@@ -54,7 +54,7 @@ const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
  * SQL: he said it is not finished, by any move of his but to done or cancelled, a comment, or a message of his that the manager merged
  * into it (`fileRows` in tasks.inbox.ts writes that `why`). Taking back his own close says nothing about the work.
  */
-const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS} AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') NOT IN ('decide:later','decide:keep','decide:continue','decide:undo')) OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
+const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS} AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') NOT IN ('decide:later','decide:keep','decide:continue') AND COALESCE(ref, '') NOT LIKE 'decide:undo%') OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
 
 /** Why a request is not proven; `not looked` = the check itself broke. */
 type Unproven = GuardFail | "a step without a run" | "the last report is not a finished one" | "no change in the main branch yet" | "no answer in the chat yet" | "not looked";

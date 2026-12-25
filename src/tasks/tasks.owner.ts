@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import type { TasksHost } from "./tasks.sync.ts";
-import { addHistory, applyStep, getTask, updateFields, upsertTask } from "./tasks.store.ts";
+import { addHistory, applyStep, getTask, updateFields, upsertTask, UNDONE } from "./tasks.store.ts";
 import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, isOpen, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
@@ -106,10 +106,12 @@ export function ownerHandlers(d: OwnerDeps) {
   };
 
   const moveOf = (from: TaskStatus, to: TaskStatus) => `${from}>${to}`;
-  /** Whether moving `t` to `to` takes back the last move, and that was his. */
-  const undoes = (t: Task, to: TaskStatus): boolean => {
-    const last = d.db.query<{ old: string; new: string; by: string }, [number]>("SELECT old, new, by FROM task_history WHERE task_id = ? AND kind = 'status' ORDER BY id DESC LIMIT 1").get(t.id);
-    return !!last && last.old === to && last.new === t.status && BY_RE.test(last.by);
+  /** What a status row's `ref` keeps of the task before an owner's move, for its Undo. */
+  const HAD = "had:";
+  /** The last move, when moving `t` to `to` takes it back and it was his. */
+  const undoes = (t: Task, to: TaskStatus) => {
+    const last = d.db.query<{ id: number; old: string; new: string; by: string; ref: string | null }, [number]>("SELECT id, old, new, by, ref FROM task_history WHERE task_id = ? AND kind = 'status' ORDER BY id DESC LIMIT 1").get(t.id);
+    return last && last.old === to && last.new === t.status && BY_RE.test(last.by) ? last : null;
   };
 
   /**
@@ -126,9 +128,14 @@ export function ownerHandlers(d: OwnerDeps) {
     if (t.status === to) return { task: t };
     // Review back to In progress is the owner sending the work back: history why = BOUNCE_WHY, so analytics count it as "sent back".
     const histWhy = t.status === "review" && to === "in_progress" ? BOUNCE_WHY : null;
-    const step = { status: to, why: null, history: [{ kind: "status" as const, field: "status", old: t.status, new: to, why: histWhy }] };
+    const row = { kind: "status" as const, field: "status", old: t.status, new: to, why: histWhy };
     d.db.transaction(() => {
       const undo = undoes(t, to);
+      // His Undo button (`a.undo`) on his own last move puts back the reason and, through UNDONE, the time it had been there.
+      const back = a.undo && undo && undo.by === by && !undo.ref?.startsWith(UNDONE) ? undo : null;
+      const had = back?.ref?.startsWith(HAD) ? (JSON.parse(back.ref.slice(HAD.length)) as Pick<Task, "why" | "unverified">) : null;
+      const ref = back ? `${UNDONE}${back.id}` : t.why || t.unverified ? `${HAD}${JSON.stringify({ why: t.why, unverified: t.unverified })}` : undefined;
+      const step = { status: to, why: had?.why ?? null, ...(had ? { unverified: had.unverified } : {}), history: [{ ...row, ref }] };
       if (!applyStep(d.db, t, step, by, d.now())) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
       if (undo && parkAgain(d.db, t.id, moveOf(to, from), by, d.now())) return;
       // Closed, or his Undo of a close: a task parked on him stays his, so that Undo brings it back.

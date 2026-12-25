@@ -62,7 +62,9 @@ describe("moving a task", () => {
     expect(told).toHaveLength(2);
     expect(bodies).toHaveLength(2);
     expect(bodies[0]).toContain("done");
-    expect(bodies[1]).toContain("review");
+    expect(JSON.parse(bodies[0]!)).toEqual({ status: "done", from: "review" });
+    // Marked as his Undo, so the host brings back the reason and the time too.
+    expect(JSON.parse(bodies[1]!)).toEqual({ status: "review", from: "done", undo: true });
   });
   test("a task that moved meanwhile is said, not overwritten", async () => {
     answer(409);

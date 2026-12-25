@@ -154,7 +154,7 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
   if (path.endsWith("/status")) {
     const ok = (v: unknown) => TASK_STATUSES.includes(v as TaskStatus);
     if (!ok(b.status) || !ok(b.from)) return fail(`status and from: expected one of ${TASK_STATUSES.join(", ")}`);
-    return { verb: "tasks.status", args: { id, status: b.status, from: b.from, by } };
+    return { verb: "tasks.status", args: { id, status: b.status, from: b.from, by, ...(b.undo === true ? { undo: true } : {}) } };
   }
   if (path.endsWith("/decide")) return decidePlan(id, b, by);
   if (path.endsWith("/rename")) return renamePlan(id, b, by);

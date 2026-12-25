@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { DecisionAct, RequestDecision } from "./requests.types.ts";
 import { cleanText } from "./tasks.owner.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
-import { addHistory, applyStep, getTask, runsOf, subtasksOf } from "./tasks.store.ts";
+import { addHistory, applyStep, getTask, runsOf, subtasksOf, UNDONE } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import { TASK_STATUSES, WHY_MAX, isOpen, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
@@ -42,6 +42,8 @@ interface Ref {
   was?: string | null;
   unverified?: boolean;
   hold?: Hold | null;
+  /** Of an "undo": the decision row it takes back, when that was the same person's. */
+  row?: number;
 }
 interface Row { id: number; at: number; by: string; new: DecisionAct | "undo"; why: string | null; ref: string }
 
@@ -94,8 +96,9 @@ const writeHold = (db: Database, id: number, h: Hold | null): void => {
 };
 
 /** Status rows and the decision row, after the compare-and-set on the status. */
-function write(db: Database, t: Task, act: DecisionAct | "undo", ref: Ref, why: string | null, taskWhy: string | null, by: string, at: number, unverified?: boolean): void {
-  const history = t.status === ref.to ? [] : [{ kind: "status" as const, field: "status", old: t.status, new: ref.to, why: null, ref: `decide:${act}` }];
+function write(db: Database, t: Task, act: DecisionAct | "undo", ref: Ref, why: string | null, taskWhy: string | null, by: string, at: number, unverified?: boolean, takes?: number): void {
+  const statusRef = takes === undefined ? `decide:${act}` : `decide:${UNDONE}${takes}`;
+  const history = t.status === ref.to ? [] : [{ kind: "status" as const, field: "status", old: t.status, new: ref.to, why: null, ref: statusRef }];
   if (!applyStep(db, t, { status: ref.to, why: taskWhy, history, ...(unverified === undefined ? {} : { unverified }) }, by, at)) {
     throw conflict(`task ${taskRef(t.id)} changed meanwhile; reload and try again`);
   }
@@ -190,7 +193,10 @@ export function decisions(d: DecideDeps) {
     const ref = JSON.parse(last.ref) as Ref;
     const moved = db.query<{ n: number }, [number, number]>("SELECT 1 AS n FROM task_history WHERE task_id = ? AND kind = 'status' AND id > ? LIMIT 1").get(t.id, last.id);
     if (moved || t.status !== ref.to) throw conflict(`${taskRef(t.id)} moved since that decision, so it cannot be undone`);
-    write(db, t, "undo", { from: t.status, to: ref.from }, why, ref.was ?? null, by, at, ref.unverified);
+    // His own decision: it and this undo are no move, so the request is as old as it was before.
+    const mine = last.by === by;
+    const takes = mine ? db.query<{ id: number }, [number, string, number, number]>("SELECT id FROM task_history WHERE task_id = ? AND kind = 'status' AND ref = ? AND at = ? AND id < ? ORDER BY id DESC LIMIT 1").get(t.id, `decide:${last.new}`, last.at, last.id)?.id : undefined;
+    write(db, t, "undo", { from: t.status, to: ref.from, ...(mine ? { row: last.id } : {}) }, why, ref.was ?? null, by, at, ref.unverified, takes);
     writeHold(db, t.id, ref.hold ?? null);
     if (last.new === "continue" || last.new === "reopen") parkAgain(db, t.id, `decide:${t.id}`, by, at);
   }

@@ -131,14 +131,23 @@ export function listHistory(db: Database, taskId: number, before?: number, limit
   return { items: items.slice(0, limit), next: more ? items[limit - 1]!.id : null };
 }
 
+/** In a status row's `ref`, before the id of the status row it takes back: neither of the two counts as a move. */
+export const UNDONE = "undo:";
+
 /**
- * When each task last moved: a run started or ended, its status changed, or a decision was made. A task that never did is left out.
- * One query over all history, not a page of it, so later field rows cannot hide a status row.
+ * When each task last moved: a run started or ended, its status changed, or a decision was made; a move that was undone does not
+ * count. A task that never did is left out. One query over all history, not a page of it, so later field rows cannot hide a status row.
  */
 export function movedTimes(db: Database, ids: readonly number[]): Map<number, number> {
-  const rows = db.query<{ id: number; at: number }, [string]>(`WITH ids AS (SELECT value AS id FROM json_each(?1))
+  const rows = db.query<{ id: number; at: number }, [string]>(`WITH ids AS (SELECT value AS id FROM json_each(?1)),
+    moves AS (SELECT id AS row, task_id, at, field, new, ref FROM task_history
+      WHERE task_id IN (SELECT id FROM ids) AND (kind = 'status' OR (kind = 'field' AND field = 'decision'))),
+    taken AS (SELECT row, CASE
+        WHEN field = 'status' AND instr(ref, '${UNDONE}') > 0 THEN CAST(substr(ref, instr(ref, '${UNDONE}') + ${UNDONE.length}) AS INTEGER)
+        WHEN field = 'decision' AND new = 'undo' THEN json_extract(ref, '$.row') END AS undone FROM moves),
+    gone AS (SELECT row FROM taken WHERE undone IS NOT NULL UNION SELECT undone FROM taken WHERE undone IS NOT NULL)
     SELECT id, MAX(at) AS at FROM (
-      SELECT task_id AS id, at FROM task_history WHERE task_id IN (SELECT id FROM ids) AND (kind = 'status' OR (kind = 'field' AND field = 'decision'))
+      SELECT task_id AS id, at FROM moves WHERE row NOT IN (SELECT row FROM gone)
       UNION ALL SELECT task_id AS id, MAX(started_at, COALESCE(ended_at, 0)) AS at FROM task_runs WHERE task_id IN (SELECT id FROM ids)
     ) GROUP BY id`).all(JSON.stringify(ids));
   return new Map(rows.map((r) => [r.id, r.at]));
