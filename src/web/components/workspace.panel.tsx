@@ -3,7 +3,7 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ChangesTab } from "@/components/workspace.changes.tsx";
 import { EditorPane, NoFileOpen } from "@/components/workspace.editor.tsx";
 import { ChevronsLeft } from "lucide-react";
-import { IconButton, PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
+import { IconButton, PANEL_ID, PANEL_TOGGLE_ID, PanelToast, type ToastSpec } from "@/components/workspace.panel.ui.tsx";
 import { PANEL_TABS, PanelTabBar } from "@/components/workspace.panel.tabbar.tsx";
 import { EditorTabs, fileTabId } from "@/components/workspace.tabs.tsx";
 import { FileTree } from "@/components/workspace.tree.tsx";
@@ -70,8 +70,7 @@ const SAY = words(
 );
 
 /** DOM ids shared with the header toggle in the frame. */
-export const PANEL_ID = "workspace-panel";
-export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
+export { PANEL_ID, PANEL_TOGGLE_ID };
 /** How long "Start and preview" waits for the dev server's first port, and how often it looks. */
 const START_WAIT_MS = 60_000;
 const START_POLL_MS = 400;

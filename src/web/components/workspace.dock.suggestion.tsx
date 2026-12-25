@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScheduleSuggestion, Suggestion, SuggestionAct } from "../../habits/habits.types.ts";
-import { JobSheet, type JobDone } from "@/components/job.form.tsx";
+import type { JobDone } from "@/components/job.form.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
@@ -15,6 +16,7 @@ import { words } from "../../lang/lang.ts";
 // The one quiet suggestion at the top of the Overview. The host picks it (at most one new one a week, none twice); it is no "Needs you"
 // item, carries no number and makes no sound.
 
+const JobSheet = lazyPage("JobSheet", () => import("@/components/job.form.tsx").then((m) => m.JobSheet), { quiet: true });
 const HABITS_PATH = "/api/habits";
 const HABITS_POLL_MS = 5 * 60_000;
 

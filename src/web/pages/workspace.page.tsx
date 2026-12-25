@@ -3,7 +3,7 @@ import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { handOver } from "@/components/workspace.next.chat.tsx";
 import { refreshInbox } from "@/lib/use.managers.ts";
-import { WorkspacePanel } from "@/components/workspace.panel.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { useCentralRedirect, usePanelLink, useQuoteInsert, useSignIn } from "@/lib/chat.page.use.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { managerHash } from "@/lib/continue.session.ts";
@@ -14,9 +14,8 @@ import { isUnread, markSeen, markUnread, togglePinChat } from "@/lib/workspace.s
 import { useSidebarDoc } from "@/lib/workspace.sidebar.use.ts";
 import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { NewChat } from "@/components/workspace.new.tsx";
-import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
+import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
-import { TasksView } from "@/components/tasks.view.tsx";
 import { TasksDrawer, TasksPanel, useTasksDocked } from "@/components/tasks.panel.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
 import { TerminalChat } from "@/components/workspace.terminal.tsx";
@@ -51,7 +50,12 @@ import { usePhoneFirst } from "@/lib/phone.first.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { words } from "../../lang/lang.ts";
 
-const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
+// Not on screen at first paint: downloaded right after it (lazy.page.tsx).
+const WorkspacePanel = lazyPage("WorkspacePanel", () => import("@/components/workspace.panel.tsx").then((m) => m.WorkspacePanel), { quiet: true });
+const TasksView = lazyPage("TasksView", () => import("@/components/tasks.view.tsx").then((m) => m.TasksView));
+const OpenFolderDialog = lazyPage("OpenFolderDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.OpenFolderDialog), { quiet: true });
+const NewProjectDialog = lazyPage("NewProjectDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.NewProjectDialog), { quiet: true });
+const CTA ="inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
 const SAY = words(
   {

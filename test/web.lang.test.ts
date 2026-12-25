@@ -204,6 +204,7 @@ const DONE: readonly string[] = [
   "components/notes.editor.tsx",
   "components/notes.filter.tsx",
   "components/notes.float.note.tsx",
+  "components/notes.float.panel.tsx",
   "components/notes.float.tsx",
   "components/notes.group.tsx",
   "components/notes.history.tsx",
@@ -661,7 +662,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // "port" is the Indonesian word too.
   "lib/browser.labels.ts": ["(port 9)"],
   // A CSS selector, not words.
-  "components/notes.float.tsx": ["input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], dialog"],
+  "components/notes.float.panel.tsx": ["input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], dialog"],
   // A unit, the same in both languages.
   "components/notes.history.tsx": ["9 kB"],
   // The internal "busy" key, compared and never shown.

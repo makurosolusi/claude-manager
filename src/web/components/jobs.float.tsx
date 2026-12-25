@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Timer } from "lucide-react";
 import { words } from "../../lang/lang.ts";
-import { JobSheet } from "@/components/job.form.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { JobsFloatList, JobsLoadError, JobsLoading, type FloatAction, type StartJob } from "@/components/jobs.float.list.tsx";
 import { ActMark } from "@/components/act.mark.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
@@ -16,6 +16,7 @@ import { useNow } from "@/lib/now.ts";
 import { altShiftLabel, FLOAT_LABEL, jobsMark, jobsWords } from "@/lib/workspace.floats.ts";
 import { useFloatOpen, type FloatBadges, type JobsData } from "@/lib/workspace.floats.use.ts";
 
+const JobSheet = lazyPage("JobSheet", () => import("@/components/job.form.tsx").then((m) => m.JobSheet), { quiet: true });
 const TRIGGER_ID = "jobs-float-toggle";
 const PANEL_ID = "jobs-float";
 export const JOBS_SHORTCUT = altShiftLabel("J", typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform));

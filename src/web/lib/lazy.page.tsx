@@ -20,8 +20,11 @@ export type LazyPage<P> = ((props: P) => JSX.Element) & { preload(): Promise<voi
 
 const pages: { preload(): Promise<void> }[] = [];
 
-/** A component that loads its page on first use, and renders it in the same pass once loaded. `name` stays the element's type name. */
-export function lazyPage<P extends object>(name: string, load: () => Promise<ComponentType<P>>): LazyPage<P> {
+/**
+ * A component that loads its page on first use, and renders it in the same pass once loaded. `name` stays the element's type name.
+ * `quiet`: for a panel or dialog, which draws nothing until loaded, so the layout around it never moves.
+ */
+export function lazyPage<P extends object>(name: string, load: () => Promise<ComponentType<P>>, { quiet = false } = {}): LazyPage<P> {
   let state: { Page?: ComponentType<P>; failed: boolean } = { failed: false };
   let pending: Promise<void> | undefined;
   const listeners = new Set<() => void>();
@@ -44,6 +47,7 @@ export function lazyPage<P extends object>(name: string, load: () => Promise<Com
     const { Page, failed } = useSyncExternalStore(subscribe, snapshot, snapshot);
     useEffect(() => { if (!Page) show(); }, [Page]);
     if (Page) return <Page {...props} />;
+    if (!failed && quiet) return <></>;
     if (!failed) return <p role="status" className="p-4 text-sm text-muted-foreground">{SAY().loading}</p>;
     return (
       <div role="alert" className="flex flex-col items-start gap-3 p-4 text-sm">
