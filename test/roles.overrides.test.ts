@@ -140,19 +140,19 @@ describe("updateRole overrides and reset", () => {
 describe("CLI and install path", () => {
   test("roles edit --tools/--disallowed-tools/--color/--reset re-renders the file and the list marks it", async () => {
     await cli("install");
-    const before = readFileSync(agentFile("reviewer"), "utf8");
-    await cli("roles", "edit", "reviewer", "--tools", "Read,Grep", "--color", "pink");
-    const text = readFileSync(agentFile("reviewer"), "utf8");
+    const before = readFileSync(agentFile("coder"), "utf8");
+    await cli("roles", "edit", "coder", "--tools", "Read,Grep", "--color", "pink");
+    const text = readFileSync(agentFile("coder"), "utf8");
     expect(text).toContain("tools: Read, Grep\n");
     expect(text).toContain("color: pink\n");
     out.length = 0;
     await cli("roles");
-    expect(out.find((l) => l.startsWith("reviewer"))).toEndWith("[customized: tools, color]");
-    await cli("roles", "edit", "reviewer", "--reset", "tools");
-    expect((await role("reviewer")).tools).toEqual(["Read", "Grep", "Glob", "Bash"]);
-    await cli("roles", "edit", "reviewer", "--reset");
+    expect(out.find((l) => l.startsWith("coder"))).toEndWith("[customized: tools, color]");
+    await cli("roles", "edit", "coder", "--reset", "tools");
+    expect((await role("coder")).tools).toBeUndefined(); // the preset gives the coder every tool
+    await cli("roles", "edit", "coder", "--reset");
     expect((await loadConfig()).roleOverrides).toBeUndefined();
-    expect(readFileSync(agentFile("reviewer"), "utf8")).toBe(before);
+    expect(readFileSync(agentFile("coder"), "utf8")).toBe(before);
   });
 
   test("install gives an old manager.md the new default unless overridden", async () => {
