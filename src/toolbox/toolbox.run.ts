@@ -62,7 +62,7 @@ async function prepare(input: ToolRunInput, runtime: string): Promise<{ spec: Co
   const ext = extname(entry);
   if (ext !== ".ts" && ext !== ".js" && ext !== ".sh") throw new Error(`entry must be a .ts, .js or .sh file: ${input.entry}`);
   const program = await realpath(runtime);
-  const command = [...(ext === ".sh" ? ["/bin/sh"] : [program, "--no-install"]), entry, ...input.args];
+  const command = [...(ext === ".sh" ? ["/bin/sh"] : [program, "--no-install", "--no-env-file"]), entry, ...input.args];
   return { spec: { runtime: program, toolDir, workDir, projectDir, grant: input.grant }, command };
 }
 

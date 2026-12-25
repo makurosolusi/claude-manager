@@ -16,7 +16,7 @@ const PROBE = `
 const { closeSync, constants, openSync, readFileSync, writeFileSync } = require("node:fs");
 const [mode, outside, toolDir, workDir, port, terminal] = process.argv.slice(2);
 const attempt = async (f) => { try { return (await f()) ?? "ok"; } catch (e) { return String(e.code ?? e.name); } };
-const connect = async () => (await Bun.connect({ hostname: "127.0.0.1", port: Number(port), socket: { data() {} } })).end() && "ok";
+const connect = async () => { (await Bun.connect({ hostname: "127.0.0.1", port: Number(port), socket: { data() {} } })).end(); };
 const web = async (host) => { const r = await fetch("http://" + host + ":" + port, { signal: AbortSignal.timeout(3000) }); return r.ok ? "ok" : String(r.status); };
 const tries = mode === "proxy" ? { connect, declared: () => web("declared.test"), undeclared: () => web("other.test") } : {
   readOutside: () => { readFileSync(outside + "/secret"); },
@@ -79,7 +79,7 @@ async function probe(deps: ToolboxDeps): Promise<CheckResult> {
 
     server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("cm") });
     terminal = mac ? ownTerminal() : undefined;
-    const command = (mode: string) => [spec.runtime, "--no-install", entry, mode, outside, toolDir, workDir, String(server!.port), terminal?.path ?? ""];
+    const command = (mode: string) => [spec.runtime, "--no-install", "--no-env-file", entry,mode, outside, toolDir, workDir, String(server!.port), terminal?.path ?? ""];
     const parse = (title: string, r: { exitCode: number; stdout: string; stderr: string; timedOut: boolean }) => {
       if (r.exitCode !== 0 || r.timedOut) throw new Error(`${title} probe failed (exit ${r.exitCode}): ${r.stderr.trim().slice(0, 300)}`);
       return JSON.parse(r.stdout) as Record<string, string>;

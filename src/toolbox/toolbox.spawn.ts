@@ -23,7 +23,7 @@ export const toolboxDeps: ToolboxDeps = {
 
 /** The whole environment of a tool: nothing is inherited. BUN_BE_BUN makes a compiled claude-manager binary act as `bun`. */
 export function toolEnv(workDir: string, proxyUrl?: string): Record<string, string> {
-  const proxy = proxyUrl ? { HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, http_proxy: proxyUrl, https_proxy: proxyUrl } : {};
+  const proxy: Record<string, string> = proxyUrl ?{ HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, http_proxy: proxyUrl, https_proxy: proxyUrl } : {};
   return { PATH: "/usr/bin:/bin", HOME: workDir, TMPDIR: workDir, BUN_BE_BUN: "1", ...proxy };
 }
 
