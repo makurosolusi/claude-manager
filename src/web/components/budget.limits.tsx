@@ -38,7 +38,7 @@ interface Props {
   onSave: (patch: SmartPatch) => Promise<boolean>;
 }
 
-const NUM = "max-sm:h-11 w-28 tabular-nums";
+const NUM = "max-sm:h-11 w-36 tabular-nums";
 const num = { type: "number", inputMode: "decimal", min: 0.5, step: 0.5 } as const;
 
 /** Budget on/off, the global daily and weekly limits, and the per-manager limits. Empty = no limit. */
