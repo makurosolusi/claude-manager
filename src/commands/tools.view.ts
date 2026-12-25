@@ -4,6 +4,7 @@ import { readHistory } from "../toolbox/store.history.ts";
 import { listTools, listVersions } from "../toolbox/store.paths.ts";
 import { loadVersion } from "../toolbox/store.read.ts";
 import type { ToolboxReach } from "../toolbox/store.types.ts";
+import { historyProblem } from "../toolbox/toolbox.history.state.ts";
 import { readRuns } from "../toolbox/toolbox.runs.ts";
 
 // The free, read-only views: `tools list`, `tools show` and `tools runs`.
@@ -19,8 +20,18 @@ const reachText = (r: ToolboxReach) =>
 
 interface ListRow { id: string; version?: number; state?: string; purpose?: string; reach?: ToolboxReach; problem?: string }
 
+/** Why the host would not use this tool's history; null when it would. */
+function distrust(id: string): string | null {
+  const problem = historyProblem(id);
+  if (problem) return problem;
+  const { broken } = readHistory(id);
+  return broken.length ? `tool ${id} has a damaged history line (${broken.map((b) => b.line).join(", ")}), so it is not used.` : null;
+}
+
 function row(id: string): ListRow {
   try {
+    const problem = distrust(id);
+    if (problem) return { id, problem };
     const version = listVersions(id).at(-1);
     if (!version) return { id, problem: "no version" };
     const { manifest } = loadVersion(id, version);
@@ -46,7 +57,9 @@ export function showText(id: string, wanted: number | undefined, code: boolean):
   }
   const { manifest, files, sha256, entry } = loadVersion(id, version);
   const { events } = readHistory(id);
+  const problem = distrust(id);
   const lines = [
+    ...(problem ? [`CANNOT BE USED: ${problem}`] : []),
     `${id} v${version}${isArchived(events) ? " (archived)" : ""}: ${manifest.purpose.en}`,
     `reach: ${reachText(manifest.reach)}; time limit ${manifest.timeoutS} s; entry ${entry}; sha256 ${sha256}`,
     ...manifest.args.map((a) => `arg ${a.name}: ${a.does}`),

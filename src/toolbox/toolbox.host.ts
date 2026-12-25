@@ -65,7 +65,9 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
     let runDir: string | undefined;
     const line = { runId, id: start.id, version: start.version };
     try {
+      // Fires at once when the caller left while its role was being read.
       onClose(() => abort.abort());
+      if (abort.signal.aborted) throw new Refused("the command was closed before the tool started.");
       runDir = makeRunDir(runId);
       appendRun({
         ...line, at: new Date().toISOString(), phase: "start", verb: permit.verb as "run" | "test", session: permit.session,

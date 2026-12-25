@@ -36,9 +36,15 @@ export function copyTool(runDir: string, start: Start): string {
   return dir;
 }
 
+/**
+ * Masked and cut to the limit. A stream the runner itself cut may end in half a secret the mask cannot know; earlier
+ * masking shrinks the text and moves that half inside the limit, so the last margin goes too.
+ */
 function masked(text: string): { text: string; cut: boolean } {
   const bytes = Buffer.from(maskText(text).text);
-  return { text: bytes.subarray(0, MAX_OUTPUT).toString("utf8"), cut: bytes.length > MAX_OUTPUT };
+  const rawCut = Buffer.byteLength(text) >= MAX_OUTPUT + MASK_MARGIN;
+  const end = rawCut ? Math.min(MAX_OUTPUT, Math.max(0, bytes.length - MASK_MARGIN)) : MAX_OUTPUT;
+  return { text: bytes.subarray(0, end).toString("utf8"), cut: rawCut || bytes.length > end };
 }
 
 type Ran = Extract<ToolRunResult, { kind: "ran" }>;

@@ -38,16 +38,22 @@ function historyHash(id: string): string | null {
   return bytes ? new Bun.CryptoHasher("sha256").update(bytes).digest("hex") : null;
 }
 
+/** An id such as `constructor` must not find what every object has. */
+function knownHash(id: string): string | undefined {
+  const all = state();
+  return Object.hasOwn(all, id) ? all[id] : undefined;
+}
+
 /** Why the tool's history cannot be trusted, else null. A tool the host never wrote is not trusted. */
 export function historyProblem(id: string): string | null {
-  const known = state()[id];
+  const known = knownHash(id);
   if (known !== undefined && historyHash(id) === known) return null;
   return `tool ${id} was changed without the app, or the app did not make it, so it is not used.`;
 }
 
 /** The one place the host writes a tool's history: checks it first (a tool not there yet passes), writes, notes the hash. */
 export function recordHistory<T>(id: string, write: () => T): T {
-  const fresh = state()[id] === undefined && historyHash(id) === null && listVersions(id).length === 0;
+  const fresh = knownHash(id) === undefined &&historyHash(id) === null && listVersions(id).length === 0;
   const problem = fresh ? null : historyProblem(id);
   if (problem) throw new Error(problem);
   const result = write();
