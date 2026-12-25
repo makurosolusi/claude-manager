@@ -53,7 +53,7 @@ const SAY = words(
     note: "catatan", task: "tugas", undoOf: (what) => `mengurungkan perubahan ${what}`, restored: (what) => `${what === "tugas" ? "Tugas" : "Catatan"} dikembalikan`, deleteNote: "menghapus catatan", noteDeleted: "Catatan dihapus",
     markDone: "menandai tugas selesai", taskDone: "Tugas selesai", pin: "menyematkan catatan", unpin: "melepas sematan catatan", merge: (name) => `menggabungkan ${name}`,
     merged: (n, name, skipped) => `${n} catatan dari ${name} digabungkan${skipped ? ` (${skipped} sudah ada, dilewati)` : ""}, beserta penulis dan waktunya`,
-    undoMerge: "mengurungkan penggabungan", deleteNotes: (name) => `menghapus catatan ${name}`, nothingLeft: (name) => `${name} sudah tidak punya catatan untuk dihapus`, deleted: (name) => `Catatan ${name} dihapus`, undoDelete: "mengurungkan penghapusan",
+    undoMerge: "mengurungkan penggabungan", deleteNotes: (name) => `menghapus catatan ${name}`, nothingLeft: (name) => `${name} sudah tidak punya catatan untuk dihapus`, deleted: (name) => `Catatan ${name} dihapus`, undoDelete: "membatalkan hapus",
   },
 );
 

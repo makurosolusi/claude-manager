@@ -68,6 +68,8 @@ const DONE: readonly string[] = [
   "components/approval.parts.tsx",
   "components/approval.question.tsx",
   "components/bgshell.drawer.tsx",
+  "components/brain.global.tsx",
+  "components/brain.item.tsx",
   "components/break.button.tsx",
   "components/browser.addressbar.tsx",
   "components/browser.canvas.tsx",

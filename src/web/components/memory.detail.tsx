@@ -20,8 +20,8 @@ const SAY = words(
     loadFailed: (name: string, why: string) => `Couldn't load the notes of ${name}: ${why}`, empty: "No notes here yet. Managers fill this in as they work on the project", emptyAdd: "; press n or Add to write the first one yourself.",
   },
   {
-    back: "Kembali ke semua proyek", project: "Proyek", missing: "Folder tidak ada", mirroredTip: "Salinan memori ini ada di auto memory Claude Code, jadi Claude juga melihatnya di luar claude-manager.", mirrored: "Disalin ke auto memory Claude",
-    open: "Buka di Workspace", undo: "Urungkan", stale: "Sudah diubah di tempat lain sejak halaman ini memuatnya.", reload: "Muat ulang", loading: "Memuat catatan…", noBrain: "Tidak ada memori dengan kunci ini.",
+    back: "Kembali ke semua proyek", project: "Proyek", missing: "Folder tidak ada", mirroredTip: "Salinan catatan ini juga dipakai Claude Code, jadi Claude melihatnya di luar claude-manager.", mirrored: "Disalin ke Claude Code",
+    open: "Buka di Workspace", undo: "Batalkan", stale: "Sudah diubah di tempat lain sejak halaman ini memuatnya.", reload: "Muat ulang", loading: "Memuat catatan…", noBrain: "Tidak ada ingatan dengan kunci ini.",
     loadFailed: (name, why) => `Tidak bisa memuat catatan ${name}: ${why}`, empty: "Belum ada catatan. Manager mengisinya sambil mengerjakan proyek", emptyAdd: "; tekan n atau Tambah untuk menulis yang pertama.",
   },
 );
