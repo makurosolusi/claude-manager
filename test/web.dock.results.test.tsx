@@ -27,5 +27,5 @@ test("a name is text; five first; the large view has them too", () => {
   expect(html).toContain("&lt;b&gt;x&lt;");
   expect(html.match(/<li/g)).toHaveLength(5);
   const data = { run: { bots: [], shells: [], shellInfos: [] }, session: {}, board: null, onOpenBoard: () => {}, files: { managerId: "m1", refresh: 0, made: files } };
-  expect(renderToStaticMarkup(createElement(ExpandedBody, { id: "files", data, files: { view: "grid", size: "m", setView: () => {}, setSize: () => {} } } as never))).toContain('aria-label="Files made in this chat"');
+  expect(renderToStaticMarkup(createElement(ExpandedBody, { id: "files", data, files: { view: "grid", size: "medium", setView: () => {}, setSize: () => {} } } as never))).toContain('aria-label="Files made in this chat"');
 });
