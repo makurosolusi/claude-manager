@@ -12,6 +12,7 @@ import { MARK_RE } from "../control/message.mark.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { TurnTail } from "../managers/turn.parts.ts";
 import { dropOrder } from "../policy/policy.orders.ts";
+import { moveNoOrder } from "../policy/message.lock.ts";
 import { APP_MARK, forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
 import { bracketedPaste, sanitizePaste, TerminalChildren } from "./manager.terminal.ts";
 import type { LiveChild as Live, TermLive, UnansweredTurn } from "./manager.types.ts";
@@ -130,6 +131,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
   protected async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean, take?: () => boolean): Promise<void> {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
     if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
+    const his = !!text && ownerWordsOf(text, from, ownerTry) !== null; // never by `from` alone: an agent's send is "owner" too
     if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry, take);
     this.noteCut(rec);
     const withNote = !!rec.note && rec.note !== text;
@@ -137,7 +139,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     if (!turn) return;
     // Without a note of the app the whole turn is the message, also when it carries earlier words of his.
     const tail = tailOf(turn.app ? text : text && turn.body, from, ownerTry);
-    await this.beforeWork(rec, same || !text || ownerWordsOf(text, from, ownerTry) !== null);
+    await this.beforeWork(rec, same || !text || his);
     if (images?.length) this.needsVision.add(rec.id); // before the spawn, so its pick can avoid no-vision entries
     let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
     // The child was already running on a connection that can't read images while another can: restart on that one.
@@ -146,7 +148,9 @@ export abstract class RegistryDelivery extends TerminalChildren {
     if (take && !take()) return; // no await from here to the write
     // The note's unread turns had images: they go first, as they came before this turn.
     const carried = this.takeNote(rec, uuid);
-    this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); // persists through the status change
+    this.writingHis = his;
+    try { this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); } // persists through the status change
+    finally { this.writingHis = false; }
     if (tail?.his) {
       listWaiting(rec, uuid, turn.body.slice(-tail.chars), images?.length ?? 0); // his words and pictures, without the note ahead
       this.setStatus(rec, rec.status, true);
@@ -190,6 +194,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     t.held = false;
     if (!turn || (take && !take())) return;
     if (turn.app) this.recordApp(rec, sanitizePaste(turn.body));
+    if (text && ownerWordsOf(text, from, ownerTry) !== null) this.expectWords(rec.id, sanitizePaste(turn.body));
     this.paste(rec, t, turn.body);
     if (!note) return;
     t.queuedNote = note;
@@ -404,6 +409,8 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.guard(id, "removing the owner order", () => dropOrder(id)); // a host order has no expiry; it ends with its manager
       this.guard(id, "removing the delivered-turn record", () => forgetDelivered(id));
       this.guard(id, "removing the owner's words", () => forgetOwnerWords(id));
+      // Continue brings the same conversation back under its session id: the sign stays with that.
+      if (gone?.sessionId && gone.sessionId !== id) this.guard(id, "keeping the message sign", () => moveNoOrder(id, gone.sessionId!));
       this.persist();
     });
   }

@@ -6,7 +6,7 @@ import { APP_MARK } from "./policy.orders.delivered.ts";
 // Which words of a user turn are the owner's own. Kept light (no config, no sqlite): the chat index and the hooks share it.
 
 /** User turns only the machine wrote: notifications, reminders, slash commands and their output, a summary of an earlier chat, an interrupt, watch lines, hook feedback, `/compact`. */
-const MACHINE = /^\s*(?:<(?:task-notification|system-reminder|local-command-|command-|bash-|cross-session|teammate-message|agent-message)|This session is being continued from a previous conversation|\[Request interrupted by user|\[watch r-|[A-Z][A-Za-z]+(?::\S+)? hook feedback:|\/compact(?:\s|$))/;
+export const MACHINE = /^\s*(?:<(?:task-notification|system-reminder|local-command-|command-|bash-|cross-session|teammate-message|agent-message)|This session is being continued from a previous conversation|\[Request interrupted by user|\[watch r-|[A-Z][A-Za-z]+(?::\S+)? hook feedback:|\/compact(?:\s|$))/;
 const REMINDERS = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
 /** The owner's own words in a user turn; null when it holds none. */
