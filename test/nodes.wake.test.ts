@@ -21,6 +21,8 @@ let answer: Awaited<ReturnType<PeerInject>> | Error;
 let logs: string[];
 let runners: WakeRunner[];
 let alive: Set<string>;
+/** Replaced chat -> the chat that goes on for it. */
+let handedOver: Record<string, string>;
 
 const inject: PeerInject = async (id, text) => {
   if (answer instanceof Error) throw answer;
@@ -28,7 +30,7 @@ const inject: PeerInject = async (id, text) => {
   return answer;
 };
 const run = (target: string | null = "lap1") => {
-  const r = startWake({ db, inject, defaultTarget: () => target, known: (id) => alive.has(id), now: () => now, log: (l) => logs.push(l) });
+  const r = startWake({ db, inject, defaultTarget: () => target, known: (id) => alive.has(id), goesOn: (id) => handedOver[id] ?? id, now: () => now, log: (l) => logs.push(l) });
   runners.push(r);
   return r;
 };
@@ -40,6 +42,7 @@ beforeEach(() => {
   db = openNodesDb();
   for (const n of ["n1", "n2"]) db.run("INSERT INTO nodes (name, alias, addedAt, state) VALUES (?, 'a', 1, 'ok')", [n]);
   now = T0; sent = []; answer = "turn"; logs = []; runners = []; alive = new Set(["lap1"]);
+  handedOver = {};
 });
 afterEach(() => { for (const r of runners) r.dispose(); db.close(); });
 
@@ -151,7 +154,7 @@ test("a paused target holds only its own batch: another target of the same node 
   offer(db, nodePeer("n1"), "paused1", { id: "x", kind: "ask", title: "to the paused one" }, now);
   offer(db, nodePeer("n1"), "lap1", { id: "y", kind: "ask", title: "to the other one" }, now + 1);
   const inj: PeerInject = async (id, text) => (sent.push([id, text]), id === "paused1" ? "held" : "turn");
-  const w2 = startWake({ db, inject: inj, defaultTarget: () => "lap1", known: () => true, now: () => now, log: (l) => logs.push(l) });
+  const w2 = startWake({ db, inject: inj, defaultTarget: () => "lap1", known: () => true, goesOn: (id) => id,now: () => now, log: (l) => logs.push(l) });
   runners.push(w2);
   now = T0 + BATCH_MS + 1;
   await w2.tick(); // paused1 held
@@ -181,6 +184,52 @@ test("a manager gone at delivery: its batch moves to the default manager", async
   now += BATCH_MS + WAKE_GAP_MS;
   await w.tick();
   expect(sent.map(([id]) => id)).toEqual(["gone", "lap1"]);
+});
+
+/** `lap1` hands its chat over to `lap2`. */
+const handOver = () => { alive.add("lap2"); handedOver = { lap1: "lap2" }; };
+
+test("a report on a replaced chat's thread wakes the chat that goes on, which now answers it", async () => {
+  const w = run();
+  w.onIngest("n1", [report("t1", "ask")]);
+  now = T0 + BATCH_MS;
+  await w.tick();
+  handOver();
+  w.onIngest("n1", [report("t2", "done", { thread: "t1" })]);
+  expect(getThread(db, "n1", "t1")!.laptopManagerId).toBe("lap2");
+  now += WAKE_GAP_MS;
+  await w.tick();
+  expect(sent.map(([id]) => id)).toEqual(["lap1", "lap2"]);
+});
+
+test("a batch queued before the hand-over lands in the new chat, and the owner's words there reset the thread", async () => {
+  const w = run();
+  w.onIngest("n1", [report("t1", "ask")]);
+  handOver();
+  now = T0 + BATCH_MS;
+  await w.tick();
+  expect(sent.map(([id]) => id)).toEqual(["lap2"]);
+  expect(getThread(db, "n1", "t1")!.laptopManagerId).toBe("lap2");
+  w.onHostEvent(ev("lap2", { type: "user", uuid: "u1", text: "go on" }));
+  expect(getThread(db, "n1", "t1")!.autoTurns).toBe(0);
+});
+
+test("his words in the new chat reset a thread no report has touched since the hand-over", () => {
+  const w = run();
+  w.onIngest("n1", [report("t1", "ask")]);
+  handOver();
+  w.onHostEvent(ev("lap2", { type: "user", uuid: "u1", text: "go on" }));
+  expect(getThread(db, "n1", "t1")).toMatchObject({ autoTurns: 0, laptopManagerId: "lap2" });
+});
+
+test("a replaced chat as the default target or as a reply's asker is not woken", async () => {
+  handOver();
+  const w = run();
+  w.onIngest("n1", [report("t1", "ask")]);
+  offer(db, LAPTOP_PEER, "lap1", { id: "x", kind: "reply", title: "answer" }, now);
+  now = T0 + BATCH_MS;
+  await w.tick();
+  expect(sent.map(([id]) => id)).toEqual(["lap2", "lap2"]);
 });
 
 test("an owner message or a worker result resets the turn counter; the injected app turn does not", async () => {

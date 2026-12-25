@@ -13,7 +13,7 @@ import type { IngestResult } from "./nodes.inbox.ts";
 import type { OutboxItem } from "./nodes.types.ts";
 import { startWake, type WakeRunner } from "./nodes.wake.ts";
 import type { HostEvent } from "../host/host.types.ts";
-import { defaultPeerTarget, peerInjector, type PeerRegistry } from "../host/peer.inject.ts";
+import { defaultPeerTarget, goesOnAs, peerInjector,type PeerRegistry } from "../host/peer.inject.ts";
 
 /** How often the host notice is recomputed (it is also recomputed after every ingest). */
 export const NOTICE_TICK_MS = 60_000;
@@ -142,7 +142,7 @@ export function startNodes(d: NodesHostDeps): NodesHost {
       db ??= openNodesDb();
       const peers = d.peers;
       if (peers && !wake) wake = startWake({ db, inject: peerInjector(peers.reg, peers.paused), defaultTarget: () => defaultPeerTarget(peers.reg.list()),
-        known: (id) => peers.reg.list().some((m) => m.id === id), now: Date.now, log: d.log });
+        known: (id) => peers.reg.list().some((m) => m.id === id), goesOn: (id) => goesOnAs(peers.reg.list(), id), now: Date.now, log: d.log });
       if (!hasNodes(db)) return;
       supervisor = startSupervisor({ db, log: d.log, spawn: d.spawn, centralSpeaks: d.centralSpeaks, nodes: () => db!.query<{ name: string; alias: string }, []>("SELECT name, alias FROM nodes WHERE alias IS NOT NULL").all(), onIngest, onState: refresh });
     }

@@ -87,6 +87,14 @@ export function setLaptopManager(db: Database, node: string, thread: string, id:
   db.run("UPDATE threads SET laptopManagerId=? WHERE node=? AND id=?", [id, node, thread]);
 }
 
+/** Binds the threads of every handed-over laptop manager to the one that goes on for it (`goesOn` gives the id itself otherwise). */
+export function moveThreads(db: Database, goesOn: (id: string) => string): void {
+  for (const { id } of db.query<{ id: string }, []>("SELECT DISTINCT laptopManagerId AS id FROM threads WHERE laptopManagerId IS NOT NULL").all()) {
+    const to = goesOn(id);
+    if (to !== id) db.run("UPDATE threads SET laptopManagerId=? WHERE laptopManagerId=?", [to, id]);
+  }
+}
+
 /** Stores a reply (a repeated id is ignored) and drops replies older than the retention. */
 export function recordReply(db: Database, r: ReplyInput): void {
   immediate(db, () => {
