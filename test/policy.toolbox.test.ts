@@ -302,6 +302,33 @@ describe("only the installed reviewer and toolsmith judge and propose", () => {
     chmodSync(dirname(path), 0o700);
   });
 
+  test("a file too long to read safely is refused, and quickly", () => {
+    const long = ["\\".repeat(100_000), " ".repeat(100_000), `${'"\\'.repeat(2_000)}x: `.repeat(20), "x\n".repeat(40_000)];
+    for (const text of long) {
+      for (const yaml of [text, `name: helper\nd: ${text}`, `"${text}`]) {
+        const path = agent(cwd(), "other.md", front(yaml));
+        const start = performance.now();
+        const got = ask("reviewer", REVIEW);
+        expect(performance.now() - start).toBeLessThan(50);
+        expect(got.reason).toContain(`${path} defines a reviewer that claude-manager did not install`);
+      }
+    }
+  });
+
+  test("what is just short enough is read quickly", () => {
+    const line = (s: string) => s.repeat(Math.floor(4_000 / s.length));
+    for (const s of ["\\", " ", '"', '"\\', "' ", "[]", "&a ", "*", "name:", "? ", "{,"]) {
+      for (const start of ["", "name: ", '"', "? ", "&a ", "- "]) {
+        agent(cwd(), "other.md", front(`${start}${line(s)}\n`.repeat(15)));
+        const from = performance.now();
+        ask("reviewer", REVIEW);
+        expect([s, start, performance.now() - from < 50]).toEqual([s, start, true]);
+      }
+    }
+    agent(cwd(), "other.md", front(`name: helper\ndescription: a: ${line("words ")}`));
+    expect(ask("reviewer", REVIEW).decision).toBe("default");
+  });
+
   test("too many files to look at is refused", () => {
     for (let i = 0; i <= 500; i++) agent(cwd(), `${i}.txt`, "");
     expect(ask("reviewer", REVIEW).reason).toContain("too many files");

@@ -15,6 +15,9 @@ import type { PolicyEnv, PolicyFs } from "./policy.types.ts";
 
 /** More folder entries than this under the agents folders and the role counts as shadowed. */
 const MAX_AGENT_ENTRIES = 500;
+/** A longer agent file, or a longer line in its frontmatter, is not read: who it defines cannot be told, so it counts as the role. */
+const MAX_AGENT_CHARS = 64 * 1024;
+const MAX_LINE_CHARS = 4 * 1024;
 
 const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
@@ -29,7 +32,7 @@ function frontmatters(text: string): string[] {
 }
 
 /** `name` as a key, with its value on the line: plain, quoted, tagged or after `? `. A key with an escape may spell it. */
-const NAME_KEY = /^\s*(?:\?\s+)?(?:[!&]\S*\s+)*(?:name|"name"|'name'|"[^"]*\\.*")\s*:(.*)$/;
+const NAME_KEY = /^\s*(?:\?\s+)?(?:[!&]\S*\s+)*(?:name|"name"|'name'|"[^"\\]*\\.*")\s*:(.*)$/;
 const NAME_ALONE = /^\s*\?\s+(?:[!&]\S*\s+)*(?:name|"name"|'name')\s*(?:#.*)?$/;
 /** A key that is not spelled on its line (a block, an alias, a list) or that brings in other keys (`<<`). */
 const ODD_KEY = /^\s*(?:\?\s*(?:[|>&!*"'#[]|$)|\*\S+\s*:|\[.*\]\s*:|["']?<<["']?\s*:)/;
@@ -37,7 +40,7 @@ const FLOW = /^\s*(?:[!&]\S*\s+)*\{/;
 
 /** A value without comment, tag, anchor, block sign, quotes and case; empty when it stands on a later line. */
 const plain = (value: string) => value.replace(/(?:^|\s)#.*$/, "").replace(/^\s*:(?=\s|$)/, "").trim().replace(/^(?:[!&]\S*(?:\s+|$))+/, "")
-  .replace(/^[|>][-+\d]*$/, "").replace(/^["'[\s]+|["'\]\s]+$/g, "").toLowerCase();
+  .replace(/^[|>][-+\d]*$/, "").replace(/^["'[\s]+/, "").replace(/(?<!["'\]\s])["'\]\s]+$/, "").toLowerCase();
 
 /** What the `name` keys of the text say, read by line; `role` for one that could spell it. `top`: outermost keys only. */
 function nameKeys(yaml: string, role: string, top: boolean): string[] {
@@ -63,7 +66,9 @@ function nameKeys(yaml: string, role: string, top: boolean): string[] {
 /** True when an agent file defines `role`: by a name either cut gives, or by its file name when a cut gives none. */
 function definesRole(file: string, text: string, role: string): boolean {
   const byFile = basename(file).toLowerCase() === `${role}.md`;
+  if (text.length > MAX_AGENT_CHARS) return true;
   const cuts = frontmatters(text);
+  if (cuts.some((yaml) => yaml.split("\n").some((line) => line.length > MAX_LINE_CHARS))) return true;
   if (!cuts.length) return byFile;
   return cuts.some((yaml) => {
     let parsed: unknown;
