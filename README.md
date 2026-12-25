@@ -10,7 +10,7 @@ It runs on your computer, on top of your own Claude Code. A manager is a long-li
 
 | | |
 |---|---|
-| ![Workspace with a manager chat and what needs you](README_ASSETS/home.png) | ![Manager page with its team of workers next to the chat](README_ASSETS/manager-team.png) |
+| ![Workspace with a manager chat and the work of its team](README_ASSETS/home.png) | ![Manager page with its team of workers next to the chat](README_ASSETS/manager-team.png) |
 | ![Agents page with a card per agent and one tab per owner](README_ASSETS/agents.png) | ![Protection page with the five permission presets](README_ASSETS/presets.png) |
 
 The screenshots use generated demo data. More are in [docs/dashboard.md](docs/dashboard.md#screenshots).

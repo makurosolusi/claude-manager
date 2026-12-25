@@ -144,11 +144,11 @@ The panel beside the chat at `#/workspace` has five tabs: Files, Editor, Changes
 
 | Workspace | On a phone |
 |---|---|
-| ![Workspace with a manager chat and what needs you](../README_ASSETS/home.png) | <img src="../README_ASSETS/home-mobile.png" alt="The dashboard on a phone-sized screen" width="280"> |
+| ![Workspace with a manager chat and the work of its team](../README_ASSETS/home.png) | <img src="../README_ASSETS/home-mobile.png" alt="The dashboard on a phone-sized screen" width="280"> |
 | **Manager, Team tab** | **Agents** |
 | ![Manager page with its team of workers next to the chat](../README_ASSETS/manager-team.png) | ![Agents page with a card per agent and one tab per owner](../README_ASSETS/agents.png) |
 | **Protection presets** | **Logs** |
-| ![Protection page with the five permission presets](../README_ASSETS/presets.png) | ![Logs page with the list of notices](../README_ASSETS/activity.png) |
+| ![Protection page with the five permission presets](../README_ASSETS/presets.png) | ![Activity page with who worked on what](../README_ASSETS/activity.png) |
 | **Memory** | **Sessions** |
 | ![Memory page with the notes of one project](../README_ASSETS/memory.png) | ![Sessions page grouped by day](../README_ASSETS/sessions-dark.png) |
 
