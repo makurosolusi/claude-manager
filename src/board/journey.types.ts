@@ -86,7 +86,7 @@ export interface CostRefs {
 
 /** What became of one message: not filed yet, else the request's state; `checking` = finished, being checked. */
 export type FateState = "unfiled" | "checking" | "cancelled" | JourneyState;
-export interface MessageFate extends MessageRef { state: FateState; costRefs?: CostRefs; cost?: RequestCost }
+export interface MessageFate extends MessageRef { state: FateState; /** The request it was filed under; absent while unfiled. */ task?: number; costRefs?: CostRefs; cost?: RequestCost }
 
 /** The newest messages the board carries a fate for. */
 export const FATES_MAX = 50;
