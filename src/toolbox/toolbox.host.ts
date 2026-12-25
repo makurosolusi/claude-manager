@@ -13,6 +13,7 @@ import { archiveOrRestore, requireOwner } from "./toolbox.host.owner.ts";
 import { checkNotSentBack, review } from "./toolbox.host.review.ts";
 import type { ToolProposeArgs, ToolRefusal, ToolsVerbs } from "./toolbox.host.types.ts";
 import { need } from "./toolbox.need.ts";
+import { refreshOffers, withOffers } from "./toolbox.offers.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
 import { appendRun, codeOf, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
@@ -102,7 +103,10 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS, sweepMs }: T
   // Not awaited: a boot never waits for it.
   const recovered = recover();
   const busy = (id: string) => [...active.values()].some((r) => r.id === id);
-  const stopSweep = sweepDaily(() => void sweepUnused({ log, busy }), sweepMs);
+  const stopSweep = sweepDaily(() => {
+    if (sweepUnused({ log, busy })) refreshOffers(log);
+  }, sweepMs);
+  refreshOffers(log);
 
   /** Takes a slot, makes the run folder, records start and end, and cleans up whatever happens. */
   async function slot<T extends object>(
@@ -226,7 +230,10 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS, sweepMs }: T
   });
 
   return {
-    handlers: { "tools.run": runVerb, "tools.test": testVerb, "tools.propose": proposeVerb, "tools.review": reviewVerb, "tools.need": needVerb, "tools.owner": ownerVerb },
+    handlers: {
+      "tools.run": runVerb, "tools.need": needVerb, "tools.test": withOffers(log, testVerb), "tools.propose": withOffers(log, proposeVerb),
+      "tools.review": withOffers(log, reviewVerb), "tools.owner": withOffers(log, ownerVerb),
+    },
     /** Ends every run (their processes are killed) and refuses new ones. */
     dispose(): void {
       stopping = true;
