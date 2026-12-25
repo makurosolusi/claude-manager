@@ -11,7 +11,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { WorkPanel } from "@/components/work.panel.tsx";
 import { WorkRow } from "@/components/work.row.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, mergeFeed, mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
+import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, groupProblems, mergeFeed,mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
 import type { WindowsView } from "../../server/windows.api.ts";
 import { WindowRow } from "@/components/windows.row.tsx";
 import { WINDOWS_API } from "@/lib/windows.rows.ts";
@@ -223,7 +223,7 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
       {sections.map((day) => (
         <section key={day.key} aria-label={day.label} className="rounded-lg border bg-card px-4 py-3">
           <h3 className="text-sm font-semibold">{day.label}</h3>
-          <ul className="flex flex-col divide-y">{day.items.map((item) => <FeedRow key={item.key} item={item} onOpen={setOpen} />)}</ul>
+          <ul className="flex flex-col divide-y">{groupProblems(day.items).map((item) => <FeedRow key={item.key} item={item} onOpen={setOpen} />)}</ul>
         </section>
       ))}
       {list.left > 0 && <ShowMore left={list.left} onMore={list.more} />}

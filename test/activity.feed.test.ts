@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { daySections, type FeedItem, fromAnswers, fromReminders, fromWork, mergeFeed, mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
+import { daySections, type FeedItem, fromAnswers, fromReminders, fromWork, groupProblems, mergeFeed,mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
 import type { HistoryLine } from "../src/web/lib/reminders.client.ts";
 
 const line = (at: string, id = "r1"): HistoryLine => ({ at, by: "owner", op: "add", id });
@@ -46,6 +46,12 @@ test("work rows sort into the feed by last activity, and a refreshed first page 
   expect(keys(r.items)).toEqual([T(12), T(11), T(8)]);
   const id = (x: { id: string; v: number }) => x.id;
   expect(mergeFirstPage([{ id: "a", v: 1 }, { id: "b", v: 1 }], [{ id: "c", v: 2 }, { id: "a", v: 2 }], id)).toEqual([{ id: "c", v: 2 }, { id: "a", v: 2 }, { id: "b", v: 1 }]);
+});
+
+test("equal problems become one row, the newest, with their times added up", () => {
+  const problem = (id: string, h: number, text: string, times: number, where: "host" | "dashboard" = "host") => ({ kind: "problem" as const, id, at: T(h), where, text, times });
+  const rows = groupProblems(fromWork([problem("a", 12, "run 41 failed", 2), problem("b", 11, "disk slow", 1), problem("c", 10, "run 7 failed", 3), problem("d", 9, "run 7 failed", 1, "dashboard")]));
+  expect(rows.map((r) => r.source === "work" && r.item.kind === "problem" && [r.item.id, r.item.times])).toEqual([["a", 5], ["b", 1], ["d", 1]]);
 });
 
 test("answers without a time are left out", () => {

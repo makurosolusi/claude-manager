@@ -34,6 +34,31 @@ export function withGaps(notices: FeedItem[], gaps: readonly WindowGap[], done: 
   return [...notices, ...noWindowGaps(gaps).filter((g) => time(g.to) >= oldest).map((gap) => ({ key: `g:${gap.from}`, at: gap.to, source: "notices" as const, gap }))];
 }
 export const fromWork = (items: readonly WorkItem[]): FeedItem[] => items.map((item) => ({ key: `w:${item.id}`, at: item.at, source: "work", item }));
+/** The same problem with another number, id or time (the rule of src/work/work.problems.ts, which the web bundle cannot import). */
+const problemKey = (p: Extract<WorkItem, { kind: "problem" }>) => `${p.where}:${p.text.replace(/[\w-]*\d[\w-]*/g, "#")}`;
+
+/** Equal problems of one day become one row, the newest, with their times added up. `items` are newest first. */
+export function groupProblems(items: readonly FeedItem[]): FeedItem[] {
+  const at = new Map<string, number>();
+  const out: FeedItem[] = [];
+  for (const item of items) {
+    if (item.source !== "work" || item.item.kind !== "problem") {
+      out.push(item);
+      continue;
+    }
+    const key = problemKey(item.item);
+    const first = at.get(key);
+    if (first === undefined) {
+      at.set(key, out.push(item) - 1);
+      continue;
+    }
+    const kept = out[first] as Extract<FeedItem, { source: "work" }>;
+    const problem = kept.item as Extract<WorkItem, { kind: "problem" }>;
+    out[first] = { ...kept, item: { ...problem, times: problem.times + item.item.times } };
+  }
+  return out;
+}
+
 /** A refreshed first page on top of what is loaded: the fresh copy of an item wins, older pages stay. */
 export function mergeFirstPage<T>(old: readonly T[], fresh: readonly T[], id: (item: T) => string): T[] {
   const ids = new Set(fresh.map(id));

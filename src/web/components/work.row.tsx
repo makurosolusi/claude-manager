@@ -4,6 +4,7 @@ import type { WorkItem } from "../../work/work.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Fold } from "@/components/ui/fold.tsx";
 import { fmtUsd } from "@/lib/format.ts";
 import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
 import { countsLine, type WorkRowItem } from "@/lib/work.client.ts";
@@ -13,6 +14,7 @@ const SAY = words(
     helper: "Helper", manager: "Manager", chat: "Chat", lastActive: "Last active", failed: (n: number) => `${n} failed`, steps: "See steps",
     model: "Background AI call", state: { running: "Running", ok: "Done", failed: "Failed", unknown: "Result unknown" },
     problem: (n: number) => (n === 1 ? "Small problem" : `Small problem, ${n} times`), note: "Technical note",
+    what: { dashboard: "Something in the dashboard did not work as it should.", host: "Something in the background app did not work as it should." },
     purpose: {
       memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
       contact_reply: "Answering a contact's message", side_question: "Answering your side question", away_summary: "Summing up what happened while you were away",
@@ -29,6 +31,7 @@ const SAY = words(
     helper: "Helper", manager: "Manager", chat: "Chat", lastActive: "Terakhir aktif", failed: (n) => `${n} gagal`, steps: "Lihat langkah",
     model: "Panggilan AI di latar", state: { running: "Berjalan", ok: "Selesai", failed: "Gagal", unknown: "Hasil tidak diketahui" },
     problem: (n) => (n === 1 ? "Kendala kecil" : `Kendala kecil, ${n} kali`), note: "Catatan teknis",
+    what: { dashboard: "Ada yang tidak berjalan semestinya di dashboard.", host: "Ada yang tidak berjalan semestinya di aplikasi latar." },
     purpose: {
       memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
       contact_reply: "Menjawab pesan dari kontak", side_question: "Menjawab pertanyaan sampingan Anda", away_summary: "Merangkum yang terjadi selagi Anda pergi",
@@ -83,10 +86,12 @@ export function WorkRow({ item, onOpen }: { item: WorkItem; onOpen: (row: WorkRo
       {item.kind === "model" ? (
         <span className="break-words">{SAY().purpose[item.purpose as AiPurpose] ?? SAY().otherPurpose}</span>
       ) : (
-        <span className="flex flex-col text-xs text-muted-foreground">
-          <span>{SAY().note}</span>
-          <span className="break-words [overflow-wrap:anywhere]">{item.text}</span>
-        </span>
+        <>
+          <span className="break-words">{SAY().what[item.where]}</span>
+          <Fold title={SAY().note} className="-mx-4">
+            <p className="px-4 py-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{item.text}</p>
+          </Fold>
+        </>
       )}
       {item.kind === "model" && (
         <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
