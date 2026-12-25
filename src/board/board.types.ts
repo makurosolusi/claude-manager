@@ -14,6 +14,9 @@ export interface Step {
   why?: string;
   /** Parked on the owner and nobody on it: it waits on him, whatever `state` says. */
   parked?: true;
+  /** `movedAt`: its last run start or end, status change or decision, at least `createdAt`. Both absent from an older host. */
+  createdAt?: number;
+  movedAt?: number;
 }
 
 /** Something running now: the manager itself, a worker or a background shell. `task` = "T-n title" for a worker with a task run. */
@@ -126,6 +129,9 @@ export interface BoardTask {
   why?: string | null;
   doneAt?: number | null;
   unverified?: boolean;
+  createdAt?: number;
+  /** From `movedTimes`; absent for a task that never moved. */
+  movedAt?: number;
 }
 
 /** Git debt of one working directory; `unpushed` null = no upstream. */

@@ -6,7 +6,7 @@ import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage, TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
-import { getTask, listHistory } from "../tasks/tasks.store.ts";
+import { getTask, listHistory, movedTimes } from "../tasks/tasks.store.ts";
 import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
 import { buildJourney, fateOf, plain, viewOf } from "./journey.build.ts";
 import { requestReader, type JourneyChat } from "./journey.host.ts";
@@ -27,7 +27,7 @@ const IDLE: JourneyChat = { view: { state: "idle", reason: "ready", since: null,
 export const OWNER_REQUEST = "source = 'owner' AND parent_id IS NULL AND (kind = 'request' OR kind IS NULL)";
 
 /** One thing that happened on a day: a task, an unfiled message or a question. */
-interface Entry { kind: "task" | "open" | "question"; id: number; at: number; project: string }
+interface Entry { kind: "task" | "open" | "question"; id: number; at: number; project: string; said?: number }
 
 /** Matches the stored project keys, bound as one JSON array. */
 const IN_PROJECTS = "project IN (SELECT value FROM json_each(?))";
@@ -50,11 +50,11 @@ function dayIn(tz: unknown): (at: number) => string {
 
 /** Everything of the projects older than `before`, newest first. A request is as old as his first message on it, not as its filing. */
 function entries(db: Database, projects: string, before: number): Entry[] {
-  const first = new Map(db.query<{ id: number; at: number }, [string]>(
-    `SELECT task_id AS id, MIN(at) AS at FROM task_inbox WHERE ${IN_PROJECTS} AND task_id IS NOT NULL AND state IN ('filed','merged') GROUP BY task_id`,
-  ).all(projects).map((r) => [r.id, r.at]));
+  const said = new Map(db.query<{ id: number; first: number; last: number }, [string]>(
+    `SELECT task_id AS id, MIN(at) AS first, MAX(at) AS last FROM task_inbox WHERE ${IN_PROJECTS} AND task_id IS NOT NULL AND state IN ('filed','merged') GROUP BY task_id`,
+  ).all(projects).map((r) => [r.id, r]));
   const tasks = db.query<{ id: number; at: number; project: string }, [string]>(`SELECT id, created_at AS at, project FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`)
-    .all(projects).map((r): Entry => ({ kind: "task", id: r.id, at: first.get(r.id) ?? r.at, project: r.project }));
+    .all(projects).map((r): Entry => ({ kind: "task", id: r.id, at: said.get(r.id)?.first ?? r.at, said: said.get(r.id)?.last, project: r.project }));
   const inbox = db.query<Entry, [string]>(`SELECT state AS kind, id, at, project FROM task_inbox WHERE ${IN_PROJECTS} AND state IN ('open','question')`).all(projects);
   return [...tasks, ...inbox].filter((e) => e.at < before).sort((a, b) => b.at - a.at || b.id - a.id);
 }
@@ -139,15 +139,17 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       const m = db.query<{ managerId: string; text: string }, [number]>("SELECT manager_id AS managerId, text FROM task_inbox WHERE id = ?").get(e.id)!;
       return {
         key: `M:${e.id}`, id: null, managerId: m.managerId, chatOpen: chatOf(m.managerId) !== null, title: words(m.text), label: null, state: "received", status: null,
-        askedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
+        askedAt: e.at, movedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
       };
     }
     const task = getTask(db, e.id)!;
     const { journey, open, verified, state, decision, next } = read(task, true);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
+    const family = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1").all(task.id).map((r) => r.id);
+    const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
     return {
       key: `T:${task.id}`, id: task.id, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
-      askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
+      priority: task.priority, movedAt, askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
       ...resultOf(task), ...(next ? { next } : {}),
     };

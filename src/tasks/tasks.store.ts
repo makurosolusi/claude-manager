@@ -131,6 +131,19 @@ export function listHistory(db: Database, taskId: number, before?: number, limit
   return { items: items.slice(0, limit), next: more ? items[limit - 1]!.id : null };
 }
 
+/**
+ * When each task last moved: a run started or ended, its status changed, or a decision was made. A task that never did is left out.
+ * One query over all history, not a page of it, so later field rows cannot hide a status row.
+ */
+export function movedTimes(db: Database, ids: readonly number[]): Map<number, number> {
+  const rows = db.query<{ id: number; at: number }, [string]>(`WITH ids AS (SELECT value AS id FROM json_each(?1))
+    SELECT id, MAX(at) AS at FROM (
+      SELECT task_id AS id, at FROM task_history WHERE task_id IN (SELECT id FROM ids) AND (kind = 'status' OR (kind = 'field' AND field = 'decision'))
+      UNION ALL SELECT task_id AS id, MAX(started_at, COALESCE(ended_at, 0)) AS at FROM task_runs WHERE task_id IN (SELECT id FROM ids)
+    ) GROUP BY id`).all(JSON.stringify(ids));
+  return new Map(rows.map((r) => [r.id, r.at]));
+}
+
 export function subtasksOf(db: Database, id: number): Task[] {
   return db.query<Row, [number]>(`SELECT ${TASK_COLS} FROM tasks t WHERE t.parent_id = ? ORDER BY t.id`).all(id).map(rowTask);
 }

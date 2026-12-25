@@ -19,9 +19,10 @@ import { buildJourneys, openAsks, type JourneyChat } from "./journey.host.ts";
 import { buildFates } from "./journey.fate.ts";
 import { requestHandlers } from "./requests.host.ts";
 import { timelineHandlers } from "./timeline.host.ts";
+import { boardTasks } from "./board.tasks.ts";
 import { buildTopics } from "./topics.host.ts";
 import { budgetHolds, chatState, type WorkView } from "./work.state.ts";
-import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type BoardTask, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
+import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
 
 // The Work board inside the host (workboard spec §2): gathers a manager's tasks, workers, shells, verify records, approvals and git
 // debt into a BoardInput, serves the `board` and `board.close` verbs, and gives `list` a memoised one-line summary.
@@ -179,7 +180,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const db = d.db;
     const rows = db ? [...listTasks(db, { managerId: rec.id, status: [...OPEN_STATUSES], limit: TASKS_READ }).items,
       ...listTasks(db, { managerId: rec.id, status: ["done"], limit: DONE_READ }).items.filter((x) => (x.doneAt ?? 0) > since)] : [];
-    const tasks: BoardTask[] = rows.map((x) => ({ id: x.id, title: x.title, status: x.status, priority: x.priority, assigneeName: x.assigneeName, assigneeRole: x.assigneeRole, why: x.why, doneAt: x.doneAt, unverified: x.unverified }));
+    const tasks = boardTasks(db, rows, (err) => d.log(`board: no step times for manager ${rec.id}: ${msg(err)}`));
     const runs = db ? openRuns(db, rec.id) : [];
     const titleOf = new Map(tasks.map((x) => [x.id, `T-${x.id} ${x.title}`]));
     const taskOfRun = new Map(runs.map((r) => [r.runKey, titleOf.get(r.taskId) ?? `T-${r.taskId}`]));
