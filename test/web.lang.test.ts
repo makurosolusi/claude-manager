@@ -115,6 +115,7 @@ const DONE: readonly string[] = [
   "components/chat.tool.blocks.tsx",
   "components/chat.tool.group.tsx",
   "components/claude.md.preview.tsx",
+  "components/claude.statusline.tsx",
   "components/client.table.tsx",
   "components/code.scroll.tsx",
   "components/companion.subtitle.tsx",
@@ -276,6 +277,7 @@ const DONE: readonly string[] = [
   "components/settings.feedback.tsx",
   "components/settings.generic.tsx",
   "components/settings.nav.tsx",
+  "components/settings.notify.messages.tsx",
   "components/shell.sidebar.tsx",
   "components/shell.system.details.tsx",
   "components/shell.system.tsx",
@@ -665,6 +667,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/agent.ops.tsx": ["remove 9"],
   // A command he types in a terminal: the same in both languages.
   "lib/feedback.client.ts": ["claude-manager secret set cm-feedback-reader"],
+  // State values of the code, shown through `state` in the table.
+  "components/settings.notify.messages.tsx": ["Blocked", "Not available", "On", "Off"],
   // A CSS media query, never shown.
   "components/browser.history.detail.tsx": ["not all and (min-width: 64rem)"],
   // Status words the code compares (shown through `status` in the table), and the name of the hash.

@@ -47,7 +47,7 @@ const SAY = words(
     about: {
       general: "Tampilan, bahasa, privasi, dan pembaruan.",
       notifications: "Cara manager memberi kabar: Telegram, suara, dan peringatan.",
-      messages: "Manager Anda boleh bicara dengan orang yang Anda hubungkan tentang proyek bersama; kerja, file, command, secret, dan uang selalu butuh Lakukan dari Anda.",
+      messages: "Manager Anda boleh bicara dengan orang yang Anda hubungkan tentang proyek bersama; kerja, file, command, secret, dan uang selalu butuh persetujuan Anda.",
       voice: "Bicara dengan manager Anda: mic, mode percakapan, balasan suara, dan layanan di baliknya.",
       managers: "Cara manager berjalan dan pulih.",
       budget: "Batas biaya dan routing.",
