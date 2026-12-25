@@ -6,10 +6,12 @@ import { SidePanel } from "@/components/side.panel.tsx";
 import { ToolDetail } from "@/components/tools.detail.tsx";
 import { ToolsList } from "@/components/tools.list.tsx";
 import { ToolsSummary } from "@/components/tools.summary.tsx";
+import { ToolboxView } from "@/components/tools.toolbox.tsx";
+import { BOX_SAY } from "@/lib/tools.toolbox.words.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import type { McpView } from "../../server/claude.types.ts";
-import type { ToolCall, ToolRow, ToolUseReply } from "../../tools/tools.types.ts";
+import { toolKey, type ToolboxDetail, type ToolCall, type ToolRow, type ToolUseReply } from "../../tools/tools.types.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { read } from "@/lib/api.store.ts";
 import { sendJson } from "@/lib/api.write.ts";
@@ -29,7 +31,7 @@ const SEEN_API = `${TOOLS_API}/seen`;
 function useSeen(rows: ToolRow[] | undefined): ReadonlySet<string> {
   const fresh = useRef(new Set<string>());
   const sent = useRef(false);
-  rows?.forEach((r) => { if (r.isNew) fresh.current.add(r.name); });
+  rows?.forEach((r) => { if (r.isNew) fresh.current.add(toolKey(r)); });
   useEffect(() => {
     if (!rows || sent.current) return;
     sent.current = true;
@@ -57,7 +59,7 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
   const hideProjects = usePrivacy(dataVersion) !== false;
   const now = useNow();
 
-  const rows = list.data?.map((r) => ({ ...r, isNew: fresh.has(r.name) }));
+  const rows = list.data?.map((r) => ({ ...r, isNew: fresh.has(toolKey(r)) }));
   const use = usage.data && new Map(usage.data.tools.map((t) => [t.name, t]));
   const useFailed = !usage.data && !!usage.error;
   const filter = filterOf(params);
@@ -65,8 +67,12 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
   const onFilter = (patch: Partial<ToolFilter>) => location.replace(withParams(route, patch));
   const close = () => location.replace(withParams(route, { tool: undefined }));
 
-  const open = rows?.find((r) => r.name === params.get("tool"));
-  const recent = useApi<ToolCall[]>(open && !isSkill(open) ? `${TOOLS_API}/recent` : null, { name: open?.name }, callsRetry);
+  const open = rows?.find((r) => toolKey(r) === params.get("tool"));
+  const made = open?.toolbox && { ...open, toolbox: open.toolbox };
+  const recent = useApi<ToolCall[]>(open && !made && !isSkill(open) ? `${TOOLS_API}/recent` : null, { name: open?.name }, callsRetry);
+  const detail = useApi<ToolboxDetail>(made ? `${TOOLS_API}/toolbox` : null, { id: made?.name }, callsRetry);
+  // The filter for the agents' own tools with none made yet: one quiet line, not "nothing matches".
+  const noneMade = filter.origin.includes("toolbox") && rows?.every((r) => !r.toolbox);
   const shown = rows && filterTools(rows, filter, use);
   const section = open && sectionOf(open);
   const group = section && (section === "undescribed" ? say.notDescribedTitle : say.groups[section][0]);
@@ -86,15 +92,20 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
           </div>
       ) : <>
         <ToolsSummary rows={rows} use={use} since={usage.data?.since} useFailed={useFailed} onRetryUse={() => setUseRetry((n) => n + 1)} filter={filter} onFilter={onFilter} />
+        {noneMade && <p role="status" className="text-sm text-muted-foreground">{BOX_SAY().none}</p>}
         {!rows.length ? <EmptyState title={say.emptyTitle} icon={Wrench} />
+          : noneMade && !shown!.length ? null
           : shown!.length ? <ToolsList rows={shown!} use={use} useFailed={useFailed} now={now} hrefOf={(name) => withParams(route, { tool: name })} />
           : filter.show === "unused" && !use ? <p role="status" className="text-sm text-muted-foreground">{useFailed ? say.useFailed : say.loading}</p>
           : <EmptyState title={say.noMatchTitle} line={say.noMatch} action={{ label: say.clear, onClick: () => onFilter({ q: "", show: "", origin: [], reach: [], role: [] }) }} />}
         {unseen.length > 0 && <p className="text-xs break-words text-muted-foreground">{say.unseenServers(unseen.join(", "))}</p>}
       </>}
       <SidePanel open={!!open} title={open ? toolTitle(open.name) : ""} description={group} onClose={close}>
-        {open && <ToolDetail key={open.name} row={open} use={use} useFailed={useFailed} calls={recent.stale ? undefined : recent.data} callsFailed={!!recent.error}
-          onRetryCalls={() => setCallsRetry((n) => n + 1)} hideProjects={hideProjects} now={now} />}
+        {made
+          ? <ToolboxView key={toolKey(made)} row={made} use={use} useFailed={useFailed} detail={detail.stale ? undefined : detail.data} detailFailed={!!detail.error}
+              onRetry={() => setCallsRetry((n) => n + 1)} hideProjects={hideProjects} now={now} />
+          : open && <ToolDetail key={open.name} row={open} use={use} useFailed={useFailed} calls={recent.stale ? undefined : recent.data} callsFailed={!!recent.error}
+              onRetryCalls={() => setCallsRetry((n) => n + 1)} hideProjects={hideProjects} now={now} />}
       </SidePanel>
     </div>
   );

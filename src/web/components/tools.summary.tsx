@@ -30,6 +30,8 @@ const count = <T,>(values: T[]) => values.reduce((m, v) => m.set(v, (m.get(v) ??
 function facets(rows: ToolRow[], filter: ToolFilter, onFilter: Props["onFilter"]): FacetDef[] {
   const say = TOOLS_SAY();
   const origins = count(rows.map((r) => r.origin));
+  // Offered even with none yet: choosing it says so.
+  if (!origins.has("toolbox")) origins.set("toolbox", 0);
   const reaches = count(rows.flatMap((r) => r.reach ?? []));
   const roles = count(rows.flatMap((r) => r.roles.filter((x) => x.access !== "no").map((x) => x.name)));
   return [
