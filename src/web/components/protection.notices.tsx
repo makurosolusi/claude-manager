@@ -79,7 +79,8 @@ export function WhatHappened({ since, range, dataVersion, params, path, extra, s
     <Panel title={t.title}>
       <p className="min-h-5 text-sm text-muted-foreground">{data && LOG_DETAIL_NOTE[data.logDetail]}</p>
       <TableToolbar search={{ value: state.q, onChange: (q) => go({ q }), placeholder: t.placeholder, label: t.search }} facets={facets} onReset={reset}
-        summary={<span className="tabular-nums">{auditCountLabel(data?.total, !!error)}</span>} />
+        // A zero right above a window row reads as "nothing here" while something is.
+        summary={data?.total === 0 && rows?.length ? undefined : <span className="tabular-nums">{auditCountLabel(data?.total, !!error)}</span>} />
       {error && !data && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-tone-danger-fg">{t.failed(error.message)}</span>

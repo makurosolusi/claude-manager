@@ -115,6 +115,20 @@ describe("ToolDetail", () => {
   });
 });
 
+describe("long words on a narrow screen", () => {
+  const long = row("Read", { told: `See https://example.com/${"a".repeat(200)}` });
+
+  test("the purpose wraps in the row and in the panel; access labels sit at the top", () => {
+    const rows = renderToStaticMarkup(createElement(ToolsList, { rows: [long], use: USE, useFailed: false, now: NOW, hrefOf: () => "#/tools" }));
+    expect(rows).toMatch(/<p class="[^"]*break-words[^"]*">Does Read/);
+    const panel = renderToStaticMarkup(createElement(ToolDetail, {
+      row: long, use: USE, useFailed: false, calls: [], callsFailed: false, onRetryCalls: () => {}, hideProjects: false, now: NOW,
+    }));
+    expect(panel).toMatch(/<p class="[^"]*break-words[^"]*">Does Read/);
+    for (const dt of panel.match(/<dt class="[^"]*"/g)!) expect(dt).toMatch(/items-start.*self-start/);
+  });
+});
+
 describe("skills, private calls and other names", () => {
   const skill = row("tidy-up", { origin: "skill", group: "skills", does: null, reach: null, told: "Tidies the notes" });
   const bare = row("bare", { origin: "skill", group: "skills", does: null, reach: null });

@@ -9,6 +9,19 @@ export const TOPICS_MAX = 50;
 /** The most it names in all: older requests that are still open fill what the newest ones leave. */
 export const TOPICS_LIMIT = 100;
 
+/** Words a cut name may not end on: they promise more than the name says. */
+const CONNECTING = new Set("dengan untuk dan di ke dari yang atau pada with for and to of in the or a an".split(" "));
+
+/** The automatic short name, without the connecting words the cut left at its end. */
+function autoName(title: string): string {
+  const full = plain(title);
+  const short = shortName(full);
+  if (short === full) return short;
+  const parts = short.replace(/…$/, "").split(" ");
+  while (parts.length > 1 && CONNECTING.has(parts.at(-1)!.toLowerCase())) parts.pop();
+  return parts.join(" ");
+}
+
 interface Row { id: number; title: string; label: string | null; n: number; steps: string; runs: string }
 
 /**
@@ -25,5 +38,5 @@ export function buildTopics(db: Database, managerId: string): Topic[] {
     WHERE q.age <= ${TOPICS_MAX} OR q.status IN (${OPEN_STATUSES.map((s) => `'${s}'`).join()})
     ORDER BY q.id DESC LIMIT ${TOPICS_LIMIT}`)
     .all(managerId, managerId)
-    .map((r) => ({ id: r.id, name: r.label ?? shortName(plain(r.title)), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: JSON.parse(r.runs) as string[] }));
+    .map((r) => ({ id: r.id, name: r.label ?? autoName(r.title), hue: (r.n % 4) as Topic["hue"], steps: JSON.parse(r.steps) as number[], runs: JSON.parse(r.runs) as string[] }));
 }

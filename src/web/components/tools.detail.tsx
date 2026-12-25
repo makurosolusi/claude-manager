@@ -63,7 +63,7 @@ function MayUse({ roles }: { roles: ToolRow["roles"] }) {
         const names = roles.filter((r) => r.access === id).map((r) => r.name);
         return (
           <div key={id} className="grid grid-cols-1 gap-1 min-[24rem]:grid-cols-[9rem_minmax(0,1fr)]">
-            <dt className={cn("flex items-center gap-1.5 text-sm font-medium", TONE_CLASSES[tone].text)}><Icon aria-hidden className="size-4 shrink-0" />{say.access[id]}</dt>
+            <dt className={cn("flex items-start gap-1.5 self-start text-sm font-medium", TONE_CLASSES[tone].text)}><Icon aria-hidden className="size-4 shrink-0" />{say.access[id]}</dt>
             <dd className="flex flex-wrap gap-1.5">
               {names.length === 0
                 ? <span className="text-sm text-muted-foreground">{say.nobody}</span>
@@ -153,7 +153,7 @@ export function ToolDetail(p: ToolDetailProps) {
         </p>
         <ExactName name={row.name} />
       </div>
-      <Block title={say.purpose}><p className="text-sm">{purposeOf(row)}</p></Block>
+      <Block title={say.purpose}><p className="text-sm break-words">{purposeOf(row)}</p></Block>
       <Block title={say.canDo}>
         <p className="text-sm">{row.reach ? row.reach.filter((r) => r !== "reads" || row.reach!.length === 1).map((r) => say.reachLines[r]).join(" ") : say.reachUnknownLine}</p>
         <ReachChips reach={row.reach} />

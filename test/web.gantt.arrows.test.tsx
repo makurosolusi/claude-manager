@@ -38,6 +38,11 @@ describe("arrowsOf", () => {
     expect(a).toMatchObject({ quiet: false, line: `M ${x(10)} 18 H ${x(10) + 6} V 38 H ${x(7) - 6} V 54 H ${x(7)}` });
   });
 
+  test("only a line that has to run back is marked as one", () => {
+    expect(arrows([row(1), row(2, { waitsFor: [1], pieces: [] })])[0]!.back).toBe(true);
+    expect(arrows([done(1), row(2, { waitsFor: [1] })])[0]!.back).toBe(false);
+  });
+
   test("nothing is drawn when either row is not on the chart", () => {
     const bars = [row(1), row(2, { waitsFor: [1, 99] })];
     expect(arrows(bars, new Map([[2, 18]]))).toEqual([]);

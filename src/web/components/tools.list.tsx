@@ -50,7 +50,7 @@ function Row({ row, hrefOf, ...use }: { row: ToolRow } & Omit<Props, "rows">) {
           {row.server && <span className="text-xs text-muted-foreground">{say.fromServer(row.server)}</span>}
         </p>
         {/* A skill's own description can run long; the panel shows all of it. */}
-        <p className={cn("text-sm text-pretty text-foreground", isSkill(row) && "line-clamp-3")}>{purposeOf(row)}</p>
+        <p className={cn("text-sm text-pretty break-words text-foreground", isSkill(row) && "line-clamp-3")}>{purposeOf(row)}</p>
       </div>
       <ReachChips reach={row.reach} className="col-start-2 @3xl:col-start-auto" />
       <div className="col-start-2 @3xl:col-start-auto">

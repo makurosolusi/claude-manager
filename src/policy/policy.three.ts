@@ -14,7 +14,7 @@ const plainArgs = (a: string[]) => a.filter((w) => !w.startsWith("-"));
 const GIT_VALUE_OPTS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 
 /** The git subcommand after global options (`git -C dir push` → push). */
-function gitSub(a: string[]): string {
+export function gitSub(a: string[]): string {
   for (let i = 0; i < a.length; i++) {
     if (GIT_VALUE_OPTS.includes(a[i]!)) i++;
     else if (!a[i]!.startsWith("-")) return a[i]!;
@@ -77,7 +77,7 @@ export function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): s
 export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath) || readsVault(call);
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything but BRAIN_STORE_RE are free. */
-const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner
+const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram", "toolbox"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner; toolbox: shared tools and their permits
 /** Which sites may use the camera and microphone, its lock and temp file, and the folder itself (moved or replaced whole); the rest of `browser/` is free. */
 const SITE_PERMISSIONS_RE = /^browser(?:[\\/]permissions\.json(?:\.[^\\/]*)?)?$/i;
 /** What the owner's rules rest on: the notes for every project, the scan of his messages, and his messages themselves; with their temp and WAL files. */
@@ -99,7 +99,8 @@ function windowsSpelling(path: string): string {
  */
 export function underState(path: string, cwd: string | undefined, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): string | null {
   const raw = paramValue(path).replace(HOME_RE, home);
-  const abs = p.sep === "\\" ? windowsSpelling(raw) : raw.split("/").map((s) => s.replace(/(?<=[^.])[. ]+$/, "")).join("/");
+  // macOS reaches every user file under `/System/Volumes/Data` too.
+  const abs = p.sep === "\\" ? windowsSpelling(raw) : raw.split("/").map((s) => s.replace(/(?<=[^.])[. ]+$/, "")).join("/").replace(/^\/+System\/+Volumes\/+Data(?=\/)/i, "");
   const segments = abs.split(/[\\/]/).map((s) => s.toLowerCase());
   if (/[$%]/.test(abs) && segments.includes(p.basename(dir).toLowerCase())) return null; // `$env:X\..\.claude-manager`: unresolved, but it names the folder
   const full = p.isAbsolute(abs) ? p.resolve(abs) : p.join(cwd ?? p.sep, abs);
@@ -136,7 +137,7 @@ export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.
  * The dashboard's API, on any host: a write to it passes as the owner's click. Every write route is listed (owner.call.test.ts).
  * Limits: an address built at run time, or a program that isn't listed, is not seen.
  */
-const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|habits|ideas|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|update|voice|whatsnew|workspace)(?![\w-])/;
+const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|habits|ideas|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|tools|update|voice|whatsnew|workspace)(?![\w-])/;
 const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form|json|method|post|body|config))/;
 const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
 const METHOD_RE = /\b(?:post|put|patch|delete)/i;
@@ -262,9 +263,32 @@ export function answersApproval(call: Call, guard = true): boolean {
   return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }
 
+/**
+ * True when a `sed` call only reads: no in-place option in any spelling (`-i`, `-Ei`, `-I`, `--in-place`), no script file,
+ * and no `w`/`e` command. Any other `w` or `e` left in a script outside patterns and replacements counts as one.
+ */
+export function sedReads(args: string[]): boolean {
+  if (args.some((w) => /^-[a-zA-Z]*[iIf]|^--(?:i|fi)/.test(w))) return false;
+  const given = args.flatMap((w, i) => {
+    const e = /^(?:-[a-zA-Z]*?e|--expression=?)(.*)$/.exec(w);
+    return e ? [e[1] || (args[i + 1] ?? "")] : [];
+  });
+  const scripts = given.length ? given : [args.find((w) => !w.startsWith("-")) ?? ""];
+  return scripts.every((script) => {
+    let writes = false;
+    const rest = script
+      .replace(/(?<![a-zA-Z\\])[sy]([^\w\s\\])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1([a-zA-Z0-9]*)/g, (_, __, flags: string) => {
+        writes ||= /[we]/.test(flags);
+        return "";
+      })
+      .replace(/\/(?:\\.|[^\\/])*\/I?/g, "");
+    return !writes && !/[weW]/.test(rest);
+  });
+}
+
 const readsOnly = (argv: string[]): boolean => {
   const name = baseName(argv[0] ?? "");
-  return READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
+  return READERS.has(name) || (name === "sed" && sedReads(argv.slice(1)));
 };
 
 /** A call that writes, moves or removes a file `is` knows, as far as its words tell: a redirect, `cp`'s target, or any word of a program that is no reader. */

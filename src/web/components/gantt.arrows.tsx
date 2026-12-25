@@ -20,8 +20,8 @@ interface ArrowsProps {
   unit: GanttUnit;
 }
 
-/** `quiet`: nothing is waiting any more, as the awaited task is done or the waiting one is closed. */
-export interface Arrow { key: string; ends: [number, number]; line: string; head: string; quiet: boolean }
+/** `quiet`: nothing is waiting any more, as the awaited task is done or the waiting one is closed. `back`: it has to run back. */
+export interface Arrow { key: string; ends: [number, number]; line: string; head: string; quiet: boolean; back: boolean }
 
 /** `middles`: how far down each drawn row's middle is. Each pair is looked at once, so a loop of waits is just two lines. */
 export function arrowsOf({ bars, now, from, unit }: ArrowsProps, middles: ReadonlyMap<number, number>): Arrow[] {
@@ -35,10 +35,11 @@ export function arrowsOf({ bars, now, from, unit }: ArrowsProps, middles: Readon
     const x1 = xOf(shapeOf(before, now).end, from, unit);
     const x2 = xOf(shape.recorded && shape.workFrom !== null ? shape.workFrom : shape.askedAt, from, unit);
     const out = x1 + STUB_PX;
-    const turn = x2 - x1 >= 2 * STUB_PX
+    const back = x2 - x1 < 2 * STUB_PX;
+    const turn = !back
       ? `H ${out} V ${y2}`
       : `H ${out} V ${y2 > y1 ? y2 - BACK_PX : y2 + BACK_PX} H ${x2 - STUB_PX} V ${y2}`;
-    return [{ key: `${id}-${bar.id}`, ends: [id, bar.id], line: `M ${x1} ${y1} ${turn} H ${x2}`, head: `M ${x2} ${y2} l -5 -3 v 6 z`, quiet: before.status === "done" || bar.closedAt !== null }];
+    return [{ key: `${id}-${bar.id}`, ends: [id, bar.id], line: `M ${x1} ${y1} ${turn} H ${x2}`, head: `M ${x2} ${y2} l -5 -3 v 6 z`, quiet: before.status === "done" || bar.closedAt !== null, back }];
   }));
 }
 
@@ -87,10 +88,12 @@ export function GanttArrows(props: ArrowsProps) {
         {arrows.map((a) => {
           const mine = own(a);
           const faded = some && !mine;
+          // A run-back line crosses the whole calendar: it stays in the background until its row is picked.
+          const behind = a.back && !mine;
           return (
             <g key={a.key} data-arrow={a.key} data-quiet={a.quiet || undefined} data-own={mine || undefined} data-faded={faded || undefined}
-              className={cn("motion-safe:transition-opacity", mine ? "text-foreground" : a.quiet ? "text-muted-foreground/45" : "text-foreground/75", faded && "opacity-20")}>
-              <path d={a.line} fill="none" stroke="currentColor" strokeWidth={mine ? 2 : a.quiet ? 1 : 1.5} />
+              className={cn("motion-safe:transition-opacity", mine ? "text-foreground" : a.quiet || behind ? "text-muted-foreground/45" : "text-foreground/75", faded && "opacity-20")}>
+              <path d={a.line} fill="none" stroke="currentColor" strokeWidth={mine ? 2 : a.quiet || behind ? 1 : 1.5} strokeDasharray={behind ? "4 3" : undefined} />
               <path d={a.head} fill="currentColor" />
             </g>
           );

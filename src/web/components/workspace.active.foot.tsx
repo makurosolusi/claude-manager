@@ -24,6 +24,7 @@ import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.
 import { chatDraftKey } from "@/lib/chat.draft.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
+import { useShortWindow } from "@/lib/short.window.ts";
 import { agentKeyOf, rememberAgent, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { speakerName } from "@/lib/workspace.persona.ts";
 import { modeBackLine } from "@/lib/workspace.task.mode.ts";
@@ -61,6 +62,9 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const named = (text: string) => f.working && !text.trimStart().startsWith("/");
   // On the box itself; above its one line while the box is folded away, so a waiting reply never goes out of sight.
   const reply = <ReplyStrip chat={id} name={speakerName(f.speaker)} topics={d.board.board?.topics} />;
+  // On a short window the next step shares the ideas' row; a folded box has no such row.
+  const beside = useShortWindow() && !d.fold.folded;
+  const nextStep = <NextStepLine chat={id} draft={draft} board={d.board.board} live={live} overview={d.overviewShown} quiet={!f.canSend || f.empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { f.ask(text); focusComposer(); }} />;
   return (
     <div className="pb-[env(safe-area-inset-bottom)]">
       <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6 max-sm:pb-2`}>
@@ -76,12 +80,13 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
         {strip && !(f.joined && d.cardShown) && <ActivityStrip {...strip} team={{ ...strip.team, ...(d.runningShown ? { compact: "alert", workers: hosted ? hosted.filter((w) => !w.stalled) : strip.team.workers } : { compact: "slim" }) }} />}
         {readOnly && <ApprovalReadOnlyHint />}
         <SubtitleBar box={scroll.ref} managerId={id} />
-        <NextStepLine chat={id} draft={draft} board={d.board.board} live={live} overview={d.overviewShown} quiet={!f.canSend || f.empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { f.ask(text); focusComposer(); }} />
+        {!beside && nextStep}
         <PastWork draft={draft} project={root?.id} />
         {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
         {d.fold.folded && reply}
         <ComposerFold fold={d.fold}><WorkspaceComposer
           above={!d.fold.folded && reply}
+          beside={beside && nextStep}
           onDraft={draft.type}
           outside={box}
           managerId={id}
