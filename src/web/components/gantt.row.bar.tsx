@@ -13,6 +13,8 @@ const MIN_HIT_PX = 24;
 /** Room the name takes left of its bar; with less, it stands after the bar. */
 const NAME_PX = 200;
 const GAP_PX = 6;
+/** A waiting line that runs back turns just left of the bar, so the name stands further off. */
+const WAITING_GAP_PX = 12;
 
 interface GanttBarProps {
   bar: TimelineBar;
@@ -38,14 +40,15 @@ export function GanttBar({ bar, name, now, from, unit, onOpen }: GanttBarProps) 
   const width = start === null ? 0 : Math.max(MIN_BAR_PX, end - start);
   const right = start === null ? end : start + width;
   const lineTo = unrecorded ? asked : (work ?? end);
-  const nameLeft = asked >= NAME_PX + GAP_PX;
+  const nameGap = bar.waitsFor?.length ? WAITING_GAP_PX : GAP_PX;
+  const nameLeft = asked >= NAME_PX + nameGap;
   const tone = TONE_CLASSES[timelineTone(bar.state)];
   const said = barText(name, bar);
   const title = unrecorded ? `${t.startUnknown}. ${said}` : said;
   const label = <span data-label className="truncate">{name}</span>;
   return (
     <div aria-hidden className="relative h-full w-(--gantt-cal) shrink-0 text-[11px] whitespace-nowrap">
-      {nameLeft && <span style={{ left: asked - GAP_PX - NAME_PX, width: NAME_PX }} className="absolute inset-y-0 flex items-center justify-end">{label}</span>}
+      {nameLeft && <span style={{ left: asked - nameGap - NAME_PX, width: NAME_PX }} className="absolute inset-y-0 flex items-center justify-end">{label}</span>}
       <span data-hit title={title} onClick={onOpen && (() => onOpen(bar))} style={{ left: asked, width: Math.max(MIN_HIT_PX, right - asked) }}
         className={cn("absolute inset-y-1.5", onOpen && "cursor-pointer")} />
       {lineTo > asked && <span data-line style={{ left: asked, width: lineTo - asked }} className="pointer-events-none absolute top-1/2 h-px bg-muted-foreground/60" />}
