@@ -23,7 +23,7 @@ export class Refused extends Error {
 /** Never taken from a command. */
 export const OWNER_VERBS = ["approve", "share", "archive", "restore"];
 
-const NO_PERMIT = "no permit for this command: run it as one plain command of its own; if it was, start a new session.";
+const NO_PERMIT = "no permit for this command: run it again as one plain command of its own, with nothing before or after it. If it was one already, do this step with your ordinary tools and say in your report that `claude-manager tools` got no permit.";
 
 /** A project's id in the history: its root folder's name and a hash, the same for every worktree of it. */
 export function toolProject(cwd: string): string {
