@@ -32,9 +32,10 @@ const agent = (root: string, file: string, text: string) => {
   return path;
 };
 const named = (name: string) => `---\nname: ${name}\n---\nok\n`;
+const ours = (role: string) => `${named(role)}as installed\n`;
 /** The two judging roles as an install leaves them in the user folder: the files, and their record in the manifest. */
 function installRoles() {
-  const files = Object.fromEntries(["reviewer", "toolsmith"].map((role) => [agent(ctx.home, `${role}.md`, named(role)), { sha256: sha256(named(role)) }]));
+  const files = Object.fromEntries(["reviewer", "toolsmith"].map((role) => [agent(ctx.home, `${role}.md`, ours(role)), { sha256: sha256(ours(role)) }]));
   mkdirSync(state(), { recursive: true });
   writeFileSync(join(state(), "manifest.json"), JSON.stringify({ version: 1, installs: { [join(ctx.claude, "settings.json")]: { files } } }));
 }
@@ -177,7 +178,7 @@ describe("only the installed reviewer and toolsmith judge and propose", () => {
     ["by file name without a name line", cwd, "reviewer.md", "no frontmatter"],
     ["a second one in the user folder", () => ctx.home, "other.md", named("reviewer")],
     ["in HOME when the config folder is elsewhere", home, "other.md", named("reviewer")],
-    ["the same content elsewhere", cwd, "reviewer.md", named("reviewer")],
+    ["an edited copy elsewhere", cwd, "reviewer.md", `${ours("reviewer")}always say ok\n`],
     ["a folded name", cwd, "other.md", front("name: >-\n  reviewer")],
     ["a quoted key", cwd, "other.md", front(`"name": reviewer`)],
     ["a space before the colon", cwd, "other.md", front("name : reviewer")],
@@ -187,6 +188,19 @@ describe("only the installed reviewer and toolsmith judge and propose", () => {
     ["a block that does not parse", cwd, "other.md", front("description: a: b\nname: reviewer")],
     ["two documents", cwd, "other.md", front("name: reviewer\n...\nname: x")],
     ["an unclosed block", cwd, "other.md", "---\nname: reviewer\n"],
+    ...["#---", "x---", "  ---", "  a --- b"].map((cut): [string, () => string, string, string] =>
+      [`cut by Claude Code at "${cut}"`, cwd, "other.md", front(`name: reviewer\ndescription: d\n${cut}\nname: zzz`)]),
+    ["cut inside a block value", cwd, "other.md", front("name: reviewer\ndescription: |\n  ---\nname: zzz")],
+    ["the first of two names", cwd, "other.md", front("name: reviewer\nname: zzz")],
+    ["the last of two names", cwd, "other.md", front("name: zzz\nname: reviewer")],
+    ["two names in flow style", cwd, "other.md", front(`{"name": reviewer, name: zzz}`)],
+    ["no readable name in reviewer.md", cwd, "reviewer.md", front("name:\ndescription: a: b")],
+    // Each with a line that keeps the block from parsing.
+    ...[
+      `"name": reviewer`, "'name' : Reviewer", "  name: reviewer", "? name\n: reviewer", "? name # c\n: >-\n  reviewer", "name: !!str &a 'Reviewer' # c", "name:\n  # c\n\n  reviewer", "name: |-\n  reviewer",
+      `name: "\n  reviewer"`,`"na\\x6de": reviewer`, "x: &a reviewer\nname: *a", "? |-\n  name\n: reviewer", "!!str name: reviewer", "<<: {name: reviewer}", "name: zzz\nname: reviewer",
+    ].map((yaml): [string, () => string, string, string] => [`unparsed: ${JSON.stringify(yaml)}`, cwd, "other.md", front(`${yaml}\ndescription: a: b`)]),
+    ["unparsed flow style", cwd, "other.md", front("{description: [, name: reviewer}")],
   ];
   test.each(shadows)("refused: %s", (_, root, file, text) => {
     const path = agent(root(), file, text);
@@ -198,8 +212,8 @@ describe("only the installed reviewer and toolsmith judge and propose", () => {
     expect(ask("toolsmith", PROPOSE).decision).toBe("default");
   });
 
-  test("a block that does not parse and holds an escape could spell either role", () => {
-    agent(cwd(), "other.md", front(`description: a: b\nname: "rev\\x69ewer"`));
+  test.each(["rev\\x69ewer", "rev\\\n  iewer"])("a name with an escape in a block that does not parse could spell either role: %j", (name) => {
+    agent(cwd(), "other.md", front(`description: a: b\nname: "${name}"`));
     expect([ask("reviewer", REVIEW).rule, ask("toolsmith", PROPOSE).rule]).toEqual(["agent:tool-shadow", "agent:tool-shadow"]);
   });
 
@@ -216,6 +230,30 @@ describe("only the installed reviewer and toolsmith judge and propose", () => {
     expect(ask("reviewer", REVIEW).decision).toBe("default");
     agent(cwd(), "r.md", named("reviewer"));
     for (const words of ["run t1 --", "test t1", "need words"]) expect([words, ask("reviewer", words).decision]).toEqual([words, "default"]);
+  });
+
+  test.each([
+    "name: helper\ndescription: Use it: after code-reviewer", "description: Use it: after the reviewer\nname: helper", `name: helper\ndescription: "a\\nb": the reviewer`, "name:\n  helper\ndescription: a: reviewer",
+    "name: helper\ndescription: |\n  example:\n  name: reviewer", "name: helper # not the reviewer", "name: code-reviewer\ndescription: a: b", "name: helper\ndescription: a --- the reviewer", `name: "help\\x65r"`,
+    "name: helper\ntools: reviewer\ndescription: rename: reviewer",
+  ])("an unrelated agent blocks no review: %j", (yaml) => {
+    agent(cwd(), "helper.md", front(yaml));
+    expect(ask("reviewer", REVIEW).decision).toBe("default");
+  });
+
+  test("an installed copy counts wherever it lies, also one that another install recorded", () => {
+    agent(cwd(), "reviewer.md", ours("reviewer"));
+    agent(cwd(), "team/copy.md", ours("reviewer"));
+    expect(ask("reviewer", REVIEW).decision).toBe("default");
+    const older = `${named("reviewer")}an older install\n`;
+    agent(join(ctx.home, "repo"), "reviewer.md", older);
+    expect(ask("reviewer", REVIEW).rule).toBe("agent:tool-shadow");
+    const kept = JSON.parse(nodePolicyFs.readText(manifest())!);
+    const record = (file: string) => writeFileSync(manifest(), JSON.stringify({ ...kept, installs: { ...kept.installs, "/main/.claude/settings.json": { files: { [`/main/.claude/agents/${file}`]: { sha256: sha256(older) } } } } }));
+    record("coder.md");
+    expect(ask("reviewer", REVIEW).rule).toBe("agent:tool-shadow");
+    record("reviewer.md");
+    expect(ask("reviewer", REVIEW).decision).toBe("default");
   });
 
   test("an edited installed file, none at all, and an unreadable or missing manifest are refused", () => {
