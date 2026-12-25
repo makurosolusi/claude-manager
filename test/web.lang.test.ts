@@ -748,6 +748,15 @@ describe("word tables", () => {
     expect(glued.test("masih ada di list:Rima")).toBe(true);
   });
 
+  test("Indonesian keeps the space after punctuation", async () => {
+    // Addresses, code and paths hold punctuation between letters on purpose; "Rima,Budi" is the sample list printed by a function that takes a number.
+    const prose = (text: string) => text.replace(/Rima,Budi|`[^`]*`|\b[a-z]+:\/\/\S+|\S*[/\\]\S*/g, " ");
+    const stuck = (text: string) => /\p{L}[,;!?]\p{L}|\p{L}:\p{L}/u.test(prose(text));
+    expect((await allPairs()).filter((p) => stuck(p.id) && !stuck(p.en)).map((p) => `${p.at}: ${p.id}`)).toEqual([]);
+    expect(stuck("Protection mati,jadi")).toBe(true);
+    expect(stuck("Buka https://contoh.id/a?b:c pukul 10:30, `a,b` di ~/x,y")).toBe(false);
+  });
+
   test("a name the guard stops in English has an Indonesian name it stops too", async () => {
     expect((await allPairs()).flatMap((p) => looser(p).map((who) => `${p.at}: ${who} stops "${p.en}" but not "${p.id}"`))).toEqual([]);
     expect(WORDS.filter((w) => looser({ en: w.say, id: w.id.say }).length).map((w) => w.say)).toEqual([]);
