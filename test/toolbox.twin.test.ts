@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_ACTOR } from "../src/toolbox/rules.state.ts";
 import { appendEvent, readHistory } from "../src/toolbox/store.history.ts";
@@ -31,7 +31,7 @@ function propose(id: string, cwd: string, purpose = PURPOSE, code = "1;\n") {
   return host.handlers["tools.propose"]({ argv, cwd, manifest: manifest as never, files: { "main.ts": code }, cases: [{ args: [], exit: 0, stdout: [] }] }, { onClose: () => {} });
 }
 
-function record(event: "archived" | "restored" | "approved", by: Partial<Actor>, over: Partial<HistoryEvent> = {}): void {
+function record(event: "archived" | "restored" | "approved" | "reviewed", by: Partial<Actor>, over: Partial<HistoryEvent> = {}): void {
   const { version, project, sha256, reach } = readHistory("lines").events[0]!;
   recordHistory("lines", (announce) => appendEvent({ id: "lines", version, event, by: { agentType: "owner", managerId: "", device: "d", ...by }, project, why: "a test", sha256, reach, ...over }, announce));
 }
@@ -75,7 +75,52 @@ test("one the host archived for lack of use does not", async () => {
   expect(await propose("line-count", a)).toMatchObject({ version: 1 });
 });
 
+const OTHER = "Draws a picture of the database";
+const sendBack = () => record("reviewed", { agentType: "reviewer", agentId: "rev" }, { ok: false });
+
+test("code sent back is refused under a new name too, whatever its description; changed code is not", async () => {
+  expect(await propose("picture", a, OTHER)).toMatchObject({ version: 1 }); // nobody sent it back yet
+  sendBack();
+  const refused = { refused: expect.stringContaining("this code was sent back as lines v1; change what the reviewer asked for and propose it as a new version of lines") };
+  expect(await propose("sketch", a, "Reads the weather of tomorrow")).toEqual(refused);
+  expect(await propose("line-count", a)).toEqual(refused); // said before the purpose is compared
+  expect(readHistory("sketch").events).toEqual([]);
+  expect(await propose("sketch", a, "Reads the weather of tomorrow", "2;\n")).toMatchObject({ version: 1 });
+  // Under its own name a corrected description is a new version.
+  expect(await propose("lines", a, `${PURPOSE}, without the empty ones`)).toMatchObject({ version: 2 });
+});
+
+test("an older version sent back counts, and so does one of an archived tool, whoever archived it", async () => {
+  sendBack();
+  expect(await propose("lines", a, PURPOSE, "2;\n")).toMatchObject({ version: 2 });
+  for (const agentType of [HOST_ACTOR, "owner"]) {
+    record("archived", { agentType });
+    const reply = await propose("picture", a, OTHER);
+    expect(reply).toEqual({ refused: expect.stringContaining("sent back as lines v1") });
+    expect(JSON.stringify(reply)).not.toContain("new version of lines"); // an archived tool takes none
+  }
+});
+
+test("code sent back in another project neither blocks nor shows", async () => {
+  sendBack();
+  expect(await propose("picture", b, OTHER)).toEqual({ id: "picture", version: 1, sha256: expect.any(String) });
+  appendFileSync(join(ctx.app, "toolbox", "lines", "history.jsonl"), "\n");
+  expect(await propose("sketch", b, "Reads the weather of tomorrow")).toMatchObject({ version: 1 });
+  expect(logged).toEqual([]);
+});
+
+test("a version that cannot be read is logged and hides no other one", async () => {
+  sendBack();
+  expect(await propose("lines", a, PURPOSE, "2;\n")).toMatchObject({ version: 2 });
+  record("reviewed", { agentType: "reviewer", agentId: "rev" }, { ok: false, version: 2, sha256: readHistory("lines").events.at(-1)!.sha256 });
+  rmSync(join(ctx.app, "toolbox", "lines", "versions", "1", "main.ts"));
+  expect(await propose("picture", a, OTHER, "2;\n")).toEqual({ refused: expect.stringContaining("sent back as lines v2") });
+  expect(logged.join("\n")).toContain("tool lines v1 could not be compared");
+  expect(await propose("picture", a, OTHER)).toMatchObject({ version: 1 });
+});
+
 test("a tool that cannot be used blocks nobody", async () => {
+  symlinkSync(ctx.home, join(ctx.app, "toolbox", "a-link"));
   rmSync(join(ctx.app, "toolbox", "lines", "versions", "1", "main.ts"));
   expect(await propose("line-count", a)).toMatchObject({ version: 1 });
   expect(logged.join("\n")).toContain("tool lines could not be compared");

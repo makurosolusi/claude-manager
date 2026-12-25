@@ -204,7 +204,7 @@ export function toolboxHost({ log, dashboardKey, run = runTool, testMs = TEST_MS
       const id = manifest.id;
       const project = toolProject(permit.cwd);
       if (listVersions(id).length) checkNotSentBack(checkHistory(id), project, manifest as never, files, cases);
-      checkNoTwin(id, (manifest.purpose as ToolWords).en, project, log);
+      checkNoTwin(id, (manifest.purpose as ToolWords).en, files, project, log);
       const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project, why }, announce));
       return { id, version: made.version, sha256: made.sha256 };
     } catch (err) {
