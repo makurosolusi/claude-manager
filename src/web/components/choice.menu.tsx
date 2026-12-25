@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { menuStep } from "@/components/ui/popover.tsx";
+import { menuStep, useFollow } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 
 /** One choice of a ChoiceMenu. */
@@ -50,6 +50,12 @@ function focusItem(items: readonly HTMLElement[], i: number): void {
 /** Keys of the open menu: arrows, Home/End and type-ahead move between items; Esc closes it and returns focus to the trigger. */
 export function onChoiceKey(e: KeyboardEvent<HTMLElement>, trigger: () => HTMLElement | null): void {
   const menu = e.currentTarget;
+  // Tab leaves a menu: close it and go on from the button.
+  if (e.key === "Tab") {
+    menu.hidePopover?.();
+    trigger()?.focus();
+    return;
+  }
   if (e.key === "Escape") {
     e.preventDefault();
     menu.hidePopover?.();
@@ -74,15 +80,18 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
     btn.current?.focus();
     if (v !== value) onChange(v);
   };
+  const menuRef = useRef<HTMLDivElement>(null);
   // Placed under the trigger (above when there is no room), like ui/popover; the menu itself is the popover, with no wrapper.
-  const place = (el: HTMLElement) => {
+  const place = () => {
+    const el = menuRef.current;
     const r = btn.current?.getBoundingClientRect();
-    if (!r) return;
+    if (!el || !r) return;
     const below = innerHeight - r.bottom - GAP_PX - EDGE_PX;
     const flip = el.offsetHeight > below && r.top > below;
     el.style.left = `${Math.max(EDGE_PX, Math.min(r.right - el.offsetWidth, innerWidth - el.offsetWidth - EDGE_PX))}px`;
     el.style.top = `${flip ? Math.max(EDGE_PX, r.top - el.offsetHeight - GAP_PX) : r.bottom + GAP_PX}px`;
   };
+  useFollow(open, menuRef, place);
   return (
     <>
       <button ref={btn} type="button" popoverTarget={id} aria-haspopup="menu" aria-expanded={open} aria-controls={id} aria-label={`${label}: ${current}`} className={cn(TRIGGER, className)}>
@@ -91,12 +100,12 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
         <span className="truncate">{current}</span>
         <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
       </button>
-      <div id={id} popover="auto" role="menu" aria-label={label} onKeyDown={(e) => onChoiceKey(e, () => btn.current)}
+      <div ref={menuRef} id={id} popover="auto" role="menu" aria-label={label} onKeyDown={(e) => onChoiceKey(e, () => btn.current)}
         onToggle={(e) => {
           const el = e.currentTarget;
           setOpen(e.newState === "open");
           if (e.newState !== "open") return;
-          place(el);
+          place();
           const items = [...el.querySelectorAll<HTMLElement>(ITEM)];
           focusItem(items, Math.max(0, items.findIndex((i) => i.getAttribute("aria-checked") === "true")));
         }}

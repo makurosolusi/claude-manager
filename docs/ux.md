@@ -114,11 +114,14 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 | Need | Shared part (`src/web/components/`) | Pattern it follows |
 |---|---|---|
 | Pagination | `Pager` (cards), `TablePagination` (tables), both drawn by `pagination.tsx` | Previous, clickable page numbers, next; current page filled and `aria-current="page"`; "…" jumps 5 pages |
-| Filter chips | No shared part yet; follow `FilterChips` (`requests.chips.tsx`) | Toggle buttons with `aria-pressed` and counts |
+| On/off switch | `Switch` (`ui/switch.tsx`) | Radix/shadcn Switch: `role="switch"`, busy spinner, reason when disabled, 44 px touch area |
+| Filter chips | `FilterChips` (`filter.chips.tsx`), one choice | Toggle buttons with `aria-pressed` and counts; nothing when there is nothing to filter |
+| Search box | `SearchField` (`search.field.tsx`) | `type="search"` with icon and clear button; Esc clears |
+| Sort or choose one | `ChoiceMenu` (`choice.menu.tsx`) | Menu button: current choice checked, arrow keys, Esc and Tab close it |
 | Row with a "⋯" menu | `CardActions` (`card.actions.tsx`) | One main action, the rest in an overflow menu |
 | Tabs | `ui/tabs.tsx` | ARIA tabs with arrow keys |
 | Dialog | `ConfirmDialog`, native `<dialog>` | Modal: Esc closes, focus returns |
-| Popover | `ui/popover.tsx` | Opens from a button, closes on Esc and outside click |
+| Popover | `ui/popover.tsx` | Opens from a button and takes focus; arrows, Home, End move in lists; Esc and outside click close; follows its button |
 | Tooltip | `ui/tooltip.tsx` | Shows on hover and focus |
 | Toast with Undo | `UndoToast` (`workspace.toast.tsx`), `NoticeBar` | Snackbar with one Undo |
 | Table | `DataTable`, `ui/table.tsx` | Sortable headers, pagination below |
