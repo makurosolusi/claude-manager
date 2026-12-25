@@ -164,7 +164,7 @@ describe("budget page", () => {
   test("routing explains the mode and the plan guard", () => {
     const out = html(createElement(RoutingSettings, { routing: "saver", planGuard: true, readOnly: false, busy: false, onSave: async () => true }));
     expect(out).toContain("refuses per-call upgrades");
-    expect(out).toMatch(/type="checkbox"[^>]*checked/);
+    expect(out).toMatch(/role="switch"[^>]*aria-checked="true"/);
   });
 
   test("limits form lists a manager that only exists in the config", () => {
