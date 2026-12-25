@@ -1,6 +1,6 @@
 # Tools: an audit page and a shared toolbox (T-1434)
 
-Designed by the architect, decided by the manager on 2026-12-25. Phase 1 and the store are on main; the runner is being fixed after its security review.
+Designed by the architect, decided by the manager on 2026-12-25. Phase 1 and the store are on main; the runner and the guard are being fixed after their second reviews.
 
 ## What the owner asked
 He cannot see or audit the tools his agents have. He wants a page that groups them by function and shows new ones, and tools that agents can make, update and retire for every project without waiting for a release, looked after by a built-in agent. Nothing hidden: what a tool does, who normally uses it, its whole history. A tool becomes a product default only after a deep review by this project's manager.
@@ -128,6 +128,15 @@ The first runner let a tool read typing in other terminals, reach servers on thi
 - A "no" from the owner holds for the same content under a new version number.
 - A tool that needs a secret is refused until phase 3.
 - Order: runner fixed and reviewed again, the permit file, host with commands and guard in parallel, then the page. Drafts only, used in the project where they were born.
+
+### After the second review round (2026-12-25)
+- **Guard: the store rule names readers, not writers.** Whatever names the store in a shell call is refused unless it is a known reader in a reading form. A list of writers was beaten by six ordinary commands.
+- **The guard is not the last wall.** It cannot see into a script or a variable, so the host decides for itself:
+  - Owner verbs (`approve`, `share`, `archive`, `restore`) and `review` need their own proof. A missing permit or a missing agent mark proves nothing, so until phase 3 host and CLI refuse them for everybody.
+  - The permit's cwd, verb, id, version, hash, reach and sites must equal the call and the store. The permit's version runs, not the newest. No `agentId` means the main agent, even with `agentType`.
+  - The host keeps the hash of each tool's history in a state file of its own, outside `toolbox/`, and refuses a tool whose history or files changed without it.
+- **No independent live attack on the runner yet.** The second reviewer read the code only: its model declined to write attack probes, and we did not talk it round. Its reading narrowed what a tool may read (`/usr/local`, `/etc/ssl`, more secret names). The coder's own tests cover each finding of round one.
+- **What that allows:** an agent that may use the shell can already run a script without any confinement, so a draft in the project where it was born adds no reach. Drafts may run once this part is merged. **Sharing between projects (phase 3) waits for an independent live test**, because there a tool made in one project runs in another.
 
 A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
 ```ts
