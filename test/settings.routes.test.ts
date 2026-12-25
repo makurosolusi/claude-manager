@@ -48,6 +48,11 @@ describe("settings routes", () => {
     expect(to("#/claude")).toBe("#/settings/claude-code");
     expect(to("#/claude?tab=memory&project=%2Fw%2Fapp")).toBe("#/settings/claude-code?tab=memory&project=%2Fw%2Fapp");
     expect(to("#/market?tab=markets&market=acme")).toBe("#/settings/market?market=acme");
+    expect(to("#/settings/claude?tab=mcp")).toBe("#/settings/claude-code?tab=mcp");
+    expect(to("#/claude/hooks?project=%2Fw%2Fapp")).toBe("#/settings/claude-code?project=%2Fw%2Fapp&tab=hooks");
+    expect(to("#/claude/nope")).toBeNull();
+    expect(to("#/brain")).toBe("#/memory");
+    expect(to("#/chat?x=1")).toBe("#/workspace?x=1");
     for (const stay of ["#/market", "#/market?tab=installed", "#/managers", "#/claudex", "#/policyx", "#/settings"]) expect([stay, to(stay)]).toEqual([stay, null]);
   });
 

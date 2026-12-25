@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, ArchiveRestore, ArrowDown, ArrowRightLeft, ArrowUp, EllipsisVertical, ExternalLink, ListChecks, Mail, MailOpen, MessageSquareText, Minimize2, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowRightLeft, ArrowUp, EllipsisVertical, ExternalLink, Info, ListChecks, Mail, MailOpen, MessageSquareText, Minimize2, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
@@ -11,12 +11,12 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     group: "This chat", mine: "Your messages", minimize: "Minimize chat", rename: "Rename", next: "Go on in a new chat", pin: "Pin", unpin: "Unpin", read: "Mark as read", unread: "Mark as unread", up: "Move up", down: "Move down", select: "Select", restore: "Restore", archive: "Archive",
-    del: "Delete for good", board: "Open Work board", details: "Open technical view", delTitle: (title: string) => `Delete “${title}” for good?`, delThis: "Delete this chat for good?", cancel: "Cancel",
+    del: "Delete for good", board: "Open Work board", details: "Chat details", technical: "Open technical view", delTitle: (title: string) => `Delete “${title}” for good?`, delThis: "Delete this chat for good?", cancel: "Cancel",
     actionsFor: (title: string) => `Actions for ${title}`, moreFor: (title: string) => `More for ${title}`, actions: "Chat actions",
   },
   {
     group: "Chat ini", mine: "Pesan Anda", minimize: "Kecilkan chat", rename: "Ganti nama", next: "Lanjut di chat baru", pin: "Sematkan", unpin: "Lepas sematan", read: "Tandai sudah dibaca", unread: "Tandai belum dibaca", up: "Naikkan", down: "Turunkan", select: "Pilih", restore: "Pulihkan", archive: "Arsipkan",
-    del: "Hapus selamanya", board: "Buka papan kerja", details: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
+    del: "Hapus selamanya", board: "Buka papan kerja", details: "Rincian chat", technical: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
     actionsFor: (title) => `Aksi untuk ${title}`, moreFor: (title) => `Menu untuk ${title}`, actions: "Menu chat",
   },
 );
@@ -39,7 +39,8 @@ export interface ChatActions {
   onBoard?: () => void;
   /** Puts the chat away in the row under the message box; it runs on. */ onMinimize?: () => void;
   /** Lists only the owner's messages of the chat on screen. */ onMine?: () => void;
-  /** Link to the manager page of the chat (the technical view). */ details?: string;
+  /** Opens the Chat details dialog; only for a chat with a manager record. */ onDetails?: () => void;
+  /** Link to the manager page of the chat (the technical view), offered when there is no dialog. */ details?: string;
 }
 
 /** The entries, for inside a `role="menu"`; `onDelete` only asks, so the caller draws DeleteChatDialog outside the popover. */
@@ -70,7 +71,8 @@ export function ChatMenuItems({ chat: c }: { chat: ChatActions }) {
         </button>
       )}
       {c.onBoard && item("board", t.board, SquareKanban, c.onBoard)}
-      {c.details && <a role="menuitem" data-more="details" href={c.details} onClick={(e) => closeMenu(e, () => {})} className={MENU_ITEM}><ExternalLink aria-hidden className="size-4 flex-none text-muted-foreground" />{t.details}</a>}
+      {c.onDetails ? item("details", t.details, Info, c.onDetails)
+        : c.details && <a role="menuitem" data-more="details" href={c.details} onClick={(e) => closeMenu(e, () => {})} className={MENU_ITEM}><ExternalLink aria-hidden className="size-4 flex-none text-muted-foreground" />{t.technical}</a>}
     </div>
   );
 }
