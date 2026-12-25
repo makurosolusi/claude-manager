@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Ellipsis, Lightbulb } from "lucide-react";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { closeMenu, FOCUS, MENU_ITEM } from "@/components/workspace.header.tsx";
-import { fromPortal, IdeaEditor, pictureUrl,readEdit, writeEdit, type Editing } from "@/components/workspace.ideas.edit.tsx";
+import { fromPortal, IdeaEditor, pictureUrl, readEdit, writeEdit, type Editing } from "@/components/workspace.ideas.edit.tsx";
 import { BTN, FIELD } from "@/components/workspace.ideas.styles.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { takeEscape } from "@/lib/escape.ts";

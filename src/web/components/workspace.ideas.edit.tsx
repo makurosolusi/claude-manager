@@ -5,7 +5,7 @@ import { BTN, FIELD } from "@/components/workspace.ideas.styles.ts";
 import { DRAFT_IMAGE_TTL_MS, type DraftImage } from "@/lib/chat.draft.ts";
 import { withoutPicture } from "../../attachments/picture.marks.ts";
 import { usePictureMarks } from "@/lib/picture.marks.use.ts";
-import { isImage,stagedImage, useAttachments } from "@/lib/workspace.attach.ts";
+import { isImage, stagedImage,useAttachments } from "@/lib/workspace.attach.ts";
 import { words } from "../../lang/lang.ts";
 import { IDEAS_API, type Idea, type IdeaPictureInput } from "../../ideas/ideas.types.ts";
 
@@ -111,6 +111,8 @@ export function IdeaEditor({ idea, start, onCancel, onSave }: Props) {
     if (images.every((im) => !im.id.startsWith(STORED) || idea.pictures.some((p) => STORED + p.sha === im.id))) show([]);
     else void purged(idea, images).then(show);
   }, []);
+  // Opened low in the list, or grown by a picture: bring the form into the part of the list on screen.
+  useEffect(() => { form.current?.scrollIntoView?.({ block: "nearest" }); }, [ready, attach.items.length]);
   // Every picture is kept, in place: one still uploading or failed comes back as one to add again, its mark with it.
   const pictures = attach.items.map((a): DraftImage => {
     const done = a.status === "done" && a.id ? a : a.original?.id ? { ...a.original, name: a.name } : null; // the latter: its drawn copy is still going up
@@ -175,12 +177,15 @@ export function IdeaEditor({ idea, start, onCancel, onSave }: Props) {
       <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
       <textarea ref={area} aria-label={t.edit} autoFocus rows={4} value={text} onChange={(e) => setText(e.target.value)}
         onFocus={marks.onFocus} onCompositionStart={marks.onCompositionStart} onCompositionEnd={marks.onCompositionEnd} className={`${FIELD} py-1.5`} />
-      {(refused || attach.notice || why) && <p role="alert" className="px-2 text-xs text-tone-danger-fg">{[refused, attach.notice, why].filter(Boolean).join(" ")}</p>}
-      <div className="flex flex-wrap items-center gap-1">
-        <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => { marks.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-        <button type="button" className={`${BTN} gap-1`} onClick={() => file.current?.click()}><ImagePlus aria-hidden className="size-3.5" />{t.add}</button>
-        <button type="button" className={`${BTN} ml-auto`} onClick={onCancel}>{t.cancel}</button>
-        <button type="button" className={BTN} disabled={off} onClick={save}>{t.save}</button>
+      {/* Stays in sight while the list scrolls under it; -bottom-2 covers the list's own padding. */}
+      <div className="sticky -bottom-2 flex flex-col gap-1 bg-card py-1">
+        {(refused || attach.notice || why) && <p role="alert" className="px-2 text-xs text-tone-danger-fg">{[refused, attach.notice, why].filter(Boolean).join(" ")}</p>}
+        <div className="flex flex-wrap items-center gap-1">
+          <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => { marks.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+          <button type="button" className={`${BTN} gap-1`} onClick={() => file.current?.click()}><ImagePlus aria-hidden className="size-3.5" />{t.add}</button>
+          <button type="button" className={`${BTN} ml-auto`} onClick={onCancel}>{t.cancel}</button>
+          <button type="button" className={BTN} disabled={off} onClick={save}>{t.save}</button>
+        </div>
       </div>
     </fieldset>
     </div>

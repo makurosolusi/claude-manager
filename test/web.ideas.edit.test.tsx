@@ -295,6 +295,21 @@ describe("editing an idea's pictures", () => {
     expect(value()).toBe("[Image 1] and [Image 2] differ [Image 3] ");
   });
 
+  test("the form is scrolled into view when it opens and when a picture is added", async () => {
+    const proto = Object.getPrototypeOf(tinyBox()) as { scrollIntoView?: (o: unknown) => void };
+    const seen: unknown[] = [];
+    proto.scrollIntoView = (o) => void seen.push(o);
+    try {
+      await edit();
+      expect(seen.at(-1)).toEqual({ block: "nearest" });
+      const opened = seen.length;
+      await paste(png());
+      expect(seen.length).toBe(opened + 1);
+    } finally {
+      delete proto.scrollIntoView;
+    }
+  });
+
   test("a drag over the form is the form's, elsewhere it is not", async () => {
     await edit();
     const own = { closest: () => ({}) }, other = { closest: () => null };
