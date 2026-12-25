@@ -1,6 +1,7 @@
 // Search in what was said (GET /api/search), for the quick search and the sidebar's box: one hook, one link, one pair of texts.
 import { useEffect, useState } from "react";
 import { words } from "../../lang/lang.ts";
+import type { MinePage } from "../../search/search.said.ts";
 import { SEARCH_MAX_CHARS, searchWords, type ChatHit, type ChatLast, type ChatSearchPage } from "../../search/search.types.ts";
 import { withQuery } from "./api.client.ts";
 import { locateParam } from "./chat.locate.ts";
@@ -49,6 +50,11 @@ export function useChatSearch(query: string, o: { root?: string; limit: number }
 /** Opens the chat (reopened when nothing runs it) at the found message, its words marked. */
 export const hitHref = (h: Pick<ChatHit, "chat" | "root" | "message" | "near">, query: string): string =>
   hashHref("/workspace", { root: h.root || undefined, chat: h.chat, ...REOPEN_PARAM, locate: locateParam({ kind: "said", message: h.message, near: h.near, words: searchWords(query).join(" ").slice(0, SEARCH_MAX_CHARS) }) });
+
+export type { MinePage };
+/** A page of the owner's own messages in a chat; `q` filters them all, `before` asks for older ones. */
+export const mineMessages = (session: string, q: string, before: number | null): Promise<MinePage> =>
+  apiJson<MinePage>("GET", withQuery("/api/search/mine", { session, q: q.trim().slice(0, SEARCH_MAX_CHARS), before: before ?? undefined }));
 
 /** The last sentence of a chat. */
 export const lastSaid = (session: string): Promise<ChatLast> => apiJson<ChatLast>("GET", withQuery("/api/search/last", { session }));

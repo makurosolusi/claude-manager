@@ -350,6 +350,26 @@ export class ChatIndex {
     return `(${[w, ...all.map((r) => r.w)].map((x) => `"${x}"`).join(" OR ")})`;
   }
 
+  /**
+   * The owner's messages in one chat older than the row `before`, newest first: the first `limit` that `show` gives a line for.
+   * Read one by one, so a filter looks through the whole chat, not only one page of it.
+   */
+  mine(session: string, before: number | null, limit: number, show: (text: string) => string | null): { id: number; message: string; line: string }[] {
+    const read = this.db.prepare<{ id: number; message: string; text: string }, [string, number]>(
+      "SELECT id, message, text FROM said WHERE chat = (SELECT n FROM chats WHERE session = ? AND gone = 0) AND role = 'user' AND id < ? ORDER BY id DESC");
+    const out: { id: number; message: string; line: string }[] = [];
+    try {
+      for (const r of read.iterate(session, before ?? Number.MAX_SAFE_INTEGER)) {
+        const line = show(r.text);
+        if (line !== null) out.push({ id: r.id, message: r.message, line });
+        if (out.length === limit) break;
+      }
+    } finally {
+      read.finalize();
+    }
+    return out;
+  }
+
   /** The last thing said in a chat. */
   last(session: string): { role: Found["role"]; text: string; ts: number } | null {
     const r = this.db.query<{ role: Found["role"]; text: string; id: number }, [string]>(

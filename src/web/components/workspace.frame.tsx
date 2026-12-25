@@ -11,7 +11,9 @@ import { SleepStrip } from "@/components/sleep.strip.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { ChatTray } from "@/components/workspace.tray.tsx";
 import { TASKS_DEFAULT_PX, TASKS_WIDTH_KEY } from "@/components/tasks.panel.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { CHAT_COLUMN_ID } from "@/lib/workspace.mention.ts";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { takeEscape } from "@/lib/escape.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
@@ -25,6 +27,7 @@ import { words } from "../../lang/lang.ts";
 /** Full screen below 1024 px; from there the whole canvas beside the dashboard's icon sidebar. */
 // `--notes-dock` is the width of the docked Notes panel (set by notes.float.use), so the chat shrinks beside it instead of sitting under it.
 const FRAME = `fixed inset-0 ${Z.nav} flex h-dvh flex-col bg-background pr-[var(--notes-dock,0px)] lg:static lg:z-auto lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden`;
+const MineDialog = lazyPage("MineDialog", () => import("@/components/workspace.mine.tsx").then((m) => m.MineDialog));
 /** localStorage key of the rail's shown/hidden choice. */
 export const RAIL_KEY = "cm-workspace-rail";
 
@@ -114,8 +117,13 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
   const waiting = railAs?.count ?? 0;
   // Which chat is on screen is in the address; `chat` says that it is one with a menu (a full-page view has none).
   const at = typeof location === "undefined" ? undefined : parseHash(location.hash).params.get("chat") ?? undefined;
+  const managers = useManagerRows() ?? [];
+  // The list of his messages is read by session, as a transcript is: a read-only dashboard has none.
+  const session = at && (managers.find((m) => m.id === at)?.sessionId ?? at);
+  const readable = useWriteMode() === true;
+  const [mineOf, setMineOf] = useState<string>();
   const tray = useChatTray({
-    managers: useManagerRows() ?? [], chat: chat ? at : undefined, root: parseHash(newChatHref).params.get("root") ?? undefined, composerId: COMPOSER_ID,
+    managers,chat: chat ? at : undefined, root: parseHash(newChatHref).params.get("root") ?? undefined, composerId: COMPOSER_ID,
     hrefFor: (root, id) => hashHref("/workspace", { root, chat: id }),
   });
   return (
@@ -148,11 +156,12 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
             </div>
           </div>
           {!railAs && <div className="-mr-2 flex flex-none items-center sm:hidden"><PhoneButtons needs={needs} newChatHref={newChatHref} onNew={() => { if (needs?.shown) needs.toggle(); }} /></div>}
-          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onMinimize: railAs ? undefined : tray.minimize, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
+          <HeaderTools live={head.live} overview={head.overview} openBoard={head.openBoard} chat={chat && { ...chat, onMine: session && readable ? () => setMineOf(session) : undefined, onMinimize: railAs ? undefined : tray.minimize, onRename: onRename && (() => setEditing(true)) }} panel={panel} />
         </header>
         <SleepStrip />
         <ChatHeadContext.Provider value={setHead}>{children}</ChatHeadContext.Provider>
         {notice}
+        {mineOf && mineOf === session && <MineDialog key={mineOf} session={mineOf} onClose={() => setMineOf(undefined)} />}
         <ChatTray items={tray.items} phone={phone} focusId={tray.focusId} onFocused={tray.focused} onRestore={tray.restore} onClose={tray.close} />
       </div>
       {panel && <PanelSplit wide={wide} open={panel.open && !tasks?.docked} max={panel.max} min={panel.min}>{panel.node}</PanelSplit>}
