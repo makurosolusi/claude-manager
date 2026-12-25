@@ -170,6 +170,18 @@ export function sameQuestion(a: string, b: string): boolean {
   return exactQuestion(a, b) || (own !== "" && own === contentOf(b.replace(SIZE, " ")));
 }
 
+/** Words that turn a question around or widen it: a short form without one of them asks something else. */
+const TURNS = new Set("tidak jangan tanpa belum bukan kecuali dan juga serta termasuk sekaligus atau not without no except and also including or".split(" "));
+
+/** Whether `short` is `filed` cut off early: its words beside the polite ones begin those of `filed`, and no turning word is lost. */
+export function pointsBackTo(short: string, filed: string): boolean {
+  const words = (t: string) => contentOf(t.replace(SIZE, " ")).split(" ").filter(Boolean);
+  const own = words(short);
+  const all = words(filed);
+  const said = new Set(normalizeText(short).split(" "));
+  return own.length > 0 && own.every((w, i) => w === all[i]) && !normalizeText(filed).split(" ").some((w) => TURNS.has(w) && !said.has(w));
+}
+
 const YES = new Set(["ya", "iya", "yes", "yep", "yup", "boleh", "setuju", "silakan", "silahkan"]);
 const NO = new Set(["tidak", "tdk", "nggak", "ngga", "enggak", "gak", "ga", "jangan", "no", "nope"]);
 /** May stand beside a yes or a no without changing it. "semua" and "all" count here because only one question is open. */

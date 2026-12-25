@@ -524,6 +524,33 @@ describe("questions found in a reply", () => {
     expect(h.fileProse(MID, [{ text: "Boleh saya hapus arsip lama?" }])).toHaveLength(1);
   });
 
+  test("a closing question that repeats a filed one in short is not filed again", () => {
+    const q = h.ask("Boleh saya hapus 148 salinan uji lama?");
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus?" }])).toEqual([]);
+    expect(h.call("questions.list", { managerId: MID }).items.map((x) => x.id)).toEqual([q.id]);
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus semua?" }])).toHaveLength(1);
+  });
+
+  test("a filed question he wrote after no longer hides a short one", () => {
+    h.ask("Boleh saya hapus 148 salinan uji lama?");
+    h.type("coba lihat dulu");
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus?" }])).toHaveLength(1);
+  });
+
+  test("a question filed over 30 minutes ago hides nothing", () => {
+    h.ask("Boleh saya hapus 148 salinan uji lama?");
+    clock += 30 * 60_000;
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus?" }])).toEqual([]);
+    clock += 1;
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus?" }])).toHaveLength(1);
+  });
+
+  test("a longer one than the filed, or a short one of a reply, hides nothing", () => {
+    h.ask("Boleh saya hapus?");
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus 148 salinan uji lama?" }])).toHaveLength(1);
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus salinan?" }])).toHaveLength(1);
+  });
+
   test("go away with his next message; a filed one stays", () => {
     const [p] = h.fileProse(MID, [{ text: "Boleh saya hapus arsip?" }]);
     const q = h.ask("Boleh saya rilis?");
