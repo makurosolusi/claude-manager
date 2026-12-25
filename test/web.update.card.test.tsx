@@ -67,9 +67,9 @@ describe("UpdatePanel", () => {
     expect(at("ready", { version: "3.0.5" })).not.toContain("Ready");
     setCurrentLang("id");
     try {
-      expect(at("downloading")).toContain("Mengunduh 3.1 MB");
+      expect(at("downloading")).toContain("Men-download 3.1 MB");
       expect(at("ready")).toContain("Siap: pemasangan hanya memulai ulang aplikasi");
-      expect(at("failed", { error: "HTTP 500" })).toContain("Belum terunduh lebih dulu: HTTP 500");
+      expect(at("failed", { error: "HTTP 500" })).toContain("Belum di-download lebih dulu: HTTP 500");
     } finally {
       setCurrentLang("en");
     }

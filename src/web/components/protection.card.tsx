@@ -6,7 +6,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { title: "Protection", byDefault: "default", needsBinary: "Needs the installed binary: run" },
-  { title: "Perlindungan", byDefault: "bawaan", needsBinary: "Perlu aplikasi yang terpasang: jalankan" },
+  { title: "Protection", byDefault: "bawaan", needsBinary: "Perlu aplikasi yang terpasang: jalankan" },
 );
 
 interface Props { policy: Pick<PolicyResponse, "protect" | "can_apply">; writable: boolean; busy: boolean; onChange: (mode: Protect) => void }

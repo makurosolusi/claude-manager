@@ -659,6 +659,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/browser.history.detail.tsx": ["not all and (min-width: 64rem)"],
   // Status words the code compares (shown through `status` in the table), and the name of the hash.
   "lib/agents.owner.ts": ["Active", "Off", "Unknown", "sha256 9"],
+  // Words the owner may type to find a menu item, never shown; the Indonesian ones stay (section 10).
+  "lib/notes.slash.ts": ["task daftar periksa"],
   // "port" is the Indonesian word too.
   "lib/browser.labels.ts": ["(port 9)"],
   // A CSS selector, not words.

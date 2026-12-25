@@ -125,14 +125,14 @@ test("the cost note shows on cost pages only", () => {
   for (const p of ["/", "/agents", "/machine", "/logs", "/managers"]) expect([p, showsCost(p)]).toEqual([p, false]);
 });
 
-test("an Indonesian owner reads the tabs, the strip link and the crumbs in Indonesian", () => {
+test("an Indonesian owner reads tab and page names in English, the strip link in Indonesian", () => {
   setCurrentLang("id");
   try {
     const items = NAV_GROUPS.flatMap((g) => g.items);
-    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Manager", "Agen", "Divisi","Alat", "Pengingat", "Tugas terjadwal", "Catatan", "Ingatan","Ringkasan", "Proyek", "Sesi", "Komputer", "Jarak jauh"]);
+    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Managers", "Agents", "Divisions", "Tools", "Reminders", "Scheduled jobs", "Notes", "Memory", "Overview", "Projects", "Sessions", "Machine", "Remotes"]);
     expect(items.find((i) => i.path === "/machine")!.action!.label).toBe("Hubungkan perangkat");
-    expect(crumbs("/jobs/j1")).toEqual([{ label: "Tugas terjadwal", path: "/jobs" }, { label: "j1" }]);
-    expect(crumbs("/faces")).toEqual([{ label: "Wajah bot" }]);
+    expect(crumbs("/jobs/j1")).toEqual([{ label: "Scheduled jobs", path: "/jobs" }, { label: "j1" }]);
+    expect(crumbs("/faces")).toEqual([{ label: "Bot faces" }]);
   } finally {
     setCurrentLang("en");
   }

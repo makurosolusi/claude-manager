@@ -50,7 +50,7 @@ describe("in Indonesian no English is left on the Managers page", () => {
     expect(managerFace("coder", null).line).toBe("Agen utama");
     expect(titleFor({ mode: "needs", count: 3 }, "cm")).toBe("! 3 menunggu Anda · cm");
     expect(titleFor({ mode: "working", count: 2 }, "cm")).toBe("(2) bekerja · cm");
-    expect(confirmWords().forgetBody).toContain("di Sesi,");
+    expect(confirmWords().forgetBody).toContain("di Sessions,");
     const at = new Date(2026, 10, 28, 22, 5).toISOString();
     expect(managerStatus({ status: "suspended", exit: { reason: "owner", at }, lastEventAt: at, createdAt: at } as never, Date.parse(at)).reason).toContain("sejak 22:05");
   });

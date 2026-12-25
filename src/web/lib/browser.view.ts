@@ -31,7 +31,7 @@ const SAY = words(
     startedByYou: "Dimulai oleh Anda", startedBy: (name) => `Dimulai oleh ${name}`, attached: (name) => `dipakai ${name}`,
     copyOf: (profile) => `${profile} (salinan)`,
     copyHint: "Ini salinan dari profil yang sedang dipakai. Login sekitar semenit terakhir mungkin belum ikut.",
-    inUseLive: (who) => `Sedang dipakai ${who ?? "Anda"}. Akhiri dulu sesi itu di tab Langsung.`,
+    inUseLive: (who) => `Sedang dipakai ${who ?? "Anda"}. Akhiri dulu sesi itu di tab Live.`,
     inUse: (who) => `Sedang dipakai ${who}. Akhiri dulu sesi itu.`,
     lastLogin: (ago) => `Login terakhir ${ago}`, neverLoggedIn: "Belum pernah login",
   },

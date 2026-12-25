@@ -41,7 +41,7 @@ test("both languages give a sentence with the same facts, and ask the same", () 
     for (const fact of c.facts) expect([at, en.title.includes(fact), id.title.includes(fact)]).toEqual([at, true, true]);
     for (const k of ["title", "allow", "deny"] as const) expect([at, k, id[k] !== "" && !/undefined|\[object/.test(id[k])]).toEqual([at, k, true]);
     // Only names that are the same word in both may stay as they are.
-    if (!["Edit", "Commit"].includes(en.allow)) expect([at, id.allow]).not.toEqual([at, en.allow]);
+    if (!["Edit", "Commit", "Download"].includes(en.allow)) expect([at, id.allow]).not.toEqual([at, en.allow]);
     expect([at, id.title]).not.toEqual([at, en.title]);
   }
 });

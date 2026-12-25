@@ -109,7 +109,7 @@ const cfg = (section: SectionId, configKey: string, label: string, help: string,
 const ADV = { advanced: true } as const;
 
 export const ENTRIES: readonly SettingEntry[] = [
-  { id: "theme", section: "general", label: "Theme", help: "Light, dark, or follow the system.", keywords: ["dark", "light", "appearance", "mode"], store: "browser", scope: "browser", gate: "none" },
+  { id: "theme", section: "general", label: "Theme", help: "Light, dark, or follow the system.", keywords: ["dark", "light", "appearance", "mode", "tampilan"], store: "browser", scope: "browser", gate: "none" },
   { id: "copy-select", section: "general", label: "Copy selected text", help: "On: text you select in a chat, a document or a terminal is copied at once. Off: it is copied only when you ask. Saved in this browser only.", keywords: ["clipboard", "selection", "select", "copy"], store: "browser", scope: "browser", gate: "none" },
   { id: "manager-drive", section: "general", label: "Manager can drive this dashboard", help: "A manager may open pages, point at things and click for you here; you see its cursor and can Undo or Stop. Saved in this browser only.", keywords: ["drive", "control", "click", "open", "show", "point", "manager", "cursor", "hands"], store: "browser", scope: "browser", gate: "none" },
   cfg("general", "ownerLanguage", "Managers write to me in", "The language every manager and worker writes to you in. Follow my messages answers in the language you write.", ["language", "locale", "reply", "indonesian", "owner"], { group: "Language", control: "language" }),
@@ -189,8 +189,8 @@ export const ENTRIES: readonly SettingEntry[] = [
   { id: "autopilot", section: "managers", label: "Autopilot", help: "Managers recover by themselves and clean up after agents.", keywords: ["recover", "resume"], store: "config", scope: "machine", gate: "write", covers: ["autopilot"] },
   cfg("managers", "drive", "Keep going", "A manager that stops with open tasks and nothing running is nudged to continue (at most every 20 minutes).", ["drive", "idle", "tasks", "nudge", "wake", "keep managers going"]),
   cfg("managers", "hostMaxManagers", "Managers at once", "How many managers may run at the same time. Auto for this machine.", ["limit", "concurrency"], ADV),
-  cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory"], ADV),
-  cfg("managers", "memoryLatelyHidden", "Lately lines left out", "Lines of what you did lately that managers are not told.", ["brain", "memory", "lately"], ADV),
+  cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory", "ingatan"], ADV),
+  cfg("managers", "memoryLatelyHidden", "Lately lines left out", "Lines of what you did lately that managers are not told.", ["brain", "memory", "lately", "ingatan"], ADV),
 
   said("protection", { id: "protection", section: "protection", label: "", help: "", keywords: ["policy", "preset", "sleep", "authority", "permissions", "izin", "tidur", "wewenang", "kebijakan"], store: "policy", scope: "machine", gate: "write" }),
   said("managerApprovals", cfg("protection", "managerApprovals", "", "", ["approve", "approval", "permission", "worker", "helper", "sleep", "setuju", "izin", "pembantu", "tidur", "perlindungan"])),
@@ -246,6 +246,12 @@ export const entryOnDashboard = (e: SettingEntry): boolean => entryShown(e, unde
 /** Every config.json key an entry gives a home to. */
 export const keysOf = (e: SettingEntry): readonly string[] => [...(e.configKey ? [e.configKey] : []), ...(e.covers ?? [])];
 
+/** The Indonesian names sections had before they became English: a person may still type them. */
+const OLD_NAMES: Partial<Record<SectionId, string>> = {
+  general: "umum", notifications: "notifikasi", messages: "pesan", voice: "suara", protection: "perlindungan",
+  budget: "anggaran", market: "pasar", feedback: "masukan", system: "sistem",
+};
+
 /** Entries whose label, help, keywords or keys, or a server row's key and summary, have a word starting with every word of `q`. Entries hidden right now (see `entryShown`) are left out. */
 export function searchSettings(q: string, rows: readonly { key: string; summary: string; value?: unknown }[] = [], remotes?: boolean): SettingEntry[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -258,7 +264,7 @@ export function searchSettings(q: string, rows: readonly { key: string; summary:
     const keys = keysOf(e);
     // Both languages' names match, whatever the page shows.
     const names = [SAY("en"), SAY("id")].flatMap((t) => [t.sections[e.section], ...(e.id in t ? [t[e.id as SaidId].label, t[e.id as SaidId].help] : [])]);
-    const hay = [e.label, e.help, ...names, ...(e.keywords ?? []), ...keys,...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
+    const hay = [e.label, e.help, ...names, OLD_NAMES[e.section] ?? "",...(e.keywords ?? []), ...keys,...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
     return words.every((w) => wordStart(hay, w));
   });
 }

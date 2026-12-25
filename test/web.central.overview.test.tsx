@@ -59,7 +59,7 @@ test("handed-out work carries its last report, in English and Indonesian", () =>
   expect(en).toContain('href="#/workspace?chat=m-shop"');
   setCurrentLang("id");
   const id = html(state);
-  for (const word of ["Proyek", "Diserahkan", "laporan terakhir: Checkout works", "Menunggu Anda", "Bekerja", "Menganggur", "Belum ada manager"]) expect(id).toContain(word);
+  for (const word of ["Projects", "Diserahkan", "laporan terakhir: Checkout works", "Menunggu Anda", "Bekerja", "Menganggur", "Belum ada manager"]) expect(id).toContain(word);
 });
 
 test("nothing handed out and no projects say so", () => {

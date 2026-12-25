@@ -41,7 +41,7 @@ export const dockTitles = words(
     browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
   },
   {
-    session: "Chat ini", video: "Video", needs:"Menunggu Anda", since: "Sejak pergi", work: "Tugas", requests: "Permintaan Anda", now: "Sedang berjalan", coming: "Reminders", people: "Orang",
+    session: "Chat ini", video: "Video", needs:"Menunggu Anda", since: "Sejak pergi", work: "Tasks", requests: "Permintaan Anda", now: "Sedang berjalan", coming: "Reminders", people: "Orang",
     browser: "Browser", files: "Hasil", notes: "Notes", telegram: "Telegram", learning: "Pembelajaran",
   },
 );
