@@ -11,6 +11,7 @@
 //   FLAKY     the API is overloaded the first time it is not refused
 //   QUOTA     refused while the file FAKE_LOG.quota-<token> exists: a connection that wrongly says "too long"
 //   LIMIT     a real 429, before the message is taken, while the file FAKE_LOG.limit-<token> exists
+// Any message gets a 403 while the file FAKE_LOG.denied-<token> exists: no access to the chat's model there.
 // `/compact` goes by FAKE_COMPACT, one word per try, the last one stays: ok, fail, hold (ok once FAKE_GATE exists), die.
 // With a file FAKE_LOG.cut it fails, as an interrupted one does. FAKE_CONDENSED=1: this child resumes a condensed conversation.
 import { appendFileSync, existsSync } from "node:fs";
@@ -74,6 +75,9 @@ async function turn(uuid: string, text: string, content: unknown): Promise<void>
     const error = text === "/compact" ? "API Error: 429 Token quota exceeded (used: 100, in-flight: 0, limit: 100). Resets in 3600s" : "API Error: 429";
     out({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { id: `msg_${++n}`, role: "assistant", model: "<synthetic>", content: [{ type: "text", text: error }], usage: usage(0) } });
     end(uuid, { is_error: true, result: error, usage: { ...usage(0), iterations: [] } });
+  } else if (existsSync(`${process.env.FAKE_LOG!}.denied-${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`)) {
+    out({ type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { id: `msg_${++n}`, role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "API Error: 403" }], usage: usage(0) } });
+    end(uuid, { is_error: true, result: "API Error: 403", usage: { ...usage(0), iterations: [] } });
   } else if (text === "/compact") await compact(uuid);
   else if (text === "/reload-plugins") {
     out({ type: "user", isReplay: true, uuid, message: { role: "user", content } });
