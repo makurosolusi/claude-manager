@@ -13,7 +13,7 @@ import type { IngestResult } from "./nodes.inbox.ts";
 import type { OutboxItem } from "./nodes.types.ts";
 import { startWake, type WakeRunner } from "./nodes.wake.ts";
 import type { HostEvent } from "../host/host.types.ts";
-import { defaultPeerTarget, goesOnAs, peerInjector,type PeerRegistry } from "../host/peer.inject.ts";
+import { defaultPeerTarget, goesOnAs, peerInjector, type PeerRegistry } from "../host/peer.inject.ts";
 
 /** How often the host notice is recomputed (it is also recomputed after every ingest). */
 export const NOTICE_TICK_MS = 60_000;

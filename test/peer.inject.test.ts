@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { defaultPeerTarget, goesOnAs, peerInjector,type PeerRegistry } from "../src/host/peer.inject.ts";
+import { defaultPeerTarget, goesOnAs, peerInjector, type PeerRegistry } from "../src/host/peer.inject.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
 
 const rec = (id: string, o: Partial<ManagerRecord> = {}): ManagerRecord =>

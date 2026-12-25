@@ -154,7 +154,7 @@ test("a paused target holds only its own batch: another target of the same node 
   offer(db, nodePeer("n1"), "paused1", { id: "x", kind: "ask", title: "to the paused one" }, now);
   offer(db, nodePeer("n1"), "lap1", { id: "y", kind: "ask", title: "to the other one" }, now + 1);
   const inj: PeerInject = async (id, text) => (sent.push([id, text]), id === "paused1" ? "held" : "turn");
-  const w2 = startWake({ db, inject: inj, defaultTarget: () => "lap1", known: () => true, goesOn: (id) => id,now: () => now, log: (l) => logs.push(l) });
+  const w2 = startWake({ db, inject: inj, defaultTarget: () => "lap1", known: () => true, goesOn: (id) => id, now: () => now, log: (l) => logs.push(l) });
   runners.push(w2);
   now = T0 + BATCH_MS + 1;
   await w2.tick(); // paused1 held
