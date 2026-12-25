@@ -14,7 +14,7 @@ import type { ActiveData, ChatFacts } from "@/components/workspace.active.data.t
 import { JumpToEnd } from "@/components/workspace.answer.scroll.tsx";
 import { ChatThread } from "@/components/workspace.chat.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
-import { GoesOnFrom, GoesOnIn } from"@/components/workspace.next.chat.tsx";
+import { GoesOnFrom, GoesOnIn } from "@/components/workspace.next.chat.tsx";
 import { ProblemCard } from "@/components/workspace.states.tsx";
 import { stoppedAsleep } from "@/lib/answer.facts.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
@@ -91,7 +91,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
               />
             )}
             <GoesOnIn to={m.continuedIn} hidePaths={hidePaths} />
-            {f.startup &&<ProblemCard readOnly={readOnly} problem={f.startup} detail={m.exit?.detail ?? SAY().noStart} onRetry={recover} onSignIn={onSignIn && (() => onSignIn(recover))} />}
+            {f.startup && <ProblemCard readOnly={readOnly} problem={f.startup} detail={m.exit?.detail ?? SAY().noStart} onRetry={recover} onSignIn={onSignIn && (() => onSignIn(recover))} />}
           </div>
         </ScrollPane>
         {/* In place of ScrollPane's wordless arrow while the view stands on a new answer. */}
