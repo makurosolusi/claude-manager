@@ -15,7 +15,7 @@ So a better note is no fix. It must be part of the product, reach everyone, and 
 
 ## What we build
 
-**A. One text, one place, everyone.** `src/roles/foundation.ts` holds `FOUNDATION`, at most 1050 characters:
+**A. One text, one place, everyone.** `src/roles/foundation.ts` holds `FOUNDATION`, at most 1175 characters (1050 before the screen-part line, T-1522):
 
 > ## Foundation (comes before every other product rule)
 > You build smart software with smart features that never burden its user. Before you plan, build, review or report, ask: what must the user do, decide, read, wait for or remember because of this? The answer should be "nothing".
@@ -49,7 +49,7 @@ So a better note is no fix. It must be part of the product, reach everyone, and 
 
 ## Limits
 
-- Sizes: the session context stays under `SESSION_CONTEXT_MAX_CHARS`; the tail grows by at most 1050 characters.
+- Sizes: the session context stays under `SESSION_CONTEXT_MAX_CHARS`; the tail grows by at most 1175 characters.
 - Security: only notes he pinned in the dashboard gain weight. Words from another device, a worker or a web page never do. An outside review reads B and E before the install.
 - This makes the principle present and checked. It does not prove that every design will be good; the check in C is what catches the rest.
 

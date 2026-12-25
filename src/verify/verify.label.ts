@@ -1,5 +1,6 @@
 import { maskText } from "../claude/secret.mask.ts";
 import { modelFamily } from "./verify.risk.ts";
+import { otherOpen, screenOpen } from "./verify.screen.ts";
 import { levelText } from "./verify.track.ts";
 import { ALERT_TEXT_MAX, type ClaimCheck, REPORT_CAP_CHARS, type ReportRecord, VERIFY_LABEL_PREFIX } from "./verify.types.ts";
 
@@ -9,6 +10,8 @@ import { ALERT_TEXT_MAX, type ClaimCheck, REPORT_CAP_CHARS, type ReportRecord, V
 /** What clears a need, in the order the manager should try them. */
 export const NEEDS_TEXT = "needs: diff|check|review";
 const SEP = " · ";
+
+const needs = (r: ReportRecord): string => (!screenOpen(r) ? NEEDS_TEXT : otherOpen(r) ? `${NEEDS_TEXT} + screen` : "needs: screen");
 
 const who = (r: Pick<ReportRecord, "role" | "model">) => `${r.role || "worker"}/${r.model ? modelFamily(r.model) : "?"}`;
 
@@ -48,7 +51,7 @@ export function labelOf(r: ReportRecord): string {
   const tail = [
     ...(r.shape.chars > REPORT_CAP_CHARS ? ["over cap"] : []),
     ...(r.spot ? ["spot-check"] : []),
-    ...(r.need === "verify" ? [NEEDS_TEXT, `detail: claude-manager verify show ${r.rid}`] : []),
+    ...(r.need === "verify" ? [needs(r), `detail: claude-manager verify show ${r.rid}`] : []),
   ];
   return masked(fit(head, issue(r.checks), tail));
 }
