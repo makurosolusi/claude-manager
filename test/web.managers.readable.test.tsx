@@ -52,7 +52,7 @@ describe("in Indonesian no English is left on the Managers page", () => {
     expect(titleFor({ mode: "working", count: 2 }, "cm")).toBe("(2) bekerja · cm");
     expect(confirmWords().forgetBody).toContain("di Sesi,");
     const at = new Date(2026, 10, 28, 22, 5).toISOString();
-    expect(managerStatus({ status: "suspended", exit: { reason: "owner", at }, lastEventAt: at, createdAt: at }, Date.parse(at)).reason).toContain("sejak 22:05");
+    expect(managerStatus({ status: "suspended", exit: { reason: "owner", at }, lastEventAt: at, createdAt: at } as never, Date.parse(at)).reason).toContain("sejak 22:05");
   });
 });
 
@@ -78,7 +78,7 @@ describe("one wording for a manager that stopped on an error", () => {
 
 describe("today's cost never reads $0 by mistake", () => {
   const view = (spentToday?: number) => renderToStaticMarkup(<ManagersView
-    live={{ data: { managers: [], others: [] } as never, error: null, loading: false, connected: true, summaries: {}, health: {}, reload: noop }}
+    live={{ data: { managers: [], others: [] } as never, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop }}
     approvals={[]} requests={[]} deviceNames={{}} canWrite={false} readOnly hostBusy={false} busyId={null} otherFail={null}
     onStartHost={noop} onNew={noop} onContinue={noop} onAnswered={noop} spentToday={spentToday} />);
 
