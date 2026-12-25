@@ -38,6 +38,8 @@ export interface KeptChat {
   moved?: true;
   /** The refusal was not about size. "wait": they go again as they are at `at`; "gone": a connection switch or a resend has them. */
   away?: "wait" | "gone";
+  /** Since when the refused message `of` waits for background shells alone: a switch stops them QUIET_MS later. */
+  shells?: { of: string; since: number };
   /** A chat that looked small was condensed as its last try: refused once more, or not condensed, the host gives up. */
   lastTry?: true;
   /** The host gave up; the messages go with the next turn. */

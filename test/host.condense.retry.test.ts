@@ -30,7 +30,6 @@ const settle = async (s: Chat) => {
 describe("a refused message and work that still runs", () => {
   for (const [name, before, text, compact] of [
     ["condensing fails, a helper runs", "BIG HELPER", "LONG one", "fail"],
-    ["condensing fails, a background shell runs", "BIG SHELL", "LONG one", "fail"],
     ["a refusal not about size, a helper runs", "hi HELPER", MSG, "ok"],
   ] as const) {
     test(`${name}: nothing is stopped, the message waits and goes when the work ends`, async () => {
@@ -56,6 +55,55 @@ describe("a refused message and work that still runs", () => {
       expect(s.rec().continuedIn).toBeUndefined();
     }, 20_000);
   }
+});
+
+describe("a refused message and a background shell that never ends", () => {
+  /** A chat left with `before` running whose next message connection `a` refuses, after its first look. */
+  const refusedBeside = async (before: string) => {
+    const s = await chat({ conns: two() });
+    const first = crypto.randomUUID();
+    await s.reg.send(s.id, before, first, "owner");
+    await s.turnEnd(first);
+    const pid = s.rec().pid;
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await s.until(() => (s.rec().lastError?.message.includes("Your message is kept") || s.rec().pid !== pid ? true : undefined), "the wait");
+    return { s, pid };
+  };
+  /** Nothing is stopped or switched after `min` more minutes. */
+  const unchanged = async (s: Chat, pid: number | null, min: number) => {
+    await s.later(min);
+    await settle(s);
+    expect([s.rec().pid, s.rec().conn?.id, s.reg.workNow(s.id).shells.length]).toEqual([pid, "a", 1]);
+  };
+  const switched = async (s: Chat, min: number) => {
+    await s.later(min);
+    await delivered(s);
+    await s.later(21);
+    await settle(s);
+    expect([s.rec().conn?.id, count(s, MSG), s.reg.list().length]).toEqual(["b", 2, 1]);
+    expect(s.lines().some((l) => l.includes("sleep 9"))).toBe(true);
+  };
+
+  test("it is stopped after 20 minutes, the message goes once, and the chat is told which", async () => {
+    const { s, pid } = await refusedBeside("hi SHELL");
+    expect(s.rec().lastError?.message).toContain("within 20 minutes");
+    await unchanged(s, pid, 10);
+    await unchanged(s, pid, 9);
+    await switched(s, 2);
+  }, 20_000);
+
+  test("beside a helper the helper is waited for, and the 20 minutes begin when it ended", async () => {
+    const { s, pid } = await refusedBeside("hi HELPER SHELL");
+    await unchanged(s, pid, 25);
+    await unchanged(s, pid, 25);
+    expect(s.rec().lastError?.message).toContain("helpers are done");
+    writeFileSync(`${s.file}.done`, "");
+    await s.until(() => (s.reg.workerList(s.id).every((w) => w.status !== "running") ? true : undefined), "the end of the helper");
+    await unchanged(s, pid, 1);
+    await unchanged(s, pid, 18);
+    await switched(s, 3);
+  }, 20_000);
 });
 
 describe("the condensing itself is refused", () => {

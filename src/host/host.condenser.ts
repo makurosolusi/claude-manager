@@ -3,11 +3,13 @@ import { readFileSync, statSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { ownCondensing } from "../gateway/gateway.env.ts";
 import { carryPath } from "../policy/carry.ts";
+import { markApp } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { DEFAULT_CONTEXT_WINDOW } from "../server/context.window.ts";
 import { answerUnderway, openWorkOf } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { COMES_BACK, QUIET_MS } from "./host.condense.ts";
+import type { KeptChat } from "./host.condense.store.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { NO_CONNECTION_CODE } from "./manager.connection.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
@@ -56,9 +58,9 @@ const SMALL_SHARE = 0.5;
 /** Rough size of waiting text, which the last count does not hold yet. */
 const CHARS_PER_TOKEN = 4;
 
+const helpersWork = (reg: ManagerRegistry, id: string): boolean => reg.workerList(id).some((w) => w.status === "running" || w.status === "stopping");
 /** A helper or a background shell of the chat still works: stopping the chat would cost that work. */
-export const stillWorks = (reg: ManagerRegistry, id: string): boolean =>
-  reg.workNow(id).shells.length > 0 || reg.workerList(id).some((w) => w.status === "running" || w.status === "stopping");
+export const stillWorks = (reg: ManagerRegistry, id: string): boolean => reg.workNow(id).shells.length > 0 || helpersWork(reg, id);
 
 /** What only the host's task store knows (chat.next.ts gives it at start). */
 export interface CondenseDesk { db: Database }
@@ -247,18 +249,14 @@ export class Condenser implements CondenseHooks {
       log(`manager ${id}: ${await reg.resendRefused(id)} refused message(s) sent again`);
       return "done";
     }
-    // The switch stops the chat: it waits for the work to end, and that uses up no round.
-    if (reg.refusalRoute() && stillWorks(reg, id)) {
-      reg.noteRepair(id, { away: "gone" });
-      const waiting = `${REFUSED} Your message is kept; it goes when the running work is done`;
-      if (reg.list().find((m) => m.id === id)?.lastError?.message !== waiting) this.tell(id, waiting, "ignore");
-      return "busy";
-    }
+    const shells = reg.refusalRoute() ? reg.workNow(id).shells : [];
+    if (reg.refusalRoute() && this.holdsForWork(id, k)) return "busy";
     const tokens = reg.condenseTokens(id) ?? "unknown";
     const failed = k.failed + 1; // read now: noting it changes `k`
     reg.shortenRefused(id);
     reg.noteRepair(id, { away: "gone", failed, at: this.now() + QUIET_MS });
     const moved = !!reg.refusalRoute()?.refused(id);
+    if (moved && shells.length) this.noteStopped(id, shells);
     log(`manager ${id}: refused as too long, ${why} (known tokens ${tokens}, small under ${this.smallUnder(id)}); ${moved ? "connection failover" : "waiting to send it again"}`);
     if (!moved) {
       if (failed >= REPAIRS_MAX) return "stopped"; // no try is left, so none is promised
@@ -266,6 +264,40 @@ export class Condenser implements CondenseHooks {
       this.tell(id, `${REFUSED} Your message is kept; the app waits and sends it again by itself`, "ignore");
     }
     return "done";
+  }
+
+  /**
+   * The switch stops the chat, so it waits for running work, and that uses up no round: for helpers until they end, for background
+   * shells alone (a server or a watcher may never end) at most QUIET_MS.
+   */
+  private holdsForWork(id: string, k: KeptChat): boolean {
+    const { reg } = this.d;
+    if (!stillWorks(reg, id)) return false;
+    let waiting = `${REFUSED} Your message is kept; it goes when the running helpers are done`;
+    if (!helpersWork(reg, id)) {
+      const of = k.turns.at(-1)?.uuid ?? "";
+      const since = k.shells?.of === of ? k.shells.since : this.now();
+      if (this.now() - since >= QUIET_MS) return false;
+      reg.noteRepair(id, { shells: { of, since } });
+      waiting = `${REFUSED} Your message is kept; it goes within ${QUIET_MS / MINUTE_MS} minutes, and background commands still running then are stopped`;
+    }
+    reg.noteRepair(id, { away: "gone" });
+    if (reg.list().find((m) => m.id === id)?.lastError?.message !== waiting) this.tell(id, waiting, "ignore");
+    return true;
+  }
+
+  /**
+   * Which background shells the switch stopped goes ahead of the kept message, as a note of the app; the page still shows the message
+   * alone. Helpers are named by the registry (workers.outage.ts).
+   */
+  private noteStopped(id: string, shells: readonly { cmd: string }[]): void {
+    const { reg } = this.d;
+    const [first, ...rest] = reg.repairOf(id)?.turns ?? [];
+    if (!first) return;
+    const names = shells.map((s) => `- ${redactSecrets(s.cmd).replace(/\s+/g, " ").trim().slice(0, LEFT_OUT_CHARS)}`);
+    const note = ["[claude-manager] Background commands stopped to switch the Claude connection (start again what is still needed):", ...names].join("\n");
+    const tail = first.tail ?? (first.app ? undefined : { chars: first.text.length });
+    reg.noteRepair(id, { turns: [{ ...first, text: markApp(`${note}\n\n${first.text}`), app: true, ...(tail ? { tail } : {}) }, ...rest] });
   }
 
   private what(id: string): string {
