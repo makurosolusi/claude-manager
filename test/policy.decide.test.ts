@@ -5,7 +5,7 @@ import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { MANAGER_BY_PREFIX, type Overlay, writeOverlays } from "../src/policy/policy.overlays.ts";
 import { isSecretPath } from "../src/policy/policy.eval.paths.ts";
 import { writeOrder } from "../src/policy/policy.orders.ts";
-import { shellCalls } from "../src/policy/policy.shell.ts";
+import { shellCalls, withScripts } from "../src/policy/policy.shell.ts";
 import type { HookInput, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -152,6 +152,12 @@ describe("shellCalls", () => {
     expect(shellCalls("a <in >out 2>err <<<word &>all")[0]).toMatchObject({ ins: ["in"], outs: ["out", "err", "all"] });
     // `<>` opens for writing too.
     expect(shellCalls("printf x 1<> a; exec 3<>b; c <>d")).toMatchObject([{ argv: ["printf", "x"], ins: [], outs: ["a"] }, { ins: [], outs: ["b"] }, { ins: [], outs: ["d"] }]);
+  });
+
+  test("what a call is given on stdin is kept as text; withScripts reads it when a shell runs it", () => {
+    const calls = shellCalls("cat <<'A' > x\nrm 1\nA\nbash <<B\nrm 2\nB\nsh <<< 'rm 3'\npython3 - <<C\n$(rm 4)\nC\nfind . -exec rm 5 {} ';' -exec sh -c 'rm 6' +\ntrap 'rm 7' EXIT");
+    expect(calls.map((c) => c.docs?.map((d) => [d.text, d.live]))).toEqual([[["rm 1\n", false]], [["rm 2\n", true]], [["rm 3", false]], [["$(rm 4)\n", true]], undefined, undefined]);
+    expect(withScripts(calls).filter((c) => c.argv[0] === "rm").map((c) => c.argv[1])).toEqual(["2", "3", "4", "5", "6", "7"]);
   });
 
   test("hostile input stays fast", () => {
