@@ -17,6 +17,7 @@ export const SECRET_PATHS: readonly string[] = [
   "/api/workspace/files/dl", // a download link with its token
   "/api/workspace/files/text", // a file's content, which may be a .env or a key
   "/api/workspace/files/raw",
+  "/api/workspace/changes/diff", // lines of a changed file, which may be the same
   "/api/browser/video/stream", // the stream's key
 ];
 
