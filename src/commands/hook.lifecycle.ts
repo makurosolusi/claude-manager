@@ -29,6 +29,7 @@ import { feedbackBlock } from "../feedback/feedback.context.ts";
 import { capsuleCheckpoint, preCompactText } from "./hook.compact.ts";
 import { eventsBlock, prepareReminders, remindersBlock } from "./hook.reminders.ts";
 import { channelMemory, type ChannelMemory } from "../telegram/telegram.memory.ts";
+import { windowsLine } from "../windows/windows.context.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
 
@@ -189,7 +190,8 @@ function startBlocks(input: LifecycleInput, env: Env, manager: boolean, resuming
   const capsuleText = resuming ? resumeCapsule(input, env, carried) : "";
   // Reading the events marks them as told. Behind a carry-over they could be cut off, so the next prompt or tool call brings them (hook.context.ts).
   const events = manager && !carried ? eventsOf(input, env) : "";
-  return [capsuleText, summary, manager ? remindersOf(input, env) : "", events, manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", manager ? deviceMapBlock(cwdOf(input, env)) : ""].filter(Boolean).join(BLOCK_GAP);
+  const closed = manager && typeof input.session_id === "string" ? windowsLine(input.session_id, { open: true }) : "";
+  return [capsuleText, closed, summary, manager ? remindersOf(input, env) : "", events, manager ? nodesBlock() : "", manager ? feedbackBlock(cwdOf(input, env)) : "", manager ? deviceMapBlock(cwdOf(input, env)) : ""].filter(Boolean).join(BLOCK_GAP);
 }
 
 /** The blocks then `tail` (who this session is), within `max`: the blocks are cut to make room, never `tail`. */

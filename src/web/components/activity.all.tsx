@@ -11,10 +11,13 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { WorkPanel } from "@/components/work.panel.tsx";
 import { WorkRow } from "@/components/work.row.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, mergeFeed, mergeFirstPage, shownSources, type SourceState, toggleShown } from "@/lib/activity.feed.ts";
+import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, mergeFeed, mergeFirstPage, shownSources, type SourceState, toggleShown, withGaps } from "@/lib/activity.feed.ts";
+import type { WindowsView } from "../../server/windows.api.ts";
+import { WindowRow } from "@/components/windows.row.tsx";
+import { WINDOWS_API } from "@/lib/windows.rows.ts";
 import { fetchWork, type WorkRowItem } from "@/lib/work.client.ts";
 import type { WorkItem } from "../../work/work.types.ts";
-import { getJson } from "@/lib/api.client.ts";
+import { getJson, useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { DECISION_BADGE, type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
@@ -121,7 +124,7 @@ function DecisionItem({ r }: { r: DecisionRecord }) {
 function FeedRow({ item, onOpen }: { item: FeedItem; onOpen: (row: WorkRowItem) => void }) {
   switch (item.source) {
     case "work": return <WorkRow item={item.item} onOpen={onOpen} />;
-    case "notices": return <NoticeRow group={item.group} />;
+    case "notices": return "gap" in item ? <WindowRow gap={item.gap} /> : <NoticeRow group={item.group} />;
     case "answers": return <AnswerItem r={item.answer} />;
     case "decisions": return <DecisionItem r={item.record} />;
     case "reminders": return (
@@ -206,6 +209,8 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
     const s = slots[src];
     if (s) states[src] = { items: ADAPT[src](s.items), done: s.done, error: s.error };
   }
+  const gaps = useApi<WindowsView>(shown.includes("notices") ? WINDOWS_API : null, {}, tick).data?.gaps;
+  if (states.notices && gaps) states.notices = { ...states.notices, items: withGaps(states.notices.items, gaps, states.notices.done) };
   const merged = mergeFeed(states, shown);
   const list = useShowMore(merged.items);
   const loading = merged.items.length === 0 && merged.more.some((src) => src !== "answers" && !slots[src]);

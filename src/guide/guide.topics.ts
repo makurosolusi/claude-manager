@@ -177,6 +177,14 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["remind add", "remind list", "remind done", "remind snooze", "remind edit", "remind rm", "remind history"],
     aliases: ["reminder", "reminders", "pengingat", "ingatkan"],
   },
+  windows: {
+    summary: "When no dashboard window was connected",
+    text: [
+      "The owner's browser may be closed or asleep while work goes on; voice, video and recording in it stop then. Before you call silence, a cut recording or a slow page a fault, read the app_read tool, op windows.list, input {\"since\":\"24h\"}. It says when, never why.",
+    ],
+    commands: ["app read"],
+    aliases: ["window", "disconnected", "jendela", "terputus"],
+  },
   jobs: {
     summary: "Agents that run on a schedule or in a loop",
     text: [
