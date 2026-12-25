@@ -36,6 +36,8 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   const watched = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null);
   const above = useRef<ResizeObserver | null>(null);
   const seen = useRef(count);
+  const latest = useRef(count);
+  latest.current = count;
   const known = useRef<string | null>(null);
   /** What is being placed (a fresh answer, or his old place), where that is now, and where the view was last put for it. */
   const landing = useRef<{ where: (el: HTMLElement) => number | null; reading: boolean; at: number | null; until: number } | null>(null);
@@ -202,6 +204,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   /** Puts the view at `where` (his old place in this chat) and keeps it there while the page settles, until he scrolls. */
   const hold = useCallback((where: (el: HTMLElement) => number | null) => {
     landing.current = { where, reading: false, at: null, until: Date.now() + LANDING_MS };
+    seen.current = latest.current; // what is on the page as he comes back did not arrive while he was away from the end
     pin();
   }, []);
   useEffect(() => {

@@ -1,1 +1,1 @@
-The chat no longer jumps while an answer is written: status lines, tool steps, helper cards and sent messages keep their place, and the request card and notices above it fade in and out.
+The chat no longer jumps while an answer is written: status lines, tool steps, helper cards and sent messages keep their place, and the request card and notices above it fade in and out. A chat you left in the middle opens right at that place, without showing its end first.
