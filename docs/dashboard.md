@@ -75,7 +75,7 @@ The tables share one toolkit:
 - **Facet filters** list their values with counts.
 - **Group by** shows a subtotal per group. Sessions group by project, model family or status.
 - **View** menu: show or hide columns and choose compact or comfortable row density. These two settings are stored in your browser, not in the URL.
-- **Pagination** with 25, 50 or 100 rows per page.
+- **Pagination** with 25, 50 or 100 rows per page: previous, page numbers you can click ("…" jumps 5 pages) and next, plus first and last on wide screens. The short lists in cards have the same page numbers.
 - **Sorting** by clicking a column header.
 
 The range picker sets the time window for each page: `24h`, `7d`, `30d` (default), `90d` or `all`. The picker sits in the top bar and shows only on pages that filter by time: Usage, Projects, Sessions, Roles, Protection and Activity (What happened only). The range stays in the URL as you move between pages, and changing it resets the page number.

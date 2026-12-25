@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
-import { pageWindow, TablePagination } from "../src/web/components/table.pagination.tsx";
+import { pageWindow } from "../src/web/components/pagination.tsx";
+import { TablePagination } from "../src/web/components/table.pagination.tsx";
 import { nextSort, visibleColumns, type Column } from "../src/web/components/data.table.tsx";
 import { fillIndex, primaryIndex, splitError } from "../src/web/components/data.table.body.tsx";
 import { COULDNT } from "../src/web/lib/error.copy.ts";
@@ -18,14 +19,47 @@ const spec: TableSpec = {
 const parse = (qs: string) => parseTableQuery(new URLSearchParams(qs), spec);
 const defaults: TableState = { q: "", sort: "last", dir: "desc", page: 1, size: DEFAULT_PAGE_SIZE, group: "none", filters: { family: [], project: [] } };
 
-test("pageWindow edges", () => {
-  expect(pageWindow(1, 1)).toEqual([1]);
-  expect(pageWindow(1, 2)).toEqual([1, 2]);
-  expect(pageWindow(2, 2)).toEqual([1, 2]);
-  expect(pageWindow(1, 12)).toEqual([1, 2, "gap", 12]);
-  expect(pageWindow(5, 12)).toEqual([1, "gap", 4, 5, 6, "gap", 12]);
-  expect(pageWindow(12, 12)).toEqual([1, "gap", 11, 12]);
-  expect(pageWindow(3, 5)).toEqual([1, 2, 3, 4, 5]); // no gap when nothing is skipped
+/** A window as text: "…6" opens page 6, "…" opens nothing. */
+const shown = (...a: Parameters<typeof pageWindow>) => pageWindow(...a).map((p) => (p === "more" ? "…" : typeof p === "number" ? String(p) : `…${p.jump}`)).join(" ");
+
+test("pageWindow: every page when they fit, else always the same number of places", () => {
+  expect(shown(1, 1)).toBe("1");
+  expect(shown(3, 5)).toBe("1 2 3 4 5");
+  expect(shown(1, 6)).toBe("1 2 3 …5 6"); // five on from page 1 would pass the gap: it stops at 5
+  expect(shown(4, 6)).toBe("1 …2 4 5 6");
+  expect(shown(1, 30)).toBe("1 2 3 …6 30");
+  expect(shown(15, 30)).toBe("1 …10 15 …20 30");
+  expect(shown(30, 30)).toBe("1 …25 28 29 30");
+  expect(shown(1, 7, 7)).toBe("1 2 3 4 5 6 7");
+  expect(shown(6, 12, 7)).toBe("1 …2 5 6 7 …11 12");
+  for (const places of [5, 7]) {
+    for (let page = 1; page <= 30; page++) {
+      const window = pageWindow(page, 30, places);
+      expect(window).toHaveLength(places);
+      expect(window).toContain(page);
+    }
+  }
+});
+
+test("pageWindow: a jump never passes the pages its gap stands for", () => {
+  for (let last = 6; last <= 20; last++) {
+    for (let page = 1; page <= last; page++) {
+      const window = pageWindow(page, last);
+      window.forEach((place, i) => {
+        if (typeof place !== "object") return;
+        expect(place.jump).toBeGreaterThan(window[i - 1] as number);
+        expect(place.jump).toBeLessThan(window[i + 1] as number);
+      });
+    }
+  }
+});
+
+test("pageWindow: a list that goes on ends in an inert …", () => {
+  expect(shown(1, 1, 5, true)).toBe("1 …");
+  expect(shown(4, 4, 5, true)).toBe("1 2 3 4 …");
+  expect(shown(1, 9, 5, true)).toBe("1 2 3 4 …");
+  expect(shown(4, 9, 5, true)).toBe("1 …2 4 5 …");
+  expect(shown(9, 9, 5, true)).toBe("1 …4 8 9 …");
 });
 
 test("empty params parse to defaults", () => {
@@ -126,6 +160,17 @@ test("TablePagination: a single page shows only the count and noun, no buttons o
 test("TablePagination: one row is singular", () => {
   const html = renderToString(createElement(TablePagination, { page: 1, pageSize: 50, total: 1, noun: "notices", label: "T", onPage: () => {}, onPageSize: () => {} })).replaceAll("<!-- -->", "");
   expect(html).toContain("1 notice<");
+});
+
+test("TablePagination: numbers on every width, the current one marked, first and last only where there is room, ends stay focusable", () => {
+  const html = pager({ total: 300, pageSize: 25 });
+  expect(html).toMatch(/<button[^>]*aria-label="Page 1"[^>]*aria-current="page"/);
+  expect(html).toMatch(/<button[^>]*aria-label="Jump to page 6"/);
+  expect(html).toMatch(/<button[^>]*aria-label="Page 12"/);
+  expect(html).not.toContain("Page 1 of");
+  expect(html.match(/<button[^>]*max-sm:hidden[^>]*title="(First|Last) page"/g)).toHaveLength(2);
+  expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
+  expect(html).not.toContain(" disabled=");
 });
 
 test("TablePagination: size select only when it can change something", () => {

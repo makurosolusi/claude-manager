@@ -31,7 +31,8 @@ describe("a list in pages", () => {
     return <div><i>{p.visible.join(" ")}</i><Pager {...p.pager} label="Rows" /></div>;
   }
   const draw = (items: readonly string[]) => flushSync(() => root.render(<List items={items} />));
-  const seen = () => box.textContent!.replace(/(Previous|Next) page/g, "").trim();
+  /** The rows and the range; the buttons after them are left out. */
+  const seen = () => box.textContent!.split("Previous page")[0];
 
   test("four a page, with where he is; the ends do nothing", () => {
     draw(names(13));
@@ -70,23 +71,39 @@ describe("a list in pages", () => {
     flushSync(() => {});
     expect(box.textContent).toContain("r5 r6 r7 r8");
   });
+  test("a page number opens that page, and … jumps to the page it names", () => {
+    draw(names(120));
+    flushSync(() => press(box, "Page 3"));
+    expect(seen()).toBe("r9 r10 r11 r129–12 of 120");
+    flushSync(() => press(box, "Jump to page 8"));
+    expect(seen()).toBe("r29 r30 r31 r3229–32 of 120");
+  });
   test("one page needs no pager", () => {
     draw(names(4));
     expect(box.textContent).toBe("r1 r2 r3 r4");
   });
 });
 
-test("the pager has 44 px buttons on touch, keeps the focus at its ends, and speaks both languages", () => {
+test("the pager has 44 px touch areas, marks the current page, keeps the focus at its ends, and speaks both languages", () => {
   const html = () => renderToStaticMarkup(createElement(Pager, { page: 0, size: 4, total: 1300, onPage: () => {}, label: "Needs you" }));
   const buttons = html().match(/<button[^>]*>/g)!;
-  expect(buttons).toHaveLength(2);
-  for (const b of buttons) expect(b).toContain("max-sm:size-11");
+  expect(buttons).toHaveLength(7); // previous, five places, next
+  for (const b of buttons) expect(b).toContain("pointer-coarse:after:inset-[min(0px,calc((100%-2.75rem)/2))]");
   expect(buttons[0]).toContain('aria-disabled="true"');
+  expect(buttons[1]).toContain('aria-current="page"');
+  expect(buttons[1]).toContain('data-variant="default"');
+  expect(html().match(/aria-current/g)).toHaveLength(1);
   expect(html()).not.toContain(" disabled=");
   setCurrentLang("id");
   try {
-    for (const s of ["1–4 dari 1.300", "Halaman sebelumnya", "Halaman berikutnya"]) expect(html()).toContain(s);
+    for (const s of ["1–4 dari 1.300", "Halaman sebelumnya", "Halaman berikutnya", "Halaman 325", "Lompat ke halaman 6"]) expect(html()).toContain(s);
   } finally { setCurrentLang("en"); }
+});
+
+test("a list that goes on keeps Next on at its last read page, under an inert …", () => {
+  const html = renderToStaticMarkup(createElement(Pager, { page: 1, size: 4, total: 8, more: true, onPage: () => {}, label: "Files" }));
+  expect(html).toContain('<span aria-hidden="true" class="px-1">…</span>');
+  expect(html).not.toContain('aria-disabled="');
 });
 
 describe("what waits for him", () => {
@@ -111,7 +128,7 @@ describe("what waits for him", () => {
       expect(html).toContain("1–4 of 13");
       expect(html).not.toContain("Show more");
     }
-    expect(renderToStaticMarkup(<NeedsPeek />).match(/<button[^>]*role="menuitem"/g)).toHaveLength(2); // the menu's arrow keys reach them
+    expect(renderToStaticMarkup(<NeedsPeek />).match(/<button[^>]*role="menuitem"/g)).toHaveLength(6); // previous, four pages, next: the menu's arrow keys reach them
   });
 
   test("a very long row is folded with Show all in the card, whole on the full page; its buttons stay", () => {
