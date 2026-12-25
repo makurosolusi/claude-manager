@@ -31,7 +31,7 @@ Put one shared store under the unchanged `useApi`, save an allow-listed part of 
 
 **D3 Queue.** `src/web/main.tsx:9` already wraps `window.fetch`, so one place covers `useApi`, `getJson`, `call` and about 30 raw `fetch` sites.
 - At most 5 GETs at once, at most 2 of them low priority. One of the six HTTP/1.1 connections stays free for writes.
-- Writes and streams bypass the queue.
+- Writes, keepalive requests, streams, `/api/session`, `/api/meta` and anything outside `/api/` bypass the queue.
 - Long-lived: one WebSocket per page (outside the six). On demand: `/api/remotes/events`, the browser video stream, the live speech socket.
 
 **D4 Bundle.** The binary build already sets `splitting: true` (`scripts/build.ts:64`), but pages are static imports (`src/web/app.routes.tsx`), so there is nothing to split.
@@ -111,7 +111,7 @@ clearView(): Promise<void>
 Files: `src/web/lib/net.queue.ts` (new), `src/web/main.tsx`, `test/net.queue.test.ts` (new).
 ```ts
 createQueue(send: typeof fetch, o: { max: 5; maxLow: 2 }): typeof fetch
-priorityOf(path: string, init?: RequestInit): "high" | "low"
+priorityOf(url: string): "high" | "low"
 ```
 - Low: whatsnew, feedback, update, companion, usage. A slot frees when headers arrive for streams, when the body ends otherwise.
 - Tests: order, limits, abort removes a queued item, a failure frees its slot, writes and streams bypass.
