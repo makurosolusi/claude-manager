@@ -103,7 +103,7 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
       <SidePanel open={!!open} title={open ? toolTitle(open.name) : ""} description={group} onClose={close}>
         {made
           ? <ToolboxView key={toolKey(made)} row={made} use={use} useFailed={useFailed} detail={detail.stale ? undefined : detail.data} detailFailed={!!detail.error}
-              onRetry={() => setCallsRetry((n) => n + 1)} hideProjects={hideProjects} now={now} />
+              onRetry={() => setCallsRetry((n) => n + 1)} onActed={() => { setRetry((n) => n + 1); setCallsRetry((n) => n + 1); }} hideProjects={hideProjects} now={now} />
           : open && <ToolDetail key={open.name} row={open} use={use} useFailed={useFailed} calls={recent.stale ? undefined : recent.data} callsFailed={!!recent.error}
               onRetryCalls={() => setCallsRetry((n) => n + 1)} hideProjects={hideProjects} now={now} />}
       </SidePanel>
