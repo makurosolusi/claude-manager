@@ -21,9 +21,12 @@ export interface ViewBoot { v: string; schema: number; viewer: string; paired: b
 const viewerKey = (deviceId: string | undefined): string =>
   new Bun.CryptoHasher("sha256").update([hostname(), process.env.HOME || homedir(), deviceId ?? "local"].join("\0")).digest("hex").slice(0, VIEWER_CHARS);
 
-/** The boot facts for one request; `deviceId` is the paired device behind it, if any. */
-export const viewBoot = (deviceId: string | undefined): ViewBoot =>
-  ({ v: pkg.version, schema: VIEW_SCHEMA, viewer: viewerKey(deviceId), paired: deviceId !== undefined, privacy: isPrivacy() });
+/**
+ * The boot facts for one request; `deviceId` is the paired device behind it, if any, and `here` says the request came straight
+ * to this computer's own address. `paired` means "keep as for another device": an ssh tunnel on another port is one too.
+ */
+export const viewBoot = (deviceId: string | undefined, here: boolean): ViewBoot =>
+  ({ v: pkg.version, schema: VIEW_SCHEMA, viewer: viewerKey(deviceId), paired: deviceId !== undefined || !here, privacy: isPrivacy() });
 
 /** `b` as a JSON script tag; "<" is escaped so no value can end the tag. */
 export const bootTag = (b: ViewBoot): string =>

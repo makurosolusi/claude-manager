@@ -16,9 +16,11 @@ export const SAVE_DELAY_MS = 500;
 const DB_TIMEOUT_MS = 1_000;
 const TABLE = "view";
 const RECORD = "last";
+/** When the view was last cleared, by any tab. */
+const CLEARED = "cleared";
 
-/** Where the one record of the view lives; IndexedDB in the browser. */
-export interface ViewStorage { load(): Promise<unknown>; save(record: unknown): Promise<void>; clear(): Promise<void> }
+/** Where the one record of the view lives; IndexedDB in the browser. `save` is refused if the view was cleared after `since`. */
+export interface ViewStorage { load(): Promise<unknown>; save(record: unknown, since: number): Promise<void>; clear(): Promise<void> }
 
 interface Kept { url: string; path: string; data: unknown; okAt: number }
 interface Stored { v: string; schema: number; viewer: string; entries: Kept[] }
@@ -48,13 +50,26 @@ function inDb<T>(mode: IDBTransactionMode, run: (table: IDBObjectStore) => IDBRe
 
 const browserStorage: ViewStorage = {
   load: async () => (typeof indexedDB === "undefined" ? undefined : inDb("readonly", (t) => t.get(RECORD))),
-  save: async (record) => { if (typeof indexedDB !== "undefined") await inDb("readwrite", (t) => t.put(record, RECORD)); },
-  clear: async () => { if (typeof indexedDB !== "undefined") await inDb("readwrite", (t) => t.delete(RECORD)); },
+  // Looked up and written in one transaction, so another tab's clear cannot fall between the two.
+  save: async (record, since) => {
+    if (typeof indexedDB === "undefined") return;
+    await inDb("readwrite", (t) => {
+      const cleared = t.get(CLEARED);
+      cleared.onsuccess = () => { if (!((cleared.result as number) > since)) t.put(record, RECORD); };
+      return cleared;
+    });
+  },
+  clear: async () => {
+    if (typeof indexedDB === "undefined") return;
+    await inDb("readwrite", (t) => { t.delete(RECORD); return t.put(Date.now(), CLEARED); });
+  },
 };
 
 let storage: ViewStorage = browserStorage;
 /** Set while keeping is allowed: after a restore with privacy off, until a clear. */
 let owner: Omit<Stored, "entries"> | undefined;
+/** From when this page keeps: a clear after it, by any tab, stops its saves. */
+let since = 0;
 /** Anything but a plain "this computer" from the server counts as a paired device. */
 let paired = true;
 const kept = new Map<string, Kept>();
@@ -97,12 +112,14 @@ export async function restoreView(boot: ViewBoot, maxMs: number, from: ViewStora
   }
   const mine = { v: boot.v, schema: boot.schema, viewer: boot.viewer };
   owner = mine;
+  since = Date.now();
   paired = boot.paired !== false;
   const load = async (): Promise<Entry[]> => {
     const record = (await from.load()) as Stored | undefined;
     if (!record || owner !== mine) return [];
     if (record.v !== mine.v || record.schema !== mine.schema || record.viewer !== mine.viewer || !Array.isArray(record.entries)) {
       await enqueue("dropping another view", () => from.clear());
+      since = Date.now(); // this page's own drop does not stop its saves
       return [];
     }
     const now = Date.now();
@@ -146,7 +163,7 @@ function save(): Promise<void> {
       entries.push(e);
     }
   }
-  return enqueue("saving", async () => { if (owner === mine) await storage.save({ ...mine, entries } satisfies Stored); });
+  return enqueue("saving", async () => { if (owner === mine) await storage.save({ ...mine, entries } satisfies Stored, since); });
 }
 
 /** Keeps the names and numbers of a good answer, if its URL may be kept; saved a moment later. */
@@ -161,14 +178,24 @@ export function keepView(e: Entry): void {
   timer ??= setTimeout(() => { timer = undefined; void save(); }, SAVE_DELAY_MS);
 }
 
-/** Forgets the kept view and keeps nothing more on this page. */
-export function clearView(): Promise<void> {
+function forget(): Promise<void> {
   owner = undefined;
   restored = false;
   kept.clear();
   clearTimeout(timer);
   timer = undefined;
   return enqueue("clearing", () => storage.clear());
+}
+
+// The other tabs stop keeping too. Without BroadcastChannel they go on collecting, but the store refuses their saves.
+const tabs = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(DB_NAME);
+(tabs as { unref?: () => void } | undefined)?.unref?.(); // never what keeps a test run alive
+tabs?.addEventListener("message", () => void forget());
+
+/** Forgets the kept view and keeps nothing more, on this page and every other tab of it. */
+export function clearView(): Promise<void> {
+  tabs?.postMessage("clear");
+  return forget();
 }
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;

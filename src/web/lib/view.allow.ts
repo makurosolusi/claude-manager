@@ -10,12 +10,13 @@ const PATHS: ReadonlySet<string> = new Set([
   "/api/sessions/summary", "/api/market/installed", "/api/workspace/roots", "/api/workspace/sidebar", "/api/managers",
 ]);
 
-/** Holds chat titles, which are chat content: kept only when the reader is this computer itself. */
+/** Says which chats exist and where they run: kept only when the reader is this computer itself. */
 const THIS_COMPUTER_ONLY = "/api/managers";
 
+// No chat name, title or label: an ssh tunnel on the dashboard's own port looks exactly like this computer, so none is kept at all.
 const ROW = [
   "id", "cwd", "projectKey", "brainKey", "agent", "mode", "pinned", "createdAt", "lastEventAt", "sessionId", "central",
-  "workspace", "label", "name", "title", "titleRank", "callName", "animal", "division", "model",
+  "workspace", "callName", "animal", "division", "model",
 ] as const satisfies readonly (keyof ManagerRow)[];
 
 const pick = <T,>(from: T, fields: readonly (keyof T)[]) => Object.fromEntries(fields.flatMap((f) => (from[f] === undefined ? [] : [[f, from[f]]])));

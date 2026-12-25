@@ -95,8 +95,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const linkOnly = !!chat && !central && rootsFresh && !!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
   // A project the list from memory does not have may be new: a link to it waits for the read, or for its failure.
-  const unknownRoot = !!chat && !central && !rootsFresh && !refreshError && !roots?.some((r) => r.id === rootId);
-  const finding = unknownRoot || (linkOnly && (!!ownRoot || !recents.fresh));
+  const unlisted = !central && !rootsFresh && !roots?.some((r) => r.id === rootId);
+  const unknownRoot = (!!rootId || !!chat) && unlisted && !refreshError;
+  // The read failed and the link's project is not among the kept ones: the one shown instead takes nothing from this link.
+  const elsewhere = !!rootId && unlisted && !!refreshError;
+  const here = elsewhere ? undefined : root;
+  const finding = unknownRoot || (elsewhere && !chat) || (linkOnly && (!!ownRoot || !recents.fresh));
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
     if (!root || !roots || finding || !rootsFresh) return;
@@ -110,7 +114,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
   // A read-only dashboard has no token for the files routes (decision 2): no panel there.
-  const showPanel = !readOnly && !!root && !!roots;
+  const showPanel = !readOnly && !!here && !!roots;
   const changes = useChanges(root?.id, showPanel);
   const [mention, setMention] = useQuoteInsert();
   usePanelLink(ctl, root?.id, params);
@@ -183,7 +187,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
 
   const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
 
-  const tasksView = place !== "off" && <TasksView params={params} root={root} recents={recents} readOnly={readOnly} roots={roots} />;
+  const tasksView = place !== "off" && <TasksView params={params} root={here} recents={recents} readOnly={readOnly} roots={roots} />;
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
@@ -195,7 +199,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
   else if (chat && wantsReopen(params) && recents.fresh && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">{SAY().empty}</h2>
@@ -226,7 +230,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       chat={chatMenu()}
       newChatHref={workspaceHref(root?.id)}
       notice={tidy.toast && <div className={`${CHAT_COLUMN} pb-2`}><UndoToast toast={tidy.toast} onUndo={tidy.toast.undo && tidy.undo} onClose={tidy.dismiss} /></div>}
-      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
+      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={here.id} ctl={ctl} rootId={here.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={() => { close(); first.close(); }} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >

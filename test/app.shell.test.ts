@@ -108,6 +108,11 @@ describe("the served app", () => {
     expect(bootOf((await load("/")).html).privacy).toBe(false);
   });
 
+  test("a browser through an ssh tunnel on another port keeps as another device does", async () => {
+    for (const host of [`localhost:${server.port! + 1}`, "127.0.0.1:1"]) expect(bootOf((await load("/", { host })).html).paired).toBe(true);
+    expect(bootOf((await load("/", { host: `localhost:${server.port}` })).html).paired).toBe(false);
+  });
+
   test("each paired device gets its own key, the same on every load; a refused visitor gets no tag", async () => {
     const paired = async (name: string) => {
       const r = await pair((await pairCode()).code, name, PHONE);

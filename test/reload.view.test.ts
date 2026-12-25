@@ -110,7 +110,9 @@ test("only names and ids are kept of the chat list and the sidebar; a paired pho
   const text = JSON.stringify(here.store.record);
   expect(text).not.toContain(SECRET); // board text, transcript path, etag
   expect(here.entries.map((e) => e.path).sort()).toEqual(Object.keys(KEPT).sort());
-  expect(here.entries.find((e) => e.path === "/api/managers")!.data).toMatchObject({ managers: [{ id: "m1", title: "Title m1", status: "waiting", pid: null }, {}], others: [] });
+  expect(here.entries.find((e) => e.path === "/api/managers")!.data).toMatchObject({ managers: [{ id: "m1", cwd: "/p", status: "waiting", pid: null }, {}], others: [] });
+  // No chat title even here: a tunnel on the dashboard's own port cannot be told from this computer.
+  expect(text).not.toContain("Title m1");
 
   const phone = await visit(KEPT, { ...boot, paired: true });
   expect(phone.entries.map((e) => e.path).sort()).toEqual(["/api/workspace/roots", "/api/workspace/sidebar"]);
