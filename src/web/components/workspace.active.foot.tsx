@@ -10,7 +10,7 @@ import { ActivityStrip } from "@/components/workspace.activity.tsx";
 import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { ComposerFold } from "@/components/workspace.composer.fold.tsx";
-import { composerText, focusComposer, WorkspaceComposer,type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { composerText, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { HostDownBar } from "@/components/workspace.host.bar.tsx";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";

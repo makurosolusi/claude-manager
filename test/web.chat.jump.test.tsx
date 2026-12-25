@@ -133,6 +133,10 @@ describe("the note and the way back", () => {
     await until(() => chat().back !== null);
     flushSync(() => chat().back!());
     expect(chat().back).toBeNull();
+    // The way back waits for frames and ends on the focus: the page must outlive it.
+    const [first] = rows as { focused: number }[];
+    await until(() => first!.focused === 2);
+    expect(first!.focused).toBe(2);
   });
 });
 
