@@ -26,7 +26,7 @@ import { useNeeds } from "@/lib/needs.store.ts";
 import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
 import type { ManagersLive } from "@/lib/managers.live.ts";
 import { useRowActions } from "@/lib/managers.row.use.ts";
-import { costToday, unifiedRows, type UnifiedRow } from "@/lib/managers.unified.ts";
+import { unifiedRows,type UnifiedRow } from "@/lib/managers.unified.ts";
 import { useNow } from "@/lib/now.ts";
 import { useSelfWork } from "@/lib/selfwork.ts";
 
@@ -53,6 +53,8 @@ export interface ManagersViewState {
   onDismiss?: (code: string) => void;
   /** Today's spend against the daily limit; hidden while loading or when the budget is off. */
   budget?: BudgetCtl;
+  /** What all chats cost today, from the database; undefined until known. */
+  spentToday?: number;
   /** Today's spend per manager. */
   spent?: BudgetState["perManager"];
   /** Secondary header controls (the Autopilot settings popover), left of New manager. */
@@ -103,7 +105,7 @@ export function ManagersView(p: ManagersViewState) {
         {p.readOnly && <ReadOnlyHint />}
         {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
         {/* Spend comes from the database, so the budget shows even while the host is down. */}
-        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} {...(live.data && !hostDown ? { running: running.length, costUsd: costToday(running) } : {})} />}
+        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} costUsd={p.spentToday} {...(live.data && !hostDown ? { running: running.length } : {})} />}
         {!live.connected && !live.error && <ReconnectBanner />}
         {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
         {hostDown && p.idle && !byOwner && (

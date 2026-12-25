@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { attentionItems, type OtherRow } from "../src/web/lib/managers.attention.ts";
-import { costToday, filterRows, NO_FILTERS, optionsOf, resumeCommand, unifiedRows } from "../src/web/lib/managers.unified.ts";
+import { filterRows, NO_FILTERS, optionsOf, resumeCommand, unifiedRows } from "../src/web/lib/managers.unified.ts";
 
 const NOW = Date.parse("2026-12-02T17:00:00Z");
 const rec = (id: string, over: Partial<ManagerRow> = {}): ManagerRow => ({
@@ -35,10 +35,6 @@ describe("unifiedRows: one list of what runs, and what is only saved", () => {
     expect(pm).toMatchObject({ name: "pm", path: "~/projects/pm", division: "Web", agent: "web-manager", workers: 3, workersText: "3 running", costUsd: 1.25, href: "/sessions/pm" });
     expect(x.running.find((r) => r.key === "panel")).toMatchObject({ division: "Default", status: { label: "Idle" }, group: "idle" });
     expect(x.running.find((r) => r.key === "smart")).toMatchObject({ costUsd: 0.75, href: "/managers/smart", group: "working" });
-  });
-
-  test("cost today sums the running rows", () => {
-    expect(costToday(x.running)).toBe(2);
   });
 
   test("filters: status, source, division, project and search, each narrowing", () => {

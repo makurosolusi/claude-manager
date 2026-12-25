@@ -5,6 +5,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { ColumnMenu } from "../src/web/components/column.menu.tsx";
 import { liveColumns } from "../src/web/components/live.columns.tsx";
 import { managerFace } from "../src/web/components/managers.persona.ts";
+import { ManagersView } from "../src/web/components/managers.view.tsx";
 import { budgetLine, levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
 import { confirmWords } from "../src/web/lib/managers.actions.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
@@ -50,6 +51,24 @@ describe("in Indonesian no English is left on the Managers page", () => {
     expect(confirmWords().forgetBody).toContain("di Sesi,");
     const at = new Date(2026, 10, 28, 22, 5).toISOString();
     expect(managerStatus({ status: "suspended", exit: { reason: "owner", at }, lastEventAt: at, createdAt: at }, Date.parse(at)).reason).toContain("sejak 22:05");
+  });
+});
+
+describe("today's cost never reads $0 by mistake", () => {
+  const view = (spentToday?: number) => renderToStaticMarkup(<ManagersView
+    live={{ data: { managers: [], others: [] } as never, error: null, loading: false, connected: true, summaries: {}, health: {}, reload: noop }}
+    approvals={[]} requests={[]} deviceNames={{}} canWrite={false} readOnly hostBusy={false} busyId={null} otherFail={null}
+    onStartHost={noop} onNew={noop} onContinue={noop} onAnswered={noop} spentToday={spentToday} />);
+
+  test("shows the database total, also with no manager running", () => {
+    expect(view(3.5)).toContain("est. $3.50");
+  });
+
+  test("says it is loading while the number is not known", () => {
+    setCurrentLang("id");
+    const html = view();
+    expect(html).toContain("Memuat…");
+    expect(html).not.toContain("$0");
   });
 });
 

@@ -45,7 +45,7 @@ interface Props {
   canWrite: boolean;
   /** Managers running now (host and terminal); the cell is left out when undefined. */
   running?: number;
-  /** Today's spend of the running managers, shown when there is no budget bar. */
+  /** What all chats cost today, shown when there is no budget bar; undefined = not known yet. */
   costUsd?: number;
   /** Workers running now across every manager (faces in the "Working now" cell); the host's own state lives in the sidebar. */
   working?: readonly StackBot[];
@@ -76,7 +76,7 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
       <Cell title={budget ? t.budget : t.costToday} icon={Wallet}>
         {budget ? <BudgetCell budget={budget} canWrite={canWrite} /> : (
           <span className="flex flex-col gap-1">
-            {costUsd !== undefined && <span className="text-sm font-medium tabular-nums">{t.est(fmtUsd(costUsd))}</span>}
+            <span className={cn("text-sm tabular-nums", costUsd === undefined ? "text-muted-foreground" : "font-medium")}>{costUsd === undefined ? t.loading : t.est(fmtUsd(costUsd))}</span>
             <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs underline")}>{t.budgetSettings}</a>
           </span>
         )}
