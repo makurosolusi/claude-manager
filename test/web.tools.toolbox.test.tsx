@@ -46,7 +46,7 @@ describe("a tool the agents made", () => {
 
   test("the detail says maker, project, reach, tests, history, runs and folds the code closed", () => {
     const html = view();
-    for (const part of ["Says words", "toolsmith", "shop", "It reads and changes the project", "these sites only: example.com.", "Given hi: ends with code 0", "seen twice",
+    for (const part of ["Says words", "Tilly", "shop", "It reads and changes the project", "these sites only: example.com.", "Given hi: ends with code 0", "seen twice",
       "Test failed", "Worked", "Refused: not allowed here", "Code of version 2", "console.log(1)", "Cut off here", "only in the project where it was made"]) expect(html).toContain(part);
     expect(html).not.toContain("<details open");
     expect(html).toMatch(/<pre tabindex="0"[^>]*overflow-auto/i);
