@@ -63,9 +63,18 @@ test("adopt backs up, copies the files, sets the three events and removes only t
   });
   expect(readdirSync(join(ctx.app, "sounds")).sort()).toEqual(["confirm.mp3", "end-turn.mp3"]);
   const cfg = soundSettingsOf(JSON.parse(readFileSync(join(ctx.app, "config.json"), "utf8")));
-  expect(cfg.events).toMatchObject({ confirm: "custom:confirm.mp3", turn_end: "custom:end-turn.mp3", all_done: "custom:end-turn.mp3" }); // Notification and Stop hooks only: the message sound is not theirs
+  expect(cfg.events).toMatchObject({ confirm: "custom:confirm.mp3", report: "custom:end-turn.mp3", turn_end: "custom:end-turn.mp3", all_done: "custom:end-turn.mp3" }); // Notification and Stop hooks only: the message sound is not theirs
   expect(await readLegacy()).toEqual([]);
   expect((await adoptLegacy({ systemDir: f.systemDir })).adopted).toEqual([]); // second run: nothing left
+});
+
+test.each(["system:Glass", null])("adopt leaves a report sound the owner picked (%p) and still moves the Stop hook", async (picked) => {
+  const f = soundsFixture(ctx);
+  ownerSettings(join(ctx.home, "owner-sounds"));
+  f.config({ soundReport: picked });
+  expect((await adoptLegacy({ systemDir: f.systemDir })).adopted.map((a) => a.event)).toEqual(["Notification", "Stop"]);
+  const { events } = soundSettingsOf(JSON.parse(readFileSync(join(ctx.app, "config.json"), "utf8")));
+  expect(events).toMatchObject({ report: picked, turn_end: "custom:end-turn.mp3" });
 });
 
 test("a hook whose file is gone stays, and nothing is written for it", async () => {

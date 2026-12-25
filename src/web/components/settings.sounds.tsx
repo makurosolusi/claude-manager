@@ -94,7 +94,7 @@ export function EventRow({ id, label, hint, value, available, disabled, onPick, 
     <div data-spot={soundSpot(id)} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       {hint ? <div className="flex flex-col gap-1">{title}<p id={hintId} className="text-xs text-muted-foreground">{hint}</p></div> : title}
       <div className="flex items-center gap-2">
-        <select id={name} aria-describedby={hint ? hintId : undefined} className={SELECT} value={value ?? ""} disabled={disabled}onChange={(e) => onPick(id, e.target.value || null)}>
+        <select id={name} aria-describedby={hint ? hintId : undefined} className={SELECT} value={value ?? ""} disabled={disabled} onChange={(e) => onPick(id, e.target.value || null)}>
           <Choices available={available} />
         </select>
         <Button type="button" variant="outline" size="icon-sm" className="max-sm:size-11" aria-label={SAY().testOf(label)} title={SAY().test} disabled={disabled || value === null} onClick={() => onTest(id)}>
