@@ -1,3 +1,5 @@
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { handoffState, type HandoffState } from "@/lib/central.overview.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -29,13 +31,14 @@ function pillOf(state: HandoffState): { label: string; tone: ToneKey } {
 
 export function CentralHandoffs({ handoffs, now, onNavigate }: { handoffs: readonly CentralHandoff[]; now: number; onNavigate: () => void }) {
   const t = SAY();
+  const { visible, pager } = usePager(handoffs, SHOW_MORE_WIDGET);
   const ago = (at: number) => fmtRelative(new Date(at).toISOString(), now);
   return (
     <section aria-label={t.handed} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.handed}</h2>
       {handoffs.length === 0 && <p className="px-2 text-xs text-muted-foreground">{t.none}</p>}
       <ul className="flex min-w-0 flex-col divide-y">
-        {handoffs.map((h) => (
+        {visible.map((h) => (
           <li key={h.id} className="min-w-0">
             <a href={hashHref("/workspace", { chat: h.managerId })} onClick={onNavigate} className="flex min-h-11 min-w-0 flex-col items-start gap-1 rounded-md px-2 py-2 focus-ring hover:bg-surface-hover">
               <span className="line-clamp-2 max-w-full text-sm [overflow-wrap:anywhere]">{h.text}</span>
@@ -46,6 +49,7 @@ export function CentralHandoffs({ handoffs, now, onNavigate }: { handoffs: reado
           </li>
         ))}
       </ul>
+      <Pager {...pager} label={t.handed} className="px-2" />
     </section>
   );
 }

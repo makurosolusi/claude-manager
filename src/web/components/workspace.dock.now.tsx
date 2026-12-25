@@ -3,6 +3,7 @@ import type { ShellInfo } from "../../host/shells.types.ts";
 import { TopicTag, topicOfRun } from "@/components/topic.tag.tsx";
 import type { NowHints } from "../../since/since.types.ts";
 import { divisionHref } from "@/components/division.card.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { ShellChip } from "@/components/shell.chip.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
@@ -87,14 +88,16 @@ function WaitingRow({ bot: b, topic, hidePaths, onOpen }: { bot: WaitingBot; top
 
 type NowRow = { waits: WaitingBot } | { bot: ActiveBot } | { shell: ShellRun } | { ended: ShellInfo };
 
-/** Who works on what and for how long: first what waits for the owner, then the helpers, then background commands (5 rows at a time); each opens its live view. */
+/** Who works on what and for how long: first what waits for the owner, then the helpers, then background commands (the card 5 rows a page); each opens its live view. */
 export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: TeamProps; panel?: boolean }) {
   const waits = waitingBots(team);
   const rows: NowRow[] = [
     ...waits.map((w) => ({ waits: w })), ...r.bots.map((bot) => ({ bot })), ...r.shells.map((shell) => ({ shell })),
     ...(r.managerId ? (r.ended ?? []).map((ended) => ({ ended })) : []),
   ];
-  const { visible, left, more } = useShowMore(rows, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
+  const grown = useShowMore(rows, { initial: SHOW_MORE_PANEL });
+  const paged = usePager(rows, SHOW_MORE_WIDGET);
+  const visible = panel ? grown.visible : paged.visible;
   const clash = r.hints ? clashLine(r.hints.clashes, r.bots) : null;
   const slow = new Map(r.hints?.slow.map((s) => [s.taskId, slowLine(s)]));
   const t = SAY();
@@ -118,7 +121,8 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
         </ul>
       )}
       {rows.length === 0 && !managerRow(r) && <NothingNow>{t.nobodyNow}</NothingNow>}
-      <ShowMore left={left} onMore={more} seeAll={team && !panel ? { href: divisionHref(team.team.id), label: t.team } : undefined} />
+      {!panel && <Pager {...paged.pager} label={t.list} />}
+      <ShowMore left={panel ? grown.left : 0} onMore={grown.more} seeAll={team && !panel ? { href: divisionHref(team.team.id), label: t.team } : undefined} />
     </>
   );
 }

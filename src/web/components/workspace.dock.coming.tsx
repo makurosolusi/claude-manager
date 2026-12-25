@@ -6,6 +6,7 @@ import { ActMark } from "@/components/act.mark.tsx";
 import { ReminderRow } from "@/components/reminders.float.list.tsx";
 import { RemindLine, type Added } from "@/components/reminder.line.tsx";
 import { SnoozeMenu, snoozeLabel } from "@/components/reminder.snooze.menu.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -161,12 +162,12 @@ interface ViewProps {
   onDone: (r: Reminder) => void; onSnooze: (r: Reminder, at: string, label: string) => void; onMoveAll: (rs: readonly Reminder[]) => void; onRun?: (j: JobView) => void;
 }
 
-/** Due reminders (more than three as one line), then running jobs (5 rows at a time), then the next 5 things to come. */
+/** Due reminders (more than three as one line), then running jobs (5 rows a page), then the next 5 things to come. */
 export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }: ViewProps) {
   const [open, setOpen] = useState(false);
   const many = c.due.length > OVERDUE_ROWS_MAX;
   const rows = [...(many && !open ? [] : c.due.map((due) => ({ due }))), ...c.running];
-  const { visible, left, more } = useShowMore(rows, { initial: SHOW_MORE_WIDGET });
+  const { visible, pager } = usePager(rows, SHOW_MORE_WIDGET);
   const t = SAY();
   return (
     <>
@@ -178,7 +179,7 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }:
             : <JobRow key={v.job.id} job={v.job} run={v.run} now={now} busy={busy} onRun={onRun} />))}
         </ul>
       )}
-      <ShowMore left={left} onMore={more} />
+      <Pager {...pager} label={t.comingUp} />
       {c.upcoming.length > 0 && (
         <ul aria-label={t.nextList} className="-my-1.5 flex min-w-0 flex-col divide-y">
           {c.upcoming.map((n) => <UpcomingRow key={`${n.href} ${n.at} ${n.text}`} n={n} now={now} />)}

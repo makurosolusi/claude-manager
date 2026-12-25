@@ -3,7 +3,8 @@ import { AlertTriangle, Ban } from "lucide-react";
 import type { Board, Step, Topic } from "../../board/board.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { TopicTag, topicOfStep } from "@/components/topic.tag.tsx";
-import { SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { AskTask, useTaskHref } from "@/components/work.board.tsx";
 import { rowName } from "@/lib/workspace.journey.ts";
@@ -23,7 +24,7 @@ import { words } from "../../lang/lang.ts";
 
 const MINUTE_MS = 60_000;
 
-/** How many rows a part lists first; "Show more" adds SHOW_MORE_WIDGET at a time, "See all work" opens the Tasks tab. */
+/** How many rows one page of a part lists; "See all work" opens the Tasks tab. */
 export const PART_TOP = SHOW_MORE_WIDGET;
 
 const SAY = words(
@@ -108,13 +109,13 @@ export const endedLine = (d: Pick<DoneRow, "cancelled" | "at">, now: number) => 
   return d.at == null ? word : t.ended(word, Math.max(0, now - d.at));
 };
 
-/** A capped list of rows with "Show more (N left)" under it. */
+/** One page of a part's rows, with the pager under it. */
 function RowList({ label, rows, onAsk }: { label: string; rows: Row[]; onAsk?: () => void }) {
-  const list = useShowMore(rows, { initial: PART_TOP, step: SHOW_MORE_WIDGET });
+  const { visible, pager } = usePager(rows, PART_TOP);
   return (
     <>
-      <ul aria-label={label} className="-mx-2 flex min-w-0 flex-col">{list.visible.map(({ key, ...r }) => <WorkRow key={key} {...r} onAsk={onAsk} />)}</ul>
-      <ShowMore left={list.left} onMore={list.more} className="-mx-2" />
+      <ul aria-label={label} className="-mx-2 flex min-w-0 flex-col">{visible.map(({ key, ...r }) => <WorkRow key={key} {...r} onAsk={onAsk} />)}</ul>
+      <Pager {...pager} label={label} />
     </>
   );
 }
