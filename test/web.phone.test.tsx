@@ -106,8 +106,11 @@ describe("H8: swiping a row that waits", () => {
     const item = { key: "finished:1:2", keys: ["finished:1:2"], kind: "finished", at: Date.now(), managerId: "m1", taskId: 1, title: "Login page", tone: "neutral", canSnooze: true } as unknown as NeedItem;
     const actions: NeedsActions = { busy: new Set(), act: noop, answerAll: noop, later: noop, back: noop, undoClosed: noop, said: [] };
     const draw = (readOnly: boolean) => renderToStaticMarkup(<NeedRowView row={{ item, buttons: [{ label: "Close", act: { kind: "close", ids: [1] } }] }} now={Date.now()} readOnly={readOnly} actions={actions} requests={[]} />);
-    expect(draw(false)).toContain('data-swipe=""');
-    expect(draw(false)).toContain(">Later</button>");
+    const out = draw(false);
+    expect(out).toContain('data-swipe=""');
+    // The main button stays in sight; what swiping left does is also reachable by click, under "⋯".
+    expect(out).toMatch(/<button[^>]*data-size="xs"[^>]*>Close<\/button>/);
+    expect(out).toMatch(/aria-label="More actions: [^"]*Login page[^"]*"[\s\S]*role="menu"[\s\S]*>Later<\/p>[\s\S]*<button[^>]*role="menuitem"[^>]*>Tomorrow<\/button>/);
     expect(draw(true)).not.toContain("data-swipe");
   });
 });

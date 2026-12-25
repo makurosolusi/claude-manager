@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import type { Cause } from "../../supervise/token.watch.ts";
+import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { getJson } from "@/lib/api.client.ts";
@@ -47,13 +48,13 @@ export function TokenSaverView({ saver, open, busy, problem, onWhy, onUndo, onCl
   const t = SAY();
   return (
     <section aria-label={t.region} data-drive="owner" className="flex min-w-0 flex-col gap-1.5 px-1">
-      <div className="flex min-w-0 items-start gap-1">
+      <div className="flex min-w-0 items-start gap-1 max-sm:gap-2.5 pointer-coarse:gap-2.5">
         <button type="button" title={why} aria-expanded={open} onClick={onWhy} className="min-w-0 flex-1 text-left text-xs break-words text-muted-foreground max-sm:min-h-11">{text}</button>
-        <Button type="button" size="icon-xs" variant="ghost" className="max-sm:size-11" aria-label={t.hide} onClick={onClose}><X aria-hidden /></Button>
+        <Button type="button" size="icon-xs" variant="ghost" className={TAP} aria-label={t.hide} onClick={onClose}><X aria-hidden /></Button>
       </div>
       {open && <p className="text-xs break-words text-muted-foreground">{why}</p>}
-      <div>
-        <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={busy} onClick={onUndo}>{t.undo}</Button>
+      <div className={TAP_SPACE}>
+        <Button type="button" size="xs" variant="outline" className={TAP} disabled={busy} onClick={onUndo}>{t.undo}</Button>
       </div>
       {problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{problem}</p>}
     </section>

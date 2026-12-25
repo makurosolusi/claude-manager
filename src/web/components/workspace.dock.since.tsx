@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { SUMMARY_AWAY_MS, type SinceItem, type SinceList, type SinceSummary, type SinceView, type Span } from "../../since/since.types.ts";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
+import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
@@ -134,8 +135,8 @@ export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary
     </div>
   );
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={busy} onClick={onAsk}>{busy ? SAY().busy : SAY().ask}</Button>
+    <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", TAP_ROW)}>
+      <Button type="button" size="xs" variant="outline" className={TAP} disabled={busy} onClick={onAsk}>{busy ? SAY().busy : SAY().ask}</Button>
       <span className="text-xs text-muted-foreground">{SAY().price}</span>
       {problem && <p role="alert" className="w-full text-xs break-words text-tone-danger-fg">{problem}</p>}
     </div>
@@ -200,7 +201,7 @@ export function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: (
       <SinceLines view={view} now={Date.now()} onOpen={toggle} />
       {/* Asked for, it is read: the card then stays until Got it. */}
       {offersSummary(view.span) && <Summary from={view.span.from} onAsk={() => toggle("summary", true)} />}
-      {!view.seen && <Button type="button" size="xs" variant="outline" className="self-end max-sm:h-11" onClick={() => { see(); onDone(); }}>{SAY().got}</Button>}
+      {!view.seen && <Button type="button" size="xs" variant="outline" className={cn("self-end", TAP, TAP_SPACE)} onClick={() => { see(); onDone(); }}>{SAY().got}</Button>}
     </div>
   );
 }

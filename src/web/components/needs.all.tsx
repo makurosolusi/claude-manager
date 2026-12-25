@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { acceptAll, type AcceptAll } from "@/lib/overview.suggest.ts";
@@ -29,9 +31,9 @@ export function AcceptAllList({ all, busy, onSend, onCancel }: { all: AcceptAll;
         {all.answers.map((a) => <li key={a.id} className="min-w-0 text-xs [overflow-wrap:anywhere]"><span className="text-muted-foreground">{a.question}</span> <strong className="font-medium">{a.answer}</strong>{a.note && <span className="block text-muted-foreground">{a.note}</span>}</li>)}
       </ul>
       {all.left > 0 && <p className="text-xs text-muted-foreground">{t.left(all.left)}</p>}
-      <div className="flex flex-wrap gap-1.5">
-        <Button type="button" size="xs" disabled={busy} onClick={onSend}>{t.send(all.answers.length)}</Button>
-        <Button type="button" size="xs" variant="ghost" onClick={onCancel}>{t.cancel}</Button>
+      <div className={cn("flex flex-wrap gap-1.5", TAP_ROW)}>
+        <Button type="button" size="xs" className={TAP} disabled={busy} onClick={onSend}>{t.send(all.answers.length)}</Button>
+        <Button type="button" size="xs" variant="ghost" className={TAP} onClick={onCancel}>{t.cancel}</Button>
       </div>
     </section>
   );
@@ -41,7 +43,7 @@ export function AcceptAllList({ all, busy, onSend, onCancel }: { all: AcceptAll;
 export function AcceptAllButton({ all, actions }: { all: AcceptAll; actions: NeedsActions }) {
   const [open, setOpen] = useState(false);
   if (all.answers.length < ACCEPT_ALL_MIN) return null;
-  if (!open) return <Button type="button" size="xs" variant="outline" className="self-start" onClick={() => setOpen(true)}>{SAY().all(all.answers.length)}</Button>;
+  if (!open) return <Button type="button" size="xs" variant="outline" className={cn("self-start", TAP, TAP_SPACE)} onClick={() => setOpen(true)}>{SAY().all(all.answers.length)}</Button>;
   return <AcceptAllList all={all} busy={all.answers.some((a) => actions.busy.has(`question:${a.id}`))} onCancel={() => setOpen(false)} onSend={() => { setOpen(false); actions.answerAll(all.answers); }} />;
 }
 

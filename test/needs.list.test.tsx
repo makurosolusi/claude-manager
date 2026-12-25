@@ -29,11 +29,13 @@ const review = needRow(item("question", ["task:76"], { taskId: 76, title: "New c
 describe("a row", () => {
   test("a finished request that waits for his check has Accept and Send back in place; any other parked task only Open", () => {
     const out = html(review);
-    expect(text(out)).toBe("Needs you New colours Checkout · waits 2h Accept Send back Open Later");
-    for (const b of out.match(/<(button|a) [^>]*>/g)!) expect(b).toMatch(/max-sm:min-h-11/);
+    // The title opens it; Accept stays in sight, the rest is under "⋯" (the menu's entries are in the page, closed).
+    expect(text(out)).toBe("Needs you New colours Checkout · waits 2h Accept Send back Later Tonight Tomorrow Dismiss");
+    expect(out).toMatch(/<a href="#\/tasks\/T-76"[^>]*>New colours<\/a>/);
+    expect(out).toMatch(/aria-label="More actions: New colours"/);
     expect(html(review, { readOnly: true })).not.toContain("<button");
     const { review: _, ...todo } = review.item;
-    expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe("Needs you New colours Checkout · waits 2h Open Later");
+    expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe("Needs you New colours Checkout · waits 2h Later Tonight Tomorrow Dismiss");
   });
   test("the Send back box has a visible label", () => {
     const out = renderToStaticMarkup(createElement(SendBackForm, { note: "", onNote: () => {}, busy: false, onSend: () => {}, onEsc: () => {}, onCancel: () => {} }));
@@ -42,8 +44,8 @@ describe("a row", () => {
   });
   test("its own words first, then who asks and for how long, the host's note, and the buttons in place", () => {
     const out = html(question);
-    expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Open Later");
-    for (const b of out.match(/<(button|a) [^>]*>/g)!) expect(b).toMatch(/max-sm:min-h-11/); // 44 px on a phone
+    expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Later Tonight Tomorrow Dismiss");
+    for (const b of out.match(/<(button|a) (?![^>]*role="menuitem")[^>]*>/g)!) expect(b).toMatch(/max-sm:after:absolute/); // small to the eye, 44 px for a finger
   });
   test("an approval says what it does; what cannot be undone asks twice, with everything it asks for under Details", () => {
     const push: NeedRow = {
@@ -57,7 +59,7 @@ describe("a row", () => {
     expect(out).toMatch(/<details(?![^>]* open="")[^>]*>.*git push &lt;b&gt;/);
     expect(html({ ...push, shown: true })).toMatch(/<details[^>]* open=""/);
     expect(html(push, { readOnly: true })).toContain("git push &lt;b&gt;");
-    for (const b of out.match(/<(button|a) [^>]*>/g)!) expect(b).toMatch(/max-sm:min-h-11/);
+    for (const b of out.match(/<(button|a) (?![^>]*role="menuitem")[^>]*>/g)!) expect(b).toMatch(/max-sm:after:absolute/);
   });
   test("read-only: the words and a way to them, no button and no field", () => {
     for (const row of [question, { ...question, field: { id: 7, open: true } }]) {
@@ -74,7 +76,7 @@ describe("a row", () => {
   test("Later where it can be put off, Dismiss where only that is possible, neither for an approval or a browser", () => {
     const words = (kind: NeedKind) => text(html({ item: item(kind, [`${kind}:1:2`]), buttons: [] })).split("waits 2h")[1]!.trim();
     expect(Object.fromEntries((["approval", "browser", "question", "crash", "budget", "friend", "job", "finished"] as const).map((k) => [k, words(k)])))
-      .toEqual({ approval: "", browser: "", question: "Later", crash: "Dismiss", budget: "Later", friend: "Later", job: "Dismiss", finished: "Later" });
+      .toEqual({ approval: "", browser: "", question: "Later Tonight Tomorrow Dismiss", crash: "Dismiss", budget: "Later Tonight Tomorrow", friend: "Later Tonight Tomorrow", job: "Dismiss", finished: "Later Tonight Tomorrow Dismiss" });
   });
 });
 

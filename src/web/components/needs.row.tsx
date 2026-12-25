@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { PUT_OFF } from "../../needs/needs.build.ts";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
+import { CardActions, TAP, TAP_SPACE, type CardMenuItem } from "@/components/card.actions.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { useAnswer } from "@/components/approval.parts.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
@@ -35,21 +36,21 @@ const TONIGHT_HOUR = 19;
 /** From this many letters the title and the note of a folded row are cut: about three lines of the narrow column. */
 const FOLD_TITLE = 120;
 const FOLD_DETAIL = 140;
-/** A long option or command wraps inside its button; one word stays 44 px wide on a phone. */
-const WRAP = "h-auto min-h-6 max-w-full py-1 text-left whitespace-normal [overflow-wrap:anywhere] max-sm:min-w-11";
+/** A long option or command wraps inside its button. */
+const WRAP = cn("h-auto min-h-6 max-w-full py-1 text-left whitespace-normal [overflow-wrap:anywhere]", TAP);
 
 const SAY = words(
   {
     answerFor: (title: string) => `Your answer: ${title}`, answer: "Your answer", send: "Send", dismiss: "Dismiss", later: "Later", tonight: "Tonight", tomorrow: "Tomorrow",
     about: (name: string, title: string) => `${name}: ${title}`, justNow: "just now", waits: (ms: number) => `waits ${ago(ms)}`, until: (at: string) => `until ${at}`,
     problem: "Problem", needs: "Needs you", recommended: "recommended", back: "Send back", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
-    more: (n: number) => `${n} more on Tasks`, all: "Show all", less: "Show less",
+    more: (n: number) => `${n} more on Tasks`, all: "Show all", less: "Show less", open: "Open", moreOf: (title: string) => `More actions: ${title}`,
   },
   {
     answerFor: (title) => `Jawaban Anda: ${title}`, answer: "Jawaban Anda", send: "Kirim", dismiss: "Abaikan", later: "Nanti", tonight: "Malam ini", tomorrow: "Besok",
     about: (name, title) => `${name}: ${title}`, justNow: "baru saja", waits: (ms) => `menunggu ${fmtDuration(ms)}`, until: (at) => `sampai ${at}`,
     problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", back: "Kirim balik", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
-    more: (n) => `${fmtInt(n)} lainnya di Tasks`, all: "Tampilkan semua", less: "Ringkas lagi",
+    more: (n) => `${fmtInt(n)} lainnya di Tasks`, all: "Tampilkan semua", less: "Ringkas lagi", open: "Buka", moreOf: (title) => `Aksi lain: ${title}`,
   },
 );
 
@@ -73,13 +74,13 @@ export interface NeedRowProps {
 }
 
 /** His own words as the answer. */
-function OwnAnswer({ id, title, busy, onSend }: { id: number; title: string; busy: boolean; onSend: (answer: string) => void }) {
+function OwnAnswer({ id, title, busy, focus, onSend }: { id: number; title: string; busy: boolean; /** He just asked to write. */ focus: boolean; onSend: (answer: string) => void }) {
   const [text, setText] = useState("");
   const t = SAY();
   return (
-    <form className="flex min-w-0 gap-1.5" onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSend(text.trim()); }}>
-      <Input id={`need-answer-${id}`} aria-label={t.answerFor(title)} value={text} maxLength={ANSWER_MAX} placeholder={t.answer} disabled={busy} className="h-7 flex-1 px-2 text-sm" onChange={(e) => setText(e.target.value)} />
-      <Button type="submit" size="xs" variant="outline" className="h-7" disabled={busy || !text.trim()}>{t.send}</Button>
+    <form className={cn("flex min-w-0 items-center gap-1.5", TAP_SPACE)} onSubmit={(e) => { e.preventDefault(); if (text.trim()) onSend(text.trim()); }}>
+      <Input id={`need-answer-${id}`} autoFocus={focus} aria-label={t.answerFor(title)} value={text} maxLength={ANSWER_MAX} placeholder={t.answer} disabled={busy} className="h-7 flex-1 px-2 text-sm" onChange={(e) => setText(e.target.value)} />
+      <Button type="submit" size="xs" variant="outline" className={TAP} disabled={busy || !text.trim()}>{t.send}</Button>
     </form>
   );
 }
@@ -95,22 +96,15 @@ function BlockingQuestion({ ask }: { ask: NonNullable<NeedRow["ask"]> }) {
   );
 }
 
-/** Tonight and Tomorrow, and Dismiss where the kind allows it. */
-function LaterButtons({ item, now, busy, onPick }: { item: NeedItem; now: number; busy: boolean; onPick: (until: "tonight" | "tomorrow" | "dismiss") => void }) {
-  const [open, setOpen] = useState(false);
+/** Under "⋯": Tonight and Tomorrow below "Later", and Dismiss where the kind allows it. */
+function putOffItems(item: NeedItem, now: number, busy: boolean, onPick: (until: "tonight" | "tomorrow" | "dismiss") => void): CardMenuItem[] {
   const { later, dismiss } = PUT_OFF[item.kind];
   const t = SAY();
   const { title } = sayOf(item);
-  const button = (label: string, onClick: () => void) => <Button key={label} type="button" size="xs" variant="ghost" className="text-muted-foreground" disabled={busy} aria-label={t.about(label, title)} onClick={onClick}>{label}</Button>;
-  if (!later) return dismiss ? button(t.dismiss, () => onPick("dismiss")) : null;
-  if (!open) return button(t.later, () => setOpen(true));
-  return (
-    <span role="group" aria-label={t.about(t.later, title)} className="flex flex-wrap gap-1.5">
-      {new Date(now).getHours() < TONIGHT_HOUR && button(t.tonight, () => onPick("tonight"))}
-      {button(t.tomorrow, () => onPick("tomorrow"))}
-      {dismiss && button(t.dismiss, () => onPick("dismiss"))}
-    </span>
-  );
+  const entry = (label: string, until: "tonight" | "tomorrow" | "dismiss"): CardMenuItem => ({ label, name: t.about(label, title), disabled: busy, onClick: () => onPick(until) });
+  const times = later ? [...(new Date(now).getHours() < TONIGHT_HOUR ? [entry(t.tonight, "tonight")] : []), entry(t.tomorrow, "tomorrow")] : [];
+  if (times[0]) times[0] = { ...times[0], heading: t.later };
+  return dismiss ? [...times, entry(t.dismiss, "dismiss")] : times;
 }
 
 /** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
@@ -126,9 +120,9 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   /** The note of an open Send back box; Esc closes the box and keeps it in `kept`. */
   const [back, setBack] = useState<string | null>(null);
   const [kept, setKept] = useState("");
-  const backButton = useRef<HTMLButtonElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
-  useEffect(() => { if (back === null && refocus.current) { refocus.current = false; backButton.current?.focus(); } }, [back]);
+  useEffect(() => { if (back === null && refocus.current) { refocus.current = false; moreButton.current?.focus(); } }, [back]);
   const busy = item.keys.some((k) => actions.busy.has(k));
   const batch = useCardPager(tasks ?? []);
   const meta = [who, now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
@@ -140,22 +134,42 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     onLeave?.();
   };
   const title = row.title ?? said.title;
-  const go = link &&<a href={link.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-w-11")} aria-label={t.about(link.label, title)}>{link.label}</a>;
-  const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={said.title} busy={busy} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
+  // The title opens it. A link that says more than "Open" (Take over, Open terminal) keeps its words: as the main action, or under "⋯" beside answers.
+  const named = link && link.label !== t.open ? link : undefined;
+  const namedMain = named && !row.buttons.length && !row.ask;
+  const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={said.title} busy={busy} focus={writing} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
   const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
   const asking = useNeedAsk({ item, title, detail: row.what ?? said.detail, chats, open, readOnly, onLeave });
-  const long = !!fold &&(title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
+  const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
   const cut = long && !whole && "line-clamp-3";
   const close = row.buttons.find((b) => b.act.kind === "close");
   const swipe: SwipeActs = busy ? {} : {
     ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
     ...(close && { done: () => actions.act(item, close.act, requests) }),
   };
+  const main = [
+    ...row.buttons.map((b) => b.twice ? (
+      <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
+    ) : (
+      <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={WRAP} disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
+        {b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
+      </Button>
+    )),
+    ...(namedMain ? [<a key="link" href={named.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)} aria-label={t.about(named.label, title)}>{named.label}</a>] : []),
+  ];
+  const more: CardMenuItem[] = [
+    ...(row.back !== undefined && back === null ? [{ label: t.back, disabled: busy, onClick: () => setBack(kept) }] : []),
+    ...(tasks && tasks.length > 1 ? [{ label: showing ? t.hide : t.show, onClick: () => setShowing((s) => !s) }] : []),
+    ...(tasks?.length === 1 ? [{ label: t.show, href: taskHref(`T-${tasks[0]!.id}`), onClick: onLeave }] : []),
+    ...(field && !field.open && !writing ? [{ label: t.write, onClick: () => setWriting(true) }] : []),
+    ...(named && !namedMain ? [{ label: named.label, name: t.about(named.label, title), href: named.href, onClick: leave }] : []),
+    ...putOffItems(item, now, busy, (until) => actions.later(item, until)),
+  ];
   const body = (
     <div className="flex min-w-0 items-start gap-2">
       <LiveDot tone={item.tone} label={item.tone === "danger" ? t.problem : t.needs} pulse={false} className="mt-1.5" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className={cn("text-sm font-medium [overflow-wrap:anywhere]", cut)}>{readOnly && link ? <a href={link.href} onClick={leave} className="hover:underline focus-ring">{title}</a> : title}</p>
+        <p className={cn("text-sm font-medium [overflow-wrap:anywhere]", cut)}>{link ? <a href={link.href} onClick={leave} className={cn("inline-block rounded-sm hover:underline focus-ring", TAP)}>{title}</a> : title}</p>
         <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">
           {animal && <span aria-hidden="true" className="mr-1 inline-flex align-text-bottom"><ManagerAvatar animal={animal} size={14} /></span>}{meta}
         </p>
@@ -165,24 +179,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
         {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
         {!row.buttons.length && own}
-        {!readOnly && (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {row.buttons.map((b) => b.twice ? (
-              <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
-            ) : (
-              <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={WRAP} disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
-                {b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
-              </Button>
-            ))}
-            {row.back !== undefined && back === null && <Button ref={backButton} type="button" size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{t.back}</Button>}
-            {tasks && tasks.length > 1 && <Button type="button" size="xs" variant="outline" aria-expanded={showing} onClick={() => setShowing((s) => !s)}>{showing ? t.hide : t.show}</Button>}
-            {tasks?.length === 1 && <a href={taskHref(`T-${tasks[0]!.id}`)} onClick={onLeave} className={buttonVariants({ size: "xs", variant: "outline" })}>{t.show}</a>}
-            {field && !field.open && !writing && <Button type="button" size="xs" variant="outline" onClick={() => setWriting(true)}>{t.write}</Button>}
-            {asking.button}
-            {go}
-            <LaterButtons item={item} now={now} busy={busy} onPick={(until) => actions.later(item, until)} />
-          </div>
-        )}
+        {!readOnly && <CardActions main={main.length > 0 && main} ask={asking.button} more={more} moreLabel={t.moreOf(title)} moreRef={moreButton} />}
         {!readOnly && row.back !== undefined && back !== null && (
           <SendBackForm size="xs" note={back} onNote={setBack} busy={busy} onSend={(note) => actions.act(item, { kind: "back", task: row.back!, note })}
             onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} onCancel={() => { setKept(""); refocus.current = true; setBack(null); }} />

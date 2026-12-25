@@ -39,7 +39,7 @@ describe("Reminders", () => {
     expect(out).toContain('aria-label="Mark done: Pay the server"');
     expect(out).toContain('aria-label="Snooze: Pay the server"');
     expect(out).not.toContain("Global");
-    expect(out).toContain("max-sm:h-11");
+    expect(out).toContain("max-sm:after:absolute");
   });
   test("a running job says for how long; a job to come says its last result, with no alarm or Run again: Needs you has that", () => {
     const jobs = [job("j1"), job("j2"), job("j3", { nextDueAt: at(19) })];

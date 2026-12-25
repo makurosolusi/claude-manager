@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { InlineCode } from "@/components/inline.code.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -31,10 +32,11 @@ export interface EmptyStateProps {
 }
 
 /** One empty-state button: a link when it has `href`, else a button. */
-function ActionButton({ action, variant, className }: { action: EmptyAction; variant?: "default" | "outline"; className?: string }) {
+function ActionButton({ action, page, variant, className }: { action: EmptyAction; page: boolean; variant?: "default" | "outline"; className?: string }) {
+  const look = cn(!page && TAP, className);
   return action.href
-    ? <a href={action.href} className={cn(buttonVariants({ size: "sm", variant }), className)}>{action.label}</a>
-    : <Button type="button" size="sm" variant={variant} className={className} onClick={action.onClick}>{action.label}</Button>;
+    ? <a href={action.href} className={cn(buttonVariants({ size: page ? "sm" : "xs", variant }), look)}>{action.label}</a>
+    : <Button type="button" size={page ? "sm" : "xs"} variant={variant} className={look} onClick={action.onClick}>{action.label}</Button>;
 }
 
 /** Empty state everywhere: a bot face or icon, a title, one line, a primary and optional secondary action, and example chips. */
@@ -42,12 +44,12 @@ export function EmptyState({ title, line, bot, icon: Icon, action, secondary, ex
   const page = size === "page";
   const actions = secondary
     ? (
-      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-        {action && <ActionButton action={action} />}
-        <ActionButton action={secondary} variant="outline" />
+      <div className={cn("mt-2 flex flex-wrap items-center justify-center gap-2", !page && TAP_ROW)}>
+        {action && <ActionButton page={page} action={action} />}
+        <ActionButton page={page} action={secondary} variant="outline" />
       </div>
     )
-    : action && <ActionButton action={action} className="mt-2" />;
+    : action && <ActionButton page={page} action={action} className={cn("mt-2", !page && TAP_SPACE)} />;
   return (
     // A group, and its title a line: an empty place is no stop in a screen reader's lists of areas and headings.
     <div role="group" aria-label={title} className={cn("flex flex-col items-center gap-2 text-center", page ? "rounded-lg border border-dashed px-6 py-10 sm:py-14" : "px-4 py-6", className)}>
@@ -57,10 +59,10 @@ export function EmptyState({ title, line, bot, icon: Icon, action, secondary, ex
       {line && <p className="max-w-prose text-[13px] text-muted-foreground"><InlineCode text={line} /></p>}
       {actions}
       {examples && examples.length > 0 && (
-        <ul aria-label={SAY().examples}className="mt-1 flex max-w-full flex-wrap justify-center gap-1.5">
+        <ul aria-label={SAY().examples} className={cn("mt-1 flex max-w-full flex-wrap justify-center gap-1.5", !page && TAP_ROW)}>
           {examples.map((ex) => (
             <li key={ex.label} className="min-w-0">
-              <button type="button" onClick={ex.onClick} className="focus-ring inline-flex max-w-full items-center rounded-full border bg-background px-3 py-1 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)">
+              <button type="button" onClick={ex.onClick} className={cn("focus-ring inline-flex max-w-full items-center rounded-full border bg-background text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground motion-safe:transition-colors motion-safe:duration-(--motion-press)", page ? "px-3 py-1 max-sm:min-h-touch" : cn("px-2 py-0.5", TAP))}>
                 {ex.label}
               </button>
             </li>

@@ -3,7 +3,9 @@ import type { ScheduleSuggestion, Suggestion, SuggestionAct } from "../../habits
 import type { JobDone } from "@/components/job.form.tsx";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
+import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { getJson } from "@/lib/api.client.ts";
@@ -59,9 +61,9 @@ export function SuggestionView({ s, busy, problem, onYes, onNo }: { s: Suggestio
   return (
     <section aria-label={SAY().region}data-drive="owner" className="flex min-w-0 flex-col gap-1.5 px-1">
       <p className="text-xs break-words text-muted-foreground">{text}</p>
-      <div className="flex flex-wrap gap-1.5">
-        <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={busy} onClick={onYes}>{yes}</Button>
-        <Button type="button" size="xs" variant="ghost" className="max-sm:h-11" disabled={busy} onClick={onNo}>{SAY().no}</Button>
+      <div className={cn("flex flex-wrap gap-1.5", TAP_ROW)}>
+        <Button type="button" size="xs" variant="outline" className={TAP} disabled={busy} onClick={onYes}>{yes}</Button>
+        <Button type="button" size="xs" variant="ghost" className={TAP} disabled={busy} onClick={onNo}>{SAY().no}</Button>
       </div>
       {problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{problem}</p>}
     </section>

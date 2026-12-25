@@ -52,7 +52,8 @@ function mount(it: NeedItem, over: { chats?: ManagerRow[]; open?: string; readOn
   draw(it);
   const nodes = () => all(box as unknown as Node);
   const buttons = () => nodes().filter((n) => n.nodeName === "BUTTON");
-  const find = (label: string) => buttons().find((n) => n.textContent === label);
+  // By its words, or by its title when it is an icon alone (Ask).
+  const find = (label: string) => buttons().find((n) => n.textContent === label || n.attributes?.get("title") === label);
   const press = (label: string) => {
     const b = find(label);
     if (!b) throw new Error(`no button "${label}" in: ${box.textContent}`);

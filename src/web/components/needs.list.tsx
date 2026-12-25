@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { backAt, ClosedLine, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { AcceptAllButton } from "@/components/needs.all.tsx";
 import { NeedRowView } from "@/components/needs.row.tsx";
@@ -11,6 +12,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { cardCount, CountMark, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
@@ -56,7 +58,7 @@ export function LaterList({ later, items = [], actions, readOnly }: { later: num
           return (
             <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{title} <span className="text-muted-foreground">{t.back(backAt(p.until))}</span></span>
-              {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={t.bringBackNamed(title)} onClick={() => actions.back(p.keys)}>{t.bringBack}</Button>}
+              {!readOnly && <Button type="button" size="xs" variant="outline" className={cn(TAP, TAP_SPACE)} disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={t.bringBackNamed(title)} onClick={() => actions.back(p.keys)}>{t.bringBack}</Button>}
             </li>
           );
         })}

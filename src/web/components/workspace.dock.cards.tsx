@@ -1,6 +1,7 @@
 import type { DragEvent, ReactNode } from "react";
 import { ChevronRight, GripVertical } from "lucide-react";
 import { ExpandButton } from "@/components/dock.expand.tsx";
+import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -137,9 +138,9 @@ export function DockCard({ id, title, count, meta, head, action, collapsed, onTo
 export function StaleNote({ what, facts, onRetry }: { what: string; facts: Pick<DockFacts, "fail" | "okAt">; onRetry: () => void }) {
   if (!facts.fail || facts.fail.offline) return null;
   return (
-    <div role="alert" title={facts.fail.message} className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
+    <div role="alert" title={facts.fail.message} className={cn("flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg", TAP_ROW)}>
       <span>{SAY().stale(what, !!facts.okAt)}</span>
-      <Button size="xs" variant="outline" className="max-sm:h-11" onClick={onRetry}>{SAY().retry}</Button>
+      <Button size="xs" variant="outline" className={TAP} onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );
 }

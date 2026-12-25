@@ -12,7 +12,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { compact: "Compact chats", show: "Show chats", chats: "Chats", chatsIn: (name: string) => `Chats in ${name}`, newChat: "New chat", archived: "Archived" },
-  { compact: "Ringkaskan chat", show: "Tampilkan chat", chats: "Chat", chatsIn: (name) => `Chat di ${name}`, newChat: "Chat baru", archived: "Arsip" },
+  { compact: "Ringkaskan chat", show: "Tampilkan chat", chats: "Chat", chatsIn: (name) => `Chat di ${name}`, newChat: "Chat baru", archived: "Archive" },
 );
 
 /** Each entry is a 36 px square (44 px on phones), so nothing in the 52 px column can overlap or cut. */

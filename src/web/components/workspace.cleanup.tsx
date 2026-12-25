@@ -14,7 +14,7 @@ const SAY = words(
   },
   {
     unused: (n) => `Tidak dipakai ${n} hari`, count: (n) => `${fmtInt(n)} chat`, countFailed: (why) => `Chat tidak bisa dihitung: ${why}`, archiveFailed: (why) => `Chat tidak bisa diarsipkan: ${why}`,
-    title: (project) => `Arsipkan chat lama${project ? ` di ${project}` : ""}`, about: "Chat yang terbuka dan disematkan tetap ada. Yang lain bisa dipulihkan dari Arsip.", close: "Tutup",
+    title: (project) => `Archive chat lama${project ? ` di ${project}` : ""}`, about: "Chat yang terbuka dan disematkan tetap ada. Yang lain bisa dipulihkan dari Archive.", close: "Tutup",
   },
 );
 

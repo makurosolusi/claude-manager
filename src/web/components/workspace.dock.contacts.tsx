@@ -2,6 +2,7 @@ import { useState, type MouseEvent } from "react";
 import { AtSign, Ellipsis } from "lucide-react";
 import { newestWith } from "@/components/inbox.new.tsx";
 import { ContactOff } from "@/components/messages.off.tsx";
+import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
@@ -47,7 +48,7 @@ const SAY = words(
 const MANAGERS_SHOWN = 3;
 /** Someone seen within this time counts as recently active. */
 export const RECENT_MS = 24 * 3_600_000;
-const BTN = "max-sm:h-11";
+const BTN = TAP;
 const LINE = "flex min-h-7 min-w-0 items-center gap-1.5 max-sm:min-h-11";
 
 /** Where "Message <name>" goes: the newest conversation with that manager, else a new message with it chosen. */
@@ -105,7 +106,7 @@ function ContactManagers({ projects, device, link, canMention, conversations }: 
                   : <div className={cn(LINE, "flex-1")}>{body}</div>}
                 {link && canMention && (
                   <button type="button" title={t.mention} aria-label={t.mentionOf(name)} onClick={(e) => mention(e, mentionInsert(m, project))}
-                    className={cn("inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground max-sm:size-11", FOCUS)}>
+                    className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground", TAP, FOCUS)}>
                     <AtSign aria-hidden className="size-3.5" />
                   </button>
                 )}
@@ -149,15 +150,15 @@ export function ContactRow({ contact: c, now, myProjects = [], hidden = [], conv
           ? <button type="button" aria-label={t.write(c.name)} title={t.write(c.name)} onClick={(e) => { closeDrawer(e); openPeopleChat(c.deviceId); }} className={cn(name, "min-h-7 rounded-sm hover:underline max-sm:min-h-11", FOCUS)}>{c.name}</button>
           : <span title={c.name} className={cn(name, "py-1.5")}>{c.name}</span>}
         {pending ? (
-          <span className="flex gap-2">
-            <Button size="sm" className={BTN} disabled={busy} aria-label={t.acceptOf(c.name)} onClick={() => onAct(t.doAccept, () => acceptDevice(c.deviceId))}>{t.accept}</Button>
-            <Button size="sm" variant="outline" className={BTN} disabled={busy} aria-label={t.declineOf(c.name)} onClick={() => onAct(t.doDecline, () => unlinkDevice(c.deviceId))}>{t.decline}</Button>
+          <span className={cn("flex gap-2", TAP_ROW)}>
+            <Button size="xs" className={BTN} disabled={busy} aria-label={t.acceptOf(c.name)} onClick={() => onAct(t.doAccept, () => acceptDevice(c.deviceId))}>{t.accept}</Button>
+            <Button size="xs" variant="ghost" className={BTN} disabled={busy} aria-label={t.declineOf(c.name)} onClick={() => onAct(t.doDecline, () => unlinkDevice(c.deviceId))}>{t.decline}</Button>
           </span>
         ) : (
           <>
             {c.blocked && <Button size="xs" variant="outline" className={BTN} disabled={busy} aria-label={t.unblockOf(c.name)} onClick={() => onAct(t.doUnblock, () => setBlocked(c.deviceId, false))}>{t.unblock}</Button>}
             <Popover label={t.about(c.name)} align="end"
-              trigger={(p) => <Button size="icon-xs" variant="ghost" className="text-muted-foreground max-sm:size-11" aria-label={t.bothOf(c.name)} title={t.both} {...p}><Ellipsis aria-hidden /></Button>}>
+              trigger={(p) => <Button size="icon-xs" variant="ghost" className={cn("text-muted-foreground max-sm:ml-1", TAP)} aria-label={t.bothOf(c.name)} title={t.both} {...p}><Ellipsis aria-hidden /></Button>}>
               <div className="flex w-64 max-w-full flex-col gap-1 p-3 text-xs">
                 <ContactManagers projects={c.projects} device={c.name} link={reachable} canMention={canMention} conversations={conversations} />
                 <fieldset className="flex min-w-0 flex-col gap-0.5" disabled={busy}>

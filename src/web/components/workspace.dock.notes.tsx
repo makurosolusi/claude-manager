@@ -8,6 +8,7 @@ import { NoteKindIcon } from "@/components/notes.filter.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { ShowMore, SHOW_MORE_PANEL, SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { cardCount, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -133,7 +134,7 @@ function NotesBody({ read, nameOf, size, onOpen = openNotesPanel }: { read: Note
   const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {data?.items.length !== 0 && <Button size="sm" variant="ghost" onClick={() => void create()} disabled={creating} className="self-start text-muted-foreground max-sm:h-11"><Plus aria-hidden />{creating ? t.starting : t.create}</Button>}
+      {data?.items.length !== 0 && <Button size="xs" variant="ghost" onClick={() => void create()} disabled={creating} className={cn("self-start text-muted-foreground", TAP, TAP_SPACE)}><Plus aria-hidden />{creating ? t.starting : t.create}</Button>}
       {problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{problem}</p>}
       <StaleNote what={t.stale} facts={read} onRetry={() => void read.reload()} />
       {!data && !read.fail && <Skeleton label={t.loading}className="h-10" />}
