@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { historyProblem, recordHistory } from "../src/toolbox/toolbox.history.state.ts";
-import { toolboxHost } from "../src/toolbox/toolbox.host.ts";
+import { TOOLBOX_STOP_TIMEOUT_MS, toolboxHost } from "../src/toolbox/toolbox.host.ts";
 import { readRuns, runsDir } from "../src/toolbox/toolbox.runs.ts";
 import type { ToolRunInput, ToolRunResult } from "../src/toolbox/toolbox.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -14,7 +14,7 @@ let calls: ToolRunInput[] = [];
 let output = "hi";
 let hold: Promise<void> | undefined;
 
-const ran = (stdout: string): ToolRunResult => ({ kind: "ran", exitCode: 0, stdout, stderr: "", truncated: false, timedOut: false, ms: 1, survivors: [] });
+const ran = (stdout: string, survivors: number[] = []): ToolRunResult => ({ kind: "ran", exitCode: 0, stdout, stderr: "", truncated: false, timedOut: false, ms: 1, survivors });
 const fakeRun = async (input: ToolRunInput): Promise<ToolRunResult> => {
   calls.push(input);
   await hold;
@@ -174,7 +174,7 @@ describe("a refusal says whether the tool had started", () => {
 
 test("processes that would not end are logged, recorded and told, also when a test ends in a refusal", async () => {
   const log: string[] = [];
-  const stubborn = (testMs?: number) => toolboxHost({ log: (l) => void log.push(l), testMs, run: async () => (await hold, { ...ran("hi"), kind: "ran", survivors: [991, 992] }) });
+  const stubborn = (testMs?: number) => toolboxHost({ log: (l) => void log.push(l), testMs, run: async () => (await hold, ran("hi", [991, 992])) });
   makeTool("t1", { cwd, cases: [1, 2].map(() => ({ args: ["hi"], exit: 0, stdout: ["hi"] })) });
   const testIt = (h: typeof host) => {
     permit(["test", "t1"], cwd);
@@ -214,6 +214,24 @@ test("2 runs per session and 4 overall, no queue", async () => {
   await Promise.all(going);
   await host.settled();
   expect(codeLeft()).toEqual([]);
+});
+
+test("a run that never ends does not hold up the stop of the host", async () => {
+  makeTool("t1", { cwd });
+  const gate = Promise.withResolvers<void>();
+  hold = gate.promise;
+  const log: string[] = [];
+  const stuck = toolboxHost({ log: (l) => void log.push(l), run: fakeRun });
+  permit(words(), cwd);
+  const reply = stuck.handlers["tools.run"]({ argv: words(), cwd }, open);
+  while (!calls.length) await Bun.sleep(5);
+  stuck.dispose();
+  const waited = await Promise.race([stuck.settled(20).then(() => "went on"), Bun.sleep(1000).then(() => "still waits")]);
+  gate.resolve();
+  await reply;
+  expect(waited).toBe("went on");
+  expect(log.join("\n")).toContain("did not end within 20 ms");
+  expect(TOOLBOX_STOP_TIMEOUT_MS).toBe(3_000);
 });
 
 test("a stream the runner cut shows no tail, also when masking made room for it", async () => {

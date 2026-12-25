@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { within } from "../host/chat.lines.ts";
 import type { HandlerContext } from "../host/host.socket.ts";
 import { endLeftBehind, removeMark } from "./confine.survivors.ts";
 import { appendEvent } from "./store.history.ts";
@@ -18,6 +19,7 @@ import { appendRun, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, run
 const MAX_RUNS = 4;
 const MAX_RUNS_PER_SESSION = 2;
 const TEST_MS = 600_000;
+export const TOOLBOX_STOP_TIMEOUT_MS = 3_000;
 
 export interface ToolboxHostDeps {
   log: (line: string) => void;
@@ -139,7 +141,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
           removeRunCode(runDir);
         }
       } catch (err) {
-        log(`toolbox: run ${runId}: could not clean its folder:${(err as Error).message}`);
+        log(`toolbox: run ${runId}: could not clean its folder: ${(err as Error).message}`);
       }
       active.delete(runId);
       done.resolve();
@@ -199,7 +201,14 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
       stopping = true;
       for (const r of active.values()) r.abort.abort();
     },
-    /** Resolves once the runs in flight and those of a crashed host have been cleaned up. */
-    settled: async (): Promise<void> => void (await Promise.all([recovered, ...[...active.values()].map((r) => r.done.promise)])),
+    /**
+     * Resolves once the runs in flight and those of a crashed host have been cleaned up, at the latest after `ms`:
+     * `dispose` has already killed them, and a stop or handoff, with every chat, must not wait for one that will not end.
+     * Its mark stays saved, so the next host ends it.
+     */
+    async settled(ms = TOOLBOX_STOP_TIMEOUT_MS): Promise<void> {
+      const done = Promise.all([recovered, ...[...active.values()].map((r) => r.done.promise)]);
+      if ((await within(done, ms)) === "timeout") log(`toolbox: runs did not end within ${ms} ms; left for the next host`);
+    },
   };
 }
