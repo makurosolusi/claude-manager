@@ -1,5 +1,5 @@
 import { words } from "../../lang/lang.ts";
-import type { ManagerRow }from "../../server/managers.types.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 import type { NeedsState } from "./needs.store.ts";
 import { isWorking } from "./workspace.sidebar.model.ts";
 

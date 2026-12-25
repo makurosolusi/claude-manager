@@ -21,7 +21,7 @@ export function ContextBar({ used, window, size = "sm", stacked }: { used: numbe
         aria-valuemax={100}
         aria-valuenow={Math.min(pct, 100)}
         aria-valuetext={LIVE_SAY().usedPct(pct)}
-        className={cn("overflow-hidden rounded-full bg-muted", stacked ? "w-full" : "flex-1",size === "sm" ? "h-1.5" : "h-2")}
+        className={cn("overflow-hidden rounded-full bg-muted", stacked ? "w-full" : "flex-1", size === "sm" ? "h-1.5" : "h-2")}
       >
         <div className={cn("h-full rounded-full", tone.dot)} style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>

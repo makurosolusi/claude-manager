@@ -4,6 +4,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { LiveSession } from "../src/server/dashboard.types.ts";
 import { liveColumns } from "../src/web/components/live.columns.tsx";
 import { ContinueCell, type Outside } from "../src/web/components/live.outside.tsx";
+import { OtherSessions, type OtherRow } from "../src/web/components/managers.others.tsx";
 import { SessionCell } from "../src/web/components/session.cell.tsx";
 import { SessionStatusBadge } from "../src/web/components/status.badge.tsx";
 import { OverviewTable, WorkOverviewPage } from "../src/web/components/work.overview.page.tsx";
@@ -60,6 +61,14 @@ describe("Work overview tab", () => {
 });
 
 describe("Live sessions tab", () => {
+  test("the card for sessions outside the dashboard names an untitled one like the table", () => {
+    setCurrentLang("id");
+    const other = { sessionId: "99999999-aaaa", title: null, cwd: "/a/b", lastTs: new Date(NOW).toISOString(), continueOptions: ["resume"] } as unknown as OtherRow;
+    const html = renderToStaticMarkup(<OtherSessions others={[other]} canWrite={false} busyId={null} fail={null} onContinue={() => {}} />);
+    expect(html).toContain("Sesi tanpa judul 99999999");
+    expect(html).not.toContain("Untitled session");
+  });
+
   test("in Indonesian no English label is left", () => {
     setCurrentLang("id");
     const html = draw();

@@ -26,7 +26,7 @@ import { useNeeds } from "@/lib/needs.store.ts";
 import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
 import type { ManagersLive } from "@/lib/managers.live.ts";
 import { useRowActions } from "@/lib/managers.row.use.ts";
-import { unifiedRows,type UnifiedRow } from "@/lib/managers.unified.ts";
+import { unifiedRows, type UnifiedRow } from "@/lib/managers.unified.ts";
 import { useNow } from "@/lib/now.ts";
 import { useSelfWork } from "@/lib/selfwork.ts";
 
