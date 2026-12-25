@@ -46,11 +46,11 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   const chosen = useTopicFocus(m.id);
   const focus = d.board.board?.topics?.find((t) => t.id === chosen);
   const showAll = () => focusTopic(m.id, null);
-  // Sending a message shows the whole chat again.
+  // Sending a message shows the whole chat again, and ends the offer to go back.
   const sends = useRef({ chat: m.id, keys: new Set(out.pending.map((p) => p.key)) });
   useEffect(() => {
     const before = sends.current;
-    if (before.chat === m.id && out.pending.some((p) => !before.keys.has(p.key))) showAll();
+    if (before.chat === m.id && out.pending.some((p) => !before.keys.has(p.key))) { showAll(); d.locator.clearNote(); }
     sends.current = { chat: m.id, keys: new Set(out.pending.map((p) => p.key)) };
   }, [m.id, out.pending]);
   useEffect(() => {

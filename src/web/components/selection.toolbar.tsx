@@ -3,6 +3,9 @@ import { FilePlus2, ListPlus, MessageCircleQuestion, Quote } from "lucide-react"
 import { Toast, type ToastAction } from "@/components/toaster.tsx";
 import { openNotesPanel } from "@/lib/notes.float.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { focusComposer } from "@/components/workspace.composer.tsx";
+import { setReply } from "@/lib/chat.reply.ts";
+import { setFocusPick } from "@/lib/companion.focus.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { createNote, getNote, listNotes, saveNote } from "@/lib/notes.client.ts";
 import { askMessage, CHAT_QUOTE_INTRO, clipSourceLine, clippingBody, CLIPPINGS_TITLE, copySelection, quoteInsert, QUOTE_EVENT, readCopyOnSelect, taskDraft } from "@/lib/selection.actions.ts";
@@ -34,6 +37,15 @@ export const toComposer = (text: string, intro?: string): boolean => {
   return has;
 };
 
+/** A selection inside one message becomes a reply to that part of it; false, with nothing set, for any other. */
+export function replyToPart(chat: string, text: string, ends: readonly (Node | null)[]): boolean {
+  const [row, other] = ends.map((n) => (n && ("closest" in n ? (n as Element) : n.parentElement))?.closest("li[data-reply]"));
+  if (!row || row !== other) return false;
+  setReply(chat, { id: row.getAttribute("data-reply")!, mine: row.hasAttribute("data-mine"), at: row.getAttribute("data-at"), text, part: text });
+  setFocusPick(null); // or what he points at would say it a second time
+  return true;
+}
+
 /** Appends the quote to the project's Clippings note, creating it first; resolves with that note's id. */
 async function saveClipping(text: string, project: string, source: string): Promise<string> {
   const line = clipSourceLine(source, project, new Date(), GLOBAL_PROJECT);
@@ -62,7 +74,15 @@ export function SelectionToolbar({ chat, root }: Props) {
   const done = (s: Say) => { setSay(s); hide(); getSelection()?.removeAllRanges(); };
   const fail = (what: string) => (e: unknown) => setSay({ tone: "danger", text: `${what}: ${whyOf(e)}` });
   const intro = selection?.source === "chat" ? CHAT_QUOTE_INTRO : undefined;
-  const quote = () => { if (toComposer(text, intro)) hide(); else setSay({ tone: "info", text: "Open a chat to quote into it." }); };
+  const quote = () => {
+    const s = getSelection();
+    if (chat && selection?.source === "chat" && s && replyToPart(chat, text, [s.anchorNode, s.focusNode])) {
+      focusComposer();
+      hide();
+      s.removeAllRanges();
+    } else if (toComposer(text, intro)) hide();
+    else setSay({ tone: "info", text: "Open a chat to quote into it." });
+  };
   const project = root ?? GLOBAL_PROJECT;
   const note = () => { saveClipping(text, project, selection?.source ?? "").then((id) => done({ tone: "success", text: `Saved to ${CLIPPINGS_TITLE}`, action: { label: "Open", onClick: () => openNotesPanel(id) } }), fail("Could not save to Notes")); };
   return (
