@@ -150,6 +150,23 @@ export function flyFrom(el: HTMLElement, from: DOMRect | null, o: { scale?: bool
   el.animate([{ transformOrigin: "0 0", transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)${scale}` }, { transformOrigin: "0 0", transform: "none" }], { duration: ms, easing: easing() });
 }
 
+/** Where `el` can be seen, to fly from: null when it is not drawn, off screen, or scrolled out of a box around it. */
+export function shownRect(el: Element | null | undefined): DOMRect | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return null;
+  let top = 0, left = 0, bottom = innerHeight, right = innerWidth;
+  for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+    if (!/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) continue;
+    const c = p.getBoundingClientRect();
+    top = Math.max(top, c.top);
+    left = Math.max(left, c.left);
+    bottom = Math.min(bottom, c.bottom);
+    right = Math.min(right, c.right);
+  }
+  return r.bottom > top && r.top < bottom && r.right > left && r.left < right ? r : null;
+}
+
 const origins = new Map<string, { rect: DOMRect; until: number }>();
 /** Remembers where something is about to leave from, for the place that draws it next. */
 export function setOrigin(name: string, rect: DOMRect): void {

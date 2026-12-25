@@ -1,8 +1,10 @@
-import { createContext, useContext, useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Portal } from "@/components/ui/portal.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { dockCardDomId } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { flyFrom, shownRect } from "@/lib/move.ts";
 import { Z } from "@/lib/layers.ts";
 import { layerTakesEscape } from "@/lib/lightbox.keys.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
@@ -54,10 +56,15 @@ export function OverlayFrame({ id, title, onClose, actions, children }: { id: Do
     // Back to the button that opened it (the card keeps its place in the dock).
     return () => document.getElementById(expandButtonId(id))?.focus();
   }, [id]);
+  // It grows out of its card in the dock.
+  const grow = useCallback((dialog: HTMLDivElement | null) => {
+    if (dialog) flyFrom(dialog, shownRect(document.getElementById(dockCardDomId(id))), { scale: true });
+  }, [id]);
   return (
     <LayerContext.Provider value={{ close: onClose }}>
       <div className={`fixed inset-0 ${Z.overlay} bg-black/50`} onClick={onClose} aria-hidden />
       <div
+        ref={grow}
         role="dialog" aria-modal="true" aria-label={SAY().expanded(title)}
         onKeyDown={(e) => { if (layerTakesEscape(e)) { e.preventDefault(); closeNow.current(); } else trapTab(e, e.currentTarget); }}
         className={`fixed inset-3 ${Z.overlay} flex flex-col rounded-xl border bg-background shadow-xl sm:inset-8`}

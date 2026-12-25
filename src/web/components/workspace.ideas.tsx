@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Ellipsis, Lightbulb } from "lucide-react";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeMenu, FOCUS, MENU_ITEM } from "@/components/workspace.header.tsx";
+import { flyFrom, shownRect } from "@/lib/move.ts";
 import { fromPortal, IdeaEditor, pictureUrl, readEdit, writeEdit, type Editing } from "@/components/workspace.ideas.edit.tsx";
 import { BTN, FIELD } from "@/components/workspace.ideas.styles.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
@@ -198,6 +200,14 @@ export function IdeasPanel({ list, box, act, readOnly, onDeleted, onBoth }: { li
   );
 }
 
+export interface SeenIdeas { root: string; ids: Set<string> }
+
+/** Whether `list` holds an idea that `seen` did not, for the same project: never on the first list, nor for one restored. */
+export function ideaAdded(seen: SeenIdeas | null, root: string, list: IdeaList): { added: boolean; next: SeenIdeas } {
+  const ids = [...list.open, ...list.discussed, ...list.deleted].map((i) => i.id);
+  return { added: seen?.root === root && ids.some((id) => !seen.ids.has(id)), next: { root, ids: new Set(ids) } };
+}
+
 /** Nothing at all while there is no idea and nothing to say, so a box without ideas looks as before. */
 export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean }) {
   const t = SAY();
@@ -207,6 +217,13 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   const [error, setError] = useState<string | null>(null);
   const [both, setBoth] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const seen = useRef<SeenIdeas | null>(null);
+  useLayoutEffect(() => {
+    if (!list) return;
+    const { added, next } = ideaAdded(seen.current, box.root, list);
+    seen.current = next;
+    if (added && toggle.current) flyFrom(toggle.current, shownRect(document.getElementById(COMPOSER_ID)));
+  }, [list, box.root]);
   const closeToast = useCallback(() => setDeleted(null), []);
   /** "Discuss now" was pressed in the list: it closes once the idea is in the box, and stays when that failed. */
   const [discussing, setDiscussing] = useState(false);
