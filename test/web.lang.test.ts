@@ -220,7 +220,24 @@ const DONE: readonly string[] = [
   "components/pager.tsx",
   "components/paginated.list.tsx",
   "components/panel.section.tsx",
+  "components/peers.add.menu.tsx",
+  "components/peers.chat.file.tsx",
+  "components/peers.contact.card.tsx",
+  "components/peers.contact.detail.tsx",
+  "components/peers.invite.list.tsx",
+  "components/peers.invite.tsx",
+  "components/peers.me.detail.tsx",
+  "components/peers.projects.tsx",
+  "components/people.bubble.tsx",
+  "components/people.composer.tsx",
+  "components/people.file.tsx",
+  "components/people.float.tsx",
+  "components/people.header.tsx",
   "components/people.list.tsx",
+  "components/people.menu.tsx",
+  "components/people.notice.tsx",
+  "components/people.preview.tsx",
+  "components/people.thread.tsx",
   "components/people.view.tsx",
   "components/pointing.chip.tsx",
   "components/policy.authority.scope.tsx",
@@ -655,6 +672,10 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 const ALLOWED: Record<string, readonly string[]> = {
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
+  // A unit, the same in both languages.
+  "components/peers.chat.file.tsx": ["9 KiB"],
+  // A scroll margin for the observer, never shown.
+  "components/people.file.tsx": ["400px 0px"],
   // A CSS media query, never shown.
   "components/browser.history.detail.tsx": ["not all and (min-width: 64rem)"],
   // Status words the code compares (shown through `status` in the table), and the name of the hash.
@@ -716,7 +737,7 @@ async function allPairs(): Promise<Pair[]> {
   return TABLES.flatMap(({ en, id }, i) => pairs(en, id, `table ${i} (${Object.keys(en as object).slice(0, 3).join(", ")})`));
 }
 /** English words the guard stops by accident ("repair" has "pair"; a pressed keyboard key is no secret key); their Indonesian names are ordinary. */
-const BY_ACCIDENT = /repair|pressed a key/gi;
+const BY_ACCIDENT = /repair|pressed a key|arrow keys/gi;
 const guards = { "the dashboard's guard": RISKY_NAME, "the browser's held clicks": RISKY_RE };
 const looser = ({ en, id }: Pick<Pair, "en" | "id">): string[] => Object.entries(guards).flatMap(([who, re]) => (re.test(en.replace(BY_ACCIDENT, "")) && !re.test(id) ? [who] : []));
 

@@ -9,6 +9,7 @@ import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { shown } from "@/lib/inbox.thread.view.ts";
 import { isPicture, preparePicture } from "@/lib/people.picture.ts";
+import { PEOPLE_SAY } from "@/lib/people.say.ts";
 import type { Outgoing } from "@/lib/people.store.ts";
 import { fileProblem } from "@/lib/people.words.ts";
 
@@ -56,7 +57,7 @@ export function usePicked() {
 
 function Tile({ item, active, onPick }: { item: Picked; active: boolean; onPick: () => void }) {
   return (
-    <button type="button" onClick={onPick} aria-pressed={active} aria-label={`Show ${shown(item.name)}${item.problem ? ", can't be sent" : ""}`} title={item.problem ?? undefined}
+    <button type="button" onClick={onPick} aria-pressed={active} aria-label={PEOPLE_SAY()[item.problem ? "showBad" : "showOne"](shown(item.name))} title={item.problem ?? undefined}
       className={cn("focus-ring flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border-2", item.problem ? "bg-tone-danger-bg text-tone-danger-fg" : "bg-muted text-muted-foreground", active ? "border-brand" : "border-transparent")}>
       {item.problem ? <TriangleAlert aria-hidden className="size-5" /> : item.picture && item.url ? <img src={item.url} alt="" className="size-full object-cover" /> : <FileIcon aria-hidden className="size-5" />}
     </button>
@@ -82,37 +83,38 @@ export function PeoplePreview({ items, name, onCaption, onRemove, onAdd, onCance
   const busy = items.some((p) => !p.file && !p.problem);
   const ready = sendable(items).length;
   const send = () => { if (!busy && ready) onSend(); };
+  const t = PEOPLE_SAY();
   return (
-    <section aria-label={`Send to ${name}`} className="absolute inset-0 z-(--z-sticky) flex flex-col bg-background"
+    <section aria-label={t.sendTo(name)} className="absolute inset-0 z-(--z-sticky) flex flex-col bg-background"
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onCancel(); } }}>
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-2">
-        <IconButton label="Cancel" onClick={onCancel}><X aria-hidden className="size-5" /></IconButton>
+        <IconButton label={t.cancel}onClick={onCancel}><X aria-hidden className="size-5" /></IconButton>
         <div className="min-w-0 flex-1">
           <FileName name={item.name} className="text-sm font-medium" />
-          <p className="text-xs text-muted-foreground">{item.file ? fmtBytes(item.file.size) : item.problem ? "" : "Making it smaller…"}</p>
+          <p className="text-xs text-muted-foreground">{item.file ? fmtBytes(item.file.size) : item.problem ? "" : t.smaller}</p>
         </div>
-        <Button type="button" variant="ghost" size="sm" onClick={() => onRemove(item.key)}>Remove</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => onRemove(item.key)}>{t.remove}</Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-muted/40 p-4">
         {item.picture && item.url ? <img src={item.url} alt={shown(item.name)} className="min-h-0 max-w-full rounded-md object-contain shadow-sm" />
-          : <span className="flex flex-col items-center gap-3 rounded-xl bg-card px-10 py-8 shadow-xs"><FileIcon aria-hidden className="size-14 text-muted-foreground" strokeWidth={1.2} /><span className="text-xs text-muted-foreground">No preview</span></span>}
-        {item.problem ? <p role="alert" className="text-center text-sm text-tone-danger-fg">{item.problem}{items.length > 1 ? " It is left out." : ""}</p>
+          : <span className="flex flex-col items-center gap-3 rounded-xl bg-card px-10 py-8 shadow-xs"><FileIcon aria-hidden className="size-14 text-muted-foreground" strokeWidth={1.2} /><span className="text-xs text-muted-foreground">{t.noPreview}</span></span>}
+        {item.problem ? <p role="alert" className="text-center text-sm text-tone-danger-fg">{item.problem}{items.length > 1 ? ` ${t.leftOut}` : ""}</p>
           : item.note && <p role="status" className="max-w-sm text-center text-xs text-tone-warning-fg">{item.note}</p>}
       </div>
       <div className="flex shrink-0 flex-col gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-end gap-2">
-          <textarea ref={caption} rows={1} value={item.caption} disabled={!!item.problem} maxLength={TEXT_MAX_CHARS} aria-label="Caption" placeholder="Add a caption" onChange={(e) => onCaption(item.key, e.target.value)}
+          <textarea ref={caption} rows={1} value={item.caption} disabled={!!item.problem} maxLength={TEXT_MAX_CHARS} aria-label={t.caption} placeholder={t.addCaption} onChange={(e) => onCaption(item.key, e.target.value)}
             onKeyDown={(e) => { if (enterSends(e.nativeEvent, isTouch())) { e.preventDefault(); send(); } }}
             className="field-sizing-content max-h-28 min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-input bg-background px-4 py-2.5 text-base outline-hidden placeholder:text-muted-foreground focus-visible:border-ring sm:text-sm" />
-          <Button type="button" size="icon" data-focus-skip="" disabled={busy || !ready} onClick={send} aria-label={ready > 1 ? `Send ${ready} files` : "Send"} className="relative size-11 rounded-full">
+          <Button type="button" size="icon" data-focus-skip="" disabled={busy || !ready} onClick={send} aria-label={ready > 1 ? t.sendFiles(ready) : t.send} className="relative size-11 rounded-full">
             <SendHorizontal aria-hidden />
             {ready > 1 && <span aria-hidden className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] text-background tabular-nums">{ready}</span>}
           </Button>
         </div>
         <div className="flex gap-1.5 overflow-x-auto p-0.5">
           {items.length > 1 && items.map((p) => <Tile key={p.key} item={p} active={p === item} onPick={() => setPicked(p.key)} />)}
-          <button type="button" onClick={onAdd} aria-label="Add another file" title="Add another file" className={cn("focus-ring flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-dashed text-xs text-muted-foreground hover:bg-accent", items.length > 1 ? "size-14" : "h-9 px-3 pointer-coarse:h-11")}>
-            <Plus aria-hidden className="size-4" />{items.length > 1 ? null : "Add another"}
+          <button type="button" onClick={onAdd} aria-label={t.addAnotherFile} title={t.addAnotherFile} className={cn("focus-ring flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-dashed text-xs text-muted-foreground hover:bg-accent", items.length > 1 ? "size-14" : "h-9 px-3 pointer-coarse:h-11")}>
+            <Plus aria-hidden className="size-4" />{items.length > 1 ? null : t.addAnother}
           </button>
         </div>
       </div>

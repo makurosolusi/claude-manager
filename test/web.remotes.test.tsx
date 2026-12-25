@@ -4,12 +4,14 @@ import type { ForwardView, NodeSummary } from "../src/nodes/nodes.view.types.ts"
 import { RemoteAddWizard } from "../src/web/components/remote.add.wizard.tsx";
 import { RemoteCard } from "../src/web/components/remote.card.tsx";
 import { LatencySpark } from "../src/web/components/remote.card.tunnel.tsx";
-import { RemoteForwards, RESTART_NOTICE, portHint } from "../src/web/components/remote.forwards.tsx";
+import { RemoteForwards, portHint } from "../src/web/components/remote.forwards.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { kindTone, RemoteReports } from "../src/web/components/remote.reports.tsx";
 import { RemoteSkeleton } from "../src/web/components/remote.skeleton.tsx";
 import { RemotesEmpty } from "../src/web/components/remotes.empty.tsx";
 import { RemotesFilterBar, RemotesSummaryStrip } from "../src/web/components/remotes.summary.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { remotesLine } from "../src/web/lib/remotes.view.ts";
 import { buildForwardPatch } from "../src/web/components/remote.forward.stats.tsx";
 import { fmtBytes } from "../src/web/lib/machine.ts";
 import { addForward, checkPort, fmtAgo, patchForward, mergeForwards, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
@@ -44,7 +46,7 @@ describe("forwards", () => {
   const out = (f: ForwardView[] | null) => renderToStaticMarkup(<RemoteForwards node="build-box" forwards={f} notify={notify} />);
   test("an older engine gets the restart notice and no add row", () => {
     const o = out(null);
-    expect(o).toContain(RESTART_NOTICE);
+    expect(o).toContain("Restart the engine");
     expect(o).not.toContain("Add forward");
   });
   test("a row links to http://localhost:L, can be copied and shows its state", () => {
@@ -195,15 +197,33 @@ describe("reports, wizard, summary and the rest", () => {
     expect(o).toContain("Test connection");
     expect(o).toMatch(/<button[^>]*disabled=""[^>]*>Test connection/);
     expect(o).not.toContain("Save");
+    expect(o).toContain('autofocus=""');
+  });
+  test("in Indonesian the card, filters and empty page read in Indonesian", () => {
+    setCurrentLang("id");
+    try {
+      const bar = renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="all" onFilter={notify} onAdd={notify} shown={1} total={3} online={2} attention={1} />);
+      for (const s of ["Cari remote", "Perlu Anda","1 dari 3", "Tambah remote"]) expect(bar).toContain(s);
+      expect(renderToStaticMarkup(<RemotesEmpty onAdd={notify} />)).toContain("Belum ada remote");
+      expect(renderToStaticMarkup(<RemoteCard node={node({ unacked: 2 })} tunnel={undefined} hostRunning forwards={[]} notify={notify} onChanged={notify} />)).toContain("2 belum dibaca");
+    } finally { setCurrentLang("en"); }
+  });
+  test("a filter bar with no remotes draws no chips", () => {
+    expect(renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="all" onFilter={notify} onAdd={notify} shown={0} total={0} online={0} attention={0} />)).not.toContain("aria-pressed");
   });
   test("the summary strip and the sticky bar show the counts, filters and search", () => {
     const strip = renderToStaticMarkup(<RemotesSummaryStrip summary={{ remotes: 3, online: 2, unread: 5, blockers: 1 }} />);
     for (const s of ["Remotes", "Online", "Unread reports", "Blockers"]) expect(strip).toContain(s);
-    const bar = renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="online" onFilter={notify} onAdd={notify} shown={1} total={3} attention={0} />);
+    const bar = renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="online" onFilter={notify} onAdd={notify} shown={1} total={3} online={2} attention={1} />);
     expect(bar).toContain("sticky");
     expect(bar).toContain("1 of 3");
     expect(bar).toContain('aria-pressed="true"');
-    expect(bar).toContain("Needs attention");
+    expect(bar).toContain("Needs you");
+  });
+  test("without any remote there are no zero counters and no summary line", () => {
+    const none = { remotes: 0, online: 0, unread: 0, blockers: 0 };
+    expect(renderToStaticMarkup(<RemotesSummaryStrip summary={none} />)).toBe("");
+    expect(remotesLine(none)).toBeUndefined();
   });
   test("the empty state lists three steps; the skeleton is hidden from screen readers", () => {
     expect(renderToStaticMarkup(<RemotesEmpty onAdd={notify} />).match(/<li>/g)).toHaveLength(3);

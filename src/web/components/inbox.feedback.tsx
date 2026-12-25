@@ -8,18 +8,19 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { failureText, useFeedback, type InboxRow } from "@/lib/feedback.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { REPORTS_SAY } from "@/lib/inbox.words.ts";
 
 /** A report's id as `?c=` carries it. */
 export const reportConversation = (id: number): string => `f:${id}`;
 export const reportHref = (id?: number): string => hashHref("/inbox", { show: "feedback", c: id === undefined ? undefined : reportConversation(id) });
 
 const STATUS_TONE = { new: "info", claimed: "warning", done: "success" } as const;
-const STATUS_TEXT = { new: "New", claimed: "Taken", done: "Done" } as const;
 
 /** One report in the list, looking like a conversation row. Titles and project names were written by others: plain text. */
 export function ReportRow({ item, current }: { item: InboxRow; current: boolean }) {
-  const status = item.status as keyof typeof STATUS_TEXT;
-  const project = item.project || "no project";
+  const status = item.status as keyof typeof STATUS_TONE;
+  const label = REPORTS_SAY().status[status];
+  const project = item.project || REPORTS_SAY().noProject;
   return (
     <li>
       <a href={reportHref(item.id)} data-inbox-row data-companion-row="" aria-current={current ? "true" : undefined} className={INBOX_ROW}>
@@ -31,7 +32,7 @@ export function ReportRow({ item, current }: { item: InboxRow; current: boolean 
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">{project} · {item.kind}</span>
-            {STATUS_TEXT[status] && <ToneBadge tone={STATUS_TONE[status]}>{STATUS_TEXT[status]}</ToneBadge>}
+            {label && <ToneBadge tone={STATUS_TONE[status]}>{label}</ToneBadge>}
           </span>
         </span>
       </a>
@@ -62,27 +63,27 @@ export function InboxFeedback({ current, chips, listClass, paneClass }: Props) {
         {readerSet && <div className="px-3 pb-2"><StatusFilter {...reports} /></div>}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!view.data && (view.error
-            ? <p role="alert" className="p-3 text-sm text-tone-danger-fg">Couldn't load feedback. {failureText(view.error)}</p>
-            : <p role="status" className="p-3 text-sm text-muted-foreground">Loading…</p>)}
+            ? <p role="alert" className="p-3 text-sm text-tone-danger-fg">{REPORTS_SAY().loadFeedback(failureText(view.error))}</p>
+            : <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().loading}</p>)}
           {view.data && !readerSet && <div className="p-3"><NoReader /></div>}
-          {error && <p role="alert" className="p-3 text-sm text-tone-danger-fg">Couldn't load the inbox. {error}</p>}
-          {readerSet && !items && !error && <p role="status" className="p-3 text-sm text-muted-foreground">Loading…</p>}
-          {items && items.length === 0 && <p role="status" className="p-3 text-sm text-muted-foreground">No reports here.</p>}
+          {error && <p role="alert" className="p-3 text-sm text-tone-danger-fg">{REPORTS_SAY().loadInbox(error)}</p>}
+          {readerSet && !items && !error && <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().loading}</p>}
+          {items && items.length === 0 && <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().none}</p>}
           {items && items.length > 0 && (
-            <ul aria-label="Feedback reports" className="divide-y border-t">
+            <ul aria-label={REPORTS_SAY().reports} className="divide-y border-t">
               {items.map((i) => <ReportRow key={i.id} item={i} current={reportConversation(i.id) === current} />)}
             </ul>
           )}
         </div>
       </div>
-      <section aria-label="Report" className={paneClass}>
+      <section aria-label={REPORTS_SAY().report} className={paneClass}>
         {current && (
-          <Button type="button" variant="ghost" size="sm" className="min-h-11 self-start md:hidden" onClick={() => { location.hash = reportHref(); }}><ArrowLeft aria-hidden />Back</Button>
+          <Button type="button" variant="ghost" size="sm" className="min-h-11 self-start md:hidden" onClick={() => { location.hash = reportHref(); }}><ArrowLeft aria-hidden />{REPORTS_SAY().back}</Button>
         )}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
           {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
           {picked ? <div className="min-w-0 rounded-lg border [overflow-wrap:anywhere]"><ReportPlace item={picked} /><ul><ReportDetail key={picked.id} item={picked} busy={busyId === picked.id} onAct={act} onAsked={refresh} /></ul></div>
-            : <p role="status" className="m-auto text-sm text-muted-foreground">{current ? "This report is not in the list under this status." : "Choose a report to read it."}</p>}
+            : <p role="status" className="m-auto text-sm text-muted-foreground">{current ? REPORTS_SAY().hidden : REPORTS_SAY().choose}</p>}
         </div>
       </section>
     </>

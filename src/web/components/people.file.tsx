@@ -4,11 +4,12 @@ import type { FileView } from "../../people/people.types.ts";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { PEOPLE_SAY } from "@/lib/people.say.ts";
 import { shown } from "@/lib/inbox.thread.view.ts";
 import { fitInto, pictureType, thumbView, type Size } from "@/lib/people.picture.ts";
 import type { ShownMessage } from "@/lib/people.text.ts";
-import { canOpen, fileText, programWarning } from "@/lib/people.words.ts";
+import { canOpen, fileText } from "@/lib/people.words.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 /** Fetches a file's bytes by id. */
@@ -65,7 +66,7 @@ export function PeopleFile({ message, name, now, get }: FileProps) {
   const save = async () => {
     setBusy(true);
     setError(null);
-    try { await saveFile(get, file); } catch (e) { setError(couldnt("download it", whyFailed(e))); } finally { setBusy(false); }
+    try { await saveFile(get, file); } catch (e) { setError(COULDNT()(PEOPLE_SAY().downloadIt, whyFailed(e))); } finally { setBusy(false); }
   };
   return (
     <div className="flex w-68 max-w-full flex-col gap-1.5 rounded-md bg-foreground/5 p-2">
@@ -75,10 +76,10 @@ export function PeopleFile({ message, name, now, get }: FileProps) {
           <FileName name={file.name} className="text-sm font-medium" />
           <p className="text-xs text-muted-foreground">{fileText(file, mine, name, now)}</p>
         </div>
-        {!message.local && canOpen(file, mine) && <IconButton side="top" label={`Download ${shown(file.name)}`} disabled={busy} onClick={() => void save()}><Download aria-hidden className="size-4" /></IconButton>}
+        {!message.local && canOpen(file, mine) && <IconButton side="top" label={PEOPLE_SAY().downloadName(shown(file.name))} disabled={busy} onClick={() => void save()}><Download aria-hidden className="size-4" /></IconButton>}
       </div>
-      {part !== null && <Progress part={part} label={`${mine ? "Sending" : "Receiving"} ${shown(file.name)}`} />}
-      {file.program && !mine && <p className="flex gap-1.5 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{programWarning(name)}</p>}
+      {part !== null && <Progress part={part} label={PEOPLE_SAY()[mine ? "sending" : "receiving"](shown(file.name))} />}
+      {file.program && !mine && <p className="flex gap-1.5 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />{PEOPLE_SAY().programWarning(name)}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </div>
   );
@@ -95,11 +96,11 @@ function usePicture(id: string | null, get: GetFile): { src: string | null; erro
       const blob = await get(id);
       const type = pictureType(new Uint8Array(await blob.slice(0, 16).arrayBuffer()));
       if (!alive) return;
-      if (!type) return setState({ src: null, error: "This picture can't be shown. Download it instead." });
+      if (!type) return setState({ src: null, error: PEOPLE_SAY().cantShow });
       url = URL.createObjectURL(new Blob([blob], { type }));
       setState({ src: url, error: null });
     };
-    load().catch((e: unknown) => { if (alive) setState({ src: null, error: couldnt("show the picture", whyFailed(e)) }); });
+    load().catch((e: unknown) => { if (alive) setState({ src: null, error: COULDNT()(PEOPLE_SAY().showIt, whyFailed(e)) }); });
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
   }, [id, get]);
   return state;
@@ -143,12 +144,12 @@ export function PeoplePicture({ message, name, now, get, bare }: FileProps & { /
   const said = ready ? null : local ? null : fileText(file, mine, name, now);
   return (
     <div className="flex max-w-full flex-col gap-1">
-      <button ref={ref} type="button" disabled={!full} onClick={() => setLarge(true)} aria-label={`Show picture ${shown(file.name)} large`} style={pictureBox(thumb?.size ?? null)}
+      <button ref={ref} type="button" disabled={!full} onClick={() => setLarge(true)} aria-label={PEOPLE_SAY().showLarge(shown(file.name))} style={pictureBox(thumb?.size ?? null)}
         className={cn("focus-ring relative block max-w-full overflow-hidden rounded-md bg-foreground/10", full && "cursor-zoom-in")}>
         {show ? <img src={show} alt="" draggable={false} className={cn("absolute inset-0 size-full object-cover", !full && "blur-xs")} /> : <span className="absolute inset-0 flex items-center justify-center text-muted-foreground"><ImageOff aria-hidden className="size-6" /></span>}
         {bare && <span aria-hidden className="absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-black/50 to-transparent" />}
       </button>
-      {part !== null && <Progress part={part} label={`${mine ? "Sending" : "Receiving"} ${shown(file.name)}`} />}
+      {part !== null && <Progress part={part} label={PEOPLE_SAY()[mine ? "sending" : "receiving"](shown(file.name))} />}
       {(said || error) && <p className={cn("max-w-72 px-1 text-xs", error ? "text-tone-danger-fg" : "text-muted-foreground")}>{error ?? said}</p>}
       {large && full && <PictureViewer src={full} name={shown(file.name)} size={file.size} onClose={() => setLarge(false)} />}
     </div>

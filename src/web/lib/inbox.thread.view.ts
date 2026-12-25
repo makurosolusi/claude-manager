@@ -1,5 +1,6 @@
 import { ApiWriteError } from "./api.write.ts";
-import { couldnt } from "./error.copy.ts";
+import { COULDNT } from "./error.copy.ts";
+import { STATE_SAY } from "./inbox.words.ts";
 import { EXPIRY_DAYS_DEFAULT, managerChoices, saveSettings, type MessageReview, type MessageSettings, type ReviewAction, type ReviewItem, type SettingsPatch } from "./messages.client.ts";
 import { clock, setPerms, type PeerContact, type PeerMessage, type PeersOverview, type PermsPatch } from "./peers.client.ts";
 import { whyFailed } from "./workspace.files.ts";
@@ -66,25 +67,27 @@ export interface OffLine { text: string; label: string; device: string | null; o
 
 /** The line for one contact, or null when its messages come through. */
 export function contactOff(c: PeerContact, s: MessageSettings | null): OffLine | null {
-  const line = { label: "Turn on", device: c.deviceId };
+  const t = STATE_SAY();
+  const line = { label: t.turnOn, device: c.deviceId };
   const off = switchesOff(c, s);
-  if (off) return { ...line, text: `Messages from ${shown(c.name)} are off.`, on: off };
+  if (off) return { ...line, text: t.contactOff(shown(c.name)), on: off };
   const own = ownNotDirect(c);
-  return own && { ...line, text: `Messages from ${shown(c.name)} don't go straight to your managers.`, on: own };
+  return own && { ...line, text: t.ownOff(shown(c.name)), on: own };
 }
 
 /** Every stored value that is not the default: the general ones first, then each contact and manager it is about. */
 export function settingsOff(s: MessageSettings, o: PeersOverview): OffLine[] {
-  const general = (text: string, patch: SettingsPatch, label = "Turn on"): OffLine => ({ text, label, device: null, on: { perms: {}, settings: [patch] } });
+  const t = STATE_SAY();
+  const general = (text: string, patch: SettingsPatch, label = t.turnOn): OffLine => ({ text, label, device: null, on: { perms: {}, settings: [patch] } });
   const choices = managerChoices(o);
   // A contact's `direct` includes the general value, so with that one off it says nothing about the contact.
   const contacts = o.contacts.map((c) => contactOff(s.direct === false ? { ...c, direct: undefined } : c, { ...s, talk: true }));
   return [
-    ...(s.talk ? [] : [general("Messages between your managers and friends are off.", { talk: true })]),
-    ...(s.direct === false ? [general("Messages from other devices don't go straight to your managers.", { direct: true })] : []),
-    ...(s.expiryDays === EXPIRY_DAYS_DEFAULT ? [] : [general(`A request waits ${s.expiryDays} day${s.expiryDays === 1 ? "" : "s"} for you, then it expires.`, { expiryDays: EXPIRY_DAYS_DEFAULT }, `Use ${EXPIRY_DAYS_DEFAULT} days`)]),
+    ...(s.talk ? [] : [general(t.talkOff, { talk: true })]),
+    ...(s.direct === false ? [general(t.directOff, { direct: true })] : []),
+    ...(s.expiryDays === EXPIRY_DAYS_DEFAULT ? [] : [general(t.expiry(s.expiryDays), { expiryDays: EXPIRY_DAYS_DEFAULT }, t.useDays(EXPIRY_DAYS_DEFAULT))]),
     ...contacts.filter((l) => l !== null),
-    ...s.managersOff.map((h) => general(`Messages for ${shown(choices.find((m) => m.handle === h)?.label ?? h.slice(h.indexOf("/") + 1))} are off.`, { manager: h, talk: true })),
+    ...s.managersOff.map((h) => general(t.managerOff(shown(choices.find((m) => m.handle === h)?.label ?? h.slice(h.indexOf("/") + 1))), { manager: h, talk: true })),
   ];
 }
 
@@ -104,35 +107,36 @@ export interface StateLine { text: string; tone?: "warning" | "danger"; live?: b
 export function stateLine(f: LineFacts): StateLine | null {
   const m = f.message;
   const why = m?.why;
-  const who = f.manager ?? "Your manager";
-  if (f.stopAll || why === "stopped") return { text: "All messages are stopped.", tone: "warning", act: { kind: "resume", label: "Resume" } };
-  if (f.off) return { text: `Messages from ${f.device} are off.`, tone: "warning", act: { kind: "on", label: "Turn on" } };
+  const t = STATE_SAY();
+  const who = f.manager ?? t.yourManager;
+  if (f.stopAll || why === "stopped") return { text: t.stopAll, tone: "warning", act: { kind: "resume", label: t.resume } };
+  if (f.off) return { text: t.off(f.device), tone: "warning", act: { kind: "on", label: t.turnOn } };
   // No switch is off, so the project is hidden or not shared with them: only the owner's ticks change that.
-  if (why === "off") return { text: `Messages from ${f.device} don't reach ${who}. Check what ${f.device} can see in Inbox › People.`, tone: "warning" };
+  if (why === "off") return { text: t.hidden(f.device, who), tone: "warning" };
   // Only a message still undecided can be given to the manager.
   const open = m?.review?.state === "waiting" || m?.review?.state === "direct";
   const stopped = why === "loop" && m?.goesAt === undefined;
-  if (stopped && open) return { text: `${who} and ${f.other} wrote ${LOOP_STOP} messages without you.`, tone: "warning", act: { kind: "go", label: "Let them go on" } };
-  if (stopped || f.paused) return { text: `${who} and ${f.other} wrote ${LOOP_STOP} messages without you. Write something and they go on.`, tone: "warning" };
+  if (stopped && open) return { text: t.loopGo(who, f.other, LOOP_STOP), tone: "warning", act: { kind: "go", label: t.goOn } };
+  if (stopped || f.paused) return { text: t.loop(who, f.other, LOOP_STOP), tone: "warning" };
   if (!m || asksWork(m.review) || (m.review && !open)) return null;
   const at = m.goesAt ?? (f.item?.held === "limit" ? f.item.heldUntil : undefined);
   const time = at !== undefined && at > f.now ? clock(at) : null;
-  if (why === "day") return { text: `${f.device}'s device wrote a lot today. The rest goes in ${time ? `at ${time}` : "later"}.`, ...(open && { act: { kind: "go", label: "Let it in now" } }) };
-  if (time) return { text: `${who} takes the next messages at ${time}.` };
-  if (why === "busy") return { text: `${who} is working. It reads this when it is done.` };
-  if (why === "terminal") return { text: `${who} runs in a terminal, so an automatic reply went out.` };
-  if (why === "budget") return { text: `${who} is paused by its budget. It reads this when it goes on.` };
+  if (why === "day") return { text: t.day(f.device, time), ...(open && { act: { kind: "go", label: t.letIn } }) };
+  if (time) return { text: t.next(who, time) };
+  if (why === "busy") return { text: t.busy(who) };
+  if (why === "terminal") return { text: t.terminal(who) };
+  if (why === "budget") return { text: t.budget(who) };
   switch (m.desk) {
     case "running":
-    case "manager-running": return { text: `${who} is reading…`, live: true };
-    case "manager": return m.reads ? { text: `Read by ${who}.` } : null;
-    case "failed": return { text: `${who} couldn't ${m.reads ? "read it" : "reply"}. Write back yourself.`, tone: "danger" };
-    case "off": return { text: "No answer went out. Write back yourself." };
+    case "manager-running": return { text: t.isReading(who), live: true };
+    case "manager": return m.reads ? { text: t.readBy(who) } : null;
+    case "failed": return { text: t.failed(who, !!m.reads), tone: "danger" };
+    case "off": return { text: t.noAnswer };
     case "replied":
     case "quiet": return null;
   }
   if (!m.review || !f.manager) return null;
-  return { text: f.item?.held === "unable" ? `${who} can't read messages now. It tries again by itself.` : `${who} reads this when it is done.` };
+  return { text: f.item?.held === "unable" ? t.unable(who) : t.later(who) };
 }
 
 /** How far one of the owner's messages got (server: peers.receipts.ts deliveryOf). */
@@ -145,14 +149,15 @@ export const THREAD_PAGE = 100;
 
 /** The tick line of one of the owner's messages. A friend's message in review says so, never "delivered". */
 export function tickText(d: DeliveryView, age: number): string {
+  const t = STATE_SAY();
   switch (d.state) {
-    case "queued": return d.retry ? `Waiting to send (retry ${d.retry})` : "Waiting to send";
-    case "sent": return d.needsNewer && age > RECEIPT_HINT_AFTER_MS ? `✓ sent · ${NEEDS_NEWER}` : "✓ sent";
-    case "delivered": return "✓✓ delivered";
-    case "review": return "In review";
-    case "read": return "Read";
-    case "declined": return "Declined";
-    case "failed": return d.reason ? `Not delivered: ${d.reason}` : "Not delivered";
+    case "queued": return t.waitingSend(d.retry);
+    case "sent": return d.needsNewer && age > RECEIPT_HINT_AFTER_MS ? `✓ ${t.sent} · ${t.needsNewer}` : `✓ ${t.sent}`;
+    case "delivered": return `✓✓ ${t.delivered}`;
+    case "review": return t.review;
+    case "read": return t.read;
+    case "declined": return t.declined;
+    case "failed": return t.notDelivered(d.reason);
   }
 }
 
@@ -189,16 +194,15 @@ export function findManager(o: PeersOverview, handle: string): ThreadManager | n
 export function outcomeText(review: Pick<MessageReview, "state">, manager: string): string | null {
   switch (review.state) {
     case "forwarded":
-    case "redirected": return `${manager} is on it.`;
-    case "rejected": return "You said No.";
-    case "expired": return "Expired. Nothing ran.";
+    case "redirected": return STATE_SAY().onIt(manager);
+    case "rejected": return STATE_SAY().saidNo;
+    case "expired": return STATE_SAY().expired;
     default: return null;
   }
 }
 
 export type Act = (action: ReviewAction, id: string, to?: string) => Promise<{ delivered: boolean }>;
 export interface Decision { action: ReviewAction; id: string; to?: string; manager: string }
-const VERB: Record<ReviewAction, string> = { message: "let it in", forward: "say yes", redirect: "give it to that manager", reject: "say no", "reject-block": "block them" };
 
 /** Runs one decision (the server tells the friend about a No). Returns what the owner should read: null when all went as the card will show it. */
 export async function decide(act: Act, d: Decision): Promise<string | null> {
@@ -207,12 +211,12 @@ export async function decide(act: Act, d: Decision): Promise<string | null> {
     ({ delivered } = await act(d.action, d.id, d.to));
   } catch (err) {
     const why = err instanceof ApiWriteError ? err.serverMessage : whyFailed(err);
-    if (/already expired/.test(why)) return "This request already expired. Nothing ran.";
-    if (/was already|decided meanwhile/.test(why)) return "This was already decided.";
-    return couldnt(VERB[d.action], why);
+    if (/already expired/.test(why)) return STATE_SAY().alreadyExpired;
+    if (/was already|decided meanwhile/.test(why)) return STATE_SAY().decided;
+    return COULDNT()(STATE_SAY().verb[d.action], why);
   }
-  if (d.action === "message" && !delivered) return `${d.manager} isn't running here, so it has not read the message yet.`;
-  if ((d.action === "forward" || d.action === "redirect") && !delivered) return `${d.manager} isn't running here, so nothing has started yet.`;
+  if (d.action === "message" && !delivered) return STATE_SAY().notRead(d.manager);
+  if ((d.action === "forward" || d.action === "redirect") && !delivered) return STATE_SAY().notStarted(d.manager);
   return null;
 }
 

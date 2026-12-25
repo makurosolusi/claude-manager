@@ -12,10 +12,11 @@ import { PeerFileBlock, postWithFile, type PeerFileView } from "@/components/pee
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
+import { STATE_SAY, THREAD_SAY } from "@/lib/inbox.words.ts";
 import {
-  decide, findManager, managersBack, oneAtATime, ownNotDirect, PHONE_LINE_HINT, shown, stateLine, switchesOff, THREAD_PAGE, tickText, turnOn,
+  decide, findManager, managersBack, oneAtATime, ownNotDirect, shown,stateLine, switchesOff, THREAD_PAGE, tickText, turnOn,
   type DeliveryView, type Pace, type StateLine, type TurnOn, type WaitingItem,
 } from "@/lib/inbox.thread.view.ts";
 import { actOn, fetchReview, managerChoices, saveSettings, type MessageSettings, type ReviewAction, type ReviewItem } from "@/lib/messages.client.ts";
@@ -44,7 +45,7 @@ export function orphanThread(id: string, items: readonly ReviewItem[]): ThreadDa
     orphan: mine[0]!.target,
     thread: { id, title: "", paused: false, members: [{ handle: `${mine[0]!.fromDevice}/human`, label: mine[0]!.name ?? "" }] }, // its device, so it can be blocked
     messages: mine.map((i) => {
-      const name = i.name ?? "Unknown device";
+      const name = i.name ?? THREAD_SAY().unknownDevice;
       return {
         id: i.id, at: i.at, mine: false, text: i.text ?? "", missing: i.text == null, read: false, label: name, file: i.file ?? null,
         who: { name, animal: null, device: name, project: null },
@@ -77,9 +78,9 @@ export function threadParts(data: ThreadData, meta: ThreadMeta) {
   const friend = data.orphan !== undefined || (meta.thread?.kind ?? (contact?.trust === "mine" ? "mine" : theirs ? "friend" : "local")) === "friend";
   const people = meta.thread?.people?.length ? meta.thread.people : [data.messages.find((m) => !m.mine)?.who].filter((w) => w !== undefined);
   const person = people[0] ?? null;
-  const name = shown(people.map((p) => p.name).join(" + ") || data.thread.title || "Conversation");
+  const name = shown(people.map((p) => p.name).join(" + ") || data.thread.title || THREAD_SAY().conversation);
   const device = person ? shown(person.device) : null;
-  const place = !theirs || !device ? null : contact?.trust === "mine" || /computer/i.test(device) ? device : `${device}'s computer`;
+  const place = !theirs || !device ? null : contact?.trust === "mine" || /computer/i.test(device) ? device : THREAD_SAY().computerOf(device);
   const title = !place ? name : person!.name === person!.device ? place : `${name} · ${place}`;
   return { manager, theirs, contact, friend, name, title, animal: person?.animal ?? null };
 }
@@ -164,7 +165,7 @@ export function ThreadBody(p: ThreadBodyProps) {
 
   return (
     <>
-      <ChatLog rows={rows} now={p.now} label={`Conversation with ${name}`} senderOf={(m) => `${m.mine}/${m.who?.device}/${m.who?.name}`}
+      <ChatLog rows={rows} now={p.now} label={THREAD_SAY().with(name)} senderOf={(m) => `${m.mine}/${m.who?.device}/${m.who?.name}`}
         more={data.more === true} older={p.older} onOlder={p.onOlder}
         renderRow={(row, run) => {
           const m = data.messages.find((x) => x.id === row.id)!;
@@ -182,7 +183,7 @@ export function ThreadBody(p: ThreadBodyProps) {
         <div className={cn(CHAT_COLUMN, "text-xs max-sm:px-2")}>
           <div className="flex flex-wrap items-center gap-x-2 py-1">
             <p role="status" className={cn("[overflow-wrap:anywhere]", line.tone === "danger" ? "text-tone-danger-fg" : line.tone === "warning" ? "text-tone-warning-fg" : "text-muted-foreground")}>{line.live && <ActMark act="think" size={12} className="mr-1 align-middle" />}{line.text}</p>
-            {line.act && (p.phone ? <span className="text-muted-foreground">{PHONE_LINE_HINT}</span>
+            {line.act && (p.phone ? <span className="text-muted-foreground">{STATE_SAY().phoneHint}</span>
               : <Button type="button" size="sm" variant="link" className="min-h-11 px-0 text-xs underline sm:h-6" disabled={p.busy !== null} onClick={() => p.onLine(line.act!.kind, message)}>{line.act.label}</Button>)}
           </div>
           {p.notes[LINE] && <p role="alert" className="pb-1 text-tone-warning-fg">{p.notes[LINE]}</p>}
@@ -211,23 +212,23 @@ export function ThreadHeader(p: ThreadHeaderProps) {
   const block = friend && contact;
   return (
     <header className="flex items-center gap-2 border-b bg-background px-2 py-1.5">
-      {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:hidden" aria-label="Back to the list" onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
+      {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:hidden" aria-label={THREAD_SAY().back} onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
       {animalOf(animal) ? <ManagerAvatar animal={animal} call={name} size={36} />
         : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>}
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-semibold" title={title}>{title}</h2>
-        {contact && <p className="text-xs text-muted-foreground">{contact.blocked ? "Blocked" : presenceText(contact, p.now)}</p>}
+        {contact && <p className="text-xs text-muted-foreground">{contact.blocked ? THREAD_SAY().blocked : presenceText(contact, p.now)}</p>}
       </div>
       {(!orphan || block) && (
-        <Popover align="end" label="Conversation options" trigger={(t) => (
-          <Button {...t} type="button" variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Conversation options"><MoreVertical aria-hidden /></Button>
+        <Popover align="end" label={THREAD_SAY().options} trigger={(t) => (
+          <Button {...t} type="button" variant="ghost" size="icon" className="size-11 shrink-0" aria-label={THREAD_SAY().options}><MoreVertical aria-hidden /></Button>
         )}>
           <div className="flex flex-col items-stretch gap-1 p-2 [&_select]:min-h-11">
-            {!orphan && <MuteControl name={name} mutedUntil={p.meta.thread?.mutedUntil} now={p.now} busy={p.busy} hint={p.phone ? "Muting works on your computer." : undefined} onMute={p.onMute} />}
-            {!orphan && theirs && <Button type="button" variant="ghost" className="min-h-11 justify-start" onClick={p.onNewTopic}>New topic</Button>}
+            {!orphan && <MuteControl name={name} mutedUntil={p.meta.thread?.mutedUntil} now={p.now} busy={p.busy} hint={p.phone ? THREAD_SAY().muteHint : undefined} onMute={p.onMute} />}
+            {!orphan && theirs && <Button type="button" variant="ghost" className="min-h-11 justify-start" onClick={p.onNewTopic}>{THREAD_SAY().newTopic}</Button>}
             {block && (
               <Button type="button" variant="ghost" className="min-h-11 justify-start text-tone-danger-fg" disabled={p.busy || contact.blocked} onClick={p.onBlock}>
-                {contact.blocked ? "Blocked" : "Block"}
+                {contact.blocked ? THREAD_SAY().blocked : THREAD_SAY().block}
               </Button>
             )}
           </div>
@@ -244,7 +245,7 @@ async function lineAct(kind: "resume" | "on", device: string | null, off: TurnOn
     else if (off) await turnOn(device, off);
     return null;
   } catch (err) {
-    return couldnt(kind === "resume" ? "resume messages" : "turn their messages on", whyFailed(err));
+    return COULDNT()(kind === "resume" ? THREAD_SAY().resume : THREAD_SAY().turnOn, whyFailed(err));
   }
 }
 
@@ -273,7 +274,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
       setData(next);
       setError(null);
     } catch (err) {
-      setError(couldnt("load this conversation", whyFailed(err)));
+      setError(COULDNT()(THREAD_SAY().loadWhat, whyFailed(err)));
     }
   }, [id, limit]);
   const loadMeta = useCallback(async () => {
@@ -281,7 +282,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
       const [overview, list, review] = await Promise.all([fetchPeers(), fetchThreads(), fetchReview("waiting")]);
       setMeta({ overview, thread: list.threads.find((t) => t.id === id) ?? null, settings: review.settings, waiting: review.items });
     } catch (err) {
-      setError(couldnt("load this conversation", whyFailed(err)));
+      setError(COULDNT()(THREAD_SAY().loadWhat, whyFailed(err)));
     }
   }, [id]);
   useEffect(() => { void load(); return startVisiblePoll(load, INBOX_THREAD_POLL_MS); }, [load]);
@@ -295,7 +296,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
       await job();
       await refresh();
     } catch (err) {
-      setActionError(couldnt(what, whyFailed(err)));
+      setActionError(COULDNT()(what, whyFailed(err)));
     } finally {
       setBusy(null);
     }
@@ -303,9 +304,9 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
 
   if (!data || !meta) {
     return (
-      <section aria-label="Conversation" className="flex h-full min-h-0 flex-col items-start gap-2 p-3 text-sm">
-        {onBack && <Button type="button" variant="ghost" className="min-h-11 md:hidden" onClick={onBack}><ArrowLeft aria-hidden />Back</Button>}
-        {error ? <p role="alert" className="text-tone-danger-fg">{error}</p> : <p role="status" className="text-muted-foreground">Loading…</p>}
+      <section aria-label={THREAD_SAY().conversation} className="flex h-full min-h-0 flex-col items-start gap-2 p-3 text-sm">
+        {onBack && <Button type="button" variant="ghost" className="min-h-11 md:hidden" onClick={onBack}><ArrowLeft aria-hidden />{THREAD_SAY().backShort}</Button>}
+        {error ? <p role="alert" className="text-tone-danger-fg">{error}</p> : <p role="status" className="text-muted-foreground">{THREAD_SAY().loading}</p>}
       </section>
     );
   }
@@ -315,7 +316,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     const review = m.review!;
     setBusy(review.id);
     const target = findManager(meta.overview, to ?? "") ?? parts.manager;
-    const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? "That manager" });
+    const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? THREAD_SAY().thatManager });
     setNotes((n) => ({ ...n, [action === "message" ? LINE : review.id]: note ?? "" }));
     await refresh();
     setBusy(null);
@@ -332,9 +333,9 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
   };
 
   return (
-    <section aria-label="Conversation" className="flex h-full min-h-0 min-w-0 flex-col">
+    <section aria-label={THREAD_SAY().conversation} className="flex h-full min-h-0 min-w-0 flex-col">
       <ThreadHeader data={data} meta={meta} now={Date.now()} phone={phone} busy={busy !== null} onBack={onBack}
-        onMute={(span) => void change("change the mute", () => muteTarget({ thread: data.thread.id }, span))}
+        onMute={(span) => void change(THREAD_SAY().mute,() => muteTarget({ thread: data.thread.id }, span))}
         onNewTopic={() => setTopic(true)}
         onBlock={() => setBlocking(true)} />
       {(error || actionError) && <p role="alert" className="px-3 py-1 text-xs text-tone-danger-fg">{actionError ?? error}</p>}
@@ -354,9 +355,9 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
             await refresh();
           }} />
       )}
-      <ConfirmDialog open={blocking} destructive busy={busy !== null} title={`Block ${parts.name}?`} confirmLabel="Block"
-        body="They can no longer reach you, and their waiting messages are turned away. You can unblock them later."
-        onConfirm={() => { setBlocking(false); void change("block them", () => setBlocked(parts.contact!.deviceId, true)); }} onCancel={() => setBlocking(false)} />
+      <ConfirmDialog open={blocking} destructive busy={busy !== null} title={THREAD_SAY().blockTitle(parts.name)} confirmLabel={THREAD_SAY().block}
+        body={THREAD_SAY().blockBody}
+        onConfirm={() => { setBlocking(false); void change(THREAD_SAY().blockThem,() => setBlocked(parts.contact!.deviceId, true)); }} onCancel={() => setBlocking(false)} />
     </section>
   );
 }

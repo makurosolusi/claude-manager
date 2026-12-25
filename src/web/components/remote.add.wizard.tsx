@@ -4,10 +4,10 @@ import { FieldHint } from "@/components/field.hint.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { addRemote, testRemote, type SshTestResult } from "@/lib/remotes.client.ts";
-import { REMOTE_HELP } from "@/lib/remotes.help.ts";
 import { suggestName } from "@/lib/remotes.view.ts";
+import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Step = "alias" | "testing" | "failed" | "named";
@@ -20,6 +20,7 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
   const [result, setResult] = useState<SshTestResult | null>(null);
   const [saving, setSaving] = useState(false);
   const testing = step === "testing";
+  const t = REMOTES_SAY();
 
   const test = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,7 +33,7 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
     } catch (err) {
       setResult(null);
       setStep("alias");
-      notify("danger", couldnt("test the connection", msg(err)));
+      notify("danger", COULDNT()(t.testWhat, msg(err)));
     }
   };
   const save = async (e: FormEvent) => {
@@ -40,11 +41,11 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
     setSaving(true);
     try {
       const r = await addRemote(name.trim(), alias.trim());
-      notify(r.warning ? "warning" : "success", r.warning ? `Added ${name.trim()}. ${r.warning}` : `Added ${name.trim()}`);
+      notify(r.warning ? "warning" : "success", r.warning ? `${t.added(name.trim())}. ${r.warning}` : t.added(name.trim()));
       onAdded();
       onClose();
     } catch (err) {
-      notify("danger", couldnt("add the remote", msg(err)));
+      notify("danger", COULDNT()(t.addWhat, msg(err)));
     } finally {
       setSaving(false);
     }
@@ -52,15 +53,15 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
   const reset = (v: string) => { setAlias(v); if (step !== "alias") { setStep("alias"); setResult(null); } };
   const st = result?.status;
   return (
-    <section aria-label="Add a remote" className="flex flex-col gap-3 rounded-lg border bg-card p-3">
-      <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">Add a remote</h2><Button size="sm" variant="ghost" onClick={onClose}>Close</Button></div>
+    <section aria-label={t.addTitle} className="flex flex-col gap-3 rounded-lg border bg-card p-3">
+      <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">{t.addTitle}</h2><Button size="sm" variant="ghost" onClick={onClose}>{t.close}</Button></div>
       <form onSubmit={(e) => void test(e)} className="flex flex-wrap items-end gap-2">
-        <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-sm"><span className="flex items-center gap-1">1. SSH address<FieldHint text={REMOTE_HELP.sshAddress} label="SSH address" /></span>
-          <Input value={alias} onChange={(e) => reset(e.target.value)} disabled={testing || saving} autoComplete="off" spellCheck={false} placeholder="build-box or me@10.0.0.5" className="font-mono max-sm:min-h-11" /></label>
-        <Button type="submit" variant="outline" disabled={!alias.trim() || testing || saving}>{testing ? "Testing…" : "Test connection"}</Button>
+        <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-sm"><span className="flex items-center gap-1">{t.sshStep}<FieldHint text={t.help.sshAddress} label={t.sshAddress} /></span>
+          <Input autoFocus value={alias} onChange={(e) => reset(e.target.value)} disabled={testing || saving} autoComplete="off" spellCheck={false} placeholder={t.sshPlaceholder} className="font-mono max-sm:min-h-11" /></label>
+        <Button type="submit" variant="outline" disabled={!alias.trim() || testing || saving}>{testing ? t.testing : t.test}</Button>
       </form>
       <div aria-live="polite">
-        {testing && <p className="text-sm text-muted-foreground">Connecting over SSH… this can take up to a minute.</p>}
+        {testing && <p className="text-sm text-muted-foreground">{t.connecting}</p>}
         {step === "failed" && result && (
           <div role="alert" className="flex flex-col gap-1 rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 text-sm text-tone-danger-fg">
             <p className="flex items-center gap-1.5 font-medium"><CircleX aria-hidden className="size-4" />{result.title}</p>
@@ -69,15 +70,15 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
           </div>
         )}
         {step === "named" && (
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-tone-success-fg"><CircleCheck aria-hidden className="size-4" />Connected.
-            <span className="text-muted-foreground">{st?.version ? `Found claude-manager v${st.version}` : "Found claude-manager"}{st?.signedIn === true ? ", Claude signed in" : st?.signedIn === false ? ", Claude not signed in there" : ""}{st?.dashboardPort ? `, dashboard on port ${st.dashboardPort}` : ""}</span></p>
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-tone-success-fg"><CircleCheck aria-hidden className="size-4" />{t.connected}
+            <span className="text-muted-foreground">{t.found(st?.version)}{st?.signedIn === true ? t.signedInThere : st?.signedIn === false ? t.signedOutThere : ""}{st?.dashboardPort ? t.onPort(st.dashboardPort) : ""}</span></p>
         )}
       </div>
       {step === "named" && (
         <form onSubmit={(e) => void save(e)} className="flex flex-wrap items-end gap-2">
-          <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-sm">2. Name
+          <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-sm">{t.nameStep}
             <Input value={name} onChange={(e) => setName(e.target.value)} disabled={saving} autoComplete="off" spellCheck={false} className="max-sm:min-h-11" /></label>
-          <Button type="submit" disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save"}</Button>
+          <Button type="submit" disabled={!name.trim() || saving}>{saving ? t.saving : t.save}</Button>
         </form>
       )}
     </section>

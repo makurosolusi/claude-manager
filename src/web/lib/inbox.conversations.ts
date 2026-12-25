@@ -4,6 +4,7 @@ import { chatName, lastLine } from "./people.words.ts";
 import { isUnpaired } from "./api.write.ts";
 import { fetchReview, senderLabel, type DeskState, type ReviewItem } from "./messages.client.ts";
 import { hashHref } from "./hash.route.ts";
+import { LIST_SAY, PAGE_SAY } from "./inbox.words.ts";
 import { fetchThreads, type PeerLast, type PeerPerson, type PeerThread, type ThreadKind } from "./peers.client.ts";
 import { asksWork, type Pace } from "./inbox.thread.view.ts";
 import { needsCount } from "./inbox.view.ts";
@@ -53,7 +54,7 @@ export const personOf = (id: string | null): string | null => (id?.startsWith(PE
 export const peopleRows = (chats: readonly ChatSummary[]): Conversation[] => chats.map((c) => {
   const name = chatName(c);
   return {
-    id: `${PERSON}${c.device}`, kind: "person", title: name, detail: "No messages yet", lastAt: c.last?.at ?? null, unread: c.unread, waiting: 0, paused: false, muted: c.muted, group: "person", people: [],
+    id: `${PERSON}${c.device}`, kind: "person", title: name, detail: LIST_SAY().noMessages, lastAt: c.last?.at ?? null, unread: c.unread, waiting: 0, paused: false, muted: c.muted, group: "person", people: [],
     last: c.last && { text: lastLine({ ...c.last, mine: false }), who: { name: c.last.mine ? "You" : name, animal: null, device: name, project: null }, mine: c.last.mine, auto: false }, ask: null, desk: null,
   };
 });
@@ -61,7 +62,6 @@ export const peopleRows = (chats: readonly ChatSummary[]): Conversation[] => cha
 const newest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
 /** A thread, with why its newest message has not been read yet (an older server says nothing). */
 type ThreadRow = PeerThread & Pace;
-const members = (n: number): string => `${n} ${n === 1 ? "member" : "members"}`;
 
 /**
  * The list, newest first (no date last, then by title). Waiting items join their thread, and only a request for work counts as
@@ -77,20 +77,20 @@ export function buildConversations(i: { threads: readonly ThreadRow[]; waiting: 
     return { waiting: asks.length, ask: asks[0]?.ask ?? null };
   };
   const out: Conversation[] = i.threads.map((t) => ({
-    id: `t:${t.id}`, kind: "thread", title: t.title, detail: members(t.members), lastAt: newest(t.lastAt ?? null, latest(waitingOf(t.id))),
+    id: `t:${t.id}`, kind: "thread", title: t.title, detail: LIST_SAY().members(t.members), lastAt: newest(t.lastAt ?? null, latest(waitingOf(t.id))),
     unread: t.unread, paused: t.paused || (t.why === "loop" && t.goesAt === undefined), muted: t.mutedUntil != null, threadId: t.id,
     group: t.kind ?? "local", people: t.people ?? [], last: t.last ?? null, desk: t.desk ?? null, why: t.why, ...requests(waitingOf(t.id)),
   }));
   for (const [thread, items] of byThread) {
     if (known.has(thread)) continue;
-    out.push({ id: `w:${thread}`, kind: "waiting", title: senderLabel(items[0]!), detail: "A friend's message", lastAt: latest(items), unread: 0, paused: false, muted: false, threadId: thread,
+    out.push({ id: `w:${thread}`, kind: "waiting", title: senderLabel(items[0]!), detail: LIST_SAY().friendMessage, lastAt: latest(items), unread: 0, paused: false, muted: false, threadId: thread,
       group: "friend", people: [], last: null, desk: null, ...requests(items) });
   }
   const tg = i.telegram;
   if (tg?.linked && !tg.hostDown) {
     const last = chatRows(tg).at(-1);
     const who = last && { name: last.from === "owner" ? "You" : "Bot", animal: null, device: "Telegram", project: null };
-    out.push({ id: "telegram", kind: "telegram", title: "Telegram", detail: tg.bot?.username ? `@${tg.bot.username}` : "Your bot", lastAt: last ? Date.parse(last.at) || null : null, unread: 0, waiting: 0, paused: false, muted: false,
+    out.push({ id: "telegram", kind: "telegram", title: "Telegram", detail: tg.bot?.username ? `@${tg.bot.username}` : LIST_SAY().yourBot,lastAt: last ? Date.parse(last.at) || null : null, unread: 0, waiting: 0, paused: false, muted: false,
       group: "telegram", people: [], last: last && who ? { text: last.text.replace(/\*\*|`/g, "") || (last.media ? mediaLabel(last.media) : ""), who, mine: last.from === "owner", auto: false } : null, ask: null, desk: null });
   }
   return out.sort((a, b) => (b.lastAt ?? -Infinity) - (a.lastAt ?? -Infinity) || a.title.localeCompare(b.title));
@@ -135,7 +135,7 @@ export async function loadConversations(): Promise<InboxLoad> {
     if (refusal(r.reason)) refused++;
     else failed.push(what);
   };
-  check("conversations", threads); check("messages waiting for review", review); check("Telegram", telegram);
+  check(PAGE_SAY().conversationsPart, threads); check(PAGE_SAY().reviewPart, review); check("Telegram", telegram);
   const waiting = review.status === "fulfilled" ? review.value.items.filter((w) => w.state === "waiting") : [];
   return {
     conversations: buildConversations({ threads: threads.status === "fulfilled" ? threads.value : [], waiting, telegram: telegram.status === "fulfilled" ? telegram.value : null }),

@@ -11,6 +11,7 @@ import { loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { pastedFiles } from "@/lib/people.picture.ts";
+import { PEOPLE_SAY } from "@/lib/people.say.ts";
 import type { ShownMessage } from "@/lib/people.text.ts";
 
 /** The box grows to about six lines, then scrolls. */
@@ -79,32 +80,33 @@ export function PeopleComposer({ device, name, reply, onCancelReply, onSend, onF
     e.preventDefault();
     if (!noFiles) onFiles(files);
   };
+  const say = PEOPLE_SAY();
   const attach: MenuAction[] = [
-    { label: "Picture", icon: Image, onClick: () => onPick("picture") },
-    { label: "File", icon: FileIcon, onClick: () => onPick("file") },
+    { label: say.picture, icon: Image, onClick: () => onPick("picture") },
+    { label: say.file, icon: FileIcon, onClick: () => onPick("file") },
     // The editor cannot live inside the menu, which closes: its own button stands hidden below and is pressed from here.
-    ...(touch && !canCapture() ? [] : [{ label: "Screenshot", icon: Camera, onClick: () => shot.current?.querySelector("button")?.click() }]),
+    ...(touch && !canCapture() ? [] : [{ label: say.screenshot, icon: Camera, onClick: () => shot.current?.querySelector("button")?.click() }]),
   ];
   return (
     <div data-companion-row="never" className="shrink-0 border-t bg-background px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       {reply && (
         <div className="mb-2 flex items-center gap-1">
           <Quote quote={quoteOf(reply)} name={name} className="flex-1" />
-          <IconButton label="Cancel reply" onClick={onCancelReply}><X aria-hidden className="size-4" /></IconButton>
+          <IconButton label={say.cancelReply}onClick={onCancelReply}><X aria-hidden className="size-4" /></IconButton>
         </div>
       )}
       <div className="flex items-end gap-1.5">
-        <Popover label="Attach" trigger={(t) => (
-          <IconButton {...t} side="top" label="Attach" className="size-11 rounded-full aria-expanded:[&_svg]:rotate-45"><Plus aria-hidden className="size-5 motion-safe:transition-transform" /></IconButton>
+        <Popover label={say.attach} trigger={(t) => (
+          <IconButton {...t} side="top" label={say.attach}className="size-11 rounded-full aria-expanded:[&_svg]:rotate-45"><Plus aria-hidden className="size-5 motion-safe:transition-transform" /></IconButton>
         )}>
-          {noFiles ? <p className="max-w-64 p-3 text-sm text-muted-foreground">{noFiles}</p> : <MenuRows label="Attach" items={attach} />}
+          {noFiles ? <p className="max-w-64 p-3 text-sm text-muted-foreground">{noFiles}</p> : <MenuRows label={say.attach} items={attach} />}
         </Popover>
-        <textarea ref={box} rows={1} value={text} aria-label={`Message ${name}`} placeholder={`Message ${name}`} dir="auto" enterKeyHint={touch ? "enter" : "send"} aria-invalid={over || undefined}
+        <textarea ref={box} rows={1} value={text} aria-label={say.messageTo(name)} placeholder={say.messageTo(name)} dir="auto" enterKeyHint={touch ? "enter" : "send"} aria-invalid={over || undefined}
           onChange={(e) => write(e.target.value)} onKeyDown={onKey} onPaste={onPaste}
           className="min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-input bg-background px-4 py-2.5 text-base leading-5.5 outline-hidden placeholder:truncate placeholder:text-muted-foreground focus-visible:border-ring sm:text-sm sm:leading-5.5" />
-        <Button type="button" size="icon" data-focus-skip="" aria-label="Send" disabled={!can} onClick={submit} className="size-11 rounded-full"><SendHorizontal aria-hidden /></Button>
+        <Button type="button" size="icon" data-focus-skip="" aria-label={say.send} disabled={!can} onClick={submit} className="size-11 rounded-full"><SendHorizontal aria-hidden /></Button>
       </div>
-      {text.length > COUNT_FROM && <p role="status" className={cn("pt-1 pr-14 text-right text-xs tabular-nums", over ? "text-tone-danger-fg" : "text-muted-foreground")}>{fmtInt(text.length)} of {fmtInt(TEXT_MAX_CHARS)} characters{over ? ". Send it in two parts." : ""}</p>}
+      {text.length > COUNT_FROM && <p role="status" className={cn("pt-1 pr-14 text-right text-xs tabular-nums", over ? "text-tone-danger-fg" : "text-muted-foreground")}>{say.count(fmtInt(text.length), fmtInt(TEXT_MAX_CHARS))}{over ? `. ${say.twoParts}` : ""}</p>}
       <div ref={shot} onKeyDown={(e) => { if (e.key === "Escape") e.preventDefault(); /* the editor's own Esc, not the panel's around it */ }} className="[&>span:not([role=alert])]:hidden [&>span[role=alert]]:mt-1 [&>span[role=alert]]:block">
         <ScreenshotButton onImage={(f) => onFiles([f])} />
       </div>

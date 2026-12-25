@@ -1,4 +1,5 @@
 import type { Conversation } from "./inbox.conversations.ts";
+import { LIST_SAY } from "./inbox.words.ts";
 
 // How the Inbox list reads and orders its rows: pure, so the page only draws them. Names and texts come from other devices and are
 // handed on as plain strings.
@@ -22,15 +23,22 @@ export function rowName(c: Conversation): string {
 /** A reply was tried and failed, and nothing was written back. */
 const failed = (c: Conversation): boolean => c.desk === "failed" && !c.last?.mine;
 
+/** "Sari: text"; the owner is named in the page's language. */
+export const lastSaid = (last: NonNullable<Conversation["last"]>): string => {
+  const t = LIST_SAY();
+  return `${last.who.name === "You" ? t.you : last.who.name}: ${last.text || t.sentFile}`;
+};
+
 /** The one line under the name: what it needs from the owner, else what is happening, else who said what last. */
 export function rowText(c: Conversation): string {
-  if (c.ask) return `Asks: ${c.ask}`;
-  if (c.why === "busy") return "Reads it when it is done";
-  if (c.desk === "running") return "Replying…";
-  if (c.desk === "manager-running") return "Reading…";
-  if (c.paused) return "Paused";
-  if (failed(c)) return "Not answered";
-  return c.last ? `${c.last.who.name}: ${c.last.text || "sent a file"}` : c.detail;
+  const t = LIST_SAY();
+  if (c.ask) return t.asks(c.ask);
+  if (c.why === "busy") return t.readsLater;
+  if (c.desk === "running") return t.replying;
+  if (c.desk === "manager-running") return t.reading;
+  if (c.paused) return t.paused;
+  if (failed(c)) return t.notAnswered;
+  return c.last ? lastSaid(c.last) : c.detail;
 }
 
 /** Only a request for work, a stop and a failed reply need the owner; whatever goes in by itself does not. */
