@@ -1,8 +1,8 @@
 // One pass over a shell command: the simple commands it runs, with quotes resolved. Text is never a command: heredoc
 // bodies, comments, quoted words. `withScripts` adds what a shell, `find -exec` or `trap` is given to run. Hook fast path: no imports.
 // ponytail: a seat belt, not a sandbox. Variables (`$x`, `%x%`, `$env:x`), aliases, functions, scripts on disk, stdin fed
-// to a shell by a pipe and `Start-Process -ArgumentList` are not followed; policy.three asks when such a call names
-// the binary or the state folder. PowerShell `&`, `.` and `iex` given an expression are unreadable (opaque).
+// to a shell by a pipe, launchers not listed in `LAUNCHERS`, scripts nested deeper than `SCRIPT_DEPTH` and
+// `Start-Process -ArgumentList` are not followed; policy.three asks when such a call names the binary or the state folder. PowerShell `&`, `.` and `iex` given an expression are unreadable (opaque).
 
 /** One simple command: its words, and the files it redirects from or to. `raw` words keep launchers and assignments. */
 export interface Call {

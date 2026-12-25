@@ -5,7 +5,11 @@ import { record } from "./policy.toolbox.verbs.ts";
 import type { HookInput } from "./policy.types.ts";
 
 // Which shell calls go online, read from their own words: the toolsmith works offline. In code only what loads a network
-// module, calls one or opens a URL counts, never a bare word. Hook fast path: light imports only.
+// module, calls one or opens a URL counts, never a bare word. Limits, not seen: a script file; a program name or address
+// put together at run time (`$x`, `$(which curl)`); text piped to a shell or interpreter; a package run by `npx`, `npm
+// exec|x|init`, `bun x`, `uvx`, `uv run`, `pipx run` or `go run pkg@v`; other network programs given no URL (`ping`, `dig`,
+// `ftp host`, `mosh`, `aws`, `docker pull`, `svn`, `hg`); `git submodule foreach` and git aliases; `fetch` under another
+// name in code; what a build downloads by itself. Hook fast path: light imports only.
 
 /** Programs whose only job is to talk to another machine. */
 const CLIENTS = /^(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod)|nc|ncat|netcat|socat|telnet|ssh|sftp|gh)$/;
