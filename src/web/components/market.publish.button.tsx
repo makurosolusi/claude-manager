@@ -8,6 +8,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { badgeOf, publishedPath, type PublishedResponse, type PublishTarget } from "@/lib/market.publish.ts";
 import { MARKET_API } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.publish.words.ts";
 
 /** The badge for a published agent or division; nothing when it was never published from here. */
 export function PublishedBadgeView({ data, target }: { data: PublishedResponse | undefined; target: PublishTarget }) {
@@ -30,13 +31,13 @@ export function PublishControl({ target, write }: { target: PublishTarget; write
   const published = useApi<PublishedResponse>(list.length ? publishedPath(list[0]!.url) : null, {}, tick);
   if (!list.length) return null;
   const hasToken = list.some((m) => m.token.set);
-  const label = target.kind === "agent" ? "Publish to market" : "Publish division";
+  const label = target.kind === "agent" ? SAY().publishAgent : SAY().publishDivision;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <PublishedBadgeView data={published.data} target={target} />
       {write && local !== false && (hasToken
         ? <Button variant="outline" onClick={() => setOpen(true)}><Upload aria-hidden />{label}</Button>
-        : <a href="#/settings/market" className="text-sm text-muted-foreground underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Add a publish token to publish</a>)}
+        : <a href="#/settings/market" className="text-sm text-muted-foreground underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{SAY().addToken}</a>)}
       {open && <PublishDialog open target={target} markets={list} onClose={() => setOpen(false)} onDone={() => setTick((t) => t + 1)} />}
     </div>
   );

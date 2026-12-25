@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { confirmPublish, dryRun, listingHref, outcomeOf, waitText, type Preview, type PublishForm, type PublishResult, type PublishTarget } from "@/lib/market.publish.ts";
+import { SAY } from "@/lib/market.publish.words.ts";
 
 interface Props { open: boolean; target: PublishTarget; markets: MarketView[]; onClose: () => void; onDone: () => void }
 type Step = { at: "form" } | { at: "review"; preview: Preview; previous: string | null } | { at: "result"; result: PublishResult; preview: Preview };
@@ -17,7 +18,7 @@ const FIELD = "flex flex-col gap-1 text-sm";
 export function errText(err: unknown): string {
   if (!(err instanceof ApiWriteError)) return err instanceof Error ? err.message : String(err);
   const wait = err.code === "rate-limited" ? /try again in (\d+)s/.exec(err.serverMessage)?.[1] : undefined;
-  if (err.code === "rate-limited") return `The market asked to slow down.${wait ? ` Try again in ${waitText(Number(wait))}.` : " Try again later."} Nothing was lost; publishing again continues.`;
+  if (err.code === "rate-limited") return SAY().slowDown(wait ? waitText(Number(wait)) : null);
   return err.serverMessage;
 }
 const isPack = (p: Preview): p is Extract<Preview, { divisionId: string }> => "divisionId" in p;
@@ -30,7 +31,8 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
   const [link, setLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof PublishForm) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const what = target.kind === "agent" ? target.local : `division ${target.local}`;
+  const t = SAY();
+  const what = target.kind === "agent" ? target.local : t.division(target.local);
 
   async function check(linkTo = link) {
     setBusy(true);
@@ -68,39 +70,39 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
 
   const footer = (children: React.ReactNode) => <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6">{children}</footer>;
   return (
-    <SidePanel open={open} title={target.kind === "agent" ? "Publish to market" : "Publish division"} description={`Upload ${what} under your market account. Nothing goes up before you confirm.`} onClose={close}>
+    <SidePanel open={open} title={target.kind === "agent" ? t.publishAgent : t.publishDivision} description={t.upload(what)} onClose={close}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6">
         {step.at === "form" && (
           <form id="publish-form" className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void check(); }}>
             {markets.length > 1 && (
-              <label className={FIELD}>Market
+              <label className={FIELD}>{t.market}
                 <select className="h-11 rounded-md border bg-background px-2 sm:h-9" value={form.market} onChange={set("market")}>{markets.map((m) => <option key={m.url} value={m.url}>{m.name}</option>)}</select>
               </label>
             )}
-            <label className={FIELD}>Name on the market<Input value={form.slug} onChange={set("slug")} placeholder={target.local} /></label>
-            {target.kind === "agent" && <label className={FIELD}>Title<Input value={form.title} onChange={set("title")} placeholder="From the name" /></label>}
-            {target.kind === "agent" && <label className={FIELD}>Summary<Input value={form.summary} onChange={set("summary")} placeholder="From the description" /></label>}
-            <label className={FIELD}>Category<Input value={form.category} onChange={set("category")} placeholder="general" /></label>
-            <label className={FIELD}>Tags (comma-separated)<Input value={form.tags} onChange={set("tags")} /></label>
-            <label className={FIELD}>License<Input value={form.license} onChange={set("license")} placeholder="MIT" /></label>
-            <label className={FIELD}>What changed<Input value={form.changelog} onChange={set("changelog")} placeholder="First release" /></label>
-            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={form.major} onChange={(e) => setForm((f) => ({ ...f, major: e.target.checked }))} />Major version (breaking change)</label>
+            <label className={FIELD}>{t.marketName}<Input value={form.slug} onChange={set("slug")} placeholder={target.local} /></label>
+            {target.kind === "agent" && <label className={FIELD}>{t.title}<Input value={form.title} onChange={set("title")} placeholder={t.fromName} /></label>}
+            {target.kind === "agent" && <label className={FIELD}>{t.summary}<Input value={form.summary} onChange={set("summary")} placeholder={t.fromDescription} /></label>}
+            <label className={FIELD}>{t.category}<Input value={form.category} onChange={set("category")} placeholder="general" /></label>
+            <label className={FIELD}>{t.tags}<Input value={form.tags} onChange={set("tags")} /></label>
+            <label className={FIELD}>{t.license}<Input value={form.license} onChange={set("license")} placeholder="MIT" /></label>
+            <label className={FIELD}>{t.changelog}<Input value={form.changelog} onChange={set("changelog")} placeholder={t.firstRelease} /></label>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={form.major} onChange={(e) => setForm((f) => ({ ...f, major: e.target.checked }))} />{t.major}</label>
           </form>
         )}
         {step.at === "review" && (isPack(step.preview) ? <PackReview p={step.preview} /> : <AgentReview p={step.preview} previous={step.previous} />)}
         {step.at === "result" && <Result result={step.result} href={(id) => listingHref(form.market ?? markets[0]?.url ?? "", target.kind, id)} />}
         {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       </div>
-      {step.at === "form" && footer(<><Button variant="outline" onClick={close}>Cancel</Button><Button type="submit" form="publish-form" disabled={busy}>{busy ? "Checking…" : "Check"}</Button></>)}
+      {step.at === "form" && footer(<><Button variant="outline" onClick={close}>{t.cancel}</Button><Button type="submit" form="publish-form" disabled={busy}>{busy ? t.checking : t.check}</Button></>)}
       {step.at === "review" && footer(<>
-        <Button variant="outline" onClick={() => setStep({ at: "form" })} disabled={busy}>Back</Button>
+        <Button variant="outline" onClick={() => setStep({ at: "form" })} disabled={busy}>{t.backStep}</Button>
         <Button onClick={() => void publish(step.preview)} disabled={busy || !step.preview.ok || step.preview.action === "unchanged"}>
-          {step.preview.action === "unchanged" ? "Nothing to publish" : busy ? "Publishing…" : "Publish"}
+          {step.preview.action === "unchanged" ? t.nothing : busy ? t.publishing : t.publish}
         </Button>
       </>)}
       {step.at === "result" && footer(<>
-        {outcomeOf(step.result).link && <Button variant="outline" onClick={() => void check(true)} disabled={busy}>Link to existing</Button>}
-        <Button onClick={close}>Done</Button>
+        {outcomeOf(step.result).link && <Button variant="outline" onClick={() => void check(true)} disabled={busy}>{t.link}</Button>}
+        <Button onClick={close}>{t.done}</Button>
       </>)}
     </SidePanel>
   );
@@ -112,10 +114,10 @@ function Result({ result, href }: { result: PublishResult; href: (id: string) =>
   const market = "id" in result && result.outcome !== "slug_taken" ? result.id : null;
   return (
     <div role="status" className="flex flex-col gap-2 text-sm">
-      <ToneBadge tone={o.tone} className="w-fit">{result.outcome.replace("_", " ")}</ToneBadge>
+      <ToneBadge tone={o.tone} className="w-fit">{SAY().outcomes[result.outcome]}</ToneBadge>
       <p>{o.text}</p>
-      {o.wait ? <p className="text-tone-warning-fg">Try again in {waitText(o.wait)}.</p> : null}
-      {market && <a href={href(market)} target="_blank" rel="noreferrer" className="w-fit underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open {market} on the market</a>}
+      {o.wait ? <p className="text-tone-warning-fg">{SAY().tryAgain(waitText(o.wait))}</p> : null}
+      {market && <a href={href(market)} target="_blank" rel="noreferrer" className="w-fit underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{SAY().openOnMarket(market)}</a>}
     </div>
   );
 }

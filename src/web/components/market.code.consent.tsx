@@ -2,6 +2,7 @@ import { ShieldAlert } from "lucide-react";
 import type { CodePreview } from "../../market/market.hire.ts";
 import type { CodeChange } from "../../market/market.update.ts";
 import { fmtBytes } from "@/lib/machine.ts";
+import { SAY } from "@/lib/market.hire.words.ts";
 
 /** In-app listing page of a market agent (its Overview shows the code files). */
 export const listingHref = (market: string, id: string): string => `#/market?market=${encodeURIComponent(market)}&agent=${encodeURIComponent(id)}`;
@@ -16,7 +17,7 @@ export const codeBlocked = (needsConsent: boolean, accepted: boolean): boolean =
 export function CodeWarning() {
   return (
     <p role="alert" className="flex items-center gap-2 font-semibold text-tone-danger-fg">
-      <ShieldAlert aria-hidden className="size-4 shrink-0" />This agent includes code that runs on your computer
+      <ShieldAlert aria-hidden className="size-4 shrink-0" />{SAY().codeWarning}
     </p>
   );
 }
@@ -25,16 +26,16 @@ export function CodeWarning() {
 export function CodeFiles({ code }: { code: CodePreview }) {
   return (
     <div className="flex flex-col gap-1">
-      <ul aria-label="Code files" className="max-h-40 divide-y overflow-auto rounded-md border text-xs">
+      <ul aria-label={SAY().codeFiles} className="max-h-40 divide-y overflow-auto rounded-md border text-xs">
         {code.files.map((f) => (
           <li key={f.path} className="flex items-center gap-2 px-2 py-1">
             <code className="min-w-0 flex-1 break-all font-mono text-foreground">{f.path}</code>
-            {f.mode === "0755" ? <span className="rounded-sm border px-1 text-tone-danger-fg">executable</span> : null}
+            {f.mode === "0755" ? <span className="rounded-sm border px-1 text-tone-danger-fg">{SAY().executable}</span> : null}
             <span className="tabular-nums">{fmtBytes(f.size)}</span>
           </li>
         ))}
       </ul>
-      <p className="text-xs">{code.files.length} file{code.files.length === 1 ? "" : "s"}, {fmtBytes(code.totalBytes)} in total</p>
+      <p className="text-xs">{SAY().fileTotal(code.files.length, fmtBytes(code.totalBytes))}</p>
     </div>
   );
 }
@@ -47,27 +48,27 @@ const Tick = ({ checked, onChange, label }: ConsentProps) => (
 /** Hire: warning, file list, link to the listing and the unchecked consent box. */
 export function HireCodeConsent({ code, market, id, accepted, onAccept }: { code: CodePreview; market: string; id: string; accepted: boolean; onAccept: (v: boolean) => void }) {
   return (
-    <section aria-label="Code consent" className="flex flex-col gap-2 rounded-md border p-3">
+    <section aria-label={SAY().consent} className="flex flex-col gap-2 rounded-md border p-3">
       <CodeWarning />
       <CodeFiles code={code} />
-      <a className="w-fit text-xs underline" href={listingHref(market, id)} target="_blank" rel="noreferrer noopener">View on the market</a>
-      <Tick checked={accepted} onChange={onAccept} label="I've reviewed the code and want to install it" />
+      <a className="w-fit text-xs underline" href={listingHref(market, id)} target="_blank" rel="noreferrer noopener">{SAY().viewListing}</a>
+      <Tick checked={accepted} onChange={onAccept} label={SAY().consentHire} />
     </section>
   );
 }
 
-const CHANGE_LABELS = [["added", "Added"], ["removed", "Removed"], ["changed", "Changed"]] as const;
+const CHANGE_KINDS = ["added", "removed", "changed"] as const;
 
 /** Update: which code files were added, removed or changed, with the warning and the consent box. */
 export function UpdateCodeConsent({ changed, accepted, onAccept }: { changed: CodeChange; accepted: boolean; onAccept: (v: boolean) => void }) {
   return (
-    <section aria-label="Code consent" className="flex flex-col gap-2 rounded-md border p-3">
+    <section aria-label={SAY().consent} className="flex flex-col gap-2 rounded-md border p-3">
       <CodeWarning />
-      {CHANGE_LABELS.filter(([k]) => changed[k].length > 0).map(([k, label]) => (
-        <div key={k}><p className="text-xs font-medium">{label} ({changed[k].length})</p>
-          <ul aria-label={`${label} code files`} className="text-xs">{changed[k].map((p) => <li key={p}><code className="font-mono break-all">{p}</code></li>)}</ul></div>
+      {CHANGE_KINDS.filter((k) => changed[k].length > 0).map((k) => (
+        <div key={k}><p className="text-xs font-medium">{SAY().changes[k]} ({changed[k].length})</p>
+          <ul aria-label={SAY().changeFiles(SAY().changes[k])} className="text-xs">{changed[k].map((p) => <li key={p}><code className="font-mono break-all">{p}</code></li>)}</ul></div>
       ))}
-      <Tick checked={accepted} onChange={onAccept} label="I've reviewed the code changes and want to update" />
+      <Tick checked={accepted} onChange={onAccept} label={SAY().consentUpdate} />
     </section>
   );
 }
