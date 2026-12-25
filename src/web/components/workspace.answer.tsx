@@ -43,6 +43,8 @@ export interface Answer {
   thought?: { ms: number; text: string };
   /** The call that ended the work. */
   failedId?: string;
+  /** The running turn's newest step; the group that ends with it keeps its row. */
+  live?: string;
   error?: string;
   /** Approvals answered at this step, in words. */
   answered?: readonly { id: string; text: string; at?: string }[];
@@ -83,7 +85,7 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
       {a.thought && <ThoughtRow {...a.thought} />}
       {a.parts.map((p, i) => (p.kind === "text" ? <PictureContext.Provider key={i} value={a.pictures}>{said(p)}</PictureContext.Provider>
         : p.kind === "count" ? <p key={i} className="text-sm text-muted-foreground">{SAY().used(p.tools)}</p>
-        : <Calls key={i} part={p} failedId={a.failedId} crew={crew} groups={groups} />))}
+        : <Calls key={i} part={p} failedId={a.failedId} live={a.live} crew={crew} groups={groups} />))}
       {a.error && <p role="alert" className="text-sm text-tone-danger-fg">{a.error}</p>}
       {a.answered?.map((x) => <AnsweredLine key={x.id} text={x.text} at={x.at} />)}
       {ends && ends.proof.length > 0 && <EvidenceLine parts={ends.proof} />}
@@ -98,9 +100,9 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
 }
 
 /** The calls made at one point: the steps as one line, then a card for each hand-off. */
-const Calls = ({ part, failedId, crew, groups }: { part: Extract<AnswerPart, { kind: "calls" }>; failedId?: string; crew: Crew; groups: WorkerGroup[] }) => (
+const Calls = ({ part, failedId, live, crew, groups }: { part: Extract<AnswerPart, { kind: "calls" }>; failedId?: string; live?: string; crew: Crew; groups: WorkerGroup[] }) => (
   <>
-    <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={part.steps} />
+    <ToolGroup hidePaths={crew.hidePaths} failedId={failedId} tools={part.steps} live={!!live && part.steps.at(-1)?.id === live} />
     <DelegatedCards handoffs={part.handoffs} groups={groups} ctx={crew} />
   </>
 );

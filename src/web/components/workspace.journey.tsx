@@ -6,6 +6,7 @@ import type { Journey } from "../../board/journey.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { TOPIC_COLOR, TopicTag } from "@/components/topic.tag.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
+import { usePresence } from "@/components/workspace.journey.presence.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -129,6 +130,8 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
   useEffect(checkMore, [open, folded, j, allEvents, allRows]);
   const shown = !!j;
   useEffect(() => { onShown?.(shown); return () => onShown?.(false); }, [onShown, shown]);
+  // Kept while folded too, so opening the card shows its rows at once.
+  const rows = usePresence(allRows ? list : list.slice(0, MAX_ROWS), (o) => o.requestId);
   if (!j) return null;
   const tx = SAY();
   const mask = (t: string) => taskText(t, hidePaths);
@@ -157,7 +160,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
       </section>
     );
   }
-  const rows = allRows ? list : list.slice(0, MAX_ROWS);
+  const head = rows.findIndex((r) => !r.leaving);
   const toggleDetails = (o: Journey) => {
     const opens = !(open && o === j);
     reveal.current = opens;
@@ -170,11 +173,11 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
     <section aria-label={tx.region} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", open ? MAX_H_OPEN : allRows && MAX_H)}>
       <div ref={body} onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
         <ul className="flex flex-col">
-          {rows.map((o, i) => {
+          {rows.map(({ item: o, leaving, ref }, i) => {
             const opened = open && o === j;
             const detailsId = `${bodyId}-${o.requestId}`;
             return (
-              <li key={o.requestId} ref={opened ? openRow : undefined} className={cn("flex min-w-0 flex-col", i > 0 && "border-t")}>
+              <li key={o.requestId} ref={(node) => { ref(node); if (opened) openRow.current = node; }} inert={leaving} className={cn("flex min-w-0 flex-col", i > 0 && "border-t")}>
                 <div className="flex min-w-0 items-center">
                   <button type="button" aria-pressed={focus === o.requestId} onClick={() => toggleTopic(chatId ?? "", o.requestId)}
                     className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 min-h-11 text-left hover:bg-surface-hover", focus === o.requestId && "bg-accent", FOCUS, "focus-visible:-outline-offset-2")}>
@@ -184,8 +187,8 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
                   <button type="button" aria-expanded={opened} aria-controls={detailsId} aria-label={tx.details(mask(nameOf(o)))} onClick={() => toggleDetails(o)} className={SIDE_BUTTON}>
                     <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", opened && "rotate-90")} />
                   </button>
-                  {i === 0
-                    ? <button ref={toggle} type="button" aria-expanded aria-label={tx.minimise} title={tx.minimise} onClick={() => fold(true)} className={SIDE_BUTTON}><Minus aria-hidden className="size-4" /></button>
+                  {i === head
+                    ?<button ref={toggle} type="button" aria-expanded aria-label={tx.minimise} title={tx.minimise} onClick={() => fold(true)} className={SIDE_BUTTON}><Minus aria-hidden className="size-4" /></button>
                     : <span aria-hidden className={SIDE} />}
                 </div>
                 <div id={detailsId} hidden={!opened} aria-live="polite" className="border-t">

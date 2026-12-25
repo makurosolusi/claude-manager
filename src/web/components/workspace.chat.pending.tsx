@@ -43,7 +43,7 @@ interface Props {
 export function PendingBubbles({ pending, running, name, known, topics, onDismissPending, onRetryPending, onEditPending, onTakeBack }: Props) {
   const t = SAY();
   return pending.map((p) => (
-    <li key={p.key}>
+    <li key={p.key} data-move={p.key} data-hero="sent">
       <UserBubble images={p.images}><SentText text={p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
       {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
       <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
